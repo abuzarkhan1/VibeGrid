@@ -1,0 +1,43 @@
+name: Attach existing build artifacts
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful desktop build run ID
+        required: true
+        type: string
+      tag:
+        description: Existing draft release tag
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-Linux
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+      - name: Inspect and attach packages to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+          shopt -s nullglob
+          packages=(artifacts/*.deb artifacts/*.AppImage)
+          test ${#packages[@]} -ge 1
+          debs=(artifacts/*.deb)
+          test ${#debs[@]} -ge 1
+          for package in "${debs[@]}"; do dpkg-deb --info "$package"; done
+          file "${packages[@]}"
+          gh release upload "$RELEASE_TAG" "${packages[@]}" --clobber
