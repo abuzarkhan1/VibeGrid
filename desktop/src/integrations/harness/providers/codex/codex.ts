@@ -103,7 +103,7 @@ type Live = {
   threadId: string;
   cwd: string;
   providerAccountId?: string;
-  /** Model and service tier last sent to this thread (Synara's live context). */
+  /** Model and service tier last sent to this thread (VibeGrid's live context). */
   model?: string;
   serviceTier?: string;
   /** Thread-level network policy used when this app-server opened the thread. */
@@ -948,7 +948,7 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   const effort = input.modelSettings?.reasoningEffort;
   // Ultrafast is model-scoped: a model switch must not inherit it silently,
   // an unsupported request downgrades to Standard, and a Standard pick on a
-  // live Ultrafast thread sends an explicit reset (Synara codexAppServerManager).
+  // live Ultrafast thread sends an explicit reset (VibeGrid codexAppServerManager).
   const tierDecision = resolveTurnServiceTier({
     requested: input.modelSettings?.serviceTier,
     modelTiers: codexModelTiers(model, live.providerAccountId),

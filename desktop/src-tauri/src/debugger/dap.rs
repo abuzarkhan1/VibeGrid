@@ -1,6 +1,6 @@
 //! Raw TCP DAP client: Content-Length framing with bounded buffers, request
 //! correlation, and inbound dispatch. The adapter cannot hang the client or
-//! grow an unbounded receive buffer. Port of Synara's `editor/dapConnection.ts`.
+//! grow an unbounded receive buffer. Adapted from a reference implementation of `editor/dapConnection.ts`.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;

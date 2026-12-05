@@ -233,16 +233,15 @@ impl BrowserWebviews {
             // WebMCP shim: a page registers tools through it, and it posts to
             // the vibegridWebMcp handler registered below. The host decides
             // whether anything may run; the shim only carries messages.
-            .initialization_script(vibegrid_app_core::webmcp::SHIM_SCRIPT);
+            .initialization_script(vibegrid_app::webmcp::SHIM_SCRIPT);
         // The capture script watches for a submitted sign-in and posts it to
         // the native vaultCapture handler registered below. macOS only: the
         // handler is a WKScriptMessageHandler, and the GPUI browser is macOS
         // only too. The password travels page-to-host, never to the frontend.
         #[cfg(target_os = "macos")]
-        let builder =
-            builder.initialization_script(vibegrid_app_core::browser_vault::capture::script(
-                "window.webkit.messageHandlers.vaultCapture.postMessage(payload)",
-            ));
+        let builder = builder.initialization_script(vibegrid_app::browser_vault::capture::script(
+            "window.webkit.messageHandlers.vaultCapture.postMessage(payload)",
+        ));
         #[cfg(target_os = "macos")]
         let builder = builder.data_store_identifier(DATA_STORE_ID);
         #[cfg(not(target_os = "macos"))]

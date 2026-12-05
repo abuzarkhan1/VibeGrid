@@ -185,7 +185,7 @@ describe("interface font", () => {
 });
 
 describe("terminal typography", () => {
-  it("defaults to Synara's 12px", () => {
+  it("defaults to VibeGrid's 12px", () => {
     expect(TERMINAL_FONT_SIZE_DEFAULT).toBe(12);
     expect(loadTerminalFontSize()).toBe(12);
     expect(normalizeTerminalFontSize(undefined)).toBe(12);
@@ -259,7 +259,7 @@ describe("initTypography", () => {
 });
 
 describe("app type scale", () => {
-  it("derives Synara's scale from the chat size at the 13px default", () => {
+  it("derives VibeGrid's scale from the chat size at the 13px default", () => {
     expect(appTypographyScale(13)).toEqual({
       uiPx: 13,
       uiLgPx: 14,
@@ -275,7 +275,7 @@ describe("app type scale", () => {
     });
   });
 
-  it("holds Synara's clamps at both ends of the range", () => {
+  it("holds VibeGrid's clamps at both ends of the range", () => {
     expect(appTypographyScale(11)).toMatchObject({
       uiLgPx: 12,
       uiXsPx: 10,

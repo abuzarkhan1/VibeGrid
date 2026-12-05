@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::AppHandle;
-use vibegrid_app_core::browser_vault::cookies::{
+use vibegrid_app::browser_vault::cookies::{
     self, Cookie, CookieProfile, CookieSource, ImportReport, ImportScope,
 };
 
@@ -62,7 +62,7 @@ pub async fn browser_vault_import_cookies(
     let scope = import_scope(&scope, host)?;
     let profile = resolve_profile(source, &profile_id)?;
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        let now_unix = (vibegrid_app_core::time::now_ms() / 1000) as i64;
+        let now_unix = (vibegrid_app::time::now_ms() / 1000) as i64;
         cookies::import(source, &profile, &scope, now_unix, &std::env::temp_dir())
     })
     .await
@@ -151,7 +151,7 @@ fn submit(
         MainThreadMarker, NSDate, NSHTTPCookie, NSMutableArray, NSMutableDictionary, NSString,
     };
     use std::sync::atomic::Ordering;
-    use vibegrid_app_core::browser_vault::cookies::{properties, PropertyValue};
+    use vibegrid_app::browser_vault::cookies::{properties, PropertyValue};
 
     let Some(mtm) = MainThreadMarker::new() else {
         return Err("Cookie import must run on the main thread.".into());

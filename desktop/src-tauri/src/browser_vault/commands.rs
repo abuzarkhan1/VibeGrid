@@ -253,7 +253,7 @@ pub fn browser_vault_fill(
     pane_id: String,
     id: String,
 ) -> Result<FillReport, String> {
-    let page_origin = vibegrid_app_core::browser_vault::store::normalize_origin(
+    let page_origin = vibegrid_app::browser_vault::store::normalize_origin(
         &crate::browser::current_url(&app, &pane_id)?,
     )?;
     let secret = host.with(|vault| {

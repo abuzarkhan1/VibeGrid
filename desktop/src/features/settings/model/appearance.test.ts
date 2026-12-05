@@ -450,7 +450,7 @@ describe("dark theme lightness setting", () => {
     localStorage.removeItem(THEME_DARK_LIGHTNESS_KEY);
   });
 
-  it("defaults to the Synara canvas lightness", () => {
+  it("defaults to the VibeGrid canvas lightness", () => {
     expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(6);
     expect(loadThemeDarkLightness()).toBe(6);
   });

@@ -257,7 +257,7 @@ async function ensureLive(input: {
     }
     try {
       // A model switch must not inherit Ultrafast: send Standard explicitly,
-      // or the reopened thread would keep the old tier (Synara's reset).
+      // or the reopened thread would keep the old tier (VibeGrid's reset).
       const resetServiceTier =
         live.serviceTier === "ultrafast" &&
         live.model !== model &&

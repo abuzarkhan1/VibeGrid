@@ -16,8 +16,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::webviews::BrowserWebviews;
 #[cfg(any(target_os = "macos", test))]
-use vibegrid_app_core::webmcp::PageMessage;
-use vibegrid_app_core::webmcp::{self, PaneTools};
+use vibegrid_app::webmcp::PageMessage;
+use vibegrid_app::webmcp::{self, PaneTools};
 
 pub const EVENT: &str = "vibegrid://browser-webmcp";
 /// The shim answers synchronously, so this only covers a wedged main thread.
@@ -302,7 +302,7 @@ mod channel {
             let handler: Retained<MessageHandler> = msg_send![super(handler), init];
             controller.addScriptMessageHandler_name(
                 ProtocolObject::from_ref(&*handler),
-                &NSString::from_str(vibegrid_app_core::webmcp::HANDLER_NAME),
+                &NSString::from_str(vibegrid_app::webmcp::HANDLER_NAME),
             );
             // The controller retains the handler for the webview's lifetime.
             std::mem::forget(handler);

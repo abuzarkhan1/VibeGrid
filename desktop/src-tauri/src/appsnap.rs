@@ -1,7 +1,7 @@
 //! AppSnap host: captures the frontmost app window on an explicit gesture,
 //! stages the PNG in the quick composer's capture root, and feeds the
 //! level-only audio trail to whichever window is listening. Window rules,
-//! caps and validation live in `vibegrid_app_core::appsnap`.
+//! caps and validation live in `vibegrid_app::appsnap`.
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -10,10 +10,8 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Window};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
-use vibegrid_app_core::appsnap::macos::{self, LevelTrailHandle, MicStatus};
-use vibegrid_app_core::appsnap::{
-    AppSnapError, CaptureMetadata, CaptureQueue, ErrorCode, WindowInfo,
-};
+use vibegrid_app::appsnap::macos::{self, LevelTrailHandle, MicStatus};
+use vibegrid_app::appsnap::{AppSnapError, CaptureMetadata, CaptureQueue, ErrorCode, WindowInfo};
 
 use crate::quick_composer::screenshots;
 
@@ -441,7 +439,7 @@ pub fn shortcut_pressed(app: &AppHandle, shortcut: Shortcut) -> bool {
 mod tests {
     use super::*;
     use std::cell::RefCell;
-    use vibegrid_app_core::appsnap::Bounds;
+    use vibegrid_app::appsnap::Bounds;
 
     fn window(id: u32, app: &str, frontmost: bool) -> WindowInfo {
         WindowInfo {

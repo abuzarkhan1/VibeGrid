@@ -379,7 +379,7 @@ function pillSettings(model: AgentModel): ModelSetting[] {
 
 function settingLabel(setting: ModelSetting): string {
   if (setting.id === "effort" || setting.id === "reasoning") return "Effort";
-  // Synara's Speed menu replaces the raw tier select once Ultrafast exists.
+  // VibeGrid's Speed menu replaces the raw tier select once Ultrafast exists.
   if (setting.id === "serviceTier" && speedTierOptions(setting)) return "Speed";
   return setting.label;
 }
@@ -399,7 +399,7 @@ const ULTRAFAST_ZAP_PATH =
   "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z";
 
 /**
- * Stacked-bolt Ultrafast badge, the SVG twin of Synara's UltrafastModeIcon:
+ * Stacked-bolt Ultrafast badge, the SVG twin of VibeGrid's UltrafastModeIcon:
  * a rear echo bolt with a gap cut where the foreground bolt overlaps it.
  */
 function UltrafastBadge({ className = "size-3.5" }: { className?: string }) {

@@ -104,7 +104,7 @@ afterEach(() => {
 });
 
 describe("UsagePage", () => {
-  it("renders a Synara-style card per provider with meters, pace, plan, and credits", async () => {
+  it("renders a VibeGrid-style card per provider with meters, pace, plan, and credits", async () => {
     state.usage = {
       "claude:default": okLimits("claude", {
         session: {
@@ -189,7 +189,7 @@ describe("UsagePage", () => {
     expect(container.textContent).not.toContain("Claude Code");
   });
 
-  it("labels unsigned and failed providers with Synara pills and details", async () => {
+  it("labels unsigned and failed providers with VibeGrid pills and details", async () => {
     state.usage = {
       "claude:default": {
         ...idleRateLimits("claude"),

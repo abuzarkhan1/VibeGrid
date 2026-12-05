@@ -114,7 +114,7 @@ fn connector_process_streams_notifications_through_the_tauri_bridge() {
         uuid::Uuid::new_v4().simple()
     )));
     let capability = directory.0.join("capability.json");
-    vibegrid_app_core::browser_vault::files::write_private(
+    vibegrid_app::browser_vault::files::write_private(
         &directory.0,
         &capability,
         &json!({

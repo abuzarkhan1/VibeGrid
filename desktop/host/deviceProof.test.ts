@@ -38,7 +38,7 @@ function prove(
 describe("device proofs", () => {
   it("signs the same string the desktop signs", () => {
     // Golden: the desktop's builder is tested against this same literal in
-    // `crates/app-core/src/remote/device_key.rs`, so the two ends cannot
+    // `crates/app/src/remote/device_key.rs`, so the two ends cannot
     // drift apart without a test failing on both sides.
     expect(
       proofMessage("files.create", '{"path":"/a"}', "env-1", 1_700_000_000, "j-1"),

@@ -106,7 +106,7 @@ impl CheckpointStore {
                 .map(|elapsed| elapsed.as_secs() as i64),
             head_reflog_entries: match pending.as_ref() {
                 Some(turn) => turn.head_reflog_entries,
-                None => vibegrid_app_core::checkpoint::head_reflog_count(&root).ok(),
+                None => vibegrid_app::checkpoint::head_reflog_count(&root).ok(),
             },
             head: if let Some(pending) = &pending {
                 pending.head.clone()
@@ -382,7 +382,7 @@ impl CheckpointStore {
         // A merge, pull or checkout moves HEAD without touching what the turn
         // authored, so the card stays undoable; a turn that committed its own
         // work does not, because that work is history now.
-        let moved_by_history = vibegrid_app_core::checkpoint::head_moved_only_by_history_since(
+        let moved_by_history = vibegrid_app::checkpoint::head_moved_only_by_history_since(
             &root,
             turn.head.as_deref(),
             head.as_deref(),
@@ -814,16 +814,16 @@ fn changes(root: &Path, turn: &RecordedTurn) -> Result<Vec<Change>, String> {
 /// keeps its full diff.
 /// Paths the turn did not author: history it merely started seeing.
 ///
-/// The rule itself lives in `vibegrid_app_core::checkpoint` so the desktop host and
+/// The rule itself lives in `vibegrid_app::checkpoint` so the desktop host and
 /// the native shell cannot drift: this is only the shape adapter.
 fn history_only_paths(
     root: &Path,
     turn: &RecordedTurn,
     changed: &BTreeSet<String>,
 ) -> Result<BTreeSet<String>, String> {
-    vibegrid_app_core::checkpoint::history_only_paths(
+    vibegrid_app::checkpoint::history_only_paths(
         root,
-        vibegrid_app_core::checkpoint::HistoryAttribution {
+        vibegrid_app::checkpoint::HistoryAttribution {
             head_before: turn.head.as_deref(),
             head_after: turn.head_after.as_deref(),
             before: turn.before.as_deref(),

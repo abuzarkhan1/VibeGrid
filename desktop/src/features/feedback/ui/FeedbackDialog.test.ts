@@ -84,7 +84,7 @@ describe("FeedbackDialog", () => {
     expect(upload).not.toBeNull();
     expect(upload.disabled).toBe(false);
   });
-  it("opens on Synara's categories with an empty, disabled form", async () => {
+  it("opens on VibeGrid's categories with an empty, disabled form", async () => {
     await render();
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.body.textContent).toContain("Share feedback");

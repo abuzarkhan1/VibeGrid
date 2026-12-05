@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
-use vibegrid_app_core::remote::{KeyringMachineTokens, MachineTokens};
+use vibegrid_app::remote::{KeyringMachineTokens, MachineTokens};
 
 pub struct RemoteConnections {
     store: Mutex<()>,
@@ -18,7 +18,7 @@ pub struct RemoteConnections {
     tunnels: Tunnels,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
     /// Per-machine link state; shared policy with the native host.
-    health: vibegrid_app_core::remote::reconnect::Monitor,
+    health: vibegrid_app::remote::reconnect::Monitor,
     auto_reconnect: std::sync::atomic::AtomicBool,
 }
 
@@ -29,7 +29,7 @@ impl Default for RemoteConnections {
             tokens: Box::new(KeyringMachineTokens),
             tunnels: Tunnels::default(),
             jobs: Mutex::new(HashMap::new()),
-            health: vibegrid_app_core::remote::reconnect::Monitor::default(),
+            health: vibegrid_app::remote::reconnect::Monitor::default(),
             auto_reconnect: std::sync::atomic::AtomicBool::new(true),
         }
     }
@@ -44,7 +44,7 @@ impl RemoteConnections {
         self.auto_reconnect
             .load(std::sync::atomic::Ordering::Relaxed)
     }
-    pub fn health(&self) -> HashMap<String, vibegrid_app_core::remote::reconnect::MachineHealth> {
+    pub fn health(&self) -> HashMap<String, vibegrid_app::remote::reconnect::MachineHealth> {
         self.health.all()
     }
     /// Record a link failure and decide whether to try again.
@@ -54,7 +54,7 @@ impl RemoteConnections {
             return None;
         }
         let attempt = self.health.note_failure(machine, error)?;
-        Some(vibegrid_app_core::remote::reconnect::backoff(attempt))
+        Some(vibegrid_app::remote::reconnect::backoff(attempt))
     }
 }
 
@@ -242,7 +242,7 @@ fn rpc(
         }
     };
     let status = response.status();
-    let edge = vibegrid_app_core::remote::failure::EdgeHeaders::new(
+    let edge = vibegrid_app::remote::failure::EdgeHeaders::new(
         response.header("cf-mitigated"),
         response.header("cf-ray"),
         response.header("server"),
@@ -260,10 +260,10 @@ fn rpc(
 
 fn parse_rpc_response(
     status: u16,
-    edge: &vibegrid_app_core::remote::failure::EdgeHeaders,
+    edge: &vibegrid_app::remote::failure::EdgeHeaders,
     bytes: &[u8],
 ) -> Result<Value, String> {
-    use vibegrid_app_core::remote::failure::{classify, RemoteFailure};
+    use vibegrid_app::remote::failure::{classify, RemoteFailure};
     if bytes.len() as u64 > MAX_RESPONSE_BYTES {
         return Err(RemoteFailure::Host {
             status,
@@ -403,14 +403,14 @@ pub fn remote_pair_tunnel(
     hostname: String,
     code: String,
 ) -> Result<Machine, String> {
-    let hostname = vibegrid_app_core::remote::tunnel::hostname(&hostname)?;
+    let hostname = vibegrid_app::remote::tunnel::hostname(&hostname)?;
     let trimmed = name.trim().chars().take(100).collect::<String>();
     let device_name = if trimmed.is_empty() {
         remote_ssh::device_name()
     } else {
         trimmed.clone()
     };
-    let paired = vibegrid_app_core::remote::tunnel::exchange(
+    let paired = vibegrid_app::remote::tunnel::exchange(
         &format!("https://{hostname}"),
         &device_name,
         &code,
@@ -496,7 +496,7 @@ pub fn remote_request(
     if machine.token.is_empty() {
         return Err("The machine credential is missing. Add this machine again.".into());
     }
-    use vibegrid_app_core::remote::reconnect;
+    use vibegrid_app::remote::reconnect;
     // Each attempt asks for a fresh lease: a revival replaces the dead tunnel.
     let result = loop {
         let tunnel_lease = match machine.ssh.as_ref() {
@@ -836,11 +836,11 @@ pub fn remote_health(state: State<'_, RemoteConnections>) -> Vec<Value> {
         .into_iter()
         .map(|(id, health)| {
             let (state, attempt) = match health.link {
-                vibegrid_app_core::remote::reconnect::Link::Online => ("online", None),
-                vibegrid_app_core::remote::reconnect::Link::Reviving { attempt } => {
+                vibegrid_app::remote::reconnect::Link::Online => ("online", None),
+                vibegrid_app::remote::reconnect::Link::Reviving { attempt } => {
                     ("reviving", Some(attempt))
                 }
-                vibegrid_app_core::remote::reconnect::Link::Offline => ("offline", None),
+                vibegrid_app::remote::reconnect::Link::Offline => ("offline", None),
             };
             json!({
                 "id": id,
@@ -926,7 +926,7 @@ mod tests {
 
     #[test]
     fn json_rpc_responses_keep_transport_failure_categories() {
-        use vibegrid_app_core::remote::failure::EdgeHeaders;
+        use vibegrid_app::remote::failure::EdgeHeaders;
         let edge = EdgeHeaders::new(Some("challenge"), Some("ray-id"), Some("cloudflare"));
         assert_eq!(
             parse_rpc_response(403, &edge, b"<title>Just a moment...</title>").unwrap_err(),
@@ -1046,7 +1046,7 @@ mod tests {
             r#"[{"id":"old","name":"server","endpoint":"https://host.example","environmentId":"env","token":"private"}]"#,
         )
         .unwrap();
-        let tokens = vibegrid_app_core::remote::MemoryTokens::default();
+        let tokens = vibegrid_app::remote::MemoryTokens::default();
         let machines = read(&path, &tokens).unwrap();
         assert_eq!(machines[0].token, "private");
         let on_disk = std::fs::read_to_string(&path).unwrap();

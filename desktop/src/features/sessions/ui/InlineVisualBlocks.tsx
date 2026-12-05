@@ -558,7 +558,7 @@ function Calculator({
   );
   const compiled = useMemo(() => {
     // Outputs may reference input ids and earlier output ids; compile each
-    // output against the growing set, in order (Synara's calculator does the
+    // output against the growing set, in order (VibeGrid's calculator does the
     // same). Positional results cover outputs without an id.
     const variables = new Set(block.inputs.map((entry) => entry.id));
     return block.outputs.map((output) => {

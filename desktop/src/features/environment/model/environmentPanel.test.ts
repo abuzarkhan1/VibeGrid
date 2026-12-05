@@ -16,7 +16,7 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-// Synara's per-section defaults: everything on except the two widget
+// VibeGrid's per-section defaults: everything on except the two widget
 // sections it ships off, so the card stays a compact row list.
 const DEFAULT_VISIBLE: EnvironmentSectionVisibility = {
   actions: true,
@@ -36,7 +36,7 @@ const DEFAULT_VISIBLE: EnvironmentSectionVisibility = {
 };
 
 describe("environment sections", () => {
-  it("starts with every registered section visible in Synara order", () => {
+  it("starts with every registered section visible in VibeGrid order", () => {
     expect(environmentSections.map((section) => [section.id, section.label])).toEqual([
       ["actions", "Actions"],
       ["servers", "Local Servers"],
@@ -55,7 +55,7 @@ describe("environment sections", () => {
     ]);
   });
 
-  it("starts with Synara's compact default: instructions and notepad off", () => {
+  it("starts with VibeGrid's compact default: instructions and notepad off", () => {
     expect(loadEnvironmentSectionVisibility()).toEqual(DEFAULT_VISIBLE);
     expect(visibleEnvironmentSections().map((section) => section.id)).toEqual([
       "actions",

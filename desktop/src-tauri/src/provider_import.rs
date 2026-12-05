@@ -1,13 +1,13 @@
 //! Bring existing Claude Code and Codex conversations into VibeGrid as resumable
 //! desktop sessions. Discovery and transcript parsing live once in
-//! `vibegrid-app-core`; these commands resolve the account home, call core, and apply
+//! `vibegrid-app`; these commands resolve the account home, call core, and apply
 //! the result into the desktop session store. Dedupe is provider + conversation.
 
 use std::collections::HashSet;
 
 use serde::Serialize;
 use tauri::{AppHandle, State};
-use vibegrid_app_core::provider_import::{self, ImportSession};
+use vibegrid_app::provider_import::{self, ImportSession};
 
 use crate::session_store::SessionStore;
 
@@ -85,7 +85,7 @@ pub fn provider_import_apply(
     }
     let path = provider_import::transcript_path(&provider, &home, &provider_id)?;
     let parsed = provider_import::parse_transcript_with_attachments(&provider, &path)?;
-    let blocks = vibegrid_app_core::store::transcript_blocks(&parsed.transcript.rows)?;
+    let blocks = vibegrid_app::store::transcript_blocks(&parsed.transcript.rows)?;
     let session = provider_import::discover(&provider, &home)?
         .into_iter()
         .find(|entry| entry.provider_id == provider_id)

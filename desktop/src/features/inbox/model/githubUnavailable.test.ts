@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { githubFixFor } from "./githubUnavailable";
 
-// These are the sentences `crates/app-core/src/github_failure.rs` produces.
+// These are the sentences `crates/app/src/github_failure.rs` produces.
 const NOT_INSTALLED =
   "GitHub CLI (`gh`) is not installed. Install it with `brew install gh` (or your package manager), then try again.";
 const NOT_AUTHENTICATED =

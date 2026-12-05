@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-use vibegrid_app_core::computer_use::{
+use vibegrid_app::computer_use::{
     validate_action_input, ActionDelivery, ActionInput, ActionKind, ActionRequest,
     ComputerUseError, GrantRequest, TargetWindow,
 };
@@ -240,16 +240,16 @@ fn post_action_kind(platform: &str) -> ActionKind {
 }
 
 fn action_receipt(
-    observation: vibegrid_app_core::computer_use::Observation,
+    observation: vibegrid_app::computer_use::Observation,
     verify: bool,
-    verification: impl FnOnce() -> Result<vibegrid_app_core::computer_use::Observation, String>,
+    verification: impl FnOnce() -> Result<vibegrid_app::computer_use::Observation, String>,
 ) -> Value {
     act_response(observation, verify.then(verification))
 }
 
 fn act_response(
-    observation: vibegrid_app_core::computer_use::Observation,
-    verification: Option<Result<vibegrid_app_core::computer_use::Observation, String>>,
+    observation: vibegrid_app::computer_use::Observation,
+    verification: Option<Result<vibegrid_app::computer_use::Observation, String>>,
 ) -> Value {
     match verification {
         None => json!({
@@ -276,7 +276,7 @@ fn ensure_grant(
     host: &ComputerUseHost,
     session: &str,
     caller: &str,
-    observed: &vibegrid_app_core::computer_use::ObservedWindow,
+    observed: &vibegrid_app::computer_use::ObservedWindow,
     kind: ActionKind,
     mutating: bool,
 ) -> Result<String, String> {
@@ -340,7 +340,7 @@ fn live_grant(
 }
 
 fn approval_message(
-    observed: &vibegrid_app_core::computer_use::ObservedWindow,
+    observed: &vibegrid_app::computer_use::ObservedWindow,
     mutating: bool,
 ) -> String {
     let app = if observed.app_name.trim().is_empty() {
@@ -689,7 +689,7 @@ mod tests {
 
     #[test]
     fn action_receipt_survives_a_failed_post_action_read() {
-        use vibegrid_app_core::computer_use::{Observation, ObservationContent};
+        use vibegrid_app::computer_use::{Observation, ObservationContent};
 
         let target = target_from(&json!({
             "windowId": 42,
@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn post_action_read_is_not_claimed_as_effect_verification() {
-        use vibegrid_app_core::computer_use::{Observation, ObservationContent};
+        use vibegrid_app::computer_use::{Observation, ObservationContent};
 
         let target = target_from(&json!({
             "windowId": 42,

@@ -66,8 +66,6 @@ mod macos_background;
 mod mcp;
 mod mcp_connectors;
 mod menu;
-mod mobile_access;
-mod mobile_router;
 mod notes;
 mod notifications;
 mod observability;
@@ -347,7 +345,6 @@ pub fn run() {
             browser_vault::commands::start_idle_guard(app.handle());
             mcp_connectors::init(app.handle())?;
             external_access::init(app.handle())?;
-            mobile_access::init(app.handle())?;
             reminders::init(app.handle());
             checkpoint::init(app.handle())?;
             menu::install(app.handle())?;
@@ -377,14 +374,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_icon::app_icon_set,
-            mobile_access::mobile_status,
-            mobile_access::mobile_configure,
-            mobile_access::mobile_invite,
-            mobile_access::mobile_cancel_invite,
-            mobile_access::mobile_revoke,
-            mobile_access::mobile_publish,
-            mobile_access::mobile_reply,
-            mobile_access::mobile_push,
             computer_use::computer_use_status,
             computer_use::computer_use_request_approval,
             computer_use::computer_use_grant,

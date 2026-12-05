@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("usage page matches Synara's card and meter metrics", async ({ page }) => {
+test("usage page matches VibeGrid's card and meter metrics", async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
     localStorage.setItem("vibegrid.settingsSection", "usage");

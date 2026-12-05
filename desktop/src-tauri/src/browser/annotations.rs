@@ -14,7 +14,7 @@ use super::webviews::BrowserWebviews;
 const BOOTSTRAP: &str = include_str!("annotation_script.js");
 const CALL_TIMEOUT: Duration = Duration::from_secs(8);
 
-// Threat-model note: unlike Synara's Electron preload (isolated world plus an
+// Threat-model note: unlike VibeGrid's Electron preload (isolated world plus an
 // ephemeral token), this picker is eval-injected into the page and exposes
 // `window.__vibeAnnotations`. A hostile page can replace `collect` and feed
 // fabricated annotations into the prompt. That risk is accepted by design:

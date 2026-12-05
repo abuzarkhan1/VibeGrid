@@ -25,7 +25,7 @@ export async function requestThreadRecap(input: {
   newMaterial: string;
   currentState?: string;
 }): Promise<string> {
-  // Cost note: unlike Synara's out-of-band server generation, this hidden
+  // Cost note: unlike VibeGrid's out-of-band server generation, this hidden
   // turn runs on the real session — its tokens are billed to the session's
   // usage and its prompt + reply join the thread's provider context. The
   // surface-visibility gate in useThreadRecap keeps it to sessions the user

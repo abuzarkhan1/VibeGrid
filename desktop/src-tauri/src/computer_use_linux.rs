@@ -26,7 +26,7 @@ use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-use vibegrid_app_core::computer_use::{
+use vibegrid_app::computer_use::{
     deny_reason, ActionInput, ActionKind, ComputerUseError, ObservedWindow, ScreenBounds,
     TargetWindow, UiElement,
 };
@@ -267,8 +267,8 @@ impl ObservationBackend for LinuxBackend {
 
     fn execute_action(
         &self,
-        permit: &vibegrid_app_core::computer_use::ActionPermit,
-        action: &vibegrid_app_core::computer_use::ActionRequest,
+        permit: &vibegrid_app::computer_use::ActionPermit,
+        action: &vibegrid_app::computer_use::ActionRequest,
         permit_current: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<(), ComputerUseError> {
         if action.kind.is_read_only() {

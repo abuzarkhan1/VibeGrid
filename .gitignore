@@ -63,8 +63,6 @@ Desktop.ini
 
 # Separate local project (its own git repo) — never commit into this repo
 /orca/
-/synara/
-*synara*
 
 # Local agent tooling and generated OpenCode MCP config
 /.perch/

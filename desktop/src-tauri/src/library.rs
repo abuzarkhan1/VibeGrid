@@ -1,5 +1,5 @@
 //! Tauri commands for the per-project, git-versioned Library. All storage and
-//! git logic lives in `vibegrid_app_core::library`; these commands only resolve the
+//! git logic lives in `vibegrid_app::library`; these commands only resolve the
 //! app-data root for a project and forward. Secrets never leave the host.
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Manager};
-use vibegrid_app_core::library::{
+use vibegrid_app::library::{
     self as core, LibraryCommit, LibraryEntry, LibrarySearchResult, LibraryStatus,
 };
 

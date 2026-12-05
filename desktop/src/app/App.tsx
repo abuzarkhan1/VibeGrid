@@ -1,12 +1,11 @@
 import { RemoteNotice } from "../features/remote-notice/RemoteNotice";
 import { trackFeature, trackFeatureAction, trackSessionStarted, trackTurnOutcome } from "../features/telemetry/telemetry";
 import { sessionConversationPage } from "../features/agent-app/model/sessionConversation";
-import { useMobileWorkspace } from "../features/mobile/hooks/useMobileWorkspace";
 import { useExternalWorkspace } from "../features/external/hooks/useExternalWorkspace";
 import {
   hasMobileAttachments,
   mobileAttachments,
-} from "../features/mobile/model/mobileAttachments";
+} from "../features/external/model/mobileAttachments";
 import {
   applyMobileChoice,
   mobileWorkspaceChoice,
@@ -14,7 +13,7 @@ import {
   mobileNewSession,
   mobileProjectId,
   mobileQuestionReply,
-} from "../features/mobile/model/mobileWorkspace";
+} from "../features/external/model/mobileWorkspace";
 import { readVibeConversation } from "../features/vibes/model/vibeConversation";
 import {
   resumeVibeUsageLimit,
@@ -1174,7 +1173,7 @@ type SubmitOptions = ComposerTurnOptions & {
   /**
    * A provider-only continuation: deliver the prompt without appending a user
    * block (or its draft/queue side effects). Resume and quit auto-continue
-   * ride this path so the chat gains no message (Synara hidden continuation).
+   * ride this path so the chat gains no message (VibeGrid hidden continuation).
    */
   hiddenPrompt?: boolean;
 };
@@ -10999,11 +10998,6 @@ function Workspace({
     );
     return { sessionId: session.id };
   };
-  useMobileWorkspace({
-    sessions,
-    defaultRuntimeMode: sessionDefaults?.runtimeMode,
-    command: workspaceCommand,
-  });
   useExternalWorkspace({ sessions, command: workspaceCommand });
 
   const appReceipts = useRef(
@@ -12562,7 +12556,7 @@ function Workspace({
         // re-arm it, even when the old quit note is still the last block.
         pendingAutoContinue.current.delete(id);
         // Hidden provider-only continuation: no chat message, and the cold
-        // cache gate never holds an automatic resume (Synara #2121 exclusion).
+        // cache gate never holds an automatic resume (VibeGrid #2121 exclusion).
         onSubmit(id, TURN_RESUME_INPUT, [], {
           coldCacheBypass: true,
           hiddenPrompt: true,
@@ -12701,7 +12695,7 @@ function Workspace({
   const onStop = useCallback(
     (sessionId: string, managed = false) => {
       pendingAutoContinue.current.delete(sessionId);
-      // Stopping is an explicit abort: Synara pauses the goal here too, and a
+      // Stopping is an explicit abort: VibeGrid pauses the goal here too, and a
       // resume is the user's call, never the loop's.
       void setSessionGoalPaused(sessionId, true).catch(() => undefined);
       dropGoalContinuations(sessionId);
@@ -12968,7 +12962,7 @@ function Workspace({
       if (remoteProjectFor(session.cwd)) return false;
       if (!isLiveHarness(session.harness)) return false;
       if (isThreadRecapInFlight(sessionId)) return false;
-      // Queued user work always wins over a resume (Synara reactor rule):
+      // Queued user work always wins over a resume (VibeGrid reactor rule):
       // drain it first; the resume stays available once the queue settles.
       if (session.queuedMessages?.length) {
         onResumeQueue(sessionId);

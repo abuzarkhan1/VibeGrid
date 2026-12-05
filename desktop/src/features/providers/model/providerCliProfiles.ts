@@ -2,7 +2,7 @@ import type { HarnessId } from "../../sessions/model/session";
 
 /**
  * Stable, shell-neutral command names for provider profiles. Mirrors
- * crates/app-core/src/provider/cli_profiles.rs; the host reconciles the
+ * crates/app/src/provider/cli_profiles.rs; the host reconciles the
  * same names into executable shims.
  */
 

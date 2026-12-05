@@ -23,7 +23,7 @@ test("a picked accent recolors plates and orange marks everywhere", async ({
   const link = page.locator("[data-link]");
   const usage = page.locator("[data-usage]");
 
-  // Default keeps the monochrome plates and Synara's orange marks.
+  // Default keeps the monochrome plates and VibeGrid's orange marks.
   await expect(toggle).toHaveCSS("background-color", INK);
   await expect(primary).toHaveCSS("background-color", INK);
   await expect(primary).toHaveCSS("color", "rgb(17, 17, 17)");

@@ -26,7 +26,7 @@ use objc2_web_kit::{
     WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
 use serde::Serialize;
-use vibegrid_app_core::browser_vault::cookies::{self, Cookie, PropertyValue, SameSite};
+use vibegrid_app::browser_vault::cookies::{self, Cookie, PropertyValue, SameSite};
 
 use crate::browser::capture::{self, CaptureSink};
 
@@ -299,7 +299,7 @@ fn set_cookie(
         secure: false,
         http_only: true,
         same_site: SameSite::Lax,
-        expires_unix: Some(vibegrid_app_core::time::now_ms() as i64 / 1000 + 3600),
+        expires_unix: Some(vibegrid_app::time::now_ms() as i64 / 1000 + 3600),
     };
     let dictionary: Retained<NSMutableDictionary> = NSMutableDictionary::new();
     for (key, value) in cookies::properties(&cookie) {
@@ -365,7 +365,7 @@ pub fn run() -> Result<Report, String> {
     unsafe { configuration.setWebsiteDataStore(&store) };
     let controller = unsafe { configuration.userContentController() };
 
-    let capture_script = vibegrid_app_core::browser_vault::capture::script(
+    let capture_script = vibegrid_app::browser_vault::capture::script(
         "window.webkit.messageHandlers.vaultCapture.postMessage(payload)",
     );
     let user_script = unsafe {
@@ -424,9 +424,9 @@ pub fn run() -> Result<Report, String> {
     let _ = eval(&webview, clear, PAGE_TIMEOUT);
     let submitted_before = server.count("/submitted");
 
-    let fill_origin = vibegrid_app_core::browser_vault::store::normalize_origin(&login_url)?;
+    let fill_origin = vibegrid_app::browser_vault::store::normalize_origin(&login_url)?;
     let fill_script =
-        vibegrid_app_core::browser_vault::fill::script(&fill_origin, FILL_USERNAME, FILL_PASSWORD);
+        vibegrid_app::browser_vault::fill::script(&fill_origin, FILL_USERNAME, FILL_PASSWORD);
     let fill_returned = eval(&webview, &fill_script, PAGE_TIMEOUT)?;
     let fill_returned_ok = serde_json::from_str::<serde_json::Value>(&fill_returned)
         .map(|value| value["filledUsername"] == true && value["filledPassword"] == true)

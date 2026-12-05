@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 describe("feedback categories", () => {
-  it("offers the same six report types as Synara", () => {
+  it("offers the same six report types as VibeGrid", () => {
     expect(FEEDBACK_CATEGORIES.map((option) => option.value)).toEqual([
       "bug",
       "session",

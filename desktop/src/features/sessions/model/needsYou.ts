@@ -145,7 +145,7 @@ function queueSignal(
     const reply = latestReply(session.blocks);
     // Key on the newest block of any role: a finished turn that produced no
     // assistant text must still produce a fresh key, or a dismissal would
-    // swallow the next completion too (Synara keys on the turn identity).
+    // swallow the next completion too (VibeGrid keys on the turn identity).
     const newest = session.blocks[session.blocks.length - 1];
     return {
       kind: "unread",

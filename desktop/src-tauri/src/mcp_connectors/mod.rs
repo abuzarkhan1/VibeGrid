@@ -1,6 +1,6 @@
 //! Tauri glue for remote MCP connectors: bridge capability minting, the
 //! provider CLI registrar, the system-browser opener and the UI event. The
-//! host itself lives in `vibegrid_app_core::mcp_connectors::host` so GPUI shares
+//! host itself lives in `vibegrid_app::mcp_connectors::host` so GPUI shares
 //! the same sign-in, storage and proxy code.
 
 pub mod commands;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
-use vibegrid_app_core::mcp_connectors::{
+use vibegrid_app::mcp_connectors::{
     host::{ConnectRequest, ConnectorEvents, ConnectorHost, ConnectorRegistrar},
     tokens::KeyringTokens,
     ConnectorView,
@@ -91,14 +91,14 @@ impl ConnectorRegistrar for CliRegistrar {
         let sidecar = sidecar_binary_named(SIDECAR_STEM)
             .ok_or_else(|| "The connector sidecar is missing from this build.".to_string())?;
         let config =
-            vibegrid_app_core::mcp_connectors::registration::provider_config(&sidecar, capability);
-        vibegrid_app_core::mcp_connectors::registration::register(cwd, name, &config, &|provider| {
+            vibegrid_app::mcp_connectors::registration::provider_config(&sidecar, capability);
+        vibegrid_app::mcp_connectors::registration::register(cwd, name, &config, &|provider| {
             self.binary_path(provider)
         })
     }
 
     fn unregister(&self, name: &str, cwd: &Path) {
-        vibegrid_app_core::mcp_connectors::registration::unregister(cwd, name, &|provider| {
+        vibegrid_app::mcp_connectors::registration::unregister(cwd, name, &|provider| {
             self.binary_path(provider)
         });
     }

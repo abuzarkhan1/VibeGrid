@@ -18,7 +18,7 @@ async function boot(page: Page, order: string[] = []) {
 const launcherRows = (page: Page) =>
   dock(page).locator("[data-workspace-launcher] [data-open-panel]");
 
-test("offers Synara's six panes in order", async ({ page }) => {
+test("offers VibeGrid's six panes in order", async ({ page }) => {
   await boot(page);
   await expect(launcherRows(page)).toHaveCount(6);
   await expect

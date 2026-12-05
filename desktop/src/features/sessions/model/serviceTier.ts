@@ -1,5 +1,5 @@
 /**
- * Pure Codex service-tier rules, ported from Synara:
+ * Pure Codex service-tier rules, adapted from a reference implementation:
  * - `resolveCodexServiceTier` (apps/server/src/codexServiceTier.ts)
  * - the codex branch of `buildNextProviderOptions` (apps/web/src/providerModelOptions.ts)
  * - the model-switch reset `switchingAwayFromUltrafast`
@@ -61,7 +61,7 @@ export function normalizeServiceTier(
 }
 
 /**
- * Synara's `switchingAwayFromUltrafast`: the live context runs ultrafast and
+ * VibeGrid's `switchingAwayFromUltrafast`: the live context runs ultrafast and
  * the turn targets a different model. Ultrafast is model-scoped, so the turn
  * must not inherit it silently.
  */
@@ -94,7 +94,7 @@ export function resolveCodexServiceTier(
 }
 
 /**
- * The codex branch of Synara's `buildNextProviderOptions`: a Fast control
+ * The codex branch of VibeGrid's `buildNextProviderOptions`: a Fast control
  * patch selects a speed explicitly (Standard or Fast) and strips any
  * service tier; an ultrafast result strips the legacy Fast toggle. VibeGrid
  * expresses Codex speed through `serviceTier` alone, so the Fast toggle is
@@ -168,7 +168,7 @@ export type SpeedTierOption = {
   description: string;
 };
 
-/** Synara's locale fallbacks for the Speed menu (chat:speed*Description). */
+/** VibeGrid's locale fallbacks for the Speed menu (chat:speed*Description). */
 const SPEED_DESCRIPTIONS = {
   standard: "Default speed",
   fast: "Faster responses, more usage",
@@ -177,7 +177,7 @@ const SPEED_DESCRIPTIONS = {
 
 /**
  * The Standard/Fast/Ultrafast Speed trio for a Codex serviceTier setting that
- * advertises ultrafast (Synara ComposerUltrafastMenu). Fast is omitted when
+ * advertises ultrafast (VibeGrid ComposerUltrafastMenu). Fast is omitted when
  * the model does not support it — Ultrafast-only models keep Standard.
  * Returns null for settings without ultrafast, which keep the generic select.
  * Unknown extra tiers pass through after the trio.

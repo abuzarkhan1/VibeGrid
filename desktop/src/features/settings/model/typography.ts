@@ -159,7 +159,7 @@ export function baseFontSizeCssVariables(
   } as const;
 }
 
-/* Synara's derived scale (getAppTypographyScale): one base px value drives
+/* VibeGrid's derived scale (getAppTypographyScale): one base px value drives
    every UI and chat step, with a per-step floor. */
 const APP_TYPE_MAX = BASE_FONT_SIZE_MAX + 2;
 

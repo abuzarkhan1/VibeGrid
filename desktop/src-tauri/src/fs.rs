@@ -4761,9 +4761,7 @@ fn gh_run(root: &Path, args: &[&str], allow_empty: bool) -> Result<String, Strin
         allow_empty,
         |args, allow_empty| gh_run_raw(root, args, allow_empty),
     )
-    .map_err(|error| {
-        vibegrid_app_core::github_failure::classify(&error, SystemTime::now()).message()
-    })
+    .map_err(|error| vibegrid_app::github_failure::classify(&error, SystemTime::now()).message())
 }
 
 fn github_rate_limit_error(
@@ -4863,7 +4861,7 @@ fn parse_github_rate_limit_backoff(json: &str) -> Result<Option<SystemTime>, Str
 
 fn gh_run_raw(root: &Path, args: &[&str], allow_empty: bool) -> Result<String, String> {
     let program = crate::harness::resolve_gui_binary("gh")
-        .ok_or_else(|| vibegrid_app_core::github_failure::GhFailure::NotInstalled.message())?;
+        .ok_or_else(|| vibegrid_app::github_failure::GhFailure::NotInstalled.message())?;
     let mut cmd = Command::new(&program);
     cmd.current_dir(root)
         .args(args)
@@ -4875,7 +4873,7 @@ fn gh_run_raw(root: &Path, args: &[&str], allow_empty: bool) -> Result<String, S
     crate::hide_window_console(&mut cmd);
     let output = cmd.output().map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
-            vibegrid_app_core::github_failure::GhFailure::NotInstalled.message()
+            vibegrid_app::github_failure::GhFailure::NotInstalled.message()
         } else {
             error.to_string()
         }

@@ -373,7 +373,7 @@ pub fn session_upsert(
         return Err("blocks must be an array".into());
     }
     if let Some(turn_state) = &session.turn_state {
-        if vibegrid_app_core::turn_lifecycle::TurnState::parse(turn_state).is_none() {
+        if vibegrid_app::turn_lifecycle::TurnState::parse(turn_state).is_none() {
             return Err("turnState must be a known turn lifecycle state".into());
         }
     }
@@ -2490,7 +2490,7 @@ pub(crate) fn imported_provider_ids(
 /// with the current time.
 pub(crate) fn import_provider_session(
     conn: &Connection,
-    session: &vibegrid_app_core::provider_import::ImportSession,
+    session: &vibegrid_app::provider_import::ImportSession,
     blocks: Value,
 ) -> rusqlite::Result<(String, bool)> {
     if let Some(id) = imported_session_id(conn, &session.provider, &session.provider_id)? {
@@ -5106,7 +5106,7 @@ mod tests {
 #[cfg(test)]
 mod provider_import_tests {
     use super::*;
-    use vibegrid_app_core::provider_import::ImportSession;
+    use vibegrid_app::provider_import::ImportSession;
 
     fn imported(provider: &str, id: &str) -> ImportSession {
         ImportSession {
@@ -5214,8 +5214,7 @@ fn chat_workspace_cleanup(app: &tauri::AppHandle, session_id: &str) {
     let Ok(data) = tauri::Manager::path(app).app_data_dir() else {
         return;
     };
-    if let Err(error) = vibegrid_app_core::chat_workspace::remove_chat_workspace(&data, session_id)
-    {
+    if let Err(error) = vibegrid_app::chat_workspace::remove_chat_workspace(&data, session_id) {
         eprintln!("Chat workspace cleanup will need a retry: {error}");
     }
 }

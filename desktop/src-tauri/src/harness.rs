@@ -1265,7 +1265,7 @@ pub(crate) fn provider_shims_path(app: &AppHandle) -> Result<PathBuf, String> {
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?;
-    Ok(vibegrid_app_core::provider::cli_profiles::shims_dir(&root))
+    Ok(vibegrid_app::provider::cli_profiles::shims_dir(&root))
 }
 
 /// The PATH a VibeGrid terminal starts with: profile shims first, then the
@@ -1289,15 +1289,15 @@ pub fn provider_shims_sync(
     app: AppHandle,
     host: State<'_, HarnessHost>,
     accounts: Vec<ShimAccountInput>,
-) -> Result<Vec<vibegrid_app_core::provider::cli_profiles::SyncedShim>, String> {
+) -> Result<Vec<vibegrid_app::provider::cli_profiles::SyncedShim>, String> {
     let mut shims = Vec::new();
     for input in accounts {
-        let Some(kind) = vibegrid_app_core::provider::Kind::parse(&input.provider) else {
+        let Some(kind) = vibegrid_app::provider::Kind::parse(&input.provider) else {
             continue;
         };
         if !matches!(
             kind,
-            vibegrid_app_core::provider::Kind::Claude | vibegrid_app_core::provider::Kind::Codex
+            vibegrid_app::provider::Kind::Claude | vibegrid_app::provider::Kind::Codex
         ) || input.id == DEFAULT_PROVIDER_ACCOUNT_ID
         {
             continue;
@@ -1313,7 +1313,7 @@ pub fn provider_shims_sync(
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_else(|| kind.binary_name().into()),
         };
-        shims.push(vibegrid_app_core::provider::cli_profiles::ShimAccount {
+        shims.push(vibegrid_app::provider::cli_profiles::ShimAccount {
             provider: kind,
             id: input.id,
             label: input.label,
@@ -1323,12 +1323,12 @@ pub fn provider_shims_sync(
         });
     }
     let dir = provider_shims_path(&app)?;
-    vibegrid_app_core::provider::cli_profiles::sync_shims(&dir, &shims)
+    vibegrid_app::provider::cli_profiles::sync_shims(&dir, &shims)
 }
 
 /// The web reads these exact strings as the account's sign-in state.
-fn auth_status_value(state: vibegrid_app_core::provider::auth_status::AuthState) -> &'static str {
-    use vibegrid_app_core::provider::auth_status::AuthState;
+fn auth_status_value(state: vibegrid_app::provider::auth_status::AuthState) -> &'static str {
+    use vibegrid_app::provider::auth_status::AuthState;
     match state {
         AuthState::Authenticated => "authenticated",
         AuthState::Unauthenticated => "unauthenticated",
@@ -1336,9 +1336,9 @@ fn auth_status_value(state: vibegrid_app_core::provider::auth_status::AuthState)
     }
 }
 
-fn auth_status_provider(provider: &str) -> Option<vibegrid_app_core::provider::Kind> {
-    vibegrid_app_core::provider::Kind::parse(provider)
-        .filter(|kind| vibegrid_app_core::provider::auth_status::status_args(*kind).is_some())
+fn auth_status_provider(provider: &str) -> Option<vibegrid_app::provider::Kind> {
+    vibegrid_app::provider::Kind::parse(provider)
+        .filter(|kind| vibegrid_app::provider::auth_status::status_args(*kind).is_some())
 }
 
 /// The provider's own CLI under an account's profile, resolved exactly like a
@@ -1347,12 +1347,12 @@ fn account_cli(
     app: &AppHandle,
     host: &HarnessHost,
     provider: &str,
-    kind: vibegrid_app_core::provider::Kind,
+    kind: vibegrid_app::provider::Kind,
     account_id: Option<String>,
-) -> Result<(vibegrid_app_core::accounts::Profile, PathBuf), String> {
+) -> Result<(vibegrid_app::accounts::Profile, PathBuf), String> {
     let account_id = account_id.filter(|id| id != DEFAULT_PROVIDER_ACCOUNT_ID);
     if let Some(id) = &account_id {
-        vibegrid_app_core::accounts::validate_id(id)?;
+        vibegrid_app::accounts::validate_id(id)?;
     }
     let binary = match host.runtime_binary_path(provider) {
         Some(path) => {
@@ -1365,7 +1365,7 @@ fn account_cli(
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?;
-    let profile = vibegrid_app_core::accounts::Profile::new(
+    let profile = vibegrid_app::accounts::Profile::new(
         account_id.as_deref().unwrap_or(DEFAULT_PROVIDER_ACCOUNT_ID),
         &root,
     );
@@ -1386,7 +1386,7 @@ pub fn provider_auth_status(
     };
     let (profile, binary) = account_cli(&app, &host, &provider, kind, account_id)?;
     Ok(Some(auth_status_value(
-        vibegrid_app_core::provider::auth_status::probe(kind, &profile, &binary),
+        vibegrid_app::provider::auth_status::probe(kind, &profile, &binary),
     )))
 }
 
@@ -1398,14 +1398,14 @@ pub fn provider_plugins_list(
     host: State<'_, HarnessHost>,
     provider: String,
     account_id: Option<String>,
-) -> Result<Option<Vec<vibegrid_app_core::provider::plugin_discovery::PluginDescriptor>>, String> {
-    let Some(kind) = vibegrid_app_core::provider::Kind::parse(&provider)
-        .filter(|kind| vibegrid_app_core::provider::plugin_discovery::list_args(*kind).is_some())
+) -> Result<Option<Vec<vibegrid_app::provider::plugin_discovery::PluginDescriptor>>, String> {
+    let Some(kind) = vibegrid_app::provider::Kind::parse(&provider)
+        .filter(|kind| vibegrid_app::provider::plugin_discovery::list_args(*kind).is_some())
     else {
         return Ok(None);
     };
     let (profile, binary) = account_cli(&app, &host, &provider, kind, account_id)?;
-    vibegrid_app_core::provider::plugin_discovery::probe(kind, &profile, &binary).map(Some)
+    vibegrid_app::provider::plugin_discovery::probe(kind, &profile, &binary).map(Some)
 }
 
 #[tauri::command(async)]
@@ -1484,7 +1484,7 @@ fn apply_claude_artifacts(cmd: &mut Command, provider: Option<&str>, enabled: bo
     if provider != Some("claude") {
         return;
     }
-    vibegrid_app_core::provider::with_claude_artifact_opt_in(
+    vibegrid_app::provider::with_claude_artifact_opt_in(
         cmd,
         enabled,
         std::env::var_os("CLAUDE_CODE_ARTIFACT").as_deref(),
@@ -4021,7 +4021,7 @@ mod tests {
 
     #[test]
     fn auth_status_is_answered_only_for_providers_with_a_status_command() {
-        use vibegrid_app_core::provider::Kind;
+        use vibegrid_app::provider::Kind;
         assert_eq!(auth_status_provider("claude"), Some(Kind::Claude));
         assert_eq!(auth_status_provider("codex"), Some(Kind::Codex));
         assert_eq!(auth_status_provider("cursor"), None);
@@ -4031,7 +4031,7 @@ mod tests {
 
     #[test]
     fn auth_status_values_match_the_web_contract() {
-        use vibegrid_app_core::provider::auth_status::AuthState;
+        use vibegrid_app::provider::auth_status::AuthState;
         assert_eq!(auth_status_value(AuthState::Authenticated), "authenticated");
         assert_eq!(
             auth_status_value(AuthState::Unauthenticated),

@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use uuid::Uuid;
-use vibegrid_app_core::computer_use::{
+use vibegrid_app::computer_use::{
     ActionDelivery, ActionInput, ActionKind, ActionRequest, ComputerUseError, Grant, GrantRequest,
     Observation, ObservationContent, TargetWindow, UiElement,
 };
@@ -196,7 +196,7 @@ fn open_textedit_document() -> Result<(PathBuf, String, TargetWindow), String> {
     let deadline = Instant::now() + TIMEOUT;
     loop {
         let target = autoreleasepool(|_| {
-            let window = vibegrid_app_core::appsnap::macos::list_windows(&[])
+            let window = vibegrid_app::appsnap::macos::list_windows(&[])
                 .into_iter()
                 .find(|window| window.title == title)?;
             if window.bundle_id.as_deref() != Some("com.apple.TextEdit") || window.owner_pid <= 0 {
@@ -222,7 +222,7 @@ fn open_textedit_document() -> Result<(PathBuf, String, TargetWindow), String> {
 }
 
 fn document_window_exists(title: &str, target: &TargetWindow) -> bool {
-    vibegrid_app_core::appsnap::macos::find_window_by_id(target.window_id)
+    vibegrid_app::appsnap::macos::find_window_by_id(target.window_id)
         .map(|window| {
             window.bundle_id.as_deref() == Some("com.apple.TextEdit") && window.title == *title
         })
@@ -234,7 +234,7 @@ fn focus_proof_webview(webview: &WebviewWindow, target_pid: i32) -> Result<(), S
     let own_pid = std::process::id() as i32;
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        if vibegrid_app_core::appsnap::macos::frontmost()
+        if vibegrid_app::appsnap::macos::frontmost()
             .is_some_and(|app| app.pid == own_pid && app.pid != target_pid)
         {
             return Ok(());
@@ -410,7 +410,7 @@ fn capture_png_verified(content: &ObservationContent) -> bool {
     let Ok(bytes) = BASE64.decode(png_base64) else {
         return false;
     };
-    if bytes.len() > vibegrid_app_core::appsnap::MAX_CAPTURE_BYTES {
+    if bytes.len() > vibegrid_app::appsnap::MAX_CAPTURE_BYTES {
         return false;
     }
     let Ok(mut reader) = png::Decoder::new(std::io::Cursor::new(bytes)).read_info() else {
@@ -713,7 +713,7 @@ async fn exercise(app: AppHandle, webview: WebviewWindow) -> Report {
             report.element_press_returned = receipt(&pressed, ActionKind::Click);
             let own_pid = std::process::id() as i32;
             report.background_delivery_kept_focus = report.element_press_returned
-                && vibegrid_app_core::appsnap::macos::frontmost()
+                && vibegrid_app::appsnap::macos::frontmost()
                     .is_some_and(|app| app.pid == own_pid && app.pid != target.pid);
             let mut dismiss_request = action(ActionKind::KeyPress);
             dismiss_request.input = ActionInput::Key {

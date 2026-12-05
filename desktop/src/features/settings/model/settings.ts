@@ -55,7 +55,7 @@ export type SettingsSection = {
  * The rail's sections, grouped. Each one renders its own page from `ui/pages/`,
  * so the shell only owns navigation, the header and search.
  *
- * Where Synara's 22-section rail lands here, so a future port does not add the
+ * Where VibeGrid's 22-section rail lands here, so a future port does not add the
  * same surface twice:
  *   profile      — none: VibeGrid has no account of its own; identity is the
  *                  provider login on the Accounts page.
@@ -96,9 +96,9 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     group: "app",
     label: "Connections",
     description:
-      "Run agents on your other machines, and pair your phone with this desktop.",
+      "Run agents on your other machines.",
     keywords:
-      "ssh remote host machine server environment always on mobile phone iphone qr pair router",
+      "ssh remote host machine server environment always on",
   },
   {
     id: "appearance",
@@ -240,12 +240,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     section: "general",
     label: "Operator controls",
     keywords: "privacy policy signed pause feature provider revision remote",
-  },
-  {
-    id: "mobile-access",
-    section: "connections",
-    label: "Your phones",
-    keywords: "mobile phone iphone qr pair code router device",
   },
   {
     id: "remote-auto-reconnect",

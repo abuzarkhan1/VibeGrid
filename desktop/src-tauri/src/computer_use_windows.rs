@@ -54,7 +54,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SM_YVIRTUALSCREEN, SW_RESTORE,
 };
 
-use vibegrid_app_core::computer_use::{
+use vibegrid_app::computer_use::{
     deny_reason, ActionInput, ActionKind, ComputerUseError, ObservedWindow, ScreenBounds,
     TargetWindow, UiElement,
 };
@@ -208,7 +208,7 @@ impl ObservationBackend for WindowsBackend {
         }
         let pixels = capture_target_window(target, width, height)?;
         let png = encode_png(&pixels, width as u32, height as u32)?;
-        if png.len() > vibegrid_app_core::appsnap::MAX_CAPTURE_BYTES {
+        if png.len() > vibegrid_app::appsnap::MAX_CAPTURE_BYTES {
             return Err(ComputerUseError::ObservationTooLarge);
         }
         use base64::Engine as _;
@@ -221,8 +221,8 @@ impl ObservationBackend for WindowsBackend {
 
     fn execute_action(
         &self,
-        permit: &vibegrid_app_core::computer_use::ActionPermit,
-        action: &vibegrid_app_core::computer_use::ActionRequest,
+        permit: &vibegrid_app::computer_use::ActionPermit,
+        action: &vibegrid_app::computer_use::ActionRequest,
         permit_current: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<(), ComputerUseError> {
         if action.kind.is_read_only() {

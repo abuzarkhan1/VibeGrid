@@ -85,7 +85,7 @@ def main() -> int:
         )
         token = json.loads(paired.stdout)["token"]
         environment = subprocess.run(
-            ["cargo", "test", "-p", "vibegrid-app-core",
+            ["cargo", "test", "-p", "vibegrid-app",
              "e2e_against_a_real_host", "--", "--ignored", "--nocapture"],
             cwd=ROOT,
             env={**os.environ, "VIBEGRID_E2E_URL": url, "VIBEGRID_E2E_TOKEN": token},

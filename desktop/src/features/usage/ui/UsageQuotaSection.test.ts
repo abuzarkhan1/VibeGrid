@@ -67,7 +67,7 @@ function codexCard(): Element {
 }
 
 describe("UsageQuotaSection", () => {
-  it("renders the Synara usage cards with remaining meters, pace and banked resets", async () => {
+  it("renders the VibeGrid usage cards with remaining meters, pace and banked resets", async () => {
     await render(codexLimits());
 
     const card = codexCard();

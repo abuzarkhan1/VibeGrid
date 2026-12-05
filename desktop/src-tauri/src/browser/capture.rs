@@ -56,8 +56,7 @@ define_class!(
             let Some(text) = body.downcast_ref::<NSString>() else {
                 return;
             };
-            let Some(captured) =
-                vibegrid_app_core::browser_vault::capture::parse(&text.to_string())
+            let Some(captured) = vibegrid_app::browser_vault::capture::parse(&text.to_string())
             else {
                 return;
             };
@@ -158,7 +157,7 @@ mod tests {
 
     #[test]
     fn the_capture_script_posts_to_the_registered_handler_name() {
-        let script = vibegrid_app_core::browser_vault::capture::script(&format!(
+        let script = vibegrid_app::browser_vault::capture::script(&format!(
             "window.webkit.messageHandlers.{HANDLER_NAME}.postMessage(payload)"
         ));
         assert!(script.contains(HANDLER_NAME));

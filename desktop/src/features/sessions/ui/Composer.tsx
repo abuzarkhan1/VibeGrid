@@ -1858,7 +1858,7 @@ export function Composer({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       // Enter on an empty draft resumes the interrupted turn, exactly like
-      // the Play button (Synara ChatView's empty-submit intercept).
+      // the Play button (VibeGrid ChatView's empty-submit intercept).
       if (
         onResume &&
         resumeOffered &&
@@ -2781,7 +2781,7 @@ function FileMentionRuns({
 
 // Resume takes Stop's place, so it ignores clicks this long after Stop
 // leaves: a repeated Stop click must not resume the task it just stopped
-// (Synara ChatComposerFooter STOP_LANDED_RESUME_GUARD_MS).
+// (VibeGrid ChatComposerFooter STOP_LANDED_RESUME_GUARD_MS).
 export const STOP_LANDED_RESUME_GUARD_MS = 500;
 
 export function ComposerAction({

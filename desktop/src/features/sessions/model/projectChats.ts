@@ -168,7 +168,7 @@ export function projectChatEntries(input: ProjectChatsInput): ProjectChatsResult
   let started: StartedSessions;
   if (input.nestChildThreads) {
     // Pinned sessions detach from their creator's rail but keep their own
-    // children, as Synara's detachedIds do for pinned threads.
+    // children, as VibeGrid's detachedIds do for pinned threads.
     const detachedIds = new Set(
       visible.filter((session) => session.pinned).map((session) => session.id),
     );

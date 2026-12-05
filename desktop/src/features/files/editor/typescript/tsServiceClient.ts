@@ -85,7 +85,7 @@ type Pending = {
   reject: (error: Error) => void;
 };
 
-// Bounds mirrored from the Synara reference (languageService.ts): a wedged
+// Bounds mirrored from the VibeGrid reference (languageService.ts): a wedged
 // worker must fail its requests and be replaced, never hang editors forever.
 const REQUEST_TIMEOUT_MS = 15_000;
 const STALL_TIMEOUT_MS = 60_000;

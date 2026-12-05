@@ -4,7 +4,6 @@ import {
 import {
   ConnectionsSettings,
 } from "../../connections/ui/ConnectionsSettings";
-import { MobileSettings } from "../../mobile/ui/MobileSettings";
 import {
   RotateCcw,
   Search,
@@ -249,7 +248,6 @@ export function SettingsView({
     connections: (
       <div className="flex flex-col gap-10">
         <ConnectionsSettings />
-        <MobileSettings />
       </div>
     ),
     appearance: <AppearancePage appearance={appearance} />,

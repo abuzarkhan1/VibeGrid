@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 use tauri::{AppHandle, Manager, State};
-use vibegrid_app_core::diagnostics::{self, AppInfo, Buffer, Bundle};
+use vibegrid_app::diagnostics::{self, AppInfo, Buffer, Bundle};
 
 static BUFFER: OnceLock<Mutex<Buffer>> = OnceLock::new();
 static STARTED: OnceLock<Instant> = OnceLock::new();
@@ -27,12 +27,7 @@ fn home() -> Option<String> {
 pub(crate) fn record_error(code: &str, message: &str) {
     let home = home();
     let mut buffer = buffer().lock().unwrap_or_else(|error| error.into_inner());
-    buffer.record(
-        code,
-        message,
-        home.as_deref(),
-        vibegrid_app_core::time::now_ms(),
-    );
+    buffer.record(code, message, home.as_deref(), vibegrid_app::time::now_ms());
 }
 
 /// Frontend warnings and errors land in the same ring as host failures.
@@ -70,7 +65,7 @@ pub async fn diagnostics_export(
         .map(|buffer| buffer.snapshot())
         .unwrap_or_default();
     let bundle = Bundle {
-        created_ms: vibegrid_app_core::time::now_ms(),
+        created_ms: vibegrid_app::time::now_ms(),
         app: AppInfo::new(&app.package_info().version.to_string(), uptime_s),
         providers: diagnostics::provider_rows(harness.binary_paths()),
         state,

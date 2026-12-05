@@ -1,7 +1,7 @@
 // Programmatic worker-health ladder for orchestration workers. Pure rules,
 // independent of the lead model: a stuck worker is nudged, then interrupted and
 // re-dispatched, then flagged "needs you" once automatic recovery is exhausted.
-// Mirrors crates/app-core/src/worker_health.rs; the clock is a parameter so
+// Mirrors crates/app/src/worker_health.rs; the clock is a parameter so
 // tests never sleep.
 
 export const HEALTH_INTERVAL_MS = 60_000;

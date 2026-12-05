@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { thumbprint, verifyDeviceProof, type DevicePublicJwk, type DeviceProof } from "./deviceProof";
 
 // The desktop signs, the host verifies. The file is written by
-// `crates/app-core/src/remote/device_key.rs`'s signing path and asserted by
+// `crates/app/src/remote/device_key.rs`'s signing path and asserted by
 // that side too, so one signature is checked by two independent implementations
 // of the same canonical string. If either drifts, one of the two tests fails.
 /** The fixture was signed once, so it is verified against its own moment: the

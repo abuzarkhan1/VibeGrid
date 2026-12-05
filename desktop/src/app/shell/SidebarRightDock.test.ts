@@ -307,7 +307,7 @@ it("shows the centered launcher when every panel is closed", async () => {
   ).toEqual(["files"]);
 });
 
-it("renders the launcher as Synara's subtle row column", async () => {
+it("renders the launcher as VibeGrid's subtle row column", async () => {
   localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
   diffStats.value = { files: 2, additions: 10, deletions: 3 };
   await act(async () =>
@@ -342,7 +342,7 @@ it("renders the launcher as Synara's subtle row column", async () => {
   expect(column.querySelectorAll("[data-open-panel]").length).toBe(6);
 });
 
-it("offers the six reference panes in Synara's order and words", async () => {
+it("offers the six reference panes in VibeGrid's order and words", async () => {
   localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
   diffStats.value = { files: 2, additions: 10, deletions: 3 };
   await act(async () =>
@@ -613,7 +613,7 @@ it("opens the background pane from the Environment card's dock request", async (
   localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
   const onTabChange = vi.fn();
   await act(async () => render({ onTabChange }));
-  // The launcher stays Synara's six: background is context-only.
+  // The launcher stays VibeGrid's six: background is context-only.
   expect(
     launcherRows(container).some((row) => row.dataset.openPanel === "background"),
   ).toBe(false);

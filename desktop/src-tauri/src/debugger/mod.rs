@@ -1,6 +1,6 @@
 //! The Node.js debugger surface: a checksum-pinned vscode-js-debug adapter,
 //! a bounded DAP client, and launch/attach sessions driven by frontend
-//! polling (`debug_poll`). Port of Synara's editor debug stack.
+//! polling (`debug_poll`). Adapted from a reference implementation of editor debug stack.
 
 pub(crate) mod dap;
 pub(crate) mod installer;

@@ -88,7 +88,7 @@ pub fn diagnostics_consent_set_enabled(app: tauri::AppHandle, enabled: bool) -> 
 #[tauri::command]
 pub fn analytics_identity(
     app: tauri::AppHandle,
-) -> Option<vibegrid_app_core::feedback::InstallationIdentity> {
+) -> Option<vibegrid_app::feedback::InstallationIdentity> {
     identity_raw(&app)
 }
 
@@ -99,9 +99,7 @@ pub(crate) fn crash_enabled(app: &tauri::AppHandle) -> bool {
     state(app).crash
 }
 
-fn identity_raw(
-    app: &tauri::AppHandle,
-) -> Option<vibegrid_app_core::feedback::InstallationIdentity> {
+fn identity_raw(app: &tauri::AppHandle) -> Option<vibegrid_app::feedback::InstallationIdentity> {
     if !analytics_enabled(app.clone()) {
         return None;
     }
@@ -113,7 +111,7 @@ fn identity_raw(
     let stored = std::fs::read_to_string(&path)
         .ok()
         .and_then(|raw| {
-            serde_json::from_str::<vibegrid_app_core::feedback::InstallationIdentity>(&raw).ok()
+            serde_json::from_str::<vibegrid_app::feedback::InstallationIdentity>(&raw).ok()
         })
         .filter(|identity| {
             !identity.installation_id.is_empty() && !identity.installation_key.is_empty()
@@ -121,7 +119,7 @@ fn identity_raw(
     if let Some(identity) = stored {
         return Some(identity);
     }
-    let identity = vibegrid_app_core::feedback::InstallationIdentity {
+    let identity = vibegrid_app::feedback::InstallationIdentity {
         installation_id: uuid::Uuid::new_v4().to_string(),
         installation_key: uuid::Uuid::new_v4().to_string() + &uuid::Uuid::new_v4().to_string(),
     };

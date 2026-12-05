@@ -28,7 +28,7 @@ describe("host request policy", () => {
     // Two lists of the same decision can only drift apart silently: the desktop
     // would send a change with no id, or mint an id the host never replays.
     const source = readFileSync(
-      new URL("../crates/app-core/src/remote/retry.rs", import.meta.url),
+      new URL("../crates/app/src/remote/retry.rs", import.meta.url),
       "utf8",
     );
     const list = (name: string) => {

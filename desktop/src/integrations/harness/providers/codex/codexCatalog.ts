@@ -30,7 +30,7 @@ const REASONING_LABELS: Record<string, string> = {
   ultra: "Ultra",
 };
 
-/** Synara's speed-tier labels; unknown tiers keep their catalog name/id. */
+/** VibeGrid's speed-tier labels; unknown tiers keep their catalog name/id. */
 const TIER_LABELS: Record<string, string> = {
   ultrafast: "Ultrafast",
   priority: "Fast",

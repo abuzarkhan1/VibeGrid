@@ -40,7 +40,7 @@ function FindButton({
   );
 }
 
-/** Synara's in-terminal find bar: a small floating field over the grid. */
+/** VibeGrid's in-terminal find bar: a small floating field over the grid. */
 export function TerminalFindBar({
   query,
   caseSensitive,

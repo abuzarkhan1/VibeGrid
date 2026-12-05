@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * drives it in a DOM with a fake message handler.
  */
 const source = readFileSync(
-  resolve(process.cwd(), "crates/app-core/assets/webmcp-shim.js"),
+  resolve(process.cwd(), "crates/app/assets/webmcp-shim.js"),
   "utf8",
 );
 

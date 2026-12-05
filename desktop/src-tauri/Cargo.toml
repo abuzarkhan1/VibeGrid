@@ -63,8 +63,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 fs2 = "0.4"
-vibegrid-app-core = { path = "../crates/app-core" }
-vibegrid-mobile-link = { path = "../crates/mobile-link" }
+vibegrid-app = { path = "../crates/app" }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 tokio = { version = "1", features = ["sync", "time"] }
 if-addrs = "0.15"

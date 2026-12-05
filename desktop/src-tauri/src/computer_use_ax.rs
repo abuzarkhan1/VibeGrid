@@ -37,7 +37,7 @@ use objc2_core_foundation::{
     CFArray, CFBoolean, CFGetTypeID, CFIndex, CFNumber, CFRetained, CFString, CFType, ConcreteType,
 };
 use objc2_foundation::NSString;
-use vibegrid_app_core::computer_use::{ScreenBounds, TargetWindow, UiElement};
+use vibegrid_app::computer_use::{ScreenBounds, TargetWindow, UiElement};
 
 /// Nodes the walk may visit before it stops, recorded or not.
 const MAX_VISITED: usize = 1_500;
@@ -851,7 +851,7 @@ mod tests {
     /// one inspection never answers more controls than the contract allows, and
     /// visiting more nodes than it records is what makes that possible.
     const _: () = {
-        assert!(MAX_RECORDED <= vibegrid_app_core::computer_use::MAX_ELEMENTS_INSPECTED);
+        assert!(MAX_RECORDED <= vibegrid_app::computer_use::MAX_ELEMENTS_INSPECTED);
         assert!(MAX_VISITED >= MAX_RECORDED);
     };
 }

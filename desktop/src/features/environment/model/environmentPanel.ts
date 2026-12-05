@@ -25,7 +25,7 @@ export type EnvironmentSection = {
   label: string;
 };
 
-/** Synara's panel order, with VibeGrid's artifact outputs ahead of the editor. */
+/** VibeGrid's panel order, with VibeGrid's artifact outputs ahead of the editor. */
 export const environmentSections: readonly EnvironmentSection[] = [
   { id: "actions", label: "Actions" },
   { id: "servers", label: "Local Servers" },
@@ -47,7 +47,7 @@ export type EnvironmentSectionVisibility = Record<EnvironmentSectionId, boolean>
 
 const VISIBILITY_KEY = "vibegrid.environmentSectionVisibility";
 
-/** Synara's defaults: every section on except the two widget sections it
+/** VibeGrid's defaults: every section on except the two widget sections it
  * ships off, so the card stays a compact row list until the user opts in. */
 const OFF_BY_DEFAULT: ReadonlySet<EnvironmentSectionId> = new Set([
   "instructions",

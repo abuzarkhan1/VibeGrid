@@ -174,7 +174,7 @@ const TOP_SESSIONS: TopRow[] = [
   },
   {
     key: "session-c",
-    project: "synara",
+    project: "vibegrid",
     modelId: "claude-opus-4-5",
     provider: "claude",
     durationMs: 1_900_000,
@@ -192,8 +192,8 @@ const TOP_PROJECTS: TopRow[] = [
     totals: totals({ turns: 79, input: 76_000, output: 34_000, cacheRead: 420_000, cacheWrite: 20_000, usageNotReported: 0, reportedCost: 0 }),
   },
   {
-    key: "synara",
-    project: "synara",
+    key: "vibegrid",
+    project: "vibegrid",
     durationMs: 4_100_000,
     lastActive: NOW - 26 * 3_600_000,
     totals: totals({ turns: 44, input: 30_000, output: 18_000, cacheRead: 150_000, cacheWrite: 0, usageNotReported: 0, reportedCost: 0 }),

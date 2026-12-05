@@ -1,6 +1,6 @@
 // FILE: sessionNesting.ts
 // Purpose: Multi-level sidebar nesting for agent-created sessions. Port of
-//          Synara's Sidebar.logic.ts `nestAgentCreatedThreadEntries` and
+//          VibeGrid's Sidebar.logic.ts `nestAgentCreatedThreadEntries` and
 //          helpers (PR #2114): a depth-first walk that hangs each created
 //          session under its creator in the same project, annotated for
 //          stem-guide rendering, with fold, detach and cycle rules.
@@ -45,7 +45,7 @@ export function sessionCreatorId(
   return startedSessionCaller(session.id, listedIds);
 }
 
-/** One sidebar row annotated for depth-first rendering, as Synara's SidebarProjectEntry. */
+/** One sidebar row annotated for depth-first rendering, as VibeGrid's SidebarProjectEntry. */
 export type NestedSessionEntry = {
   session: SessionSummary;
   /** Nesting level (0 = top level). */

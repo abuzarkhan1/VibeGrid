@@ -1,5 +1,5 @@
 use tauri::AppHandle;
-use vibegrid_app_core::feedback::{self, Client, InstallationIdentity, ThreadContext};
+use vibegrid_app::feedback::{self, Client, InstallationIdentity, ThreadContext};
 
 fn same_origin(feedback: &str, analytics: &str) -> bool {
     match (url::Url::parse(feedback), url::Url::parse(analytics)) {
@@ -27,7 +27,7 @@ pub async fn feedback_submit(
         context,
         client,
         &version,
-        vibegrid_app_core::time::now_ms(),
+        vibegrid_app::time::now_ms(),
     )?;
     let endpoint = feedback::endpoint()?;
     if installation.is_some() {

@@ -211,7 +211,7 @@ fs.writeFileSync(output, "windows sidecar");
 
 test("connector Unicode folding is available on every target", () => {
   const manifest = fs.readFileSync(
-    path.join(__dirname, "..", "crates", "vibegrid-app-core", "Cargo.toml"),
+    path.join(__dirname, "..", "crates", "vibegrid-app", "Cargo.toml"),
     "utf8",
   );
   const section = (name) => {

@@ -75,7 +75,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
-  // Notes and Project instructions are opt-in by default (Synara parity), so
+  // Notes and Project instructions are opt-in by default (VibeGrid parity), so
   // enable every section here and let the visibility tests narrow from there.
   localStorage.setItem(
     "vibegrid.environmentSectionVisibility",
@@ -335,7 +335,7 @@ describe("environment panel", () => {
     );
   });
 
-  it("lays out the Synara card rows with live git data", async () => {
+  it("lays out the VibeGrid card rows with live git data", async () => {
     withDiffStats({ files: 2, additions: 12, deletions: 3 });
     render({ cwd: "/Users/me/diff-project", session: SESSION });
     await flushPromises();

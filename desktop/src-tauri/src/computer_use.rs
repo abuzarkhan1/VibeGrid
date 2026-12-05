@@ -22,14 +22,14 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 #[cfg(all(unix, any(target_os = "macos", test)))]
 use std::os::unix::fs::PermissionsExt;
 #[cfg(any(target_os = "macos", test))]
-use vibegrid_app_core::appsnap::WindowInfo;
+use vibegrid_app::appsnap::WindowInfo;
 #[cfg(target_os = "macos")]
-use vibegrid_app_core::appsnap::{AppSnapError, ErrorCode};
+use vibegrid_app::appsnap::{AppSnapError, ErrorCode};
 #[cfg(any(target_os = "macos", test))]
-use vibegrid_app_core::computer_use::ActionDelivery;
+use vibegrid_app::computer_use::ActionDelivery;
 #[cfg(any(target_os = "macos", test))]
-use vibegrid_app_core::computer_use::ScreenBounds;
-use vibegrid_app_core::computer_use::{
+use vibegrid_app::computer_use::ScreenBounds;
+use vibegrid_app::computer_use::{
     deny_reason, validate_grant_request, ActionExecutor, ActionInput, ActionKind, ActionPermit,
     ActionRequest, AuthorizationState, AuthorizationStatus, ComputerUseError, Grant, GrantRequest,
     Observation, ObservationContent, ObservedWindow, TargetWindow, UiElement,
@@ -1074,7 +1074,7 @@ mod macos_backend {
         }
 
         fn permission_granted(&self) -> bool {
-            vibegrid_app_core::appsnap::macos::screen_recording_granted()
+            vibegrid_app::appsnap::macos::screen_recording_granted()
         }
 
         fn accessibility_permission_granted(&self) -> bool {
@@ -1084,7 +1084,7 @@ mod macos_backend {
         fn list_targets(&self) -> Result<Vec<ObservedWindow>, ComputerUseError> {
             autoreleasepool(|_| {
                 let own_pid = std::process::id() as i32;
-                Ok(vibegrid_app_core::appsnap::macos::list_windows(&[])
+                Ok(vibegrid_app::appsnap::macos::list_windows(&[])
                     .into_iter()
                     .filter_map(|window: WindowInfo| {
                         let bundle_id = window.bundle_id?;
@@ -1124,7 +1124,7 @@ mod macos_backend {
         ) -> Result<Option<ObservedWindow>, ComputerUseError> {
             autoreleasepool(|_| {
                 let Some(window) =
-                    vibegrid_app_core::appsnap::macos::find_window_by_id(target.window_id)
+                    vibegrid_app::appsnap::macos::find_window_by_id(target.window_id)
                 else {
                     return Ok(None);
                 };
@@ -1169,7 +1169,7 @@ mod macos_backend {
             let workspace = CaptureWorkspace::new(&root)?;
             let path = workspace.directory.join("capture.png");
             (|| {
-                let metadata = vibegrid_app_core::appsnap::macos::capture_window(
+                let metadata = vibegrid_app::appsnap::macos::capture_window(
                     target.window_id,
                     &workspace.directory,
                     &path,
@@ -1179,7 +1179,7 @@ mod macos_backend {
                     return Err(ComputerUseError::TargetNotFound);
                 }
                 let bytes =
-                    vibegrid_app_core::appsnap::read_capture(&path).map_err(map_appsnap_error)?;
+                    vibegrid_app::appsnap::read_capture(&path).map_err(map_appsnap_error)?;
                 Ok((metadata.width, metadata.height, BASE64.encode(bytes)))
             })()
         }
@@ -1578,8 +1578,8 @@ mod macos_backend {
         }
 
         fn exact_window_focused(&self, target: &TargetWindow) -> Result<bool, ComputerUseError> {
-            let frontmost_pid = vibegrid_app_core::appsnap::macos::frontmost().map(|app| app.pid);
-            let current_window_id = vibegrid_app_core::appsnap::macos::current_window_id(&[]);
+            let frontmost_pid = vibegrid_app::appsnap::macos::frontmost().map(|app| app.pid);
+            let current_window_id = vibegrid_app::appsnap::macos::current_window_id(&[]);
             Ok(focused_window_matches(
                 target,
                 frontmost_pid,
@@ -1595,7 +1595,7 @@ mod macos_backend {
             if self.find_target(target)?.is_none() {
                 return Err(ComputerUseError::TargetNotFound);
             }
-            let previous = vibegrid_app_core::appsnap::macos::frontmost();
+            let previous = vibegrid_app::appsnap::macos::frontmost();
             let application =
                 NSRunningApplication::runningApplicationWithProcessIdentifier(target.pid)
                     .ok_or(ComputerUseError::TargetNotFound)?;
@@ -3638,7 +3638,7 @@ mod tests {
 
         assert!(matches!(
             host.action(&click, "main", "session-a").unwrap().content,
-            vibegrid_app_core::computer_use::ObservationContent::Action {
+            vibegrid_app::computer_use::ObservationContent::Action {
                 action: ActionKind::Click,
                 ..
             }
@@ -4032,13 +4032,13 @@ mod tests {
     #[test]
     fn exact_target_requires_matching_window_owner_and_bundle() {
         let target = target();
-        let window = vibegrid_app_core::appsnap::WindowInfo {
+        let window = vibegrid_app::appsnap::WindowInfo {
             id: 42,
             owner_pid: 200,
             app_name: "Notes".into(),
             bundle_id: Some("com.example.notes".into()),
             title: "Exact note".into(),
-            bounds: vibegrid_app_core::appsnap::Bounds {
+            bounds: vibegrid_app::appsnap::Bounds {
                 x: 0.0,
                 y: 0.0,
                 width: 100.0,

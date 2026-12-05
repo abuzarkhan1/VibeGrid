@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use vibegrid_app_core::browser_vault::files::{read_private, write_private};
-use vibegrid_app_core::external::tools_catalog;
+use vibegrid_app::browser_vault::files::{read_private, write_private};
+use vibegrid_app::external::tools_catalog;
 
 const CREDENTIAL_FILE: &str = "external.json";
 const DEFAULT_PROTOCOL: &str = "2024-11-05";

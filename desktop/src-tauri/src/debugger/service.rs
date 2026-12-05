@@ -1,6 +1,6 @@
 //! Owns actual upstream DAP processes: one launch/attach session per project
 //! at a time, an event log drained by frontend polling, and bounded child
-//! process teardown. Port of Synara's `editor/debugService.ts`.
+//! process teardown. Adapted from a reference implementation of `editor/debugService.ts`.
 
 use super::dap::{DapConnection, DapInbound};
 use super::installer::ensure_debug_adapter;

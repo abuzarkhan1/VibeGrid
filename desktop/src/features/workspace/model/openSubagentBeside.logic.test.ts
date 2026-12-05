@@ -135,7 +135,7 @@ describe("resolveSubagentBesidePlan", () => {
         readLink,
       }),
     ).toEqual({ kind: "focus-pane", tabId: "tab", paneId: "pane-a", targetKey: childA });
-    // Sessions on screen focus too, the way Synara focuses any thread leaf.
+    // Sessions on screen focus too, the way VibeGrid focuses any thread leaf.
     expect(
       resolveSubagentBesidePlan({
         targetKey: "parent",

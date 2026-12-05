@@ -1,4 +1,4 @@
-// Port of Synara's openSubagentThread.logic.ts (PR #2116, SYN-142) onto
+// Adapted from a reference implementation of openSubagentThread.logic.ts (PR #2116, SYN-142) onto
 // VibeGrid's n-ary split tree. Decides where a delegated run opens. A subagent
 // never replaces the surface that launched it: it opens as the right pane of a
 // split beside its launcher (the parent session, or the subagent above it when
@@ -12,7 +12,7 @@
 // (see subagentTabKey in layout.ts). The pane that shows one is a read-only
 // SubagentTabSource tab, live only.
 //
-// Geometry adaptation: Synara's binary tree caps subdivision at depth < 2 and
+// Geometry adaptation: VibeGrid's binary tree caps subdivision at depth < 2 and
 // only nests perpendicular splits. VibeGrid groups are n-ary, so the depth cap
 // becomes a MIN_SIZE check on the leaf's rect (each half must keep at least
 // MIN_SIZE of the tab), and the planner still nests perpendicular rather than

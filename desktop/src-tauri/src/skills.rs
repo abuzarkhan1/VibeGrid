@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::dirs_home;
 use crate::fs::expand_home;
-use vibegrid_app_core::skills::{claude_plugin_policy_allows, PluginPolicyEntry};
+use vibegrid_app::skills::{claude_plugin_policy_allows, PluginPolicyEntry};
 
 const MAX_SKILLS: usize = 5_000;
 const MAX_FRONTMATTER_BYTES: usize = 16 * 1024;
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn tauri_claude_plugin_discovery_enforces_account_policy_and_provider_settings() {
-        use vibegrid_app_core::skills::{PluginPolicyEntry, PluginTrust};
+        use vibegrid_app::skills::{PluginPolicyEntry, PluginTrust};
 
         let project = tmp("proj-claude-policy");
         let home = tmp("home-claude-policy");

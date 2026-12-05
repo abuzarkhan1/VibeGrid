@@ -1,6 +1,6 @@
 // FILE: turnResume.ts
 // Purpose: Pure resume decisions for the composer — what Resume continues,
-//          and when the composer may offer it (Synara turnResume.ts +
+//          and when the composer may offer it (VibeGrid turnResume.ts +
 //          ChatView.logic.ts shouldOfferComposerResume, ported to the flat
 //          client-store session).
 // Layer: Sessions model (pure; React and the Rust host only render/enforce).
@@ -24,7 +24,7 @@ import type { HarnessEvent } from "../../../integrations/harness/core/types";
 /**
  * The provider-only continuation prompt. The old provider process is gone,
  * so the agent re-checks the workspace instead of assuming its last command
- * finished (Synara ProviderCommandReactor TURN_RESUME_INPUT).
+ * finished (VibeGrid ProviderCommandReactor TURN_RESUME_INPUT).
  */
 export const TURN_RESUME_INPUT =
   "Continue the interrupted task from the existing conversation and working state. First verify which operations have already completed; avoid repeating them and resume the remaining work.";

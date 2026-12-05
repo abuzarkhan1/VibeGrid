@@ -1,7 +1,7 @@
 //! The vscode-js-debug adapter runtime: downloaded once per app-data state
 //! directory, pinned by version and archive hash, extracted through a narrow
 //! tar reader. A partial, stale, or modified install is replaced rather than
-//! trusted. Port of Synara's `editor/debugAdapterInstaller.ts`.
+//! trusted. Adapted from a reference implementation of `editor/debugAdapterInstaller.ts`.
 
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
@@ -73,7 +73,7 @@ fn parse_octal(header: &[u8]) -> Option<u64> {
 }
 
 /// Narrow extractor for the checksum-pinned upstream tar: no links, devices,
-/// or path traversal. Mirrors Synara's in-memory parser entry by entry.
+/// or path traversal. Mirrors VibeGrid's in-memory parser entry by entry.
 fn extract_tar_gz(archive: &[u8], destination: &Path) -> Result<(), String> {
     let mut tar = GzDecoder::new(archive);
     let mut expanded = Vec::new();

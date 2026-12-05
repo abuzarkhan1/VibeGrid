@@ -5,7 +5,7 @@ async function load(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Secondary", exact: true }).waitFor();
 }
 
-test("shared primitives carry Synara's control metrics", async ({ page }) => {
+test("shared primitives carry VibeGrid's control metrics", async ({ page }) => {
   await load(page);
 
   const button = page.getByRole("button", { name: "Secondary", exact: true });

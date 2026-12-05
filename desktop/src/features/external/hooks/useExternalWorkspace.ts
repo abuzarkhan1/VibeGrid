@@ -8,7 +8,7 @@ import {
 import {
   mobileMessages,
   mobileProjectId,
-} from "../../mobile/model/mobileWorkspace";
+} from "../model/mobileWorkspace";
 import { projectName } from "../../../shared/lib/paths";
 import type { Session } from "../../sessions/model/session";
 

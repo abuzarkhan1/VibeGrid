@@ -67,7 +67,7 @@
   );
   /* Structural separators: use border-stroke, divide-stroke, or bg-stroke. */
   --color-stroke: color-mix(in srgb, var(--color-content) 7%, transparent);
-  /* Synara's hairline role: 4% ink on dark; the light block raises it to 5%. */
+  /* VibeGrid's hairline role: 4% ink on dark; the light block raises it to 5%. */
   --color-border: color-mix(in srgb, var(--color-content) 4%, transparent);
   /* Interactive fills keep their dark-theme contrast but use gentler ink in
      light mode. Prefer these over content opacity for selected/raised UI. */
@@ -96,11 +96,11 @@
     var(--color-content) var(--selection-emphasis-strength),
     transparent
   );
-  /* Synara's palette: the near-white plate on dark, near-black on light,
-     with the synara orange reserved for links, focus and live marks. */
+  /* VibeGrid's palette: the near-white plate on dark, near-black on light,
+     with the vibegrid orange reserved for links, focus and live marks. */
   --color-accent: #fcfcfc;
   --color-accent-foreground: #111111;
-  /* Focus rings are Synara's neutral; orange stays on usage, mention and link marks. */
+  /* Focus rings are VibeGrid's neutral; orange stays on usage, mention and link marks. */
   --color-ring: #737373;
   --color-usage-accent: #f2612d;
   --color-state-working: #f5b44a;
@@ -117,7 +117,7 @@
   --color-editor: #212121;
   --color-surface: #171717;
   --color-surface-hi: #1e1e1e;
-  /* Prompt tokens follow Synara: purple skills, orange mentions. */
+  /* Prompt tokens follow VibeGrid: purple skills, orange mentions. */
   --color-skill: #b06dff;
   --color-mention: #f2612d;
   --font-mono:
@@ -174,7 +174,7 @@
   );
 }
 
-/* Synara's type utilities: every step follows the Appearance chat size. */
+/* VibeGrid's type utilities: every step follows the Appearance chat size. */
 @theme inline {
   --text-ui: var(--app-font-size-ui);
   --text-ui-lg: var(--app-font-size-ui-lg);
@@ -230,7 +230,7 @@
   --base-line-height: 20px;
   --markdown-font-size: 14px;
   --markdown-line-height: 24px;
-  /* Synara's derived type scale; typography.ts rewrites these on change. */
+  /* VibeGrid's derived type scale; typography.ts rewrites these on change. */
   --app-font-size-ui: 13px;
   --app-font-size-ui-lg: 14px;
   --app-font-size-ui-sm: 12px;
@@ -242,7 +242,7 @@
   --app-font-size-chat-code: 12px;
   --app-font-size-chat-meta: 9px;
   --app-font-size-chat-tiny: 9px;
-  /* Synara's scroll-edge fade and message-bubble radii. */
+  /* VibeGrid's scroll-edge fade and message-bubble radii. */
   --scroll-edge-fade-size: 1.5rem;
   --radius-user-message: 1rem;
   /* The centered conversation column; the chat width setting swaps presets. */
@@ -325,7 +325,7 @@ html.theme-light {
   --color-skill: #751ed9;
   --color-mention: #c74614;
   --color-border: color-mix(in srgb, var(--color-content) 5%, transparent);
-  /* Synara's light shell is #fcfcfc with white route surfaces; greys come
+  /* VibeGrid's light shell is #fcfcfc with white route surfaces; greys come
      from black/4-8% fills rather than a second grey ramp. */
   --color-chrome: #ffffff;
   --color-rail: #fcfcfc;
@@ -1854,7 +1854,7 @@ html.is-resizing * {
   }
 }
 
-/* Synara's composer material: a frosted raised pane. The fill is the raised
+/* VibeGrid's composer material: a frosted raised pane. The fill is the raised
    surface thinned to 55%, and the blur frosts whatever the composer floats
    over (the landing's ASCII field, the transcript's fading edge). */
 :root {
@@ -1914,7 +1914,7 @@ html.theme-light .agent-chat-composer {
 }
 
 /* A picked accent recolors every accent role, not just the composer: the
-   solid accent plate (primary actions, switches, slider thumbs) and Synara's
+   solid accent plate (primary actions, switches, slider thumbs) and VibeGrid's
    orange marks (links, mentions, usage). Focus rings stay neutral. */
 html.has-user-accent {
   --color-accent: var(--user-accent-color);

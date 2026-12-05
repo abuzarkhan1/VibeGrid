@@ -104,14 +104,14 @@ pub(crate) fn complete_action(
     });
 }
 
-fn identity(app: &tauri::AppHandle) -> Option<vibegrid_app_core::feedback::InstallationIdentity> {
+fn identity(app: &tauri::AppHandle) -> Option<vibegrid_app::feedback::InstallationIdentity> {
     crate::telemetry::consent::analytics_identity(app.clone())
 }
 
 /// Records an opt-in change through the same trusted host transport.
 #[tauri::command]
 pub async fn consent_record(
-    installation: vibegrid_app_core::feedback::InstallationIdentity,
+    installation: vibegrid_app::feedback::InstallationIdentity,
     kind: String,
     granted: bool,
 ) -> Result<(), String> {
@@ -156,7 +156,7 @@ pub async fn consent_record(
 #[tauri::command]
 pub async fn heartbeat_send(
     app: tauri::AppHandle,
-    installation: vibegrid_app_core::feedback::InstallationIdentity,
+    installation: vibegrid_app::feedback::InstallationIdentity,
     active_turns: u32,
     queued_turns: u32,
     provider: Option<String>,

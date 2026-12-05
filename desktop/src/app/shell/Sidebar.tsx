@@ -277,7 +277,7 @@ const LAUNCHER_LABELS: Record<SidebarTab, string> = {
   background: "Background tasks",
 };
 
-/** Synara's launcher order: diff, terminal, browser, explorer, sidechat, git.
+/** VibeGrid's launcher order: diff, terminal, browser, explorer, sidechat, git.
  * Background tasks is context-only (opened from the Environment card), so it
  * trails the launcher panes and is filtered out of the launcher below. */
 const ALL_TABS: SidebarTab[] = [
