@@ -1736,6 +1736,7 @@ describe("collapsed rail Inbox actions", () => {
         button.getAttribute("aria-label")?.replace(/ \(.+\)$/, ""),
       ),
     ).toEqual([
+      "New session",
       "Expand projects",
       "Switch project, current project project",
       "Explorer",
