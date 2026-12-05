@@ -1,0 +1,19 @@
+{
+  "cases": [
+    { "source": "See [[guide]] and [[dir/a#H2|Guide]].", "targets": ["guide.md", "dir/a.md"] },
+    { "source": "\\[[a]] and [[b]]", "targets": ["b.md"] },
+    { "source": "![[shot.png]] [[b]]", "targets": ["b.md"] },
+    { "source": "[[https://x.dev]] and [[mailto:a@b.c]] then [[b]]", "targets": ["b.md"] },
+    { "source": "Use `[[a]]` for [[b]] and ``[[c]] [[d]]``", "targets": ["b.md"] },
+    { "source": "```\n[[a]]\n```\n[[b]]", "targets": ["b.md"] },
+    { "source": "~~~\n[[a]]\n~~~\n[[b]]", "targets": ["b.md"] },
+    { "source": "> quoted [[a]]\n> second [[b]]", "targets": ["a.md", "b.md"] },
+    { "source": "- item [[x]] and [[y|Why]]", "targets": ["x.md", "y.md"] },
+    { "source": "[[diagram.png]]", "targets": ["diagram.png"] },
+    { "source": "[[dir.with.dots/readme]]", "targets": ["dir.with.dots/readme.md"] },
+    { "source": "[[a#Section Two]]", "targets": ["a.md"] },
+    { "source": "[[a|Bee]] [[b]] [[c|See]]", "targets": ["a.md", "b.md", "c.md"] },
+    { "source": "no links here", "targets": [] },
+    { "source": "[[a\\\\|b]] and [[c]]", "targets": ["c.md"] }
+  ]
+}

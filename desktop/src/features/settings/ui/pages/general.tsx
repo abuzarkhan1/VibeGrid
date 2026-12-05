@@ -1,0 +1,586 @@
+// FILE: pages/general.tsx
+// Purpose: One Settings page, split out of SettingsView so the shell owns the
+//          navigation, the header and search, and each page owns its own rows.
+// Layer: Settings UI
+// Exports: GeneralPage
+
+import {
+  ArrowDownCircle,
+  Loader,
+  RefreshCw,
+} from "../../../../shared/ui/icons";
+import { useEffect, useState } from "react";
+import {
+  analyticsAvailable,
+  analyticsEnabled,
+  costSharingEnabled,
+  crashReportingEnabled,
+  setCrashReportingEnabled,
+  setCostSharingEnabled,
+  deleteSharedAnalytics,
+  hasAnalyticsIdentity,
+  setAnalyticsEnabled,
+} from "../../../telemetry/telemetry";
+import {
+  loadRemotePolicy,
+  refreshRemotePolicy,
+  remotePolicySummary,
+  type RemotePolicy,
+} from "../../model/remotePolicy";
+import { SecondaryButton } from "../../../../shared/ui/SecondaryButton";
+import { Segmented } from "../../../../shared/ui/Segmented";
+import { AppSnapSettings } from "../AppSnapSettings";
+import { ComputerUseSettings } from "../ComputerUseSettings";
+import { copyText } from "../../../../platform/tauri/clipboard";
+import {
+  exportDiagnostics,
+  pickExportFolder,
+} from "../../../../platform/tauri/diagnostics";
+import { diagnosticsStateSnapshot } from "../../model/diagnosticsState";
+import { IS_MAC, IS_WIN } from "../../../../platform/tauri/platform";
+import {
+  loadCloseToTray,
+  loadFileTabMode,
+  loadLiveAgentsEnabled,
+  loadNotesEnabled,
+  loadQuickComposerEnabled,
+  loadQuickComposerShortcut,
+  loadTabAnimationsEnabled,
+  saveCloseToTray,
+  saveFileTabMode,
+  saveLiveAgentsEnabled,
+  saveNotesEnabled,
+  saveQuickComposerEnabled,
+  saveTabAnimationsEnabled,
+  type FileTabMode,
+} from "../../model/settings";
+import { loadSoundsEnabled, saveSoundsEnabled } from "../../model/sounds";
+import { Group, Row, Toggle } from "../settingsPrimitives";
+import { setQuickComposerShortcut } from "../../../quick-composer/model/quickComposer";
+import { quickComposerShortcutLabel } from "../../../quick-composer/model/quickComposerShortcut";
+import {
+  cachedNotificationPermission,
+  loadNotificationsEnabled,
+  openNotificationSettings,
+  probeNotificationPermission,
+  requestNotificationPermission,
+  saveNotificationsEnabled,
+  type NotificationPermission,
+} from "../../../notifications/model/notifications";
+import {
+  installPendingUpdate,
+  packageManagedInstall,
+  packageManagerHint,
+  readAppVersion,
+  runUpdateFlow,
+  type UpdaterSnapshot,
+} from "../../../../app/model/updater";
+
+export function GeneralPage({
+  onOpenWhatsNew,
+  onOpenFeedback,
+  onReplayTour,
+}: {
+  onOpenWhatsNew: (version: string) => void;
+  onOpenFeedback: () => void;
+  onReplayTour?: () => void;
+}) {
+  const [analyticsOn, setAnalyticsOn] = useState(analyticsEnabled);
+  const [costSharing, setCostSharing] = useState(costSharingEnabled);
+  const [analyticsReady, setAnalyticsReady] = useState(false);
+  const [analyticsIdentity, setAnalyticsIdentity] =
+    useState(hasAnalyticsIdentity);
+  const [analyticsDeleting, setAnalyticsDeleting] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  useEffect(() => {
+    void analyticsAvailable()
+      .then(setAnalyticsReady)
+      .catch(() => setAnalyticsReady(false));
+  }, []);
+  // Crash sharing is separate from analytics, so it is read on its own.
+  const [crashSharing, setCrashSharing] = useState(false);
+  const [crashError, setCrashError] = useState<string | null>(null);
+  useEffect(() => {
+    void crashReportingEnabled().then(setCrashSharing);
+  }, []);
+  const [policy, setPolicy] = useState<RemotePolicy | null>(null);
+  const [policyBusy, setPolicyBusy] = useState(true);
+  useEffect(() => {
+    void loadRemotePolicy()
+      .then(setPolicy)
+      .finally(() => setPolicyBusy(false));
+  }, []);
+  const [soundsEnabled, setSoundsEnabled] = useState(loadSoundsEnabled);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(
+    loadNotificationsEnabled,
+  );
+  const [notificationPermission, setNotificationPermission] =
+    useState<NotificationPermission>(cachedNotificationPermission);
+  const [notesEnabled, setNotesEnabled] = useState(loadNotesEnabled);
+  const [liveAgentsEnabled, setLiveAgentsEnabled] = useState(
+    loadLiveAgentsEnabled,
+  );
+  const [fileTabMode, setFileTabMode] = useState<FileTabMode>(loadFileTabMode);
+  const [tabAnimationsEnabled, setTabAnimationsEnabled] = useState(
+    loadTabAnimationsEnabled,
+  );
+  const [closeToTray, setCloseToTray] = useState(loadCloseToTray);
+  const [quickComposerEnabled, setQuickComposerEnabled] = useState(
+    loadQuickComposerEnabled,
+  );
+  const [quickComposerError, setQuickComposerError] = useState<string | null>(
+    null,
+  );
+  const [diagnosticsExport, setDiagnosticsExport] = useState<{
+    busy: boolean;
+    path?: string;
+    error?: string;
+  }>({ busy: false });
+
+  const onExportDiagnostics = async () => {
+    setDiagnosticsExport({ busy: true });
+    try {
+      const folder = await pickExportFolder();
+      if (!folder) {
+        setDiagnosticsExport({ busy: false });
+        return;
+      }
+      const path = await exportDiagnostics(folder, diagnosticsStateSnapshot());
+      setDiagnosticsExport({ busy: false, path });
+    } catch (error) {
+      setDiagnosticsExport({
+        busy: false,
+        error: typeof error === "string" ? error : String(error),
+      });
+    }
+  };
+
+  // The user may flip the switch in System Settings and come back: re-read
+  // the OS state whenever the window regains focus while the toggle is on.
+  useEffect(() => {
+    if (!notificationsEnabled) return;
+    const refresh = () => {
+      void probeNotificationPermission().then(setNotificationPermission);
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [notificationsEnabled]);
+
+  const onSoundsEnabled = (next: boolean) => {
+    saveSoundsEnabled(next);
+    setSoundsEnabled(next);
+  };
+
+  const onNotificationsEnabled = (next: boolean) => {
+    saveNotificationsEnabled(next);
+    setNotificationsEnabled(next);
+    if (!next) return;
+    void requestNotificationPermission().then(setNotificationPermission);
+  };
+
+  const onNotesEnabled = (next: boolean) => {
+    saveNotesEnabled(next);
+    setNotesEnabled(next);
+  };
+
+  const onQuickComposerEnabled = (next: boolean) => {
+    saveQuickComposerEnabled(next);
+    setQuickComposerEnabled(next);
+    setQuickComposerError(null);
+    void setQuickComposerShortcut(next).catch((error: unknown) => {
+      // Another app already owns the combination. Leave the switch where the
+      // user put it so the next launch tries again, but say why it is dead.
+      setQuickComposerError(String(error));
+    });
+  };
+
+  const onLiveAgentsEnabled = (next: boolean) => {
+    saveLiveAgentsEnabled(next);
+    setLiveAgentsEnabled(next);
+  };
+
+  const onFileTabMode = (next: FileTabMode) => {
+    saveFileTabMode(next);
+    setFileTabMode(next);
+  };
+
+  const onTabAnimationsEnabled = (next: boolean) => {
+    saveTabAnimationsEnabled(next);
+    setTabAnimationsEnabled(next);
+  };
+
+  const onCloseToTray = (next: boolean) => {
+    saveCloseToTray(next);
+    setCloseToTray(next);
+  };
+
+  return (
+    <>
+      <Group title="Alerts">
+        <Row
+          id="sounds"
+          label="Sounds"
+          description="Cues for activity, completed turns, updates, and controls."
+        >
+          <Toggle
+            label="Sounds"
+            on={soundsEnabled}
+            onChange={onSoundsEnabled}
+          />
+        </Row>
+        <Row
+          id="notifications"
+          label="Notifications"
+          description="Alerts for reminders and agents in other sessions or while VibeGrid is in the background."
+        >
+          {notificationsEnabled && notificationPermission === "denied" ? (
+            <NotificationsBlocked />
+          ) : null}
+          {notificationsEnabled && notificationPermission === "unsupported" ? (
+            <span className="text-[12px] text-content-muted">
+              Not available on this platform
+            </span>
+          ) : null}
+          <Toggle
+            label="Notifications"
+            on={notificationsEnabled}
+            onChange={onNotificationsEnabled}
+          />
+        </Row>
+      </Group>
+
+      <Group title="Workspace">
+        <Row id="file-tabs" label="File tabs">
+          <Segmented
+            label="File tabs"
+            value={fileTabMode}
+            options={[
+              { value: "pane", label: "Beside chat" },
+              { value: "workspace", label: "Top bar" },
+            ]}
+            onChange={onFileTabMode}
+          />
+        </Row>
+        <Row id="tab-animations" label="Tab animations">
+          <Toggle
+            label="Tab animations"
+            on={tabAnimationsEnabled}
+            onChange={onTabAnimationsEnabled}
+          />
+        </Row>
+        <Row
+          id="notes"
+          label="Notes"
+          description="A shared notebook on the project rail. Mention notes with @note."
+        >
+          <Toggle label="Notes" on={notesEnabled} onChange={onNotesEnabled} />
+        </Row>
+        {IS_MAC && (
+          <Row
+            id="quick-composer"
+            label="Quick composer"
+            description={`Open from any app with ${quickComposerShortcutLabel(loadQuickComposerShortcut())}. Change the shortcut in Keybindings.`}
+          >
+            {quickComposerError ? (
+              <span className="text-[12px] text-content-muted">
+                {quickComposerError}
+              </span>
+            ) : null}
+            <Toggle
+              label="Quick composer"
+              on={quickComposerEnabled}
+              onChange={onQuickComposerEnabled}
+            />
+          </Row>
+        )}
+        {IS_MAC && <AppSnapSettings />}
+        <ComputerUseSettings />
+        <Row
+          id="working-agents"
+          label="Working agents"
+          description="Show active agents on the project rail when multiple chats are running."
+        >
+          <Toggle
+            label="Working agents"
+            on={liveAgentsEnabled}
+            onChange={onLiveAgentsEnabled}
+          />
+        </Row>
+        {IS_WIN && (
+          <Row
+            id="close-to-tray"
+            label="Close to tray"
+            description="Keep agents running when the window closes. Quit from the tray menu."
+          >
+            <Toggle
+              label="Close to tray"
+              on={closeToTray}
+              onChange={onCloseToTray}
+            />
+          </Row>
+        )}
+      </Group>
+
+      <Group title="Privacy">
+        <Row
+          id="anonymous-analytics"
+          label="Anonymous analytics"
+          description={
+            analyticsError ??
+            (analyticsReady
+              ? "Share a random installation ID, app version, platform, feature usage, provider/model token counts and error categories. Prompts, code and credentials are not sent. Turning this off clears unsent events; previously shared data can be deleted below."
+              : "Unavailable in this build.")
+          }
+        >
+          <Toggle
+            label="Anonymous analytics"
+            on={analyticsOn}
+            disabled={!analyticsReady && !analyticsOn}
+            onChange={(next) => {
+              void setAnalyticsEnabled(next)
+                .then(() => {
+                  setAnalyticsOn(next);
+                  setCostSharing(costSharingEnabled());
+                  setAnalyticsIdentity(hasAnalyticsIdentity());
+                  setAnalyticsError(null);
+                })
+                .catch(() =>
+                  setAnalyticsError("Could not change analytics settings."),
+                );
+            }}
+          />
+        </Row>
+        {analyticsOn && <Row id="reported-cost-analytics" label="Share reported AI costs" description="Optional: share provider-reported amounts by model for usage started after enabling this setting. Coverage is incomplete. Turning this off stops future sharing; delete shared analytics below to remove past reports.">
+          <Toggle label="Share reported AI costs" on={costSharing} onChange={(next) => { try { setCostSharingEnabled(next); setCostSharing(next); setAnalyticsError(null); } catch { setAnalyticsError("Could not change cost sharing."); } }} />
+        </Row>}
+        <Row
+          id="crash-reports"
+          label="Crash reports"
+          description={
+            crashError ??
+            "Share a normalized crash stack after a native crash. Claims, panic messages, prompts and file paths are never read. Off until you turn it on, and independent of analytics."
+          }
+        >
+          <Toggle
+            label="Crash reports"
+            on={crashSharing}
+            onChange={(next) => {
+              void setCrashReportingEnabled(next)
+                .then(() => {
+                  setCrashSharing(next);
+                  setCrashError(null);
+                })
+                .catch(() =>
+                  setCrashError("Could not change crash report sharing."),
+                );
+            }}
+          />
+        </Row>
+        <Row
+          id="operator-policy"
+          label="Operator controls"
+          description={`${remotePolicySummary(policy)} Signed and time-bounded; it can only pause features this build already has.`}
+        >
+          <SecondaryButton
+            disabled={policyBusy}
+            onClick={() => {
+              setPolicyBusy(true);
+              void refreshRemotePolicy()
+                .then(setPolicy)
+                .finally(() => setPolicyBusy(false));
+            }}
+          >
+            {policyBusy ? "Checking…" : "Refresh"}
+          </SecondaryButton>
+        </Row>
+        {analyticsIdentity && (
+          <Row
+            label="Shared analytics"
+            description="Delete shared analytics for this installation. A revocation record remains to block late uploads."
+          >
+            <SecondaryButton
+              disabled={analyticsDeleting}
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    "Delete shared analytics for this installation?",
+                  )
+                )
+                  return;
+                setAnalyticsDeleting(true);
+                void deleteSharedAnalytics()
+                  .then(() => {
+                    setAnalyticsOn(false);
+                    setAnalyticsIdentity(false);
+                    setAnalyticsError(null);
+                  })
+                  .catch(() =>
+                    setAnalyticsError(
+                      "Could not delete shared analytics. Check your connection and try again.",
+                    ),
+                  )
+                  .finally(() => setAnalyticsDeleting(false));
+              }}
+            >
+              {analyticsDeleting ? "Deleting…" : "Delete data"}
+            </SecondaryButton>
+          </Row>
+        )}
+      </Group>
+
+      <Group title="About">
+        <UpdateRow onOpenWhatsNew={onOpenWhatsNew} />
+        <Row id="feature-tour" label="Feature tour">
+          <SecondaryButton onClick={() => onReplayTour?.()}>
+            Replay tour
+          </SecondaryButton>
+        </Row>
+        <Row
+          id="diagnostics"
+          label="Diagnostics"
+          description={
+            diagnosticsExport.error
+              ? `Export failed: ${diagnosticsExport.error}`
+              : diagnosticsExport.path
+                ? `Exported to ${diagnosticsExport.path}`
+                : "Write a local bundle of app, provider, setup, and error details to a folder you choose. Nothing is uploaded."
+          }
+        >
+          <SecondaryButton
+            disabled={diagnosticsExport.busy}
+            onClick={() => void onExportDiagnostics()}
+          >
+            {diagnosticsExport.busy ? "Exporting…" : "Export bundle"}
+          </SecondaryButton>
+          {diagnosticsExport.path ? (
+            <SecondaryButton
+              onClick={() => void copyText(diagnosticsExport.path!)}
+            >
+              Copy path
+            </SecondaryButton>
+          ) : null}
+        </Row>
+        <Row
+          id="feedback"
+          label="Feedback"
+          description="Send a bug report or feedback. Reports include app and session details, but never prompts, messages, paths, or logs."
+        >
+          <SecondaryButton onClick={onOpenFeedback}>
+            Share feedback
+          </SecondaryButton>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+function UpdateRow({
+  onOpenWhatsNew,
+}: {
+  onOpenWhatsNew: (version: string) => void;
+}) {
+  const [snapshot, setSnapshot] = useState<UpdaterSnapshot>({
+    phase: "idle",
+    currentVersion: "…",
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([readAppVersion(), packageManagedInstall()]).then(
+      ([currentVersion, packageManaged]) => {
+        if (cancelled) return;
+        setSnapshot((current) => ({
+          ...current,
+          currentVersion,
+          packageManaged: packageManaged ?? undefined,
+        }));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const busy =
+    snapshot.phase === "checking" || snapshot.phase === "downloading";
+  const hasUpdate = snapshot.phase === "available";
+
+  const onClick = async () => {
+    if (busy) return;
+    if (hasUpdate) {
+      await installPendingUpdate(setSnapshot);
+      return;
+    }
+    await runUpdateFlow(true, setSnapshot);
+  };
+
+  const status =
+    snapshot.phase === "available"
+      ? `Version ${snapshot.availableVersion} is available.`
+      : snapshot.phase === "downloading"
+        ? `Downloading${snapshot.progress != null ? ` ${snapshot.progress}%` : "…"}`
+        : snapshot.phase === "checking"
+          ? "Checking for updates…"
+          : snapshot.phase === "current"
+            ? "You're on the latest version."
+            : snapshot.phase === "error"
+              ? (snapshot.error ?? "Update check failed.")
+              : snapshot.packageManaged
+                ? packageManagerHint(snapshot.packageManaged)
+                : "VibeGrid updates itself from the release feed.";
+
+  return (
+    <Row
+      id="update"
+      label={
+        <span className="flex items-baseline gap-2">
+          Version
+          <span className="font-mono text-[12px] text-content-muted">
+            {snapshot.currentVersion}
+          </span>
+        </span>
+      }
+      description={status}
+    >
+      <div className="flex items-center gap-2">
+        <SecondaryButton
+          onClick={() => onOpenWhatsNew(snapshot.currentVersion)}
+          disabled={snapshot.currentVersion === "…"}
+        >
+          What's new
+        </SecondaryButton>
+        <SecondaryButton onClick={() => void onClick()} disabled={busy}>
+          {busy ? (
+            <Loader className="size-3.5 animate-spin" aria-hidden />
+          ) : hasUpdate ? (
+            <ArrowDownCircle className="size-3.5 text-accent" aria-hidden />
+          ) : (
+            <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden />
+          )}
+          {hasUpdate ? "Download" : "Check for updates"}
+        </SecondaryButton>
+      </div>
+    </Row>
+  );
+}
+
+/** macOS keeps the decision after the first prompt; only System Settings can flip it. Windows toasts are governed by Settings > Notifications. */
+function NotificationsBlocked() {
+  return (
+    <span className="flex items-center gap-2 text-[12px] text-content-muted">
+      Permission needed
+      {IS_MAC || IS_WIN ? (
+        <button
+          type="button"
+          onClick={() => {
+            void openNotificationSettings().catch(() => {});
+          }}
+          className="rounded-md border border-content/10 px-2 py-1 text-content/70 hover:bg-content/10 hover:text-content"
+        >
+          Open System Settings
+        </button>
+      ) : null}
+    </span>
+  );
+}

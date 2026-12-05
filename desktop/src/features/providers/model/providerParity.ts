@@ -1,0 +1,158 @@
+import type { HarnessId } from "../../sessions/model/session";
+
+/** Native adapters fork provider state; seeded forks start a fresh VibeGrid thread. */
+export type ProviderForkMode = "native" | "seeded";
+
+export type ProviderParity = {
+  readonly forkMode: ProviderForkMode | null;
+  readonly steering: boolean;
+  readonly additionalFolders: boolean;
+  readonly accounts: boolean;
+  readonly accountProfiles: boolean;
+};
+
+/**
+ * Product-level provider capabilities verified against the checked-in adapters,
+ * spawn arguments, and account-profile paths. This describes local VibeGrid
+ * support, not remote provider APIs or any particular installed CLI version.
+ * providerParity.test.ts keeps the registry and model consumers from drifting.
+ */
+export const PROVIDER_PARITY = {
+  claude: {
+    forkMode: "seeded",
+    steering: true,
+    additionalFolders: true,
+    accounts: true,
+    accountProfiles: true,
+  },
+  codex: {
+    forkMode: "native",
+    steering: true,
+    additionalFolders: true,
+    accounts: true,
+    accountProfiles: true,
+  },
+  cursor: {
+    forkMode: null,
+    steering: true,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  grok: {
+    forkMode: null,
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  opencode: {
+    forkMode: "native",
+    steering: true,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  pi: {
+    forkMode: "native",
+    steering: true,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  omp: {
+    forkMode: "native",
+    steering: true,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  fx: {
+    forkMode: null,
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  hermes: {
+    forkMode: null,
+    steering: true,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  antigravity: {
+    forkMode: null,
+    steering: false,
+    additionalFolders: true,
+    accounts: false,
+    accountProfiles: false,
+  },
+  devin: {
+    forkMode: null,
+    steering: false,
+    additionalFolders: false,
+    accounts: true,
+    accountProfiles: false,
+  },
+  kimi: { forkMode: null, steering: false, additionalFolders: false, accounts: false, accountProfiles: false },
+  commandcode: { forkMode: null, steering: false, additionalFolders: false, accounts: false, accountProfiles: false },
+} as const satisfies Record<HarnessId, ProviderParity>;
+
+function parityFor(provider: string): ProviderParity | undefined {
+  return PROVIDER_PARITY[provider as HarnessId];
+}
+
+export function providerForkMode(harness: HarnessId): ProviderForkMode | null {
+  return parityFor(harness)?.forkMode ?? null;
+}
+
+/** Any session-level fork, including a transcript-seeded fork. */
+export function providerSupportsFork(harness: HarnessId): boolean {
+  return providerForkMode(harness) !== null;
+}
+
+/** Only adapters with a provider-native turn-fork primitive can satisfy this. */
+export function providerSupportsNativeTurnFork(harness: HarnessId): boolean {
+  return providerForkMode(harness) === "native";
+}
+
+export function providerSupportsSteering(harness: HarnessId): boolean {
+  return parityFor(harness)?.steering === true;
+}
+
+/** Unknown or future provider strings remain unsupported until verified. */
+export function providerSupportsAdditionalFolders(provider: string): boolean {
+  return parityFor(provider)?.additionalFolders === true;
+}
+
+/** Provider-owned default login/account, whether or not named profiles exist. */
+export function providerSupportsAccounts(harness: HarnessId): boolean {
+  return parityFor(harness)?.accounts === true;
+}
+
+export function providerSupportsAccountProfiles(harness: HarnessId): boolean {
+  return parityFor(harness)?.accountProfiles === true;
+}
+
+type ProvidersWith<Capability extends keyof ProviderParity> = {
+  [
+    Provider in HarnessId
+  ]: (typeof PROVIDER_PARITY)[Provider][Capability] extends true
+    ? Provider
+    : never;
+}[HarnessId];
+
+export const PROVIDER_ACCOUNT_PROVIDERS = (
+  Object.keys(PROVIDER_PARITY) as HarnessId[]
+).filter(
+  (provider): provider is ProvidersWith<"accounts"> =>
+    PROVIDER_PARITY[provider].accounts,
+);
+
+export const PROVIDER_ACCOUNT_PROFILE_PROVIDERS = (
+  Object.keys(PROVIDER_PARITY) as HarnessId[]
+).filter(
+  (provider): provider is ProvidersWith<"accountProfiles"> =>
+    PROVIDER_PARITY[provider].accountProfiles,
+);

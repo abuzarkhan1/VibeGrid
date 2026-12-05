@@ -1,0 +1,139 @@
+[package]
+name = "vibegrid"
+# The browser sidecar is a second bin target, so `cargo run` (which `tauri dev`
+# uses) has to be told which one launches the app.
+default-run = "vibegrid"
+version.workspace = true
+edition.workspace = true
+description = "VibeGrid — one UI for every agent harness"
+authors = ["Nick"]
+repository = "https://github.com/hardbeat920/vibegrid"
+homepage = "https://vibegrid.dev"
+license.workspace = true
+
+[lib]
+name = "vibegrid_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Builds the live WebKit probe (`npm run native:proof`). Off by default so a
+# normal build carries no probe code.
+runtime-proof = []
+
+[[example]]
+name = "vault_runtime_proof"
+required-features = ["runtime-proof"]
+
+[[example]]
+name = "browser_popup_runtime_proof"
+required-features = ["runtime-proof"]
+
+[[example]]
+name = "browser_download_runtime_proof"
+required-features = ["runtime-proof"]
+
+[[example]]
+name = "browser_lifecycle_runtime_proof"
+required-features = ["runtime-proof"]
+
+[[example]]
+name = "computer_use_runtime_proof"
+required-features = ["runtime-proof"]
+
+# The harness-facing half of the integrated browser: MCP over stdio plus the
+# CLI fallback, shipped beside the app by the bundle step.
+[[bin]]
+name = "vibegrid-bridge"
+path = "src/bin/vibegrid_bridge.rs"
+
+# The connector sidecar: one process per connected MCP connector, registered
+# into each provider's own MCP config.
+[[bin]]
+name = "vibegrid-connector"
+path = "src/bin/vibegrid_connector.rs"
+
+# The external MCP sidecar: pairs once with a code, then speaks MCP over
+# stdio into the running app's loopback endpoint.
+[[bin]]
+name = "vibegrid-external"
+path = "src/bin/vibegrid_external.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+fs2 = "0.4"
+vibegrid-app-core = { path = "../crates/app-core" }
+vibegrid-mobile-link = { path = "../crates/mobile-link" }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+tokio = { version = "1", features = ["sync", "time"] }
+if-addrs = "0.15"
+hostname = "0.4"
+igd-next = "0.18"
+natpmp = "0.5"
+tauri = { version = "2", features = ["protocol-asset", "macos-private-api", "unstable"] }
+tauri-plugin-opener = "2"
+open = "5.4.1"
+serde.workspace = true
+serde_json.workspace = true
+toml = "0.9.12"
+sha2 = "0.10"
+ring = "0.17"
+flate2 = "1"
+zstd = "0.13"
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+rusqlite = { version = "0.40.2", features = ["bundled", "hooks"], default-features = false }
+ureq = { version = "2.12.1", default-features = false, features = ["tls", "gzip"] }
+url = "2.5"
+time = { version = "0.3", features = ["parsing"] }
+tauri-plugin-process = "2"
+arboard = { version = "3.6", features = ["wayland-data-control"] }
+png = "0.18"
+
+[target.'cfg(any(unix, windows))'.dependencies]
+portable-pty = { version = "0.9", path = "../vendor/portable-pty" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+junction = { version = "2.1", default-features = false }
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Gdi", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_LibraryLoader", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+tauri-winrt-notification = "0.8"
+# WinRT toast settings (Windows.UI.Notifications) to read the per-app block.
+windows = { version = "0.62", features = ["UI_Notifications"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+tauri = { version = "2", features = ["tray-icon"] }
+block2 = "0.6.2"
+objc2 = { version = "0.6", features = ["exception"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSButton", "NSColor", "NSControl", "NSDockTile", "NSEvent", "NSGraphics", "NSImage", "NSLayoutAnchor", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSUserInterfaceItemIdentification", "NSView", "NSVisualEffectView", "NSWindow", "NSWorkspace", "block2", "objc2-core-foundation"] }
+objc2-application-services = { version = "0.3", default-features = false, features = ["AXActionConstants", "AXAttributeConstants", "AXError", "AXUIElement", "AXValue", "HIServices", "libc", "std"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFCGTypes", "CFNumber", "CFString", "std"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGRemoteOperation", "CGError", "CGEvent", "CGEventSource", "CGEventTypes", "libc"] }
+objc2-web-kit = { version = "0.3.2", features = ["WKWebView", "WKWebViewConfiguration", "WKNavigation", "WKSnapshotConfiguration", "WKWebsiteDataStore", "WKHTTPCookieStore", "WKScriptMessage", "WKScriptMessageHandler", "WKUserContentController", "WKUserScript", "block2", "objc2-core-foundation"] }
+objc2-av-foundation = { version = "0.3", features = ["AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-avf-audio = { version = "0.3.2", features = ["AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioIONode", "AVAudioNode", "AVAudioTime", "AVAudioTypes", "block2"] }
+objc2-speech = { version = "0.3.2", features = ["SFSpeechRecognitionRequest", "SFSpeechRecognitionResult", "SFSpeechRecognitionTask", "SFSpeechRecognizer", "SFTranscription", "block2", "objc2-avf-audio"] }
+objc2-foundation = { version = "0.3", features = ["NSAttributedString", "NSData", "NSDictionary", "NSGeometry", "NSError", "NSString", "NSArray", "NSDate", "NSHTTPCookie", "NSUUID", "NSProcessInfo", "NSObject", "NSNotification", "NSOperation", "NSRunLoop", "NSURL", "NSURLRequest"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["CALayer", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-user-notifications = { version = "0.3.2", features = ["UNUserNotificationCenter", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "block2"] }
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
+notify-rust = "4.18"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-window-state = "2.4.1"

@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vitest/globals", "node"]
+  },
+  "include": [
+    "src/vite-env.d.ts",
+    "src/platform/tauri/computerUse.test.ts",
+    "src/features/settings/ui/ComputerUseSettings.test.ts",
+    "tests/browser/computer-use-settings.spec.ts",
+    "tests/browser/workspace-performance.tsx"
+  ],
+  "exclude": []
+}

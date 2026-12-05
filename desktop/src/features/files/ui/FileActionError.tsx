@@ -1,0 +1,27 @@
+import { LAYER } from "../../../shared/lib/layers";
+
+export function FileActionError({
+  message,
+  onDismiss,
+}: {
+  message: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="fixed bottom-4 right-4 flex max-w-sm items-start gap-3 rounded-xl border border-state-danger/30 bg-chrome px-3 py-2 text-xs text-state-danger shadow-float"
+      style={{ zIndex: LAYER.toast }}
+    >
+      <span className="min-w-0 break-words">{message}</span>
+      <button
+        type="button"
+        aria-label="Dismiss file action error"
+        className="shrink-0 text-content/60 hover:text-content"
+        onClick={onDismiss}
+      >
+        Dismiss
+      </button>
+    </div>
+  );
+}

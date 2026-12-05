@@ -1,0 +1,19 @@
+{
+  "body": "{\"version\":1,\"environmentId\":\"env-fixture\",\"method\":\"files.create\",\"params\":{\"path\":\"/tmp/fixture.txt\"}}",
+  "environmentId": "env-fixture",
+  "jkt": "wqUEsWHBUb_85Q9-VZxBxOtxqIk56qVJ-y7ot-9odxs",
+  "jwk": {
+    "crv": "P-256",
+    "kty": "EC",
+    "x": "SGBglPD_TxUqw4kUFKEZO7AvBx_-XBQZqlBW6SNDrfs",
+    "y": "3KD4OIppT-WZp8oSeXMLiw7QK1blf7xbuKdf6OeuUPk"
+  },
+  "method": "files.create",
+  "proof": {
+    "iat": 1700000000,
+    "jti": "fixture-jti-0001",
+    "sig": "GAlnz-Dm-e7c8SzyGdSxLcEbIqHS1r3hBTrNVLswQja7-eB12WISayF6Qb39sZdAS4V1XupxoSy3W9ZT94vbtg"
+  },
+  "proofHeader": "eyJpYXQiOjE3MDAwMDAwMDAsImp0aSI6ImZpeHR1cmUtanRpLTAwMDEiLCJzaWciOiJHQWxuei1EbS1lN2M4U3p5R2RTeExjRWJJcUhTMXIzaEJUck5WTHN3UWphNy1lQjEyV0lTYXlGNlFiMzlzWmRBUzRWMVh1cHhvU3kzVzlaVDk0dmJ0ZyJ9",
+  "why": "A request signed by the desktop, to be verified by the host. One signature, two implementations: both must accept it, so neither canonical string can drift."
+}

@@ -1,0 +1,119 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { SignInTerminalDialog } from "./SignInTerminalDialog";
+import { trackProviderAuth } from "../../telemetry/telemetry";
+
+vi.mock("../../telemetry/telemetry", () => ({ trackProviderAuth: vi.fn() }));
+
+const terminals: { id: string; initialInput?: string; active: boolean }[] = [];
+vi.mock("../../terminal/ui/TerminalView", () => ({
+  TerminalView: (props: {
+    id: string;
+    initialInput?: string;
+    active: boolean;
+  }) => {
+    terminals.push(props);
+    return null;
+  },
+}));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async () => undefined),
+  isTauri: () => true,
+}));
+vi.mock("../../../platform/tauri/fs", () => ({
+  homeDir: async () => "/Users/tester",
+}));
+
+let container: HTMLDivElement;
+let root: Root;
+let authState: "authenticated" | "unauthenticated" | "unknown";
+
+async function render(
+  props: Partial<Parameters<typeof SignInTerminalDialog>[0]> = {},
+) {
+  await act(async () =>
+    root.render(
+      createElement(SignInTerminalDialog, {
+        provider: "claude",
+        accountId: "account-work",
+        label: "Work",
+        command: "claude-work",
+        onCancel: () => {},
+        onSignedIn: () => {},
+        pollIntervalMs: 10,
+        timeoutMs: 60_000,
+        ...props,
+      }),
+    ),
+  );
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  terminals.length = 0;
+  vi.mocked(trackProviderAuth).mockReset();
+  authState = "unauthenticated";
+  vi.mocked(invoke)
+    .mockReset()
+    .mockImplementation(async (command) => {
+      if (command === "provider_auth_status") return authState;
+      return undefined;
+    });
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.useRealTimers();
+});
+
+describe("sign-in terminal dialog", () => {
+  it("runs the profile's login command in an embedded terminal", async () => {
+    await render();
+    const terminal = terminals.at(-1);
+    expect(terminal?.id).toBe("signin-claude-account-work");
+    expect(terminal?.initialInput).toBe("claude-work auth login\r");
+    expect(document.body.textContent).toContain("Sign in to Claude");
+    expect(document.body.textContent).toContain("Work");
+  });
+
+  it("closes on its own once the provider confirms the sign-in", async () => {
+    const onSignedIn = vi.fn();
+    authState = "authenticated";
+    await render({ onSignedIn });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(trackProviderAuth).mock.calls).toEqual([["claude", "provider_sign_in_opened"], ["claude", "provider_sign_in_confirmed"]]);
+  });
+
+  it("reports a timeout with an actionable message", async () => {
+    const onSignedIn = vi.fn();
+    await render({ onSignedIn, timeoutMs: 30 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(onSignedIn).not.toHaveBeenCalled();
+    expect(document.body.textContent?.toLowerCase()).toContain("timed out");
+    expect(trackProviderAuth).toHaveBeenCalledWith("claude", "provider_sign_in_timed_out");
+  });
+
+  it("cancel closes the dialog without signing in", async () => {
+    const onCancel = vi.fn();
+    const onSignedIn = vi.fn();
+    await render({ onCancel, onSignedIn });
+    const close = [...document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Close"),
+    );
+    await act(async () => close?.click());
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onSignedIn).not.toHaveBeenCalled();
+  });
+});

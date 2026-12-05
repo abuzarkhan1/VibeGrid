@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Import conversations fixture</title>
+    <script>
+      // The in-app menu bar only renders off macOS; present as Linux so the
+      // File menu entry under test is reachable in the browser.
+      Object.defineProperty(navigator, "platform", {
+        value: "Linux x86_64",
+        configurable: true,
+      });
+    </script>
+  </head>
+  <body>
+    <div id="root" style="height: 100vh"></div>
+    <script type="module" src="./import-conversations.tsx"></script>
+  </body>
+</html>

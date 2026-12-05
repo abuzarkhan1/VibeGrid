@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>VibeGrid opens project folders you choose, including Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>VibeGrid opens project folders you choose, including Documents.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>VibeGrid opens project folders you choose, including Downloads.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>VibeGrid uses the microphone for voice input in the composer.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>VibeGrid turns your dictated speech into composer text.</string>
+</dict>
+</plist>

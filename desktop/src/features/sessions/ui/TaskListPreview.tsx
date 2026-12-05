@@ -1,0 +1,63 @@
+import { ListEnd } from "../../../shared/ui/icons";
+import type { TaskListItem } from "../model/session";
+import { taskListProgressLabel } from "../model/taskList";
+import { TaskStateMark } from "./TaskStateMark";
+
+type Props = {
+  items: TaskListItem[];
+  explanation?: string;
+};
+
+export function TaskListPreview({ items, explanation }: Props) {
+  return (
+    <section
+      aria-label="Task list"
+      className="mb-2 overflow-hidden rounded-lg border border-content/10 bg-content/[0.035]"
+    >
+      <div className="flex items-start gap-2 border-b border-stroke px-2.5 py-2">
+        <ListEnd
+          className="mt-0.5 size-4 shrink-0 text-content/45"
+          strokeWidth={1.75}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="font-mono text-[12px] font-medium text-content/85">
+              Tasks
+            </h3>
+            <span className="shrink-0 rounded-full bg-content/7 px-2 py-0.5 font-mono text-[10px] text-content-muted">
+              {taskListProgressLabel(items)}
+            </span>
+          </div>
+          {explanation ? (
+            <p className="mt-0.5 line-clamp-2 font-sans text-[11.5px] leading-4 text-content-muted">
+              {explanation}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <ol className="py-1">
+        {items.map((item, index) => (
+          <li
+            key={item.id ?? `${index}:${item.text}`}
+            className="flex min-w-0 items-start gap-2.5 px-2.5 py-1.5"
+          >
+            <TaskStateMark status={item.status} />
+            <span
+              className={`min-w-0 flex-1 font-sans text-[12.5px] leading-4.5 ${
+                item.status === "completed"
+                  ? "text-content-muted line-through decoration-content/25"
+                  : item.status === "cancelled"
+                    ? "text-content-muted line-through decoration-content/20"
+                    : item.status === "in_progress"
+                      ? "text-content/85"
+                      : "text-content/60"
+              }`}
+            >
+              {item.text}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}

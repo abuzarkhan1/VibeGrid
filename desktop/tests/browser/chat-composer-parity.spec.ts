@@ -1,0 +1,258 @@
+import { expect, test, type Page } from "@playwright/test";
+
+async function openLanding(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.clear();
+    Math.random = () => 0.5;
+  });
+  await page.goto("/tests/browser/session-pane.html");
+  await page.waitForFunction(() => "setReplayBlocks" in window);
+  await page.evaluate(() => {
+    document.getElementById("root")!.style.width = "1000px";
+    (
+      window as unknown as {
+        setReplayBlocks(blocks: unknown[], busy: boolean): void;
+      }
+    ).setReplayBlocks([], false);
+  });
+  await expect(
+    page.getByRole("heading", { name: /What should we do in/ }),
+  ).toBeVisible();
+  return page.locator('[data-session-drop="replay"]');
+}
+
+function replay(page: Page, blocks: unknown[]) {
+  return page.evaluate((next) => {
+    (
+      window as unknown as {
+        setReplayBlocks(blocks: unknown[], busy: boolean): void;
+      }
+    ).setReplayBlocks(next, false);
+  }, blocks);
+}
+
+test("anchors the empty-landing composer to the bottom of the pane", async ({
+  page,
+}) => {
+  const pane = await openLanding(page);
+  const box = page.locator("[data-composer-box]");
+  const heading = page.getByRole("heading", {
+    name: /What should we do in/,
+  });
+  const paneBox = (await pane.boundingBox())!;
+  const boxBox = (await box.boundingBox())!;
+  const headingBox = (await heading.boundingBox())!;
+
+  const bottomGap = paneBox.y + paneBox.height - (boxBox.y + boxBox.height);
+  expect(bottomGap).toBeGreaterThan(0);
+  expect(bottomGap).toBeLessThan(40);
+  expect(boxBox.y).toBeGreaterThan(paneBox.y + paneBox.height * 0.55);
+  expect(headingBox.y + headingBox.height).toBeLessThan(boxBox.y);
+});
+
+test("sets the landing heading in the centered reference type", async ({
+  page,
+}) => {
+  await openLanding(page);
+  const heading = page.getByRole("heading", {
+    name: /What should we do in/,
+  });
+  const style = await heading.evaluate((el) => {
+    const computed = getComputedStyle(el);
+    return {
+      align: computed.textAlign,
+      size: computed.fontSize,
+      line: computed.lineHeight,
+    };
+  });
+
+  expect(style.align).toBe("center");
+  expect(style.size).toBe("30px");
+  expect(style.line).toBe("36px");
+});
+
+test("paints the workspace on the reference black canvas", async ({ page }) => {
+  await page.goto("/tests/browser/workspace-performance.html");
+  await page.locator("[data-workspace-surface]").waitFor();
+  // The reference app's content plane is its #0e0e0e background; this theme's
+  // 6% lightness lands on the nearest dark step.
+  await expect
+    .poll(() =>
+      page
+        .locator("[data-workspace-surface]")
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+    )
+    .toBe("rgb(15, 15, 15)");
+});
+
+test("shows the landing heading without an app mark", async ({ page }) => {
+  await openLanding(page);
+  await expect(page.locator('[data-chat-column] img[src="/vibegrid.png"]')).toHaveCount(0);
+  await expect(page.getByTestId("empty-landing-heading")).toBeVisible();
+});
+
+test("opens the project picker from the landing heading project name", async ({
+  page,
+}) => {
+  await openLanding(page);
+  const trigger = page.getByTestId("empty-landing-heading-project-trigger");
+  await expect(trigger).toHaveText("repo");
+  await expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+  expect(await trigger.locator("xpath=ancestor::h1").count()).toBe(1);
+
+  const style = await trigger.evaluate((el) => {
+    const computed = getComputedStyle(el);
+    const headingColor = getComputedStyle(el.closest("h1")!).color;
+    return {
+      color: computed.color,
+      headingColor,
+      decoration: computed.textDecorationStyle,
+      thickness: computed.textDecorationThickness,
+      offset: computed.textUnderlineOffset,
+    };
+  });
+  // The reference keeps the project name in the heading's own ink.
+  expect(style.color).toBe(style.headingColor);
+  expect(style.decoration).toBe("dotted");
+  expect(style.thickness).toBe("1.5px");
+  expect(style.offset).toBe("6px");
+
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Project picker" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("keeps a projectless chat ID out of the welcome screen and lets the user choose a project", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/session-pane.html?projectless");
+  await page.waitForFunction(() => "setReplayBlocks" in window);
+  await replay(page, []);
+  const heading = page.getByTestId("empty-landing-heading");
+  await expect(heading).toHaveText("What should we work on?");
+  await expect(heading).not.toHaveAttribute("title", /.+/);
+  await page.getByRole("button", { name: "Choose a project" }).click();
+  const picker = page.getByRole("dialog", { name: "Project picker" });
+  await expect(picker).toBeVisible();
+  await expect(picker).not.toContainText("replay");
+  await picker.getByText("repo", { exact: true }).click();
+  await expect(heading).toHaveText("What should we do in repo?");
+});
+
+test("chooses a composer mode from the model picker and shows it on the trigger", async ({
+  page,
+}) => {
+  const pane = await openLanding(page);
+  const trigger = pane.locator("[data-model-picker-trigger]");
+  const composer = pane.locator("textarea");
+  await composer.fill("/plan Review the release");
+  await expect(trigger).toHaveAccessibleName(/Mode: Plan/);
+  await trigger.click();
+  const picker = page.getByRole("menu", { name: "Model and settings" });
+  const modeRow = picker.getByRole("menuitem", { name: /^Mode / });
+  await expect(picker.getByRole("menuitem").nth(0)).toHaveText("ModePlan");
+  await expect(picker.getByRole("menuitem").nth(1)).toContainText("Model");
+  await page.keyboard.press("Home");
+  await expect(modeRow).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  const modes = page.getByRole("menu", { name: "Modes", exact: true });
+  await expect(modes).toBeFocused();
+  await expect(
+    modes.getByRole("menuitemradio", { name: "Plan" }),
+  ).toBeChecked();
+  await page.keyboard.press("ArrowDown");
+  const operator = modes.getByRole("menuitemradio", { name: "Operator" });
+  await expect(modes).toHaveAttribute(
+    "aria-activedescendant",
+    (await operator.getAttribute("id"))!,
+  );
+  await expect(operator).toHaveAccessibleDescription(
+    /VibeGrid sessions, folders, and notes/,
+  );
+  await page.keyboard.press("Enter");
+  await expect(trigger).toHaveAccessibleName(/Mode: Operator/);
+  await expect(composer).toHaveValue("Review the release");
+
+  await trigger.click();
+  await modeRow.click();
+  await modes.getByRole("menuitemradio", { name: "Standard" }).click();
+  await expect(trigger.locator("[data-active-composer-mode]")).toHaveCount(0);
+  await expect(pane.getByRole("button", { name: "Attach files", exact: true })).toBeVisible();
+});
+
+test("frosts the composer with the reference glass recipe", async ({
+  page,
+}) => {
+  await openLanding(page);
+  const style = await page.locator("[data-composer-box]").evaluate((el) => {
+    const computed = getComputedStyle(el);
+    return {
+      background: computed.backgroundColor,
+      radius: computed.borderTopLeftRadius,
+      backdrop: computed.getPropertyValue("backdrop-filter").trim(),
+      webkitBackdrop: computed
+        .getPropertyValue("-webkit-backdrop-filter")
+        .trim(),
+    };
+  });
+
+  expect(Math.abs(parseFloat(style.radius) - 19.2)).toBeLessThan(0.01);
+  expect(style.background).toMatch(/0\.55|55%/);
+  expect(style.background).not.toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  const backdrop =
+    style.backdrop && style.backdrop !== "none"
+      ? style.backdrop
+      : style.webkitBackdrop;
+  expect(backdrop).toContain("blur(40px)");
+  expect(backdrop).toContain("saturate");
+});
+
+test("keeps the landing column at the 46rem reference default", async ({
+  page,
+}) => {
+  const pane = await openLanding(page);
+  const paneBox = (await pane.boundingBox())!;
+  // The composer keeps its own 6px frame inside the column, so the column —
+  // not the composer wrapper — is the 46rem element to measure here.
+  const columnBox = (await page.locator("[data-chat-column]").boundingBox())!;
+
+  expect(Math.abs(columnBox.width - 736)).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs(
+      columnBox.x + columnBox.width / 2 - (paneBox.x + paneBox.width / 2),
+    ),
+  ).toBeLessThanOrEqual(2);
+});
+
+test("docks the first message into the same column", async ({ page }) => {
+  await openLanding(page);
+  await replay(page, [{ id: "sent", role: "user", text: "Start working" }]);
+  await expect(page.locator('[data-session-drop="replay"]')).toHaveAttribute(
+    "data-session-empty",
+    "false",
+  );
+  const columnBox = (await page
+    .locator("[data-session-composer]")
+    .boundingBox())!;
+  expect(Math.abs(columnBox.width - 736)).toBeLessThanOrEqual(2);
+});
+
+test("keeps the composer in its landing slot after the first message", async ({
+  page,
+}) => {
+  // The dock motion is a FLIP slide; reduce it away so both samples are the
+  // settled boxes the user would otherwise end on.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const pane = await openLanding(page);
+  const box = page.locator("[data-composer-box]");
+  const before = (await box.boundingBox())!;
+  await replay(page, [{ id: "sent", role: "user", text: "Start working" }]);
+  await expect(pane).toHaveAttribute("data-session-empty", "false");
+  const after = (await box.boundingBox())!;
+
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1);
+});

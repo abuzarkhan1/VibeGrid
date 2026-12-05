@@ -1,0 +1,584 @@
+// FILE: pages/appearance.tsx
+// Purpose: One Settings page, split out of SettingsView so the shell owns the
+//          navigation, the header and search, and each page owns its own rows.
+// Layer: Settings UI
+// Exports: AppearancePage
+
+import type { AppearanceSettings as AppearanceSettingsValue } from "../../model/appearanceSettings";
+import { ImagePlus, Loader } from "../../../../shared/ui/icons";
+import { useEffect, useRef, useState } from "react";
+import {
+  ColorPickerPopover,
+  ColorSwatchRow,
+} from "../../../../shared/ui/ColorPickerPopover";
+import { Popover } from "../../../../shared/ui/Popover";
+import { SecondaryButton } from "../../../../shared/ui/SecondaryButton";
+import { Segmented } from "../../../../shared/ui/Segmented";
+import { GradientBlurBackground } from "../GradientBlurBackground";
+import { useColorScheme } from "../../../../shared/hooks/useColorScheme";
+import {
+  ACCENT_COLOR_DEFAULT,
+  CHAT_BACKGROUND_OPACITY_MAX,
+  CHAT_BACKGROUND_OPACITY_MIN,
+  chatBackgroundSrc,
+  THEME_DARK_LIGHTNESS_MAX,
+  THEME_DARK_LIGHTNESS_MIN,
+  THEME_HUE_MAX,
+  THEME_HUE_MIN,
+  THEME_SATURATION_MAX,
+  THEME_SATURATION_MIN,
+  NEW_THREAD_BACKGROUND_EFFECTS,
+  NEW_THREAD_BACKGROUND_EFFECT_LABELS,
+  NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS,
+} from "../../model/appearance";
+import { APP_ICONS, type AppIcon } from "../../model/appIcon";
+import { UI_SCALE_PERCENTS } from "../../model/uiScale";
+import {
+  BASE_FONT_SIZE_MAX,
+  BASE_FONT_SIZE_MIN,
+  TERMINAL_FONT_FAMILY_MAX,
+  TERMINAL_FONT_SIZE_MAX,
+  TERMINAL_FONT_SIZE_MIN,
+} from "../../model/typography";
+import {
+  saveNestAgentCreatedThreads,
+  useNestAgentCreatedThreads,
+} from "../../model/displayPrefs";
+import { Group, Row, Toggle } from "../settingsPrimitives";
+import { Select } from "../settingsSelect";
+
+type AppearanceSettings = AppearanceSettingsValue;
+
+export function AppearancePage({
+  appearance,
+}: {
+  appearance: AppearanceSettings;
+}) {
+  const lightScheme = useColorScheme() === "light";
+  const nestAgentCreatedThreads = useNestAgentCreatedThreads();
+
+  return (
+    <>
+      <Group title="App icon">
+        <Row id="app-icon" label="App icon">
+          <AppIconPicker
+            value={appearance.appIcon}
+            onChange={appearance.onAppIcon}
+          />
+        </Row>
+      </Group>
+
+      <Group title="Theme">
+        <Row id="theme" label="Theme">
+          <Segmented
+            label="Theme"
+            value={appearance.themePreference}
+            options={[
+              { value: "system", label: "System" },
+              { value: "dark", label: "Dark" },
+              { value: "light", label: "Light" },
+            ]}
+            onChange={appearance.onThemePreference}
+          />
+        </Row>
+        <Row id="accent-color" label="Accent color">
+          <AccentColorPicker
+            value={appearance.accentColor}
+            onChange={appearance.onAccentColor}
+          />
+        </Row>
+        <Row id="diff-colors" label="Diff colors">
+          <Segmented
+            label="Diff colors"
+            value={appearance.diffPalette}
+            options={[
+              { value: "default", label: "Default" },
+              { value: "colorblind", label: "Colorblind" },
+              { value: "high-contrast", label: "High contrast" },
+            ]}
+            onChange={appearance.onDiffPalette}
+          />
+        </Row>
+      </Group>
+
+      <Group title="Color">
+        <Row id="hue" label="Hue">
+          <Slider
+            label="Hue"
+            value={appearance.themeHue}
+            display={`${appearance.themeHue}°`}
+            min={THEME_HUE_MIN}
+            max={THEME_HUE_MAX}
+            onChange={(value) =>
+              appearance.onTint(value, appearance.themeSaturation)
+            }
+          />
+        </Row>
+        <Row id="saturation" label="Saturation">
+          <Slider
+            label="Saturation"
+            value={appearance.themeSaturation}
+            display={`${appearance.themeSaturation}%`}
+            min={THEME_SATURATION_MIN}
+            max={THEME_SATURATION_MAX}
+            onChange={(value) => appearance.onTint(appearance.themeHue, value)}
+          />
+        </Row>
+        <Row
+          id="dark-lightness"
+          label="Dark-mode lightness"
+          description={
+            lightScheme
+              ? "This only affects dark mode. Your dark-mode value is preserved."
+              : "Base brightness of the dark theme. Lower values are darker; zero is true black."
+          }
+        >
+          <Slider
+            label="Dark-mode lightness"
+            value={appearance.themeDarkLightness}
+            display={`${appearance.themeDarkLightness}%`}
+            min={THEME_DARK_LIGHTNESS_MIN}
+            max={THEME_DARK_LIGHTNESS_MAX}
+            onChange={appearance.onDarkLightness}
+            disabled={lightScheme}
+          />
+        </Row>
+      </Group>
+
+      <ChatBackgroundCard appearance={appearance} />
+
+      <Group title="Layout">
+        <Row id="collapsed-project-rail" label="Collapsed project rail">
+          <Segmented
+            label="Collapsed project rail"
+            value={appearance.collapsedProjectRailMode}
+            options={[
+              { value: "compact", label: "Icon rail" },
+              { value: "hidden", label: "Hidden" },
+            ]}
+            onChange={appearance.onCollapsedProjectRailMode}
+          />
+        </Row>
+        <Row id="interface-scale" label="Interface scale">
+          <Select
+            label="Interface scale"
+            value={String(Math.round(appearance.uiScale * 100))}
+            options={UI_SCALE_PERCENTS.map((percent) => ({
+              value: String(percent),
+              label: `${percent}%`,
+            }))}
+            onChange={(value) => appearance.onUiScale(Number(value))}
+          />
+        </Row>
+        <Row id="chat-width" label="Chat width">
+          <Segmented
+            label="Chat width"
+            value={appearance.chatWidth}
+            options={[
+              { value: "standard", label: "Standard" },
+              { value: "wide", label: "Wide" },
+              { value: "full", label: "Full" },
+            ]}
+            onChange={appearance.onChatWidth}
+          />
+        </Row>
+        <Row id="base-font-size" label="Base font size">
+          <Slider
+            label="Base font size"
+            value={appearance.baseFontSize}
+            display={`${appearance.baseFontSize}px`}
+            min={BASE_FONT_SIZE_MIN}
+            max={BASE_FONT_SIZE_MAX}
+            onChange={appearance.onBaseFontSize}
+          />
+        </Row>
+        <Row id="system-ui-font" label="System UI font">
+          <Toggle
+            label="System UI font"
+            on={appearance.uiFont === "system"}
+            onChange={(on) => appearance.onUiFont(on ? "system" : "geist")}
+          />
+        </Row>
+        <Row
+          id="show-excluded-files"
+          label="Show excluded files"
+          description="Include files ignored by Git in the explorer."
+        >
+          <Toggle
+            label="Show excluded files"
+            on={appearance.showExcludedFiles}
+            onChange={appearance.onShowExcludedFiles}
+          />
+        </Row>
+        <Row
+          id="nest-agent-created-threads"
+          label="Nest agent-created threads"
+          description="Group agent-created sessions under their parent. Pinned sessions stay separate."
+        >
+          <Toggle
+            label="Nest agent-created threads"
+            on={nestAgentCreatedThreads}
+            onChange={saveNestAgentCreatedThreads}
+          />
+        </Row>
+      </Group>
+
+      <Group title="Terminal">
+        <Row id="terminal-font-size" label="Terminal font size">
+          <Slider
+            label="Terminal font size"
+            value={appearance.terminalFontSize}
+            display={`${appearance.terminalFontSize}px`}
+            min={TERMINAL_FONT_SIZE_MIN}
+            max={TERMINAL_FONT_SIZE_MAX}
+            onChange={appearance.onTerminalFontSize}
+          />
+        </Row>
+        <Row
+          id="terminal-font-family"
+          label="Terminal font family"
+          description="Leave empty to use the bundled Nerd Font."
+        >
+          <TerminalFontFamilyField
+            value={appearance.terminalFontFamily}
+            onSave={appearance.onTerminalFontFamily}
+          />
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+function TerminalFontFamilyField({
+  value,
+  onSave,
+}: {
+  value: string;
+  onSave: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+
+  const save = () => {
+    if (draft !== value) onSave(draft);
+  };
+
+  return (
+    <input
+      type="text"
+      aria-label="Terminal font family"
+      value={draft}
+      maxLength={TERMINAL_FONT_FAMILY_MAX}
+      placeholder="Bundled Nerd Font stack"
+      spellCheck={false}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          save();
+          event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+          setDraft(value);
+          event.currentTarget.blur();
+        }
+      }}
+      className="h-8 w-64 max-w-full rounded-md border border-content/10 bg-content/[0.04] px-2 font-mono text-[11px] text-content outline-none placeholder:font-sans placeholder:text-content-muted focus:border-content/20"
+    />
+  );
+}
+
+function ChatBackgroundCard({
+  appearance,
+}: {
+  appearance: AppearanceSettings;
+}) {
+  const src = chatBackgroundSrc(appearance.chatBackgroundPath);
+  const hasImage = Boolean(appearance.chatBackgroundPath && src);
+  const emptyVisibility = Math.round(
+    appearance.chatBackgroundEmptyOpacity * 100,
+  );
+  const sessionVisibility = Math.round(
+    appearance.chatBackgroundSessionOpacity * 100,
+  );
+  const busy = appearance.chatBackgroundBusy;
+
+  return (
+    <Group
+      id="chat-background"
+      title="Chat background"
+      description="Images stay on this device."
+    >
+      <div className="border-b border-content/5 p-4 last:border-b-0">
+        <div className="overflow-hidden rounded-lg border border-content/10">
+          {hasImage ? (
+            <div
+              className={`relative h-36 ${appearance.newThreadBackgroundEffect === "gradient-blur" ? "bg-background-base" : ""}`}
+            >
+              {appearance.newThreadBackgroundEffect === "gradient-blur" ? (
+                <GradientBlurBackground
+                  className="gradient-blur-preview absolute inset-0"
+                  style={{ opacity: appearance.chatBackgroundEmptyOpacity }}
+                />
+              ) : (
+                <div
+                  aria-hidden
+                  className="chat-background-fade size-full bg-cover bg-center bg-no-repeat"
+                  style={{
+                    backgroundImage: "var(--chat-background-image)",
+                    opacity: appearance.chatBackgroundEmptyOpacity,
+                  }}
+                />
+              )}
+              <span className="pointer-events-none absolute bottom-2 left-2 text-[11px] text-content-muted">
+                Empty chat preview at {emptyVisibility}%
+              </span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void appearance.onChooseChatBackground()}
+              disabled={busy}
+              className="flex h-36 w-full flex-col items-center justify-center gap-2 text-content-muted hover:bg-content/5 hover:text-content/70 disabled:cursor-default disabled:opacity-40"
+            >
+              {busy ? (
+                <Loader className="size-5 animate-spin" aria-hidden />
+              ) : (
+                <ImagePlus className="size-5" aria-hidden />
+              )}
+              <span className="text-[12px]">Choose an image</span>
+            </button>
+          )}
+        </div>
+        {hasImage ? (
+          <div className="mt-3 flex items-center justify-end gap-2">
+            <SecondaryButton
+              onClick={() => void appearance.onChooseChatBackground()}
+              disabled={busy}
+            >
+              {busy ? (
+                <Loader className="size-3.5 animate-spin" aria-hidden />
+              ) : null}
+              Change
+            </SecondaryButton>
+            <SecondaryButton
+              onClick={() => void appearance.onClearChatBackground()}
+              disabled={busy}
+              danger
+            >
+              Remove
+            </SecondaryButton>
+          </div>
+        ) : null}
+        {appearance.chatBackgroundError ? (
+          <p className="mt-2 text-[12px] text-state-danger">
+            {appearance.chatBackgroundError}
+          </p>
+        ) : null}
+      </div>
+      {hasImage ? (
+        <>
+          <Row
+            label="Background effect"
+            description={
+              NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS[
+                appearance.newThreadBackgroundEffect
+              ]
+            }
+          >
+            <Segmented
+              label="Background effect"
+              value={appearance.newThreadBackgroundEffect}
+              options={NEW_THREAD_BACKGROUND_EFFECTS.map((effect) => ({
+                value: effect,
+                label: NEW_THREAD_BACKGROUND_EFFECT_LABELS[effect],
+              }))}
+              onChange={appearance.onNewThreadBackgroundEffect}
+              optionIdPrefix="new-thread-background-effect"
+            />
+          </Row>
+          <Row label="Show on">
+            <Segmented
+              label="Show background on"
+              value={appearance.chatBackgroundScope}
+              options={[
+                { value: "empty", label: "Empty only" },
+                { value: "all", label: "All sessions" },
+              ]}
+              onChange={appearance.onChatBackgroundScope}
+            />
+          </Row>
+          <Row label="Empty chat visibility">
+            <Slider
+              label="Empty chat background visibility"
+              value={emptyVisibility}
+              display={`${emptyVisibility}%`}
+              min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
+              max={Math.round(CHAT_BACKGROUND_OPACITY_MAX * 100)}
+              onChange={appearance.onChatBackgroundEmptyOpacity}
+            />
+          </Row>
+          <Row label="Session visibility">
+            <Slider
+              label="Session background visibility"
+              value={sessionVisibility}
+              display={`${sessionVisibility}%`}
+              min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
+              max={Math.round(CHAT_BACKGROUND_OPACITY_MAX * 100)}
+              onChange={appearance.onChatBackgroundSessionOpacity}
+            />
+          </Row>
+        </>
+      ) : null}
+    </Group>
+  );
+}
+
+function Slider({
+  label,
+  value,
+  display,
+  min,
+  max,
+  step = 1,
+  onChange,
+  disabled = false,
+}: {
+  label: string;
+  value: number;
+  display: string;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: number) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className={`flex w-56 max-w-full items-center gap-3 ${disabled ? "opacity-40" : ""}`}
+    >
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={value}
+        aria-label={label}
+        disabled={disabled}
+        className="surface-opacity-slider min-w-0 flex-1 disabled:cursor-not-allowed"
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+      <span className="w-10 shrink-0 text-right text-[12px] text-content tabular-nums">
+        {display}
+      </span>
+    </div>
+  );
+}
+
+const ACCENT_COLOR_PRESETS = [
+  "#4da3f5",
+  "#8b5cf6",
+  "#ec4899",
+  "#ef4444",
+  "#f59e0b",
+  "#10b981",
+] as const;
+
+function AppIconPicker({
+  value,
+  onChange,
+}: {
+  value: AppIcon;
+  onChange: (value: AppIcon) => void;
+}) {
+  return (
+    <div
+      className="flex items-center gap-1.5"
+      role="group"
+      aria-label="App icon"
+    >
+      {APP_ICONS.map((icon) => {
+        const selected = icon.id === value;
+        return (
+          <button
+            key={icon.id}
+            type="button"
+            data-app-icon={icon.id}
+            title={icon.label}
+            aria-label={icon.label}
+            aria-pressed={selected}
+            onClick={() => onChange(icon.id)}
+            className={`grid size-12 place-items-center rounded-[14px] border-2 p-[3px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              selected
+                ? "border-content"
+                : "border-transparent hover:border-content/25"
+            }`}
+          >
+            <img
+              src={icon.src}
+              alt=""
+              draggable={false}
+              className="size-10 object-contain"
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function AccentColorPicker({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (value: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const colorIndex = value
+    ? ACCENT_COLOR_PRESETS.indexOf(
+        value as (typeof ACCENT_COLOR_PRESETS)[number],
+      )
+    : -1;
+  const presetIndex = value == null ? 0 : colorIndex >= 0 ? colorIndex + 1 : -1;
+
+  return (
+    <div ref={root} className="w-48">
+      <ColorSwatchRow
+        colors={["var(--color-content)", ...ACCENT_COLOR_PRESETS]}
+        labels={["Default", "Blue", "Violet", "Pink", "Red", "Orange", "Green"]}
+        colorIndex={presetIndex >= 0 ? presetIndex : undefined}
+        customColor={presetIndex < 0 ? (value ?? undefined) : undefined}
+        customPickerOpen={open}
+        onPickIndex={(index) => {
+          setOpen(false);
+          onChange(
+            index === 0
+              ? ACCENT_COLOR_DEFAULT
+              : (ACCENT_COLOR_PRESETS[index - 1] ?? ACCENT_COLOR_PRESETS[0]),
+          );
+        }}
+        onToggleCustom={() => setOpen((current) => !current)}
+      />
+      {open ? (
+        <Popover
+          anchor={root}
+          side="bottom"
+          align="end"
+          width={248}
+          onDismiss={() => setOpen(false)}
+          className="px-2 pb-2"
+        >
+          <ColorPickerPopover
+            value={value ?? ACCENT_COLOR_PRESETS[0]}
+            onChange={onChange}
+          />
+        </Popover>
+      ) : null}
+    </div>
+  );
+}

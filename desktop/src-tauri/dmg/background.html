@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VibeGrid DMG background</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 640px; height: 432px; overflow: hidden; }
+  body {
+    font-family: -apple-system, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    background: #e9e9eb;
+    position: relative;
+  }
+  .waves { position: absolute; inset: 0; }
+
+  .brand {
+    position: absolute; left: 33px; top: 23.8px;
+    font-size: 22.5px; font-weight: 600; line-height: 1;
+    letter-spacing: -0.02em; color: #626268;
+  }
+  .headline {
+    position: absolute; top: 83.3px; left: 0; right: 0;
+    text-align: center;
+    font-size: 24px; font-weight: 700; line-height: 1;
+    letter-spacing: -0.022em; color: #303034;
+  }
+  .caption {
+    position: absolute; top: 356px; left: 0; right: 0;
+    text-align: center;
+    font-size: 12.5px; font-weight: 400; line-height: 1;
+    letter-spacing: -0.005em; color: #68686e;
+  }
+  .arrow { position: absolute; left: 269px; top: 189.4px; width: 102px; height: 22px; }
+</style>
+</head>
+<body>
+  <svg class="waves" viewBox="0 0 640 432" width="640" height="432" aria-hidden="true">
+    <defs>
+      <linearGradient id="band" x1="0" y1="0" x2="640" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#cecece"/>
+        <stop offset="0.094" stop-color="#cfcfcf"/>
+        <stop offset="0.3125" stop-color="#d5d5d5"/>
+        <stop offset="0.5" stop-color="#dbdbdb"/>
+        <stop offset="0.625" stop-color="#d4d4d4"/>
+        <stop offset="0.781" stop-color="#cccccc"/>
+        <stop offset="0.969" stop-color="#c1c1c1"/>
+        <stop offset="1" stop-color="#c0c0c0"/>
+      </linearGradient>
+      <linearGradient id="haze" x1="0" y1="186" x2="0" y2="248" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#e4e4e6"/>
+        <stop offset="1" stop-color="#dcdcde"/>
+      </linearGradient>
+      <filter id="soft9" x="-10%" y="-80%" width="120%" height="260%"><feGaussianBlur stdDeviation="9"/></filter>
+      <filter id="soft2" x="-10%" y="-400%" width="120%" height="900%"><feGaussianBlur stdDeviation="2"/></filter>
+      <filter id="soft1" x="-10%" y="-400%" width="120%" height="900%"><feGaussianBlur stdDeviation="1.2"/></filter>
+      <filter id="soft05" x="-10%" y="-400%" width="120%" height="900%"><feGaussianBlur stdDeviation="0.5"/></filter>
+      <filter id="soft24" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur stdDeviation="2.4"/></filter>
+      <filter id="soft3" x="-10%" y="-400%" width="120%" height="900%"><feGaussianBlur stdDeviation="3"/></filter>
+    </defs>
+
+    <path filter="url(#soft9)" fill="url(#haze)"
+      d="M0 194 C 60 186 130 187 200 190 C 240 192 270 191 310 187 C 360 180 420 179 480 179 C 540 179 600 180 640 183 L 640 280 L 0 280 Z"/>
+
+    <path filter="url(#soft9)" fill="#d7d7d9" opacity="0.85"
+      d="M215 340 C 245 354 285 362 325 364 C 370 367 405 360 425 348 C 438 340 446 330 452 318 L 430 310 C 410 342 370 352 330 350 C 285 348 245 346 215 340 Z"/>
+
+    <path filter="url(#soft3)" fill="url(#band)"
+      d="M 0 239.5 C 45 239 90 238.5 135 238.5 C 180 239 215 240 260 239.5 C 310 237.5 345 233.5 380 227.5 C 420 220.5 465 215 505 210 C 540 209.5 575 212 605 215 C 622 217 633 218.5 640 219.5 L 640 306.5 C 610 303 575 298 540 294.5 C 515 294 495 294 470 298 C 450 302 437 306 430 309.5 C 412 322 392 334 365 341 C 335 348 292 346 258 341 C 225 337 185 332 150 330 C 110 327 62 325 30 329 C 15 332 6 335 0 338 Z"/>
+
+    <path filter="url(#soft05)" fill="none" stroke="#e4e4e6" stroke-width="1.6" stroke-linecap="round"
+      d="M0 241 C 45 240.5 90 240 135 240 C 180 240.5 215 241.5 260 241 C 310 239 345 235 380 229 C 420 222 465 216.5 505 211.5 C 540 211 575 213.5 605 216.5 C 622 218.5 633 220 640 221"/>
+
+    <path filter="url(#soft24)" fill="none" stroke="#dcdcde" stroke-width="8" stroke-linecap="round"
+      d="M0 341 C 6 338 15 335 30 332 C 62 328 110 330 150 333 C 185 335 225 340 258 344 C 292 349 335 351 365 344 C 392 337 412 325 430 312.5"/>
+
+    <path filter="url(#soft1)" fill="none" stroke="#e0e0e2" stroke-width="4" stroke-linecap="round" opacity="0.85"
+      d="M2 348 C 70 336 140 337 190 343 C 240 349 300 358 348 352"/>
+  </svg>
+
+  <div class="brand">VibeGrid</div>
+  <div class="headline">Drag VibeGrid into Applications.</div>
+  <svg class="arrow" viewBox="0 0 102 22" fill="none" aria-hidden="true">
+    <path d="M1 16 C 18 8.5, 38 3.5, 55 3.5 C 74 3.5, 91 8, 100 13.5"
+          stroke="#515157" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M86 0 L 100.5 13.5" stroke="#515157" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M82 20 L 100.5 13.5" stroke="#515157" stroke-width="2.2" stroke-linecap="round"/>
+  </svg>
+  <div class="caption">Once copied, open VibeGrid from Applications.</div>
+</body>
+</html>
