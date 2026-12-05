@@ -104,7 +104,7 @@ export function MessageQueue({
         {!paused ? (
           <div className="flex items-center justify-between gap-3 pb-1.5 text-[11px]">
             <span className="font-medium text-content/75">
-              Queued <span className="text-content/40">{messages.length}</span>
+              Queued <span className="text-content/60">{messages.length}</span>
             </span>
             <span role="status" className="truncate text-content/50">
               {sendingId

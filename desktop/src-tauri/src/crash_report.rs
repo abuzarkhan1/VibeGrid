@@ -581,11 +581,11 @@ mod tests {
         assert_eq!(first, second);
         assert!(!first.contains("alice"));
         assert_eq!(
-            fingerprint(&[first.clone()], "native_panic"),
-            fingerprint(&[second.clone()], "native_panic")
+            fingerprint(std::slice::from_ref(&first), "native_panic"),
+            fingerprint(std::slice::from_ref(&second), "native_panic")
         );
         assert_ne!(
-            fingerprint(&[first.clone()], "native_crash"),
+            fingerprint(std::slice::from_ref(&first), "native_crash"),
             fingerprint(&[first], "native_panic")
         );
         assert_eq!(

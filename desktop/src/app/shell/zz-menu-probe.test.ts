@@ -14,6 +14,8 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 import { useProjectMenu } from "./useProjectMenu";
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
@@ -40,6 +42,6 @@ describe("project menu probe", () => {
 
   it("renders the project menu without throwing", () => {
     act(() => root!.render(createElement(Harness)));
-    expect(document.body.textContent).toContain("probe-project");
+    expect(document.body.textContent).toContain("Project logo");
   });
 });

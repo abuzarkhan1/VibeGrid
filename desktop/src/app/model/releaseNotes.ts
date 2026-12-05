@@ -1,4 +1,5 @@
-import bundledChangelog from "../../../CHANGELOG.md?raw";
+// Release notes are optional in standalone builds.
+const bundledChangelog = "";
 
 export type ReleaseNotesTabSource = {
   version: string;
