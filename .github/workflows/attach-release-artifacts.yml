@@ -33,10 +33,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
-          shopt -s nullglob
-          packages=(artifacts/*.deb artifacts/*.AppImage)
+          mapfile -d "" packages < <(find artifacts -type f \( -name "*.deb" -o -name "*.AppImage" \) -print0)
           test ${#packages[@]} -ge 1
-          debs=(artifacts/*.deb)
+          mapfile -d "" debs < <(find artifacts -type f -name "*.deb" -print0)
           test ${#debs[@]} -ge 1
           for package in "${debs[@]}"; do dpkg-deb --info "$package"; done
           file "${packages[@]}"
