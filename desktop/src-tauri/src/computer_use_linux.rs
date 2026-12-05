@@ -2012,10 +2012,12 @@ mod tests {
         {
             let connection = backend.connection().unwrap();
             discover_x_windows(connection.root, |id| {
-                query_tree(&connection, &backend.xlib, id).map_err(|error| {
-                    eprintln!("XQueryTree failed for {id}: {error:?}");
-                    error
-                })
+                query_tree(&connection, &backend.xlib, id)
+                    .map(|(_, _, children)| children)
+                    .map_err(|error| {
+                        eprintln!("XQueryTree failed for {id}: {error:?}");
+                        error
+                    })
             })
             .unwrap();
         }

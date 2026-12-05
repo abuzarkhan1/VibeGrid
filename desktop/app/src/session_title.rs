@@ -206,7 +206,7 @@ mod tests {
     fn supports_matches_the_react_text_prompt_adapters() {
         let root = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../src/integrations/harness/providers"
+            "/../src/integrations/harness/providers"
         );
         for kind in Kind::ALL {
             let path = format!("{root}/{id}/{id}Adapter.ts", id = kind.id());

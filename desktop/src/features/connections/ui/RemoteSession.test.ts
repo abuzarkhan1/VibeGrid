@@ -429,13 +429,8 @@ it("uses the normal composer with the host branch in its top row", async () => {
   // Nothing from the old standalone remote view or local-only tools.
   expect(container.textContent).not.toContain("New remote session");
   expect(container.textContent).not.toContain("Apply settings");
-  expect(byLabel("Add files")?.closest(".hidden")).toBeNull();
-  await act(async () => byLabel("Add files")!.click());
-  expect(document.body.textContent).toContain("Upload file");
-  expect(
-    document.querySelector("[data-composer-plus]")?.textContent,
-  ).not.toContain("Plan");
-  expect(byLabel("Draft mode")).not.toBeNull();
+  expect(byLabel("Attach files")).not.toBeNull();
+  expect(byLabel("Draft mode")).toBeNull();
   await openModelPicker();
   const modes = document.querySelector("[data-picker-modes]");
   expect(modes?.textContent).toContain("Plan");
@@ -652,8 +647,7 @@ it("sends a remote plan turn from the model picker", async () => {
 });
 
 async function saveDraft(text: string) {
-  await act(async () => byLabel("Draft mode")!.click());
-  await type(text);
+  await type(`/draft ${text}`);
   await act(async () => byLabel("Save draft")!.click());
   await settle();
 }

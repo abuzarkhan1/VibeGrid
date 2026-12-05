@@ -677,7 +677,7 @@ mod tests {
         use std::process::{Command, Stdio};
 
         let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scripts/feedback-receiver.mjs");
+            .join("../scripts/feedback-receiver.mjs");
         let log = std::env::temp_dir().join(format!(
             "vibegrid-feedback-{}-receiver.jsonl",
             std::process::id()

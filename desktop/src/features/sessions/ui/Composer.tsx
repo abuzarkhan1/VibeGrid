@@ -687,7 +687,11 @@ export function Composer({
   const slashItems = useMemo(
     () =>
       remote
-        ? [...(remoteFeatures?.plan ? [PLAN_COMMAND] : []), COMPACT_COMMAND]
+        ? [
+            ...(remoteFeatures?.plan ? [PLAN_COMMAND] : []),
+            ...(remoteFeatures?.draft && canSaveDraft && onSaveDraft ? [DRAFT_COMMAND] : []),
+            COMPACT_COMMAND,
+          ]
         : [
             SESSION_FOLDER_COMMAND,
             MCP_COMMAND,
@@ -717,6 +721,7 @@ export function Composer({
       skills,
       remote,
       remoteFeatures?.plan,
+      remoteFeatures?.draft,
       hideTopBar,
       canSaveDraft,
       onSaveDraft,

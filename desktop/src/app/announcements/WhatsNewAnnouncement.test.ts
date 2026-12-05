@@ -26,6 +26,7 @@ function render(props: Partial<ComponentProps<typeof WhatsNewAnnouncement>>) {
     root.render(
       createElement(WhatsNewAnnouncement, {
         version: "0.1.25",
+        changelog: "## [0.1.25]\n\nTest release notes.",
         ...props,
       }),
     ),

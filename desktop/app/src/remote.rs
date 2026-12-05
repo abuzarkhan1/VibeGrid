@@ -2008,7 +2008,7 @@ mod tests {
         let fixture: Value = serde_json::from_slice(
             &std::fs::read(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../host/testdata/device-proof.json"
+                "/../host/testdata/device-proof.json"
             ))
             .unwrap(),
         )
