@@ -3,7 +3,7 @@
 //          copy of its credential. A device key is a P-256 public key the host
 //          stores at pairing; every request carries a signature over the exact
 //          request body, the method, this host's identity and the moment.
-// Layer: host (verification; mirrors crates/app/src/remote/device_key.rs)
+// Layer: host (verification; mirrors app/src/remote/device_key.rs)
 //
 // The signed string is a contract with the desktop. `proofMessage` is tested
 // against the same golden literal as the Rust builder, so a change on either

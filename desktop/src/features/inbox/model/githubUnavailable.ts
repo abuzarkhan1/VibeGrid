@@ -4,7 +4,7 @@
 //          reader to work out that `gh auth login` is the fix.
 // Layer: model
 //
-// The phrases below are the ones `crates/app/src/github_failure.rs`
+// The phrases below are the ones `app/src/github_failure.rs`
 // produces, and its tests assert those exact sentences. Matching on them keeps
 // the UI from needing a second protocol field; an unrecognised failure is shown
 // as it came, never as a generic "something went wrong".

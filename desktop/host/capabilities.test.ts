@@ -33,7 +33,7 @@ describe("host capabilities", () => {
     // capability the native shell asks for that the host never sends is a
     // feature that can never turn on.
     const rust = readFileSync(
-      new URL("../crates/app/src/remote/capabilities.rs", import.meta.url),
+      new URL("../app/src/remote/capabilities.rs", import.meta.url),
       "utf8",
     );
     const rustNames = [...rust.matchAll(/pub const [A-Z_]+: &str = "([^"]+)";/g)].map(

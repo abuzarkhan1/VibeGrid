@@ -3,7 +3,7 @@
 //          host through a tunnel, so a request can arrive and its answer be
 //          lost; resending is only safe when the second send makes no
 //          difference, which is a property of the method, not of the failure.
-// Layer: host (request policy; mirrors crates/app/src/remote/retry.rs)
+// Layer: host (request policy; mirrors app/src/remote/retry.rs)
 //
 // `dedupe` methods carry a `requestId` the desktop mints once per call. The
 // host records the answer for that id and replays it, so a lost answer costs a
