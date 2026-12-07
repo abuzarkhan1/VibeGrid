@@ -65,4 +65,25 @@ jobs:
       - run: npm ci
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Prepare Windows test manifests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo test --workspace --no-run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest = Join-Path $env:RUNNER_TEMP 'vibegrid-test.manifest'
+          @'
+          <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+          <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+            <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*" /></dependentAssembly></dependency>
+          </assembly>
+          '@ | Set-Content -Path $manifest -Encoding utf8
+          $mt = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\mt.exe' | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $mt) { throw 'Windows SDK manifest tool was not found' }
+          $tests = @(Get-ChildItem 'target\debug\deps\vibegrid*.exe')
+          if ($tests.Count -eq 0) { throw 'VibeGrid test executables were not found' }
+          foreach ($test in $tests) {
+            & $mt -nologo -manifest $manifest "-outputresource:$($test.FullName);#1"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - run: cargo test --workspace

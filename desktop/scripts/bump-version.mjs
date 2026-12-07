@@ -55,5 +55,10 @@ replaceFirst(
   /(name = "vibegrid"\nversion = ")[^"]+(")/,
   `$1${version}$2`,
 );
+replaceFirst(
+  join(root, "Cargo.lock"),
+  /(name = "vibegrid-app"\nversion = ")[^"]+(")/,
+  `$1${version}$2`,
+);
 
 console.log(`version ${version}`);
