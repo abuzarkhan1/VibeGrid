@@ -750,8 +750,7 @@ pub fn validate_remote_url(raw: &str) -> Result<String, LibraryError> {
     if scp_like {
         return Ok(url.to_owned());
     }
-    #[cfg(unix)]
-    if url.starts_with('/') {
+    if Path::new(url).is_absolute() {
         return Ok(url.to_owned());
     }
     Err(reject())

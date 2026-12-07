@@ -430,6 +430,17 @@ mod tests {
         )
     }
 
+    // Windows can reset a connection after returning a response when the
+    // request body remains unread. Callers still validate the received bytes.
+    fn read_response(stream: &mut TcpStream, response: &mut String) {
+        if let Err(error) = stream.read_to_string(response) {
+            assert!(
+                error.kind() == std::io::ErrorKind::ConnectionReset && !response.is_empty(),
+                "response read failed: {error}"
+            );
+        }
+    }
+
     fn post(endpoint: &str, token: Option<&str>, body: &Value) -> (u16, Value) {
         let address = endpoint.trim_start_matches("http://");
         let mut stream = TcpStream::connect(address).unwrap();
@@ -447,7 +458,7 @@ mod tests {
         stream.write_all(head.as_bytes()).unwrap();
         stream.write_all(body.as_bytes()).unwrap();
         let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
+        read_response(&mut stream, &mut response);
         let (head, body) = response.split_once("\r\n\r\n").unwrap();
         let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
         (status, serde_json::from_str(body).unwrap())
@@ -466,7 +477,7 @@ mod tests {
             )
             .unwrap();
         let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
+        read_response(&mut stream, &mut response);
         let (head, body) = response.split_once("\r\n\r\n").unwrap();
         let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
         (status, serde_json::from_str(body).unwrap())
@@ -494,7 +505,7 @@ mod tests {
         stream.write_all(head.as_bytes()).unwrap();
         stream.write_all(body.as_bytes()).unwrap();
         let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
+        read_response(&mut stream, &mut response);
         assert!(
             response.starts_with("HTTP/1.1 200 "),
             "a slow writer must still be served: {response:?}"
@@ -553,7 +564,7 @@ mod tests {
             )
             .unwrap();
         let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
+        read_response(&mut stream, &mut response);
         let (head, body) = response.split_once("\r\n\r\n").unwrap();
         assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
         assert!(head.to_ascii_lowercase().contains("text/event-stream"));
@@ -592,7 +603,7 @@ mod tests {
             )
             .unwrap();
         let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
+        read_response(&mut stream, &mut response);
         assert!(response.starts_with("HTTP/1.1 400 "), "{response}");
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
@@ -786,7 +797,7 @@ mod tests {
             )
             .unwrap();
         let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
+        read_response(&mut stream, &mut response);
         let (head, body) = response.split_once("\r\n\r\n").unwrap();
         let status: u16 = head.split_whitespace().nth(1).unwrap().parse().unwrap();
         let body: Value = serde_json::from_str(body).unwrap();
@@ -809,7 +820,7 @@ mod tests {
         );
         stream.write_all(head.as_bytes()).unwrap();
         let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
+        read_response(&mut stream, &mut response);
         assert!(
             response.starts_with("HTTP/1.1 401 "),
             "an unauthorized client must not hold the body open: {response:?}"

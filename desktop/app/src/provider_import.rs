@@ -937,12 +937,26 @@ mod tests {
         }
     }
 
+    fn test_absolute_path(path: &str) -> String {
+        if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_owned()
+        }
+    }
+
     fn write_claude(home: &Path, project: &str, id: &str, lines: &[serde_json::Value]) {
         let dir = home.join("projects").join(project);
         std::fs::create_dir_all(&dir).unwrap();
         let body = lines
             .iter()
-            .map(|line| line.to_string())
+            .map(|line| {
+                let mut line = line.clone();
+                if let Some(cwd) = line.get("cwd").and_then(serde_json::Value::as_str) {
+                    line["cwd"] = serde_json::Value::String(test_absolute_path(cwd));
+                }
+                line.to_string()
+            })
             .collect::<Vec<_>>()
             .join("\n");
         std::fs::write(dir.join(format!("{id}.jsonl")), format!("{body}\n")).unwrap();
@@ -968,7 +982,7 @@ mod tests {
         let session = &sessions[0];
         assert_eq!(session.provider, "claude");
         assert_eq!(session.provider_id, ID);
-        assert_eq!(session.cwd, "/Users/me/app");
+        assert_eq!(session.cwd, test_absolute_path("/Users/me/app"));
         assert_eq!(session.title, "Build the app");
         assert_eq!(
             session.created_at,
@@ -1027,7 +1041,7 @@ mod tests {
             .unwrap();
         let sessions = discover_claude(&fixture.home()).unwrap();
         assert_eq!(sessions.len(), 1);
-        assert_eq!(sessions[0].cwd, "/new");
+        assert_eq!(sessions[0].cwd, test_absolute_path("/new"));
     }
 
     #[test]
