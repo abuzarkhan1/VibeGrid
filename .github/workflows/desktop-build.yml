@@ -25,6 +25,8 @@ jobs:
             artifacts: desktop/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      VIBEGRID_TELEMETRY_URL: https://collector.thevibegrid.com/api/telemetry
     defaults:
       run:
         working-directory: desktop
