@@ -8,7 +8,6 @@ import type { ApprovalDecision } from "../../../integrations/harness";
 import type { PendingApprovalNotice } from "../../notifications/model/approvalToast";
 import { LAYER } from "../../../shared/lib/layers";
 import {
-  HARNESS_TITLE,
   sessionDisplayTitle,
   type Session,
 } from "../model/session";
@@ -89,13 +88,12 @@ function ApprovalToastCard({
 }) {
   const { session, label, requestId } = notice;
   const title = sessionDisplayTitle(session.title, session.harness);
-  const harness = HARNESS_TITLE[session.harness];
 
   const openSession = () => onFocusSession(session.id);
 
   return (
     <article
-      className="approval-toast pointer-events-auto overflow-hidden rounded-xl border border-content/20 border-dashed bg-surface shadow-xl"
+      className="chat-status-panel approval-toast pointer-events-auto overflow-hidden bg-surface shadow-float"
       role="status"
     >
       <button
@@ -116,13 +114,12 @@ function ApprovalToastCard({
         <span className="line-clamp-3 text-[12px] leading-relaxed text-content/70">
           {label}
         </span>
-        <span className="text-[11px] text-content-muted">{harness}</span>
       </button>
       {notice.kind === "question" ? null : (
         <div className="flex gap-2 border-t border-stroke px-3.5 py-2.5">
           <button
             type="button"
-            className="flex-1 rounded-md bg-content px-2.5 py-1 text-[11px] font-medium text-background-base hover:bg-content/80"
+            className="primary-action chat-action-button flex-1"
             onClick={() => onApproval(session.id, requestId, "allow")}
           >
             Allow

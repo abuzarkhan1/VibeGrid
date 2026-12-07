@@ -45,7 +45,6 @@ import {
 } from "../../sessions/model/models";
 import {
   DEFAULT_RUNTIME_MODE,
-  HARNESS_TITLE,
   RUNTIME_MODE_LABEL,
   type HarnessId,
   type RuntimeMode,
@@ -559,7 +558,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
         if (picker) closePicker();
         else dismiss();
       }}
-      className="relative flex max-h-[520px] flex-col overflow-clip rounded-xl border border-content/10 bg-surface text-content"
+      className="chat-input-surface relative flex max-h-[520px] flex-col overflow-clip text-content"
     >
       <div
         title="Drag to move"
@@ -677,7 +676,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           }}
           placeholder={
             cwd
-              ? `Start a ${HARNESS_TITLE[model.harness]} session in ${projectName(cwd)}…`
+              ? "Start a chat…"
               : "Open a project in VibeGrid first"
           }
           disabled={!cwd}
@@ -707,7 +706,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
         active={composerSnap.trailActive}
         levels={composerSnap.levels}
       />
-      <div className="flex shrink-0 items-center gap-1.5 border-t border-stroke px-3 py-2">
+      <div className="chat-input-toolbar shrink-0">
         <button
           type="button"
           ref={plusRef}
@@ -754,28 +753,20 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
             <ChevronDown className="size-3 shrink-0 opacity-60" />
           </button>
         ) : null}
-        <span className="ml-auto flex shrink-0 items-center gap-3 text-[11px] text-content-muted">
+        <span className="ml-auto flex min-w-0 items-center gap-2 text-xs text-content-muted">
           {attachments.loading ? (
             <span role="status">Adding attachment…</span>
           ) : error ? (
             <span className="max-w-72 truncate text-state-danger" title={error}>
               {error}
             </span>
-          ) : (
-            <>
-              <span>
-                <Kbd>↵</Kbd> start
-              </span>
-              <span>
-                <Kbd>⌘↵</Kbd> start and open
-              </span>
-            </>
-          )}
+          ) : null}
           <button
             type="button"
             onClick={() => void submit(false)}
             disabled={!canSubmit}
-            className="rounded-md bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-foreground disabled:opacity-40"
+            title="Enter to start · ⌘ Enter to start and open"
+            className="primary-action chat-action-button"
           >
             {leadingMode?.name === DRAFT_COMMAND.name ? "Save draft" : "Start"}
           </button>
@@ -990,13 +981,5 @@ function CommandLabel({ name }: { name: string }) {
       ) : null}
       {name.charAt(0).toUpperCase() + name.slice(1)}
     </span>
-  );
-}
-
-function Kbd({ children }: { children: string }) {
-  return (
-    <kbd className="rounded border border-content/12 px-1 font-sans text-[10px] text-content-muted">
-      {children}
-    </kbd>
   );
 }

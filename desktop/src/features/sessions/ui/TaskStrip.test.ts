@@ -94,11 +94,11 @@ describe("TaskStrip", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("starts collapsed with clear progress copy and the current task", () => {
+  it("shows only the progress count when collapsed", () => {
     mount({ items: [done, running], explanation: "Working through it" });
     expect(pill().getAttribute("aria-expanded")).toBe("false");
-    expect(container.textContent).toContain("1 of 2 complete");
-    expect(container.textContent).toContain("Edit the file");
+    expect(pill().textContent).toBe("1/2");
+    expect(pill().textContent).not.toContain("Edit the file");
     expect(container.textContent).not.toContain("Working through it");
     expect(dialog()).toBeNull();
   });
@@ -130,24 +130,11 @@ describe("TaskStrip", () => {
     expect(dialog()).toBeNull();
   });
 
-  it("spins the pill arc while an item is in progress", () => {
-    mount({ items: [done, running] });
-    const arc = pill().querySelector("svg");
-    expect(arc?.getAttribute("class")).toContain("motion-safe:animate-spin");
-  });
-
-  it("guards the chevron transition with reduced motion", () => {
-    mount({ items: [done, running] });
-    expect(pill().querySelectorAll("svg")[1]?.getAttribute("class")).toContain(
-      "motion-safe:transition-transform",
-    );
-  });
-
-  it("shows a steady completed mark once every step is done", () => {
+  it("shows the same count in the button and opened panel when all tasks finish", () => {
     mount({ items: [done, { ...pending, status: "completed" }] });
-    expect(container.textContent).toContain("2 completed");
-    const arc = pill().querySelector("svg");
-    expect(arc?.getAttribute("class") ?? "").not.toContain("animate-spin");
+    expect(pill().textContent).toBe("2/2");
+    expect(openPanel().textContent).toContain("2/2");
+    expect(pill().textContent).toBe("2/2");
   });
 
   it("reads a fully cancelled list as cancelled, not complete", () => {
@@ -157,7 +144,8 @@ describe("TaskStrip", () => {
         { text: "Skipped two", status: "cancelled" },
       ],
     });
-    expect(container.textContent).toContain("2 cancelled");
+    expect(pill().textContent).toBe("0/2");
+    expect(container.querySelector("[aria-live]")?.textContent).toBe("2 cancelled");
     expect(container.textContent).not.toContain("completed");
     const panel = openPanel();
     expect(panel.querySelector('[aria-label="Cancelled"]')).not.toBeNull();
@@ -171,9 +159,9 @@ describe("TaskStrip", () => {
         { text: "Not needed", status: "cancelled" },
       ],
     });
-    expect(container.textContent).toContain("1 completed · 1 skipped");
-    expect(container.textContent).toContain("Completed with 1 skipped");
-    expect(container.textContent).not.toContain("All tasks completed");
+    expect(pill().textContent).toBe("1/2");
+    expect(container.querySelector("[aria-live]")?.textContent).toBe("1 completed · 1 skipped");
+    expect(openPanel().querySelector('[aria-label="Cancelled"]')).not.toBeNull();
   });
 
   it("keeps one polite live region with progress and current-task context", () => {
@@ -263,7 +251,7 @@ describe("TaskStrip", () => {
     mount({ items: [done] });
     const panel = dialog();
     expect(panel).not.toBeNull();
-    expect(container.textContent).toContain("1 completed");
+    expect(pill().textContent).toBe("1/1");
   });
 
   it("saves the item in progress as a task", async () => {
@@ -428,12 +416,10 @@ describe("TaskStrip", () => {
     expect(pill().getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("labels inferred activity on the pill and explains it in the panel", () => {
+  it("identifies inferred tasks in the opened list", () => {
     mount({ items: [done, pending], source: "activity" });
-    expect(pill().textContent).toContain("Inferred");
-    const panel = openPanel();
-    expect(panel.textContent).toContain("Inferred");
-    expect(panel.textContent).toContain("not a plan");
+    expect(pill().textContent).toBe("1/2");
+    expect(openPanel().textContent).toContain("Inferred tasks");
   });
 
   it("never badges a written list as inferred", () => {

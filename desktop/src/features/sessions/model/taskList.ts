@@ -84,7 +84,7 @@ export function legacyTaskListFromText(text: string): TaskListItem[] | null {
     : null;
 }
 
-function taskProgressCounts(items: TaskListItem[]): {
+export function taskProgressCounts(items: TaskListItem[]): {
   completed: number;
   actionable: number;
 } {

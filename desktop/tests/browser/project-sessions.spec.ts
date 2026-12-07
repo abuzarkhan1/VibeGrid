@@ -132,7 +132,7 @@ test("reopens a persisted general chat from recent chats", async ({ page }) => {
 test("a new general chat does not become a project", async ({ page }) => {
   await boot(page);
   await rail(page).getByRole("button", { name: "New session", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "What should we work on?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
   await expect(rail(page).getByRole("region", { name: "Recent chats" })).toBeVisible();
   await expect(rail(page).locator('[data-project-card^="/fixture/chats/"]')).toHaveCount(0);
 });

@@ -410,7 +410,7 @@ async function chooseEffort(label: string) {
   await settle();
 }
 
-it("uses the normal composer with the host branch in its top row", async () => {
+it("uses the shared composer and shows the host branch in the context strip", async () => {
   await render();
   expect(container.querySelector("textarea")).not.toBeNull();
   // The machine is named in the project rail, not the composer.
@@ -429,7 +429,8 @@ it("uses the normal composer with the host branch in its top row", async () => {
   // Nothing from the old standalone remote view or local-only tools.
   expect(container.textContent).not.toContain("New remote session");
   expect(container.textContent).not.toContain("Apply settings");
-  expect(byLabel("Attach files")).not.toBeNull();
+  expect(byLabel("Attach files")?.disabled).toBe(false);
+  expect(byLabel("Branch main")?.closest("[data-composer-workspace]")).not.toBeNull();
   expect(byLabel("Draft mode")).toBeNull();
   await openModelPicker();
   const modes = document.querySelector("[data-picker-modes]");
@@ -505,7 +506,7 @@ it("keeps an unopened remote conversation docked while its transcript loads", as
     composer?.classList.contains("max-w-[min(56rem,var(--chat-column-max-width))]"),
   ).toBe(true);
   expect(container.textContent).not.toContain("Loading conversation…");
-  expect(container.textContent).not.toContain("What should we work on?");
+  expect(container.querySelector('[data-testid="empty-landing-heading"]')).toBeNull();
 
   await act(async () => {
     releaseSync();
@@ -553,7 +554,7 @@ it("shows a preloaded conversation's transcript on its first render", async () =
     ),
   );
   expect(container.textContent).toContain("Earlier message");
-  expect(container.textContent).not.toContain("What should we work on?");
+  expect(container.querySelector('[data-testid="empty-landing-heading"]')).toBeNull();
 });
 
 it("shows an unavailable branch when Git lookup fails", async () => {
@@ -683,7 +684,7 @@ it("keeps a new draft on screen while the host confirms it", async () => {
   await saveDraft("Review this later");
   expect(commands.map((command) => command.type)).toEqual(["create", "draft"]);
   expect(transcriptItems("Review this later")).toHaveLength(1);
-  expect(container.textContent).not.toContain("What should we work on");
+  expect(container.querySelector('[data-testid="empty-landing-heading"]')).toBeNull();
   expect(container.querySelector('[aria-label="Transcript"]')?.getAttribute("data-busy")).toBe("false");
   expect(byLabel("Send remote draft")).not.toBeNull();
   expect(byLabel("Remove remote draft")).not.toBeNull();
@@ -718,7 +719,7 @@ it("removes a draft-only conversation with its draft, as a local one", async () 
     false,
   );
   expect(remoteSessionFor("shell")).toBeUndefined();
-  expect(container.textContent).toContain("What should we do in repo?");
+  expect(container.querySelector('[data-testid="empty-landing-heading"]')?.textContent).toBe("repo");
 });
 
 it("keeps a sent message visible until the host sync confirms it", async () => {

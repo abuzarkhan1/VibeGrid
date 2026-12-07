@@ -43,7 +43,7 @@ export function PlanPreview({
         : "Build";
 
   return (
-    <div className="mb-2 overflow-hidden rounded-lg border border-content/10 bg-content/7">
+    <div className="chat-status-panel mb-2 overflow-hidden">
       <div className="flex items-start gap-2.5 px-3 py-2.5">
         {streaming ? (
           <CircleDashed
@@ -86,7 +86,7 @@ export function PlanPreview({
                   type="button"
                   title="Open in pane"
                   aria-label="Open plan in pane"
-                  className="flex h-6 shrink-0 items-center gap-1 rounded-md bg-content/8 px-2 font-sans text-[11px] text-content/70 hover:bg-content/12 hover:text-content"
+                  className="chat-action-button flex shrink-0 items-center gap-1.5 hover:bg-content/8"
                   onClick={onOpen}
                 >
                   <PanelRight className="size-3" strokeWidth={1.75} />

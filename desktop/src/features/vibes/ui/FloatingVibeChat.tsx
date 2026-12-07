@@ -166,7 +166,7 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
       <div className={CARD}>
         <header
           data-tauri-drag-region
-          className="flex shrink-0 items-center gap-2 border-b border-content/8 px-3 py-3"
+          className="flex min-h-12 shrink-0 items-center gap-2 border-b border-stroke px-3 py-1.5"
         >
           <div
             data-tauri-drag-region
@@ -223,13 +223,8 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
           <div
             data-floating-mono-loader
             role={failure ? "alert" : "status"}
-            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-8 text-center"
+            className="grid min-h-0 flex-1 place-items-center px-6 text-center"
           >
-            <img
-                src="/vibegrid.png"
-                alt=""
-                className="size-18 object-contain"
-              />
             <p className="text-[13px] text-content/50">
               {failure ?? "Loading conversation…"}
             </p>

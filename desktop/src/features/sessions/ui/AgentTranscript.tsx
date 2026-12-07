@@ -2627,7 +2627,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
       data-selectable-agent-response={block.streaming ? undefined : block.id}
       data-chat-message={block.id}
       data-chat-message-role="assistant"
-      className={`min-w-0 pb-2 text-content ${embedded ? "" : "px-4"} ${underLine ? "pt-1" : "pt-4"}`}
+      className={`chat-response min-w-0 pb-2 text-content ${embedded ? "" : "px-4"} ${underLine ? "pt-1" : "pt-4"}`}
     >
       <AgentMarkdown
         text={block.text}
@@ -2904,7 +2904,7 @@ function UserMessageBlock({
               className={`user-message-bubble relative min-w-0 px-4 py-2.5 font-sans text-content transition-[background-color] duration-200 ${
                 block.draft
                   ? "border border-dashed border-content/30 bg-content/4"
-                  : "bg-content/10"
+                  : "bg-content/[.065]"
               } ${editing ? "edit-last-turn-bubble" : ""} ${
                 chat
                   ? `w-fit max-w-[min(100%,36rem)] ${singleLine ? "rounded-full" : "rounded-xl"}`
@@ -3172,73 +3172,31 @@ function WorkFoldLine({
   open: boolean;
   onToggle: () => void;
 }) {
-  const icon = (
-    <span className="relative flex size-3.5 shrink-0 items-center justify-center">
-      {open ? (
-        // Open, the chevron stays put: it is the way back, and hunting for it
-        // under the cursor is no way to close what you opened.
+  const content = (
+    <>
+      {agentColor ? (
+        <ProjectDot color={agentColor.color} className="size-3.5 shrink-0" />
+      ) : harness ? (
+        <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
+      ) : (
+        <ActivityPhaseIcon kind={kind} />
+      )}
+      <span className="min-w-0 truncate">{open && !live ? "Activity" : title}</span>
+      {expandable ? (
         <ChevronRight
-          className="size-3.5 rotate-90 text-content/45"
+          aria-hidden="true"
+          className="chat-disclosure-icon"
           strokeWidth={1.75}
         />
-      ) : (
-        <>
-          {agentColor ? (
-            <ProjectDot
-              color={agentColor.color}
-              className={`size-3.5 shrink-0 ${expandable ? "group-hover:opacity-0" : ""}`}
-            />
-          ) : harness ? (
-            <HarnessIcon
-              harness={harness}
-              className={`size-3.5 shrink-0 ${expandable ? "group-hover:opacity-0" : ""}`}
-            />
-          ) : (
-            <ActivityPhaseIcon
-              kind={kind}
-              className={expandable ? "group-hover:opacity-0" : ""}
-            />
-          )}
-          {expandable ? (
-            <ChevronRight
-              className="absolute size-3.5 text-content/45 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-              strokeWidth={1.75}
-            />
-          ) : null}
-        </>
-      )}
-    </span>
+      ) : null}
+    </>
   );
-  // While the agent runs, the clock shimmers here rather than at the bottom,
-  // which is now bare.
-  const label = live ? (
-    title
-  ) : (
-    <span className="min-w-0 flex-1 truncate font-sans text-sm text-content-muted transition-colors duration-200 group-hover:text-content">
-      {title}
-    </span>
-  );
-  // A settled Mono turn signs off in a pill, like the day separators.
-  const content =
-    agentColor && !live ? (
-      <MonoSignaturePill>
-        {icon}
-        {label}
-      </MonoSignaturePill>
-    ) : (
-      <>
-        {icon}
-        {label}
-      </>
-    );
-  const row = `flex w-full min-w-0 items-center gap-1.5 px-4 py-1 text-left${
-    open ? " zen-fold-drop" : ""
-  }`;
+  const row = `chat-activity-line ${open ? "zen-fold-drop" : ""}`;
 
   if (!expandable) {
     return (
       <div
-        className={`group ${row}`}
+        className={row}
         role={live ? "status" : undefined}
         aria-live={live ? "polite" : undefined}
       >
@@ -3253,7 +3211,7 @@ function WorkFoldLine({
       aria-label={open ? "Hide the work" : "Show the work"}
       aria-live={live ? "polite" : undefined}
       onClick={onToggle}
-      className={`group ${row}`}
+      className={row}
     >
       {content}
     </button>
@@ -3861,7 +3819,7 @@ function ActivityPhaseGroup({
           open ? `Hide the steps for ${title}` : `Show the steps for ${title}`
         }
         onClick={() => setOverride(!open)}
-        className="group flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-content/5 focus-visible:outline-2 focus-visible:outline-ring"
+        className="group chat-activity-step"
       >
         <span className="relative flex size-3.5 shrink-0 items-center justify-center">
           {vibegridPhase ? (
@@ -3871,12 +3829,9 @@ function ActivityPhaseGroup({
           )}
         </span>
         {label}
-        <span className="shrink-0 text-[11px] tabular-nums text-content-muted">
-          {phase.steps.length} {phase.steps.length === 1 ? "step" : "steps"}
-        </span>
         <ChevronRight
           aria-hidden="true"
-          className={`size-3.5 shrink-0 text-content/45 transition-transform duration-200 ${open ? "rotate-90" : ""}`}
+          className="chat-disclosure-icon"
           strokeWidth={1.75}
         />
       </button>
@@ -4740,7 +4695,7 @@ function ActivityThinkingRow({
         aria-expanded={open}
         aria-label={open ? "Hide thinking" : `Show thinking: ${text}`}
         onClick={() => setOpen((value) => !value)}
-        className="group flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-content/5 focus-visible:outline-2 focus-visible:outline-ring"
+        className="group chat-activity-step"
       >
         {icon}
         <span
@@ -4751,7 +4706,7 @@ function ActivityThinkingRow({
           {/* Open, the body starts with the paragraph the summary came from. */}
           {open ? "Thinking" : text}
         </span>
-        <ChevronRight aria-hidden="true" className={`size-3.5 shrink-0 text-content/40 transition-transform ${open ? "rotate-90" : ""}`} strokeWidth={1.75} />
+        <ChevronRight aria-hidden="true" className="chat-disclosure-icon" strokeWidth={1.75} />
       </button>
       {open ? (
         <div
@@ -5392,14 +5347,14 @@ function ApprovalControls({
     <div className="mt-1.5 flex gap-2">
       <button
         type="button"
-        className="rounded-md bg-content px-2.5 py-0.5 text-[11px] hover:bg-content/80     text-background-base"
+        className="primary-action chat-action-button"
         onClick={() => onApproval(approval.requestId, "allow")}
       >
         Allow
       </button>
       <button
         type="button"
-        className="rounded-md bg-content/10 px-2.5 py-0.5 text-[11px] text-content/70 hover:bg-content/20"
+        className="chat-action-button hover:bg-content/8"
         onClick={() => onApproval(approval.requestId, "deny")}
       >
         Deny

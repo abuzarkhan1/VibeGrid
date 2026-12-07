@@ -43,7 +43,7 @@ async function openLanding(page: Page, reduced = false) {
     ).setReplayBlocks([], false);
   });
   await expect(
-    page.getByRole("heading", { name: /What should we do in/ }),
+    page.getByTestId("empty-landing-heading"),
   ).toBeVisible();
   const canvas = page.locator("[data-ink-field] canvas");
   if (!reduced) {

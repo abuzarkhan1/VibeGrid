@@ -68,7 +68,7 @@ test("reopening a finished turn shows the final list above the composer", async 
 }) => {
   await openPane(page, [user, settled], false);
   await expect(strip(page)).toBeVisible();
-  await expect(strip(page)).toContainText("2 completed");
+  await expect(toggle(page)).toHaveText("2/2");
   await expect(toggle(page)).toHaveAttribute("aria-expanded", "false");
   const stripBox = (await strip(page).boundingBox())!;
   const composerBox = (await page
@@ -109,7 +109,7 @@ test("the open panel stays put while the list updates", async ({ page }) => {
       (window as Fixture).setReplayBlocks([user, settled], false),
     { user, settled },
   );
-  await expect(strip(page)).toContainText("2 completed");
+  await expect(toggle(page)).toHaveText("2/2");
   await expect(panel(page)).toBeVisible();
   await expect(panel(page).locator("ol li")).toHaveCount(2);
 });
@@ -164,7 +164,7 @@ test("a new user message turns the strip over to the new list", async ({
   page,
 }) => {
   await openPane(page, [user, mixed], false);
-  await expect(strip(page)).toContainText("1 of 3 complete");
+  await expect(toggle(page)).toHaveText("1/3");
   const nextUser: Block = { id: "u2", role: "user", text: "Now do more" };
   await page.evaluate(
     ({ user, mixed, nextUser }) =>
@@ -184,7 +184,7 @@ test("a new user message turns the strip over to the new list", async ({
       ),
     { user, mixed, nextUser, nextTasks },
   );
-  await expect(strip(page)).toContainText("0 of 1 complete");
+  await expect(toggle(page)).toHaveText("0/1");
   await toggle(page).click();
   await expect(panel(page)).toContainText("New step");
 });
@@ -199,7 +199,7 @@ test("a typed Markdown checklist fills the strip as the agent's plan", async ({
   };
   await openPane(page, [user, reply], false);
   await expect(strip(page)).toBeVisible();
-  await expect(strip(page)).toContainText("1 of 2 complete");
+  await expect(toggle(page)).toHaveText("1/2");
   await expect(strip(page)).not.toContainText("Inferred");
 });
 
@@ -238,9 +238,9 @@ test("meaningful tool activity discloses that it is inferred", async ({
   };
   await openPane(page, [user, read, note, run], false);
   await expect(strip(page)).toBeVisible();
-  await expect(strip(page)).toContainText("Inferred");
+  await expect(toggle(page)).toHaveText(/^\d+\/\d+$/);
   await toggle(page).click();
-  await expect(panel(page)).toContainText("not a plan");
+  await expect(panel(page)).toContainText("Inferred tasks");
 });
 
 test("a fully cancelled list reads Cancelled, not Complete", async ({
@@ -253,8 +253,8 @@ test("a fully cancelled list reads Cancelled, not Complete", async ({
     ],
   });
   await openPane(page, [user, cancelled], false);
-  await expect(strip(page)).toContainText("2 cancelled");
-  await expect(strip(page)).not.toContainText("completed");
+  await expect(toggle(page)).toHaveText("0/2");
+  await expect(strip(page).locator("[aria-live]")).toHaveText("2 cancelled");
   await toggle(page).click();
   await expect(
     panel(page).locator('[aria-label="Cancelled"]').first(),
@@ -321,7 +321,7 @@ test("the live list appears once: in the strip, not in the chat", async ({
   page,
 }) => {
   await openPane(page, [user, mixed], true);
-  await expect(strip(page)).toContainText("1 of 3 complete");
+  await expect(toggle(page)).toHaveText("1/3");
   await expect(page.locator('section[aria-label="Task list"]')).toHaveCount(0);
 });
 
@@ -344,7 +344,7 @@ test("queued and steered follow-ups do not reset the active task strip", async (
   await openPane(page, [user, mixed, queued], true, [
     { id: "q1", blockId: "q1", text: "Queued follow-up", attachments: [] },
   ]);
-  await expect(strip(page)).toContainText("1 of 3 complete");
+  await expect(toggle(page)).toHaveText("1/3");
 
   const steered: Block = {
     id: "s1",
@@ -356,7 +356,7 @@ test("queued and steered follow-ups do not reset the active task strip", async (
     ({ blocks }) => (window as Fixture).setReplayBlocks(blocks, true),
     { blocks: [user, mixed, queued, steered] },
   );
-  await expect(strip(page)).toContainText("1 of 3 complete");
+  await expect(toggle(page)).toHaveText("1/3");
 });
 
 test("an idle replay never shows a stale in-progress spinner", async ({
@@ -380,15 +380,20 @@ test("mixed completed and cancelled work reports the skipped count", async ({
     ],
   });
   await openPane(page, [user, partiallySkipped], false);
-  await expect(strip(page)).toContainText("1 completed · 1 skipped");
-  await expect(strip(page)).toContainText("Completed with 1 skipped");
+  await expect(toggle(page)).toHaveText("1/2");
+  await expect(strip(page).locator("[aria-live]")).toHaveText("1 completed · 1 skipped");
 });
 
-test("keyboard focus is visible on the collapsed strip", async ({ page }) => {
+test("keyboard focus is visible on the collapsed strip", async ({
+  page,
+  browserName,
+}) => {
   await openPane(page, [user, mixed], true);
+  // WebKit uses Option-Tab to include buttons in the keyboard focus order.
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
   await toggle(page).focus();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press(tab);
+  await page.keyboard.press(`Shift+${tab}`);
   await expect(toggle(page)).toBeFocused();
   const ring = await toggle(page).evaluate((element) => {
     const style = getComputedStyle(element);
@@ -454,6 +459,12 @@ test("a long explanation can be expanded without leaving the panel", async ({
 test("the strip stays inside a 320px viewport", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await openPane(page, [user, mixed], true);
+  await page.locator("#root").evaluate((root: HTMLElement) => {
+    root.style.width = "100%";
+  });
+  const counter = (await toggle(page).boundingBox())!;
+  expect(counter.x).toBeGreaterThanOrEqual(0);
+  expect(counter.x + counter.width).toBeLessThanOrEqual(320);
   await toggle(page).click();
   const box = (await panel(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -475,17 +486,6 @@ test("strip typography follows the user font-size variable", async ({
     ),
   );
   expect(sizes).toContain("18px");
-});
-
-test("reduced motion disables the chevron transition", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await openPane(page, [user, mixed], true);
-  await toggle(page).click();
-  const duration = await toggle(page)
-    .locator("svg")
-    .last()
-    .evaluate((element) => getComputedStyle(element).transitionDuration);
-  expect(duration).toBe("0s");
 });
 
 test("completed summaries can be dismissed and return when work resumes", async ({

@@ -12,7 +12,7 @@ export function TaskListPreview({ items, explanation }: Props) {
   return (
     <section
       aria-label="Task list"
-      className="mb-2 overflow-hidden rounded-lg border border-content/10 bg-content/[0.035]"
+      className="chat-status-panel mb-2 overflow-hidden"
     >
       <div className="flex items-start gap-2 border-b border-stroke px-2.5 py-2">
         <ListEnd

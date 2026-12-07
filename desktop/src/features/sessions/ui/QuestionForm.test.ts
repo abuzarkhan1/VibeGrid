@@ -255,13 +255,13 @@ describe("QuestionForm recommended options", () => {
   });
 });
 
-describe("QuestionForm docked key hints", () => {
-  it("shows no hints without global shortcuts", () => {
+describe("QuestionForm shortcuts", () => {
+  it("does not advertise global Enter outside the composer", () => {
     renderQuestion();
-    expect(container.querySelector("[data-question-hints]")).toBeNull();
+    expect(button("Continue").getAttribute("aria-keyshortcuts")).toBeNull();
   });
 
-  it("shows digit and Enter hints when docked to the composer", () => {
+  it("associates shortcuts with the answer and continue controls", () => {
     act(() =>
       root.render(
         createElement(QuestionForm, {
@@ -271,30 +271,9 @@ describe("QuestionForm docked key hints", () => {
         }),
       ),
     );
-    const hints = container.querySelector("[data-question-hints]");
-    expect(hints).not.toBeNull();
-    expect(
-      Array.from(hints!.querySelectorAll("kbd")).map((kbd) => kbd.textContent),
-    ).toEqual(["1–2", "↵"]);
-    expect(hints!.textContent).toContain("pick");
-    expect(hints!.textContent).toContain("next");
-  });
-
-  it("reads submit on the last question", () => {
-    act(() =>
-      root.render(
-        createElement(QuestionForm, {
-          prompt: twoQuestions(),
-          onReply: vi.fn(),
-          keyboardShortcuts: "global",
-        }),
-      ),
-    );
-    act(() => option("red").click());
-    act(() => button("Continue").click());
-    expect(
-      container.querySelector("[data-question-hints]")!.textContent,
-    ).toContain("submit");
+    expect(button("Continue").getAttribute("aria-keyshortcuts")).toBe("Enter");
+    expect(option("red").getAttribute("aria-keyshortcuts")).toBe("1");
+    expect(option("green").getAttribute("aria-keyshortcuts")).toBe("2");
   });
 
   it("selects with a digit key and advances with Enter from outside the card", () => {

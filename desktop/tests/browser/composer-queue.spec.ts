@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("composer shows the follow-up mode and ordered waiting messages", async ({
+test("composer queues follow-ups and lets the user reorder or steer them", async ({
   page,
 }) => {
   await page.goto("/tests/browser/session-pane.html");
@@ -21,10 +21,6 @@ test("composer shows the follow-up mode and ordered waiting messages", async ({
   await expect(queue).toContainText("Waiting for current task");
   await expect(queue).toContainText("First follow-up");
   await expect(queue).toContainText("Second follow-up");
-  const mode = page.getByRole("button", { name: "Follow-up behavior" });
-  await expect(mode).toBeVisible();
-  await mode.click();
-  await expect(mode).toHaveText("Queue");
   await queue
     .getByRole("button", { name: "Move queued message down" })
     .first()
@@ -41,6 +37,5 @@ test("composer shows the follow-up mode and ordered waiting messages", async ({
       ),
     )
     .toBe("queue");
-  await mode.click();
-  await expect(mode).toHaveText("Steer");
+  await expect(rows.first().getByRole("button", { name: "Steer", exact: true })).toBeVisible();
 });

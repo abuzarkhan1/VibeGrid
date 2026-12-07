@@ -1,13 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Popover, type PopoverDismissReason } from "../../../shared/ui/Popover";
 import type { TaskListItem } from "../model/session";
-import { taskListProgressLabel } from "../model/taskList";
+import { taskListProgressLabel, taskProgressCounts } from "../model/taskList";
 import { TaskStateMark } from "./TaskStateMark";
 
 const PANEL_WIDTH = 380;
 const PANEL_MAX_HEIGHT = 400;
 const MAX_VISIBLE_TASKS = 100;
-const SCROLL_HINT_THRESHOLD = 6;
 
 type Props = {
   listKey?: string;
@@ -43,15 +42,9 @@ export function TaskStrip({
   const blockedId = useId();
   const summaryId = useId();
 
-  const anyInProgress = items.some((item) => item.status === "in_progress");
-  const actionable = items.filter((item) => item.status !== "cancelled");
-  const cancelledCount = items.length - actionable.length;
-  const allCancelled = items.length > 0 && actionable.length === 0;
-  const allActionableDone =
-    items.length > 0 && actionable.every((item) => item.status === "completed");
-  const settled = items.every(
-    (item) => item.status === "completed" || item.status === "cancelled",
-  );
+  const { completed, actionable } = taskProgressCounts(items);
+  const count = `${completed}/${items.length}`;
+  const settled = completed === actionable;
   const current =
     items.find((item) => item.status === "in_progress") ??
     items.find((item) => item.status === "pending");
@@ -60,16 +53,9 @@ export function TaskStrip({
     : -1;
   const currentKey = current ? `${itemKey(current)}:${currentIndex}` : "";
   const progressLabel = taskListProgressLabel(items);
-  const collapsedDetail =
-    current?.text ??
-    (allCancelled
-      ? "All tasks cancelled"
-      : cancelledCount > 0
-        ? `Completed with ${cancelledCount} skipped`
-        : "All tasks completed");
   const liveSummary = current
     ? `${progressLabel}. ${taskStatusLabel(current.status)}: ${current.text}`
-    : `${progressLabel}. ${collapsedDetail}`;
+    : progressLabel;
   const blocked = saveBlockedReason ?? saveError ?? undefined;
   const windowStart =
     !showAll && currentIndex >= MAX_VISIBLE_TASKS
@@ -184,63 +170,25 @@ export function TaskStrip({
     }
   }
 
-  const showScrollHint =
-    items.length > SCROLL_HINT_THRESHOLD ||
-    windowEnd - windowStart < items.length;
   const showFooter =
     !!blocked ||
-    source === "activity" ||
     !!(current && onSaveAsTask && !settled) ||
     settled;
 
   return (
-    <section
-      aria-label="Task progress"
-      className="min-w-0 w-full max-w-[380px]"
-    >
+    <section aria-label="Task progress" className="min-w-0">
       <button
         ref={trigger}
         type="button"
+        aria-label="Tasks"
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? panelId : undefined}
         aria-describedby={summaryId}
         onClick={() => setOpen((value) => !value)}
-        className="group flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl border border-stroke bg-content/[0.025] px-3.5 text-left text-content/70 transition-colors hover:border-content/20 hover:bg-content/[0.04] hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        className="grid min-h-7 min-w-12 place-items-center rounded-md border border-stroke px-2.5 font-medium tabular-nums text-content-muted hover:bg-content/5 hover:text-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-expanded:bg-content/8 aria-expanded:text-content"
       >
-        <span
-          aria-hidden="true"
-          className="grid size-4 shrink-0 place-items-center"
-        >
-          <AggregateMark
-            anyInProgress={anyInProgress}
-            allActionableDone={allActionableDone}
-            allCancelled={allCancelled}
-          />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-2">
-          <span className="text-[length:var(--app-font-size-ui-sm)] font-semibold tabular-nums text-content/80">
-            {progressLabel}
-            {source === "activity" ? " · Inferred" : ""}
-          </span>
-          <span className="truncate text-[length:var(--app-font-size-ui-sm)] leading-4 text-content-muted">
-            {collapsedDetail}
-          </span>
-        </span>
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          fill="none"
-          className={`size-4 shrink-0 text-content/40 motion-safe:transition-transform ${open ? "rotate-180" : ""}`}
-        >
-          <path
-            d="m4 6 4 4 4-4"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <span className="text-[length:var(--app-font-size-ui-sm)]">{count}</span>
       </button>
       <span
         id={summaryId}
@@ -260,60 +208,29 @@ export function TaskStrip({
           gap={8}
           width={PANEL_WIDTH}
           maxHeight={PANEL_MAX_HEIGHT}
-          rounded="rounded-2xl"
+          rounded="rounded-xl"
           onDismiss={dismiss}
           role="dialog"
           aria-label="Task steps"
-          aria-describedby={blocked ? blockedId : undefined}
+          aria-describedby={blocked ? `${summaryId} ${blockedId}` : summaryId}
           id={panelId}
           tabIndex={-1}
           autoFocus={false}
           trapFocus
-          className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-stroke bg-surface p-0 font-sans shadow-float"
+          className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-stroke bg-surface p-0 font-sans shadow-float"
         >
-          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-content/10 px-4 py-3">
-            <div className="min-w-0">
-              <span className="text-[length:var(--app-font-size-ui)] font-semibold text-content/90">
-                {source === "activity" ? "Recent activity" : "Tasks"}
-              </span>
-              {source === "activity" ? (
-                <span className="ml-2 rounded-full bg-content/7 px-1.5 py-0.5 text-[length:var(--app-font-size-ui-2xs)] font-medium text-content-muted">
-                  Inferred
-                </span>
-              ) : null}
-            </div>
-            <span className="shrink-0 text-[length:var(--app-font-size-ui-sm)] tabular-nums text-content-muted">
-              {progressLabel}
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-content/10 px-3 py-2">
+            <span className="text-[length:var(--app-font-size-ui)] font-semibold text-content">
+              {source === "activity" ? "Inferred tasks" : "Tasks"}
+            </span>
+            <span className="shrink-0 text-[length:var(--app-font-size-ui-sm)] tabular-nums text-content-muted" aria-hidden="true">
+              {count}
             </span>
           </div>
           <div
             className="task-strip-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2"
             aria-label="Task list"
           >
-            {explanation ? (
-              <div className="px-2 pb-2">
-                <p
-                  id={explanationId}
-                  className={`text-[length:var(--app-font-size-ui-sm)] leading-5 text-content-muted ${explanationExpanded ? "" : "line-clamp-2"}`}
-                >
-                  {explanation}
-                </p>
-                <button
-                  type="button"
-                  aria-expanded={explanationExpanded}
-                  aria-controls={explanationId}
-                  onClick={() => setExplanationExpanded((value) => !value)}
-                  className="mt-1 rounded text-[length:var(--app-font-size-ui-sm)] font-medium text-content/70 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-                >
-                  {explanationExpanded ? "Show less" : "Show more"}
-                </button>
-              </div>
-            ) : null}
-            {showScrollHint ? (
-              <p className="px-2 pb-1 text-[length:var(--app-font-size-ui-2xs)] text-content-muted">
-                Scroll to review tasks
-              </p>
-            ) : null}
             <ol start={windowStart + 1} className="flex flex-col gap-0.5">
               {visibleEntries.map(({ item, index }) => {
                 const isCurrent = index === currentIndex;
@@ -325,7 +242,7 @@ export function TaskStrip({
                     aria-current={isCurrent ? "step" : undefined}
                     aria-setsize={items.length}
                     aria-posinset={index + 1}
-                    className={`flex min-w-0 items-start gap-3 rounded-lg px-2 py-2 ${
+                    className={`flex min-w-0 items-start gap-2.5 rounded-md px-2 py-1.5 ${
                       isCurrent
                         ? "bg-content/6 ring-1 ring-inset ring-content/10"
                         : ""
@@ -352,6 +269,25 @@ export function TaskStrip({
                   : `Showing tasks ${windowStart + 1}–${windowEnd} of ${items.length}. Show all`}
               </button>
             ) : null}
+            {explanation ? (
+              <div className="mt-2 border-t border-content/10 px-2 pt-2">
+                <p
+                  id={explanationId}
+                  className={`text-[length:var(--app-font-size-ui-sm)] leading-5 text-content-muted ${explanationExpanded ? "" : "line-clamp-2"}`}
+                >
+                  {explanation}
+                </p>
+                <button
+                  type="button"
+                  aria-expanded={explanationExpanded}
+                  aria-controls={explanationId}
+                  onClick={() => setExplanationExpanded((value) => !value)}
+                  className="mt-1 rounded text-[length:var(--app-font-size-ui-sm)] font-medium text-content/70 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                >
+                  {explanationExpanded ? "Show less" : "Show more"}
+                </button>
+              </div>
+            ) : null}
           </div>
           {showFooter ? (
             <div className="flex shrink-0 flex-col gap-2 border-t border-content/10 px-3 py-3">
@@ -364,15 +300,7 @@ export function TaskStrip({
                   {blocked}
                 </p>
               ) : null}
-              <div className="flex items-center gap-3">
-                {source === "activity" ? (
-                  <span className="min-w-0 flex-1 text-[length:var(--app-font-size-ui-2xs)] leading-4 text-content-muted">
-                    Inferred from this turn&apos;s work, not a plan the agent
-                    wrote
-                  </span>
-                ) : (
-                  <span className="flex-1" />
-                )}
+              <div className="flex items-center justify-end gap-2">
                 {settled ? (
                   <button
                     type="button"
@@ -418,21 +346,6 @@ function saveFailureReason(cause: unknown): string {
   return /already working on another task/i.test(message)
     ? "This chat already has an open task"
     : "Couldn't save the task";
-}
-
-function AggregateMark({
-  anyInProgress,
-  allActionableDone,
-  allCancelled,
-}: {
-  anyInProgress: boolean;
-  allActionableDone: boolean;
-  allCancelled: boolean;
-}) {
-  if (anyInProgress) return <TaskStateMark status="in_progress" />;
-  if (allCancelled) return <TaskStateMark status="cancelled" />;
-  if (allActionableDone) return <TaskStateMark status="completed" />;
-  return <TaskStateMark status="pending" />;
 }
 
 function rowTextClass(status: TaskListItem["status"]): string {

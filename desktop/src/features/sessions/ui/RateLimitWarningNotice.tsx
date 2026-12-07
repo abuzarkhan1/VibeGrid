@@ -23,7 +23,7 @@ export function RateLimitWarningNotice({
 
   return (
     <div className="px-2 text-content-muted" data-rate-limit-warning role="status">
-      <div className="relative z-0 flex h-8 items-center gap-2 rounded-t-[10px] border border-b-0 border-content/10 bg-content/5 px-2 text-[12px]">
+      <div className="chat-status-panel relative z-0 mb-1 flex min-h-8 items-center gap-2 px-3 text-xs">
         <Gauge className="size-3.5 shrink-0 text-warn-fg" />
         <span className="shrink-0 text-content/85">
           {rateLimitWarningText(warning)}

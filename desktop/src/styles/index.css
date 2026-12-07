@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./chat.css";
 @source not "../../orca";
 @source "../../node_modules/streamdown/dist/*.js";
 @source "../../node_modules/@streamdown/code/dist/*.js";
@@ -1854,65 +1855,6 @@ html.is-resizing * {
   }
 }
 
-/* VibeGrid's composer material: a frosted raised pane. The fill is the raised
-   surface thinned to 55%, and the blur frosts whatever the composer floats
-   over (the landing's ASCII field, the transcript's fading edge). */
-:root {
-  --composer-radius: 1.2rem;
-  --composer-glass-surface: var(--color-surface);
-  --composer-glass-opacity: 55%;
-  --composer-glass-filter: blur(40px) saturate(150%);
-}
-
-html.theme-light {
-  --composer-glass-surface: var(--color-chrome);
-}
-
-[data-composer-box] {
-  background: color-mix(
-    in srgb,
-    var(--composer-glass-surface) var(--composer-glass-opacity),
-    transparent
-  );
-  -webkit-backdrop-filter: var(--composer-glass-filter);
-  backdrop-filter: var(--composer-glass-filter);
-  box-shadow: 0 6px 24px -10px rgb(0 0 0 / 0.3);
-}
-
-html.theme-light [data-composer-box] {
-  box-shadow: 0 4px 18px -6px
-    color-mix(in srgb, var(--color-content) 7%, transparent);
-}
-
-/* The mono workspace's composer keeps its opaque light plate. */
-html.theme-light .agent-chat-composer {
-  background: var(--color-background-base);
-  box-shadow:
-    0 6px 24px color-mix(in srgb, var(--color-content) 9%, transparent),
-    0 2px 6px color-mix(in srgb, var(--color-content) 6%, transparent);
-}
-
-/* The first composer of an empty session rises in like the mockup's.
-   `backwards` releases the transform after the run, so no containing block
-   outlives the animation. */
-.empty-session-enter {
-  animation: empty-session-rise 0.55s 0.08s cubic-bezier(0.16, 1, 0.3, 1)
-    backwards;
-}
-
-@keyframes empty-session-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .empty-session-enter {
-    animation: none;
-  }
-}
-
 /* A picked accent recolors every accent role, not just the composer: the
    solid accent plate (primary actions, switches, slider thumbs) and VibeGrid's
    orange marks (links, mentions, usage). Focus rings stay neutral. */
@@ -2479,7 +2421,7 @@ html:not(.theme-light) .markdown-code-token {
 
 .agent-reasoning.agent-markdown p,
 .agent-reasoning.agent-markdown li {
-  color: color-mix(in srgb, var(--color-content) 48%, transparent);
+  color: color-mix(in srgb, var(--color-content) 65%, transparent);
 }
 
 .agent-reasoning.agent-markdown p strong,
@@ -3097,62 +3039,31 @@ html.theme-light .mono-pill {
   border-bottom-left-radius: 8px;
 }
 
-/*
- * The connector: a line dropping out of the chevron and curving into the first
- * thing the fold holds, so opened work reads as hanging off that line rather
- * than running on from the answer below it. Same geometry as the phase rail —
- * 23px is the chevron's own centre (16px of row padding plus half a 14px
- * icon), and the curve is a quarter circle tangent to both.
- */
+/* An expanded turn has one continuous rule beneath its status icon. */
 .zen-fold-drop,
 .zen-fold-rail {
   position: relative;
-  --zen-rail: color-mix(
-    in srgb,
-    var(--color-content) 14%,
-    var(--color-background-base)
-  );
 }
 
-/* Out of the chevron, down through the gap to the row below. */
-.zen-fold-drop::after {
-  content: "";
-  position: absolute;
-  left: 23px;
-  top: 22px;
-  bottom: -4px;
-  width: 1px;
-  background: var(--zen-rail);
-}
-
-/* The spine, carried by every row so it follows however tall they turn out. */
+.zen-fold-drop::after,
 .zen-fold-rail::before {
-  content: "";
   position: absolute;
-  left: 23px;
-  top: 0;
-  bottom: 0;
   width: 1px;
-  background: var(--zen-rail);
+  background: var(--chat-line);
+  content: "";
 }
 
-/* The last row is where the spine ends, at its final branch. */
-.zen-fold-tail::before {
-  bottom: auto;
+.zen-fold-drop::after {
+  inset: auto auto -4px 15px;
   height: 7px;
 }
 
-/* Every row branches off the spine on the same curve as an activity step. */
-.zen-fold-rail::after {
-  content: "";
-  position: absolute;
-  left: 23px;
-  top: 6px;
-  width: 8px;
-  height: 8px;
-  border-left: 1px solid var(--zen-rail);
-  border-bottom: 1px solid var(--zen-rail);
-  border-bottom-left-radius: 8px;
+.zen-fold-rail::before {
+  inset: 0 auto 0 23px;
+}
+
+.zen-fold-tail::before {
+  bottom: 6px;
 }
 
 /*

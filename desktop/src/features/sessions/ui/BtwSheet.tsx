@@ -839,7 +839,7 @@ export function BtwSheet({
                 hideProjectPicker
                 hideBranchPicker
                 hideTopBar
-                placeholder="Ask a side question…"
+                placeholder="Side question…"
                 inputAriaLabel="By-the-way question"
                 allowedModelHarnesses={[harness]}
                 initialDraft={btw.seed.text}

@@ -36,7 +36,7 @@ export function UsageLimitNotice({
     <div
       className={
         variant === "mono"
-          ? "mx-1.5 mb-2 rounded-lg border border-warn-fg/20 bg-warn-fg/6 px-3 py-2.5 text-[12px] text-content/60"
+          ? "chat-status-panel mx-1.5 mb-2 px-3 py-2.5 text-xs text-content-muted"
           : "px-2 text-content-muted"
       }
       data-usage-limit
@@ -46,7 +46,7 @@ export function UsageLimitNotice({
         className={
           variant === "mono"
             ? "flex items-center gap-2"
-            : "relative z-0 flex h-8 items-center gap-2 rounded-t-[10px] border border-b-0 border-warn-fg/25 bg-warn-fg/10 px-2 text-[12px]"
+            : "chat-status-panel relative z-0 mb-1 flex min-h-8 flex-wrap items-center gap-2 px-3 py-1 text-xs"
         }
       >
         <Gauge className="size-3.5 shrink-0 text-warn-fg" />

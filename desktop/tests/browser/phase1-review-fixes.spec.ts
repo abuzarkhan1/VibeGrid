@@ -33,7 +33,7 @@ for (const fails of [true, false]) {
         },
       });
     }, fails);
-    const composer = page.getByRole("textbox", { name: /Ask, build/ });
+    const composer = page.getByRole("textbox", { name: "Message the agent" });
     await composer.fill("Preserve this browser draft");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     const dialog = page.getByRole("dialog", {
@@ -112,6 +112,7 @@ test("feedback failure keeps the report for retry and success requires host ackn
     };
   });
   await page.getByRole("button", { name: /^Settings/ }).click();
+  await page.getByRole("menuitem", { name: /^All settings/ }).click();
   await page
     .getByRole("button", { name: "Share feedback", exact: true })
     .click();

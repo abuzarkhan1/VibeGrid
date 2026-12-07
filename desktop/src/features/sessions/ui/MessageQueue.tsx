@@ -78,7 +78,7 @@ export function MessageQueue({
   return (
     <div className="px-2 text-content-muted" data-message-queue>
       <div
-        className="relative z-0 rounded-t-[10px] border border-b-0 border-content/10 bg-content/3 px-3 pb-1 pt-2"
+        className="chat-status-panel relative z-0 mb-1 px-3 py-2"
         data-message-queue-card
       >
         {paused ? (
@@ -89,7 +89,7 @@ export function MessageQueue({
                 ? "A message couldn't be sent"
                 : variant === "messages"
                   ? "Messages paused"
-                  : "Queue paused — resume when ready"}
+                  : "Queue paused"}
             </span>
             <button
               type="button"
@@ -104,18 +104,18 @@ export function MessageQueue({
         {!paused ? (
           <div className="flex items-center justify-between gap-3 pb-1.5 text-[11px]">
             <span className="font-medium text-content/75">
-              Queued <span className="text-content/60">{messages.length}</span>
+              Queued <span className="ml-1 tabular-nums text-content/60">{messages.length}</span>
             </span>
             <span role="status" className="truncate text-content/50">
               {sendingId
-                ? "Starting next queued message…"
+                ? "Sending…"
                 : usageLimited
                   ? "Waiting for usage limit"
                   : waitingForApproval
                     ? "Waiting for approval or an answer"
                     : busy
                       ? "Waiting for current task"
-                      : "Starting next queued message…"}
+                      : "Sending…"}
             </span>
           </div>
         ) : null}

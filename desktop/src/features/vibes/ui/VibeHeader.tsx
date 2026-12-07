@@ -1,22 +1,13 @@
-import {
-  vibeProjectsPhrase,
-  type VibeLook,
-  type VibeState,
-} from "../model/vibe";
+import type { VibeLook, VibeState } from "../model/vibe";
 import { VibeStatus } from "./VibeStatus";
 
 type Props = {
   agent: VibeLook;
   state?: VibeState;
-  /** Before the first message the header fills the pane and says hello. */
+  /** Before the first message the header fills the pane. */
   greeting?: boolean;
 };
 
-/**
- * Heads the Vibe's conversation: its name on a pill, like a messaging app's
- * group header, so the thread reads as a chat with someone rather than another
- * session.
- */
 export function VibeHeader({
   agent,
   state = { status: "idle" },
@@ -28,18 +19,10 @@ export function VibeHeader({
         greeting ? "min-h-full justify-center py-12" : "pb-6 pt-8"
       }`}
     >
-      <div className="mono-pill flex h-8 items-center rounded-full border px-3.5">
-        <h2 className="text-[13px] font-semibold leading-none text-content">
-          {agent.name}
-        </h2>
-      </div>
-      {greeting ? (
-        <p className="mt-3 max-w-sm text-[13px] leading-relaxed text-content/50">
-          {agent.projects.length
-            ? `I can see every session, note and folder in ${vibeProjectsPhrase(agent.projects)}. Ask what’s going on, or hand me work.`
-            : "Add the projects I should work on in my settings, or just ask me something."}
-        </p>
-      ) : (
+      <h2 className={greeting ? "chat-landing-title" : "text-sm font-semibold text-content"}>
+        {agent.name}
+      </h2>
+      {greeting ? null : (
         <VibeStatus
           state={state}
           color={agent.color}

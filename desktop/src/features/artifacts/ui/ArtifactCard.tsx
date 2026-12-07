@@ -33,7 +33,7 @@ export function ArtifactCard({
       title={`Open ${label.toLowerCase()}`}
       onClick={() => onOpen?.(card.id)}
       disabled={!onOpen}
-      className="flex w-fit max-w-[min(24rem,100%)] min-w-0 items-center gap-2.5 min-h-[38px] rounded-xl border border-content/10 py-2 pr-3.5 pl-3 text-left font-sans transition-colors hover:border-content/20 hover:bg-content/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
+      className="flex w-fit max-w-[min(24rem,100%)] min-w-0 items-center gap-2.5 chat-status-panel min-h-9 py-2 pr-3.5 pl-3 text-left font-sans transition-colors hover:border-content/20 hover:bg-content/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60"
     >
       <ArtifactIcon
         kind={card.kind}

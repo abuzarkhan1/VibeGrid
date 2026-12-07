@@ -1,7 +1,7 @@
 import { isOwnChatWorkspace } from "../model/chatWorkspace";
 import {
   ArrowUp,
-  Attachment as AttachmentIcon,
+  Plus,
   MessageSquare,
   Mic,
   Play,
@@ -370,7 +370,7 @@ function ToolButton({
       aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      className={`grid size-7 shrink-0 place-items-center rounded-md ${
+      className={`grid size-7 shrink-0 place-items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
         active
           ? "bg-selection-emphasis text-content"
           : "text-content-muted hover:bg-content/[.06] hover:text-content"
@@ -1996,9 +1996,9 @@ export function Composer({
 
   // One field height in the landing and docked slots, so starting a chat
   // never resizes the composer plate.
-  const fieldPadding = "pt-4 pb-5";
+  const fieldPadding = "pt-4 pb-4";
   const workspaceBar = hideTopBar ? null : (
-    <div className="flex min-w-0 items-center gap-2.5 overflow-hidden px-3 pt-2.5">
+    <div data-composer-workspace className="chat-context-strip">
       {!remote && !hideProjectPicker ? (
         <CwdPicker
           cwd={sessionId && isOwnChatWorkspace(cwd, sessionId) ? "~" : cwd}
@@ -2323,16 +2323,10 @@ export function Composer({
           data-composer-box
           data-composer-origin
           data-composer-editing={resendEdited ? "" : undefined}
-          className={`relative z-10 border ${
-            resendEdited
-              ? "edit-last-turn-composer rounded-[var(--composer-radius)]"
-              : "rounded-[var(--composer-radius)] border-stroke has-focus:border-content/15"
+          className={`chat-input-surface relative z-10 ${
+            resendEdited ? "edit-last-turn-composer" : ""
           } ${
-            fileDrag
-              ? "border-accent/60"
-              : resendEdited
-                ? ""
-                : "border-stroke has-focus:border-content/15"
+            fileDrag ? "chat-input-drop-target" : ""
           }`}
         >
           {questionPill ? (
@@ -2349,7 +2343,7 @@ export function Composer({
             >
               <MessageSquare className="size-3.5 shrink-0" strokeWidth={1.6} />
               <span className="min-w-0 flex-1 truncate">
-                Message the agent instead…
+                Write a message
               </span>
             </button>
           ) : null}
@@ -2362,8 +2356,6 @@ export function Composer({
                 Drop files to attach
               </div>
             ) : null}
-            {workspaceBar}
-
             {attachments.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 px-3 pt-2">
                 {attachments.map((file) => (
@@ -2441,17 +2433,12 @@ export function Composer({
                     : worktreeRemoved
                       ? "Select a branch or worktree to continue…"
                       : inboxCard
-                        ? "Add a note, or send to start…"
-                        : noteCard
-                          ? "Add a message, or send…"
-                          : handoffCard
-                            ? "Add context, or send to continue…"
-                            : (placeholder ??
-                              (shell
-                                ? "Ask, build, / for commands, @ for references... "
-                                : "Ask, build, / for commands, @ for references... "))
+                        ? "Add a note…"
+                        : handoffCard
+                          ? "Add context…"
+                          : (placeholder ?? "Message the agent…")
                 }
-                aria-label={inputAriaLabel}
+                aria-label={inputAriaLabel ?? "Message the agent"}
                 disabled={disabled}
                 className={`composer-field scrollbar-none relative max-h-40 w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-4 text-sm leading-5.5 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap font-sans ${
                   fieldPadding
@@ -2528,7 +2515,7 @@ export function Composer({
               </p>
             ) : null}
 
-            <div className="mx-3 flex items-center gap-1 border-t border-content/8 py-2">
+            <div className="chat-input-toolbar">
               <div className={compact ? "hidden" : "shrink-0"}>
                 <ToolButton
                   label="Attach files"
@@ -2536,7 +2523,7 @@ export function Composer({
                   disabled={!attachmentsSupported}
                   onClick={attachFromPicker}
                 >
-                  <AttachmentIcon className="size-4" strokeWidth={1.75} />
+                  <Plus className="size-4" strokeWidth={1.75} />
                 </ToolButton>
               </div>
               <div
@@ -2559,6 +2546,7 @@ export function Composer({
                 <div className="flex w-full min-w-max items-center gap-2">
                   {!compact && harness !== "fx" ? (
                     <AccessPicker
+                      variant="plain"
                       value={runtimeMode}
                       busy={busy}
                       onChange={onRuntimeModeChange}
@@ -2567,6 +2555,7 @@ export function Composer({
                   ) : null}
                   <div className="ml-auto flex shrink-0 items-center gap-1">
                     <ModelPicker
+                      variant="plain"
                       modes={
                         availableModes.length > 1
                           ? {
@@ -2665,6 +2654,7 @@ export function Composer({
             </div>
           </div>
         </div>
+        {!questionPill ? workspaceBar : null}
       </div>
     </div>
   );
@@ -2836,7 +2826,7 @@ export function ComposerAction({
         title={label}
         aria-label={label}
         disabled
-        className="composer-send primary-action grid size-7 shrink-0 place-items-center rounded-lg disabled:cursor-default"
+        className="composer-send primary-action chat-input-action disabled:cursor-default"
       >
         <ArrowUp className="size-3.5" strokeWidth={2} />
       </button>
@@ -2849,7 +2839,7 @@ export function ComposerAction({
         title={label}
         aria-label={label}
         onClick={onSend}
-        className="composer-send primary-action grid size-7 shrink-0 place-items-center rounded-lg"
+        className="composer-send primary-action chat-input-action"
       >
         <ArrowUp className="size-3.5" strokeWidth={2} />
       </button>
@@ -2859,7 +2849,7 @@ export function ComposerAction({
         title="Stop"
         aria-label="Stop"
         onClick={onStop}
-        className="primary-action grid size-7 shrink-0 place-items-center rounded-lg"
+        className="primary-action chat-input-action"
       >
         <Square className="size-2.5 fill-current" strokeWidth={0} />
       </button>
@@ -2872,7 +2862,7 @@ export function ComposerAction({
         title="Resume task"
         aria-label="Resume task"
         onClick={onResumeClick}
-        className="composer-send primary-action grid size-7 shrink-0 place-items-center rounded-lg"
+        className="composer-send primary-action chat-input-action"
       >
         <Play className="size-3.5 fill-current" strokeWidth={0} />
       </button>
@@ -2885,7 +2875,7 @@ export function ComposerAction({
       aria-label={label}
       disabled={!hasValue}
       onClick={onSend}
-      className="composer-send primary-action grid size-7 shrink-0 place-items-center rounded-lg disabled:cursor-default"
+      className="composer-send primary-action chat-input-action disabled:cursor-default"
     >
       <ArrowUp className="size-3.5" strokeWidth={2} />
     </button>

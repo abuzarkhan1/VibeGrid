@@ -88,13 +88,13 @@ export function SessionGoalBar({
           void save();
         }}
       >
-        <div className="rounded-lg border border-content/10 bg-content/3 px-2.5 py-2">
+        <div className="chat-status-panel px-3 py-2">
           <textarea
             aria-label="Session goal"
             autoFocus
             rows={2}
             value={draft}
-            placeholder="What should this session keep working toward?"
+            placeholder="Describe the goal"
             className="w-full resize-none bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -164,7 +164,7 @@ export function SessionGoalBar({
       data-session-goal
       className="mx-auto mb-1 w-full max-w-[var(--chat-column-max-width)] px-2"
     >
-      <div className="flex min-h-7 items-center gap-2 rounded-lg border border-content/10 bg-content/3 px-2.5 text-[11px] text-content/60">
+      <div className="chat-status-panel flex min-h-8 items-center gap-2 px-3 text-xs text-content-muted">
         <CircleDot className="size-3.5 shrink-0 text-content/40" />
         <span className="shrink-0 text-content-muted">Goal</span>
         <span

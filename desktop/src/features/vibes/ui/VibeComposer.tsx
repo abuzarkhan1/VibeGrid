@@ -360,7 +360,7 @@ export function VibeComposer({
       aria-label="Send"
       title={pendingReads ? "Reading attachments…" : "Send"}
       disabled={!ready}
-      className={`primary-action grid size-6 place-items-center rounded-md transition-[background-color,color,transform] duration-150 active:scale-90 disabled:cursor-default ${className}`}
+      className={`primary-action chat-input-action disabled:cursor-default ${className}`}
     >
       <ArrowUp className="size-3.5" strokeWidth={2} />
     </button>
@@ -376,7 +376,7 @@ export function VibeComposer({
     >
       <div
         ref={box}
-        className={`agent-chat-composer relative rounded-lg border bg-surface ${fileDrag ? "border-accent/60" : "border-content/10 has-focus:border-content/20"}`}
+        className={`agent-chat-composer chat-input-surface relative ${fileDrag ? "chat-input-drop-target" : ""}`}
       >
         {fileDrag ? (
           <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-lg bg-accent/8 text-[12px] text-content/70">
@@ -448,7 +448,7 @@ export function VibeComposer({
         // The right inset matches the box's border and padding, so the last
         // control lines up under send. A container, so the tools and controls
         // passed in can compact themselves when the chat is narrow.
-        <div className="@container flex min-w-0 items-center gap-0.5 pt-1 pl-1 pr-1.5">
+        <div className="chat-input-toolbar chat-input-toolbar-mono @container">
           {attachButton(TOOL_BUTTON, true)}
           <button
             ref={emojiButton}

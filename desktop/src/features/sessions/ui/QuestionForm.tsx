@@ -174,7 +174,6 @@ export function QuestionForm({
 
   if (!question) return null;
 
-  const hintMax = Math.min(options.length, 9);
 
   return (
     <div
@@ -188,7 +187,7 @@ export function QuestionForm({
       onChangeCapture={interact}
     >
       <form
-        className="overflow-hidden rounded-[var(--composer-radius)] border border-stroke bg-content/3 px-1.5 pt-2.5 pb-1.5"
+        className="chat-status-panel px-2 pt-3 pb-2"
         onSubmit={(event) => {
           event.preventDefault();
           continueCurrent();
@@ -204,11 +203,6 @@ export function QuestionForm({
             </span>
           ) : null}
         </div>
-        {question.multiSelect ? (
-          <p className="mt-0.5 px-2.5 text-[11px] text-content-muted">
-            Select all that apply
-          </p>
-        ) : null}
         <div className="mt-1.5">
           <QuestionFields
             key={question.id}
@@ -221,26 +215,6 @@ export function QuestionForm({
           />
         </div>
         <div className="mt-1.5 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 px-2.5">
-          {keyboardShortcuts === "global" ? (
-            <span
-              data-question-hints
-              aria-hidden
-              className="flex items-center gap-1.5 text-[11px] text-content/40"
-            >
-              {hintMax > 0 ? (
-                <>
-                  <kbd className="rounded border border-content/15 px-1 font-sans text-[10px] leading-4">
-                    1–{hintMax}
-                  </kbd>
-                  <span>pick</span>
-                </>
-              ) : null}
-              <kbd className="rounded border border-content/15 px-1 font-sans text-[10px] leading-4">
-                ↵
-              </kbd>
-              <span>{last ? "submit" : "next"}</span>
-            </span>
-          ) : null}
           {prompt.autoResolveAt != null ? (
             <span
               className="text-[11px] text-content-muted"
@@ -271,7 +245,8 @@ export function QuestionForm({
             <button
               type="submit"
               disabled={!ready}
-              className="h-6 rounded-md bg-content px-2.5 text-[11px] font-medium text-background-base hover:bg-content/80 disabled:opacity-40"
+              className="primary-action chat-action-button"
+              aria-keyshortcuts={keyboardShortcuts === "global" ? "Enter" : undefined}
             >
               Continue
             </button>
@@ -397,13 +372,15 @@ function QuestionFields({
                 >
                   <span
                     aria-hidden
-                    className={`mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full text-[10px] font-medium leading-none ${
+                    className={`mt-0.5 grid size-4 shrink-0 place-items-center border ${
+                      question.multiSelect ? "rounded-sm" : "rounded-full"
+                    } ${
                       active
-                        ? "bg-content text-background-base"
-                        : "bg-content/8 text-content/45"
+                        ? "border-content bg-content text-background-base"
+                        : "border-content/35"
                     }`}
                   >
-                    {optionIndex + 1}
+                    {active ? <Check className="size-3" strokeWidth={2.25} /> : null}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
@@ -425,11 +402,10 @@ function QuestionFields({
                       </span>
                     ) : null}
                   </span>
-                  {active ? (
-                    <Check
-                      className="mt-0.5 size-3.5 shrink-0 text-content/70"
-                      strokeWidth={2.25}
-                    />
+                  {optionIndex < 9 ? (
+                    <kbd aria-hidden className="shrink-0 font-sans text-xs tabular-nums text-content-muted">
+                      {optionIndex + 1}
+                    </kbd>
                   ) : null}
                 </button>
                 {isCustom && (active || customSelected) ? (

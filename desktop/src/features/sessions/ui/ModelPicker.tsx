@@ -2016,6 +2016,7 @@ function ModeFlyout({
             aria-checked={choice === value}
             aria-label={label}
             aria-description={description}
+            title={description}
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => setActive(index)}
             onClick={() => onChange(choice)}
@@ -2025,12 +2026,7 @@ function ModeFlyout({
               className="size-4 shrink-0 text-content/60"
               aria-hidden="true"
             />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span>{label}</span>
-              <span className="text-[11px] leading-snug text-content-muted">
-                {description}
-              </span>
-            </span>
+            <span className="min-w-0 flex-1 truncate">{label}</span>
             {choice === value ? (
               <Check
                 className="size-3.5 shrink-0 text-content/50"

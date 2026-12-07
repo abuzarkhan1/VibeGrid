@@ -21,7 +21,7 @@ export function AttachmentChip({ attachment, onRemove, photo = false }: Props) {
     <>
       <div
         className={`group relative flex min-w-0 items-center gap-1.5 rounded-md ${
-          image ? "" : "bg-content/10 py-0.5 pl-1 pr-1"
+          image ? "" : "chat-status-panel min-h-7 px-1.5"
         }`}
         title={attachment.path ?? attachment.name}
       >
@@ -56,7 +56,7 @@ export function AttachmentChip({ attachment, onRemove, photo = false }: Props) {
                 size={16}
               />
             </span>
-            <span className="min-w-0 max-w-[140px] truncate text-[11px] leading-none text-content/80">
+            <span className="min-w-0 max-w-[140px] truncate text-xs leading-none text-content/80">
               {attachment.name}
             </span>
           </>

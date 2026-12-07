@@ -1,3 +1,4 @@
+import { ChevronDown } from "../../../shared/ui/icons";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { basename } from "../../../platform/tauri/fs";
 import { projectKey } from "../../../shared/lib/paths";
@@ -53,45 +54,38 @@ export function EmptySession({
       ref={lockOverscroll}
       className="@container relative flex h-full min-h-0 overflow-y-auto overscroll-none"
     >
-      {/* The composer is anchored to the bottom of the pane, where it lives
-          once the first message docks it, so starting a chat never moves the
-          input. The heading floats centered in the space above it,
-          matching the reference app's landing. `overflow-clip` keeps the
-          composer's blur and shadow from counting as scrollable overflow. */}
+      {/* Both composer slots share an inset so the field stays put on send. */}
       {composer ? (
         <div
           data-chat-column
-          className="empty-session-enter pointer-events-none relative z-10 mx-auto flex w-full max-w-[min(56rem,var(--chat-column-max-width))] flex-1 flex-col overflow-clip pb-3 sm:pb-4"
+          className="pointer-events-none relative z-10 mx-auto flex w-full max-w-[min(56rem,var(--chat-column-max-width))] flex-1 flex-col overflow-clip pb-3 sm:pb-4"
         >
-          <div className="pointer-events-auto flex min-h-0 flex-1 items-end justify-center pb-[clamp(3rem,12vh,9rem)]">
-            <div className="flex w-full min-w-0 max-w-xl flex-col items-center gap-5 px-6 text-center select-none">
+          <div className="pointer-events-auto flex min-h-0 flex-1 items-end pb-[clamp(2rem,8vh,6rem)]">
+            <div className="flex w-full min-w-0 flex-col items-start gap-3 px-6">
               <h1
                 data-testid="empty-landing-heading"
-                className="max-w-full break-words text-balance text-center font-medium text-[26px] leading-[1.2] tracking-[-0.025em] text-content/95 select-none sm:text-[30px]"
+                className="chat-landing-title min-w-0 max-w-full"
                 title={project ? cwd : undefined}
               >
-                {project ? (
-                  <>
-                    What should we do in{" "}
-                    {onSelectProject ? (
-                      <button
-                        ref={projectButtonRef}
-                        type="button"
-                        data-testid="empty-landing-heading-project-trigger"
-                        aria-haspopup="dialog"
-                        aria-expanded={pickerOpen}
-                        onClick={() => setPickerOpen((open) => !open)}
-                        className="cursor-pointer rounded-sm text-inherit underline decoration-dotted decoration-[1.5px] underline-offset-[6px] transition-opacity duration-150 ease-out hover:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 motion-reduce:transition-none"
-                      >
-                        {project}
-                      </button>
-                    ) : (
-                      <span className="text-inherit">{project}</span>
-                    )}
-                    ?
-                  </>
+                {project && onSelectProject ? (
+                  <button
+                    ref={projectButtonRef}
+                    type="button"
+                    data-testid="empty-landing-heading-project-trigger"
+                    aria-haspopup="dialog"
+                    aria-expanded={pickerOpen}
+                    onClick={() => setPickerOpen((open) => !open)}
+                    className="chat-landing-project"
+                  >
+                    <span className="min-w-0 truncate">{project}</span>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="size-4 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
+                  </button>
                 ) : (
-                  "What should we work on?"
+                  project ?? "New chat"
                 )}
               </h1>
               {!project && onSelectProject && projects.length > 0 ? (
@@ -103,7 +97,7 @@ export function EmptySession({
                   onClick={() => setPickerOpen((open) => !open)}
                   className="rounded-md border border-stroke px-3 py-1.5 text-[13px] font-medium text-content/75 hover:bg-content/5 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 >
-                  Choose a project (optional)
+                  Choose a project
                 </button>
               ) : null}
             </div>

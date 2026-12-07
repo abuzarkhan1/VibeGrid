@@ -131,7 +131,7 @@ export function ToolDiffPreview({
           tabIndex={-1}
           width={460}
           maxHeight={280}
-          className="overflow-auto overscroll-contain"
+          className="chat-picker-panel overflow-auto overscroll-contain"
           onDismiss={(reason) => dismiss(reason === "escape")}
           onPointerEnter={() => {
             hovered.current = true;
@@ -154,7 +154,7 @@ export function ToolDiffPreview({
             }
           }}
         >
-          <div className="flex items-center gap-2 border-b border-stroke px-2.5 py-1.5 font-sans text-[11px] text-content-muted">
+          <div className="flex min-h-8 items-center gap-2 border-b border-stroke px-3 font-sans text-xs text-content-muted">
             <span className="min-w-0 flex-1">{description}</span>
             <button
               type="button"
