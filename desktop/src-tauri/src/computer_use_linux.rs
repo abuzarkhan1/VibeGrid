@@ -2014,9 +2014,8 @@ mod tests {
             discover_x_windows(connection.root, |id| {
                 query_tree(&connection, &backend.xlib, id)
                     .map(|(_, _, children)| children)
-                    .map_err(|error| {
+                    .inspect_err(|error| {
                         eprintln!("XQueryTree failed for {id}: {error:?}");
-                        error
                     })
             })
             .unwrap();
