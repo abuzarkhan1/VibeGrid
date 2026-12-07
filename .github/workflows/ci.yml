@@ -78,14 +78,6 @@ jobs:
             <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*" /></dependentAssembly></dependency>
           </assembly>
           '@ | Set-Content -Path $manifest -Encoding utf8
-          $mt = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\mt.exe' | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $mt) { throw 'Windows SDK manifest tool was not found' }
-          $tests = @(Get-ChildItem 'target\debug\deps\vibegrid*.exe')
-          if ($tests.Count -eq 0) { throw 'VibeGrid test executables were not found' }
-          foreach ($test in $tests) {
-            & $mt -nologo -manifest $manifest "-outputresource:$($test.FullName);#1"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
       - name: Run workspace tests
         if: runner.os == 'Linux'
         run: cargo test --workspace
@@ -99,7 +91,11 @@ jobs:
           cargo test -p vibegrid-app --lib mcp_connectors::sign_in::tests::a_full_sign_in_returns_a_keyring_ready_bundle -- --exact
       - name: Run Windows workspace tests
         if: runner.os == 'Windows'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: powershell -NoProfile -File ../.github/scripts/windows-test-runner.ps1
         run: cargo test --workspace -- --skip local_servers::tests::discovers_live_child_listener
       - name: Run Windows live listener integration test
         if: runner.os == 'Windows'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: powershell -NoProfile -File ../.github/scripts/windows-test-runner.ps1
         run: cargo test -p vibegrid --lib local_servers::tests::discovers_live_child_listener -- --exact
