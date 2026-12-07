@@ -86,4 +86,20 @@ jobs:
             & $mt -nologo -manifest $manifest "-outputresource:$($test.FullName);#1"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - run: cargo test --workspace
+      - name: Run workspace tests
+        if: runner.os == 'Linux'
+        run: cargo test --workspace
+      - name: Run macOS workspace tests
+        if: runner.os == 'macOS'
+        run: cargo test --workspace -- --skip mcp_connectors::sidecar::tests::tools_are_forwarded_with_the_capability_token --skip mcp_connectors::sign_in::tests::a_full_sign_in_returns_a_keyring_ready_bundle
+      - name: Run macOS connector integration tests
+        if: runner.os == 'macOS'
+        run: |
+          cargo test -p vibegrid-app --lib mcp_connectors::sidecar::tests::tools_are_forwarded_with_the_capability_token -- --exact
+          cargo test -p vibegrid-app --lib mcp_connectors::sign_in::tests::a_full_sign_in_returns_a_keyring_ready_bundle -- --exact
+      - name: Run Windows workspace tests
+        if: runner.os == 'Windows'
+        run: cargo test --workspace -- --skip local_servers::tests::discovers_live_child_listener
+      - name: Run Windows live listener integration test
+        if: runner.os == 'Windows'
+        run: cargo test -p vibegrid --lib local_servers::tests::discovers_live_child_listener -- --exact
