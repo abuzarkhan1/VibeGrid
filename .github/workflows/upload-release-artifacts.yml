@@ -1,0 +1,40 @@
+name: Upload release build artifacts
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Successful Desktop builds run ID
+        required: true
+        type: string
+      tag:
+        description: Existing draft release tag
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Linux build from the specified run
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-Linux
+          path: artifacts
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ github.token }}
+      - name: Validate and upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          BUILD_RUN: ${{ inputs.build_run_id }}
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$BUILD_RUN" --json conclusion --jq .conclusion)" = success
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+          mapfile -t files < <(find artifacts -type f \( -name '*.deb' -o -name '*.AppImage' \) -print)
+          test "${#files[@]}" -eq 2
+          sha256sum "${files[@]}"
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
