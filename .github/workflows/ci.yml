@@ -92,10 +92,10 @@ jobs:
       - name: Run Windows workspace tests
         if: runner.os == 'Windows'
         env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: powershell -NoProfile -File ../.github/scripts/windows-test-runner.ps1
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: powershell -NoProfile -File ${{ github.workspace }}/.github/scripts/windows-test-runner.ps1
         run: cargo test --workspace -- --skip local_servers::tests::discovers_live_child_listener
       - name: Run Windows live listener integration test
         if: runner.os == 'Windows'
         env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: powershell -NoProfile -File ../.github/scripts/windows-test-runner.ps1
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: powershell -NoProfile -File ${{ github.workspace }}/.github/scripts/windows-test-runner.ps1
         run: cargo test -p vibegrid --lib local_servers::tests::discovers_live_child_listener -- --exact
