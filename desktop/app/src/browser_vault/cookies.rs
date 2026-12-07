@@ -1291,6 +1291,7 @@ mod tests {
         assert!(cookie_domain("[::1]").is_some());
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn sources_lists_chrome_profiles_and_safari() {
         let home = tempfile::tempdir().unwrap();
@@ -1318,6 +1319,13 @@ mod tests {
         assert!(found[1].profiles[0]
             .path
             .ends_with("com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn cookie_import_sources_are_unavailable_on_other_platforms() {
+        let home = tempfile::tempdir().unwrap();
+        assert!(sources(home.path()).is_empty());
     }
 
     #[test]
