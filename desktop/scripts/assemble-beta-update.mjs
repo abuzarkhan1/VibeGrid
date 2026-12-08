@@ -15,16 +15,16 @@ const config = JSON.parse(await readFile(new URL("../src-tauri/tauri.conf.json",
 if (config.version !== version) throw new Error("Beta tag does not match the source version");
 
 const files = await readdir(artifacts, { recursive: true });
-function artifact(pattern) {
+function artifact(pattern, versioned = true) {
   const matches = files.filter((path) => pattern.test(basename(path)));
   if (matches.length !== 1) throw new Error(`Expected one artifact matching ${pattern}; got ${matches.length}`);
   const path = join(artifacts, matches[0]);
-  if (!basename(path).includes(version)) throw new Error(`Unexpected artifact version: ${path}`);
+  if (versioned && !basename(path).includes(version)) throw new Error(`Unexpected artifact version: ${path}`);
   return path;
 }
 
 const targets = {
-  "darwin-aarch64": artifact(/\.app\.tar\.gz$/),
+  "darwin-aarch64": artifact(/\.app\.tar\.gz$/, false),
   "windows-x86_64": artifact(/_x64-setup\.exe$/),
   "linux-x86_64": artifact(/_amd64\.AppImage$/),
 };
