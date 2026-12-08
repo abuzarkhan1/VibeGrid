@@ -165,6 +165,7 @@ import {
 } from "react";
 import { useStableValue } from "../shared/hooks/useStableValue";
 import { Sidebar } from "./shell/Sidebar";
+import { AppUpdateDialog } from "./shell/AppUpdateDialog";
 import { QuitChatsDialog } from "./shell/QuitChatsDialog";
 import {
   loadResumeAfterQuit,
@@ -17806,6 +17807,7 @@ function Workspace({
                 onClose={() => setFeedbackContext(null)}
               />
             ) : null}
+            <AppUpdateDialog />
             {quitDialogRequest ? (
               <QuitChatsDialog request={quitDialogRequest} />
             ) : null}

@@ -68,12 +68,11 @@ import {
   type NotificationPermission,
 } from "../../../notifications/model/notifications";
 import {
-  installPendingUpdate,
-  packageManagedInstall,
   packageManagerHint,
-  readAppVersion,
   runUpdateFlow,
-  type UpdaterSnapshot,
+  showUpdateDialog,
+  updateIsBusy,
+  useUpdater,
 } from "../../../../app/model/updater";
 
 export function GeneralPage({
@@ -480,55 +479,25 @@ function UpdateRow({
 }: {
   onOpenWhatsNew: (version: string) => void;
 }) {
-  const [snapshot, setSnapshot] = useState<UpdaterSnapshot>({
-    phase: "idle",
-    currentVersion: "…",
-  });
+  const { snapshot } = useUpdater();
+  const busy = updateIsBusy(snapshot);
+  const hasUpdate = snapshot.phase === "available" || !!snapshot.availableVersion;
 
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([readAppVersion(), packageManagedInstall()]).then(
-      ([currentVersion, packageManaged]) => {
-        if (cancelled) return;
-        setSnapshot((current) => ({
-          ...current,
-          currentVersion,
-          packageManaged: packageManaged ?? undefined,
-        }));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const busy =
-    snapshot.phase === "checking" || snapshot.phase === "downloading";
-  const hasUpdate = snapshot.phase === "available";
-
-  const onClick = async () => {
-    if (busy) return;
-    if (hasUpdate) {
-      await installPendingUpdate(setSnapshot);
-      return;
-    }
-    await runUpdateFlow(true, setSnapshot);
+  const onClick = () => {
+    if (hasUpdate) showUpdateDialog();
+    else void runUpdateFlow(true);
   };
 
-  const status =
-    snapshot.phase === "available"
-      ? `Version ${snapshot.availableVersion} is available.`
-      : snapshot.phase === "downloading"
-        ? `Downloading${snapshot.progress != null ? ` ${snapshot.progress}%` : "…"}`
-        : snapshot.phase === "checking"
-          ? "Checking for updates…"
-          : snapshot.phase === "current"
-            ? "You're on the latest version."
-            : snapshot.phase === "error"
-              ? (snapshot.error ?? "Update check failed.")
-              : snapshot.packageManaged
-                ? packageManagerHint(snapshot.packageManaged)
-                : "VibeGrid updates itself from the release feed.";
+  const statuses = {
+    idle: snapshot.packageManaged ? packageManagerHint(snapshot.packageManaged) : snapshot.unavailable,
+    checking: "Checking for updates…",
+    current: "You’re up to date.",
+    available: `Version ${snapshot.availableVersion} is available.`,
+    downloading: `Downloading${snapshot.progress != null ? ` ${snapshot.progress}%` : "…"}`,
+    installing: "Installing update…",
+    restarting: "Restarting VibeGrid…",
+    error: snapshot.availableVersion ? "The update needs attention." : "Update check failed.",
+  };
 
   return (
     <Row
@@ -541,7 +510,7 @@ function UpdateRow({
           </span>
         </span>
       }
-      description={status}
+      description={statuses[snapshot.phase]}
     >
       <div className="flex items-center gap-2">
         <SecondaryButton
@@ -558,7 +527,7 @@ function UpdateRow({
           ) : (
             <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden />
           )}
-          {hasUpdate ? "Download" : "Check for updates"}
+          {hasUpdate ? "View update" : "Check for updates"}
         </SecondaryButton>
       </div>
     </Row>

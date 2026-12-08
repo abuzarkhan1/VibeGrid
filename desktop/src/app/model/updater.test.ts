@@ -4,8 +4,9 @@ const mocks = vi.hoisted(() => ({
   announce: vi.fn(),
   check: vi.fn(),
   downloadAndInstall: vi.fn(),
+  status: vi.fn(),
+  listen: vi.fn(),
   getVersion: vi.fn(),
-  message: vi.fn(),
   recordDiagnostic: vi.fn(),
   relaunch: vi.fn(),
   remember: vi.fn(),
@@ -23,11 +24,14 @@ vi.mock("@tauri-apps/api/app", () => ({
   getBundleType: vi.fn().mockResolvedValue("appimage"),
   BundleType: { Nsis: "nsis", Msi: "msi", Deb: "deb", Rpm: "rpm", AppImage: "appimage", App: "app" },
 }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({
-  ask: vi.fn(),
-  message: mocks.message,
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (command: string, args?: { version: string }) => {
+    if (command === "app_update_install") return mocks.downloadAndInstall(args);
+    if (command === "app_update_restart") return mocks.relaunch();
+    return mocks.status();
+  },
 }));
-vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: mocks.check }));
 vi.mock("../../features/settings/model/sounds", () => ({ announceUpdateAvailable: mocks.announce }));
 vi.mock("./updateNotice", () => ({ rememberInstalledUpdate: mocks.remember }));
@@ -37,13 +41,13 @@ beforeEach(() => {
   vi.resetModules();
   mocks.getVersion.mockResolvedValue("0.1.22");
   mocks.relaunch.mockResolvedValue(undefined);
-  mocks.message.mockResolvedValue(undefined);
+  mocks.listen.mockResolvedValue(() => {});
+  mocks.status.mockResolvedValue(null);
 });
 
 async function updaterWithPendingUpdate() {
   const update = {
     version: "0.1.23",
-    downloadAndInstall: mocks.downloadAndInstall,
   };
   mocks.check.mockResolvedValue(update);
   const updater = await import("./updater");
@@ -53,7 +57,7 @@ async function updaterWithPendingUpdate() {
 
 describe("installPendingUpdate", () => {
   it("records a successful installation before relaunching", async () => {
-    mocks.downloadAndInstall.mockResolvedValue(undefined);
+    mocks.downloadAndInstall.mockResolvedValue(true);
     const updater = await updaterWithPendingUpdate();
 
     await updater.installPendingUpdate();
@@ -99,13 +103,54 @@ describe("installPendingUpdate", () => {
   });
 
   it("distinguishes an installed update from a relaunch failure", async () => {
-    mocks.downloadAndInstall.mockResolvedValue(undefined);
+    mocks.downloadAndInstall.mockResolvedValue(true);
     mocks.relaunch.mockRejectedValue(new Error("restart failed"));
     const updater = await updaterWithPendingUpdate();
     await updater.installPendingUpdate();
     expect(mocks.track).toHaveBeenCalledWith("updates", "update_install_completed");
     expect(mocks.track).toHaveBeenCalledWith("updates", "update_relaunch_failed");
     expect(mocks.track).not.toHaveBeenCalledWith("updates", "update_install_failed");
+  });
+
+  it("publishes shared progress and joins simultaneous installs", async () => {
+    mocks.downloadAndInstall.mockImplementation(async () => {
+      const emit = mocks.listen.mock.calls.at(-1)?.[1];
+      const base = { currentVersion: "0.1.22", version: "0.1.23" };
+      emit({ payload: { ...base, revision: 1, phase: "downloading", downloadedBytes: 400 } });
+      emit({ payload: { ...base, revision: 2, phase: "installing" } });
+      return true;
+    });
+    const updater = await updaterWithPendingUpdate();
+    const snapshots: ReturnType<typeof updater.getUpdaterSnapshot>[] = [];
+    const unsubscribe = updater.subscribeToUpdater(() => snapshots.push(updater.getUpdaterSnapshot()));
+    const first = updater.installPendingUpdate();
+    expect(updater.installPendingUpdate()).toBe(first);
+    await first;
+    unsubscribe();
+
+    expect(mocks.downloadAndInstall).toHaveBeenCalledOnce();
+    expect(snapshots).toContainEqual(expect.objectContaining({
+      phase: "downloading",
+      downloadedBytes: 400,
+      progress: undefined,
+    }));
+    expect(snapshots).toContainEqual(expect.objectContaining({ phase: "installing" }));
+    expect(snapshots.at(-1)?.phase).toBe("restarting");
+  });
+
+  it("joins a native install started from another window without restarting it", async () => {
+    mocks.downloadAndInstall.mockResolvedValue(false);
+    const updater = await updaterWithPendingUpdate();
+    mocks.status.mockResolvedValue({
+      currentVersion: "0.1.22",
+      version: "0.1.23",
+      phase: "downloading",
+      revision: 2,
+      progress: 52,
+    });
+
+    expect(await updater.installPendingUpdate()).toMatchObject({ phase: "downloading", progress: 52 });
+    expect(mocks.relaunch).not.toHaveBeenCalled();
   });
 
   it("does not record when no update is pending", async () => {

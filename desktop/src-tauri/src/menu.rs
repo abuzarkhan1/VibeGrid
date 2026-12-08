@@ -149,8 +149,7 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "split_right" | "split_down" | "focus_left" | "focus_right" | "focus_up"
         | "focus_down" | "sidebar_opacity" | "open_project" | "go_to_file" | "open_search"
         | "open_inbox" | "open_notes" | "find_in_project" | "find" | "new_terminal"
-        | "new_terminal_tab" | "toggle_terminal" | "open_model_picker" | "open_settings"
-        | "check_for_updates" => {
+        | "new_terminal_tab" | "toggle_terminal" | "open_model_picker" | "open_settings" => {
             let _ = app.emit(id, ());
         }
         // New Tab, Close Tab, Sidebar, Zoom, Reload, Command Palette, and Close All Tabs target
@@ -166,6 +165,7 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "reload"
         | "open_command_palette"
         | "close_all_tabs"
+        | "check_for_updates"
         | "capture_app_window" => emit_to_focused(app, id),
         _ => {}
     }

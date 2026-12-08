@@ -1,8 +1,9 @@
 import { trackFeatureAction } from "../../features/telemetry/telemetry";
 import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
-import { ask, message } from "@tauri-apps/plugin-dialog";
-import { relaunch } from "@tauri-apps/plugin-process";
-import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+import { useSyncExternalStore } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import { announceUpdateAvailable } from "../../features/settings/model/sounds";
 import { recordDiagnostic } from "../../platform/tauri/diagnostics";
 import { rememberInstalledUpdate } from "./updateNotice";
@@ -13,6 +14,8 @@ export type UpdaterPhase =
   | "current"
   | "available"
   | "downloading"
+  | "installing"
+  | "restarting"
   | "error";
 
 export type UpdaterSnapshot = {
@@ -20,6 +23,10 @@ export type UpdaterSnapshot = {
   currentVersion: string;
   availableVersion?: string;
   progress?: number;
+  downloadedBytes?: number;
+  notes?: string;
+  unavailable?: string;
+  restartRequired?: boolean;
   error?: string;
   /** Set on Linux .deb/.rpm installs, which update through apt/dnf. */
   packageManaged?: PackageManagedInstall;
@@ -27,7 +34,7 @@ export type UpdaterSnapshot = {
 
 let pendingUpdate: Update | null = null;
 
-const RELEASES_URL = "https://github.com/abuzarkhan1/VibeGrid/releases";
+export const RELEASES_URL = "https://github.com/abuzarkhan1/VibeGrid/releases";
 
 /**
  * Linux `.deb` and `.rpm` installs belong to apt/dnf. The release feed only
@@ -74,198 +81,215 @@ export async function readAppVersion(): Promise<string> {
   }
 }
 
-export async function probeForUpdate(): Promise<Update | null> {
-  trackFeatureAction("updates", "update_check_started");
-  if (await packageManagedInstall()) {
-    trackFeatureAction("updates", "update_check_unsupported");
-    pendingUpdate = null;
-    return null;
-  }
-  let update: Update | null;
-  try { update = await check(); } catch (error) {
-    trackFeatureAction("updates", isUpdaterNotConfiguredError(error) || isTargetMissingError(error) ? "update_check_unsupported" : "update_check_failed");
-    throw error;
-  }
-  trackFeatureAction("updates", update ? "update_available" : "update_current");
-  pendingUpdate = update;
-  if (update) announceUpdateAvailable(update.version);
-  return update;
+type UpdaterState = { snapshot: UpdaterSnapshot; dialogOpen: boolean };
+const initialState: UpdaterState = {
+  snapshot: { phase: "idle", currentVersion: "…" },
+  dialogOpen: false,
+};
+let state = initialState;
+const listeners = new Set<() => void>();
+let checking: Promise<UpdaterSnapshot> | undefined;
+let installing: Promise<UpdaterSnapshot> | undefined;
+
+function change(next: Partial<UpdaterState>) {
+  state = { ...state, ...next };
+  for (const listener of listeners) listener();
 }
 
-export async function runUpdateFlow(
-  manual: boolean,
-  onProgress?: (snapshot: UpdaterSnapshot) => void,
-): Promise<UpdaterSnapshot> {
+function publish(snapshot: UpdaterSnapshot) {
+  change({ snapshot });
+  return snapshot;
+}
+
+export function subscribeToUpdater(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function getUpdaterSnapshot() {
+  return state.snapshot;
+}
+
+export function useUpdater() {
+  return useSyncExternalStore(subscribeToUpdater, () => state, () => initialState);
+}
+
+export function showUpdateDialog() {
+  change({ dialogOpen: true });
+}
+
+export function dismissUpdateDialog() {
+  change({ dialogOpen: false });
+}
+
+export function updateIsBusy(snapshot: UpdaterSnapshot) {
+  return snapshot.phase === "checking" || snapshot.phase === "downloading" ||
+    snapshot.phase === "installing" || snapshot.phase === "restarting";
+}
+
+type NativeProgress = {
+  revision: number;
+  phase: "downloading" | "installing" | "ready" | "restarting" | "failed";
+  currentVersion: string;
+  version: string;
+  downloadedBytes?: number | null;
+  progress?: number | null;
+  error?: string | null;
+};
+
+let nativeRevision = 0;
+let watching: Promise<void> | undefined;
+
+function applyNativeProgress(progress: NativeProgress | null) {
+  if (!progress || progress.revision <= nativeRevision) return;
+  nativeRevision = progress.revision;
+  const { currentVersion, version: availableVersion } = progress;
+  const base = { currentVersion, availableVersion };
+  if (progress.phase === "ready") {
+    publish({ ...base, phase: "available", restartRequired: true });
+  } else if (progress.phase === "failed") {
+    publish({ ...base, phase: "error", error: progress.error ?? undefined });
+  } else {
+    publish({
+      ...base,
+      phase: progress.phase,
+      downloadedBytes: progress.downloadedBytes ?? undefined,
+      progress: progress.progress ?? undefined,
+    });
+  }
+}
+
+async function refreshNativeProgress() {
+  applyNativeProgress(await invoke<NativeProgress | null>("app_update_status"));
+}
+
+function watchNativeUpdates() {
+  watching ??= listen<NativeProgress>("vibegrid:update-progress", ({ payload }) => {
+    applyNativeProgress(payload);
+  }).then(() => refreshNativeProgress().catch(() => undefined)).catch(() => {
+    watching = undefined;
+  });
+  return watching;
+}
+
+let initialized = false;
+export function initializeUpdater() {
+  if (initialized) return;
+  initialized = true;
+  void watchNativeUpdates().then(() => {
+    if (nativeRevision === 0) return runUpdateFlow(false);
+  });
+}
+
+export async function probeForUpdate(): Promise<Update | null> {
+  await runUpdateFlow(false);
+  return pendingUpdate;
+}
+
+export function runUpdateFlow(manual: boolean): Promise<UpdaterSnapshot> {
+  if (manual) showUpdateDialog();
+  if (installing) return installing;
+  if (checking) return checking;
+  if (state.snapshot.restartRequired || updateIsBusy(state.snapshot)) return Promise.resolve(state.snapshot);
+
+  checking = Promise.resolve().then(checkForUpdate).finally(() => { checking = undefined; });
+  return checking;
+}
+
+async function checkForUpdate(): Promise<UpdaterSnapshot> {
+  const revision = nativeRevision;
+  const previousVersion = pendingUpdate?.version;
+  pendingUpdate = null;
+  publish({ phase: "checking", currentVersion: state.snapshot.currentVersion });
   trackFeatureAction("updates", "update_check_started");
   const currentVersion = await readAppVersion();
-  const base: UpdaterSnapshot = { phase: "checking", currentVersion };
-  onProgress?.(base);
 
   const managed = await packageManagedInstall();
+  if (nativeRevision !== revision) return state.snapshot;
   if (managed) {
     trackFeatureAction("updates", "update_check_unsupported");
-    pendingUpdate = null;
-    const idle: UpdaterSnapshot = {
-      phase: "idle",
-      currentVersion,
-      packageManaged: managed,
-    };
-    onProgress?.(idle);
-    if (manual) {
-      await message(packageManagerHint(managed), {
-        title: "VibeGrid",
-      });
-    }
-    return idle;
+    return publish({ phase: "idle", currentVersion, packageManaged: managed });
   }
 
-  let checkCompleted = false;
   try {
     const update = await check();
-    checkCompleted = true;
+    if (nativeRevision !== revision) {
+      await update?.close?.().catch(() => undefined);
+      return state.snapshot;
+    }
     if (!update) {
       trackFeatureAction("updates", "update_current");
-      pendingUpdate = null;
-      const current: UpdaterSnapshot = { phase: "current", currentVersion };
-      onProgress?.(current);
-      if (manual) {
-        await message("You're on the latest version.", { title: "VibeGrid" });
-      }
-      return current;
+      return publish({ phase: "current", currentVersion });
     }
-
-    trackFeatureAction("updates", "update_available");
     pendingUpdate = update;
-    announceUpdateAvailable(update.version);
-    const available: UpdaterSnapshot = {
+    trackFeatureAction("updates", "update_available");
+    if (update.version !== previousVersion) announceUpdateAvailable(update.version);
+    return publish({
       phase: "available",
       currentVersion,
       availableVersion: update.version,
-    };
-    onProgress?.(available);
-
-    if (!manual) return available;
-
-    const notes = update.body?.trim();
-    const detail = notes ? `\n\n${notes}` : "";
-    const yes = await ask(
-      `VibeGrid ${update.version} is available (you have ${currentVersion}).${detail}\n\nInstall now?`,
-      { title: "Update available", kind: "info" },
-    );
-    if (!yes) return available;
-
-    return installPendingUpdate(onProgress);
+      notes: update.body?.trim() || undefined,
+    });
   } catch (err) {
-    if (!checkCompleted && isUpdaterNotConfiguredError(err)) {
+    if (nativeRevision !== revision) return state.snapshot;
+    if (isUpdaterNotConfiguredError(err) || isTargetMissingError(err)) {
       trackFeatureAction("updates", "update_check_unsupported");
-      pendingUpdate = null;
-      const idle: UpdaterSnapshot = { phase: "idle", currentVersion };
-      onProgress?.(idle);
-      if (manual) {
-        await message(
-          `Automatic updates aren't configured for this build.\n\nDownload releases at ${RELEASES_URL}`,
-          { title: "VibeGrid" },
-        );
-      }
-      return idle;
-    }
-
-    if (!checkCompleted && isTargetMissingError(err)) {
-      trackFeatureAction("updates", "update_check_unsupported");
-      // The feed has no build for this platform/installer yet.
-      pendingUpdate = null;
-      const idle: UpdaterSnapshot = { phase: "idle", currentVersion };
-      onProgress?.(idle);
-      if (manual) {
-        await message(
-          `Automatic updates aren't available for this install yet.\n\nDownload releases at ${RELEASES_URL}`,
-          { title: "VibeGrid" },
-        );
-      }
-      return idle;
-    }
-
-    if (!checkCompleted) trackFeatureAction("updates", "update_check_failed");
-    const error = err instanceof Error ? err.message : String(err);
-    recordDiagnostic("updater-check", error);
-    const failed: UpdaterSnapshot = { phase: "error", currentVersion, error };
-    onProgress?.(failed);
-    if (manual) {
-      await message(`Couldn't check for updates.\n\n${error}`, {
-        title: "VibeGrid",
+      return publish({
+        phase: "idle",
+        currentVersion,
+        unavailable: "In-app updates aren’t available for this installation.",
       });
     }
-    return failed;
+
+    const error = err instanceof Error ? err.message : String(err);
+    recordDiagnostic("updater-check", error);
+    trackFeatureAction("updates", "update_check_failed");
+    return publish({ phase: "error", currentVersion, error });
   }
 }
 
-export async function installPendingUpdate(
-  onProgress?: (snapshot: UpdaterSnapshot) => void,
-): Promise<UpdaterSnapshot> {
-  const currentVersion = await readAppVersion();
-  const update = pendingUpdate;
-  if (!update) {
-    const idle: UpdaterSnapshot = { phase: "idle", currentVersion };
-    onProgress?.(idle);
-    return idle;
-  }
+export function installPendingUpdate(): Promise<UpdaterSnapshot> {
+  if (installing) return installing;
+  if (checking) return checking;
+  const snapshot = state.snapshot;
+  if (updateIsBusy(snapshot) || !snapshot.availableVersion) return Promise.resolve(snapshot);
 
-  trackFeatureAction("updates", "update_install_started");
-  let installed = false;
-  let downloaded = 0;
-  let contentLength = 0;
+  installing = Promise.resolve().then(() => performInstall(snapshot)).finally(() => { installing = undefined; });
+  return installing;
+}
 
-  const downloading: UpdaterSnapshot = {
-    phase: "downloading",
-    currentVersion,
-    availableVersion: update.version,
-    progress: 0,
-  };
-  onProgress?.(downloading);
-
+async function performInstall(snapshot: UpdaterSnapshot): Promise<UpdaterSnapshot> {
+  const { currentVersion, availableVersion } = snapshot;
+  let installed = snapshot.restartRequired ?? false;
   try {
-    await update.downloadAndInstall((event: DownloadEvent) => {
-      if (event.event === "Started") {
-        contentLength = event.data.contentLength ?? 0;
-        downloaded = 0;
-      } else if (event.event === "Progress") {
-        downloaded += event.data.chunkLength;
+    await watchNativeUpdates();
+    if (!installed) {
+      trackFeatureAction("updates", "update_install_started");
+      const ownsInstall = await invoke<boolean>("app_update_install", { version: availableVersion });
+      if (!ownsInstall) {
+        await refreshNativeProgress();
+        return state.snapshot;
       }
-
-      const progress =
-        contentLength > 0
-          ? Math.min(100, Math.round((downloaded / contentLength) * 100))
-          : undefined;
-
-      onProgress?.({
-        phase: "downloading",
-        currentVersion,
-        availableVersion: update.version,
-        progress,
-      });
-    });
-
-    installed = true;
-    trackFeatureAction("updates", "update_install_completed");
-    rememberInstalledUpdate(update.version);
-    pendingUpdate = null;
-    await relaunch();
-    return {
-      phase: "current",
-      currentVersion: update.version,
-    };
+      installed = true;
+      pendingUpdate = null;
+      trackFeatureAction("updates", "update_install_completed");
+    }
+    if (availableVersion) rememberInstalledUpdate(availableVersion);
+    publish({ phase: "restarting", currentVersion, availableVersion });
+    await invoke("app_update_restart");
+    return state.snapshot;
   } catch (err) {
     trackFeatureAction("updates", installed ? "update_relaunch_failed" : "update_install_failed");
     const error = err instanceof Error ? err.message : String(err);
     recordDiagnostic("updater-install", error);
-    const failed: UpdaterSnapshot = {
+    const failed = publish({
       phase: "error",
       currentVersion,
-      availableVersion: update.version,
+      availableVersion,
       error,
-    };
-    onProgress?.(failed);
-    await message(`Couldn't install the update.\n\n${error}`, { title: "VibeGrid" });
+      restartRequired: installed,
+    });
+    showUpdateDialog();
     return failed;
   }
 }

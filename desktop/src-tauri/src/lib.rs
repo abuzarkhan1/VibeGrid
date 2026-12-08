@@ -2,6 +2,7 @@ use tauri::Manager;
 
 mod account_identity;
 mod app_icon;
+mod app_update;
 #[cfg(target_os = "macos")]
 mod appsnap;
 mod artifacts;
@@ -320,6 +321,7 @@ pub fn run() {
         .register_uri_scheme_protocol(artifacts::HTML_SCHEME, |ctx, request| {
             artifacts::serve_html(ctx.app_handle(), &request)
         })
+        .manage(app_update::AppUpdate::default())
         .manage(harness::HarnessHost::new())
         .manage(pty::PtyHost::new())
         .manage(debugger::service::DebugService::new())
@@ -373,6 +375,9 @@ pub fn run() {
             menu::dispatch(app, event.id().as_ref());
         })
         .invoke_handler(tauri::generate_handler![
+            app_update::app_update_status,
+            app_update::app_update_install,
+            app_update::app_update_restart,
             app_icon::app_icon_set,
             computer_use::computer_use_status,
             computer_use::computer_use_request_approval,
