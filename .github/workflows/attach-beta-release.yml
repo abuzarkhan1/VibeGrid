@@ -1,0 +1,53 @@
+name: Verify and attach signed desktop beta
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful signed desktop beta build run
+        required: true
+        type: string
+      tag:
+        description: Draft beta release tag
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Match the successful build to the draft tag
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          build=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          test "$(jq -r .conclusion <<< "$build")" = success
+          test "$(jq -r .path <<< "$build" | cut -d@ -f1)" = .github/workflows/beta-release.yml
+          test "$(jq -r .head_branch <<< "$build")" = "$RELEASE_TAG"
+          test "$(jq -r .head_sha <<< "$build")" = "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)"
+          test "$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '.isDraft and .isPrerelease')" = true
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: beta-*
+          path: artifacts
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify signatures and attach packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y minisign
+          mkdir release
+          node desktop/scripts/assemble-beta-update.mjs artifacts release "$RELEASE_TAG" "$GH_REPO"
+          mapfile -d '' packages < <(find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.exe' -o -name '*.sig' -o -name '*.app.tar.gz' \) -print0)
+          gh release upload "$RELEASE_TAG" "${packages[@]}" release/beta.json release/SHA256SUMS.txt --clobber
