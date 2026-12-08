@@ -717,6 +717,7 @@ pub fn run() {
             session_store::session_search,
             session_store::cancel_session_search,
             session_store::session_get,
+            session_store::session_get_many,
             session_store::session_is_deleted,
             session_store::session_tool_detail,
             vibe_transcript::vibe_session_get,

@@ -8,6 +8,21 @@ fn same_origin(feedback: &str, analytics: &str) -> bool {
     }
 }
 
+/// The collector route on the same origin as the compiled-in telemetry
+/// endpoint. The endpoint carries `/api/telemetry`, so appending a path to it
+/// produces the wrong URL; the path is replaced instead.
+fn collector_url(analytics: &str, path: &str) -> Result<String, String> {
+    let mut url = url::Url::parse(analytics)
+        .map_err(|_| "Analytics is unavailable in this build".to_string())?;
+    if url.cannot_be_a_base() || !matches!(url.scheme(), "https" | "http") {
+        return Err("Analytics is unavailable in this build".into());
+    }
+    url.set_path(path);
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url.into())
+}
+
 /// Delivers one feedback report through the host, so the webview never needs a
 /// CORS grant and the app version comes from the bundle rather than the page.
 #[tauri::command]
@@ -71,7 +86,7 @@ pub async fn feedback_attachment_upload(
         return Err("The attachment was rejected.".into());
     }
     let analytics = crate::telemetry::endpoint().ok_or("Analytics is unavailable in this build")?;
-    let url = format!("{analytics}/feedback/report-attachments");
+    let url = collector_url(analytics, "/api/feedback/report-attachments")?;
     let body = serde_json::json!({
         "installationId": installation.installation_id,
         "installationKey": installation.installation_key,
@@ -110,7 +125,7 @@ pub async fn feedback_replies(
     installation: InstallationIdentity,
 ) -> Result<Vec<serde_json::Value>, String> {
     let analytics = crate::telemetry::endpoint().ok_or("Analytics is unavailable in this build")?;
-    let url = format!("{analytics}/feedback/replies");
+    let url = collector_url(analytics, "/api/feedback/replies")?;
     let body = serde_json::json!({
         "installationId": installation.installation_id,
         "installationKey": installation.installation_key,
@@ -143,7 +158,29 @@ pub async fn feedback_replies(
 
 #[cfg(test)]
 mod tests {
-    use super::same_origin;
+    use super::{collector_url, same_origin};
+
+    #[test]
+    fn collector_routes_replace_the_endpoint_path() {
+        assert_eq!(
+            collector_url(
+                "https://collector.example.com/api/telemetry",
+                "/api/feedback/replies"
+            )
+            .unwrap(),
+            "https://collector.example.com/api/feedback/replies"
+        );
+        assert_eq!(
+            collector_url(
+                "http://127.0.0.1:3100/api/telemetry",
+                "/api/feedback/report-attachments"
+            )
+            .unwrap(),
+            "http://127.0.0.1:3100/api/feedback/report-attachments"
+        );
+        assert!(collector_url("not a url", "/api/feedback/replies").is_err());
+        assert!(collector_url("mailto:owner@example.com", "/api/feedback/replies").is_err());
+    }
 
     #[test]
     fn linking_requires_the_same_origin() {

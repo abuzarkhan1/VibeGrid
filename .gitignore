@@ -15,6 +15,7 @@ id_rsa*
 id_ed25519*
 .tauri/
 node_modules/
+/desktop/node_modules
 dist/
 dist-ssr/
 build/
@@ -73,3 +74,9 @@ Desktop.ini
 
 # Local package-manager cache
 .pnpm-store/
+
+# Website is maintained locally outside this desktop repository.
+/website/
+
+# Admin remains a separate local project.
+/admin/

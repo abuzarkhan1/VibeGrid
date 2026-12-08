@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { SettingsView } from "./SettingsView";
+import { preloadSettingsPages, SettingsView } from "./SettingsView";
 import { saveKeybindingOverride } from "../model/settings";
 
 vi.mock("../../../platform/tauri/platform", () => ({
@@ -30,6 +30,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn(async () => true) }));
 let container: HTMLDivElement;
 let root: Root;
 const data = new Map<string, string>();
+
+beforeAll(async () => {
+  await preloadSettingsPages();
+});
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

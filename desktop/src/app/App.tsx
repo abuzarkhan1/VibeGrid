@@ -2074,7 +2074,7 @@ function Workspace({
         UsageView.preload,
         listAutomations,
         ...(notesEnabled ? [NotesView.preload, loadNotes] : []),
-      ]),
+      ], { waitForInput: true }),
     [notesEnabled],
   );
 

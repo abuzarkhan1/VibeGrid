@@ -80,7 +80,7 @@ test("paints the workspace on the reference black canvas", async ({ page }) => {
 
 test("shows the landing heading without an app mark", async ({ page }) => {
   await openLanding(page);
-  await expect(page.locator('[data-chat-column] img[src="/vibegrid.png"]')).toHaveCount(0);
+  await expect(page.locator('[data-chat-column] img[src="/splash.png"]')).toHaveCount(0);
   await expect(page.getByTestId("empty-landing-heading")).toBeVisible();
 });
 

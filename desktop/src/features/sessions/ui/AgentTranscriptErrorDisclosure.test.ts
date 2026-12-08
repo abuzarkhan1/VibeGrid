@@ -100,7 +100,7 @@ describe("VibeGrid CLI disclosure", () => {
     expect(row?.querySelector("button")).toBeNull();
     expect(row?.querySelector("pre")).toBeNull();
     expect(row?.textContent).toContain("Ranvibegrid app notes.list");
-    expect(row?.querySelector('img[src="/vibegrid.png"]')).not.toBeNull();
+    expect(row?.querySelector('img[src="/splash.png"]')).not.toBeNull();
     expect(row?.querySelector(".bg-content\\/6")).not.toBeNull();
     expect(container.textContent).not.toContain("Contents/MacOS/vibegrid");
     expect(container.textContent).not.toContain('"title":"Ideas"');

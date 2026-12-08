@@ -546,6 +546,27 @@ pub fn session_get(
     Ok(record)
 }
 
+/// Reads several chats in one round trip. Boot hydrates every restored tab,
+/// and one command per chat serialized the whole workspace behind first paint.
+#[tauri::command(async)]
+pub fn session_get_many(
+    store: State<'_, SessionStore>,
+    session_ids: Vec<String>,
+) -> Result<Vec<SessionRecord>, String> {
+    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
+    let mut records = Vec::with_capacity(session_ids.len());
+    for session_id in session_ids {
+        validate_id(&session_id, "session")?;
+        let mut record = match get_session(&conn, &session_id).map_err(|e| e.to_string())? {
+            Some(record) => record,
+            None => continue,
+        };
+        crate::tool_detail::omit_large_details(&mut record.blocks);
+        records.push(record);
+    }
+    Ok(records)
+}
+
 #[tauri::command(async)]
 pub fn session_is_deleted(
     store: State<'_, SessionStore>,

@@ -122,7 +122,11 @@ import {
 } from "../model/session";
 import { requestSubagentBeside } from "../../workspace/model/openSubagentBeside.logic";
 import { HarnessIcon } from "./HarnessIcon";
-import { TranscriptPacing, TranscriptVisibility } from "./transcriptVisibility";
+import {
+  TranscriptHighlightPriority,
+  TranscriptPacing,
+  TranscriptVisibility,
+} from "./transcriptVisibility";
 import { InlineVisualSendContext } from "../model/inlineVisualContext";
 import {
   innerScrollerTakes,
@@ -1301,6 +1305,12 @@ function AgentTranscriptComponent({
           // leaving the prompt and the answer to it.
           const turnId = turn[0].id;
           const pinReply = lastReplyBlock(turn);
+          // The chat opens at its end; style the code on screen before the
+          // turns above it, which highlighting would otherwise take first.
+          const distanceFromEnd =
+            turns.length - 1 - (firstVisibleTurn + turnIndex);
+          const highlightPriority =
+            distanceFromEnd < 3 ? 0 : distanceFromEnd < 12 ? 1 : 2;
           const spawnedSessions = inlineWork ? vibeSpawnedSessions(turn) : [];
           const launchCards = launchAnchors(items, spawnedSessions);
           const renderLaunches = (
@@ -1627,6 +1637,7 @@ function AgentTranscriptComponent({
               }`}
             >
               {stampAt != null ? <DaySeparator at={stampAt} /> : null}
+              <TranscriptHighlightPriority.Provider value={highlightPriority}>
               {items
                 .flatMap((item, itemIndex) => {
                   // The header carries the process; only approvals need a row
@@ -1816,6 +1827,7 @@ function AgentTranscriptComponent({
                   }
                 />
               ) : null}
+              </TranscriptHighlightPriority.Provider>
             </HistoryTurn>
           );
         })}
@@ -4884,7 +4896,7 @@ function ActivityToolRow({
 }
 
 function VibeGridMark({ className = "size-4" }: { className?: string }) {
-  return <img src="/vibegrid.png" alt="" className={`shrink-0 ${className}`} />;
+  return <img src="/splash.png" alt="" className={`shrink-0 ${className}`} />;
 }
 
 /** VibeGrid commands read like the other activity rows; failures expose their output. */

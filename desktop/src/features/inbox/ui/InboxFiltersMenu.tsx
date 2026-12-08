@@ -15,7 +15,9 @@ import type { LinearTeam } from "../model/linear";
 import { Popover } from "../../../shared/ui/Popover";
 import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
 
-export const INBOX_FILTER_MENU_WIDTH = 228;
+import { INBOX_FILTER_MENU_WIDTH } from "./inboxMenuMetrics";
+
+export { INBOX_FILTER_MENU_WIDTH };
 
 type ProjectOption = {
   path: string;

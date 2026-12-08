@@ -4,6 +4,13 @@
 @source "../../node_modules/streamdown/dist/*.js";
 @source "../../node_modules/@streamdown/code/dist/*.js";
 @source "../../node_modules/@streamdown/mermaid/dist/*.js";
+/* Test fixtures and browser harness pages carry classes production never
+   renders; scanning them inflates the shipped stylesheet. */
+@source not "../**/*.test.ts";
+@source not "../**/*.test.tsx";
+@source not "../../tests";
+@source not "../../dist";
+@source not "../../src-tauri";
 
 /* Bundled opt-in face; the shell defaults to the system stack. */
 @font-face {

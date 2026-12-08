@@ -79,3 +79,33 @@ it("waits for paint in WebKit versions without requestIdleCallback", () => {
   vi.runAllTimers();
   expect(load).toHaveBeenCalledOnce();
 });
+
+it("waits for the first sign of use before warming a screen", async () => {
+  const load = vi.fn().mockResolvedValue(undefined);
+  stop = preloadNavigationWhenIdle([load], { waitForInput: true });
+  paint();
+  paint();
+  expect(idle.size).toBe(0);
+  window.dispatchEvent(new Event("pointerdown"));
+  await Promise.resolve();
+  idle.forEach((callback) => callback());
+  await Promise.resolve();
+  expect(load).toHaveBeenCalledOnce();
+});
+
+it("falls back to a short timer when nothing is touched", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubGlobal("requestIdleCallback", undefined);
+  const load = vi.fn().mockResolvedValue(undefined);
+  stop = preloadNavigationWhenIdle([load], {
+    waitForInput: true,
+    fallbackMs: 400,
+  });
+  paint();
+  paint();
+  vi.advanceTimersByTime(399);
+  expect(load).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  vi.runAllTimers();
+  expect(load).toHaveBeenCalledOnce();
+});

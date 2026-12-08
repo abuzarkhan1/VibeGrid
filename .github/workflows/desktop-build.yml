@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 60
     env:
       VIBEGRID_TELEMETRY_URL: https://collector.thevibegrid.com/api/telemetry
+      VIBEGRID_FEEDBACK_ENDPOINT: https://collector.thevibegrid.com/api/feedback
     defaults:
       run:
         working-directory: desktop

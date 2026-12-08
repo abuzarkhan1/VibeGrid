@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { SettingsView } from "./SettingsView";
+import { preloadSettingsPages, SettingsView } from "./SettingsView";
 import { rememberNotificationProjects } from "../../notifications/model/notificationProjects";
 import {
   SETTINGS_INDEX,
@@ -123,6 +123,11 @@ function renderedSettingIds(): string[] {
   );
 }
 
+beforeAll(async () => {
+  // Settings loads each page on demand; these tests render synchronously.
+  await preloadSettingsPages();
+});
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mockLocalStorage();
@@ -149,6 +154,35 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it("reveals the target only after a cold Settings page mounts", async () => {
+  vi.resetModules();
+  const { SettingsView: ColdSettingsView } = await import("./SettingsView");
+  const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+  act(() =>
+    root.render(
+      createElement(ColdSettingsView, {
+        section: "appearance",
+        anchor: "theme",
+        cwd: "/repo",
+        sessions: [],
+        onClose: vi.fn(),
+        onOpenSession: vi.fn(),
+        onArchiveSession: vi.fn(),
+        onDeleteSession: vi.fn(),
+        onOpenWhatsNew: vi.fn(),
+        onOpenFeedback: vi.fn(),
+      }),
+    ),
+  );
+  expect(container.querySelector("#setting-theme")).toBeNull();
+  expect(scroll).not.toHaveBeenCalled();
+  await act(async () => {
+    await vi.waitFor(() => expect(container.querySelector("#setting-theme")).not.toBeNull());
+  });
+  expect(scroll).toHaveBeenCalledWith({ block: "center" });
+  expect(scroll.mock.contexts).toContain(container.querySelector("#setting-theme"));
 });
 
 describe("settings pages", () => {

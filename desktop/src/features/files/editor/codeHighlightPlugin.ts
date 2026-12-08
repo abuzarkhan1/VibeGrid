@@ -37,6 +37,16 @@ let sequence = 0;
 let active: Job | undefined;
 let worker: Worker | undefined;
 let cancellationScheduled = false;
+let firstResultReported = false;
+
+/** A tiny snippet that makes the worker compile one language's grammar. */
+const WARM_CODE = "const warmed = 1;\n";
+
+function markFirstResult() {
+  if (firstResultReported) return;
+  firstResultReported = true;
+  performance.mark?.("vibegrid:code-highlight-ready");
+}
 
 function remember(key: string, result: HighlightResult) {
   if (key.length > MAX_CHARS) return;
@@ -75,6 +85,7 @@ function pump() {
         jobs.delete(job.key);
         if (data.result && job.callbacks.size) {
           remember(job.key, data.result);
+          markFirstResult();
           for (const callback of job.callbacks) callback(data.result);
         }
         pump();
@@ -159,6 +170,62 @@ export function requestCodeHighlight(
     if (!job.callbacks.size && active !== job) jobs.delete(key);
     cancelAbandonedWork();
   };
+}
+
+/**
+ * Load a language's grammar before its blocks ask for it. The first fence in a
+ * language pays the whole grammar compile (~400 ms for TypeScript); starting it
+ * while the workspace is still painting keeps that off the first screen.
+ */
+export function warmCodeHighlight(requested: Iterable<string>): void {
+  if (typeof Worker === "undefined") return;
+  const seen = new Set<string>();
+  for (const language of requested) {
+    const normalized = normalize(language);
+    if (seen.has(normalized) || !languages.has(normalized)) continue;
+    seen.add(normalized);
+    requestCodeHighlight(
+      {
+        code: WARM_CODE,
+        language: normalized as BundledLanguage,
+        themes: THEMES,
+      },
+      () => {},
+      // Below every block: a real fence always wins the single worker, so a
+      // warmup for a language the reader is not looking at cannot delay it.
+      3,
+    );
+  }
+}
+
+/**
+ * Warm the language of the restored chat's newest fences. Scanning from the
+ * end targets the turn the chat opens on, and two languages bound the work.
+ */
+export function warmCodeHighlightForSessions(
+  sessions: readonly {
+    blocks?: readonly { text?: string }[];
+  }[],
+  limit = 2,
+): void {
+  const found = new Set<string>();
+  for (const session of sessions) {
+    const blocks = session.blocks ?? [];
+    for (let index = blocks.length - 1; index >= 0; index--) {
+      const text = blocks[index].text;
+      if (!text || !text.includes("```")) continue;
+      const fences = [
+        ...text.matchAll(/^ {0,3}(?:`{3,}|~{3,})([A-Za-z0-9+#._-]+)/gm),
+      ];
+      for (let fence = fences.length - 1; fence >= 0; fence--) {
+        found.add(fences[fence][1]);
+        if (found.size >= limit) break;
+      }
+      if (found.size >= limit) break;
+    }
+    if (found.size >= limit) break;
+  }
+  if (found.size) warmCodeHighlight(found);
 }
 
 export const boundedCode: CodeHighlighterPlugin = {

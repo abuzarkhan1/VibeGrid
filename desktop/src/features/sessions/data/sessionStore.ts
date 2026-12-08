@@ -725,6 +725,39 @@ export async function readSession(sessionId: string): Promise<Session | null> {
   return session;
 }
 
+/**
+ * Read several saved chats in one round trip. Boot restores every open tab, and
+ * one IPC per chat left the workspace waiting on a serialized round trip.
+ * Vibe transcripts keep their own table, so they still read one by one.
+ */
+export async function readSessions(sessionIds: string[]): Promise<Session[]> {
+  if (!sessionIds.length) return [];
+  const plain: string[] = [];
+  const vibes: string[] = [];
+  for (const id of sessionIds) (isVibeSession(id) ? vibes : plain).push(id);
+  const [records, vibeRecords] = await Promise.all([
+    plain.length
+      ? invoke<SessionRecord[]>("session_get_many", { sessionIds: plain })
+      : Promise.resolve<SessionRecord[]>([]),
+    Promise.all(
+      vibes.map((sessionId) =>
+        invoke<SessionRecord | null>("vibe_session_get", { sessionId }).catch(
+          () => null,
+        ),
+      ),
+    ),
+  ]);
+  return Promise.all(
+    [...records, ...vibeRecords]
+      .filter((record): record is SessionRecord => record !== null)
+      .map((record) => {
+        const session = recordToSession(record);
+        if (session.monoTranscript) monoSavedBlocks.set(session.id, session.blocks);
+        return repairSession(session);
+      }),
+  );
+}
+
 /** Fetched output stays off its block, so saves never ship it back. */
 const TOOL_DETAIL_CACHE_CHARS = 2_000_000;
 const toolDetailCache = new Map<string, string | null>();

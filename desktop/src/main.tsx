@@ -185,7 +185,6 @@ async function boot() {
   initTypography();
   initSounds();
   installNativeContextMenuGuard();
-  void applyAppIcon(loadAppIcon());
   // Prime the real home directory before the first render so every `~/` file
   // reference resolves consistently. The IPC call is local and failures remain
   // best-effort, falling back to inference from a session's cwd.
@@ -283,6 +282,21 @@ async function boot() {
       }
       booted = true;
       performance.mark("vibegrid:workspace-ready");
+      // Compile the restored chats' grammars while React renders, so the
+      // first screen's code is styled without waiting for the whole grammar.
+      const restored = windowTransfer?.sessions ?? resumed?.sessions ?? [];
+      const activeId = windowTransfer?.activeTabId ?? resumed?.activeTabId;
+      const active = restored.find((session) => session.id === activeId);
+      void import("./features/files/editor/codeHighlightPlugin")
+        .then((module) =>
+          module.warmCodeHighlightForSessions(active ? [active] : restored),
+        )
+        .catch(() => undefined);
+      // The dock icon is native work that no first paint depends on; set it
+      // after the window is on screen instead of holding the webview.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => void applyAppIcon(loadAppIcon()));
+      });
       const installedUpdate = windowTransfer ? null : consumeInstalledUpdate();
       ReactDOM.createRoot(
         document.getElementById("root") as HTMLElement,

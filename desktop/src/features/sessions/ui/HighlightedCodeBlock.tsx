@@ -14,7 +14,10 @@ import {
   boundedCode,
   requestCodeHighlight,
 } from "../../files/editor/codeHighlightPlugin";
-import { TranscriptVisibility } from "./transcriptVisibility";
+import {
+  TranscriptHighlightPriority,
+  TranscriptVisibility,
+} from "./transcriptVisibility";
 
 type Tokens = HighlightResult["tokens"][number];
 
@@ -117,6 +120,7 @@ export function HighlightedCodeBlock({
 }) {
   const source = code.replace(/\n+$/, "");
   const visible = useContext(TranscriptVisibility);
+  const priority = useContext(TranscriptHighlightPriority);
   const [highlighted, setHighlighted] = useState<{
     language: string;
     source: string;
@@ -156,7 +160,7 @@ export function HighlightedCodeBlock({
           }
           return { language, source, result };
         }),
-      isIncomplete ? 0 : 1,
+      isIncomplete ? priority - 1 : priority,
     );
   }, [source, language, visible, isIncomplete]);
   // New code is visible immediately, independently of tokenizer latency.

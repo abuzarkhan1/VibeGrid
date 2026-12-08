@@ -37,6 +37,7 @@ import {
   listInFlightSessions,
   listSessionsByProject,
   loadWorkspaceSnapshot,
+  readSessions,
   replaceInFlightSessions,
   saveWorkspaceSnapshot,
   shouldPersistSession,
@@ -330,15 +331,15 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
   for (const ref of refs) ids.add(ref.sessionId);
 
   const deletedIds = await hydrateNativeDeletedSessions(ids);
-  const loaded = new Map<string, Session>();
-  await Promise.all(
-    [...ids]
-      .filter((id) => !isSessionDeleted(id))
-      .map(async (id) => {
-        const record = await getSession(id).catch(() => null);
-        if (record) loaded.set(id, record);
-      }),
+  const wanted = [...ids].filter((id) => !isSessionDeleted(id));
+  // One round trip for the whole workspace; a single bad row still falls back
+  // to reading each chat so one corrupt record cannot hide every tab.
+  const sessions = await readSessions(wanted).catch(() =>
+    Promise.all(wanted.map((id) => getSession(id).catch(() => null))).then(
+      (rows) => rows.filter((row): row is Session => !!row),
+    ),
   );
+  const loaded = new Map(sessions.map((session) => [session.id, session]));
 
   let workspace = snapshot
     ? hydrateWorkspaceSnapshot(snapshot, loaded, interrupted, deletedIds)

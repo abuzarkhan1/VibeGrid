@@ -1,4 +1,5 @@
 import { useSessionSnapshot } from "../model/sessionStateStore";
+import { lazySurface } from "../../../shared/ui/lazySurface";
 import { useRememberThreadPullRequests } from "../model/pullRequestLedger";
 import {
   memo,
@@ -13,7 +14,10 @@ import {
 } from "react";
 import { isOwnChatWorkspace } from "../model/chatWorkspace";
 import { Composer } from "./Composer";
-import { EnvironmentPanel } from "../../environment/ui/EnvironmentPanel";
+const EnvironmentPanel = lazySurface(async () => {
+  const module = await import("../../environment/ui/EnvironmentPanel");
+  return { default: module.EnvironmentPanel };
+});
 import type { ProjectAction } from "../../environment/model/projectActions";
 import type { Worktree } from "../../source-control/model/worktrees";
 import {
