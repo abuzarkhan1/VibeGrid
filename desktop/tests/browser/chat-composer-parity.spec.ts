@@ -22,15 +22,54 @@ async function openLanding(page: Page) {
   return page.locator('[data-session-drop="replay"]');
 }
 
-function replay(page: Page, blocks: unknown[]) {
-  return page.evaluate((next) => {
+function replay(page: Page, blocks: unknown[], busy = false) {
+  return page.evaluate(({ blocks, busy }) => {
     (
       window as unknown as {
         setReplayBlocks(blocks: unknown[], busy: boolean): void;
       }
-    ).setReplayBlocks(next, false);
-  }, blocks);
+    ).setReplayBlocks(blocks, busy);
+  }, { blocks, busy });
 }
+
+test("keeps the work label steady and limits animation to active work", async ({
+  page,
+}) => {
+  const pane = await openLanding(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const prompt = { id: "user", role: "user", text: "Go", startedAt: Date.now() - 5000 };
+  await replay(page, [prompt], true);
+  const row = pane.locator(".chat-activity-line");
+  const spinner = row.locator('svg[class*="animate-spin"]');
+  const clock = row.locator("[data-work-elapsed]");
+  await expect(row).toContainText(/Opus.*Working/);
+  await expect(row.locator(".shimmer-text")).toHaveCount(0);
+  await expect(spinner).toHaveCSS("animation-name", "spin");
+  const time = await clock.textContent();
+  await expect(clock).not.toHaveText(time!);
+  await expect(pane.getByRole("status").filter({ hasText: /^Working$/ })).toHaveCount(1);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(spinner).toHaveCSS("animation-name", "none");
+
+  await replay(page, [prompt, {
+    id: "approval",
+    role: "tool",
+    text: "Run a command",
+    approval: { requestId: 42 },
+    tool: { kind: "shell", status: "pending" },
+  }], true);
+  await expect(row).toHaveText("Waiting for approval");
+  await expect(spinner).toHaveCount(0);
+  await expect(clock).toHaveCount(0);
+
+  await replay(page, [
+    { ...prompt, durationMs: 24_000 },
+    { id: "answer", role: "assistant", text: "Done." },
+  ]);
+  await expect(row).toContainText("Worked for 24s");
+  await expect(spinner).toHaveCount(0);
+});
 
 test("anchors the empty-landing composer to the bottom of the pane", async ({
   page,
@@ -247,4 +286,45 @@ test("keeps the composer in its landing slot after the first message", async ({
   expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1);
+});
+
+test("keeps context usage next to the model picker and opens the provider reading", async ({ page }) => {
+  const pane = await openLanding(page);
+  const toolbar = pane.locator(".chat-input-toolbar");
+  const trigger = toolbar.getByRole("button", { name: "Context usage", exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Context usage" });
+  await expect(dialog).toContainText("The provider hasn’t reported context usage yet.");
+
+  await page.evaluate(() => {
+    const replay = window as unknown as {
+      setReplayContext: (usage: { used: number; window: number }) => void;
+    };
+    replay.setReplayContext({ used: 136_200, window: 300_000 });
+  });
+  await expect(dialog.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "45.4");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  const layout = await toolbar.evaluate((element) => {
+    const label = element.querySelector<HTMLElement>("[data-model-picker-label]")!;
+    label.textContent = "SubQ Savant 1.4 Free with a long custom name";
+    const picker = label.closest("button")!.getBoundingClientRect();
+    const meter = element.querySelector('[aria-label="Context usage"]')!.getBoundingClientRect();
+    return {
+      labelWidth: label.clientWidth,
+      fullWidth: label.scrollWidth,
+      aligned: meter.y === picker.y && meter.height === picker.height,
+    };
+  });
+  expect(layout.labelWidth).toBeLessThan(layout.fullWidth);
+  expect(layout.aligned).toBe(true);
+
+  await page.evaluate(() => {
+    document.getElementById("root")!.style.width = "366px";
+  });
+  await expect.poll(() =>
+    pane.locator(".composer-toolbar").evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBe(0);
 });

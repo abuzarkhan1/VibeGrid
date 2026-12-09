@@ -61,6 +61,8 @@ jobs:
               throw new Error("Beta tag must match the application version");
             }
           '
+      - name: Verify bundled release notes
+        run: npm test -- src/app/shell/WhatsNewDialog.test.ts
       - name: Build and sign update packages
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

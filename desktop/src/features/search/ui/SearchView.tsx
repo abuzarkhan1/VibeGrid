@@ -1,6 +1,17 @@
-import { Folder, LoaderCircle, MessageSquare, Search } from "../../../shared/ui/icons";
+import {
+  Folder,
+  FolderOpen,
+  LoaderCircle,
+  MessageSquare,
+  PenLine,
+  Search,
+  X,
+} from "../../../shared/ui/icons";
+import { Modal } from "../../../shared/ui/Modal";
+import { keybindingShortcutLabel } from "../../settings/model/settings";
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -12,8 +23,6 @@ import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { MatchText } from "../../../shared/ui/MatchText";
 import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
-import { OverlayNav } from "../../../app/shell/TitleBar";
-import { WindowControls } from "../../../app/shell/WindowControls";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import {
   conversationRowsFrom,
@@ -37,55 +46,78 @@ import {
 } from "../../files/model/fileIndex";
 import { prettyCwd, projectName } from "../../../shared/lib/paths";
 import { IS_MAC } from "../../../platform/tauri/platform";
-import { isLocalProject, type RecentProject } from "../../projects/model/recents";
+import {
+  isLocalProject,
+  type RecentProject,
+} from "../../projects/model/recents";
 import {
   cancelProjectSearch,
   searchProject,
   type OpenFileFn,
 } from "../model/search";
-import { type Session } from "../../sessions/model/session";
+import {
+  sessionDisplayTitle,
+  type Session,
+} from "../../sessions/model/session";
 import {
   cancelSessionSearch,
   searchSessions,
   type SessionSummary,
 } from "../../sessions/data/sessionStore";
 
-const SCOPES: { id: SearchScope; label: string }[] = [
+type PaletteScope = SearchScope | "actions";
+
+type ActionHit = {
+  id: string;
+  kind: "action";
+  title: string;
+  icon: typeof PenLine;
+  shortcut?: string | null;
+  run: () => void;
+};
+
+type PaletteHit = AppSearchHit | ActionHit;
+
+const GROUP_LABELS: Record<PaletteHit["kind"], string> = {
+  action: "Quick actions",
+  conversation: "Sessions",
+  message: "Messages",
+  file: "Files",
+  content: "File contents",
+  project: "Projects",
+};
+
+const SCOPES: { id: PaletteScope; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "conversations", label: "Conversations" },
+  { id: "conversations", label: "Sessions" },
+  { id: "actions", label: "Actions" },
   { id: "files", label: "Files" },
   { id: "projects", label: "Projects" },
 ];
 
 type Props = {
-  tabbed?: boolean;
-  open: boolean;
   cwd: string;
   recents: RecentProject[];
   history: SessionSummary[];
   sessions: Session[];
   focusToken?: number;
-  besideRail?: boolean;
-  compactRail?: boolean;
-  onClose: () => void;
-  onToggleSidebar?: () => void;
+  onClose: (restoreFocus?: boolean) => void;
+  onNewSession: () => void;
+  onPickProject: () => void;
   onOpenFile: OpenFileFn;
   onOpenSession: (sessionId: string, blockId?: string, query?: string) => void;
   onOpenProject: (path: string) => void;
 };
 
 export function SearchView({
-  tabbed = false,
-  open,
   cwd,
   recents,
   history,
   sessions,
   focusToken = 0,
-  besideRail = false,
-  compactRail = false,
   onClose,
-  onToggleSidebar,
+  onNewSession,
+  onPickProject,
   onOpenFile,
   onOpenSession,
   onOpenProject,
@@ -93,11 +125,10 @@ export function SearchView({
   const inputRef = useRef<HTMLInputElement>(null);
   const activeProjectSearchId = useRef<string | null>(null);
   const activeSessionOwner = useRef<string | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const resultsId = useId();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const [query, setQuery] = useState("");
-  const [scope, setScope] = useState<SearchScope>("all");
+  const [scope, setScope] = useState<PaletteScope>("all");
   const [active, setActive] = useState(0);
   const [files, setFiles] = useState(() => peekProjectFiles(cwd) ?? []);
   const [contentHits, setContentHits] = useState<AppSearchHit[]>([]);
@@ -111,39 +142,11 @@ export function SearchView({
   const truncated = contentTruncated || sessionTruncated;
 
   useEffect(() => {
-    if (!open || tabbed) return;
-    setQuery("");
-    setScope("all");
-    setActive(0);
-    setContentHits([]);
-    setRemoteHits([]);
-    setContentTruncated(false);
-    setSessionTruncated(false);
-    setError(null);
-  }, [open, tabbed]);
-
-  useEffect(() => {
-    if (!open) return;
-    const frame = window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
+    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [open, focusToken]);
+  }, [focusToken]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onCloseRef.current();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
     if (!isLocalProject(cwd)) {
       setFiles([]);
       return;
@@ -157,7 +160,7 @@ export function SearchView({
     return () => {
       cancelled = true;
     };
-  }, [cwd, open]);
+  }, [cwd]);
 
   const conversationRows = useMemo(
     () => conversationRowsFrom(history, sessions),
@@ -199,7 +202,7 @@ export function SearchView({
   );
 
   useEffect(() => {
-    if (!open || !trimmed) {
+    if (!trimmed || scope === "actions") {
       setRemoteHits([]);
       setContentHits([]);
       setSessionTruncated(false);
@@ -294,10 +297,25 @@ export function SearchView({
         void cancelProjectSearch(cwd, searchId).catch(() => undefined);
       }
     };
-  }, [cwd, open, scope, trimmed]);
+  }, [cwd, scope, trimmed]);
 
   const hits = useMemo(() => {
-    if (!trimmed) return [];
+    if (scope === "actions") return [];
+    if (!trimmed) {
+      if (scope !== "all" && scope !== "conversations") return [];
+      return [...conversationRows]
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 5)
+        .map((row): AppSearchHit => ({
+          ...row,
+          id: `conversation:${row.id}`,
+          kind: "conversation",
+          sessionId: row.id,
+          title: sessionDisplayTitle(row.title, row.harness),
+          positions: [],
+          score: 0,
+        }));
+    }
     return flattenGrouped(
       groupHits(
         mergeHits(
@@ -312,6 +330,7 @@ export function SearchView({
       ),
     );
   }, [
+    conversationRows,
     contentHits,
     fileHits,
     liveMessageHits,
@@ -322,18 +341,57 @@ export function SearchView({
     trimmed,
   ]);
 
-  const activeHit = hits[active] ?? null;
+  const actions = useMemo<ActionHit[]>(
+    () => [
+      {
+        id: "action:new",
+        kind: "action",
+        title: "New session",
+        icon: PenLine,
+        run: onNewSession,
+      },
+      {
+        id: "action:folder",
+        kind: "action",
+        title: "Open folder",
+        icon: FolderOpen,
+        shortcut: keybindingShortcutLabel(
+          "App: Open Project",
+          IS_MAC ? "⌘O" : "Ctrl+O",
+        ),
+        run: onPickProject,
+      },
+    ],
+    [onNewSession, onPickProject],
+  );
+  const rows = useMemo<PaletteHit[]>(
+    () => [
+      ...(scope === "all" || scope === "actions"
+        ? actions.filter((action) =>
+            action.title.toLowerCase().includes(trimmed.toLowerCase()),
+          )
+        : []),
+      ...hits,
+    ],
+    [actions, hits, scope, trimmed],
+  );
+  const activeHit = rows[active] ?? rows[0];
 
   useEffect(() => {
     setActive(0);
   }, [trimmed, scope]);
 
   useEffect(() => {
-    if (active >= hits.length) setActive(0);
-  }, [active, hits.length]);
+    if (active >= rows.length) setActive(0);
+  }, [active, rows.length]);
 
-  const openHit = (hit: AppSearchHit | null) => {
+  const openHit = (hit: PaletteHit | undefined) => {
     if (!hit) return;
+    if (hit.kind === "action") {
+      onClose(false);
+      hit.run();
+      return;
+    }
     if (hit.kind === "file") {
       onOpenFile(hit.path, undefined, { exact: true });
     } else if (hit.kind === "content") {
@@ -347,182 +405,153 @@ export function SearchView({
     } else if (hit.kind === "message") {
       onOpenSession(hit.sessionId, hit.blockId, trimmed);
     } else onOpenProject(hit.path);
-    onClose();
+    onClose(false);
   };
 
   const onQueryKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "ArrowDown") {
+    if (event.nativeEvent.isComposing || rows.length === 0) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (hits.length === 0) return;
-      setActive((index) => (index + 1) % hits.length);
-      return;
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      if (hits.length === 0) return;
-      setActive((index) => (index - 1 + hits.length) % hits.length);
-      return;
-    }
-    if (event.key === "Enter") {
+      const offset = event.key === "ArrowDown" ? 1 : -1;
+      setActive((index) => (index + offset + rows.length) % rows.length);
+    } else if (event.key === "Enter") {
       event.preventDefault();
       openHit(activeHit);
     }
   };
 
-  if (!open) return null;
-
-  const empty = !trimmed;
-  const noResults = !empty && hits.length === 0 && !loading;
-  const limitNotice = truncated ? (
-    <p className="px-2.5 py-1 text-[11px] text-content-muted">
-      Results limited to the first matches
-    </p>
-  ) : null;
-
   return (
-    <div
-      role="search"
-      aria-label="Search"
-      data-app-search
-      className="flex min-h-0 min-w-0 flex-1 flex-col text-content"
+    <Modal
+      title="Search sessions"
+      onClose={() => onClose()}
+      minimalHeader
+      hideClose
+      fitViewport
     >
       <div
-        className="flex h-9 shrink-0 select-none items-center border-b border-stroke"
-        data-tauri-drag-region="deep"
+        data-app-search
+        className="flex max-h-[min(480px,calc(100dvh-36px))] min-h-0 flex-col text-content"
       >
-        {!tabbed && IS_MAC && compactRail ? <div className="w-4 shrink-0" /> : null}
-        {!tabbed && IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
-        {tabbed || besideRail ? null : (
-          <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-        )}
-        <label className="flex min-w-0 flex-1 items-center gap-2 px-3 text-content-muted">
-          <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
+        <div className="flex shrink-0 items-center gap-3 border-b border-stroke px-4 py-3">
+          <Search
+            aria-hidden="true"
+            className="size-4 shrink-0 text-content-muted"
+            strokeWidth={1.75}
+          />
           <input
             ref={inputRef}
+            role="combobox"
+            aria-label="Search"
+            aria-autocomplete="list"
+            aria-controls={resultsId}
+            aria-expanded={rows.length > 0}
+            aria-activedescendant={
+              activeHit ? `${resultsId}-${activeHit.id}` : undefined
+            }
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onQueryKeyDown}
-            placeholder="Search everything..."
-            aria-label="Search"
+            placeholder="Search VibeGrid"
             spellCheck={false}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
-            data-tauri-drag-region="false"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none select-text placeholder:text-content-muted"
+            className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-content-muted"
           />
           {loading ? (
             <LoaderCircle
-              className="size-3.5 shrink-0 animate-spin text-content/35"
+              aria-hidden="true"
+              className="size-4 shrink-0 text-content-muted motion-safe:animate-spin"
               strokeWidth={1.75}
             />
           ) : null}
-        </label>
-        {!tabbed && !IS_MAC ? <WindowControls /> : null}
-      </div>
+          <button
+            type="button"
+            aria-label="Close search"
+            onClick={() => onClose()}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/8 hover:text-content"
+          >
+            <X className="size-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
 
-      <div className="flex h-9 shrink-0 items-center gap-px border-b border-stroke px-3">
-        {SCOPES.map((item) => {
-          const selected = scope === item.id;
-          return (
+        <div
+          ref={lockOverscroll}
+          className="min-h-0 overflow-y-auto overscroll-none px-2 py-2"
+        >
+          {rows.length === 0 ? (
+            <p
+              role="status"
+              className="px-2 py-3 text-ui-sm text-content-muted"
+            >
+              {loading
+                ? "Searching…"
+                : error ||
+                  (trimmed
+                    ? "No matches"
+                    : scope === "conversations"
+                      ? "No recent sessions"
+                      : "Enter a search term")}
+            </p>
+          ) : null}
+          <ResultList
+            id={resultsId}
+            hits={rows}
+            active={active}
+            query={trimmed}
+            onActive={setActive}
+            onOpen={openHit}
+          />
+          {truncated ? (
+            <p className="px-2 py-1 text-ui-sm text-content-muted">
+              Results limited to the first matches
+            </p>
+          ) : null}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Search scope"
+          className="flex shrink-0 flex-wrap items-center gap-1 border-t border-stroke px-3 py-2"
+        >
+          {SCOPES.map((item) => (
             <button
               key={item.id}
               type="button"
-              aria-pressed={selected}
-              onClick={() => setScope(item.id)}
-              className={`rounded-md px-2 py-1 text-[12px] ${
-                selected
+              aria-pressed={scope === item.id}
+              onClick={() => {
+                setScope(item.id);
+                inputRef.current?.focus();
+              }}
+              className={`rounded-md px-2.5 py-1 text-ui-sm ${
+                scope === item.id
                   ? "bg-selection text-content"
                   : "text-content-muted hover:bg-content/5 hover:text-content"
               }`}
             >
               {item.label}
             </button>
-          );
-        })}
-      </div>
-
-      <div
-        ref={lockOverscroll}
-        className={
-          empty
-            ? "flex min-h-0 flex-1 items-center justify-center overflow-y-auto overscroll-none"
-            : "min-h-0 flex-1 overflow-y-auto overscroll-none px-1.5 py-1.5"
-        }
-      >
-        {empty ? (
-          <EmptyState />
-        ) : error && hits.length === 0 ? (
-          <p className="px-2 py-1.5 text-[12px] text-state-danger">{error}</p>
-        ) : noResults ? (
-          <>
-            <p className="px-2 py-1.5 text-[12px] text-content-muted">No results</p>
-            {limitNotice}
-          </>
-        ) : (
-          <>
-            {limitNotice}
-            <ResultList
-              hits={hits}
-              active={active}
-              query={trimmed}
-              onActive={setActive}
-              onOpen={openHit}
-            />
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-const EMPTY_DOT_COLS = 27;
-const EMPTY_DOT_ROWS = 19;
-
-function EmptyState() {
-  return (
-    <div className="flex flex-col items-center justify-center px-6 pb-24">
-      <div className="relative mb-2 grid h-48 w-72 place-items-center">
-        <div
-          className="grid gap-[7px] opacity-[0.14] [mask-image:radial-gradient(ellipse_72%_68%_at_50%_50%,#000_18%,transparent_76%)]"
-          style={{
-            gridTemplateColumns: `repeat(${EMPTY_DOT_COLS}, minmax(0, 1fr))`,
-          }}
-        >
-          {Array.from(
-            { length: EMPTY_DOT_COLS * EMPTY_DOT_ROWS },
-            (_, index) => (
-              <span
-                key={index}
-                className="mx-auto size-[3px] rounded-full bg-content"
-              />
-            ),
-          )}
-        </div>
-        <div className="absolute grid size-14 place-items-center rounded-2xl bg-content/6">
-          <Search className="size-6 text-content/50" strokeWidth={1.75} />
+          ))}
         </div>
       </div>
-
-      <p className="max-w-xs text-center text-[13px] text-content-muted">
-        Find files, conversations, messages, and projects.
-      </p>
-    </div>
+    </Modal>
   );
 }
 
 function ResultList({
+  id,
   hits,
   active,
   query,
   onActive,
   onOpen,
 }: {
-  hits: AppSearchHit[];
+  id: string;
+  hits: PaletteHit[];
   active: number;
   query: string;
   onActive: (index: number) => void;
-  onOpen: (hit: AppSearchHit) => void;
+  onOpen: (hit: PaletteHit) => void;
 }) {
   const activeRef = useRef<HTMLButtonElement>(null);
   const pointer = useRef({ x: Number.NaN, y: Number.NaN, allow: false });
@@ -559,37 +588,54 @@ function ResultList({
 
   return (
     <div
+      id={id}
       role="listbox"
       aria-label="Search results"
       onMouseMove={onListMouseMove}
     >
       {hits.map((hit, index) => {
         const highlighted = index === active;
+        const startsGroup = hit.kind !== hits[index - 1]?.kind;
         const row = rowCopy(hit, query);
         return (
-          <button
-            key={hit.id}
-            ref={highlighted ? activeRef : undefined}
-            type="button"
-            role="option"
-            aria-selected={highlighted}
-            onMouseDown={(event) => event.preventDefault()}
-            onMouseEnter={() => onRowEnter(index)}
-            onClick={() => onOpen(hit)}
-            className={`flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] leading-none ${
-              highlighted ? "bg-selection text-content" : "text-content"
-            }`}
-          >
-            <span className="grid size-4 shrink-0 place-items-center">
-              {row.icon}
-            </span>
-            <span className="min-w-0 flex-1 truncate">{row.title}</span>
-            {row.meta ? (
-              <span className="min-w-0 max-w-[45%] truncate font-mono text-[11px] text-content-muted">
-                {row.meta}
-              </span>
+          <div key={hit.id} role="presentation">
+            {startsGroup ? (
+              <div
+                aria-hidden="true"
+                className="px-2.5 pb-1 pt-2 text-ui-sm font-medium text-content-muted"
+              >
+                {GROUP_LABELS[hit.kind]}
+              </div>
             ) : null}
-          </button>
+            <button
+              id={`${id}-${hit.id}`}
+              ref={highlighted ? activeRef : undefined}
+              tabIndex={-1}
+              type="button"
+              role="option"
+              aria-selected={highlighted}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => onRowEnter(index)}
+              onClick={() => onOpen(hit)}
+              className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm leading-none ${
+                highlighted ? "bg-selection text-content" : "text-content"
+              }`}
+            >
+              <span className="grid size-4 shrink-0 place-items-center">
+                {row.icon}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{row.title}</span>
+              {row.meta ? (
+                <span className="min-w-0 max-w-[45%] truncate text-ui-sm text-content-muted">
+                  {hit.kind === "action" ? (
+                    <kbd className="font-sans">{row.meta}</kbd>
+                  ) : (
+                    row.meta
+                  )}
+                </span>
+              ) : null}
+            </button>
+          </div>
         );
       })}
     </div>
@@ -597,9 +643,17 @@ function ResultList({
 }
 
 function rowCopy(
-  hit: AppSearchHit,
+  hit: PaletteHit,
   query: string,
 ): { icon: ReactNode; title: ReactNode; meta: string } {
+  if (hit.kind === "action") {
+    const Icon = hit.icon;
+    return {
+      icon: <Icon className="size-4" strokeWidth={1.75} />,
+      title: hit.title,
+      meta: hit.shortcut ?? "",
+    };
+  }
   if (hit.kind === "conversation") {
     return {
       icon: <HarnessIcon harness={hit.harness} className="size-3.5" />,

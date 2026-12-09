@@ -7,6 +7,7 @@ import {
   FilePlusCorner,
   GitBranch,
   ListBullet,
+  LoaderCircle,
   Minus,
   Pencil,
   PenLine,
@@ -1358,29 +1359,36 @@ function AgentTranscriptComponent({
           // The fold line speaks for the main agent only. A delegated run has
           // its own row, which says who is working and how it went, so saying
           // it again here would be two lines telling the same story.
+          const workingLine = live && !inlineWork && !habit && !standaloneReply;
+          const liveStatus = workingLine
+            ? waitingForApproval
+              ? managed
+                ? "Waiting for orchestrator"
+                : pendingQuestion
+                  ? "Waiting for answers"
+                  : "Waiting for approval"
+              : backgroundTasks?.length
+                ? backgroundLabel(backgroundTasks)
+                : workSummaryLine(turn.filter((block) => block.role === "tool"), true)
+            : undefined;
+          const turnStatus =
+            liveStatus && liveStatus !== "Thinking" ? liveStatus : "Working";
           const foldTitle: ReactNode =
             habit || standaloneReply ? (
               (agentName ?? habit?.name)
-            ) : live ? (
+            ) : workingLine ? (
               <LiveFoldTitle
                 startedAt={startedAt}
                 paused={waitingForApproval}
-                waitingLabel={
-                  managed && waitingForApproval
-                    ? "Waiting for orchestrator"
-                    : pendingQuestion
-                      ? "Waiting for answers"
-                      : undefined
-                }
+                status={turnStatus}
                 background={backgroundTasks}
                 modelName={turnModelName}
-                activity={workSummaryLine(turn.filter((block) => block.role === "tool"), true)}
               />
             ) : agentColor && agentName ? (
               // A Mono signs its settled turns with just its color and name.
               <span className="font-medium text-content/80">{agentName}</span>
             ) : durationMs != null ? (
-              formatWorkingDuration(durationMs, turnModelName, true)
+              formatWorkedDuration(durationMs, turnModelName)
             ) : inlineWork && turnModelName ? (
               turnModelName
             ) : (
@@ -1615,6 +1623,13 @@ function AgentTranscriptComponent({
                   harness={turnHarness}
                   agentColor={agentColor}
                   live={live}
+                  announcement={
+                    workingLine
+                      ? turnStatus
+                      : settled && durationMs != null && typeof foldTitle === "string"
+                        ? foldTitle
+                        : undefined
+                  }
                   expandable={!!fold}
                   open={workOpen && !!fold}
                   onToggle={() => toggleWork(turnId, workOpen)}
@@ -1975,48 +1990,41 @@ function InitialThinking({
   );
 }
 
-/**
- * The clock on a turn's fold line: how long the agent has been at it, or what
- * it is waiting on. The band that sweeps the text is sized off this element,
- * so it shrinks to the words — stretched across the row, the sweep spends its
- * time on empty space and the line just sits there looking dim.
- */
+/** Only the activity icon moves. The label and clock stay readable. */
 function LiveFoldTitle({
   startedAt,
   paused,
-  waitingLabel,
+  status,
   background,
   modelName,
-  activity,
 }: {
   startedAt?: number;
   paused: boolean;
-  waitingLabel?: string;
+  status: string;
   background?: string[];
   modelName?: string;
-  activity?: string;
 }) {
-  const elapsedMs = useElapsedFrom(startedAt, paused);
-  // Yielding with a command still going is not the end of the turn. The clock
-  // keeps running and the line says what it is waiting on.
-  const text = paused
-    ? (waitingLabel ?? "Waiting for approval")
-    : background?.length
-      ? `${formatWorkingDuration(elapsedMs, modelName)} · ${backgroundLabel(background)}`
-      : activity && activity !== "Thinking"
-        ? `${activity} · ${formatWorkingDuration(elapsedMs, modelName)}`
-        : formatWorkingDuration(elapsedMs, modelName);
-  const shimmer = (
-    <Shimmer className="min-w-0 truncate font-sans text-sm" duration={1}>
-      {text}
-    </Shimmer>
-  );
-  return background?.length ? (
-    <span className="flex min-w-0" title={background.join("\n")}>
-      {shimmer}
+  const elapsed = formatElapsed(useElapsedFrom(startedAt, paused));
+  if (paused) return <span className="font-sans text-sm">{status}</span>;
+
+  const name = modelName?.trim();
+  return (
+    <span
+      className="flex min-w-0 items-center gap-1.5 font-sans text-sm"
+      title={background?.length ? background.join("\n") : undefined}
+    >
+      <span className="min-w-0 truncate" title={name}>
+        {name ? `${name} · ${status}` : status}
+      </span>
+      <LoaderCircle
+        aria-hidden="true"
+        className="size-3 shrink-0 motion-safe:animate-spin"
+        strokeWidth={1.75}
+      />
+      {elapsed ? (
+        <span className="shrink-0" data-work-elapsed>{elapsed}</span>
+      ) : null}
     </span>
-  ) : (
-    shimmer
   );
 }
 
@@ -2079,7 +2087,7 @@ function TurnDuration({
   revealOnHover?: boolean;
 }) {
   const label =
-    completionLabel ?? formatWorkingDuration(elapsedMs, modelName, true);
+    completionLabel ?? formatWorkedDuration(elapsedMs, modelName);
   const dot = (
     <span
       aria-hidden
@@ -3171,6 +3179,7 @@ function WorkFoldLine({
   harness,
   agentColor,
   live = false,
+  announcement,
   expandable,
   open,
   onToggle,
@@ -3180,6 +3189,7 @@ function WorkFoldLine({
   harness?: HarnessId;
   agentColor?: Props["agentColor"];
   live?: boolean;
+  announcement?: string;
   expandable: boolean;
   open: boolean;
   onToggle: () => void;
@@ -3205,28 +3215,26 @@ function WorkFoldLine({
   );
   const row = `chat-activity-line ${open ? "zen-fold-drop" : ""}`;
 
-  if (!expandable) {
-    return (
-      <div
-        className={row}
-        role={live ? "status" : undefined}
-        aria-live={live ? "polite" : undefined}
-      >
-        {content}
-      </div>
-    );
-  }
   return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-label={open ? "Hide the work" : "Show the work"}
-      aria-live={live ? "polite" : undefined}
-      onClick={onToggle}
-      className={row}
-    >
-      {content}
-    </button>
+    <>
+      {/* Announce state changes without reading the clock every second. */}
+      <span className="sr-only" role="status">
+        {announcement}
+      </span>
+      {expandable ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? "Hide the work" : "Show the work"}
+          onClick={onToggle}
+          className={row}
+        >
+          {content}
+        </button>
+      ) : (
+        <div className={row}>{content}</div>
+      )}
+    </>
   );
 }
 
@@ -5049,19 +5057,14 @@ function useElapsedFrom(
   return elapsedMs;
 }
 
-function formatWorkingDuration(
+function formatWorkedDuration(
   elapsedMs: number | null,
   modelName?: string,
-  done = false,
 ): string {
   const who = modelName?.trim();
   const elapsed = formatElapsed(elapsedMs);
-  const verb = done ? (who ? "worked" : "Worked") : who ? "working" : "Working";
-  if (elapsed == null) {
-    if (done) return who ? `${who} ${verb}` : verb;
-    return who ? `${who} ${verb}…` : `${verb}…`;
-  }
-  return who ? `${who} ${verb} for ${elapsed}` : `${verb} for ${elapsed}`;
+  const label = who ? `${who} worked` : "Worked";
+  return elapsed == null ? label : `${label} for ${elapsed}`;
 }
 
 function formatElapsed(elapsedMs: number | null): string | null {

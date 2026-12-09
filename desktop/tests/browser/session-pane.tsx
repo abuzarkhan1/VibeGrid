@@ -9,6 +9,7 @@ import {
   TranscriptPool,
   TranscriptPoolOutlet,
 } from "../../src/features/sessions/ui/TranscriptPool";
+import type { ContextUsage } from "../../src/features/sessions/model/contextUsage";
 import type {
   Block,
   QueuedMessage,
@@ -78,6 +79,7 @@ const callbacks = {
 function Fixture() {
   const [pool] = useState(() => new TranscriptPool());
   const [blocks, setBlocks] = useState<Block[]>([]);
+  const [context, setContext] = useState<ContextUsage>();
   const [busy, setBusy] = useState(true);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
   const projectless = new URLSearchParams(location.search).has("projectless");
@@ -88,6 +90,7 @@ function Fixture() {
     Object.assign(window, {
       captureReaderAnchor,
       readerAnchorTop,
+      setReplayContext: setContext,
       setReplayBlocks: (
         blocks: Block[],
         busy: boolean,
@@ -125,6 +128,7 @@ function Fixture() {
           modelSettings: {},
           runtimeMode: "supervised",
           blocks,
+          context,
           busy,
           queuedMessages,
         }}

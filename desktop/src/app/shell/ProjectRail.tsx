@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   DashboardSquare,
+  FolderOpen,
   FolderPlus,
   FolderTree,
   Internet,
@@ -39,7 +40,6 @@ import { useDragResize } from "../../shared/hooks/useDragResize";
 import { useLockOverscroll } from "../../shared/hooks/useLockOverscroll";
 import { useProjectDiffStats } from "../../features/source-control/hooks/useProjectDiffStats";
 import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
-import { useTabGroupLogos } from "../../features/projects/hooks/useTabGroupLogos";
 import {
   loadProjectRailWidth,
   PROJECT_RAIL_WIDTH_DEFAULT,
@@ -50,7 +50,7 @@ import {
 import { basename, type GitDiffStats } from "../../platform/tauri/fs";
 import { useTrafficLightsVisible } from "../../platform/tauri/useTrafficLightsVisible";
 import { formatInteger } from "../../shared/lib/numbers";
-import { pathKey, projectKey, projectName } from "../../shared/lib/paths";
+import { pathKey, projectKey } from "../../shared/lib/paths";
 import { remoteProjectThreadCount } from "../../features/projects/model/remoteProjectRemoval";
 import {
   collectRailProjects,
@@ -71,9 +71,7 @@ import {
   loadTabGroupColors,
   loadTabGroupCustomColors,
   loadTabGroupLabels,
-  resolveTabGroupColor,
   resolveTabGroupLabel,
-  resolveTabGroupLogo,
 } from "../../features/workspace/model/tabGroups";
 import {
   loadProjectGroupAssignments,
@@ -96,7 +94,6 @@ import {
 } from "../../features/projects/model/spaces";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview";
-import { ProjectLogoIcon } from "../../features/projects/ui/ProjectLogoIcon";
 import { ProjectDot } from "../../features/projects/ui/ProjectDot";
 import { RailAction } from "./RailAction";
 import { useRailTooltip } from "./RailTooltip";
@@ -164,7 +161,7 @@ type Props = {
   onRetryGeneralHistory?: () => void;
   onSelectGeneralSession?: (id: string) => void;
   onArchiveGeneralSession?: (id: string, archived: boolean) => void;
-  onSearch?: () => void;
+  onSearch?: (trigger: HTMLButtonElement) => void;
   recents: RecentProject[];
   inboxUnseen?: boolean;
   busyPaths?: Iterable<string>;
@@ -446,7 +443,6 @@ export function ProjectRail({
   const menuTrigger = useRef<HTMLElement | null>(null);
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const groupLogos = useTabGroupLogos();
   const muteStatuses = new Map<string, string | null>();
   for (const project of notificationProjects.projects) {
     const status = notificationMuteStatus(notificationPreferences[project.id]);
@@ -879,7 +875,7 @@ export function ProjectRail({
                   <RailAction
                     label="Search sessions"
                     icon={Search}
-                    onClick={onSearch}
+                    onClick={(event) => onSearch(event.currentTarget)}
                   />
                 </div>
               ) : null}
@@ -992,9 +988,6 @@ export function ProjectRail({
                     onContextMenu={onProjectContextMenu}
                     onOpenMenu={projectMenu.open}
                     groupLabels={groupLabels}
-                    groupColors={groupColors}
-                    groupCustomColors={groupCustomColors}
-                    groupLogos={groupLogos}
                     chats={chats}
                     threads={projectThreads}
                     now={now}
@@ -1036,9 +1029,6 @@ export function ProjectRail({
                               projectMenu.openGroupMenu(group.id, x, y)
                             }
                             groupLabels={groupLabels}
-                            groupColors={groupColors}
-                            groupCustomColors={groupCustomColors}
-                            groupLogos={groupLogos}
                             chats={chats}
                             threads={projectThreads}
                             now={now}
@@ -1070,9 +1060,6 @@ export function ProjectRail({
                   onContextMenu={onProjectContextMenu}
                   onOpenMenu={projectMenu.open}
                   groupLabels={groupLabels}
-                  groupColors={groupColors}
-                  groupCustomColors={groupCustomColors}
-                  groupLogos={groupLogos}
                   chats={chats}
                   threads={projectThreads}
                   now={now}
@@ -1156,9 +1143,6 @@ function ProjectSection({
   onContextMenu,
   onOpenMenu,
   groupLabels,
-  groupColors,
-  groupCustomColors,
-  groupLogos,
   chats,
   threads,
   now,
@@ -1179,9 +1163,6 @@ function ProjectSection({
   onContextMenu: (path: string, event: MouseEvent<HTMLElement>) => void;
   onOpenMenu: (path: string, x: number, y: number) => void;
   groupLabels: Record<string, string>;
-  groupColors: Record<string, number>;
-  groupCustomColors: Record<string, string>;
-  groupLogos: ReturnType<typeof useTabGroupLogos>;
   chats?: ProjectChatsSlot | null;
   threads?: ReadonlyMap<string, ProjectThreadStats>;
   now?: number;
@@ -1210,9 +1191,6 @@ function ProjectSection({
             onContextMenu={onContextMenu}
             onOpenMenu={onOpenMenu}
             groupLabels={groupLabels}
-            groupColors={groupColors}
-            groupCustomColors={groupCustomColors}
-            groupLogos={groupLogos}
             chats={chats}
             threads={threads?.get(normalizeProjectPath(item.path))}
             now={now ?? Date.now()}
@@ -1276,9 +1254,6 @@ function ProjectGroupSection({
   onToggleCollapsed,
   onOpenGroupMenu,
   groupLabels,
-  groupColors,
-  groupCustomColors,
-  groupLogos,
   chats,
   threads,
   now,
@@ -1300,9 +1275,6 @@ function ProjectGroupSection({
   onToggleCollapsed: () => void;
   onOpenGroupMenu: (x: number, y: number) => void;
   groupLabels: Record<string, string>;
-  groupColors: Record<string, number>;
-  groupCustomColors: Record<string, string>;
-  groupLogos: ReturnType<typeof useTabGroupLogos>;
   chats?: ProjectChatsSlot | null;
   threads?: ReadonlyMap<string, ProjectThreadStats>;
   now?: number;
@@ -1422,9 +1394,6 @@ function ProjectGroupSection({
               onContextMenu={onContextMenu}
               onOpenMenu={onOpenMenu}
               groupLabels={groupLabels}
-              groupColors={groupColors}
-              groupCustomColors={groupCustomColors}
-              groupLogos={groupLogos}
               chats={chats}
               threads={threads?.get(normalizeProjectPath(item.path))}
               now={now ?? Date.now()}
@@ -1452,9 +1421,6 @@ function ProjectCard({
   onContextMenu,
   onOpenMenu,
   groupLabels,
-  groupColors,
-  groupCustomColors,
-  groupLogos,
   chats,
   threads,
   now,
@@ -1471,19 +1437,13 @@ function ProjectCard({
   onContextMenu: (path: string, event: MouseEvent<HTMLElement>) => void;
   onOpenMenu: (path: string, x: number, y: number) => void;
   groupLabels: Record<string, string>;
-  groupColors: Record<string, number>;
-  groupCustomColors: Record<string, string>;
-  groupLogos: ReturnType<typeof useTabGroupLogos>;
   chats?: ProjectChatsSlot | null;
   threads?: ProjectThreadStats;
   now?: number;
 }) {
   const fallbackName = basename(item.path);
   const key = projectKey(item.path);
-  const seed = projectName(item.path);
   const name = resolveTabGroupLabel(key, groupLabels, fallbackName);
-  const logoPath = resolveTabGroupLogo(key, groupLogos);
-  const color = resolveTabGroupColor(key, groupColors, groupCustomColors, seed);
   const diffEnabled = statsEnabled && Boolean(item.path) && item.path !== "~";
   const stats = useProjectDiffStats(item.path, diffEnabled);
   const missing = useProjectFolderMissing(item.path);
@@ -1615,15 +1575,11 @@ function ProjectCard({
           className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left transition-[padding] duration-150 motion-reduce:transition-none group-hover:pr-6 group-has-[button:focus-visible]:pr-6"
         >
           <div className="project-card-logo grid size-4 shrink-0 place-items-center transition-opacity group-hover:opacity-0">
-            {logoPath && !busy ? (
-              <ProjectLogoIcon
-                path={logoPath}
-                className="size-4 rounded-sm"
-                imageClassName="size-4"
-              />
-            ) : (
-              <ProjectDot color={color} className="size-3" />
-            )}
+            <FolderOpen
+              className="size-4"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
           </div>
           {busy ? (
             <Shimmer as="span" duration={1.4} className={labelClassName}>

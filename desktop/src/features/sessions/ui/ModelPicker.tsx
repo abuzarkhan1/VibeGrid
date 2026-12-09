@@ -1099,6 +1099,7 @@ export function ModelPicker({
           className={`${variant === "pill" ? "size-4" : "size-3.5"} shrink-0`}
         />
         <span
+          data-model-picker-label
           className={`whitespace-nowrap ${variant === "pill" ? "text-[11px]" : ""} ${labelClassName}`}
         >
           {triggerLabel ?? triggerModelName}

@@ -67,7 +67,7 @@ test("app views open one at a time from the project rail", async ({ page }) => {
     name: /^(Projects|Project shortcuts)$/,
   });
   const visibleViews = page.locator(
-    ":is([data-app-hubs],[data-app-inbox],[data-app-search],[data-app-notes],[data-app-tasks],[data-app-board],[data-app-automations],[data-app-agents],[data-app-plugins],[data-app-usage]):visible",
+    ":is([data-app-hubs],[data-app-inbox],[data-app-notes],[data-app-tasks],[data-app-board],[data-app-automations],[data-app-agents],[data-app-plugins],[data-app-usage]):visible",
   );
   const expandedViews = [
     { view: "hubs", label: "Cockpit" },
@@ -80,6 +80,7 @@ test("app views open one at a time from the project rail", async ({ page }) => {
     { view: "usage", label: "Usage & Analytics" },
   ] as const;
 
+  await nav.getByRole("button", { name: "More tools", exact: true }).click();
   for (const { view, label } of expandedViews) {
     await nav.getByRole("button", { name: label, exact: true }).click();
     await expect(page.locator(`[data-app-${view}]`)).toBeVisible();
@@ -114,6 +115,12 @@ test("app views open one at a time from the project rail", async ({ page }) => {
     await button.click();
     await expect(page.locator(`[data-app-${view}]`)).toBeVisible();
     await expect(visibleViews).toHaveCount(1);
+    if (view === "search") {
+      await expect(page.locator("[data-app-hubs]")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-app-search]")).toHaveCount(0);
+      continue;
+    }
     await expect(button).toHaveClass(/bg-selection/);
   }
 

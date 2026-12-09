@@ -1,10 +1,11 @@
+import type { MouseEventHandler } from "react";
 import type { IconComponent } from "../../shared/ui/icons";
 
 type Props = {
   label: string;
   compact?: boolean;
   icon: IconComponent;
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   onOpenContextMenu?: (x: number, y: number) => void;
   active?: boolean;
   badge?: number;

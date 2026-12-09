@@ -2062,15 +2062,6 @@ export function Composer({
           />
         </>
       )}
-      <div className="ml-auto flex shrink-0 items-center">
-        <ContextMeter
-          usage={context}
-          onCompact={
-            compactSupported && !worktreeRemoved ? onCompactContext : undefined
-          }
-          compactDisabled={busy}
-        />
-      </div>
     </div>
   );
   // B11 per-account catalog: the pickers read the session's account, falling
@@ -2554,6 +2545,15 @@ export function Composer({
                     />
                   ) : null}
                   <div className="ml-auto flex shrink-0 items-center gap-1">
+                    <ContextMeter
+                      usage={context}
+                      onCompact={
+                        compactSupported && !worktreeRemoved
+                          ? onCompactContext
+                          : undefined
+                      }
+                      compactDisabled={busy || disabled}
+                    />
                     <ModelPicker
                       variant="plain"
                       modes={

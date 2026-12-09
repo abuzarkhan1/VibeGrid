@@ -399,10 +399,7 @@ import {
   subscribeBrowserShortcut,
 } from "../platform/tauri/browser";
 import { useBrowserOverlayOpen } from "../shared/lib/browserOverlay";
-import {
-  releaseNotesForVersion,
-  releaseNotesTitle,
-} from "./model/releaseNotes";
+import { releaseNotesTitle } from "./model/releaseNotes";
 import { mergeOrderedSubset, orderByIds } from "../shared/lib/reorder";
 import {
   addTerminalToDock,
@@ -1606,6 +1603,7 @@ function Workspace({
   const [hubsViewOpen, setHubsViewOpen] = useState(false);
   const [searchViewOpen, setSearchViewOpen] = useState(false);
   const [searchViewFocusToken, setSearchViewFocusToken] = useState(0);
+  const searchReturnFocus = useRef<HTMLElement | null>(null);
   const [inboxViewOpen, setInboxViewOpen] = useState(false);
   const [linkedWorkItemPanels, setLinkedWorkItemPanels] = useState<
     ReadonlyMap<string, LinkedWorkItemPanelState>
@@ -1659,25 +1657,23 @@ function Workspace({
   }, [pluginsViewOpen]);
   const activeAppView: AppView | undefined = hubsViewOpen
     ? "hubs"
-    : searchViewOpen
-      ? "search"
-      : inboxViewOpen
-        ? "inbox"
-        : notesViewOpen
-          ? "notes"
-          : tasksViewOpen
-            ? "tasks"
-            : boardViewOpen
-              ? "board"
-              : automationsViewOpen
-                ? "automations"
-                : agentsViewOpen
-                  ? "agents"
-                  : pluginsViewOpen
-                    ? "plugins"
-                    : usageViewOpen
-                      ? "usage"
-                      : undefined;
+    : inboxViewOpen
+      ? "inbox"
+      : notesViewOpen
+        ? "notes"
+        : tasksViewOpen
+          ? "tasks"
+          : boardViewOpen
+            ? "board"
+            : automationsViewOpen
+              ? "automations"
+              : agentsViewOpen
+                ? "agents"
+                : pluginsViewOpen
+                  ? "plugins"
+                  : usageViewOpen
+                    ? "usage"
+                    : undefined;
   const [inspectedWorkerId, setInspectedWorkerId] = useState<string | null>(
     null,
   );
@@ -1977,7 +1973,6 @@ function Workspace({
   foregroundSurfaceRef.current = {
     workspaceVisible:
       !hubsViewOpen &&
-      !searchViewOpen &&
       !inboxViewOpen &&
       !notesViewOpen &&
       !tasksViewOpen &&
@@ -1991,7 +1986,6 @@ function Workspace({
     standaloneSessionId: inboxViewOpen
       ? inboxAskPortal?.sessionId
       : !hubsViewOpen &&
-          !searchViewOpen &&
           !notesViewOpen &&
           !tasksViewOpen &&
           !boardViewOpen &&
@@ -2005,7 +1999,6 @@ function Workspace({
     sideSessionId:
       !inboxViewOpen &&
       !hubsViewOpen &&
-      !searchViewOpen &&
       !notesViewOpen &&
       !tasksViewOpen &&
       !boardViewOpen &&
@@ -3416,15 +3409,7 @@ function Workspace({
   );
 
   const onOpenWhatsNew = useCallback((version: string) => {
-    const document = releaseNotesForVersion(version);
-    if (!document) {
-      void message(
-        "Release notes for this version are not available in this build.",
-        { title: "VibeGrid" },
-      );
-      return;
-    }
-    setWhatsNewVersion(document.source.version);
+    setWhatsNewVersion(version.trim() || null);
   }, []);
 
   // Context is captured when the dialog opens so a turn finishing mid-report
@@ -14631,13 +14616,6 @@ function Workspace({
   }
   const titleTabs = titleTabsRef.current;
 
-  // `history` now spans every visited project; consumers that expect the
-  // current project only get this slice.
-  const projectHistory = useMemo(
-    () => history.filter((entry) => sameProjectPath(entry.cwd, sidebarCwd)),
-    [history, sidebarCwd],
-  );
-
   const sidebarHistoryRows = useMemo(
     () =>
       historyWithLiveSessions(
@@ -14931,30 +14909,31 @@ function Workspace({
     });
   }, []);
 
-  const onOpenSearch = useCallback(() => {
-    workspaceNavigation.cancel();
-    startTransition(() => {
-      // With the Mono closed in the same commit, no frame shows the
-      // workspace tab between the two views.
-      closeMonoView();
-      setFilePickerOpen(false);
-      setSettingsOpen(false);
-      setHubsViewOpen(false);
-      setInboxViewOpen(false);
-      setNotesViewOpen(false);
-      setAutomationsViewOpen(false);
-      setAgentsViewOpen(false);
-      setTasksViewOpen(false);
-      setBoardViewOpen(false);
-      setPluginsViewOpen(false);
-      setUsageViewOpen(false);
-      setSearchViewOpen(true);
-      setSearchViewFocusToken((token) => token + 1);
-    });
+  const onOpenSearch = useCallback((trigger?: HTMLElement) => {
+    if (!searchViewOpenRef.current) {
+      searchReturnFocus.current =
+        trigger instanceof HTMLElement
+          ? trigger
+          : document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+    }
+    setFilePickerOpen(false);
+    setSearchViewOpen(true);
+    setSearchViewFocusToken((token) => token + 1);
   }, []);
 
-  const onLeaveSearch = useCallback(() => {
+  const onLeaveSearch = useCallback((restoreFocus = true) => {
+    const target = searchReturnFocus.current;
+    searchReturnFocus.current = null;
     setSearchViewOpen(false);
+    if (restoreFocus && target) {
+      requestAnimationFrame(() => {
+        if (target.isConnected && document.activeElement === document.body) {
+          target.focus({ preventScroll: true });
+        }
+      });
+    }
   }, []);
 
   const onOpenInbox = useCallback(() => {
@@ -16786,7 +16765,6 @@ function Workspace({
 
   const chromeSurfaceOpen =
     hubsViewOpen ||
-    searchViewOpen ||
     settingsOpen ||
     inboxViewOpen ||
     notesViewOpen ||
@@ -17062,7 +17040,6 @@ function Workspace({
                       className={
                         sessionSidebarMaximized ||
                         hubsViewOpen ||
-                        searchViewOpen ||
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
@@ -17078,7 +17055,6 @@ function Workspace({
                       aria-hidden={
                         sessionSidebarMaximized ||
                         hubsViewOpen ||
-                        searchViewOpen ||
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
@@ -17092,7 +17068,6 @@ function Workspace({
                       inert={
                         sessionSidebarMaximized ||
                         hubsViewOpen ||
-                        searchViewOpen ||
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
@@ -17433,7 +17408,6 @@ function Workspace({
                                 recents={recents}
                                 visible={
                                   !hubsViewOpen &&
-                                  !searchViewOpen &&
                                   !settingsOpen &&
                                   !inboxViewOpen &&
                                   !notesViewOpen &&
@@ -17468,30 +17442,37 @@ function Workspace({
                       </AppViewSurface>
                     ) : null}
                     {searchViewOpen ? (
-                      <AppViewSurface active={searchViewOpen}>
-                        <SearchView
-                          tabbed={false}
-                          open={searchViewOpen}
-                          cwd={gitCwd}
-                          recents={recents}
-                          history={projectHistory}
-                          sessions={sessions.filter(
-                            (session) => !session.inboxAsk,
-                          )}
-                          focusToken={searchViewFocusToken}
-                          besideRail={projectRailOpen || compactProjectRail}
-                          compactRail={compactRailActive}
-                          onClose={onLeaveSearch}
-                          onToggleSidebar={onToggleSidebar}
-                          onOpenFile={onOpenFile}
-                          onOpenSession={(sessionId, blockId, query) => {
-                            if (blockId)
-                              requestTranscriptJump(sessionId, blockId, query);
-                            void onSelectHistorySession(sessionId);
-                          }}
-                          onOpenProject={onSelectProject}
-                        />
-                      </AppViewSurface>
+                      <SearchView
+                        cwd={gitCwd}
+                        recents={recents}
+                        history={history}
+                        sessions={sessions.filter(
+                          (session) => !session.inboxAsk,
+                        )}
+                        focusToken={searchViewFocusToken}
+                        onClose={onLeaveSearch}
+                        onNewSession={onNewGeneralSession}
+                        onPickProject={pickProject}
+                        onOpenFile={(path, navigation, options) => {
+                          setHubsViewOpen(false);
+                          setSettingsOpen(false);
+                          setInboxViewOpen(false);
+                          setNotesViewOpen(false);
+                          setAutomationsViewOpen(false);
+                          setAgentsViewOpen(false);
+                          setTasksViewOpen(false);
+                          setBoardViewOpen(false);
+                          setPluginsViewOpen(false);
+                          setUsageViewOpen(false);
+                          onOpenFile(path, navigation, options);
+                        }}
+                        onOpenSession={(sessionId, blockId, query) => {
+                          if (blockId)
+                            requestTranscriptJump(sessionId, blockId, query);
+                          void onSelectHistorySession(sessionId);
+                        }}
+                        onOpenProject={onSelectProject}
+                      />
                     ) : null}
                     <div className="hidden" aria-hidden>
                       {sessions

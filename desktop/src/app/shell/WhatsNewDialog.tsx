@@ -24,9 +24,11 @@ export function WhatsNewBody({ version }: { version: string }) {
           streaming={false}
         />
       ) : (
-        <p className="text-[13px] text-content/60">
-          Release notes for this version are not available in this build.
-        </p>
+        <AgentMarkdown
+          className="whats-new-md"
+          text="[See all VibeGrid release notes](https://thevibegrid.com/changelog)"
+          streaming={false}
+        />
       )}
     </article>
   );

@@ -38,7 +38,8 @@ describe("AgentTranscript running turn clock", () => {
         true,
       );
       // Started 90s ago; without the joined turn's start it read from mount.
-      expect(markup).toContain("Working for 1m 30s");
+      expect(markup).toContain("Working");
+      expect(markup).toContain("data-work-elapsed=\"true\">1m 30s</span>");
     } finally {
       vi.restoreAllMocks();
     }

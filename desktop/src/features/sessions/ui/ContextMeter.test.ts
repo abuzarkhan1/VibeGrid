@@ -49,7 +49,8 @@ function cacheAt(idleMs: number, overrides: Partial<CacheObservation> = {}) {
 describe("ContextMeter prompt cache", () => {
   it("shows only the level and the compact action without an observation", async () => {
     const text = await openMeter();
-    expect(text).toContain("64% context used");
+    expect(text).toContain("64%");
+    expect(document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("64");
     expect(text).toContain("128K / 200K tokens");
     expect(text).toContain("Compact now");
     expect(text).not.toContain("Prompt cache");
@@ -83,4 +84,20 @@ describe("ContextMeter prompt cache", () => {
     expect(text).toContain("Prompt cache lifetime unknown");
     expect(text).not.toContain("Observed lifetime");
   });
+});
+
+it("opens even when no usage has arrived or the provider only reports tokens", async () => {
+  await act(async () => root.render(createElement(ContextMeter)));
+  const trigger = container.querySelector("button")!;
+  await act(async () => trigger.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent)
+    .toContain("The provider hasn’t reported context usage yet.");
+  expect(document.querySelector('[role="progressbar"]')).toBeNull();
+
+  await act(async () =>
+    root.render(createElement(ContextMeter, { usage: { used: 42_000 } })),
+  );
+  expect(document.querySelector('[role="dialog"]')?.textContent)
+    .toContain("42K tokens used. The provider hasn’t reported the context limit.");
+  expect(document.querySelector('[role="progressbar"]')).toBeNull();
 });

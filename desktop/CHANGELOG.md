@@ -1,0 +1,48 @@
+# VibeGrid Desktop changelog
+
+## [0.17.4] - 2026-12-09
+
+### Desktop
+
+- Search sessions opens a keyboard-friendly palette with recent sessions, quick actions, and filters for sessions, files, and projects.
+- The composer shows context usage next to the model picker. Long model names fit in narrower panes.
+- The transcript keeps the model name and elapsed time steady while an agent works. The activity indicator respects Reduce Motion.
+- Project rows in the sidebar use a neutral folder icon.
+
+### Fixes
+
+- Open What's New after installing an update to read the bundled release notes.
+
+## [0.17.3] - 2026-12-08
+
+### Desktop updates
+
+- Follow download and installation progress in the sidebar or update dialog. Multiple windows share one installer.
+
+### Fixes
+
+- Settings search scrolls to the right control when opening a section for the first time.
+- Restored chats can repair their history concurrently.
+- Feedback attachments and replies use the correct collector routes.
+
+## [0.17.2] - 2026-12-08
+
+### Desktop updates
+
+- Update from 0.17.1 inside VibeGrid on Apple Silicon macOS, Windows x64, and Linux AppImage.
+- Upgrade Linux DEB installations by installing the new DEB package.
+
+## [0.17.1] - 2026-12-08
+
+### In-app updates
+
+- Install this beta once to enable in-app updates on Apple Silicon macOS, Windows x64, and Linux AppImage.
+- Update Linux DEB installations by installing the new package manually.
+
+## [0.17.0] - 2026-12-08
+
+### Desktop chat
+
+- The composer stays in place when the conversation starts.
+- Reasoning, tool calls, and subagent steps are grouped under Activity.
+- The task strip shows completion counts and expands to show the checklist.

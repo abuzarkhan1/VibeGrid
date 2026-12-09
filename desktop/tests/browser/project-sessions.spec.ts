@@ -234,11 +234,23 @@ test("search opens a conversation from a project the rail has not loaded", async
   await boot(page);
   await expect(chats(page, ALPHA)).toHaveCount(0);
 
-  await expect(rail(page).getByRole("button", { name: "Search sessions" })).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+k");
+  const trigger = rail(page).getByRole("button", { name: "Search sessions" });
+  await trigger.click();
   const search = page.locator("[data-app-search]");
   await expect(search).toBeVisible();
-  await search.getByRole("textbox", { name: "Search" }).fill("Alpha planning");
+  const input = search.getByRole("combobox", { name: "Search" });
+  await expect(input).toBeFocused();
+  await expect(search.getByRole("option", { name: /Session 1/ })).toBeVisible();
+  await expect(search.getByRole("option", { name: "New session" })).toHaveAttribute("aria-selected", "true");
+  await input.press("ArrowDown");
+  await expect(search.getByRole("option", { name: /Open folder/ })).toHaveAttribute("aria-selected", "true");
+  await search.getByRole("button", { name: "Actions" }).click();
+  await expect(search.getByRole("option")).toHaveCount(2);
+  await input.press("Escape");
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await input.fill("Alpha planning");
 
   const hit = search.getByRole("option", { name: /Alpha planning/ });
   await expect(hit).toBeVisible();

@@ -4,7 +4,7 @@ members = ["src-tauri", "app"]
 exclude = ["vendor/portable-pty"]
 
 [workspace.package]
-version = "0.17.3"
+version = "0.17.4"
 edition = "2021"
 license = "MIT"
 

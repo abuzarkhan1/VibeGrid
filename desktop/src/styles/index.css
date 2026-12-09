@@ -1855,7 +1855,20 @@ html.is-resizing * {
   scrollbar-width: none;
 }
 
-@container composer-toolbar (width < 220px) {
+.composer-toolbar [data-model-picker-trigger] {
+  margin-inline: 0;
+  gap: 5px;
+  font-size: calc(var(--app-font-size-ui-sm) - 1px);
+}
+
+.composer-toolbar [data-model-picker-label] {
+  min-inline-size: 0;
+  max-inline-size: clamp(2.25rem, 35cqi, 9rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container composer-toolbar (width < 280px) {
   [data-access-picker-trigger] > span,
   [data-access-picker-trigger] > svg:last-child {
     display: none;

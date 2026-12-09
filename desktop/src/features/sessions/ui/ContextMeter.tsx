@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { X } from "../../../shared/ui/icons";
 import {
   contextRatio,
   contextTooltip,
@@ -24,97 +25,117 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 function ringClass(ratio: number): string {
   if (ratio >= 0.9) return "text-state-danger";
   if (ratio >= 0.75) return "text-warn-fg";
-  return "text-content/45";
+  return "text-content-muted";
 }
 
-/**
- * Circular gauge for how full the model context window is.
- *
- * Renders nothing until the harness reports both halves — Cursor's ACP stream
- * carries no usage at all, and a ring guessing at a number is worse than no
- * ring. A conversation with nothing in it yet is the exception: its context
- * is known to be empty, so `empty` shows a bare ring.
- */
+/** Shows the provider's last context reading and any available actions. */
 export function ContextMeter({
   usage,
   onCompact,
   compactDisabled = false,
-  empty = false,
 }: {
   usage?: ContextUsage;
   onCompact?: () => void;
   compactDisabled?: boolean;
-  /** The conversation has no messages yet. */
-  empty?: boolean;
 }) {
-  const [hovered, setHovered] = useState(false);
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const ratio = contextRatio(usage);
-  if (!usage || ratio === null) {
-    return empty ? (
-      <span title="No context used yet" className="grid shrink-0">
-        <MeterRing ratio={0} label="No context used yet" />
-      </span>
-    ) : null;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const reading = usage && Number.isFinite(usage.used) && usage.used >= 0
+    ? usage
+    : undefined;
+  const ratio = contextRatio(reading);
+  const percent = ratio === null ? null : Number((ratio * 100).toFixed(1));
+  const detail = reading ? contextTooltip(reading).detail : null;
+
+  function close(restoreFocus: boolean) {
+    setOpen(false);
+    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
   }
 
-  const { headline, detail } = contextTooltip(usage);
-  const actionsOpen = open && onCompact != null;
-
   return (
-    <div
-      ref={root}
-      className="relative shrink-0"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
-      {onCompact ? (
-        <button
-          type="button"
-          title="Context usage"
-          aria-label={`${headline}, ${detail}. Open context actions`}
-          aria-expanded={actionsOpen}
-          onClick={() => setOpen((value) => !value)}
-          className="-m-1 grid rounded-sm p-1 outline-none focus-visible:ring-1 focus-visible:ring-ring"
-        >
-          <MeterRing ratio={ratio} />
-        </button>
-      ) : (
-        <MeterRing ratio={ratio} label={`${headline}, ${detail}`} />
-      )}
-      {hovered || actionsOpen ? (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        title={detail ? `Context usage · ${detail}` : "Context usage"}
+        aria-label="Context usage"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        onClick={() => setOpen((value) => !value)}
+        className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-content/6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 aria-expanded:bg-content/8"
+      >
+        <MeterRing ratio={ratio ?? 0} />
+      </button>
+      {open ? (
         <Popover
-          anchor={root}
+          id={panelId}
+          role="dialog"
+          aria-label="Context usage"
+          anchor={trigger}
           side="top"
           align="end"
-          onDismiss={onCompact ? () => setOpen(false) : undefined}
-          className={`w-max px-2.5 py-1.5 ${actionsOpen ? "" : "pointer-events-none"}`}
+          width={288}
+          autoFocus
+          onDismiss={(reason) => close(reason === "escape")}
+          className="p-3"
         >
-          <div className="text-[12px] leading-4 text-content">{headline}</div>
-          <div className="text-[11px] leading-4 text-content-muted">{detail}</div>
-          {usage.cache ? <CacheBreakdown cache={usage.cache} /> : null}
-          {actionsOpen ? (
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[12px] font-medium text-content">Context usage</h2>
+            <button
+              type="button"
+              aria-label="Close context usage"
+              onClick={() => close(true)}
+              className="grid size-6 place-items-center rounded-md text-content-muted hover:bg-content/8 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              <X className="size-3.5" strokeWidth={1.75} />
+            </button>
+          </div>
+          {percent !== null ? (
+            <div className="mt-2">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
+                <span className="text-[22px] font-semibold leading-none text-content">{percent}%</span>
+                <span className="text-[11px] text-content-muted">{detail}</span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Context window used"
+                aria-valuenow={percent}
+                aria-valuetext={detail ?? undefined}
+                className="mt-2 h-1.5 overflow-hidden rounded-full bg-content/10"
+              >
+                <div
+                  aria-hidden="true"
+                  className={`h-full rounded-full bg-current ${ringClass(ratio ?? 0)}`}
+                  style={{ width: `${percent}%` }}
+                />
+              </div>
+            </div>
+          ) : (
+            <p className="mt-2 text-[12px] text-content-muted">
+              {detail
+                ? `${detail} used. The provider hasn’t reported the context limit.`
+                : "The provider hasn’t reported context usage yet."}
+            </p>
+          )}
+          {reading?.cache ? <CacheBreakdown cache={reading.cache} /> : null}
+          {onCompact ? (
             <button
               type="button"
               disabled={compactDisabled}
-              title={
-                compactDisabled
-                  ? "Wait for the current operation to finish"
-                  : "Compact this conversation's context"
-              }
               onClick={() => {
-                setOpen(false);
-                onCompact?.();
+                close(true);
+                onCompact();
               }}
-              className="mt-1.5 w-full rounded-md bg-content/10 px-2 py-1 text-[11px] text-content hover:bg-content/15 disabled:cursor-not-allowed disabled:opacity-40"
+              className="mt-3 rounded-md bg-content/8 px-2 py-1.5 text-[11px] font-medium text-content hover:bg-content/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-40"
             >
               Compact now
             </button>
           ) : null}
         </Popover>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -152,16 +173,14 @@ function CacheBreakdown({ cache }: { cache: CacheObservation }) {
   );
 }
 
-function MeterRing({ ratio, label }: { ratio: number; label?: string }) {
+function MeterRing({ ratio }: { ratio: number }) {
   return (
     <svg
       width={SIZE}
       height={SIZE}
       viewBox={`0 0 ${SIZE} ${SIZE}`}
       className={ringClass(ratio)}
-      role={label ? "img" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
+      aria-hidden="true"
     >
       <circle
         cx={SIZE / 2}
