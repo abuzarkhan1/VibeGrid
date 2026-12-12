@@ -7,12 +7,14 @@ import {
   usageQueryModelSeries,
   usageQueryModels,
   usageQueryTop,
+  usageQueryTurns,
   type BackfillStatus,
   type BreakdownRow,
   type HeatmapCell,
   type ModelRow,
   type ModelSeriesRow,
   type TopRow,
+  type TurnUsageRow,
   type UsageFilter,
 } from "./usageApi";
 
@@ -27,6 +29,7 @@ export type UsageSnapshot = {
   topProjects: TopRow[];
   dayCells: HeatmapCell[];
   hourCells: HeatmapCell[];
+  turnRows: TurnUsageRow[];
 };
 
 export type UsageOptions = {
@@ -43,6 +46,7 @@ const EMPTY_SNAPSHOT: UsageSnapshot = {
   topProjects: [],
   dayCells: [],
   hourCells: [],
+  turnRows: [],
 };
 
 const EMPTY_OPTIONS: UsageOptions = { providers: [], models: [] };
@@ -98,7 +102,7 @@ export function useUsageData({
       error: null,
     }));
     try {
-      const [providerRows, seriesRows, modelRows, topSessions, topProjects, dayCells, hourCells, costRows] = await Promise.all([
+      const [providerRows, seriesRows, modelRows, topSessions, topProjects, dayCells, hourCells, costRows, turnRows] = await Promise.all([
         usageQueryBreakdown(filters, "provider", tzOffsetMinutes),
         usageQueryBreakdown(filters, granularity, tzOffsetMinutes),
         usageQueryModels(filters),
@@ -107,11 +111,12 @@ export function useUsageData({
         usageQueryHeatmap(heatmapFilters, tzOffsetMinutes, "day", "total"),
         usageQueryHeatmap(heatmapFilters, tzOffsetMinutes, "hour", "total"),
         usageQueryModelSeries(filters, tzOffsetMinutes, granularity),
+        usageQueryTurns(filters, 200),
       ]);
       if (requestId.current !== id) return;
       setResult({
         key: queryKey,
-        snapshot: { providerRows, seriesRows, modelRows, topSessions, topProjects, dayCells, hourCells, costRows },
+        snapshot: { providerRows, seriesRows, modelRows, topSessions, topProjects, dayCells, hourCells, costRows, turnRows },
         loading: false,
         error: null,
       });

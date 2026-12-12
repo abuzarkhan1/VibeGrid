@@ -1,5 +1,5 @@
 import { estimateCost, resolveModelPricing, type ModelPricing } from "./modelPricing";
-import type { ModelRow, ModelSeriesRow, UsageTotals } from "./usageApi";
+import type { ModelRow, ModelSeriesRow, TurnUsageRow, UsageTotals } from "./usageApi";
 
 export type ModelCost = {
   provider: string;
@@ -169,4 +169,25 @@ export function topCostModels(costs: ModelCost[], limit: number): ModelCost[] {
         ),
     )
     .slice(0, Math.max(0, limit));
+}
+
+export function turnCost(row: TurnUsageRow): {
+  pricing: ModelPricing | null;
+  estimatedCostUsd: number | null;
+} {
+  const pricing = resolveModelPricing(row.provider, row.modelId);
+  return {
+    pricing,
+    estimatedCostUsd: pricing
+      ? estimateCost(
+          {
+            input: row.inputTokens,
+            output: row.outputTokens,
+            cacheRead: row.cacheReadTokens,
+            cacheWrite: row.cacheWriteTokens,
+          },
+          pricing,
+        )
+      : null,
+  };
 }

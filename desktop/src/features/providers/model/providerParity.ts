@@ -95,8 +95,20 @@ export const PROVIDER_PARITY = {
     accounts: true,
     accountProfiles: false,
   },
-  kimi: { forkMode: null, steering: false, additionalFolders: false, accounts: false, accountProfiles: false },
-  commandcode: { forkMode: null, steering: false, additionalFolders: false, accounts: false, accountProfiles: false },
+  kimi: {
+    forkMode: null,
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  commandcode: {
+    forkMode: null,
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
 } as const satisfies Record<HarnessId, ProviderParity>;
 
 function parityFor(provider: string): ProviderParity | undefined {

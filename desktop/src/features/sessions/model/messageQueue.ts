@@ -110,3 +110,30 @@ export function moveQueuedMessage(
   [messages[index], messages[target]] = [messages[target], messages[index]];
   return { ...session, queuedMessages: messages };
 }
+
+/** True when a queued entry is user-authored and can be restored to the composer. */
+export function isRestorableQueuedMessage(message: QueuedMessage): boolean {
+  return !message.monoSessionCompletion && !message.goalContinuation;
+}
+
+/** Last user-authored queued message eligible for Alt+Up restore. */
+export function lastRestorableQueuedMessage(
+  messages: readonly QueuedMessage[] | undefined,
+): QueuedMessage | undefined {
+  if (!messages || messages.length === 0) return undefined;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const candidate = messages[index];
+    if (candidate && isRestorableQueuedMessage(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+/** Merge restored queued text with any existing draft without losing user edits. */
+export function mergeRestoredQueuedText(
+  queuedText: string,
+  currentDraft: string,
+): string {
+  if (!currentDraft.trim()) return queuedText;
+  if (!queuedText.trim()) return currentDraft;
+  return `${queuedText}\n${currentDraft}`;
+}

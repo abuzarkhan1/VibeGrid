@@ -1,13 +1,13 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use objc2::rc::autoreleasepool;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use objc2::MainThreadMarker;
+use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSApplication, NSButton, NSView};
 use serde::Serialize;
 use serde_json::Value;

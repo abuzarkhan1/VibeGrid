@@ -1,12 +1,12 @@
 use std::borrow::Cow;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::notes::{save_content, Note, NoteUpsert};
-use crate::session_store::{validate_id, SessionStore};
+use crate::notes::{Note, NoteUpsert, save_content};
+use crate::session_store::{SessionStore, validate_id};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -388,15 +388,17 @@ mod tests {
         assert!(json.get("tags").is_none());
         assert!(json.get("slug").is_none());
         assert!(get_artifact(&conn, "missing").unwrap().is_none());
-        assert!(serde_json::from_value::<ArtifactUpsert>(serde_json::json!({
-            "id": "artifact-2", "kind": "code", "title": "Code", "body": "code"
-        }))
-        .is_err());
+        assert!(
+            serde_json::from_value::<ArtifactUpsert>(serde_json::json!({
+                "id": "artifact-2", "kind": "code", "title": "Code", "body": "code"
+            }))
+            .is_err()
+        );
     }
 
     #[test]
     fn deletion_cleans_full_and_paginated_chats_and_keeps_notes_and_replies() {
-        use crate::session_store::{get_session, upsert_session, SessionUpsert};
+        use crate::session_store::{SessionUpsert, get_session, upsert_session};
         use serde_json::json;
         let store = SessionStore::open_in_memory().unwrap();
         let conn = store.lock_conn().unwrap();

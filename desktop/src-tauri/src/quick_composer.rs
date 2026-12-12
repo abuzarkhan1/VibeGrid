@@ -15,12 +15,12 @@ pub mod screenshots;
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Mutex, OnceLock,
+    atomic::{AtomicBool, Ordering},
 };
 
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
-use objc2::{msg_send, sel, ClassType, MainThreadMarker};
+use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSPanel, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior,
     NSWindowStyleMask,
@@ -32,7 +32,7 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut};
 
-use crate::window::{workspace_windows, QUICK_COMPOSER_LABEL};
+use crate::window::{QUICK_COMPOSER_LABEL, workspace_windows};
 
 const WIDTH: f64 = 680.0;
 const INITIAL_HEIGHT: f64 = 128.0;
@@ -721,8 +721,8 @@ pub(crate) fn make_panel(window: &Window) {
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_shortcut, target_or_create, validate_attachments, validate_workspace, QuickLaunch,
-        DEFAULT_SHORTCUT,
+        DEFAULT_SHORTCUT, QuickLaunch, parse_shortcut, target_or_create, validate_attachments,
+        validate_workspace,
     };
     use tauri_plugin_global_shortcut::{Code, Modifiers};
 

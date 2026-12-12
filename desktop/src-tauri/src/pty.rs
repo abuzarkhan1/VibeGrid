@@ -447,7 +447,7 @@ fn spawn_windows(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+    use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 
     let (shell, args) = default_shell();
     let pty_system = native_pty_system();

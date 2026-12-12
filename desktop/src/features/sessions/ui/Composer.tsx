@@ -1,10 +1,10 @@
 import { isOwnChatWorkspace } from "../model/chatWorkspace";
 import {
   ArrowUp,
-  Plus,
   MessageSquare,
   Mic,
   Play,
+  Plus,
   Square,
   StickyNote,
   X,
@@ -36,6 +36,7 @@ import {
 } from "../../../platform/tauri/clipboard";
 import { useFileDrop } from "../hooks/useFileDrop";
 import type { ContextUsage } from "../model/contextUsage";
+import { contextWarningLevel } from "../model/contextUsage";
 import {
   loadProjectFiles,
   peekProjectFiles,
@@ -64,6 +65,7 @@ import {
 } from "../../projects/model/recents";
 import type {
   Attachment,
+  Block,
   HarnessId,
   MessageQueueStatus,
   QueuedMessage,
@@ -157,9 +159,20 @@ import {
   type NoteComposerCard,
 } from "../../notes";
 import { resolveTabGroupLogo } from "../../workspace/model/tabGroups";
+import {
+  COMPOSER_FROST_DEFAULT,
+  loadComposerFrost,
+  subscribeComposerFrost,
+} from "../../settings/model/appearance";
+import {
+  ComposerFrostBackdrop,
+  ComposerWinterCrown,
+} from "./ComposerFrostEffect";
+import { ComposerPeekPet } from "./CompanionPet";
 import { useComposerSkills } from "./useComposerSkills";
 import { UsageLimitNotice } from "./UsageLimitNotice";
 import { RateLimitWarningNotice } from "./RateLimitWarningNotice";
+import { ContextWarningNotice } from "./ContextWarning";
 import { rateLimitWarningKey } from "../model/rateLimitWarning";
 import { UsageLimitAccountPicker } from "./UsageLimitAccountPicker";
 import { consumePlanCommand, PLAN_COMMAND } from "../model/plan";
@@ -186,6 +199,27 @@ import {
   supportsBtwHarness,
 } from "../model/btw";
 import { COMPACT_COMMAND, isCompactCommand } from "../model/compact";
+import { CONTEXT_COMMAND, isContextCommand } from "../model/contextCommand";
+import { EXPORT_COMMAND, isExportCommand } from "../model/exportCommand";
+import {
+  parseStatuslineCommand,
+  STATUSLINE_COMMAND,
+} from "../model/statuslineCommand";
+import {
+  CUSTOM_STATUSLINE_DEFAULT_PRESET,
+  saveCustomStatusline,
+} from "../../settings/model/statusline";
+import { ContextInspector } from "./ContextInspector";
+import { PromptHistoryPicker } from "./PromptHistoryPicker";
+import {
+  lastRestorableQueuedMessage,
+  mergeRestoredQueuedText,
+} from "../model/messageQueue";
+import {
+  recordPromptHistory,
+  searchPromptHistory,
+} from "../model/promptHistory";
+import { keybindingPressed } from "../../settings/model/settings";
 import {
   consumeSessionFolderCommand,
   isSessionFolderCommand,
@@ -317,6 +351,9 @@ type Props = {
   onSaveDraft?: (text: string, attachments: Attachment[]) => boolean | void;
   onStop?: () => void;
   onCompactContext?: () => boolean;
+  onExportSession?: () => void;
+  onOpenStatuslineSettings?: () => void;
+  sessionBlocks?: readonly Block[];
   onPlaceInFolder?: (target: SessionFolderTarget) => void;
   onDeleteQueuedMessage?: (messageId: string) => void;
   onEditQueuedMessage?: (messageId: string, text: string) => void;
@@ -370,10 +407,10 @@ function ToolButton({
       aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      className={`grid size-7 shrink-0 place-items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
+      className={`grid size-7 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
         active
           ? "bg-selection-emphasis text-content"
-          : "text-content-muted hover:bg-content/[.06] hover:text-content"
+          : "text-content/60 hover:bg-content/[.07] hover:text-content"
       } disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-content/50`}
     >
       {children}
@@ -456,6 +493,9 @@ export function Composer({
   onSaveDraft,
   onStop,
   onCompactContext,
+  onExportSession,
+  onOpenStatuslineSettings,
+  sessionBlocks,
   onPlaceInFolder,
   onDeleteQueuedMessage,
   onEditQueuedMessage,
@@ -593,6 +633,11 @@ export function Composer({
   const [sessionFolders, setSessionFolders] = useState<SessionFolder[]>([]);
   const [sessionFolderSelected, setSessionFolderSelected] = useState(false);
   const [mcpPickerOpen, setMcpPickerOpen] = useState(false);
+  const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyActive, setHistoryActive] = useState(0);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [contextInspectorOpen, setContextInspectorOpen] = useState(false);
   const [mcpConnections, setMcpConnections] = useState<McpConnection[]>([]);
   const [mcpStatus, setMcpStatus] = useState<Map<string, string>>(new Map());
   const [mcpLoading, setMcpLoading] = useState(false);
@@ -622,6 +667,11 @@ export function Composer({
     loadModelControls,
     () => "menu" as const,
   );
+  const composerFrost = useSyncExternalStore(
+    subscribeComposerFrost,
+    loadComposerFrost,
+    () => COMPOSER_FROST_DEFAULT,
+  );
   const controlsBeside = modelControls === "beside";
   const [notes, setNotes] = useState<Note[]>(() => peekNotes() ?? []);
   const [mention, setMention] = useState<MentionToken | null>(null);
@@ -634,6 +684,15 @@ export function Composer({
     null,
   );
   const warningKey = rateLimitWarningKey(sessionId, rateLimitWarning);
+  // The context tip escalates by level, so a dismissal at "warn" still shows
+  // again once the window is full.
+  const contextWarning = contextWarningLevel(context);
+  const contextWarningKey = contextWarning
+    ? `${sessionId ?? ""}:${contextWarning}`
+    : null;
+  const [dismissedContextWarningKey, setDismissedContextWarningKey] = useState<
+    string | null
+  >(null);
   const groupLogos = useTabGroupLogos();
   const projectLogoPath = resolveTabGroupLogo(projectKey(cwd), groupLogos);
 
@@ -676,7 +735,12 @@ export function Composer({
     onPredictionVisibilityChange?.(predictionTargetOpen);
   }, [predictionTargetOpen, onPredictionVisibilityChange]);
   const skillPickerOpen = creatingSkill || slash !== null;
-  const pickerOpen = skillPickerOpen || sessionFolderOpen || mcpPickerOpen;
+  const pickerOpen =
+    skillPickerOpen ||
+    sessionFolderOpen ||
+    mcpPickerOpen ||
+    historySearchOpen ||
+    contextInspectorOpen;
   const skillCatalog = useComposerSkills({
     harness,
     executionCwd: localCwd,
@@ -691,6 +755,8 @@ export function Composer({
             ...(remoteFeatures?.plan ? [PLAN_COMMAND] : []),
             ...(remoteFeatures?.draft && canSaveDraft && onSaveDraft ? [DRAFT_COMMAND] : []),
             COMPACT_COMMAND,
+            CONTEXT_COMMAND,
+            ...(onExportSession ? [EXPORT_COMMAND] : []),
           ]
         : [
             SESSION_FOLDER_COMMAND,
@@ -700,6 +766,9 @@ export function Composer({
             PLAN_COMMAND,
             ...(canSaveDraft && onSaveDraft ? [DRAFT_COMMAND] : []),
             COMPACT_COMMAND,
+            CONTEXT_COMMAND,
+            ...(onExportSession ? [EXPORT_COMMAND] : []),
+            ...(!hideTopBar ? [STATUSLINE_COMMAND] : []),
             ...(supportsBtwHarness(harness) ? [BTW_COMMAND] : []),
             ...skills.filter(
               (skill) =>
@@ -709,6 +778,9 @@ export function Composer({
                 (skill.kind === "native" ||
                   (skill.name !== PLAN_COMMAND.name &&
                     skill.name !== COMPACT_COMMAND.name &&
+                    skill.name !== CONTEXT_COMMAND.name &&
+                    skill.name !== EXPORT_COMMAND.name &&
+                    skill.name !== STATUSLINE_COMMAND.name &&
                     skill.name !== SESSION_FOLDER_COMMAND.name &&
                     skill.name !== MCP_COMMAND.name &&
                     skill.name !== ORCHESTRATOR_COMMAND.name &&
@@ -725,7 +797,21 @@ export function Composer({
       hideTopBar,
       canSaveDraft,
       onSaveDraft,
+      onExportSession,
     ],
+  );
+  const historyMatches = useMemo(
+    () =>
+      historySearchOpen
+        ? searchPromptHistory({
+            query: historyQuery,
+            sessionBlocks,
+            sessionId,
+            cwd,
+            harness,
+          })
+        : [],
+    [historySearchOpen, historyQuery, sessionBlocks, sessionId, cwd, harness, historyRevision],
   );
   const skillLimit = hasNativeCommands(harness)
     ? Number.POSITIVE_INFINITY
@@ -871,6 +957,8 @@ export function Composer({
 
   useEffect(() => {
     setMcpPickerOpen(false);
+    setHistorySearchOpen(false);
+    setContextInspectorOpen(false);
   }, [executionCwd, harness, sessionId]);
 
   useEffect(() => {
@@ -1263,6 +1351,52 @@ export function Composer({
       syncHasValue(next, attachmentsRef.current);
       setSlash(null);
       setCreatingSkill(false);
+      if (skill.kind === "builtin" && skill.name === CONTEXT_COMMAND.name) {
+        const next = `${el.value.slice(0, token.start)}${el.value.slice(token.end).replace(/^\s/, "")}`;
+        el.value = next;
+        resizeComposer(el);
+        el.setSelectionRange(token.start, token.start);
+        setDraft(next);
+        onDraftChange?.(next);
+        syncHasValue(next, attachmentsRef.current);
+        setSlash(null);
+        setCreatingSkill(false);
+        setHistorySearchOpen(false);
+        setContextInspectorOpen(true);
+        return;
+      }
+      if (skill.kind === "builtin" && skill.name === EXPORT_COMMAND.name && onExportSession) {
+        const next = `${el.value.slice(0, token.start)}${el.value.slice(token.end).replace(/^\s/, "")}`;
+        el.value = next;
+        resizeComposer(el);
+        el.setSelectionRange(token.start, token.start);
+        setDraft(next);
+        onDraftChange?.(next);
+        syncHasValue(next, attachmentsRef.current);
+        setSlash(null);
+        setCreatingSkill(false);
+        onExportSession();
+        el.focus();
+        return;
+      }
+      if (skill.kind === "builtin" && skill.name === STATUSLINE_COMMAND.name) {
+        const next = replaceSlashToken(
+          el.value,
+          token,
+          STATUSLINE_COMMAND.invocation,
+        );
+        el.value = next;
+        resizeComposer(el);
+        let cursor = token.start + STATUSLINE_COMMAND.invocation.length + 1;
+        if (next[cursor] === " ") cursor += 1;
+        el.setSelectionRange(cursor, cursor);
+        setDraft(next);
+        syncHasValue(next, attachmentsRef.current);
+        setSlash(null);
+        setCreatingSkill(false);
+        el.focus();
+        return;
+      }
       if (skill.kind === "builtin" && skill.name === BTW_COMMAND.name) {
         enterBtwFromPrefix(el);
       }
@@ -1271,6 +1405,7 @@ export function Composer({
     [
       enterBtwFromPrefix,
       onDraftChange,
+      onExportSession,
       onPlaceInFolder,
       openMcpPicker,
       openSessionFolderPicker,
@@ -1319,7 +1454,7 @@ export function Composer({
 
     if (
       composer?.querySelector(
-        "[data-skill-picker], [data-session-folder-picker], [data-mention-picker], [data-mcp-picker], [data-question-form]",
+        "[data-skill-picker], [data-session-folder-picker], [data-mention-picker], [data-mcp-picker], [data-prompt-history-picker], [data-context-inspector], [data-question-form]",
       )
     )
       return;
@@ -1536,19 +1671,50 @@ export function Composer({
       return;
     }
 
-    if (isCompactCommand(value)) {
-      if (!onCompactContext?.()) return;
-      if (!ref.current) return;
+    const clearComposerCommand = () => {
       pasteGenerationRef.current += 1;
-      ref.current.value = "";
-      ref.current.style.height = "auto";
+      draftRevisionRef.current += 1;
+      if (ref.current) {
+        ref.current.value = "";
+        ref.current.style.height = "auto";
+      }
       setDraft("");
       onDraftChange?.("");
-        setSlash(null);
+      setSlash(null);
       setMention(null);
       setCreatingSkill(false);
       setCreateError(null);
       syncHasValue("", attachmentsRef.current);
+    };
+
+    if (isContextCommand(value)) {
+      clearComposerCommand();
+      setHistorySearchOpen(false);
+      setContextInspectorOpen(true);
+      return;
+    }
+
+    if (isExportCommand(value) && onExportSession) {
+      clearComposerCommand();
+      onExportSession();
+      return;
+    }
+
+    const statuslineCmd = parseStatuslineCommand(value);
+    if (statuslineCmd.matched && !hideTopBar) {
+      clearComposerCommand();
+      if (statuslineCmd.action === "clear") saveCustomStatusline("");
+      else if (statuslineCmd.action === "reset")
+        saveCustomStatusline(CUSTOM_STATUSLINE_DEFAULT_PRESET);
+      else if (statuslineCmd.action === "set")
+        saveCustomStatusline(statuslineCmd.template);
+      else onOpenStatuslineSettings?.();
+      return;
+    }
+
+    if (isCompactCommand(value)) {
+      if (!onCompactContext?.() || !ref.current) return;
+      clearComposerCommand();
       return;
     }
 
@@ -1635,6 +1801,10 @@ export function Composer({
       }
       return;
     }
+    if (text.trim()) {
+      recordPromptHistory(text, { cwd, harness, sessionId });
+      setHistoryRevision((rev) => rev + 1);
+    }
     if (draftRevisionRef.current !== resendDraftRevision) {
       // Async acceptance can finish after the user starts another draft. The
       // submitted files belong to the accepted turn; keep any newer text and
@@ -1678,10 +1848,90 @@ export function Composer({
     setPasteError(null);
     syncHasValue("", []);
   };
+  const restoreQueuedItem = useCallback(
+    (messageId?: string) => {
+      const target = messageId
+        ? queuedMessages.find((msg) => msg.id === messageId)
+        : lastRestorableQueuedMessage(queuedMessages);
+      if (!target) return false;
+      const currentText = ref.current?.value ?? draft;
+      const mergedText = mergeRestoredQueuedText(target.text, currentText);
+      const nextAttachments =
+        target.attachments.length > 0 && attachmentsSupported
+          ? mergeAttachments(attachmentsRef.current, target.attachments)
+          : attachmentsRef.current;
+      pasteGenerationRef.current += 1;
+      draftRevisionRef.current += 1;
+      restoreDraft(mergedText, nextAttachments);
+      if (target.intent === "plan") setPlanSelected(true);
+      else if (target.intent === "orchestrate") setOrchestrationSelected(true);
+      if (ref.current) {
+        const end = mergedText.length;
+        ref.current.setSelectionRange(end, end);
+      }
+      setSlash(null);
+      setMention(null);
+      onDeleteQueuedMessage?.(target.id);
+      return true;
+    },
+    [
+      attachmentsSupported,
+      draft,
+      onDeleteQueuedMessage,
+      queuedMessages,
+      restoreDraft,
+    ],
+  );
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (disabled) return;
     if (isImeComposition(e.nativeEvent)) return;
     if (creatingSkill) return;
+    const defaultRestoreQueued =
+      e.key === "ArrowUp" &&
+      e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey;
+    if (
+      keybindingPressed(
+        "Composer: Restore Queued Draft",
+        e.nativeEvent,
+        defaultRestoreQueued,
+      ) &&
+      restoreQueuedItem()
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const defaultSearchHistory =
+      !remote &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      e.ctrlKey &&
+      e.key.toLowerCase() === "r";
+    if (
+      !remote &&
+      keybindingPressed(
+        "Composer: Search Prompt History",
+        e.nativeEvent,
+        defaultSearchHistory,
+      )
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      setSlash(null);
+      setMention(null);
+      setMcpPickerOpen(false);
+      setSessionFolderOpen(false);
+      setContextInspectorOpen(false);
+      setHistoryQuery("");
+      setHistoryActive(0);
+      setHistorySearchOpen((open) => !open);
+      return;
+    }
     if (e.key === "Tab" || e.key === "ArrowRight") {
       // Read at key time: a commit right before this keydown has not reached
       // the rendered props yet, and a stale ghost must never be accepted.
@@ -1715,18 +1965,24 @@ export function Composer({
       // A declined accept (modifier, draft, IME) falls through so the key
       // keeps its own meaning, e.g. Shift+Tab for the runtime mode.
     }
-    if (
+    const defaultCycleAccess =
       e.key === "Tab" &&
       e.shiftKey &&
       !e.altKey &&
       !e.ctrlKey &&
-      !e.metaKey &&
+      !e.metaKey;
+    if (
       // Compact and fx hide the access picker, so backward tab keeps its
       // browser meaning there; an open mention/skill menu already owns Tab.
       !compact &&
       harness !== "fx" &&
       !mentionOpen &&
-      !slash
+      !slash &&
+      keybindingPressed(
+        "Composer: Cycle Access Mode",
+        e.nativeEvent,
+        defaultCycleAccess,
+      )
     ) {
       e.preventDefault();
       onRuntimeModeChange(nextRuntimeMode(runtimeMode));
@@ -1799,6 +2055,9 @@ export function Composer({
       e.key === "Enter" &&
       !e.shiftKey &&
       (isCompactCommand(e.currentTarget.value) ||
+        isContextCommand(e.currentTarget.value) ||
+        (isExportCommand(e.currentTarget.value) && !!onExportSession) ||
+        (parseStatuslineCommand(e.currentTarget.value).matched && !hideTopBar) ||
         isMcpCommand(e.currentTarget.value) ||
         isSessionFolderCommand(e.currentTarget.value))
     ) {
@@ -1994,11 +2253,13 @@ export function Composer({
     });
   };
 
-  // One field height in the landing and docked slots, so starting a chat
-  // never resizes the composer plate.
-  const fieldPadding = "pt-4 pb-4";
+  // Compact pill padding keeps a balanced two-row silhouette.
+  const fieldPadding = "pt-3.5 pb-1.5";
   const workspaceBar = hideTopBar ? null : (
-    <div data-composer-workspace className="chat-context-strip">
+    <div
+      data-composer-workspace
+      className="flex min-w-0 items-center gap-2.5 overflow-hidden px-2.5 pt-1.5 text-[11px] text-content-muted"
+    >
       {!remote && !hideProjectPicker ? (
         <CwdPicker
           cwd={sessionId && isOwnChatWorkspace(cwd, sessionId) ? "~" : cwd}
@@ -2076,6 +2337,7 @@ export function Composer({
     !questionExpanded &&
     !hasValue &&
     attachments.length === 0;
+  const showWinterFrost = composerFrost && !compact && !questionPill;
   return (
     <div
       data-composer
@@ -2118,6 +2380,15 @@ export function Composer({
           onDismiss={() => setDismissedWarningKey(warningKey)}
         />
       ) : null}
+      {contextWarningKey && contextWarningKey !== dismissedContextWarningKey ? (
+        <ContextWarningNotice
+          usage={context}
+          compactSupported={compactSupported && !worktreeRemoved}
+          compactDisabled={busy}
+          onDismiss={() => setDismissedContextWarningKey(contextWarningKey)}
+          onCompact={() => onCompactContext?.()}
+        />
+      ) : null}
       {failedTurn && onResume ? (
         <div
           data-failed-turn-banner
@@ -2144,12 +2415,57 @@ export function Composer({
         onMove={onMoveQueuedMessage}
         onDelete={onDeleteQueuedMessage}
         onEdit={onEditQueuedMessage}
+        onRestore={onDeleteQueuedMessage ? (id) => { restoreQueuedItem(id); } : undefined}
         onEditingChange={onQueuedMessageEditingChange}
         onSteer={onSteerQueuedMessage}
         onResume={onResumeQueue}
       />
       <div className="relative overflow-visible">
-        {mcpPickerOpen ? (
+        {historySearchOpen ? (
+          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+            <PromptHistoryPicker
+              matches={historyMatches}
+              query={historyQuery}
+              active={historyActive}
+              onQueryChange={(next) => {
+                setHistoryQuery(next);
+                setHistoryActive(0);
+              }}
+              onActiveChange={setHistoryActive}
+              onPick={(entry) => {
+                setHistorySearchOpen(false);
+                pasteGenerationRef.current += 1;
+                draftRevisionRef.current += 1;
+                restoreDraft(entry.text, attachmentsRef.current);
+                if (ref.current) {
+                  const end = entry.text.length;
+                  ref.current.setSelectionRange(end, end);
+                }
+              }}
+              onDismiss={() => {
+                setHistorySearchOpen(false);
+                ref.current?.focus();
+              }}
+            />
+          </div>
+        ) : contextInspectorOpen ? (
+          <div className="absolute inset-x-0 bottom-full z-30 mb-1">
+            <ContextInspector
+              harness={harness}
+              model={model}
+              context={context}
+              blocks={sessionBlocks}
+              compactSupported={compactSupported && !worktreeRemoved}
+              compactDisabled={busy}
+              onCompact={onCompactContext}
+              onExport={onExportSession}
+              onDismiss={() => {
+                setContextInspectorOpen(false);
+                ref.current?.focus();
+              }}
+            />
+          </div>
+        ) : mcpPickerOpen ? (
           <div className="absolute inset-x-0 bottom-full z-30 mb-1">
             <McpServerPicker
               connections={mcpConnections}
@@ -2310,43 +2626,55 @@ export function Composer({
           </div>
         ) : null}
         <div
-          ref={boxRef}
-          data-composer-box
-          data-composer-origin
-          data-composer-editing={resendEdited ? "" : undefined}
-          className={`chat-input-surface relative z-10 ${
-            resendEdited ? "edit-last-turn-composer" : ""
-          } ${
-            fileDrag ? "chat-input-drop-target" : ""
-          }`}
+          data-composer-shell={compact || questionPill ? undefined : ""}
+          className="relative"
         >
-          {questionPill ? (
-            <button
-              type="button"
-              data-composer-pill
-              aria-label="Write a message instead of answering"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setQuestionExpanded(true);
-                requestAnimationFrame(() => ref.current?.focus());
-              }}
-              className="flex h-9 w-full items-center gap-2 rounded-[var(--composer-radius)] px-3 text-left text-[13px] text-content-muted hover:bg-content/5 hover:text-content/70"
-            >
-              <MessageSquare className="size-3.5 shrink-0" strokeWidth={1.6} />
-              <span className="min-w-0 flex-1 truncate">
-                Write a message
-              </span>
-            </button>
-          ) : null}
+          {!compact && !questionPill ? <ComposerPeekPet /> : null}
           <div
-            data-composer-body
-            className={questionPill ? "hidden" : undefined}
+            ref={boxRef}
+            data-composer-box
+            data-composer-origin
+            data-composer-editing={resendEdited ? "" : undefined}
+            data-winter-frost={showWinterFrost ? "" : undefined}
+            className={`relative z-10 border ${
+              resendEdited
+                ? "edit-last-turn-composer rounded-[var(--composer-radius)]"
+                : "rounded-[var(--composer-radius)] border-content/[0.12] has-focus:border-content/[0.22]"
+            } ${fileDrag ? "chat-input-drop-target border-accent/60" : ""}`}
           >
-            {fileDrag ? (
-              <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[inherit] bg-accent/8 text-[12px] text-content/70">
-                Drop files to attach
-              </div>
+            {showWinterFrost ? (
+              <>
+                <ComposerWinterCrown paused={!enabled} />
+                <ComposerFrostBackdrop />
+              </>
             ) : null}
+            {questionPill ? (
+              <button
+                type="button"
+                data-composer-pill
+                aria-label="Write a message instead of answering"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setQuestionExpanded(true);
+                  requestAnimationFrame(() => ref.current?.focus());
+                }}
+                className="flex h-9 w-full items-center gap-2 rounded-[var(--composer-radius)] px-3 text-left text-[13px] text-content-muted hover:bg-content/5 hover:text-content/70"
+              >
+                <MessageSquare className="size-3.5 shrink-0" strokeWidth={1.6} />
+                <span className="min-w-0 flex-1 truncate">
+                  Message the agent instead…
+                </span>
+              </button>
+            ) : null}
+            <div
+              data-composer-body
+              className={questionPill ? "hidden" : "relative z-1"}
+            >
+              {fileDrag ? (
+                <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[inherit] bg-accent/8 text-[12px] text-content/70">
+                  Drop files to attach
+                </div>
+              ) : null}
             {attachments.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 px-3 pt-2">
                 {attachments.map((file) => (
@@ -2424,10 +2752,13 @@ export function Composer({
                     : worktreeRemoved
                       ? "Select a branch or worktree to continue…"
                       : inboxCard
-                        ? "Add a note…"
-                        : handoffCard
-                          ? "Add context…"
-                          : (placeholder ?? "Message the agent…")
+                        ? "Add a note, or send to start…"
+                        : noteCard
+                          ? "Add a message, or send…"
+                          : handoffCard
+                            ? "Add context, or send to continue…"
+                            : (placeholder ??
+                              "Ask anything, @ to mention, / for actions")
                 }
                 aria-label={inputAriaLabel ?? "Message the agent"}
                 disabled={disabled}
@@ -2506,7 +2837,7 @@ export function Composer({
               </p>
             ) : null}
 
-            <div className="chat-input-toolbar">
+            <div className="flex items-center gap-1 px-3 pt-1 pb-2.5">
               <div className={compact ? "hidden" : "shrink-0"}>
                 <ToolButton
                   label="Attach files"
@@ -2534,28 +2865,10 @@ export function Composer({
                     el.scrollLeft += e.deltaY;
                 }}
               >
-                <div className="flex w-full min-w-max items-center gap-2">
-                  {!compact && harness !== "fx" ? (
-                    <AccessPicker
-                      variant="plain"
-                      value={runtimeMode}
-                      busy={busy}
-                      onChange={onRuntimeModeChange}
-                      onClose={() => ref.current?.focus()}
-                    />
-                  ) : null}
-                  <div className="ml-auto flex shrink-0 items-center gap-1">
-                    <ContextMeter
-                      usage={context}
-                      onCompact={
-                        compactSupported && !worktreeRemoved
-                          ? onCompactContext
-                          : undefined
-                      }
-                      compactDisabled={busy || disabled}
-                    />
+                <div className="flex w-full min-w-max items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1">
                     <ModelPicker
-                      variant="plain"
+                      variant={compact ? "pill" : "ghost"}
                       modes={
                         availableModes.length > 1
                           ? {
@@ -2581,6 +2894,7 @@ export function Composer({
                     />
                     {controlsBeside ? (
                       <ModelControlPills
+                        variant={compact ? "pill" : "ghost"}
                         harness={harness}
                         model={model}
                         values={modelSettings}
@@ -2593,6 +2907,26 @@ export function Composer({
                       />
                     ) : null}
                   </div>
+                  {!compact && harness !== "fx" ? (
+                    <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                      <ContextMeter
+                        usage={context}
+                        onCompact={
+                          compactSupported && !worktreeRemoved
+                            ? onCompactContext
+                            : undefined
+                        }
+                        compactDisabled={busy || disabled}
+                      />
+                      <AccessPicker
+                        variant="ghost"
+                        value={runtimeMode}
+                        busy={busy}
+                        onChange={onRuntimeModeChange}
+                        onClose={() => ref.current?.focus()}
+                      />
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -2603,13 +2937,13 @@ export function Composer({
                   aria-label="Stop editing last message"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={exitEditMode}
-                  className="edit-last-turn-button flex h-6 shrink-0 items-center gap-1 rounded-md border border-current/20 px-2 text-[11px] font-medium transition-[background-color,color,border-color] hover:border-current/35 hover:bg-content/15 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="edit-last-turn-button flex h-6 shrink-0 items-center gap-1 rounded-full border border-current/20 px-2.5 text-[11px] font-medium transition-[background-color,color,border-color] hover:border-current/35 hover:bg-content/15 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   <X className="size-3" strokeWidth={1.8} />
                   <span>Cancel edit</span>
                 </button>
               ) : null}
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {!compact ? (
                   <ToolButton
                     label={dictationLabel}
@@ -2632,7 +2966,7 @@ export function Composer({
                           ? "text-state-danger"
                           : ""
                       }`}
-                      strokeWidth={1.5}
+                      strokeWidth={1.6}
                     />
                   </ToolButton>
                 ) : null}
@@ -2653,6 +2987,7 @@ export function Composer({
               </div>
             </div>
           </div>
+        </div>
         </div>
         {!questionPill ? workspaceBar : null}
       </div>
@@ -2826,9 +3161,9 @@ export function ComposerAction({
         title={label}
         aria-label={label}
         disabled
-        className="composer-send primary-action chat-input-action disabled:cursor-default"
+        className="composer-send primary-action grid size-7.5 shrink-0 place-items-center rounded-full disabled:cursor-default"
       >
-        <ArrowUp className="size-3.5" strokeWidth={2} />
+        <ArrowUp className="size-3.5" strokeWidth={2.1} />
       </button>
     );
   }
@@ -2839,9 +3174,9 @@ export function ComposerAction({
         title={label}
         aria-label={label}
         onClick={onSend}
-        className="composer-send primary-action chat-input-action"
+        className="composer-send primary-action grid size-7.5 shrink-0 place-items-center rounded-full"
       >
-        <ArrowUp className="size-3.5" strokeWidth={2} />
+        <ArrowUp className="size-3.5" strokeWidth={2.1} />
       </button>
     ) : (
       <button
@@ -2849,9 +3184,9 @@ export function ComposerAction({
         title="Stop"
         aria-label="Stop"
         onClick={onStop}
-        className="primary-action chat-input-action"
+        className="grid size-7.5 shrink-0 place-items-center rounded-full bg-content/[.10] text-state-danger transition-colors hover:bg-content/[.16]"
       >
-        <Square className="size-2.5 fill-current" strokeWidth={0} />
+        <Square className="size-2.5 fill-current rounded-[2px]" strokeWidth={0} />
       </button>
     );
   }
@@ -2862,7 +3197,7 @@ export function ComposerAction({
         title="Resume task"
         aria-label="Resume task"
         onClick={onResumeClick}
-        className="composer-send primary-action chat-input-action"
+        className="composer-send primary-action grid size-7.5 shrink-0 place-items-center rounded-full"
       >
         <Play className="size-3.5 fill-current" strokeWidth={0} />
       </button>
@@ -2875,9 +3210,9 @@ export function ComposerAction({
       aria-label={label}
       disabled={!hasValue}
       onClick={onSend}
-      className="composer-send primary-action chat-input-action disabled:cursor-default"
+      className="composer-send primary-action grid size-7.5 shrink-0 place-items-center rounded-full disabled:cursor-default"
     >
-      <ArrowUp className="size-3.5" strokeWidth={2} />
+      <ArrowUp className="size-3.5" strokeWidth={2.1} />
     </button>
   );
 }

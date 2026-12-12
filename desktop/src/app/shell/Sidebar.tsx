@@ -2893,7 +2893,7 @@ function SidebarProjectPicker({
         ) : null}
         {onOpenPlugins ? (
           <IconButton
-            label="Plugins"
+            label="Connectors"
             active={pluginsActive}
             onClick={onOpenPlugins}
           >
@@ -3232,7 +3232,7 @@ function CompactProjectRail({
         ) : null}
         {onOpenPlugins ? (
           <CompactRailAction
-            label="Plugins"
+            label="Connectors"
             icon={Plug}
             active={pluginsActive}
             onClick={action(pluginsActive, onOpenPlugins)}

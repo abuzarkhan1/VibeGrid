@@ -3,11 +3,11 @@
 //! retention window are pruned. The webview can then draw a quota trend
 //! without re-asking a provider for past states.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::session_store::{now_millis, SessionStore};
+use crate::session_store::{SessionStore, now_millis};
 
 pub(crate) const RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 /// Keep a heartbeat sample this often even when the percentage is unchanged,
@@ -445,16 +445,20 @@ mod tests {
         assert!(
             record_snapshots(&mut conn, &[snapshot(T, vec![window("  ", 10.0, None)])]).is_err()
         );
-        assert!(record_snapshots(
-            &mut conn,
-            &[snapshot(0, vec![window("session", 10.0, None)])]
-        )
-        .is_err());
-        assert!(record_snapshots(
-            &mut conn,
-            &[snapshot(T, vec![window("session", 10.0, Some(0))])]
-        )
-        .is_err());
+        assert!(
+            record_snapshots(
+                &mut conn,
+                &[snapshot(0, vec![window("session", 10.0, None)])]
+            )
+            .is_err()
+        );
+        assert!(
+            record_snapshots(
+                &mut conn,
+                &[snapshot(T, vec![window("session", 10.0, Some(0))])]
+            )
+            .is_err()
+        );
         assert_eq!(count(&conn), 0);
     }
 

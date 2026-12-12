@@ -1,8 +1,8 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Deserializer, Serialize};
 use tauri::State;
 
-use crate::session_store::{now_millis, validate_id, SessionStore};
+use crate::session_store::{SessionStore, now_millis, validate_id};
 
 const TITLE_MAX: usize = 500;
 const NOTES_MAX: usize = 10_000;
@@ -202,11 +202,7 @@ fn clean_turn_id(turn_id: &str) -> Result<String, String> {
 
 /// Keeps updated_at strictly increasing so a stale retry can never overwrite a newer edit.
 fn next_updated_at(previous: i64, now: i64) -> i64 {
-    if now <= previous {
-        previous + 1
-    } else {
-        now
-    }
+    if now <= previous { previous + 1 } else { now }
 }
 
 fn list(conn: &Connection) -> Result<Vec<Todo>, String> {

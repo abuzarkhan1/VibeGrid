@@ -1130,6 +1130,18 @@ describe("settings pages", () => {
     expect(localStorage.getItem("vibegrid.coldResumeEnabled")).toBe("1");
   });
 
+  it("keeps auto-compaction off until switched on in chat settings", async () => {
+    await render("chat");
+    const control = container.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Auto-compact full conversations"]',
+    )!;
+
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    await act(async () => control.click());
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    expect(localStorage.getItem("vibegrid.autoCompactEnabled")).toBe("1");
+  });
+
   it("defaults to the icon rail and lets users hide it", async () => {
     await render("appearance");
     let control = container.querySelector<HTMLElement>(

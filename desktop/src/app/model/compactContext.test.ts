@@ -29,6 +29,7 @@ function fixture({ fails = false, busy = false, supported = true } = {}) {
     sessionsRef,
     remoteProjectFor: () => undefined,
     canCompactHarnessContext: () => supported,
+    compactWithVibeGrid: () => false,
     HARNESS_TITLE: { claude: "Claude" },
     turnGen: { current: new Map() },
     sessionWorkCwd: (session: { cwd: string }) => session.cwd,

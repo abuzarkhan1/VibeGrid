@@ -159,7 +159,7 @@ fn read_json(path: &Path) -> Result<Option<Value>, PiUsageResult> {
         Err(_) => {
             return Err(error(
                 "Could not read Pi configuration. Check its file permissions.",
-            ))
+            ));
         }
     };
     let text =
@@ -286,10 +286,10 @@ fn request_usage(
         Err(ureq::Error::Status(401, _)) => {
             return unavailable(&format!(
                 "{label} sign-in expired. Sign in through {label}, then refresh usage."
-            ))
+            ));
         }
         Err(ureq::Error::Status(403, _)) => {
-            return unavailable(&format!("Usage is unavailable for this {label} account."))
+            return unavailable(&format!("Usage is unavailable for this {label} account."));
         }
         _ => return error(&format!("Could not fetch {label} usage. Try refreshing.")),
     };
@@ -627,9 +627,11 @@ mod tests {
         let request = worker.join().unwrap().to_lowercase();
         assert!(request.contains("authorization: bearer synthetic-pi-token\r\n"));
         assert!(request.contains("chatgpt-account-id: synthetic-pi-account\r\n"));
-        assert!(!serde_json::to_string(&result)
-            .unwrap()
-            .contains("synthetic"));
+        assert!(
+            !serde_json::to_string(&result)
+                .unwrap()
+                .contains("synthetic")
+        );
     }
 
     #[test]
@@ -656,9 +658,11 @@ mod tests {
         let (url, worker) = serve("401 Unauthorized", "", "private upstream detail".into());
         let result = request_usage(PiUsageProvider::Anthropic, &creds, &url, PiUsageAgent::Pi);
         assert!(matches!(result, PiUsageResult::Unavailable { .. }));
-        assert!(!serde_json::to_string(&result)
-            .unwrap()
-            .contains("private upstream detail"));
+        assert!(
+            !serde_json::to_string(&result)
+                .unwrap()
+                .contains("private upstream detail")
+        );
         worker.join().unwrap();
     }
 

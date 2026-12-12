@@ -9,6 +9,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
@@ -18,6 +19,10 @@ import {
   type RuntimeMode,
 } from "../model/session";
 import { Popover } from "../../../shared/ui/Popover";
+import {
+  keybindingShortcutTokens,
+  subscribeKeybindings,
+} from "../../settings/model/settings";
 
 type Props = {
   value: RuntimeMode;
@@ -25,7 +30,7 @@ type Props = {
   onClose?: () => void;
   busy?: boolean;
   side?: "top" | "bottom";
-  variant?: "pill" | "plain";
+  variant?: "pill" | "plain" | "ghost";
 };
 
 const MENU_WIDTH = 288;
@@ -46,6 +51,13 @@ export function AccessPicker({
   variant = "pill",
 }: Props) {
   const [open, setOpen] = useState(false);
+  const accessCycleTokens = useSyncExternalStore(
+    subscribeKeybindings,
+    () =>
+      keybindingShortcutTokens("Composer: Cycle Access Mode", "Shift+Tab") ??
+      "",
+    () => "Shift+Tab",
+  );
   const [active, setActive] = useState(() =>
     Math.max(0, RUNTIME_MODES.indexOf(value)),
   );
@@ -94,7 +106,7 @@ export function AccessPicker({
         data-access-picker-trigger
         title={`${RUNTIME_MODE_HINT[value]}${busy ? " Changes apply to the next turn." : ""}`}
         aria-label={RUNTIME_MODE_LABEL[value]}
-        aria-keyshortcuts="Shift+Tab"
+        aria-keyshortcuts={accessCycleTokens || undefined}
         aria-expanded={open}
         aria-haspopup="listbox"
         onMouseDown={(e) => e.preventDefault()}
@@ -106,13 +118,19 @@ export function AccessPicker({
           setOpen(true);
         }}
         className={
-          variant === "plain"
-            ? `-mx-1.5 flex h-7 max-w-52 items-center gap-2 rounded-md px-1.5 text-[12px] text-content/85 ${
-                open ? "bg-content/8" : "hover:bg-content/6"
+          variant === "ghost"
+            ? `flex h-7 max-w-52 items-center gap-1.5 rounded-full px-2 text-[12px] transition-colors ${
+                open
+                  ? "bg-content/[.08] text-content"
+                  : "text-content/65 hover:bg-content/[.06] hover:text-content"
               }`
-            : `flex h-6 max-w-52 items-center gap-1 rounded-md border border-content/15 bg-content/[.045] px-1.5 hover:bg-content/[.075] ${
-                open ? "bg-content/[.075] text-content" : "text-content"
-              }`
+            : variant === "plain"
+              ? `-mx-1.5 flex h-7 max-w-52 items-center gap-2 rounded-md px-1.5 text-[12px] text-content/85 ${
+                  open ? "bg-content/8" : "hover:bg-content/6"
+                }`
+              : `flex h-6 max-w-52 items-center gap-1 rounded-md border border-content/15 bg-content/[.045] px-1.5 hover:bg-content/[.075] ${
+                  open ? "bg-content/[.075] text-content" : "text-content"
+                }`
         }
       >
         <Icon
@@ -120,7 +138,7 @@ export function AccessPicker({
           strokeWidth={1.75}
         />
         <span
-          className={`min-w-0 truncate ${variant === "plain" ? "" : "text-[11px]"}`}
+          className={`min-w-0 truncate ${variant === "plain" || variant === "ghost" ? "" : "text-[11px]"}`}
         >
           {RUNTIME_MODE_LABEL[value]}
         </span>

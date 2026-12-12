@@ -36,6 +36,7 @@ import {
   type ApprovalDecision,
   type UserQuestionReply,
 } from "../../../integrations/harness";
+import { hasTextRunner } from "../../../integrations/harness/core/textHarness";
 import {
   looksLikeProject,
   type RecentProject,
@@ -237,6 +238,8 @@ export type SessionPaneProps = {
   onRemoveDraft: (sessionId: string, draftBlockId: string) => boolean | void;
   onStop: (sessionId: string) => void;
   onCompactContext: (sessionId: string) => boolean;
+  onExportSession?: (sessionId: string) => void;
+  onOpenStatuslineSettings?: () => void;
   onPlaceSessionInFolder: (
     sessionId: string,
     target: SessionFolderTarget,
@@ -388,6 +391,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
   onSubmit,
   onStop,
   onCompactContext,
+  onExportSession,
+  onOpenStatuslineSettings,
   onPlaceSessionInFolder,
   onDeleteQueuedMessage,
   onEditQueuedMessage,
@@ -857,7 +862,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
       cwd={session.cwd}
       executionCwd={workCwd}
       sessionId={session.id}
-      compactSupported={canCompactHarnessContext(session.harness)}
+      compactSupported={
+        canCompactHarnessContext(session.harness) || hasTextRunner()
+      }
       recents={recents}
       hideProjectPicker={composerProjectPickerHidden}
       hideBranchPicker={!!session.inboxAsk || managed || projectless}
@@ -950,6 +957,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onBtwCommand={btw.openWith}
       onStop={() => onStop(session.id)}
       onCompactContext={() => onCompactContext(session.id)}
+      onExportSession={
+        onExportSession ? () => onExportSession(session.id) : undefined
+      }
+      onOpenStatuslineSettings={onOpenStatuslineSettings}
+      sessionBlocks={session.blocks}
       onPlaceInFolder={(target) => onPlaceSessionInFolder(session.id, target)}
       queuedMessages={session.queuedMessages}
       queueStatus={session.queueStatus}

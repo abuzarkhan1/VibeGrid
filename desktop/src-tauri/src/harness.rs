@@ -4,7 +4,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -1068,7 +1068,7 @@ pub fn harness_spawn(
             Some(Arc::new(store))
         }
         Some(_) => {
-            return Err("Private Vibe storage is only supported for Codex app-server".into())
+            return Err("Private Vibe storage is only supported for Codex app-server".into());
         }
     };
 
@@ -2463,7 +2463,7 @@ fn resolve_harness_binary_override(provider: &str, binary_path: &str) -> Result<
         _ => {
             return Err(format!(
                 "Unsupported configured harness provider: {provider}"
-            ))
+            ));
         }
     };
     let path = resolve_configured_harness_binary(binary_path, provider, names)?;
@@ -3732,9 +3732,10 @@ mod tests {
         let (epoch, kill_all, _) = host.begin_spawn("s1");
         let (live, child) = live_child();
         let pid = live.pid;
-        assert!(host
-            .install_spawn("s1".into(), epoch, kill_all, live)
-            .is_none());
+        assert!(
+            host.install_spawn("s1".into(), epoch, kill_all, live)
+                .is_none()
+        );
         assert_eq!(host.get("s1").map(|live| live.pid), Some(pid));
         reap(child);
     }
@@ -3745,9 +3746,10 @@ mod tests {
         let (epoch, kill_all, _) = host.begin_spawn("s1");
         host.kill_session("s1");
         let (live, child) = live_child();
-        assert!(host
-            .install_spawn("s1".into(), epoch, kill_all, live)
-            .is_some());
+        assert!(
+            host.install_spawn("s1".into(), epoch, kill_all, live)
+                .is_some()
+        );
         assert!(host.get("s1").is_none());
         reap(child);
     }
@@ -3758,9 +3760,10 @@ mod tests {
         let (epoch, kill_all, _) = host.begin_spawn("s1");
         host.kill_all();
         let (live, child) = live_child();
-        assert!(host
-            .install_spawn("s1".into(), epoch, kill_all, live)
-            .is_some());
+        assert!(
+            host.install_spawn("s1".into(), epoch, kill_all, live)
+                .is_some()
+        );
         assert!(host.get("s1").is_none());
         reap(child);
     }
@@ -3896,9 +3899,10 @@ mod tests {
             let mut child = child;
             let _ = child.wait();
         });
-        assert!(host
-            .install_spawn("s1".into(), epoch, kill_all, live)
-            .is_none());
+        assert!(
+            host.install_spawn("s1".into(), epoch, kill_all, live)
+                .is_none()
+        );
         host.kill_all();
         let alive = tree_alive(pid);
         let _ = waiter.join();
@@ -4148,11 +4152,13 @@ mod tests {
             opencode_major_version(&cwd, paths.get("opencode").map(String::as_str)),
             Ok(2)
         );
-        assert!(resolve_mcp_binary(
-            "claude",
-            Some(&root.join("missing/claude").to_string_lossy())
-        )
-        .is_err());
+        assert!(
+            resolve_mcp_binary(
+                "claude",
+                Some(&root.join("missing/claude").to_string_lossy())
+            )
+            .is_err()
+        );
         assert!(resolve_mcp_binary("claude", paths.get("codex").map(String::as_str)).is_err());
         assert!(resolve_mcp_binary("pi", paths.get("claude").map(String::as_str)).is_err());
         std::fs::remove_dir_all(root).unwrap();
@@ -4255,11 +4261,10 @@ mod tests {
             Some(&codex_path)
         ));
         assert!(resolve_harness_binary_override("codex", &opencode.to_string_lossy()).is_err());
-        assert!(resolve_harness_binary_override(
-            "opencode",
-            &dir.join("missing").to_string_lossy()
-        )
-        .is_err());
+        assert!(
+            resolve_harness_binary_override("opencode", &dir.join("missing").to_string_lossy())
+                .is_err()
+        );
         assert!(resolve_harness_binary_override("codex", "codex").is_err());
         assert!(resolve_harness_binary_override("codex", &decoy.to_string_lossy()).is_err());
         assert!(

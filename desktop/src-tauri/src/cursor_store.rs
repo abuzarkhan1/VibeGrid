@@ -596,13 +596,15 @@ mod tests {
         assert_eq!(runs[0].steps[0].text, "Reviewing.");
         let revisions = HashMap::from([("child".to_owned(), runs[0].revision.clone())]);
         assert!(lookup_subagent_runs(&fixture.0, "parent", &ids, &revisions).is_empty());
-        assert!(lookup_subagent_runs(
-            &fixture.0,
-            "parent",
-            &["missing-call".into()],
-            &HashMap::new()
-        )
-        .is_empty());
+        assert!(
+            lookup_subagent_runs(
+                &fixture.0,
+                "parent",
+                &["missing-call".into()],
+                &HashMap::new()
+            )
+            .is_empty()
+        );
     }
 
     #[test]

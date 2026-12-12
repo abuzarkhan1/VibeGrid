@@ -1,8 +1,8 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use tauri::State;
 
-use crate::session_store::{now_millis, validate_id, SessionStore};
+use crate::session_store::{SessionStore, now_millis, validate_id};
 
 const LABEL_MAX: usize = 200;
 

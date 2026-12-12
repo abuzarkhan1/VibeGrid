@@ -225,6 +225,11 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
             role={failure ? "alert" : "status"}
             className="grid min-h-0 flex-1 place-items-center px-6 text-center"
           >
+            <img
+              src="/splash.png"
+              alt=""
+              className="size-18 object-contain"
+            />
             <p className="text-[13px] text-content/50">
               {failure ?? "Loading conversation…"}
             </p>

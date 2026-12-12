@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer } from "./Composer";
 import type { HarnessId, RuntimeMode } from "../model/session";
+import { saveKeybindingOverride } from "../../settings/model/settings";
 
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
@@ -23,6 +24,7 @@ describe("Composer permission cycling", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    localStorage.clear();
     vi.unstubAllGlobals();
   });
 
@@ -119,6 +121,48 @@ describe("Composer permission cycling", () => {
   it("advertises the shortcut on the access picker", async () => {
     await render("supervised", vi.fn());
 
+    expect(
+      container
+        .querySelector("[data-access-picker-trigger]")
+        ?.getAttribute("aria-keyshortcuts"),
+    ).toBe("Shift+Tab");
+  });
+
+  it("honours disabled and rebound access-cycle shortcuts", async () => {
+    saveKeybindingOverride("Composer: Cycle Access Mode", { disabled: true });
+    const onChange = vi.fn();
+    const disabled = await render("supervised", onChange);
+    expect(shiftTab(disabled)).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+
+    act(() =>
+      saveKeybindingOverride("Composer: Cycle Access Mode", {
+        shortcut: "Option+KeyM",
+      }),
+    );
+    const rebound = await render("supervised", onChange);
+    let dispatched = true;
+    act(() => {
+      rebound.focus();
+      dispatched = rebound.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "m",
+          code: "KeyM",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(dispatched).toBe(false);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("auto-accept-edits");
+    expect(
+      container
+        .querySelector("[data-access-picker-trigger]")
+        ?.getAttribute("aria-keyshortcuts"),
+    ).toBe("Alt+M");
+
+    act(() => saveKeybindingOverride("Composer: Cycle Access Mode", {}));
     expect(
       container
         .querySelector("[data-access-picker-trigger]")

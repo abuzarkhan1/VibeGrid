@@ -71,7 +71,7 @@ export type SettingsSection = {
  *   models       — providers' model rows.
  *   skills       — skills.
  *   usage        — usage.
- *   connectors   — Plugins in the project rail.
+ *   connectors   — Connectors in the project rail.
  *   integrations — inbox (GitHub, GitLab, Azure DevOps, Linear).
  *   connections  — connections.
  *   computer     — connections (a paired computer is configured there).
@@ -511,6 +511,18 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "sidebar compact icons hidden navigation layout",
   },
   {
+    id: "composer-frost",
+    section: "appearance",
+    label: "Winter composer frost",
+    keywords: "winter snow frost ice crystals composer seasonal effect",
+  },
+  {
+    id: "companion-pet",
+    section: "appearance",
+    label: "Companion pet",
+    keywords: "mascot pet 3d companion winter blob idle waving star composer home",
+  },
+  {
     id: "show-excluded-files",
     section: "appearance",
     label: "Show excluded files",
@@ -522,6 +534,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     label: "Nest agent-created threads",
     keywords:
       "sidebar nest child threads agent started sessions fold group tree",
+  },
+  {
+    id: "custom-statusline",
+    section: "appearance",
+    label: "Custom statusline",
+    keywords: "footer status bar template provider model branch context cost tokens",
   },
   {
     id: "chat-background",
@@ -565,6 +583,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     section: "chat",
     label: "Suggested replies",
     keywords: "prediction predict next message ghost text tab composer",
+  },
+  {
+    id: "auto-compact",
+    section: "chat",
+    label: "Auto-compact full conversations",
+    keywords: "compact context window threshold token limit summarize summary all providers",
   },
   {
     id: "cold-resume",
@@ -1002,6 +1026,42 @@ export function subscribeNotesEnabled(onStoreChange: () => void) {
     window.removeEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
 }
 
+const AUTO_COMPACT_ENABLED_KEY = "vibegrid.autoCompactEnabled";
+
+export const AUTO_COMPACT_ENABLED_DEFAULT = false;
+
+/** Fired on `window` when automatic compaction is toggled. */
+export const AUTO_COMPACT_ENABLED_CHANGE_EVENT =
+  "vibegrid:auto-compact-enabled-change";
+
+/**
+ * Offer compaction before an idle session's context window fills.
+ *
+ * Off by default: automatic compaction resets the provider thread and makes a
+ * one-shot model call, so it needs an explicit opt-in. Manual compaction is
+ * always available on every provider regardless of this setting.
+ */
+export function loadAutoCompactEnabled(): boolean {
+  return readFlag(AUTO_COMPACT_ENABLED_KEY) ?? AUTO_COMPACT_ENABLED_DEFAULT;
+}
+
+export function saveAutoCompactEnabled(value: boolean) {
+  writeFlag(AUTO_COMPACT_ENABLED_KEY, value);
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<boolean>(AUTO_COMPACT_ENABLED_CHANGE_EVENT, {
+      detail: value,
+    }),
+  );
+}
+
+export function subscribeAutoCompactEnabled(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(AUTO_COMPACT_ENABLED_CHANGE_EVENT, onStoreChange);
+  return () =>
+    window.removeEventListener(AUTO_COMPACT_ENABLED_CHANGE_EVENT, onStoreChange);
+}
+
 const COLD_RESUME_ENABLED_KEY = "vibegrid.coldResumeEnabled";
 
 export const COLD_RESUME_ENABLED_DEFAULT = false;
@@ -1386,6 +1446,8 @@ export const KEYBINDINGS: KeybindingRow[] = [
   { command: "App: Command Palette", keys: `${MOD}${SHIFT}P`, when: "Always" },
   { command: "App: Find in Files", keys: `${MOD}${SHIFT}F`, when: "Always" },
   { command: "App: Open Project", keys: `${MOD}O`, when: "Always" },
+  { command: "App: Inbox", keys: `${MOD}${SHIFT}I`, when: "Always" },
+  { command: "App: Notes", keys: `${MOD}${SHIFT}O`, when: "Always" },
   { command: "App: New Window", keys: `${MOD}${SHIFT}N`, when: "Always" },
   ...(IS_MAC
     ? [
@@ -1409,6 +1471,21 @@ export const KEYBINDINGS: KeybindingRow[] = [
     keys: `${MOD}${SHIFT}G`,
     when: "Draft session composer",
   },
+  {
+    command: "Composer: Cycle Access Mode",
+    keys: `${SHIFT}Tab`,
+    when: "composerFocus && !compact",
+  },
+  {
+    command: "Composer: Restore Queued Draft",
+    keys: `${ALT}↑`,
+    when: "composerFocus && hasQueuedMessages",
+  },
+  {
+    command: "Composer: Search Prompt History",
+    keys: `${CTRL}R`,
+    when: "composerFocus",
+  },
   { command: "View: Reload", keys: `${MOD}${SHIFT}R`, when: "Always" },
   { command: "View: Zoom In", keys: `${MOD}+`, when: "Always" },
   { command: "View: Zoom Out", keys: `${MOD}-`, when: "Always" },
@@ -1428,6 +1505,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
   { command: "Tab: Forward", keys: `${MOD}]`, when: "Always" },
   { command: "Tab: Activate 1–8", keys: `${MOD}1 … ${MOD}8`, when: "Always" },
   { command: "Tab: Activate Last", keys: `${MOD}9`, when: "Always" },
+  { command: "Session: New", keys: `${MOD}N`, when: "Always" },
   {
     command: "Session: Archive",
     keys: `${MOD}${SHIFT}A`,

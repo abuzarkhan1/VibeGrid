@@ -608,6 +608,11 @@ export type Session = {
   /** Context-window level reported by the harness. Absent until it reports. */
   context?: ContextUsage;
   /**
+   * Summary seeding a fresh provider thread after a VibeGrid-owned compaction.
+   * Wrapped into the next sent prompt, then cleared once that turn is accepted.
+   */
+  compactionBrief?: string;
+  /**
    * Composer switched providers, but the previous child is still live.
    * Handoff runs on the next send, not on picker change.
    */

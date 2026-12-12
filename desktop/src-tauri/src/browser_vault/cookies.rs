@@ -97,8 +97,8 @@ fn resolve_profile(source: CookieSource, profile_id: &str) -> Result<CookieProfi
 
 #[cfg(target_os = "macos")]
 fn install_on_main(app: &AppHandle, cookies: Vec<Cookie>) -> Result<(), String> {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     // If the main thread is too busy to even pick the work up in time, the
     // abandoned flag stops the closure from installing cookies after the
@@ -151,7 +151,7 @@ fn submit(
         MainThreadMarker, NSDate, NSHTTPCookie, NSMutableArray, NSMutableDictionary, NSString,
     };
     use std::sync::atomic::Ordering;
-    use vibegrid_app::browser_vault::cookies::{properties, PropertyValue};
+    use vibegrid_app::browser_vault::cookies::{PropertyValue, properties};
 
     let Some(mtm) = MainThreadMarker::new() else {
         return Err("Cookie import must run on the main thread.".into());

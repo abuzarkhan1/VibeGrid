@@ -11,8 +11,8 @@ use tauri::{AppHandle, Manager, State};
 #[cfg(test)]
 use crate::fs::GitDiffStats;
 use crate::fs::{
-    expand_home, git_checked, git_diff_files_for, path_to_js, resolve_repo_path, GitChangedFile,
-    GitDiffIndex, MAX_TEXT_FILE_BYTES,
+    GitChangedFile, GitDiffIndex, MAX_TEXT_FILE_BYTES, expand_home, git_checked,
+    git_diff_files_for, path_to_js, resolve_repo_path,
 };
 
 const MAX_SNAPSHOT_FILES: usize = 500;
@@ -2158,10 +2158,12 @@ mod tests {
 
         std::fs::write(source.0.join("unreported.txt"), "unknown\n").unwrap();
         assert!(!store.cleanup_safe("worker", &from).unwrap());
-        assert!(store
-            .apply("worker", &from, &to)
-            .unwrap_err()
-            .contains("not captured"));
+        assert!(
+            store
+                .apply("worker", &from, &to)
+                .unwrap_err()
+                .contains("not captured")
+        );
     }
 
     #[test]

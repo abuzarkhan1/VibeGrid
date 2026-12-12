@@ -4,8 +4,8 @@
 //! address, a uuid, a user path or a number cannot identify anyone, and the
 //! panic message itself is never read. Sharing is opt-in through the crash
 //! consent flag, which is independent of analytics.
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use ring::signature::{UnparsedPublicKey, ED25519};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -601,9 +601,11 @@ mod tests {
             .collect::<Vec<_>>();
         let normalized = normalize_frames(&frames);
         assert_eq!(normalized.len(), MAX_FRAMES);
-        assert!(normalized
-            .iter()
-            .all(|frame| frame.chars().count() <= MAX_OUTPUT_CHARS));
+        assert!(
+            normalized
+                .iter()
+                .all(|frame| frame.chars().count() <= MAX_OUTPUT_CHARS)
+        );
         assert!(normalized.iter().all(|frame| !frame.is_empty()));
     }
 

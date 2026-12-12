@@ -1,8 +1,8 @@
 //! Mono-only transcripts. Ordinary sessions continue to use blocks_json.
 //! Turn boundaries have their own index, so opening a chat never scans old blocks.
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::State;
 
 use crate::session_store::{self, SessionRecord, SessionStore, SessionSummary, SessionUpsert};
@@ -454,8 +454,8 @@ pub fn vibe_session_upsert(
 mod tests {
     use super::*;
     use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn upsert(
         conn: &Connection,
@@ -638,9 +638,11 @@ mod tests {
         )
         .unwrap();
         migrate_transcript(&conn, "mono").unwrap();
-        assert!(session_store::get_session_metadata(&conn, "mono")
-            .unwrap()
-            .is_some());
+        assert!(
+            session_store::get_session_metadata(&conn, "mono")
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(page(&conn, "mono", None, None).unwrap().blocks.len(), 20);
         assert!(
             steps.load(Ordering::Relaxed) < 2_000,

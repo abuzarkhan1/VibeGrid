@@ -4,9 +4,9 @@
 //! running, and a hidden window drops off the taskbar, so without this the
 //! windows would be unreachable.
 
+use tauri::AppHandle;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::AppHandle;
 
 const SHOW: &str = "tray_show";
 const QUIT: &str = "tray_quit";

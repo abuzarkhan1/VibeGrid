@@ -1,5 +1,5 @@
-import { modelCost } from "./usageCost";
-import type { ModelRow, UsageFilter } from "./usageApi";
+import { modelCost, turnCost } from "./usageCost";
+import type { ModelRow, TurnUsageRow, UsageFilter } from "./usageApi";
 import type { SeriesGranularity, UsageSnapshot } from "./usageData";
 
 export type UsageExportMeta = {
@@ -101,6 +101,7 @@ export function usageExportJson(
       providers: snapshot.providerRows,
       series: snapshot.seriesRows,
       models: snapshot.modelRows,
+      turns: snapshot.turnRows,
       costSeries: snapshot.costRows,
       topSessions: snapshot.topSessions,
       topProjects: snapshot.topProjects,
@@ -117,7 +118,59 @@ export function usageExportJson(
 export function usageExportFileName(
   meta: UsageExportMeta,
   extension: "csv" | "json",
+  scope: "summary" | "turns" = "summary",
 ): string {
   const date = new Date(meta.generatedAt).toISOString().slice(0, 10);
-  return `vibegrid-usage-${date}.${extension}`;
+  return scope === "turns"
+    ? `vibegrid-usage-turns-${date}.${extension}`
+    : `vibegrid-usage-${date}.${extension}`;
+}
+
+const TURN_CSV_COLUMNS = [
+  "started_at",
+  "provider",
+  "model",
+  "session_id",
+  "session_title",
+  "project",
+  "duration_ms",
+  "tokens_per_second",
+  "input_tokens",
+  "output_tokens",
+  "cache_read_tokens",
+  "cache_write_tokens",
+  "total_tokens",
+  "cache_hit_percent",
+  "estimated_cost_usd",
+  "reported_cost_usd",
+  "attribution",
+] as const;
+
+export function usageTurnsExportCsv(rows: TurnUsageRow[]): string {
+  const lines = [TURN_CSV_COLUMNS.join(",")];
+  for (const row of rows) {
+    const { estimatedCostUsd: estimated } = turnCost(row);
+    lines.push(
+      [
+        new Date(row.startedAt).toISOString(),
+        csvField(row.provider),
+        csvField(row.modelId),
+        csvField(row.sessionId),
+        csvField(row.sessionTitle ?? ""),
+        csvField(row.project ?? ""),
+        row.durationMs != null ? numberField(row.durationMs) : "",
+        row.tokensPerSecond > 0 ? decimalField(row.tokensPerSecond) : "",
+        numberField(row.inputTokens),
+        numberField(row.outputTokens),
+        numberField(row.cacheReadTokens),
+        numberField(row.cacheWriteTokens),
+        numberField(row.totalTokens),
+        row.cacheHit != null ? decimalField(row.cacheHit) : "",
+        costField(estimated),
+        reportedField(row.reportedCostUsd ?? 0),
+        csvField(row.attribution),
+      ].join(","),
+    );
+  }
+  return `${lines.join("\n")}\n`;
 }

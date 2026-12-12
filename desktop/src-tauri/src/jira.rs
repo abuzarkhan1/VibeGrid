@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
@@ -951,10 +951,12 @@ mod tests {
 
     #[test]
     fn rejects_stalled_project_pagination() {
-        assert!(fetch_jira_projects(|_| Ok(json!({
-            "isLast": false, "values": []
-        })))
-        .is_err());
+        assert!(
+            fetch_jira_projects(|_| Ok(json!({
+                "isLast": false, "values": []
+            })))
+            .is_err()
+        );
     }
 
     #[test]
@@ -990,7 +992,16 @@ mod tests {
     #[test]
     fn issue_jql_combines_filters() {
         assert_eq!(
-            issue_jql(true, "open", &[" 10000 ".into(), "".into(), "10001".into(), "x) OR (1".into()]),
+            issue_jql(
+                true,
+                "open",
+                &[
+                    " 10000 ".into(),
+                    "".into(),
+                    "10001".into(),
+                    "x) OR (1".into()
+                ]
+            ),
             "assignee = currentUser() AND project in (10000, 10001) AND statusCategory != Done ORDER BY updated DESC"
         );
         assert_eq!(

@@ -22,13 +22,13 @@
 //! failing to launch.
 
 use std::collections::HashSet;
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{CString, c_char, c_int, c_void};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use vibegrid_app::computer_use::{
-    deny_reason, ActionInput, ActionKind, ComputerUseError, ObservedWindow, ScreenBounds,
-    TargetWindow, UiElement,
+    ActionInput, ActionKind, ComputerUseError, ObservedWindow, ScreenBounds, TargetWindow,
+    UiElement, deny_reason,
 };
 
 use crate::computer_use::ObservationBackend;
@@ -1885,12 +1885,14 @@ mod tests {
         assert_eq!(root_child_for_target(1, 2, parents), Ok(2));
         assert!(root_child_for_target(1, 1, parents).is_err());
         assert!(root_child_for_target(1, 8, parents).is_err());
-        assert!(root_child_for_target(1, 4, |window| match window {
-            4 => Some(3),
-            3 => Some(4),
-            _ => None,
-        })
-        .is_err());
+        assert!(
+            root_child_for_target(1, 4, |window| match window {
+                4 => Some(3),
+                3 => Some(4),
+                _ => None,
+            })
+            .is_err()
+        );
     }
 
     #[test]
@@ -2043,15 +2045,17 @@ mod tests {
                 80,
             )
             .unwrap();
-            assert!(ensure_pointer_target(
-                &connection,
-                &backend.xlib,
-                client,
-                observed.bounds.as_ref().unwrap(),
-                70,
-                50,
-            )
-            .is_err());
+            assert!(
+                ensure_pointer_target(
+                    &connection,
+                    &backend.xlib,
+                    client,
+                    observed.bounds.as_ref().unwrap(),
+                    70,
+                    50,
+                )
+                .is_err()
+            );
         }
         {
             let connection = backend.connection().unwrap();

@@ -7,7 +7,7 @@ export const APP_VIEW_LABELS = {
   board: "Board",
   automations: "Automations",
   agents: "Agents",
-  plugins: "Plugins",
+  plugins: "Connectors",
   usage: "Usage & Analytics",
 } as const;
 

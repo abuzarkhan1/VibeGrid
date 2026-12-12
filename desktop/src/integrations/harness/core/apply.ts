@@ -26,6 +26,7 @@ import { resolveModel } from "../../../features/sessions/model/models";
 import type { HarnessEvent } from "./types";
 import { usageLimitFromError } from "../../../features/sessions/model/usageLimit";
 import { normalizeBackgroundTasks } from "../../../features/sessions/model/backgroundTasks";
+import { runawayNotice, runawayVerdict } from "../../../features/sessions/model/runawayGuard";
 
 /** Apply one delivery batch without copying the transcript for every token. */
 export function applyHarnessEvents(
@@ -33,9 +34,30 @@ export function applyHarnessEvents(
   events: readonly HarnessEvent[],
 ): Session {
   let next = session;
+  let toolFinished = false;
   for (let index = 0; index < events.length; index++) {
     const event = events[index];
     if (event.type !== "message.delta" && event.type !== "reasoning.delta") {
+      // Evaluate once comparable arguments arrive or a tool call finishes/fails,
+      // skipping token-only batches where nothing in the tool trail changed.
+      const hasPreviewTarget = Boolean(
+        event.type === "tool.updated" || event.type === "tool.started"
+          ? event.preview?.path ||
+              event.preview?.query ||
+              (event.preview?.kind === "shell" && event.preview.title) ||
+              event.paths?.length
+          : false,
+      );
+      if (
+        (event.type === "tool.updated" &&
+          (event.detail ||
+            hasPreviewTarget ||
+            event.status === "completed" ||
+            event.status === "failed")) ||
+        (event.type === "tool.started" && hasPreviewTarget)
+      ) {
+        toolFinished = true;
+      }
       next = applyHarnessEvent(next, event);
       continue;
     }
@@ -53,7 +75,25 @@ export function applyHarnessEvents(
       true,
     );
   }
-  return next;
+  return toolFinished ? reportRunaway(next) : next;
+}
+
+/** The status key the guard owns, so a repeat replaces one line, not many. */
+export const RUNAWAY_STATUS_KEY = "runaway-guard";
+
+/**
+ * Say once that the agent may be looping, and say nothing once it stops.
+ *
+ * It warns rather than interrupts: a heuristic that killed the turn would throw
+ * away real work, and a repeated poll is often legitimate.
+ */
+function reportRunaway(session: Session): Session {
+  const verdict = runawayVerdict(session);
+  return applyHarnessEvent(session, {
+    type: "status",
+    key: RUNAWAY_STATUS_KEY,
+    text: verdict ? runawayNotice(verdict) : "",
+  });
 }
 
 export function applyHarnessEvent(

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
-use super::policy::{ToolError, ACCESS_OFF, HIDDEN, NO_PANE, TAKEN_OVER};
+use super::policy::{ACCESS_OFF, HIDDEN, NO_PANE, TAKEN_OVER, ToolError};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

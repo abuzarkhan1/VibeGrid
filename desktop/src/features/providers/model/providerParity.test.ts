@@ -97,8 +97,20 @@ const EXPECTED_PARITY = {
     accounts: false,
     accountProfiles: false,
   },
-  kimi: { forkMode: null, steering: false, additionalFolders: false, accounts: false, accountProfiles: false },
-  commandcode: { forkMode: null, steering: false, additionalFolders: false, accounts: false, accountProfiles: false },
+  kimi: {
+    forkMode: null,
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
+  commandcode: {
+    forkMode: null,
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
   devin: {
     forkMode: null,
     steering: false,

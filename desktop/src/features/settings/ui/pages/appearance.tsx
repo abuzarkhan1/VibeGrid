@@ -44,6 +44,14 @@ import {
   saveNestAgentCreatedThreads,
   useNestAgentCreatedThreads,
 } from "../../model/displayPrefs";
+import {
+  CUSTOM_STATUSLINE_MAX,
+  formatCustomStatusline,
+  saveCustomStatusline,
+  STATUSLINE_PRESETS,
+  STATUSLINE_TOKENS,
+  useCustomStatusline,
+} from "../../model/statusline";
 import { Group, Row, Toggle } from "../settingsPrimitives";
 import { Select } from "../settingsSelect";
 
@@ -55,6 +63,7 @@ export function AppearancePage({
   appearance: AppearanceSettings;
 }) {
   const lightScheme = useColorScheme() === "light";
+  const glassTheme = appearance.themePreference === "glass";
   const nestAgentCreatedThreads = useNestAgentCreatedThreads();
 
   return (
@@ -77,6 +86,7 @@ export function AppearancePage({
               { value: "system", label: "System" },
               { value: "dark", label: "Dark" },
               { value: "light", label: "Light" },
+              { value: "glass", label: "Glass" },
             ]}
             onChange={appearance.onThemePreference}
           />
@@ -128,9 +138,11 @@ export function AppearancePage({
           id="dark-lightness"
           label="Dark-mode lightness"
           description={
-            lightScheme
-              ? "This only affects dark mode. Your dark-mode value is preserved."
-              : "Base brightness of the dark theme. Lower values are darker; zero is true black."
+            glassTheme
+              ? "Glass floats over a curated dark liquid-glass wallpaper instead of a solid lightness base."
+              : lightScheme
+                ? "This only affects dark mode. Your dark-mode value is preserved."
+                : "Base brightness of the dark theme. Lower values are darker; zero is true black."
           }
         >
           <Slider
@@ -140,7 +152,7 @@ export function AppearancePage({
             min={THEME_DARK_LIGHTNESS_MIN}
             max={THEME_DARK_LIGHTNESS_MAX}
             onChange={appearance.onDarkLightness}
-            disabled={lightScheme}
+            disabled={lightScheme || glassTheme}
           />
         </Row>
       </Group>
@@ -200,6 +212,28 @@ export function AppearancePage({
           />
         </Row>
         <Row
+          id="composer-frost"
+          label="Winter composer frost"
+          description="Adds falling snow, a top snow ridge, and frosted ice corners to the chat composer."
+        >
+          <Toggle
+            label="Winter composer frost"
+            on={appearance.composerFrost}
+            onChange={appearance.onComposerFrost}
+          />
+        </Row>
+        <Row
+          id="companion-pet"
+          label="Companion pet"
+          description="Shows the winter mascot climbing onto the composer to wave hello."
+        >
+          <Toggle
+            label="Companion pet"
+            on={appearance.companionPet}
+            onChange={appearance.onCompanionPet}
+          />
+        </Row>
+        <Row
           id="show-excluded-files"
           label="Show excluded files"
           description="Include files ignored by Git in the explorer."
@@ -221,6 +255,7 @@ export function AppearancePage({
             onChange={saveNestAgentCreatedThreads}
           />
         </Row>
+        <CustomStatuslineRow />
       </Group>
 
       <Group title="Terminal">
@@ -246,6 +281,104 @@ export function AppearancePage({
         </Row>
       </Group>
     </>
+  );
+}
+
+function CustomStatuslineRow() {
+  const saved = useCustomStatusline();
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
+
+  const preview = draft.trim()
+    ? formatCustomStatusline(draft, {
+        harness: "claude",
+        model: "claude-sonnet-4-5",
+        branch: "main",
+        cwd: "~/project",
+        runtimeMode: "auto",
+        context: { used: 42_000, window: 200_000 },
+        blocks: [
+          {
+            id: "sample",
+            role: "user",
+            text: "hi",
+            turnMetrics: {
+              inputTokens: 1200,
+              outputTokens: 340,
+              reportedCostUsd: 0.014,
+            },
+          },
+        ],
+      })
+    : "";
+
+  const commit = (next: string) => {
+    const trimmed = next.trim();
+    const persisted = saveCustomStatusline(trimmed);
+    setDraft(persisted);
+  };
+
+  return (
+    <Row
+      id="custom-statusline"
+      label="Custom statusline"
+      description="Optional template rendered in the bottom footer (or use /statusline). Tokens: {provider}, {model}, {branch}, {project}, {context}, {turns}, {tokens}, {cost}, {mode}."
+    >
+      <div className="flex w-72 max-w-full flex-col items-end gap-1.5">
+        <input
+          type="text"
+          aria-label="Custom statusline template"
+          value={draft}
+          maxLength={CUSTOM_STATUSLINE_MAX}
+          placeholder="Off (e.g. {provider} · {model} · {branch})"
+          spellCheck={false}
+          onChange={(event) => {
+            setDraft(event.target.value);
+          }}
+          onBlur={() => commit(draft)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit(draft);
+              event.currentTarget.blur();
+            } else if (event.key === "Escape") {
+              setDraft(saved);
+              saveCustomStatusline(saved);
+              event.currentTarget.blur();
+            }
+          }}
+          className="h-8 w-full rounded-md border border-content/10 bg-content/[0.04] px-2 font-mono text-[11px] text-content outline-none placeholder:font-sans placeholder:text-content-muted focus:border-content/20"
+        />
+        <div className="flex flex-wrap justify-end gap-1">
+          {STATUSLINE_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                setDraft(preset.template);
+                saveCustomStatusline(preset.template);
+              }}
+              className={`rounded border px-1.5 py-0.5 text-[10px] transition-colors ${
+                draft.trim() === preset.template
+                  ? "border-content/30 bg-content/12 text-content"
+                  : "border-content/10 text-content-muted hover:bg-content/8 hover:text-content"
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        {preview ? (
+          <div
+            data-statusline-preview
+            title={STATUSLINE_TOKENS.join(" ")}
+            className="max-w-full truncate font-mono text-[10px] text-content-muted"
+          >
+            Preview: {preview}
+          </div>
+        ) : null}
+      </div>
+    </Row>
   );
 }
 

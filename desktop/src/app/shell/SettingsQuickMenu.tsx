@@ -22,6 +22,7 @@ const THEMES: { value: ThemePreference; label: string }[] = [
   { value: "system", label: "System" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
+  { value: "glass", label: "Liquid Glass" },
 ];
 const ITEM = "flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[13px] text-content hover:bg-selection focus-visible:bg-selection focus-visible:outline-none";
 

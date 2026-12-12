@@ -6,8 +6,8 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc, Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
 
@@ -285,7 +285,9 @@ fn powershell_encoded(script: &str) -> String {
 fn powershell_reader() -> String {
     // Prefer this shell's built-in modules if the SSH environment inherited
     // PowerShell 7 module paths through an intermediate process.
-    powershell_encoded("$env:PSModulePath = $PSHOME + '\\Modules;' + $env:PSModulePath; $ErrorActionPreference = 'Stop'; [Console]::InputEncoding = [Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); try { & ([ScriptBlock]::Create([Console]::In.ReadToEnd())) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }")
+    powershell_encoded(
+        "$env:PSModulePath = $PSHOME + '\\Modules;' + $env:PSModulePath; $ErrorActionPreference = 'Stop'; [Console]::InputEncoding = [Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); try { & ([ScriptBlock]::Create([Console]::In.ReadToEnd())) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
+    )
 }
 
 pub fn run_script(
@@ -426,8 +428,14 @@ pub fn upgrade_script(platform: HostPlatform, port: u16) -> String {
 
 pub fn pairing_script(platform: HostPlatform, name: &str) -> String {
     match platform {
-        HostPlatform::Unix => format!("set -eu\n\"$HOME/.vibegrid-host/bin/vibegrid-host\" pair --name {} --json\n", shell_quote(name)),
-        HostPlatform::Windows => format!("$ErrorActionPreference = 'Stop'\n$base = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.vibegrid-host'\n$runtime = [IO.File]::ReadAllText((Join-Path $base 'runtime-path')).Trim()\n& (Join-Path $runtime 'node.exe') (Join-Path $runtime 'host.mjs') pair --name {} --json\nif ($LASTEXITCODE -ne 0) {{ throw 'Host pairing failed.' }}\n", powershell_quote(name)),
+        HostPlatform::Unix => format!(
+            "set -eu\n\"$HOME/.vibegrid-host/bin/vibegrid-host\" pair --name {} --json\n",
+            shell_quote(name)
+        ),
+        HostPlatform::Windows => format!(
+            "$ErrorActionPreference = 'Stop'\n$base = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.vibegrid-host'\n$runtime = [IO.File]::ReadAllText((Join-Path $base 'runtime-path')).Trim()\n& (Join-Path $runtime 'node.exe') (Join-Path $runtime 'host.mjs') pair --name {} --json\nif ($LASTEXITCODE -ne 0) {{ throw 'Host pairing failed.' }}\n",
+            powershell_quote(name)
+        ),
     }
 }
 
@@ -813,8 +821,10 @@ mod tests {
             upgrade_script(HostPlatform::Unix, 3774).starts_with("VIBEGRID_HOST_FORCE_UPGRADE=1")
         );
         assert!(!upgrade_script(HostPlatform::Unix, 3774).contains('\r'));
-        assert!(upgrade_script(HostPlatform::Windows, 3774)
-            .starts_with("$env:VIBEGRID_HOST_FORCE_UPGRADE = '1'"));
+        assert!(
+            upgrade_script(HostPlatform::Windows, 3774)
+                .starts_with("$env:VIBEGRID_HOST_FORCE_UPGRADE = '1'")
+        );
     }
     #[test]
     fn remote_platform_probe_handles_cmd_powershell_and_unix() {

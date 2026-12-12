@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn migration_cannot_restore_a_stale_secret_after_write_or_delete() {
-        use std::sync::{mpsc, Arc, Mutex};
+        use std::sync::{Arc, Mutex, mpsc};
         use std::thread;
         for deleting in [false, true] {
             let dir =

@@ -280,3 +280,34 @@ describe("UsageFooter terminal control", () => {
     expect(onToggleProjectTerminal).not.toHaveBeenCalled();
   });
 });
+
+describe("UsageFooter custom statusline", () => {
+  it("renders evaluated statusline content when configured and reacts to updates", async () => {
+    const { saveCustomStatusline } = await import(
+      "../../features/settings/model/statusline"
+    );
+    saveCustomStatusline("{provider} · {model} · {branch}");
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        createElement(UsageFooter, {
+          providers: [],
+          session: {
+            id: "s1",
+            harness: "claude",
+            model: "claude-sonnet-4-5",
+            branch: "feat/tier-1",
+          },
+          onOpenStatuslineSettings: vi.fn(),
+        }),
+      );
+    });
+    const el = container.querySelector("[data-custom-statusline]");
+    expect(el?.textContent).toBe("Claude Code · claude-sonnet-4-5 · feat/tier-1");
+
+    await act(async () => {
+      saveCustomStatusline("");
+    });
+    expect(container.querySelector("[data-custom-statusline]")).toBeNull();
+  });
+});

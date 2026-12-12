@@ -11,9 +11,9 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
-use base64::engine::general_purpose::STANDARD as BASE64;
-#[cfg(target_os = "macos")]
 use base64::Engine as _;
+#[cfg(target_os = "macos")]
+use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
@@ -30,9 +30,9 @@ use vibegrid_app::computer_use::ActionDelivery;
 #[cfg(any(target_os = "macos", test))]
 use vibegrid_app::computer_use::ScreenBounds;
 use vibegrid_app::computer_use::{
-    deny_reason, validate_grant_request, ActionExecutor, ActionInput, ActionKind, ActionPermit,
-    ActionRequest, AuthorizationState, AuthorizationStatus, ComputerUseError, Grant, GrantRequest,
-    Observation, ObservationContent, ObservedWindow, TargetWindow, UiElement,
+    ActionExecutor, ActionInput, ActionKind, ActionPermit, ActionRequest, AuthorizationState,
+    AuthorizationStatus, ComputerUseError, Grant, GrantRequest, Observation, ObservationContent,
+    ObservedWindow, TargetWindow, UiElement, deny_reason, validate_grant_request,
 };
 
 const APPROVAL_TTL_MS: u64 = 30_000;
@@ -1025,8 +1025,8 @@ fn map_appsnap_error(error: AppSnapError) -> ComputerUseError {
 #[cfg(target_os = "macos")]
 mod macos_backend {
     use super::*;
-    use objc2::rc::autoreleasepool;
     use objc2::MainThreadMarker;
+    use objc2::rc::autoreleasepool;
     use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSScreen};
     use objc2_application_services::{AXError, AXUIElement};
     use objc2_core_foundation::{CFBoolean, CFRetained, CFString, CGPoint};
@@ -1036,7 +1036,7 @@ mod macos_backend {
     };
     use objc2_foundation::{NSDate, NSRunLoop};
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{mpsc, Mutex};
+    use std::sync::{Mutex, mpsc};
     use std::time::{Duration, Instant};
 
     #[derive(Clone)]
@@ -3100,7 +3100,7 @@ fn action_kind_label(kind: ActionKind) -> &'static str {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-    use std::sync::{mpsc, Arc};
+    use std::sync::{Arc, mpsc};
 
     const OWN_PID: i32 = 100;
 
@@ -3301,11 +3301,12 @@ mod tests {
             .unwrap();
         assert_eq!(host.release_for_agent("agent:session-a", "session-a"), 1);
         assert!(!host.listing_allowed("agent:session-a"));
-        assert!(host
-            .status_for_agent("agent:session-a", "session-a")
-            .authorization
-            .grants
-            .is_empty());
+        assert!(
+            host.status_for_agent("agent:session-a", "session-a")
+                .authorization
+                .grants
+                .is_empty()
+        );
     }
 
     #[test]
@@ -3427,10 +3428,11 @@ mod tests {
 
         host.approve_listing(caller, host.authorization_generation())
             .unwrap();
-        assert!(host
-            .find_window_for_agent(caller, &target())
-            .unwrap()
-            .is_some());
+        assert!(
+            host.find_window_for_agent(caller, &target())
+                .unwrap()
+                .is_some()
+        );
 
         host.kill();
         assert_eq!(
@@ -3513,16 +3515,20 @@ mod tests {
         second_started_rx
             .recv_timeout(std::time::Duration::from_secs(2))
             .unwrap();
-        assert!(second_done_rx
-            .recv_timeout(std::time::Duration::from_millis(200))
-            .is_err());
+        assert!(
+            second_done_rx
+                .recv_timeout(std::time::Duration::from_millis(200))
+                .is_err()
+        );
         release_tx.send(()).unwrap();
         assert!(first.join().unwrap().is_ok());
         assert!(second.join().is_ok());
-        assert!(second_done_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap()
-            .is_ok());
+        assert!(
+            second_done_rx
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap()
+                .is_ok()
+        );
     }
 
     #[test]

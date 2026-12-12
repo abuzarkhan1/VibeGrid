@@ -83,4 +83,20 @@ describe("appearance submenu", () => {
     document.documentElement.classList.remove("theme-light");
     localStorage.removeItem("vibegrid.colorScheme");
   });
+  it("applies and clears the Liquid Glass theme from the submenu", async () => {
+    localStorage.setItem("vibegrid.colorScheme", "dark");
+    await act(async () => root.render(createElement(SettingsQuickMenu, { onOpenSettings: vi.fn(), onSelectSection: vi.fn() })));
+    await act(async () => host.querySelector("button")!.click());
+    const appearance = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((button) => button.textContent === "Appearance")!;
+    await act(async () => appearance.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    const submenu = document.querySelector('[role="menu"][aria-label="Appearance"]')!;
+    const glass = Array.from(submenu.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === "Liquid Glass")!;
+    expect(glass).toBeTruthy();
+    await act(async () => glass.click());
+    expect(localStorage.getItem("vibegrid.colorScheme")).toBe("glass");
+    expect(document.documentElement.classList.contains("theme-glass")).toBe(true);
+    expect(document.documentElement.classList.contains("theme-light")).toBe(false);
+    document.documentElement.classList.remove("theme-glass");
+    localStorage.removeItem("vibegrid.colorScheme");
+  });
 });

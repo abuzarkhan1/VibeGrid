@@ -1,14 +1,14 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::browser::{BrowserHost, webviews::BrowserWebviews};
 use crate::browser::{popup, webmcp};
-use crate::browser::{webviews::BrowserWebviews, BrowserHost};
 
 const PANE: &str = "runtime-proof-pane";
 const SESSION: &str = "runtime-proof-session";
@@ -93,7 +93,9 @@ impl Server {
                     log.push((path.clone(), cookie));
                 }
                 let body = match path.as_str() {
-                    "/opener" => "<!doctype html><title>Popup proof</title><button id='open'>Open sign in</button><script>document.cookie='vibegrid_popup_probe=1; Path=/; SameSite=Lax';</script>",
+                    "/opener" => {
+                        "<!doctype html><title>Popup proof</title><button id='open'>Open sign in</button><script>document.cookie='vibegrid_popup_probe=1; Path=/; SameSite=Lax';</script>"
+                    }
                     "/consent" => "<!doctype html><title>Consent</title><h1>Consent</h1>",
                     "/callback" => "<!doctype html><title>Returned</title><h1>Returned</h1>",
                     _ => "<!doctype html><title>Not found</title>",

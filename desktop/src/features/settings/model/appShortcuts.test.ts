@@ -32,9 +32,20 @@ describe("resolveAppShortcut", () => {
     expect(resolveAppShortcut(key({ key: "i", metaKey: true }))).toBe(
       "App: Toggle Mono",
     );
+    // Shift modifies the chord rather than repeating it: Mod+Shift+I opens the
+    // inbox and must never toggle the mono.
     expect(
       resolveAppShortcut(key({ key: "I", metaKey: true, shiftKey: true })),
-    ).toBeNull();
+    ).not.toBe("App: Toggle Mono");
+  });
+
+  it("opens the inbox and notes with Mod+Shift+I and Mod+Shift+O", () => {
+    expect(
+      resolveAppShortcut(key({ key: "i", metaKey: true, shiftKey: true })),
+    ).toBe("App: Inbox");
+    expect(
+      resolveAppShortcut(key({ key: "o", metaKey: true, shiftKey: true })),
+    ).toBe("App: Notes");
   });
 
   it("resolves the default app chords", () => {

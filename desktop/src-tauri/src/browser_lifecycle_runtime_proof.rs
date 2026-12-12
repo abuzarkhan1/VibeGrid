@@ -1,14 +1,14 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::browser::{BrowserHost, webviews::BrowserWebviews};
 use crate::browser::{popup, webmcp};
-use crate::browser::{webviews::BrowserWebviews, BrowserHost};
 
 const SESSION: &str = "lifecycle-runtime-proof-session";
 const ACTIVE: &str = "lifecycle-active";

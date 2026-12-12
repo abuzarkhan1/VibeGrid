@@ -5,11 +5,11 @@ use std::collections::HashMap;
 #[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "macos")]
+use tauri::Wry;
+#[cfg(target_os = "macos")]
 use tauri::menu::{
     AboutMetadata, CheckMenuItem, Menu, MenuItem, MenuItemBuilder, MenuItemKind, SubmenuBuilder,
 };
-#[cfg(target_os = "macos")]
-use tauri::Wry;
 use tauri::{AppHandle, Emitter};
 
 #[cfg(target_os = "macos")]
@@ -152,10 +152,11 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "new_terminal_tab" | "toggle_terminal" | "open_model_picker" | "open_settings" => {
             let _ = app.emit(id, ());
         }
-        // New Tab, Close Tab, Sidebar, Zoom, Reload, Command Palette, and Close All Tabs target
+        // New Session, New Tab, Close Tab, Sidebar, Zoom, Reload, Command Palette, and Close All Tabs target
         // one window: a broadcast would make every window act on a single menu click. New Tab and
         // Close Tab also open or close a dock terminal when that window's dock has focus.
-        "new_tab"
+        "new_session"
+        | "new_tab"
         | "close_tab"
         | "toggle_sidebar"
         | "toggle_session_sidebar"
@@ -248,8 +249,30 @@ fn build(
         "App: Search",
         overrides,
     )?;
-    let open_inbox = MenuItemBuilder::with_id("open_inbox", "Inbox").build(app)?;
-    let open_notes = MenuItemBuilder::with_id("open_notes", "Notes").build(app)?;
+    let open_inbox = menu_item(
+        app,
+        "open_inbox",
+        "Inbox",
+        "CmdOrCtrl+Shift+I",
+        "App: Inbox",
+        overrides,
+    )?;
+    let open_notes = menu_item(
+        app,
+        "open_notes",
+        "Notes",
+        "CmdOrCtrl+Shift+O",
+        "App: Notes",
+        overrides,
+    )?;
+    let new_session = menu_item(
+        app,
+        "new_session",
+        "New Session",
+        "CmdOrCtrl+N",
+        "Session: New",
+        overrides,
+    )?;
     let new_tab = menu_item(
         app,
         "new_tab",
@@ -466,6 +489,7 @@ fn build(
         .separator()
         .item(&autosave)
         .separator()
+        .item(&new_session)
         .item(&new_tab)
         .item(&new_terminal)
         .item(&new_terminal_tab)

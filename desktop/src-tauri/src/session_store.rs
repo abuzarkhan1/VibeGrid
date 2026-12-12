@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const MIGRATION_V1: &str = r#"
@@ -194,6 +194,9 @@ pub struct SessionUpsert {
     pub context_used: Option<i64>,
     #[serde(default)]
     pub context_window: Option<i64>,
+    /// Continuation brief produced by a VibeGrid-owned compaction; consumed on the next turn.
+    #[serde(default)]
+    pub compaction_brief: Option<String>,
     #[serde(default)]
     pub branch: Option<String>,
     #[serde(default)]
@@ -300,6 +303,8 @@ pub struct SessionRecord {
     pub context_used: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_brief: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1108,6 +1113,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         ("turn_state", "TEXT"),
         ("turn_state_at", "INTEGER"),
         ("fleet_json", "TEXT"),
+        ("compaction_brief", "TEXT"),
     ] {
         ensure_session_column(conn, column, decl)?;
     }
@@ -1651,6 +1657,11 @@ pub(crate) fn upsert_session_checked(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
+    let compaction_brief = session
+        .compaction_brief
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
 
     let has_user_message = has_user_block(&session.blocks);
     let is_draft = has_draft_block(&session.blocks);
@@ -1685,8 +1696,8 @@ pub(crate) fn upsert_session_checked(
            linked_work_item_json, provider_account_id, worktree_removed, is_draft,
            automation_id, queued_messages_json, queue_status, sidebar_hidden,
            source_session_id, creation_source, parent_session_id,
-           turn_state, turn_state_at, fleet_json
-         ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
+           turn_state, turn_state_at, fleet_json, compaction_brief
+         ) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31
            WHERE NOT EXISTS (
              SELECT 1 FROM deleted_sessions WHERE session_id = ?1
            )
@@ -1718,7 +1729,8 @@ pub(crate) fn upsert_session_checked(
            parent_session_id = excluded.parent_session_id,
            turn_state = excluded.turn_state,
            turn_state_at = excluded.turn_state_at,
-           fleet_json = excluded.fleet_json",
+           fleet_json = excluded.fleet_json,
+           compaction_brief = excluded.compaction_brief",
         params![
             session.id,
             cwd,
@@ -1750,6 +1762,7 @@ pub(crate) fn upsert_session_checked(
             session.turn_state,
             session.turn_state_at,
             fleet_json,
+            compaction_brief,
         ],
     )?;
     // The INSERT ... SELECT guard above is the atomic tombstone check: a
@@ -2535,6 +2548,7 @@ pub(crate) fn import_provider_session(
         queue_status: None,
         context_used: None,
         context_window: None,
+        compaction_brief: None,
         branch: None,
         worktree_cwd: None,
         worktree_removed: false,
@@ -2616,7 +2630,7 @@ fn get_session_record(
                 linked_work_item_json, provider_account_id, worktree_removed,
                 automation_id, queued_messages_json, queue_status, sidebar_hidden,
                 source_session_id, creation_source, parent_session_id,
-                turn_state, turn_state_at, fleet_json
+                turn_state, turn_state_at, fleet_json, compaction_brief
          FROM sessions
          WHERE id = ?1
            AND inbox_ask IS NULL
@@ -2667,6 +2681,7 @@ fn get_session_record(
                 queue_status: row.get(20)?,
                 context_used: row.get(11)?,
                 context_window: row.get(12)?,
+                compaction_brief: nonempty(row.get(28)?),
                 branch: row.get(13)?,
                 worktree_cwd: row.get(14)?,
                 worktree_removed: row.get::<_, i64>(17)? != 0,
@@ -2880,6 +2895,7 @@ mod tests {
             queue_status: None,
             context_used: None,
             context_window: None,
+            compaction_brief: None,
             branch: None,
             worktree_cwd: None,
             worktree_removed: false,
@@ -3093,10 +3109,12 @@ mod tests {
                 },
             )
             .unwrap();
-            assert!(result
-                .hits
-                .iter()
-                .any(|hit| hit.session_id == "fleet-pane-0" && hit.kind == "conversation"));
+            assert!(
+                result
+                    .hits
+                    .iter()
+                    .any(|hit| hit.session_id == "fleet-pane-0" && hit.kind == "conversation")
+            );
         }
     }
 
@@ -3718,6 +3736,24 @@ mod tests {
     }
 
     #[test]
+    fn compaction_brief_round_trips_and_clears() {
+        let store = SessionStore::open_in_memory().unwrap();
+        let conn = store.conn.lock().unwrap();
+        let mut row = sample("s1", "/tmp/a", "First");
+        row.compaction_brief = Some("  Keep the validator fix.  ".into());
+        upsert_session(&conn, &row).unwrap();
+        let stored = get_session(&conn, "s1").unwrap().unwrap();
+        assert_eq!(
+            stored.compaction_brief.as_deref(),
+            Some("Keep the validator fix.")
+        );
+        row.compaction_brief = None;
+        upsert_session(&conn, &row).unwrap();
+        let cleared = get_session(&conn, "s1").unwrap().unwrap();
+        assert_eq!(cleared.compaction_brief, None);
+    }
+
+    #[test]
     fn queued_messages_round_trip_and_clear_without_changing_the_transcript() {
         let store = SessionStore::open_in_memory().unwrap();
         let conn = store.conn.lock().unwrap();
@@ -3881,11 +3917,13 @@ mod tests {
         assert!(json.get("sourceSessionId").is_none());
         assert!(json.get("creationSource").is_none());
         assert!(json.get("parentSessionId").is_none());
-        assert!(get_session(&conn, "s1")
-            .unwrap()
-            .unwrap()
-            .source_session_id
-            .is_none());
+        assert!(
+            get_session(&conn, "s1")
+                .unwrap()
+                .unwrap()
+                .source_session_id
+                .is_none()
+        );
     }
 
     #[test]
@@ -4107,10 +4145,12 @@ mod tests {
             assert!(worker.orchestration_lead_id.is_none());
             assert!(worker.blocks[0].get("orchestrationLeadId").is_none());
             assert_eq!(worker.blocks[0]["text"], "Keep this transcript");
-            assert!(list_by_project(&conn, "/tmp/a")
-                .unwrap()
-                .iter()
-                .any(|row| row.id == id));
+            assert!(
+                list_by_project(&conn, "/tmp/a")
+                    .unwrap()
+                    .iter()
+                    .any(|row| row.id == id)
+            );
             assert!(list_linked(&conn).unwrap().iter().any(|row| row.id == id));
         }
         assert!(orchestration_summary(&conn, "lead").unwrap().is_none());
@@ -4710,10 +4750,12 @@ mod tests {
             },
         )
         .expect("unscoped search must not fail when the index was restored");
-        assert!(result
-            .hits
-            .iter()
-            .any(|hit| hit.session_id == "s1" && hit.kind == "conversation"));
+        assert!(
+            result
+                .hits
+                .iter()
+                .any(|hit| hit.session_id == "s1" && hit.kind == "conversation")
+        );
         drop(conn);
         drop(store);
         let _ = std::fs::remove_file(&path);
@@ -4751,9 +4793,10 @@ mod tests {
         .unwrap();
 
         assert!(result.hits.iter().any(|hit| hit.session_id == "s1"));
-        assert!(conn
-            .execute("UPDATE sessions SET title = 'nope' WHERE id = 's1'", [])
-            .is_err());
+        assert!(
+            conn.execute("UPDATE sessions SET title = 'nope' WHERE id = 's1'", [])
+                .is_err()
+        );
         drop(read_conn);
         drop(store);
         let _ = std::fs::remove_file(&path);
@@ -4792,18 +4835,24 @@ mod tests {
         .unwrap();
 
         assert!(result.truncated);
-        assert!(result
-            .hits
-            .iter()
-            .any(|hit| hit.session_id == "huge" && hit.kind == "conversation"));
-        assert!(!result
-            .hits
-            .iter()
-            .any(|hit| hit.session_id == "huge" && hit.kind == "message"));
-        assert!(result
-            .hits
-            .iter()
-            .any(|hit| hit.session_id == "small" && hit.kind == "message"));
+        assert!(
+            result
+                .hits
+                .iter()
+                .any(|hit| hit.session_id == "huge" && hit.kind == "conversation")
+        );
+        assert!(
+            !result
+                .hits
+                .iter()
+                .any(|hit| hit.session_id == "huge" && hit.kind == "message")
+        );
+        assert!(
+            result
+                .hits
+                .iter()
+                .any(|hit| hit.session_id == "small" && hit.kind == "message")
+        );
     }
 
     #[test]
@@ -4820,9 +4869,10 @@ mod tests {
             .unwrap()
             .map(|row| row.unwrap())
             .collect();
-        assert!(plan
-            .iter()
-            .any(|step| step.contains("USING INDEX sessions_cwd_cover_idx")));
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("USING INDEX sessions_cwd_cover_idx"))
+        );
         for step in &plan {
             if step.contains("sessions") {
                 assert!(step.contains("USING INDEX"), "table access: {step}");
@@ -4861,10 +4911,12 @@ mod tests {
         )
         .unwrap();
 
-        assert!(result
-            .hits
-            .iter()
-            .any(|hit| hit.session_id == "s1" && hit.kind == "conversation"));
+        assert!(
+            result
+                .hits
+                .iter()
+                .any(|hit| hit.session_id == "s1" && hit.kind == "conversation")
+        );
         assert!(!session_search_token_registered(owner));
     }
 
@@ -4961,10 +5013,12 @@ mod tests {
         )
         .unwrap();
 
-        assert!(result
-            .hits
-            .iter()
-            .any(|hit| hit.session_id == "s1" && hit.kind == "conversation"));
+        assert!(
+            result
+                .hits
+                .iter()
+                .any(|hit| hit.session_id == "s1" && hit.kind == "conversation")
+        );
         assert!(!session_search_token_registered(owner));
     }
 
@@ -5086,10 +5140,12 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(with_archived
-            .hits
-            .iter()
-            .any(|hit| hit.session_id == "s1" && hit.kind == "conversation"));
+        assert!(
+            with_archived
+                .hits
+                .iter()
+                .any(|hit| hit.session_id == "s1" && hit.kind == "conversation")
+        );
 
         let other = search_sessions(
             &conn,
@@ -5219,9 +5275,11 @@ mod provider_import_tests {
         let claude = imported_provider_ids(&conn, "claude").unwrap();
         assert!(claude.contains("claude-thread"));
         assert!(!claude.contains("codex-thread"));
-        assert!(imported_session_id(&conn, "codex", "codex-thread")
-            .unwrap()
-            .is_some());
+        assert!(
+            imported_session_id(&conn, "codex", "codex-thread")
+                .unwrap()
+                .is_some()
+        );
         assert_eq!(
             imported_session_id(&conn, "claude", "missing").unwrap(),
             None

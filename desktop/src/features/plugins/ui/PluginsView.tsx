@@ -21,7 +21,7 @@ export function PluginsView({
   return (
     <div
       role="region"
-      aria-label="Plugins"
+      aria-label="Connectors"
       data-app-plugins
       className="flex min-h-0 min-w-0 flex-1 flex-col text-content"
     >
@@ -37,7 +37,7 @@ export function PluginsView({
         )}
         <div className="flex min-w-0 flex-1 items-center gap-2 px-3 text-[13px]">
           <Plug className="size-3.5 shrink-0 text-content/45" strokeWidth={1.75} />
-          <span className="truncate">Plugins</span>
+          <span className="truncate">Connectors</span>
         </div>
         {IS_MAC ? null : <WindowControls />}
       </div>

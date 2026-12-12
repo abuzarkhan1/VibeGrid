@@ -1,6 +1,6 @@
 //! Signed, bounded notices; no identifiers or user content are sent.
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use ring::signature::{UnparsedPublicKey, ED25519};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -246,24 +246,30 @@ mod tests {
         assert!(verify(&signed(good, &pair), key, 1100).is_ok());
         assert!(verify(&signed(good, &pair), key, 4600).is_err());
         assert!(verify(&signed(good, &pair), key, 1).is_err());
-        assert!(verify(
-            &signed(&good.replace("\"version\":1", "\"version\":2"), &pair),
-            key,
-            1100
-        )
-        .is_err());
-        assert!(verify(
-            &signed(&good.replace("\"revision\":1", "\"revision\":0"), &pair),
-            key,
-            1100
-        )
-        .is_err());
-        assert!(verify(
-            &signed(&good.replace("maintenance", "unknown"), &pair),
-            key,
-            1100
-        )
-        .is_err());
+        assert!(
+            verify(
+                &signed(&good.replace("\"version\":1", "\"version\":2"), &pair),
+                key,
+                1100
+            )
+            .is_err()
+        );
+        assert!(
+            verify(
+                &signed(&good.replace("\"revision\":1", "\"revision\":0"), &pair),
+                key,
+                1100
+            )
+            .is_err()
+        );
+        assert!(
+            verify(
+                &signed(&good.replace("maintenance", "unknown"), &pair),
+                key,
+                1100
+            )
+            .is_err()
+        );
         assert!(verify(&signed(&good.replace("4600", "9999999"), &pair), key, 1100).is_err());
         let mut tampered = signed(good, &pair);
         tampered.payload = URL_SAFE_NO_PAD.encode(good.replace("maintenance", "none"));

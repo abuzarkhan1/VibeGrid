@@ -2,12 +2,12 @@
 //! correlation, and inbound dispatch. The adapter cannot hang the client or
 //! grow an unbounded receive buffer. Adapted from a reference implementation of `editor/dapConnection.ts`.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -379,14 +379,18 @@ mod tests {
         let message = json!({"type": "event", "event": "stopped"});
         let bytes = frame(&message);
         let (first, size) = bytes.split_at(bytes.len() / 2);
-        assert!(find_frame(first, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES)
-            .unwrap()
-            .is_none());
+        assert!(
+            find_frame(first, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES)
+                .unwrap()
+                .is_none()
+        );
         // First half alone is not a frame; both halves together are.
         let mut buffer = first.to_vec();
-        assert!(find_frame(&buffer, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES)
-            .unwrap()
-            .is_none());
+        assert!(
+            find_frame(&buffer, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES)
+                .unwrap()
+                .is_none()
+        );
         buffer.extend_from_slice(size);
         let (parsed, consumed) = find_frame(&buffer, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES)
             .unwrap()

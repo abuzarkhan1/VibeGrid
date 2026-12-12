@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -9,8 +9,8 @@ use serde_json::Value;
 use tauri::{AppHandle, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::browser::download::{self, DownloadEvent, DownloadHost, DownloadPhase};
+use crate::browser::{BrowserHost, webviews::BrowserWebviews};
 use crate::browser::{popup, webmcp};
-use crate::browser::{webviews::BrowserWebviews, BrowserHost};
 
 const PANE: &str = "download-runtime-proof-pane";
 const SESSION: &str = "download-runtime-proof-session";
@@ -109,11 +109,11 @@ impl Server {
                             "<!doctype html><title>Download proof</title><a id='download' href='/export.csv?proof={nonce}' download='{response_filename}'>Export</a><a id='cancel' href='/cancel.csv?proof={nonce}' download='{response_filename}'>Cancel</a>"
                         ),
                     ),
-                    "/export.csv" | "/cancel.csv" => (
-                        "text/csv",
-                        FILE_BODY.to_string(),
+                    "/export.csv" | "/cancel.csv" => ("text/csv", FILE_BODY.to_string()),
+                    _ => (
+                        "text/html; charset=utf-8",
+                        "<!doctype html><title>Other</title>".to_string(),
                     ),
-                    _ => ("text/html; charset=utf-8", "<!doctype html><title>Other</title>".to_string()),
                 };
                 let disposition = if path == "/export.csv" || path == "/cancel.csv" {
                     format!("Content-Disposition: attachment; filename=\"{response_filename}\"\r\n")

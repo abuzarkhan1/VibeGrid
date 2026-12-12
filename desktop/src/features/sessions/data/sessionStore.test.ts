@@ -1072,3 +1072,29 @@ it("saves the exact CI context alongside the compact user message", () => {
     ciContext: context,
   });
 });
+
+it("persists compaction briefs and marker blocks across sanitize/fingerprint cycles", () => {
+  const session: Session = {
+    ...newSession("cursor", "/tmp/project"),
+    compactionBrief: "  Keep the validator fix and open tests.  ",
+    blocks: [
+      { id: "u1", role: "user", text: "Fix validator" },
+      {
+        id: "s1",
+        role: "system",
+        text: "Keep the validator fix and open tests.",
+        statusKey: "vibegrid-compaction",
+      },
+    ],
+  };
+  const saved = sanitizeSessionForPersist(session);
+  expect(saved.compactionBrief).toBe("Keep the validator fix and open tests.");
+  expect(saved.blocks[1]).toMatchObject({
+    id: "s1",
+    role: "system",
+    statusKey: "vibegrid-compaction",
+  });
+  expect(persistFingerprint(session)).not.toBe(
+    persistFingerprint({ ...session, compactionBrief: undefined }),
+  );
+});

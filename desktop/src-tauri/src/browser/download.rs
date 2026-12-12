@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -664,11 +664,13 @@ mod tests {
         let source = "https://example.com/reports";
         assert!(download_allowed(source, "https://example.com/export.csv").is_ok());
         assert!(download_allowed(source, "https://cdn.example/export.csv").is_ok());
-        assert!(download_allowed(
-            source,
-            "blob:https://example.com/2c7d0ca4-e1c7-4f81-a41c-0a313f978665"
-        )
-        .is_ok());
+        assert!(
+            download_allowed(
+                source,
+                "blob:https://example.com/2c7d0ca4-e1c7-4f81-a41c-0a313f978665"
+            )
+            .is_ok()
+        );
         for raw in [
             "blob:https://other.example/2c7d0ca4-e1c7-4f81-a41c-0a313f978665",
             "blob:https://example.com:444/2c7d0ca4-e1c7-4f81-a41c-0a313f978665",
@@ -686,11 +688,13 @@ mod tests {
 
     #[test]
     fn a_blob_from_a_default_port_matches_its_http_source() {
-        assert!(download_allowed(
-            "http://example.com/reports",
-            "blob:http://example.com:80/2c7d0ca4-e1c7-4f81-a41c-0a313f978665"
-        )
-        .is_ok());
+        assert!(
+            download_allowed(
+                "http://example.com/reports",
+                "blob:http://example.com:80/2c7d0ca4-e1c7-4f81-a41c-0a313f978665"
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -736,45 +740,53 @@ mod tests {
         let mut state = DownloadState::default();
         let now = Instant::now();
         for index in 0..MAX_REQUESTS {
-            assert!(request(
+            assert!(
+                request(
+                    &mut state,
+                    &format!("download-{index}"),
+                    "pane-1",
+                    &format!("https://example.com/{index}.csv"),
+                    "https://example.com/reports",
+                    now,
+                )
+                .is_some()
+            );
+        }
+        assert!(
+            request(
                 &mut state,
-                &format!("download-{index}"),
+                "download-overflow",
                 "pane-1",
-                &format!("https://example.com/{index}.csv"),
+                "https://example.com/overflow.csv",
                 "https://example.com/reports",
                 now,
             )
-            .is_some());
-        }
-        assert!(request(
-            &mut state,
-            "download-overflow",
-            "pane-1",
-            "https://example.com/overflow.csv",
-            "https://example.com/reports",
-            now,
-        )
-        .is_none());
+            .is_none()
+        );
 
         let mut duplicate = DownloadState::default();
-        assert!(request(
-            &mut duplicate,
-            "download-1",
-            "pane-1",
-            "https://example.com/export.csv",
-            "https://example.com/reports",
-            now,
-        )
-        .is_some());
-        assert!(request(
-            &mut duplicate,
-            "download-2",
-            "pane-1",
-            "https://example.com/export.csv",
-            "https://example.com/reports",
-            now,
-        )
-        .is_none());
+        assert!(
+            request(
+                &mut duplicate,
+                "download-1",
+                "pane-1",
+                "https://example.com/export.csv",
+                "https://example.com/reports",
+                now,
+            )
+            .is_some()
+        );
+        assert!(
+            request(
+                &mut duplicate,
+                "download-2",
+                "pane-1",
+                "https://example.com/export.csv",
+                "https://example.com/reports",
+                now,
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -793,17 +805,21 @@ mod tests {
         );
         assert!(state.begin_choice("download-1", "pane-2", now).is_err());
         assert!(state.begin_choice("download-1", "pane-1", now).is_ok());
-        assert!(state
-            .choose("download-1", "pane-1", &destination, now)
-            .is_ok());
-        assert!(state
-            .consume(
-                "pane-1",
-                "https://example.com/export.csv",
-                "https://example.com/other",
-                now,
-            )
-            .is_err());
+        assert!(
+            state
+                .choose("download-1", "pane-1", &destination, now)
+                .is_ok()
+        );
+        assert!(
+            state
+                .consume(
+                    "pane-1",
+                    "https://example.com/export.csv",
+                    "https://example.com/other",
+                    now,
+                )
+                .is_err()
+        );
         let started = state
             .consume(
                 "pane-1",
@@ -814,14 +830,16 @@ mod tests {
             .unwrap();
         assert_eq!(started.destination, destination);
         assert_eq!(started.event.phase, DownloadPhase::Started);
-        assert!(state
-            .consume(
-                "pane-1",
-                "https://example.com/export.csv",
-                "https://example.com/reports",
-                now,
-            )
-            .is_err());
+        assert!(
+            state
+                .consume(
+                    "pane-1",
+                    "https://example.com/export.csv",
+                    "https://example.com/reports",
+                    now,
+                )
+                .is_err()
+        );
     }
 
     #[test]
@@ -854,23 +872,27 @@ mod tests {
             "https://example.com/reports",
             now,
         );
-        assert!(state
-            .expire(
-                "download-1",
-                now + REQUEST_LIFETIME - Duration::from_secs(1)
-            )
-            .is_none());
+        assert!(
+            state
+                .expire(
+                    "download-1",
+                    now + REQUEST_LIFETIME - Duration::from_secs(1)
+                )
+                .is_none()
+        );
         let event = state.expire("download-1", now + REQUEST_LIFETIME).unwrap();
         assert_eq!(event.phase, DownloadPhase::Dismissed);
-        assert!(request(
-            &mut state,
-            "download-2",
-            "pane-1",
-            "https://example.com/next.csv",
-            "https://example.com/reports",
-            now + REQUEST_LIFETIME,
-        )
-        .is_some());
+        assert!(
+            request(
+                &mut state,
+                "download-2",
+                "pane-1",
+                "https://example.com/next.csv",
+                "https://example.com/reports",
+                now + REQUEST_LIFETIME,
+            )
+            .is_some()
+        );
     }
 
     #[test]
@@ -892,14 +914,16 @@ mod tests {
             .unwrap();
         let event = state.expire("download-1", now + APPROVAL_LIFETIME).unwrap();
         assert_eq!(event.phase, DownloadPhase::Failed);
-        assert!(state
-            .consume(
-                "pane-1",
-                "https://example.com/export.csv",
-                "https://example.com/reports",
-                now + APPROVAL_LIFETIME,
-            )
-            .is_err());
+        assert!(
+            state
+                .consume(
+                    "pane-1",
+                    "https://example.com/export.csv",
+                    "https://example.com/reports",
+                    now + APPROVAL_LIFETIME,
+                )
+                .is_err()
+        );
     }
 
     #[test]
@@ -933,9 +957,11 @@ mod tests {
             .unwrap();
         assert_eq!(event.phase, DownloadPhase::Completed);
         assert_eq!(event.destination.as_deref(), destination.to_str());
-        assert!(state
-            .finish("pane-1", "https://example.com/export.csv", None, true)
-            .is_none());
+        assert!(
+            state
+                .finish("pane-1", "https://example.com/export.csv", None, true)
+                .is_none()
+        );
     }
 
     #[test]

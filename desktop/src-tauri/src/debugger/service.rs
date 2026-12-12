@@ -5,7 +5,7 @@
 use super::dap::{DapConnection, DapInbound};
 use super::installer::ensure_debug_adapter;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -994,49 +994,51 @@ fn spawn_exit_watcher(session: &Arc<DebugSession>) {
     let watched = Arc::clone(session);
     std::thread::Builder::new()
         .name("debug-exit".into())
-        .spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(500));
-            let exited = watched
-                .child
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .try_wait()
-                .ok()
-                .flatten();
-            let Some(status) = exited else {
-                if watched.cleanup_complete.load(Ordering::SeqCst) {
-                    return;
+        .spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                let exited = watched
+                    .child
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .try_wait()
+                    .ok()
+                    .flatten();
+                let Some(status) = exited else {
+                    if watched.cleanup_complete.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    continue;
+                };
+                if !watched.terminated.swap(true, Ordering::SeqCst) {
+                    watched.emit(
+                        "root",
+                        "error",
+                        &format!(
+                            "Debug adapter exited ({}).",
+                            status
+                                .code()
+                                .map(|code| code.to_string())
+                                .unwrap_or_else(|| "signal".into())
+                        ),
+                        None,
+                        None,
+                    );
                 }
-                continue;
-            };
-            if !watched.terminated.swap(true, Ordering::SeqCst) {
-                watched.emit(
-                    "root",
-                    "error",
-                    &format!(
-                        "Debug adapter exited ({}).",
-                        status
-                            .code()
-                            .map(|code| code.to_string())
-                            .unwrap_or_else(|| "signal".into())
-                    ),
-                    None,
-                    None,
-                );
+                for connection in watched
+                    .connections
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .values()
+                {
+                    connection.ready.store(false, Ordering::SeqCst);
+                    connection
+                        .dap
+                        .dispose("The debug adapter connection closed.");
+                }
+                stop_session(&watched, false);
+                return;
             }
-            for connection in watched
-                .connections
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .values()
-            {
-                connection.ready.store(false, Ordering::SeqCst);
-                connection
-                    .dap
-                    .dispose("The debug adapter connection closed.");
-            }
-            stop_session(&watched, false);
-            return;
         })
         .ok();
 }
@@ -1546,36 +1548,38 @@ fn terminate_child(child: &mut std::process::Child) {
 fn spawn_sweep(inner: std::sync::Weak<ServiceInner>) {
     std::thread::Builder::new()
         .name("debug-sweep".into())
-        .spawn(move || loop {
-            std::thread::sleep(CONNECTION_LEASE_SWEEP);
-            let Some(service) = inner.upgrade() else {
-                return;
-            };
-            let stale: Vec<Arc<DebugSession>> = {
-                let map = service
-                    .sessions
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                map.values()
-                    .filter(|session| {
-                        let touched = *session
-                            .touched
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
-                        touched.elapsed() > LEASE
-                    })
-                    .cloned()
-                    .collect()
-            };
-            for session in stale {
-                if session.cleanup_complete.load(Ordering::SeqCst) {
-                    service
+        .spawn(move || {
+            loop {
+                std::thread::sleep(CONNECTION_LEASE_SWEEP);
+                let Some(service) = inner.upgrade() else {
+                    return;
+                };
+                let stale: Vec<Arc<DebugSession>> = {
+                    let map = service
                         .sessions
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .remove(&session.id);
-                } else {
-                    stop_session(&session, false);
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    map.values()
+                        .filter(|session| {
+                            let touched = *session
+                                .touched
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            touched.elapsed() > LEASE
+                        })
+                        .cloned()
+                        .collect()
+                };
+                for session in stale {
+                    if session.cleanup_complete.load(Ordering::SeqCst) {
+                        service
+                            .sessions
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .remove(&session.id);
+                    } else {
+                        stop_session(&session, false);
+                    }
                 }
             }
         })

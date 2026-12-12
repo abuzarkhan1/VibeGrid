@@ -51,6 +51,7 @@ import {
   HARNESS_TITLE,
   type HarnessId,
 } from "../../../../sessions/model/session";
+import { capabilitySummary } from "../../../../providers/model/providerCapabilitySummary";
 import { type KeepAwakeMode } from "../../../model/keepAwake";
 import {
   Row,
@@ -431,6 +432,11 @@ export function ProviderRow({
     void refreshHarnessCatalogs([harness]);
   }, [available, harness]);
 
+  const { labels, bare } = capabilitySummary(harness);
+  const capabilityText = bare
+    ? "Conversations only"
+    : `Supports ${labels.join(", ")}`;
+
   return (
     <Row
       label={
@@ -447,8 +453,8 @@ export function ProviderRow({
       }
       description={
         available
-          ? `${models.length} ${models.length === 1 ? "model" : "models"} available.`
-          : harnessUnavailableHint(harness)
+          ? `${models.length} ${models.length === 1 ? "model" : "models"} available · ${capabilityText}.`
+          : `${harnessUnavailableHint(harness)} · ${capabilityText}.`
       }
     >
       {current ? (

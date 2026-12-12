@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
-use crate::session_store::{now_millis, validate_id, SessionStore};
+use crate::session_store::{SessionStore, now_millis, validate_id};
 
 pub(crate) const CHANGED: &str = "vibegrid:automations-changed";
 
@@ -1437,10 +1437,12 @@ mod tests {
             serde_json::json!("retry"),
         ] {
             let restored = parse_automation(automation_json(Some(malformed))).unwrap();
-            assert!(serde_json::to_value(restored)
-                .unwrap()
-                .get("retryPolicy")
-                .is_none());
+            assert!(
+                serde_json::to_value(restored)
+                    .unwrap()
+                    .get("retryPolicy")
+                    .is_none()
+            );
         }
     }
 
@@ -1584,9 +1586,11 @@ mod tests {
             .unwrap();
             assert_eq!(failed.status, "failed");
             assert_eq!(failed.next_retry_at, None);
-            assert!(claim_due(&conn, "automation-id", 0, 0, true, 1_000)
-                .unwrap()
-                .is_none());
+            assert!(
+                claim_due(&conn, "automation-id", 0, 0, true, 1_000)
+                    .unwrap()
+                    .is_none()
+            );
         }
     }
 
@@ -1603,12 +1607,16 @@ mod tests {
         assert_eq!(scheduled.run.scheduled_for, 1);
         assert_eq!(scheduled.run.status, "pending");
         assert_eq!(scheduled.automation.next_run_at, 2);
-        assert!(claim_due(&conn, "automation-id", 1, 2, false, 1)
-            .unwrap()
-            .is_none());
-        assert!(claim_due(&conn, "automation-id", 0, 0, true, 1)
-            .unwrap()
-            .is_none());
+        assert!(
+            claim_due(&conn, "automation-id", 1, 2, false, 1)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            claim_due(&conn, "automation-id", 0, 0, true, 1)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -1632,9 +1640,11 @@ mod tests {
         assert_eq!(failed.attempt, 1);
         assert_eq!(failed.next_retry_at, Some(12_000));
         assert_eq!(failed.scheduled_for, 50);
-        assert!(claim_due(&conn, "automation-id", 0, 0, true, 11_999)
-            .unwrap()
-            .is_none());
+        assert!(
+            claim_due(&conn, "automation-id", 0, 0, true, 11_999)
+                .unwrap()
+                .is_none()
+        );
 
         let retry = claim_due(&conn, "automation-id", 0, 0, true, 12_000)
             .unwrap()
@@ -1646,9 +1656,11 @@ mod tests {
         assert_eq!(retry.run.started_at, None);
         assert_eq!(retry.run.completed_at, None);
         assert_eq!(retry.run.scheduled_for, 50);
-        assert!(claim_due(&conn, "automation-id", 0, 0, true, 12_000)
-            .unwrap()
-            .is_none());
+        assert!(
+            claim_due(&conn, "automation-id", 0, 0, true, 12_000)
+                .unwrap()
+                .is_none()
+        );
 
         let failed = update_run(
             &conn,
@@ -1675,9 +1687,11 @@ mod tests {
         .unwrap();
         assert_eq!(failed.status, "failed");
         assert_eq!(failed.next_retry_at, None);
-        assert!(claim_due(&conn, "automation-id", 0, 0, true, 20_000)
-            .unwrap()
-            .is_none());
+        assert!(
+            claim_due(&conn, "automation-id", 0, 0, true, 20_000)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -1710,14 +1724,18 @@ mod tests {
         });
         write_automation(&conn, &automation).unwrap();
 
-        assert!(claim_due(&conn, "automation-id", 0, 0, true, 5_099)
-            .unwrap()
-            .is_none());
+        assert!(
+            claim_due(&conn, "automation-id", 0, 0, true, 5_099)
+                .unwrap()
+                .is_none()
+        );
         let failed = list_runs(&conn, "automation-id").unwrap().remove(0);
         assert_eq!(failed.next_retry_at, Some(5_100));
-        assert!(claim_due(&conn, "automation-id", 0, 0, true, 5_100)
-            .unwrap()
-            .is_some());
+        assert!(
+            claim_due(&conn, "automation-id", 0, 0, true, 5_100)
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[test]
@@ -1790,9 +1808,11 @@ mod tests {
         .unwrap();
         assert_eq!(failed.next_retry_at, Some(1_102));
 
-        assert!(claim_event(&conn, "automation-id", event_claim(), 1_000)
-            .unwrap()
-            .is_none());
+        assert!(
+            claim_event(&conn, "automation-id", event_claim(), 1_000)
+                .unwrap()
+                .is_none()
+        );
         let retry = claim_due(&conn, "automation-id", 0, 0, true, 1_102)
             .unwrap()
             .unwrap();
@@ -1804,9 +1824,11 @@ mod tests {
         assert_eq!(retry.run.event, original.run.event);
         assert_eq!(retry.run.scheduled_for, original.run.scheduled_for);
         assert_eq!(retry.run.prompt, original.run.prompt);
-        assert!(claim_event(&conn, "automation-id", event_claim(), 2_000)
-            .unwrap()
-            .is_none());
+        assert!(
+            claim_event(&conn, "automation-id", event_claim(), 2_000)
+                .unwrap()
+                .is_none()
+        );
 
         let claims: i64 = conn
             .query_row("SELECT COUNT(*) FROM automation_event_claims", [], |row| {
@@ -1860,10 +1882,12 @@ mod tests {
 
         let recovered = recover_runs(&conn, 500, 2_000).unwrap();
         assert_eq!(recovered.due.len(), 2);
-        assert!(recovered
-            .due
-            .iter()
-            .any(|item| item.run.id == failed.run.id && item.run.attempt == 2));
+        assert!(
+            recovered
+                .due
+                .iter()
+                .any(|item| item.run.id == failed.run.id && item.run.attempt == 2)
+        );
         assert!(recovered.due.iter().any(|item| item.run.id == pending.id));
         assert!(!recovered.due.iter().any(|item| item.run.id == recent.id));
         let running = list_runs(&conn, "automation-id")
@@ -1873,10 +1897,12 @@ mod tests {
             .unwrap();
         assert_eq!(running.status, "cancelled");
         assert_eq!(running.completed_at, Some(2_000));
-        assert!(running
-            .error
-            .as_deref()
-            .is_some_and(|error| error.contains("Interrupted")));
+        assert!(
+            running
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("Interrupted"))
+        );
         let failed = list_runs(&conn, "automation-id")
             .unwrap()
             .into_iter()
@@ -1915,9 +1941,11 @@ mod tests {
         automation.retry_policy = None;
         write_automation(&conn, &automation).unwrap();
 
-        assert!(claim_due(&conn, "automation-id", 0, 0, true, 2_000)
-            .unwrap()
-            .is_none());
+        assert!(
+            claim_due(&conn, "automation-id", 0, 0, true, 2_000)
+                .unwrap()
+                .is_none()
+        );
         let failed = list_runs(&conn, "automation-id")
             .unwrap()
             .into_iter()

@@ -8,17 +8,17 @@ pub mod commands;
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
 use vibegrid_app::mcp_connectors::{
+    ConnectorView,
     host::{ConnectRequest, ConnectorEvents, ConnectorHost, ConnectorRegistrar},
     tokens::KeyringTokens,
-    ConnectorView,
 };
 
 use crate::browser::bridge::ConnectorHandler;
-use crate::browser::{sidecar_binary_named, BrowserHost};
+use crate::browser::{BrowserHost, sidecar_binary_named};
 
 /// Emitted whenever a connector's state changes; the payload is
 /// `{"kind":"updated","connector":{…}}` or `{"kind":"removed","id":"…"}`.

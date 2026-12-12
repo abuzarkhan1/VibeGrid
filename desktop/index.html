@@ -32,13 +32,17 @@
             root.style.setProperty("--sidebar-opacity", String(o));
           }
           var scheme = localStorage.getItem("vibegrid.colorScheme");
-          if (scheme === "system") {
-            scheme = window.matchMedia("(prefers-color-scheme: light)").matches
-              ? "light"
-              : "dark";
-          }
-          if (scheme === "light") {
-            root.classList.add("theme-light");
+          if (scheme === "glass") {
+            root.classList.add("theme-glass");
+          } else {
+            if (scheme === "system") {
+              scheme = window.matchMedia("(prefers-color-scheme: light)").matches
+                ? "light"
+                : "dark";
+            }
+            if (scheme === "light") {
+              root.classList.add("theme-light");
+            }
           }
           var bodyGlass = localStorage.getItem("vibegrid.bodyGlass");
           if (bodyGlass == null || bodyGlass === "1" || bodyGlass === "true") {
@@ -67,6 +71,12 @@
 
       html.theme-light {
         --background-lightness: 97%;
+      }
+
+      html.theme-glass,
+      html.theme-glass body,
+      html.theme-glass #boot-splash {
+        background: #040711;
       }
 
       html,

@@ -90,8 +90,8 @@ pub fn install(app: &tauri::AppHandle) -> Result<(), String> {
     use std::sync::Mutex;
 
     use block2::RcBlock;
-    use objc2::rc::Retained;
     use objc2::MainThreadMarker;
+    use objc2::rc::Retained;
     use objc2_app_kit::{
         NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSResponder, NSView,
     };

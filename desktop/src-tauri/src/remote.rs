@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State};
 use vibegrid_app::remote::{KeyringMachineTokens, MachineTokens};
 
@@ -252,9 +252,9 @@ fn rpc(
         .into_reader()
         .take(MAX_RESPONSE_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| {
-            "The host response was interrupted; its result is unknown and it was not retried."
-        })?;
+        .map_err(
+            |_| "The host response was interrupted; its result is unknown and it was not retried.",
+        )?;
     parse_rpc_response(status, &edge, &bytes)
 }
 
@@ -263,7 +263,7 @@ fn parse_rpc_response(
     edge: &vibegrid_app::remote::failure::EdgeHeaders,
     bytes: &[u8],
 ) -> Result<Value, String> {
-    use vibegrid_app::remote::failure::{classify, RemoteFailure};
+    use vibegrid_app::remote::failure::{RemoteFailure, classify};
     if bytes.len() as u64 > MAX_RESPONSE_BYTES {
         return Err(RemoteFailure::Host {
             status,

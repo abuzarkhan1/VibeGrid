@@ -2262,3 +2262,189 @@ describe("Composer rate limit warning", () => {
     expect(banner()).not.toBeNull();
   });
 });
+
+describe("Composer Tier 1 capabilities", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    localStorage.clear();
+    container = document.createElement("div");
+    document.body.append(container);
+  });
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  async function renderTier1(extra: Record<string, unknown> = {}) {
+    root = createRoot(container);
+    await act(async () =>
+      root.render(
+        createElement(Composer, {
+          focused: true,
+          harness: "claude",
+          model: "claude-sonnet-4-5",
+          runtimeMode: "supervised",
+          executionCwd: "/repo",
+          cwd: "/repo",
+          sessionId: "tier1-chat",
+          hideProjectPicker: true,
+          hideBranchPicker: true,
+          onFocus: vi.fn(),
+          onCwdChange: vi.fn(),
+          onModelChange: vi.fn(),
+          onRuntimeModeChange: vi.fn(),
+          onSubmit: vi.fn(() => true),
+          ...extra,
+        }),
+      ),
+    );
+  }
+
+  async function sendCommand(textarea: HTMLTextAreaElement, text: string) {
+    await act(async () => {
+      textarea.value = text;
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  it("restores the last queued draft to the composer on Alt+Up", async () => {
+    const onDeleteQueuedMessage = vi.fn();
+    await renderTier1({
+      queuedMessages: [
+        { id: "q1", text: "first queued", attachments: [] },
+        { id: "q2", text: "second queued", attachments: [], intent: "plan" },
+      ],
+      onDeleteQueuedMessage,
+    });
+    const textarea = container.querySelector("textarea")!;
+    await act(async () => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowUp",
+          code: "ArrowUp",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(textarea.value).toBe("second queued");
+    expect(onDeleteQueuedMessage).toHaveBeenCalledWith("q2");
+  });
+
+  it("opens prompt history search on Ctrl+R and inserts the picked prompt", async () => {
+    await renderTier1({
+      sessionBlocks: [
+        { id: "u1", role: "user", text: "audit authentication tokens", startedAt: 100 },
+        { id: "u2", role: "user", text: "fix sidebar layout overflow", startedAt: 200 },
+      ],
+    });
+    const textarea = container.querySelector("textarea")!;
+    await act(async () => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "r",
+          code: "KeyR",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    const picker = container.querySelector("[data-prompt-history-picker]");
+    expect(picker).not.toBeNull();
+    const searchInput = picker!.querySelector<HTMLInputElement>(
+      'input[aria-label="Search prompt history"]',
+    )!;
+    await act(async () => {
+      searchInput.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(container.querySelector("[data-prompt-history-picker]")).toBeNull();
+    expect(textarea.value).toBe("fix sidebar layout overflow");
+  });
+
+  it("runs /context, /export, and /statusline locally without starting a turn", async () => {
+    const onSubmit = vi.fn(() => true);
+    const onExportSession = vi.fn();
+    const onCompactContext = vi.fn(() => true);
+    await renderTier1({
+      onSubmit,
+      onExportSession,
+      onCompactContext,
+      compactSupported: true,
+      context: { used: 64_000, window: 200_000 },
+      sessionBlocks: [
+        {
+          id: "u1",
+          role: "user",
+          text: "hello",
+          turnMetrics: { inputTokens: 800, outputTokens: 200 },
+        },
+      ],
+    });
+    const textarea = container.querySelector("textarea")!;
+
+    await sendCommand(textarea, "/context");
+    const inspector = container.querySelector("[data-context-inspector]");
+    expect(inspector).not.toBeNull();
+    expect(inspector!.textContent).toContain("32% context window used");
+    expect(inspector!.textContent).toContain("64K / 200K tokens");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await sendCommand(textarea, "/export");
+    expect(onExportSession).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    const { loadCustomStatusline } = await import(
+      "../../settings/model/statusline"
+    );
+    await sendCommand(textarea, "/statusline {provider} · {model}");
+    expect(loadCustomStatusline()).toBe("{provider} · {model}");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Outside click dismisses ContextInspector and PromptHistoryPicker.
+    await sendCommand(textarea, "/context");
+    expect(container.querySelector("[data-context-inspector]")).not.toBeNull();
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    expect(container.querySelector("[data-context-inspector]")).toBeNull();
+
+    await act(async () => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "r",
+          code: "KeyR",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(container.querySelector("[data-prompt-history-picker]")).not.toBeNull();
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    expect(container.querySelector("[data-prompt-history-picker]")).toBeNull();
+  });
+});

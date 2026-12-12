@@ -109,11 +109,13 @@ fn each_turn_has_a_fresh_baseline_and_noop_turns_clear_the_old_card() {
     f.store.finish_turn("session", f.cwd(), "third").unwrap();
     assert!(f.store.status("session", f.cwd()).unwrap().files.is_empty());
     assert!(f.dir.join("checkpoints/session/turns/first.json").exists());
-    assert!(run_git(
-        &f.repo,
-        &["rev-parse", &turn_ref("session", "first", "after")]
-    )
-    .is_ok());
+    assert!(
+        run_git(
+            &f.repo,
+            &["rev-parse", &turn_ref("session", "first", "after")]
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -370,12 +372,14 @@ fn undo_restores_only_recorded_files_and_keep_retains_history() {
     assert_eq!(std::fs::read(f.repo.join(".git/index")).unwrap(), index);
     assert!(f.dir.join("checkpoints/session/turns/first.json").exists());
     f.store.forget("session").unwrap();
-    assert!(run_git(
-        &f.repo,
-        &["for-each-ref", "refs/vibegrid/checkpoints/session/"]
-    )
-    .unwrap()
-    .is_empty());
+    assert!(
+        run_git(
+            &f.repo,
+            &["for-each-ref", "refs/vibegrid/checkpoints/session/"]
+        )
+        .unwrap()
+        .is_empty()
+    );
 }
 
 #[test]
@@ -385,21 +389,23 @@ fn failures_and_incomplete_turns_never_fall_back_to_the_previous_result() {
     f.write("a.txt", "first\n");
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
     f.store.begin_turn("session", f.cwd(), "second").unwrap();
-    assert!(f
-        .store
-        .status("session", f.cwd())
-        .unwrap_err()
-        .contains("without a final"));
+    assert!(
+        f.store
+            .status("session", f.cwd())
+            .unwrap_err()
+            .contains("without a final")
+    );
     // Stale completion from a cancelled turn must not settle a newer turn.
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
     assert!(f.store.status("session", f.cwd()).is_err());
     run_git(&f.repo, &["config", "core.sparseCheckout", "true"]).unwrap();
     assert!(f.store.finish_turn("session", f.cwd(), "second").is_err());
-    assert!(f
-        .store
-        .status("session", f.cwd())
-        .unwrap_err()
-        .contains("sparse"));
+    assert!(
+        f.store
+            .status("session", f.cwd())
+            .unwrap_err()
+            .contains("sparse")
+    );
     run_git(&f.repo, &["config", "core.sparseCheckout", "false"]).unwrap();
     f.store.begin_turn("session", f.cwd(), "third").unwrap();
     f.store.finish_turn("session", f.cwd(), "third").unwrap();
@@ -425,10 +431,12 @@ fn records_empty_binary_and_unusual_paths_without_the_old_file_limit() {
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
     let status = f.store.status("session", f.cwd()).unwrap();
     assert_eq!(status.files.len(), 503);
-    assert!(status
-        .files
-        .iter()
-        .any(|file| file.relative == path && file.additions == 1));
+    assert!(
+        status
+            .files
+            .iter()
+            .any(|file| file.relative == path && file.additions == 1)
+    );
     assert!(
         f.store
             .file_diff("session", f.cwd(), "binary.bin")
@@ -449,9 +457,11 @@ fn commits_during_the_turn_clear_review_but_preserve_the_recorded_diff() {
     run_git(&f.repo, &["add", "."]).unwrap();
     run_git(&f.repo, &["commit", "-m", "agent changes"]).unwrap();
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
-    assert!(run_git(&f.repo, &["status", "--porcelain"])
-        .unwrap()
-        .is_empty());
+    assert!(
+        run_git(&f.repo, &["status", "--porcelain"])
+            .unwrap()
+            .is_empty()
+    );
     assert!(f.store.status("session", f.cwd()).unwrap().files.is_empty());
     let diff = f.store.file_diff("session", f.cwd(), "a.txt").unwrap();
     assert_eq!(diff.original, "original\n");
@@ -544,11 +554,13 @@ fn committed_results_do_not_reappear_after_later_edits_or_restarts() {
     run_git(&f.repo, &["commit", "-m", "later work"]).unwrap();
     f.write("a.txt", "another editor change\n");
     let reopened = CheckpointStore::new(f.dir.join("checkpoints"));
-    assert!(reopened
-        .status("session", f.cwd())
-        .unwrap()
-        .files
-        .is_empty());
+    assert!(
+        reopened
+            .status("session", f.cwd())
+            .unwrap()
+            .files
+            .is_empty()
+    );
     assert_eq!(
         reopened
             .file_diff("session", f.cwd(), "a.txt")
@@ -625,7 +637,7 @@ fn linked_worktrees_have_independent_recordings_and_indexes() {
 #[cfg(unix)]
 #[test]
 fn preserves_literal_paths_and_records_modes_and_symlinks_safely() {
-    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::fs::{PermissionsExt, symlink};
     let f = Fixture::new();
     run_git(&f.repo, &["config", "core.fileMode", "true"]).unwrap();
     let path = " literal => name .txt ";

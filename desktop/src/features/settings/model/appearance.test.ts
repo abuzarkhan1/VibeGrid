@@ -41,6 +41,7 @@ import {
   loadDiffPalette,
   saveDiffPalette,
   initAppearance,
+  isGlassTheme,
   isLightScheme,
   loadEnvironmentPanelOpen,
   loadSidebarTabOrder,
@@ -378,6 +379,22 @@ describe("theme changes from another window", () => {
     expect(isLightScheme()).toBe(false);
   });
 
+  it("applies and clears the Liquid Glass theme across windows", () => {
+    saveThemePreference("dark");
+    initAppearance();
+    expect(isGlassTheme()).toBe(false);
+
+    changeInOtherWindow(SCHEME_KEY, "glass");
+
+    expect(isGlassTheme()).toBe(true);
+    expect(isLightScheme()).toBe(false);
+
+    changeInOtherWindow(SCHEME_KEY, "light");
+
+    expect(isGlassTheme()).toBe(false);
+    expect(isLightScheme()).toBe(true);
+  });
+
   it("applies an accent change saved by another window", () => {
     initAppearance();
 
@@ -413,7 +430,7 @@ describe("theme preference setting", () => {
   });
 
   it("persists each preference", () => {
-    for (const value of ["system", "light", "dark"] as const) {
+    for (const value of ["system", "light", "dark", "glass"] as const) {
       saveThemePreference(value);
       expect(localStorage.getItem(SCHEME_KEY)).toBe(value);
       expect(loadThemePreference()).toBe(value);
@@ -430,6 +447,7 @@ describe("theme preference setting", () => {
     expect(resolveColorScheme("system")).toBe("light");
     mockSystemScheme("dark");
     expect(resolveColorScheme("system")).toBe("dark");
+    expect(resolveColorScheme("glass")).toBe("dark");
   });
 
   it("keeps explicit picks regardless of the OS appearance", () => {
@@ -451,8 +469,8 @@ describe("dark theme lightness setting", () => {
   });
 
   it("defaults to the VibeGrid canvas lightness", () => {
-    expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(6);
-    expect(loadThemeDarkLightness()).toBe(6);
+    expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(2);
+    expect(loadThemeDarkLightness()).toBe(2);
   });
 
   it("persists true black and clamps overly light values", () => {

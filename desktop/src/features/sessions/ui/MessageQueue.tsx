@@ -9,6 +9,7 @@ import {
   Pencil,
   Play,
   Trash2,
+  Undo2,
   X,
 } from "../../../shared/ui/icons";
 import { isImeComposition } from "../../../shared/lib/keyboard";
@@ -19,6 +20,7 @@ export function MessageQueue({
   status,
   onDelete,
   onEdit,
+  onRestore,
   onEditingChange,
   onSteer,
   onResume,
@@ -33,6 +35,7 @@ export function MessageQueue({
   status?: MessageQueueStatus;
   onDelete?: (messageId: string) => void;
   onEdit?: (messageId: string, text: string) => void;
+  onRestore?: (messageId: string) => void;
   onEditingChange?: (messageId?: string) => void;
   onSteer?: (messageId: string) => void;
   onResume?: () => void;
@@ -220,6 +223,18 @@ export function MessageQueue({
                           <ChevronDown className="size-3.5" />
                         </button>
                       </>
+                    ) : null}
+                    {onRestore && !message.monoSessionCompletion && !message.goalContinuation ? (
+                      <button
+                        type="button"
+                        title="Restore to composer (Alt+↑)"
+                        aria-label="Restore queued message to composer"
+                        disabled={sending}
+                        onClick={() => onRestore(message.id)}
+                        className="grid size-6 shrink-0 place-items-center rounded-md text-content/40 transition-colors hover:bg-content/8 hover:text-content/90 disabled:opacity-40"
+                      >
+                        <Undo2 className="size-3.5" />
+                      </button>
                     ) : null}
                     <button
                       type="button"

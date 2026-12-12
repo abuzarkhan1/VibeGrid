@@ -19,6 +19,7 @@ type MenuKey = "file" | "view" | "terminal";
 
 type Props = {
   onNew: () => void;
+  onNewSession?: () => void;
   onNewTerminal?: () => void;
   onToggleTerminal?: () => void;
   onGoToFile?: () => void;
@@ -42,6 +43,7 @@ type Props = {
 
 export function MenuBar({
   onNew,
+  onNewSession,
   onNewTerminal,
   onToggleTerminal,
   onGoToFile,
@@ -142,6 +144,9 @@ export function MenuBar({
       setOpen(false);
 
       switch (id) {
+        case "new_session":
+          (onNewSession ?? onNew)();
+          break;
         case "new_tab":
           onNew();
           break;
@@ -227,6 +232,7 @@ export function MenuBar({
       onFindInProject,
       onGoToFile,
       onNew,
+      onNewSession,
       onNewTerminal,
       onToggleTerminal,
       onPickProject,
@@ -248,6 +254,12 @@ export function MenuBar({
     switch (key) {
       case "file":
         return [
+          {
+            kind: "item",
+            id: "new_session",
+            label: "New Session",
+            shortcut: shortcut("Session: New", `${MOD}N`),
+          },
           {
             kind: "item",
             id: "new_tab",
@@ -346,9 +358,21 @@ export function MenuBar({
               `${MOD}${SHIFT}B`,
             ),
           },
-          { kind: "item", id: "open_inbox", label: "PRs" },
+          {
+            kind: "item",
+            id: "open_inbox",
+            label: "PRs",
+            shortcut: shortcut("App: Inbox", `${MOD}${SHIFT}I`),
+          },
           ...(onOpenNotes
-            ? [{ kind: "item" as const, id: "open_notes", label: "Notes" }]
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "open_notes",
+                  label: "Notes",
+                  shortcut: shortcut("App: Notes", `${MOD}${SHIFT}O`),
+                },
+              ]
             : []),
           ...(onOpenLibrary
             ? [{ kind: "item" as const, id: "open_library", label: "Library" }]

@@ -1,8 +1,8 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::session_store::{now_millis, validate_id, SessionStore};
+use crate::session_store::{SessionStore, now_millis, validate_id};
 
 const GOAL_MAX: usize = 4_000;
 const GOAL_BLOCKED_LIMIT: i64 = 3;

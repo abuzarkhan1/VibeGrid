@@ -59,6 +59,10 @@ import {
 } from "../../../integrations/harness/core/availability";
 import { useModelSource, type ModelSource } from "./modelSource";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../model/session";
+import {
+  capabilitySummary,
+  capabilitySummaryText,
+} from "../../providers/model/providerCapabilitySummary";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { LAYER } from "../../../shared/lib/layers";
 import { HarnessIcon } from "./HarnessIcon";
@@ -111,7 +115,7 @@ type Props = {
   onClose?: () => void;
 };
 
-type Variant = "pill" | "plain" | "text";
+type Variant = "pill" | "plain" | "text" | "ghost";
 
 type MenuEntry =
   | { kind: "setting"; setting: ModelSetting }
@@ -1083,15 +1087,21 @@ export function ModelPicker({
         className={
           variant === "text"
             ? textControlClass(open, "shrink-0 gap-1.5")
-            : variant === "plain"
-              ? `-mx-1.5 flex h-7 shrink-0 items-center gap-2 rounded-md px-1.5 text-[12px] text-content/85 ${
-                  open ? "bg-content/8" : "hover:bg-content/6"
-                }`
-              : `flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 ${
+            : variant === "ghost"
+              ? `flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2 text-[12.5px] transition-colors ${
                   open
-                    ? "bg-selection text-content"
-                    : "bg-selection text-content hover:bg-selection-hover"
+                    ? "bg-content/[.08] text-content"
+                    : "text-content/85 hover:bg-content/[.06] hover:text-content"
                 }`
+              : variant === "plain"
+                ? `-mx-1.5 flex h-7 shrink-0 items-center gap-2 rounded-md px-1.5 text-[12px] text-content/85 ${
+                    open ? "bg-content/8" : "hover:bg-content/6"
+                  }`
+                : `flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 ${
+                    open
+                      ? "bg-selection text-content"
+                      : "bg-selection text-content hover:bg-selection-hover"
+                  }`
         }
       >
         <HarnessIcon
@@ -1587,6 +1597,13 @@ function textControlClass(open: boolean, extra = ""): string {
 /** Trigger classes for a setting control in each look. */
 function controlClass(variant: Variant, open = false): string {
   if (variant === "text") return textControlClass(open, "max-w-28 gap-1.5");
+  if (variant === "ghost") {
+    return `flex h-7 min-w-0 max-w-28 items-center gap-1.5 rounded-full px-2 text-[12px] transition-colors ${
+      open
+        ? "bg-content/[.08] text-content"
+        : "text-content/65 hover:bg-content/[.06] hover:text-content"
+    }`;
+  }
   return variant === "plain"
     ? `-mx-1.5 flex h-7 min-w-0 max-w-full items-center gap-2 rounded-md px-1.5 text-[12px] text-content/85 ${
         open ? "bg-content/8" : "hover:bg-content/6"
@@ -2195,6 +2212,7 @@ function ModelFlyout({
           <ProviderTabButton
             key={harness}
             title={HARNESS_TITLE[harness]}
+            tooltip={capabilitySummaryText(harness, HARNESS_TITLE[harness])}
             selected={tab === harness}
             unavailable={source.probed() && !source.available(harness)}
             hint={harnessUnavailableHint(harness)}
@@ -2206,6 +2224,16 @@ function ModelFlyout({
       </nav>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {tab === "favorites" ? null : (
+          <p
+            data-provider-capabilities
+            className="m-0 shrink-0 border-b border-stroke px-3 py-1.5 text-[11px] leading-4 text-content-muted"
+          >
+            {capabilitySummary(tab).bare
+              ? `${HARNESS_TITLE[tab]} supports conversations only`
+              : `${HARNESS_TITLE[tab]} supports ${capabilitySummary(tab).labels.join(", ")}`}
+          </p>
+        )}
         <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content-muted">
           <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
           <input
@@ -2364,6 +2392,7 @@ function ModelFlyout({
 
 function ProviderTabButton({
   title,
+  tooltip,
   selected,
   unavailable = false,
   hint,
@@ -2371,6 +2400,7 @@ function ProviderTabButton({
   children,
 }: {
   title: string;
+  tooltip?: string;
   selected: boolean;
   unavailable?: boolean;
   hint?: string;
@@ -2382,7 +2412,7 @@ function ProviderTabButton({
     <button
       type="button"
       role="tab"
-      title={unavailable ? (hint ?? label) : title}
+      title={unavailable ? (hint ?? label) : (tooltip ?? title)}
       aria-label={label}
       aria-selected={selected}
       onMouseDown={(event) => event.preventDefault()}

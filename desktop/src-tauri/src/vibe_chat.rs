@@ -4,11 +4,11 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
-use std::sync::{mpsc, Mutex};
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::menu::{IconMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
@@ -16,7 +16,7 @@ use tauri::{
     Window,
 };
 
-use crate::window::{is_workspace_window, workspace_windows, MONO_CHAT_PREFIX};
+use crate::window::{MONO_CHAT_PREFIX, is_workspace_window, workspace_windows};
 
 mod menu_bar;
 
@@ -226,7 +226,7 @@ pub fn vibe_menu_bar_set_visible(app: AppHandle, visible: bool) -> Result<(), St
     if visible {
         match std::fs::remove_file(&marker) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(error.to_string())
+                return Err(error.to_string());
             }
             _ => {}
         }
@@ -944,12 +944,13 @@ mod tests {
             height - occupied_rows.last().unwrap() - 1
         );
         // The terminal cutout and space around the orbit remain transparent.
-        assert!(icon
-            .rgba()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|pixel| pixel[3] == 0));
+        assert!(
+            icon.rgba()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] == 0)
+        );
     }
 
     #[test]

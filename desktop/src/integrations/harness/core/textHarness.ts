@@ -2,6 +2,7 @@ import type { HarnessId } from "../../../features/sessions/model/session";
 import { isHarnessAvailable } from "./availability";
 import type { PrContent } from "../../../features/source-control/model/gitText";
 import {
+  canRunHarnessTextPrompt,
   generateHarnessCommitMessage,
   generateHarnessPrContent,
   warmupHarnessText,
@@ -13,7 +14,21 @@ const TEXT_HARNESSES: HarnessId[] = [
   "codex",
   "grok",
   "opencode",
+  "pi",
+  "omp",
+  "devin",
 ];
+
+/**
+ * Whether any isolated text runner is live.
+ *
+ * VibeGrid-owned compaction summarises through a different provider when the
+ * session's own harness has no text runner, so a text runner anywhere makes
+ * compaction available to every provider.
+ */
+export function hasTextRunner(): boolean {
+  return TEXT_HARNESSES.some((id) => canRunHarnessTextPrompt(id));
+}
 
 /** Pick the harness used for titles, commit messages, and PR text. */
 export function pickTextHarness(preferred?: HarnessId): HarnessId {

@@ -6,7 +6,7 @@
 //! a native view cannot be z-ordered by CSS.
 
 use std::collections::HashMap;
-use std::sync::{mpsc, Mutex};
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};

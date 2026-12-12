@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use bridge::{Bridge, ConnectorHandler, ToolHandler, CONNECTOR_OWNER_PREFIX};
+use bridge::{Bridge, CONNECTOR_OWNER_PREFIX, ConnectorHandler, ToolHandler};
 use registry::Registry;
 pub use webviews::{BrowserWebviews, PaneRect};
 
@@ -349,9 +349,10 @@ mod tests {
     fn connector_helpers_need_a_running_bridge() {
         let host = BrowserHost::default();
         assert!(host.register_connector("abc").is_err());
-        assert!(host
-            .attach_connector_handler(Arc::new(NoConnectors))
-            .is_err());
+        assert!(
+            host.attach_connector_handler(Arc::new(NoConnectors))
+                .is_err()
+        );
         host.revoke_connector("abc");
     }
 
@@ -370,9 +371,10 @@ mod tests {
         let closed = host.close_session("session-a").unwrap();
 
         assert_eq!(closed, vec!["pane-a".to_string()]);
-        assert!(host
-            .with(|registry| registry.pane("pane-b").is_some())
-            .unwrap());
+        assert!(
+            host.with(|registry| registry.pane("pane-b").is_some())
+                .unwrap()
+        );
         assert!(!host.locks.lock().unwrap().contains_key("pane-a"));
 
         // The token this session's harness inherited is dead afterwards.

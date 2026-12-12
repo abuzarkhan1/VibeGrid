@@ -63,6 +63,29 @@ export type ModelSeriesRow = {
   totals: UsageTotals;
 };
 
+export type TurnUsageRow = {
+  source: string;
+  sessionId: string;
+  sessionTitle?: string;
+  blockId: string;
+  provider: string;
+  modelId: string;
+  accountId?: string;
+  startedAt: number;
+  durationMs?: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  cacheHit?: number;
+  tokensPerSecond: number;
+  reportedCostUsd?: number;
+  project?: string;
+  usageReported: boolean;
+  attribution: string;
+};
+
 export type QuotaWindowInput = {
   key: string;
   minutes: number | null;
@@ -160,6 +183,13 @@ export function usageQueryModelSeries(
     tzOffsetMinutes,
     bucket,
   });
+}
+
+export function usageQueryTurns(
+  filters: UsageFilter,
+  limit = 200,
+): Promise<TurnUsageRow[]> {
+  return invoke("usage_query_turns", { filters, limit });
 }
 
 export function usageBackfillStatus(): Promise<BackfillStatus> {

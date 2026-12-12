@@ -746,18 +746,22 @@ mod tests {
         .unwrap();
         assert_eq!(name, "docs");
         assert_eq!(server["command"], "npx");
-        assert!(server_from_json(
-            "claude",
-            "",
-            r#"{"mcpServers":{"one":{"command":"npx"},"two":{"command":"node"}}}"#
-        )
-        .is_err());
-        assert!(server_from_json(
-            "claude",
-            "different",
-            r#"{"mcpServers":{"docs":{"command":"npx"}}}"#
-        )
-        .is_err());
+        assert!(
+            server_from_json(
+                "claude",
+                "",
+                r#"{"mcpServers":{"one":{"command":"npx"},"two":{"command":"node"}}}"#
+            )
+            .is_err()
+        );
+        assert!(
+            server_from_json(
+                "claude",
+                "different",
+                r#"{"mcpServers":{"docs":{"command":"npx"}}}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]

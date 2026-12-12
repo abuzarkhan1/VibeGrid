@@ -23,7 +23,9 @@ import {
   useComposerPredictions,
 } from "../../model/displayPrefs";
 import {
+  loadAutoCompactEnabled,
   loadColdResumeEnabled,
+  saveAutoCompactEnabled,
   loadDiffViewer,
   loadFormatOnSave,
   loadModelControls,
@@ -48,6 +50,9 @@ export function ChatPage() {
   const [formatOnSave, setFormatOnSave] = useState(loadFormatOnSave);
   const [coldResumeEnabled, setColdResumeEnabled] = useState(
     loadColdResumeEnabled,
+  );
+  const [autoCompactEnabled, setAutoCompactEnabled] = useState(
+    loadAutoCompactEnabled,
   );
   const composerAutocorrect = useComposerAutocorrect();
   const composerPredictions = useComposerPredictions();
@@ -90,6 +95,11 @@ export function ChatPage() {
   const onColdResumeEnabled = (next: boolean) => {
     saveColdResumeEnabled(next);
     setColdResumeEnabled(next);
+  };
+
+  const onAutoCompactEnabled = (next: boolean) => {
+    saveAutoCompactEnabled(next);
+    setAutoCompactEnabled(next);
   };
 
   return (
@@ -150,6 +160,17 @@ export function ChatPage() {
             label="Suggested replies"
             on={composerPredictions}
             onChange={saveComposerPredictions}
+          />
+        </Row>
+        <Row
+          id="auto-compact"
+          label="Auto-compact full conversations"
+          description="Compact idle chats once the context window is 85% full. Works with every provider; summarises on an available chat provider and opens a fresh thread. Off by default."
+        >
+          <Toggle
+            label="Auto-compact full conversations"
+            on={autoCompactEnabled}
+            onChange={onAutoCompactEnabled}
           />
         </Row>
         <Row

@@ -17,10 +17,12 @@ import {
 import {
   getHarnessAvailabilitySnapshot,
   hasProbedHarnessAvailability,
+  harnessUnavailableHint,
   isHarnessAvailable,
   probeHarnessAvailability,
   subscribeHarnessAvailability,
 } from "../../../integrations/harness/core/availability";
+import { capabilitySummaryText } from "../../providers/model/providerCapabilitySummary";
 import { refreshHarnessCatalogs } from "../../../integrations/harness/core/registry";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import {
@@ -288,7 +290,7 @@ export function SecondOpinionButton({
   };
 
   const openModels = () => {
-    if (models.length > 0) setMenuLevel("models");
+    setMenuLevel("models");
   };
 
   const openEffortOrPick = (model: (typeof models)[number]) => {
@@ -368,7 +370,7 @@ export function SecondOpinionButton({
     activeRow != null &&
     activeRow.dataset.providerIndex === String(active) &&
     activeHarness != null &&
-    models.length > 0;
+    (isHarnessAvailable(activeHarness) || !probed);
   const showEffort =
     showSubmenu &&
     menuLevel === "effort" &&
@@ -441,6 +443,11 @@ export function SecondOpinionButton({
                     data-provider-index={index}
                     type="button"
                     role="menuitem"
+                    title={
+                      available || !probed
+                        ? capabilitySummaryText(harness, HARNESS_TITLE[harness])
+                        : harnessUnavailableHint(harness)
+                    }
                     aria-haspopup={
                       modelsFor(harness).length > 0 ? "menu" : undefined
                     }
@@ -454,7 +461,7 @@ export function SecondOpinionButton({
                     onClick={() => {
                       if (!available && probed) return;
                       setActive(index);
-                      if (modelsFor(harness).length > 0) setMenuLevel("models");
+                      setMenuLevel("models");
                     }}
                     className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] leading-none ${
                       !available && probed
@@ -501,7 +508,17 @@ export function SecondOpinionButton({
               data-provider-target
               className="overflow-y-auto overscroll-none p-1"
             >
-              {models.map((model, index) => {
+              {models.length === 0 ? (
+                <div
+                  role="status"
+                  className="px-2.5 py-2 text-[12px] leading-4 text-content-muted"
+                >
+                  {hasLiveCatalog(activeHarness)
+                    ? "No models available"
+                    : "Loading models…"}
+                </div>
+              ) : (
+                models.map((model, index) => {
                 const highlighted = index === modelActive;
                 return (
                   <button
@@ -552,7 +569,8 @@ export function SecondOpinionButton({
                     ) : null}
                   </button>
                 );
-              })}
+              })
+              )}
             </Popover>
           ) : null}
           {showEffort ? (

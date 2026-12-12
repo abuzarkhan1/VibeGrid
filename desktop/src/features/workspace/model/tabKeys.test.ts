@@ -158,7 +158,14 @@ describe("tabCommand", () => {
     ).toBeNull();
   });
 
+  it("parses new session on mod-n separately from new tab", () => {
+    expect(tabCommand(key({ key: "n", metaKey: true }))).toBe("new-session");
+    expect(tabCommand(key({ key: "N", ctrlKey: true }))).toBe("new-session");
+    expect(tabCommand(key({ key: "t", metaKey: true }))).toBe("new");
+  });
+
   it("maps parsed commands to configurable keybinding rows", () => {
+    expect(tabCommandKeybinding("new-session")).toBe("Session: New");
     expect(tabCommandKeybinding("new")).toBe("Tab: New");
     expect(tabCommandKeybinding("cycle-next")).toBe("Tab: Cycle Next");
     expect(tabCommandKeybinding({ activate: 0 })).toBe("Tab: Activate 1–8");
@@ -167,6 +174,9 @@ describe("tabCommand", () => {
   });
 
   it("maps custom keybinding rows back to commands", () => {
+    expect(tabCommandForKeybinding("Session: New", key({ key: "y" }))).toBe(
+      "new-session",
+    );
     expect(tabCommandForKeybinding("Tab: New", key({ key: "y" }))).toBe("new");
     expect(
       tabCommandForKeybinding("Tab: Activate 1–8", key({ code: "Digit3" })),

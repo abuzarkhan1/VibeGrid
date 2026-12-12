@@ -16,10 +16,10 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -101,13 +101,15 @@ impl Bridge {
             for _ in 0..SERVERS {
                 let rx = rx.clone();
                 let inner = serving.clone();
-                std::thread::spawn(move || loop {
-                    let stream = match rx.lock() {
-                        Ok(rx) => rx.recv(),
-                        Err(_) => return,
-                    };
-                    let Ok(stream) = stream else { return };
-                    serve(stream, &inner);
+                std::thread::spawn(move || {
+                    loop {
+                        let stream = match rx.lock() {
+                            Ok(rx) => rx.recv(),
+                            Err(_) => return,
+                        };
+                        let Ok(stream) = stream else { return };
+                        serve(stream, &inner);
+                    }
                 });
             }
             for stream in listener.incoming().flatten() {
@@ -640,10 +642,12 @@ mod tests {
         assert_eq!(response.status(), 200);
         let body = parse(response);
         assert_eq!(body["ok"], false);
-        assert!(body["error"]
-            .as_str()
-            .unwrap()
-            .starts_with("No browser pane open for this session."));
+        assert!(
+            body["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("No browser pane open for this session.")
+        );
     }
 
     #[test]

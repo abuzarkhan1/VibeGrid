@@ -24,7 +24,15 @@ export type NativeCommandProvider = {
   rawSlashCommands?: boolean;
 };
 
-const RESERVED_COMMANDS = new Set(["plan", "compact", "add-to-folder", "visualize"]);
+const RESERVED_COMMANDS = new Set([
+  "plan",
+  "compact",
+  "context",
+  "export",
+  "statusline",
+  "add-to-folder",
+  "visualize",
+]);
 
 export function nativeCommandInvocation(
   harness: HarnessId,

@@ -16,13 +16,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 use vibegrid_app::computer_use::{
-    validate_action_input, ActionDelivery, ActionInput, ActionKind, ActionRequest,
-    ComputerUseError, GrantRequest, TargetWindow,
+    ActionDelivery, ActionInput, ActionKind, ActionRequest, ComputerUseError, GrantRequest,
+    TargetWindow, validate_action_input,
 };
 
 use crate::computer_use::ComputerUseHost;
@@ -548,7 +548,7 @@ fn with_approval<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{mpsc, Mutex};
+    use std::sync::{Mutex, mpsc};
 
     #[test]
     fn only_one_native_approval_can_be_in_flight() {
@@ -628,11 +628,13 @@ mod tests {
         assert!(action_input(&json!({"x": 1}), ActionKind::Click).is_err());
         assert!(action_input(&json!({"text": ""}), ActionKind::Type).is_err());
         assert!(action_input(&json!({"text": "line\nbreak"}), ActionKind::Type).is_err());
-        assert!(action_input(
-            &json!({"text": "x".repeat(16 * 1024 + 1)}),
-            ActionKind::Type
-        )
-        .is_err());
+        assert!(
+            action_input(
+                &json!({"text": "x".repeat(16 * 1024 + 1)}),
+                ActionKind::Type
+            )
+            .is_err()
+        );
         assert!(action_input(&json!({"key": "cmd+cmd+s"}), ActionKind::KeyPress).is_err());
         assert!(action_input(&json!({"key": "a+b+c+d+e+f"}), ActionKind::KeyPress).is_err());
     }
@@ -647,16 +649,20 @@ mod tests {
             "toY": 4
         });
         assert!(action_input(&drag, ActionKind::Drag).is_err());
-        assert!(action_input(
-            &json!({"elementId": 7, "key": "enter"}),
-            ActionKind::KeyPress
-        )
-        .is_err());
-        assert!(action_input(
-            &json!({"elementId": 7, "deltaX": 1, "deltaY": 0}),
-            ActionKind::Scroll
-        )
-        .is_err());
+        assert!(
+            action_input(
+                &json!({"elementId": 7, "key": "enter"}),
+                ActionKind::KeyPress
+            )
+            .is_err()
+        );
+        assert!(
+            action_input(
+                &json!({"elementId": 7, "deltaX": 1, "deltaY": 0}),
+                ActionKind::Scroll
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -762,16 +768,20 @@ mod tests {
     #[test]
     fn malformed_element_ids_and_scroll_values_are_rejected() {
         for value in [json!(-1), json!(1.5), json!("7"), json!(0)] {
-            assert!(action_input(
-                &json!({"elementId": value, "x": 1, "y": 2}),
-                ActionKind::Click
-            )
-            .is_err());
-            assert!(action_input(
-                &json!({"elementId": value, "text": "hello"}),
-                ActionKind::Type
-            )
-            .is_err());
+            assert!(
+                action_input(
+                    &json!({"elementId": value, "x": 1, "y": 2}),
+                    ActionKind::Click
+                )
+                .is_err()
+            );
+            assert!(
+                action_input(
+                    &json!({"elementId": value, "text": "hello"}),
+                    ActionKind::Type
+                )
+                .is_err()
+            );
         }
         for value in [json!(i64::MAX), json!(i64::MIN), json!(1.5), json!("2")] {
             assert!(

@@ -1016,9 +1016,11 @@ Active Connections
         assert_eq!(listeners[2].port, 5173);
         assert_eq!(listeners[3].port, 5174);
         assert_eq!(listeners[4].pid, 999);
-        assert!(listeners
-            .iter()
-            .all(|listener| listener.command == "unknown"));
+        assert!(
+            listeners
+                .iter()
+                .all(|listener| listener.command == "unknown")
+        );
     }
 
     #[test]

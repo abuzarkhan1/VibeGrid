@@ -90,3 +90,54 @@ export function dropContextWindow(
   if (!usage) return undefined;
   return { used: usage.used };
 }
+
+
+/**
+ * How urgent the context window is, for the warning shown in the transcript.
+ *
+ * `warn` is the first point worth interrupting the user: a quarter of the
+ * window left. `full` is where the next turn is likely to be refused. Both are
+ * only levels — the harness still owns whether it can compact at all, so the
+ * caller decides what action to offer.
+ */
+export type ContextWarningLevel = "warn" | "full";
+
+/** The ratio at which the warning appears. */
+export const CONTEXT_WARN_RATIO = 0.75;
+
+/** The ratio at which the window is treated as full. */
+export const CONTEXT_FULL_RATIO = 0.9;
+
+/**
+ * The warning level for a reading, or null when there is nothing to say.
+ *
+ * A reading without a window is silent rather than guessed at: an unknown window
+ * cannot say how close it is, and a warning that fires on every Cursor session
+ * regardless of size is worse than no warning.
+ */
+export function contextWarningLevel(
+  usage: ContextUsage | undefined,
+): ContextWarningLevel | null {
+  const ratio = contextRatio(usage);
+  if (ratio === null) return null;
+  if (ratio >= CONTEXT_FULL_RATIO) return "full";
+  if (ratio >= CONTEXT_WARN_RATIO) return "warn";
+  return null;
+}
+
+/**
+ * One line for the banner. Says what happened and what to do, not the numbers:
+ * the ring beside it already shows those.
+ */
+export function contextWarningText(
+  level: ContextWarningLevel,
+  compactSupported: boolean,
+): string {
+  const head =
+    level === "full"
+      ? "This conversation has almost filled the context window."
+      : "This conversation is close to filling the context window.";
+  return compactSupported
+    ? `${head} Compact it to keep working.`
+    : `${head} The next turn may drop earlier messages.`;
+}

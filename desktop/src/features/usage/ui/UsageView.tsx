@@ -59,6 +59,7 @@ import {
   usageExportCsv,
   usageExportFileName,
   usageExportJson,
+  usageTurnsExportCsv,
 } from "../model/usageExport";
 import {
   DateTimePicker,
@@ -168,7 +169,7 @@ function UsageContent() {
   const [accountsVersion, setAccountsVersion] = useState(0);
   const [clearing, setClearing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<"csv" | "json" | null>(null);
+  const [exporting, setExporting] = useState<"csv" | "json" | "turns-csv" | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [budgetRefresh, setBudgetRefresh] = useState(0);
@@ -398,7 +399,7 @@ function UsageContent() {
   // CSV carries the filtered model rows only; JSON carries everything. The
   // two entries are labeled to say exactly that, and either one lands on Data
   // so its outcome is visible immediately.
-  const exportUsage = async (format: "csv" | "json") => {
+  const exportUsage = async (format: "csv" | "json" | "turns-csv") => {
     if (exporting) return;
     selectTab("data");
     setExporting(format);
@@ -413,15 +414,19 @@ function UsageContent() {
         granularity,
         filters,
       };
-      const name = usageExportFileName(meta, format);
+      const ext = format === "json" ? "json" : "csv";
+      const scope = format === "turns-csv" ? "turns" : "summary";
+      const name = usageExportFileName(meta, ext, scope);
       const content =
         format === "csv"
           ? usageExportCsv(data.modelRows)
-          : usageExportJson(data, meta);
+          : format === "turns-csv"
+            ? usageTurnsExportCsv(data.turnRows)
+            : usageExportJson(data, meta);
       const saved = await saveTextFile({
         defaultPath: name,
         content,
-        filters: [{ name: format.toUpperCase(), extensions: [format] }],
+        filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
       });
       if (saved) setExportStatus(`Exported ${name}`);
     } catch (error) {
@@ -527,6 +532,7 @@ function UsageContent() {
       <UsageModelsTab
         summary={costSummary}
         models={data.modelRows}
+        turns={data.turnRows}
         projects={data.topProjects}
         includeYear={spansYears}
         loading={initialLoading}
@@ -701,6 +707,15 @@ function UsageContent() {
                   }}
                 >
                   Export models (CSV)
+                </MenuButton>
+                <MenuButton
+                  disabled={exporting !== null}
+                  onSelect={() => {
+                    setMenuOpen(false);
+                    void exportUsage("turns-csv");
+                  }}
+                >
+                  Export turns (CSV)
                 </MenuButton>
                 <MenuButton
                   disabled={exporting !== null}

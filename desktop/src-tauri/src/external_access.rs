@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Weak};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use vibegrid_app::external::host::{Event, ExternalHost, IntegrationView};

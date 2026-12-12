@@ -1109,4 +1109,67 @@ describe("AgentTranscript handoff divider", () => {
     expect(markup).not.toContain("Work profile");
   });
 });
+
+describe("AgentTranscript live layout and readability", () => {
+  it("caps and centers the transcript column to match the composer width with horizontal gutters", () => {
+    const markup = render([{ id: "user", role: "user", text: "Hello" }]);
+    expect(markup).toContain("max-w-[min(56rem,var(--chat-column-max-width))]");
+    expect(markup).toContain("px-2");
+    expect(markup).toContain("sm:px-6");
+  });
+
+  it("omits duplicate single-phase header when WorkFoldLine already summarizes the live turn", () => {
+    const markup = render(
+      [
+        { id: "user", role: "user", text: "Check repo" },
+        {
+          id: "read-1",
+          role: "tool",
+          text: "Read Alysis",
+          tool: { callId: "t1", kind: "read", status: "completed" },
+        },
+        {
+          id: "cmd-1",
+          role: "tool",
+          text: "git status --short --branch",
+          tool: { callId: "t2", kind: "shell", status: "running" },
+        },
+        {
+          id: "cmd-2",
+          role: "tool",
+          text: "git log --oneline -8",
+          tool: { callId: "t3", kind: "shell", status: "running" },
+        },
+      ],
+      true,
+    );
+
+    expect(markup).toContain("zen-phase-root");
+    expect(markup).not.toContain("Show the steps for");
+    expect(markup).not.toContain("Hide the steps for");
+    expect(markup).toContain("border-content/10 bg-content/[0.045]");
+  });
+
+  it("uses line-clamp-2 instead of harsh single-line truncation on reasoning and command rows", () => {
+    const markup = render(
+      [
+        { id: "user", role: "user", text: "Check repo" },
+        {
+          id: "think-1",
+          role: "reasoning",
+          text: "Checking both sibling repositories to see which directory holds the feat/acp-stdio branch.",
+        },
+        {
+          id: "cmd-1",
+          role: "tool",
+          text: "git -C /Users/abuzar/Desktop/Alysis status --short --branch",
+          tool: { callId: "t1", kind: "shell", status: "running" },
+        },
+      ],
+      true,
+    );
+
+    expect(markup).toContain("line-clamp-2");
+  });
+});
 });

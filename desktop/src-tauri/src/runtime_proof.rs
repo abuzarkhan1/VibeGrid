@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{class, msg_send, MainThreadMarker, MainThreadOnly};
+use objc2::{MainThreadMarker, MainThreadOnly, class, msg_send};
 use objc2_app_kit::{NSApplication, NSBackingStoreType, NSWindow, NSWindowStyleMask};
 use objc2_foundation::{
     NSDate, NSDefaultRunLoopMode, NSError, NSHTTPCookie, NSMutableDictionary, NSPoint, NSRect,
-    NSRunLoop, NSSize, NSString, NSURLRequest, NSURL, NSUUID,
+    NSRunLoop, NSSize, NSString, NSURL, NSURLRequest, NSUUID,
 };
 use objc2_web_kit::{
     WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,

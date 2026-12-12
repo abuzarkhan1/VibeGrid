@@ -813,7 +813,7 @@ export function ProjectRail({
               {showMoreNavigation || pluginsActive ? (
                 <RailAction
                   compact
-                  label="Plugins"
+                  label="Connectors"
                   icon={Plug}
                   onClick={onOpenPlugins}
                   active={pluginsActive}

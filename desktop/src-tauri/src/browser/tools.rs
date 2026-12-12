@@ -8,12 +8,12 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
+use super::BrowserHost;
 use super::policy;
 use super::webviews::BrowserWebviews;
-use super::BrowserHost;
 
 const SCRIPT: &str = include_str!("agent_script.js");
 const CALL_TIMEOUT: Duration = Duration::from_secs(8);

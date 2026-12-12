@@ -1,15 +1,15 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
-import type { ModelRow, TopRow, UsageTotals } from "../model/usageApi";
+import type { ModelRow, TopRow, TurnUsageRow, UsageTotals } from "../model/usageApi";
 import {
   cacheHitPercent,
   formatExactTokens,
   formatTokenCount,
 } from "../model/usageAnalytics";
 import { formatModelRates, formatUsd } from "../model/modelPricing";
-import { modelCost } from "../model/usageCost";
+import { modelCost, turnCost } from "../model/usageCost";
 import { BusyNote, EmptyNote, UsageCard } from "./UsagePrimitives";
-import { type UsageProviderId } from "../model/providerCapabilities";
+import { providerLabel, type UsageProviderId } from "../model/providerCapabilities";
 
 export function ModelUsageTable({
   rows,
@@ -243,4 +243,175 @@ function shortProject(path: string): string {
 
 function maxTotal(rows: { totals: UsageTotals }[]): number {
   return rows.reduce((best, row) => Math.max(best, row.totals.total), 0);
+}
+
+const DEFAULT_TURN_LIMIT = 25;
+
+export function PerTurnProviderTable({
+  rows,
+  loading = false,
+  includeYear = false,
+}: {
+  rows: TurnUsageRow[];
+  loading?: boolean;
+  includeYear?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? rows : rows.slice(0, DEFAULT_TURN_LIMIT);
+  const hasMore = rows.length > DEFAULT_TURN_LIMIT;
+
+  return (
+    <UsageCard title="Per-turn provider report">
+      {rows.length === 0 ? (
+        loading ? (
+          <BusyNote />
+        ) : (
+          <EmptyNote>No turn metrics in this range.</EmptyNote>
+        )
+      ) : (
+        <>
+          <Table minWidth="min-w-[52rem]">
+            <thead>
+              <tr>
+                <Head left>Time</Head>
+                <Head left>Provider / Model</Head>
+                <Head left>Session</Head>
+                <Head>Latency</Head>
+                <Head>tok/s</Head>
+                <Head>In</Head>
+                <Head>Out</Head>
+                <Head>Cache</Head>
+                <Head>Cost</Head>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => {
+                const { pricing, estimatedCostUsd } = turnCost(row);
+                const shownCost =
+                  row.reportedCostUsd != null && row.reportedCostUsd > 0
+                    ? row.reportedCostUsd
+                    : estimatedCostUsd;
+                const costPrefix =
+                  row.reportedCostUsd != null && row.reportedCostUsd > 0
+                    ? ""
+                    : "~";
+                return (
+                  <tr
+                    key={`${row.source}:${row.sessionId}:${row.blockId}`}
+                    className="border-t border-stroke/60"
+                  >
+                    <Cell left title={new Date(row.startedAt).toLocaleString()}>
+                      <span className="whitespace-nowrap tabular-nums">
+                        {shortTimestamp(row.startedAt, includeYear)}
+                      </span>
+                    </Cell>
+                    <Cell left>
+                      <span
+                        className="flex max-w-56 items-center gap-1.5"
+                        title={`${providerLabel(row.provider)} · ${row.modelId} (${row.attribution})`}
+                      >
+                        <HarnessIcon
+                          harness={row.provider as UsageProviderId}
+                          className="size-3 shrink-0"
+                        />
+                        <span className="min-w-0 truncate font-mono text-[11px] text-content/80">
+                          {row.modelId}
+                        </span>
+                      </span>
+                    </Cell>
+                    <Cell left>
+                      <span
+                        className="block max-w-44 truncate text-content/70"
+                        title={
+                          row.project
+                            ? `${row.sessionTitle ?? row.sessionId} · ${row.project}`
+                            : (row.sessionTitle ?? row.sessionId)
+                        }
+                      >
+                        {row.sessionTitle ?? shortProject(row.project ?? row.sessionId)}
+                      </span>
+                    </Cell>
+                    <Cell numeric>
+                      {row.durationMs != null ? formatLatency(row.durationMs) : "—"}
+                    </Cell>
+                    <Cell numeric>
+                      {row.tokensPerSecond > 0
+                        ? row.tokensPerSecond.toFixed(1)
+                        : "—"}
+                    </Cell>
+                    <Cell numeric>
+                      {row.usageReported ? formatTokenCount(row.inputTokens) : "—"}
+                    </Cell>
+                    <Cell numeric>
+                      {row.usageReported ? formatTokenCount(row.outputTokens) : "—"}
+                    </Cell>
+                    <Cell
+                      numeric
+                      title={
+                        row.cacheReadTokens > 0
+                          ? `Read ${formatExactTokens(row.cacheReadTokens)}${row.cacheWriteTokens > 0 ? `, Write ${formatExactTokens(row.cacheWriteTokens)}` : ""}`
+                          : "No cache hit"
+                      }
+                    >
+                      {row.cacheHit != null
+                        ? `${Math.round(row.cacheHit)}%`
+                        : row.cacheReadTokens > 0
+                          ? formatTokenCount(row.cacheReadTokens)
+                          : "—"}
+                    </Cell>
+                    <Cell
+                      numeric
+                      title={
+                        row.reportedCostUsd != null && row.reportedCostUsd > 0
+                          ? "Provider-reported cost"
+                          : pricing
+                            ? `${formatModelRates(pricing)} · ${pricing.source}`
+                            : "No published list price for this model"
+                      }
+                    >
+                      {shownCost === null ? "—" : `${costPrefix}${formatUsd(shownCost)}`}
+                    </Cell>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+          {hasMore ? (
+            <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-content-muted">
+              <span>
+                Showing {visible.length} of {rows.length} recent turns
+              </span>
+              <button
+                type="button"
+                onClick={() => setExpanded((current) => !current)}
+                className="rounded-md px-2 py-0.5 text-content/75 hover:bg-content/10 hover:text-content"
+              >
+                {expanded ? "Show fewer" : `Show all ${rows.length} turns`}
+              </button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </UsageCard>
+  );
+}
+
+function shortTimestamp(ms: number, includeYear = false): string {
+  if (!ms) return "—";
+  const date = new Date(ms);
+  return `${date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(includeYear ? { year: "2-digit" as const } : {}),
+  })} ${date.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  })}`;
+}
+
+function formatLatency(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "—";
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const seconds = ms / 1000;
+  return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)}s`;
 }

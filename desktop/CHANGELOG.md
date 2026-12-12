@@ -1,5 +1,13 @@
 # VibeGrid Desktop changelog
 
+## [0.17.5] - 2026-12-12
+
+### Desktop
+
+- Customize the workspace with a glass appearance, a companion pet, and optional composer frost effects.
+- Explore improvements to the composer, transcript, context controls, and prompt history.
+- Review updated provider capabilities, usage views, and plugin management.
+
 ## [0.17.4] - 2026-12-09
 
 ### Desktop

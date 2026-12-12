@@ -2,7 +2,7 @@
 //! Nothing is uploaded; the bundle is written to a folder the user picks.
 
 use crate::harness::HarnessHost;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;

@@ -8,7 +8,7 @@ use std::panic::AssertUnwindSafe;
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
 use objc2::runtime::{AnyObject, Bool};
-use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBezierPath, NSColor, NSFont, NSFontWeightRegular,
     NSFontWeightSemibold, NSImage, NSImageSymbolConfiguration, NSImageView, NSMenu, NSMenuItem,
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn appkit_accepts_the_png_used_by_native_icon_menu_items() {
-        use objc2::{rc::Retained, AllocAnyThread};
+        use objc2::{AllocAnyThread, rc::Retained};
         use objc2_app_kit::NSImage;
         use objc2_foundation::NSData;
 

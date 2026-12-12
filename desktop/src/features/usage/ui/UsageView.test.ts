@@ -127,6 +127,30 @@ function baseUsageCommands(command: string, args?: InvokeArgs) {
           totals: TOTALS,
         },
       ];
+    case "usage_query_turns":
+      return [
+        {
+          source: "session",
+          sessionId: "session-9f3a12be77",
+          sessionTitle: "Fix token parser",
+          blockId: "u1",
+          provider: "claude",
+          modelId: "claude-sonnet-4-5",
+          startedAt: Date.UTC(2026, 10, 1, 12, 30),
+          durationMs: 2400,
+          inputTokens: 1200,
+          outputTokens: 340,
+          cacheReadTokens: 800,
+          cacheWriteTokens: 60,
+          totalTokens: 2400,
+          cacheHit: 40,
+          tokensPerSecond: 1000,
+          reportedCostUsd: 0.015,
+          project: "/repo/vibegrid",
+          usageReported: true,
+          attribution: "exact",
+        },
+      ];
     case "usage_query_top":
       return args?.kind === "sessions"
         ? [
@@ -635,11 +659,29 @@ describe("usage page", () => {
     expect(parsed.models[0].modelId).toBe("claude-sonnet-4-5");
     expect(parsed.range.from).toBe(new Date(parsed.range.from).toISOString());
 
+    vi.mocked(save).mockResolvedValueOnce("/tmp/vibegrid-usage-turns.csv");
+    await openMenu();
+    await act(async () => menuItem("Export turns (CSV)").click());
+    await vi.waitFor(() =>
+      expect(callsFor("write_text_file")).toHaveLength(3),
+    );
+    const [, turnsArgs] = callsFor("write_text_file")[2] as [
+      string,
+      { path: string; content: string },
+    ];
+    expect(turnsArgs.path).toBe("/tmp/vibegrid-usage-turns.csv");
+    expect(turnsArgs.content).toContain("started_at,provider,model,session_id");
+    expect(turnsArgs.content).toContain("Fix token parser");
+
+    await selectTab("Models & Cost");
+    expect(container.textContent).toContain("Per-turn provider report");
+    expect(container.textContent).toContain("Fix token parser");
+
     vi.mocked(save).mockResolvedValueOnce(null);
     await openMenu();
     await act(async () => menuItem("Export usage (JSON)").click());
     await act(async () => {});
-    expect(callsFor("write_text_file")).toHaveLength(2);
+    expect(callsFor("write_text_file")).toHaveLength(3);
   });
 });
 

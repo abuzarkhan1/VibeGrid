@@ -198,18 +198,22 @@ mod tests {
             update.phase = Phase::Ready;
             true
         });
-        assert!(state
-            .start("1.0.0".into(), "1.1.0".into())
-            .unwrap()
-            .is_none());
+        assert!(
+            state
+                .start("1.0.0".into(), "1.1.0".into())
+                .unwrap()
+                .is_none()
+        );
 
         state.change(|update| {
             update.phase = Phase::Failed;
             true
         });
-        assert!(state
-            .start("1.0.0".into(), "1.1.0".into())
-            .unwrap()
-            .is_some());
+        assert!(
+            state
+                .start("1.0.0".into(), "1.1.0".into())
+                .unwrap()
+                .is_some()
+        );
     }
 }

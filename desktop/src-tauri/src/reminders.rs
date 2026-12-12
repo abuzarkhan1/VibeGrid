@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 
-use crate::session_store::{now_millis, validate_id, SessionStore};
+use crate::session_store::{SessionStore, now_millis, validate_id};
 
 pub(crate) const CHANGED: &str = "vibegrid:reminders-changed";
 const OPEN: &str = "vibegrid:reminder-open";
@@ -323,40 +323,9 @@ fn queue_open(app: &AppHandle, session_id: String, due_at: i64) -> Result<(), St
 pub(crate) fn init(app: &AppHandle) {
     app.manage(ReminderService::default());
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(5));
-        let preferences = app
-            .state::<ReminderService>()
-            .preferences
-            .lock()
-            .ok()
-            .and_then(|value| value.clone());
-        let Some(preferences) = preferences else {
-            continue;
-        };
-        let store = app.state::<SessionStore>();
-        let due = store.lock_conn().and_then(|mut conn| {
-            // Resolve project preferences before claiming a reminder, including
-            // during launch and immediately after a reminder is scheduled.
-            take_due(&mut conn, now_millis(), |reminder| {
-                preferences.project_rules.contains_key(&reminder.session_id)
-            })
-            .map_err(|error| error.to_string())
-        });
-        let due = match due {
-            Ok(due) => due,
-            Err(error) => {
-                eprintln!("Could not check reminders: {error}");
-                continue;
-            }
-        };
-        if due.is_empty() {
-            continue;
-        }
-        let _ = app.emit(CHANGED, ());
-        for reminder in due {
-            // A prior platform notification may have blocked while preferences
-            // changed. Take a fresh snapshot without holding the lock for delivery.
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
             let preferences = app
                 .state::<ReminderService>()
                 .preferences
@@ -366,30 +335,63 @@ pub(crate) fn init(app: &AppHandle) {
             let Some(preferences) = preferences else {
                 continue;
             };
-            if !preferences.allows(&reminder) {
+            let store = app.state::<SessionStore>();
+            let due = store.lock_conn().and_then(|mut conn| {
+                // Resolve project preferences before claiming a reminder, including
+                // during launch and immediately after a reminder is scheduled.
+                take_due(&mut conn, now_millis(), |reminder| {
+                    preferences.project_rules.contains_key(&reminder.session_id)
+                })
+                .map_err(|error| error.to_string())
+            });
+            let due = match due {
+                Ok(due) => due,
+                Err(error) => {
+                    eprintln!("Could not check reminders: {error}");
+                    continue;
+                }
+            };
+            if due.is_empty() {
                 continue;
             }
-            // Cancellation or rescheduling may happen while another banner is
-            // being delivered. Do not announce a stale snapshot of the queue.
-            let current = store.lock_conn().and_then(|conn| conn.query_row(
+            let _ = app.emit(CHANGED, ());
+            for reminder in due {
+                // A prior platform notification may have blocked while preferences
+                // changed. Take a fresh snapshot without holding the lock for delivery.
+                let preferences = app
+                    .state::<ReminderService>()
+                    .preferences
+                    .lock()
+                    .ok()
+                    .and_then(|value| value.clone());
+                let Some(preferences) = preferences else {
+                    continue;
+                };
+                if !preferences.allows(&reminder) {
+                    continue;
+                }
+                // Cancellation or rescheduling may happen while another banner is
+                // being delivered. Do not announce a stale snapshot of the queue.
+                let current = store.lock_conn().and_then(|conn| conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM session_reminders WHERE session_id = ?1 AND due_at = ?2 AND fired_at IS NOT NULL)",
                 params![reminder.session_id, reminder.due_at], |row| row.get::<_, bool>(0),
             ).map_err(|error| error.to_string())).unwrap_or(false);
-            if !current {
-                continue;
+                if !current {
+                    continue;
+                }
+                let identifier = format!(
+                    "{NOTIFICATION_PREFIX}{}:{}",
+                    reminder.session_id, reminder.due_at
+                );
+                let _ = tauri::async_runtime::block_on(crate::notifications::show_notification(
+                    app.clone(),
+                    identifier,
+                    "VibeGrid".into(),
+                    reminder.title,
+                    "Reminder: continue this conversation.".into(),
+                    preferences.sound,
+                ));
             }
-            let identifier = format!(
-                "{NOTIFICATION_PREFIX}{}:{}",
-                reminder.session_id, reminder.due_at
-            );
-            let _ = tauri::async_runtime::block_on(crate::notifications::show_notification(
-                app.clone(),
-                identifier,
-                "VibeGrid".into(),
-                reminder.title,
-                "Reminder: continue this conversation.".into(),
-                preferences.sound,
-            ));
         }
     });
 }
@@ -434,15 +436,19 @@ mod tests {
         set(&mut conn, &["muted".into(), "timed".into()], 200, 100).unwrap();
         let mut preferences: DeliveryPreferences =
             serde_json::from_str(r#"{"notificationsEnabled":true,"sound":false}"#).unwrap();
-        assert!(take_due(&mut conn, 300, |reminder| {
-            preferences.project_rules.contains_key(&reminder.session_id)
-        })
-        .unwrap()
-        .is_empty());
-        assert!(list(&conn)
+        assert!(
+            take_due(&mut conn, 300, |reminder| {
+                preferences.project_rules.contains_key(&reminder.session_id)
+            })
             .unwrap()
-            .iter()
-            .all(|reminder| reminder.fired_at.is_none()));
+            .is_empty()
+        );
+        assert!(
+            list(&conn)
+                .unwrap()
+                .iter()
+                .all(|reminder| reminder.fired_at.is_none())
+        );
 
         preferences.project_rules.insert(
             "muted".into(),
@@ -473,10 +479,12 @@ mod tests {
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].session_id, "timed");
         assert!(!preferences.allows(&due[0]));
-        assert!(list(&conn)
-            .unwrap()
-            .iter()
-            .all(|reminder| reminder.fired_at.is_some()));
+        assert!(
+            list(&conn)
+                .unwrap()
+                .iter()
+                .all(|reminder| reminder.fired_at.is_some())
+        );
 
         preferences.project_rules.get_mut("muted").unwrap().enabled = true;
         assert!(take_due(&mut conn, 400, |_| true).unwrap().is_empty());

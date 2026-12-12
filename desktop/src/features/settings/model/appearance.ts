@@ -31,13 +31,15 @@ const NEW_THREAD_BACKGROUND_EFFECT_KEY = "vibegrid.newThreadBackgroundEffect";
 const CHANGES_VIEW_KEY = "vibegrid.changesView";
 const DIFF_PALETTE_KEY = "vibegrid.diffPalette";
 const SHOW_EXCLUDED_FILES_KEY = "vibegrid.showExcludedFiles";
+const COMPOSER_FROST_KEY = "vibegrid.composerFrost";
+const COMPANION_PET_KEY = "vibegrid.companionPet";
 let chatBackgroundRevision = Date.now();
 
 export const CHAT_BACKGROUND_PATH_CHANGE_EVENT =
   "vibegrid:chat-background-path-change";
 
 export type ColorScheme = "dark" | "light";
-export type ThemePreference = ColorScheme | "system";
+export type ThemePreference = ColorScheme | "system" | "glass";
 export const THEME_PREFERENCE_CHANGE_EVENT = "vibegrid:theme-preference-change";
 export type TranscriptLayout = "full" | "chat";
 export type ChatBackgroundScope = "empty" | "all";
@@ -103,6 +105,16 @@ export const SHOW_EXCLUDED_FILES_DEFAULT = false;
 export const SHOW_EXCLUDED_FILES_CHANGE_EVENT =
   "vibegrid:showexcludedfileschange";
 
+export const COMPOSER_FROST_DEFAULT = true;
+
+/** Fired on `window` whenever the winter composer frost setting flips (detail: boolean). */
+export const COMPOSER_FROST_CHANGE_EVENT = "vibegrid:composerfrostchange";
+
+export const COMPANION_PET_DEFAULT = true;
+
+/** Fired on `window` whenever the companion pet visibility flips (detail: boolean). */
+export const COMPANION_PET_CHANGE_EVENT = "vibegrid:companionpetchange";
+
 export type SidebarTabId =
   | "review"
   | "terminal"
@@ -125,7 +137,7 @@ export const THEME_SATURATION_DEFAULT = 0;
 
 export const THEME_DARK_LIGHTNESS_MIN = 0;
 export const THEME_DARK_LIGHTNESS_MAX = 30;
-export const THEME_DARK_LIGHTNESS_DEFAULT = 6;
+export const THEME_DARK_LIGHTNESS_DEFAULT = 2;
 
 export const PROJECT_RAIL_WIDTH_MIN = 220;
 export const PROJECT_RAIL_WIDTH_MAX = 360;
@@ -331,7 +343,12 @@ export function initAppearance() {
 }
 
 function isThemePreference(value: unknown): value is ThemePreference {
-  return value === "dark" || value === "light" || value === "system";
+  return (
+    value === "dark" ||
+    value === "light" ||
+    value === "system" ||
+    value === "glass"
+  );
 }
 
 export function loadThemePreference(): ThemePreference {
@@ -362,16 +379,24 @@ function systemColorScheme(): ColorScheme {
 }
 
 export function resolveColorScheme(value: ThemePreference): ColorScheme {
-  return value === "system" ? systemColorScheme() : value;
+  if (value === "system") return systemColorScheme();
+  if (value === "glass") return "dark";
+  return value;
 }
 
 export function isLightScheme(): boolean {
   return document.documentElement.classList.contains("theme-light");
 }
 
+export function isGlassTheme(): boolean {
+  return document.documentElement.classList.contains("theme-glass");
+}
+
 export function applyThemePreference(value: ThemePreference): ColorScheme {
   const next = resolveColorScheme(value);
+  const isGlass = value === "glass";
   document.documentElement.classList.toggle("theme-light", next === "light");
+  document.documentElement.classList.toggle("theme-glass", isGlass);
   window.dispatchEvent(
     new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: next }),
   );
@@ -829,4 +854,46 @@ export function subscribeShowExcludedFiles(onStoreChange: () => void) {
   window.addEventListener(SHOW_EXCLUDED_FILES_CHANGE_EVENT, onStoreChange);
   return () =>
     window.removeEventListener(SHOW_EXCLUDED_FILES_CHANGE_EVENT, onStoreChange);
+}
+
+export function loadComposerFrost(): boolean {
+  return readFlag(COMPOSER_FROST_KEY) ?? COMPOSER_FROST_DEFAULT;
+}
+
+export function saveComposerFrost(value: boolean) {
+  writeFlag(COMPOSER_FROST_KEY, value);
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<boolean>(COMPOSER_FROST_CHANGE_EVENT, {
+      detail: value,
+    }),
+  );
+}
+
+export function subscribeComposerFrost(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(COMPOSER_FROST_CHANGE_EVENT, onStoreChange);
+  return () =>
+    window.removeEventListener(COMPOSER_FROST_CHANGE_EVENT, onStoreChange);
+}
+
+export function loadCompanionPet(): boolean {
+  return readFlag(COMPANION_PET_KEY) ?? COMPANION_PET_DEFAULT;
+}
+
+export function saveCompanionPet(value: boolean) {
+  writeFlag(COMPANION_PET_KEY, value);
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<boolean>(COMPANION_PET_CHANGE_EVENT, {
+      detail: value,
+    }),
+  );
+}
+
+export function subscribeCompanionPet(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(COMPANION_PET_CHANGE_EVENT, onStoreChange);
+  return () =>
+    window.removeEventListener(COMPANION_PET_CHANGE_EVENT, onStoreChange);
 }

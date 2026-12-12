@@ -1,5 +1,6 @@
 /**
  * Workspace keybindings:
+ *   New session         cmd-n
  *   New tab             cmd-t
  *   Close other tabs    cmd-opt-t
  *   Close tab           cmd-w
@@ -34,6 +35,7 @@
 import type { FocusDir } from "./layout";
 
 export type TabCommand =
+  | "new-session"
   | "new"
   | "close-others"
   | "close-all"
@@ -98,6 +100,7 @@ export function tabCommand(e: KeyboardEvent): TabCommand | null {
     return null;
   }
 
+  if (key === "n") return "new-session";
   if (key === "t") return "new";
   if (e.key === "ArrowUp") return "prev-session-in-tab";
   if (e.key === "ArrowDown") return "next-session-in-tab";
@@ -112,6 +115,7 @@ export function tabCommand(e: KeyboardEvent): TabCommand | null {
 }
 
 const TAB_COMMAND_KEYBINDINGS: Record<Exclude<TabCommand, object>, string> = {
+  "new-session": "Session: New",
   new: "Tab: New",
   "close-others": "Tab: Close Others",
   "close-all": "Tab: Close All",

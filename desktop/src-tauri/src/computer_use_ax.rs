@@ -28,10 +28,10 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use libc::{dlsym, RTLD_DEFAULT};
+use libc::{RTLD_DEFAULT, dlsym};
 use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFGetTypeID, CFIndex, CFNumber, CFRetained, CFString, CFType, ConcreteType,

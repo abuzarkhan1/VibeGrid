@@ -26,8 +26,15 @@ import {
 import {
   HARNESS_LABEL,
   HARNESS_TITLE,
+  type Block,
   type HarnessId,
+  type RuntimeMode,
 } from "../../features/sessions/model/session";
+import type { ContextUsage } from "../../features/sessions/model/contextUsage";
+import {
+  formatCustomStatusline,
+  useCustomStatusline,
+} from "../../features/settings/model/statusline";
 import {
   loginHarness,
   supportsHarnessLogin,
@@ -65,6 +72,11 @@ export type UsageFooterSession = {
   id?: string;
   harness: HarnessId;
   model?: string;
+  cwd?: string;
+  branch?: string;
+  runtimeMode?: RuntimeMode;
+  context?: ContextUsage;
+  blocks?: readonly Block[];
   authRequired?: boolean;
   providerAccountId?: string;
 };
@@ -82,6 +94,7 @@ export function UsageFooter({
   projectTerminalOpen = false,
   onSelectAccount,
   onManageAccounts,
+  onOpenStatuslineSettings,
   pressureSlot,
 }: {
   providers: RateLimitProvider[];
@@ -99,10 +112,23 @@ export function UsageFooter({
     accountId: string,
   ) => void;
   onManageAccounts?: (provider: ProviderAccountProvider) => void;
+  onOpenStatuslineSettings?: () => void;
   /** Receives the slot beside the terminal button for the pressure chip. */
   pressureSlot?: (element: HTMLSpanElement | null) => void;
 }) {
   const opencode = useCachedRateLimits("opencode");
+  const statuslineTemplate = useCustomStatusline();
+  const statuslineText = statuslineTemplate
+    ? formatCustomStatusline(statuslineTemplate, {
+        harness: session?.harness,
+        model: session?.model,
+        branch: session?.branch,
+        cwd: session?.cwd ?? project,
+        runtimeMode: session?.runtimeMode,
+        context: session?.context,
+        blocks: session?.blocks,
+      })
+    : "";
   const showUsage =
     providers.some((provider) => provider !== "opencode") ||
     (providers.includes("opencode") && opencode.status !== "unavailable");
@@ -144,6 +170,28 @@ export function UsageFooter({
           ) : null
         }
       />
+      {statuslineText ? (
+        onOpenStatuslineSettings ? (
+          <button
+            type="button"
+            data-custom-statusline
+            title={`${statuslineText}\nClick to customize statusline (/statusline)`}
+            aria-label={`Custom statusline: ${statuslineText}`}
+            onClick={onOpenStatuslineSettings}
+            className="ml-1 inline-flex h-5 min-w-0 max-w-[28rem] shrink items-center truncate border-l border-stroke pl-2 font-mono text-[10.5px] text-content-muted transition-colors hover:text-content"
+          >
+            <span className="truncate">{statuslineText}</span>
+          </button>
+        ) : (
+          <span
+            data-custom-statusline
+            title={statuslineText}
+            className="ml-1 inline-flex h-5 min-w-0 max-w-[28rem] shrink items-center truncate border-l border-stroke pl-2 font-mono text-[10.5px] text-content-muted"
+          >
+            <span className="truncate">{statuslineText}</span>
+          </span>
+        )
+      ) : null}
       {showTerminals || showTerminalButton || pressureSlot ? (
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {pressureSlot ? (

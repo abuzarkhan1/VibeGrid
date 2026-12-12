@@ -143,6 +143,7 @@ type SessionRecord = {
   queueStatus?: MessageQueueStatus;
   contextUsed?: number | null;
   contextWindow?: number | null;
+  compactionBrief?: string | null;
   branch?: string | null;
   worktreeCwd?: string | null;
   worktreeRemoved?: boolean;
@@ -174,6 +175,7 @@ type SessionUpsertPayload = {
   queueStatus?: MessageQueueStatus;
   contextUsed?: number;
   contextWindow?: number;
+  compactionBrief?: string;
   branch?: string;
   worktreeCwd?: string;
   worktreeRemoved?: boolean;
@@ -239,6 +241,9 @@ function persistableMeta(
     ...(session.context ? { contextUsed: session.context.used } : {}),
     ...(session.context?.window
       ? { contextWindow: session.context.window }
+      : {}),
+    ...(session.compactionBrief?.trim()
+      ? { compactionBrief: session.compactionBrief.trim() }
       : {}),
     ...(session.branch ? { branch: session.branch } : {}),
     ...(session.worktreeCwd ? { worktreeCwd: session.worktreeCwd } : {}),
@@ -1236,6 +1241,8 @@ function sanitizeBlock(
   if (block.role === "system") {
     const interjection = sanitizeInterjection(block.interjection);
     if (interjection) next.interjection = interjection;
+    const statusKey = sanitizeNestedId(block.statusKey);
+    if (statusKey) next.statusKey = statusKey;
     if (block.notice === "error" || block.notice === "interrupt") {
       next.notice = block.notice;
     }
@@ -1673,6 +1680,10 @@ function recordToSession(record: SessionRecord): Session {
       : {}),
     ...(record.providerAccountId
       ? { providerAccountId: record.providerAccountId }
+      : {}),
+    ...(typeof record.compactionBrief === "string" &&
+    record.compactionBrief.trim()
+      ? { compactionBrief: record.compactionBrief.trim() }
       : {}),
     ...(fleet ? { fleet } : {}),
     ...(record.branch ? { branch: record.branch } : {}),

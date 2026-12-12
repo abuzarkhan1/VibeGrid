@@ -3,6 +3,8 @@ import {
   contextPercent,
   contextRatio,
   contextTooltip,
+  contextWarningLevel,
+  contextWarningText,
   dropContextWindow,
   formatTokens,
   mergeContextUsage,
@@ -142,5 +144,43 @@ describe("dropContextWindow", () => {
 
   it("leaves the ring hidden until the next turn re-reports", () => {
     expect(contextRatio(dropContextWindow({ used: 30_000, window: 200_000 }))).toBeNull();
+  });
+});
+
+describe("contextWarningLevel", () => {
+  it("stays silent below the warn threshold", () => {
+    expect(contextWarningLevel({ used: 100_000, window: 200_000 })).toBeNull();
+  });
+
+  it("warns once three quarters of the window is used", () => {
+    expect(contextWarningLevel({ used: 150_000, window: 200_000 })).toBe("warn");
+    expect(contextWarningLevel({ used: 170_000, window: 200_000 })).toBe("warn");
+  });
+
+  it("treats nine tenths as full", () => {
+    expect(contextWarningLevel({ used: 180_000, window: 200_000 })).toBe("full");
+    expect(contextWarningLevel({ used: 250_000, window: 200_000 })).toBe("full");
+  });
+
+  it("says nothing when the window is unknown", () => {
+    expect(contextWarningLevel({ used: 400_000 })).toBeNull();
+    expect(contextWarningLevel(undefined)).toBeNull();
+  });
+});
+
+describe("contextWarningText", () => {
+  it("offers compaction when the harness supports it", () => {
+    expect(contextWarningText("warn", true)).toBe(
+      "This conversation is close to filling the context window. Compact it to keep working.",
+    );
+    expect(contextWarningText("full", true)).toBe(
+      "This conversation has almost filled the context window. Compact it to keep working.",
+    );
+  });
+
+  it("promises nothing when the harness cannot compact", () => {
+    expect(contextWarningText("full", false)).toBe(
+      "This conversation has almost filled the context window. The next turn may drop earlier messages.",
+    );
   });
 });

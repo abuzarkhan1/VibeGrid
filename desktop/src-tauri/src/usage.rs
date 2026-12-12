@@ -4,12 +4,12 @@
 //! the same transcript repeatedly without double counting. Deleting a session
 //! deliberately leaves its rows behind; `usage_clear_history` is the only
 //! eraser.
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
 
-use crate::session_store::{now_millis, SessionStore};
+use crate::session_store::{SessionStore, now_millis};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UsageSource {
@@ -111,6 +111,37 @@ pub struct ModelSeriesRow {
     pub provider: String,
     pub model_id: String,
     pub totals: UsageTotals,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnUsageRow {
+    pub source: String,
+    pub session_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_title: Option<String>,
+    pub block_id: String,
+    pub provider: String,
+    pub model_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    pub started_at: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub total_tokens: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_hit: Option<f64>,
+    pub tokens_per_second: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported_cost_usd: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    pub usage_reported: bool,
+    pub attribution: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -543,24 +574,31 @@ impl UsageTotals {
     }
 }
 
-fn load_events(conn: &Connection, filter: &UsageFilter) -> rusqlite::Result<Vec<EventRow>> {
-    let mut sql = String::from(
-        "SELECT provider, model_id, started_at, duration_ms, input_tokens,
-                output_tokens, cache_read_tokens, cache_write_tokens,
-                usage_reported, reported_cost, session_id, project
-         FROM usage_events WHERE 1 = 1",
-    );
-    let mut args: Vec<rusqlite::types::Value> = Vec::new();
+fn normalized_input_tokens(provider: &str, raw_input: i64, cache_read: i64) -> i64 {
+    // Codex input includes cached reads; keep the raw ledger intact.
+    if provider == "codex" {
+        raw_input.saturating_sub(cache_read).max(0)
+    } else {
+        raw_input
+    }
+}
+
+fn append_filter_clauses(
+    sql: &mut String,
+    args: &mut Vec<rusqlite::types::Value>,
+    filter: &UsageFilter,
+    alias: &str,
+) {
     if let Some(from) = filter.from {
-        sql.push_str(" AND started_at >= ?");
+        sql.push_str(&format!(" AND {alias}.started_at >= ?"));
         args.push(from.into());
     }
     if let Some(to) = filter.to {
-        sql.push_str(" AND started_at < ?");
+        sql.push_str(&format!(" AND {alias}.started_at < ?"));
         args.push(to.into());
     }
     if !filter.providers.is_empty() {
-        sql.push_str(" AND provider IN (");
+        sql.push_str(&format!(" AND {alias}.provider IN ("));
         for (index, provider) in filter.providers.iter().enumerate() {
             if index > 0 {
                 sql.push(',');
@@ -571,7 +609,7 @@ fn load_events(conn: &Connection, filter: &UsageFilter) -> rusqlite::Result<Vec<
         sql.push(')');
     }
     if !filter.models.is_empty() {
-        sql.push_str(" AND model_id IN (");
+        sql.push_str(&format!(" AND {alias}.model_id IN ("));
         for (index, model) in filter.models.iter().enumerate() {
             if index > 0 {
                 sql.push(',');
@@ -581,17 +619,23 @@ fn load_events(conn: &Connection, filter: &UsageFilter) -> rusqlite::Result<Vec<
         }
         sql.push(')');
     }
+}
+
+fn load_events(conn: &Connection, filter: &UsageFilter) -> rusqlite::Result<Vec<EventRow>> {
+    let mut sql = String::from(
+        "SELECT e.provider, e.model_id, e.started_at, e.duration_ms, e.input_tokens,
+                e.output_tokens, e.cache_read_tokens, e.cache_write_tokens,
+                e.usage_reported, e.reported_cost, e.session_id, e.project
+         FROM usage_events e WHERE 1 = 1",
+    );
+    let mut args: Vec<rusqlite::types::Value> = Vec::new();
+    append_filter_clauses(&mut sql, &mut args, filter, "e");
     let mut statement = conn.prepare(&sql)?;
     let rows = statement.query_map(rusqlite::params_from_iter(args), |row| {
         let provider: String = row.get(0)?;
-        let input: i64 = row.get(4)?;
+        let raw_input: i64 = row.get(4)?;
         let cache_read = row.get::<_, Option<i64>>(6)?.unwrap_or(0);
-        // Codex input includes cached reads; keep the raw ledger intact.
-        let input = if provider == "codex" {
-            input.saturating_sub(cache_read).max(0)
-        } else {
-            input
-        };
+        let input = normalized_input_tokens(&provider, raw_input, cache_read);
         Ok(EventRow {
             provider,
             model_id: row.get(1)?,
@@ -916,6 +960,79 @@ pub fn usage_query_models(
     store.with_read_conn(|conn| query_models(conn, &filters))
 }
 
+pub(crate) fn query_turns(
+    conn: &Connection,
+    filter: &UsageFilter,
+    limit: u32,
+) -> rusqlite::Result<Vec<TurnUsageRow>> {
+    ensure_schema(conn)?;
+    let mut sql = String::from(
+        "SELECT e.source, e.session_id, s.title, e.block_id, e.provider, e.model_id,
+                e.account_id, e.started_at, e.duration_ms, e.input_tokens,
+                e.output_tokens, e.cache_read_tokens, e.cache_write_tokens,
+                e.cache_hit, e.reported_cost, e.project, e.usage_reported, e.attribution
+         FROM usage_events e
+         LEFT JOIN sessions s ON s.id = e.session_id
+         WHERE 1 = 1",
+    );
+    let mut args: Vec<rusqlite::types::Value> = Vec::new();
+    append_filter_clauses(&mut sql, &mut args, filter, "e");
+    sql.push_str(" ORDER BY e.started_at DESC, e.id DESC LIMIT ?");
+    args.push(i64::from(limit.clamp(1, 500)).into());
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(args), |row| {
+        let provider: String = row.get(4)?;
+        let raw_input: i64 = row.get(9)?;
+        let output_tokens: i64 = row.get(10)?;
+        let cache_read_tokens = row.get::<_, Option<i64>>(11)?.unwrap_or(0);
+        let cache_write_tokens = row.get::<_, Option<i64>>(12)?.unwrap_or(0);
+        let input_tokens = normalized_input_tokens(&provider, raw_input, cache_read_tokens);
+        let total_tokens = input_tokens + output_tokens + cache_read_tokens + cache_write_tokens;
+        let duration_ms: Option<i64> = row.get(8)?;
+        let tokens_per_second = match duration_ms {
+            Some(ms) if ms > 0 => total_tokens as f64 / (ms as f64 / 1000.0),
+            _ => 0.0,
+        };
+        let usage_reported = row.get::<_, i64>(16)? != 0;
+        let stored_cache_hit: Option<f64> = row.get(13)?;
+        let cache_hit = stored_cache_hit.or_else(|| {
+            let prompt_tokens = input_tokens + cache_read_tokens;
+            if usage_reported && prompt_tokens > 0 && cache_read_tokens > 0 {
+                Some((cache_read_tokens as f64 / prompt_tokens as f64) * 100.0)
+            } else {
+                None
+            }
+        });
+        let session_title = row
+            .get::<_, Option<String>>(2)?
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        Ok(TurnUsageRow {
+            source: row.get(0)?,
+            session_id: row.get(1)?,
+            session_title,
+            block_id: row.get(3)?,
+            provider,
+            model_id: row.get(5)?,
+            account_id: row.get(6)?,
+            started_at: row.get(7)?,
+            duration_ms,
+            input_tokens,
+            output_tokens,
+            cache_read_tokens,
+            cache_write_tokens,
+            total_tokens,
+            cache_hit,
+            tokens_per_second,
+            reported_cost_usd: row.get(14)?,
+            project: row.get(15)?,
+            usage_reported,
+            attribution: row.get(17)?,
+        })
+    })?;
+    rows.collect()
+}
+
 #[tauri::command(async)]
 pub fn usage_query_model_series(
     store: State<'_, SessionStore>,
@@ -924,6 +1041,15 @@ pub fn usage_query_model_series(
     bucket: String,
 ) -> Result<Vec<ModelSeriesRow>, String> {
     store.with_read_conn(|conn| query_model_series(conn, &filters, tz_offset_minutes, &bucket))
+}
+
+#[tauri::command(async)]
+pub fn usage_query_turns(
+    store: State<'_, SessionStore>,
+    filters: UsageFilter,
+    limit: Option<u32>,
+) -> Result<Vec<TurnUsageRow>, String> {
+    store.with_read_conn(|conn| query_turns(conn, &filters, limit.unwrap_or(200)))
 }
 
 #[tauri::command(async)]
@@ -940,7 +1066,7 @@ pub fn usage_clear_history(store: State<'_, SessionStore>) -> Result<usize, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session_store::{upsert_session, SessionUpsert};
+    use crate::session_store::{SessionUpsert, upsert_session};
     use serde_json::json;
 
     const T1: i64 = 1_793_665_800_000; // 2026-11-03T00:30:00Z
@@ -1610,6 +1736,7 @@ mod tests {
             queue_status: None,
             context_used: None,
             context_window: None,
+            compaction_brief: None,
             branch: None,
             worktree_cwd: None,
             worktree_removed: false,
@@ -1630,6 +1757,96 @@ mod tests {
             .unwrap();
         assert_eq!(block_id, "u1");
         assert_eq!(account.as_deref(), Some("acct"));
+    }
+
+    #[test]
+    fn query_turns_returns_per_turn_provider_report_with_session_titles_and_codex_normalization() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        insert_session(
+            &conn,
+            "s-claude",
+            "claude",
+            "claude:fallback",
+            "/tmp/proj",
+            None,
+        );
+        insert_session(&conn, "s-codex", "codex", "codex:gpt-5", "/tmp/proj", None);
+        conn.execute(
+            "UPDATE sessions SET title = 'Audit auth flow' WHERE id = 's-claude'",
+            [],
+        )
+        .unwrap();
+
+        record_blocks(
+            &conn,
+            UsageSource::Session,
+            "s-claude",
+            &json!([{
+                "id": "u1",
+                "role": "user",
+                "text": "check cache",
+                "startedAt": T1,
+                "durationMs": 2000,
+                "turnModel": {"harness": "claude", "id": "claude-sonnet-4-5", "name": "Sonnet"},
+                "turnMetrics": {
+                    "inputTokens": 400,
+                    "outputTokens": 200,
+                    "cacheReadTokens": 1200,
+                    "cacheWriteTokens": 200,
+                    "reportedCostUsd": 0.025
+                }
+            }]),
+        )
+        .unwrap();
+        record_blocks(
+            &conn,
+            UsageSource::Session,
+            "s-codex",
+            &json!([{
+                "id": "u2",
+                "role": "user",
+                "text": "codex turn",
+                "startedAt": T3,
+                "durationMs": 4000,
+                "turnModel": {"harness": "codex", "id": "gpt-5-codex", "name": "GPT-5 Codex"},
+                "turnMetrics": {
+                    "inputTokens": 1000,
+                    "outputTokens": 500,
+                    "cacheReadTokens": 600
+                }
+            }]),
+        )
+        .unwrap();
+
+        let all = query_turns(&conn, &UsageFilter::default(), 50).unwrap();
+        assert_eq!(all.len(), 2);
+        // Newest turn first
+        assert_eq!(all[0].session_id, "s-codex");
+        assert_eq!(all[0].provider, "codex");
+        assert_eq!(all[0].input_tokens, 400);
+        assert_eq!(all[0].cache_read_tokens, 600);
+        assert_eq!(all[0].total_tokens, 1500);
+        assert!((all[0].tokens_per_second - 375.0).abs() < 0.01);
+
+        assert_eq!(all[1].session_id, "s-claude");
+        assert_eq!(all[1].session_title.as_deref(), Some("Audit auth flow"));
+        assert_eq!(all[1].input_tokens, 400);
+        assert_eq!(all[1].cache_read_tokens, 1200);
+        assert!((all[1].cache_hit.unwrap() - 75.0).abs() < 0.01);
+        assert_eq!(all[1].reported_cost_usd, Some(0.025));
+
+        let filtered = query_turns(
+            &conn,
+            &UsageFilter {
+                providers: vec!["claude".into()],
+                ..UsageFilter::default()
+            },
+            50,
+        )
+        .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].block_id, "u1");
     }
 
     #[test]

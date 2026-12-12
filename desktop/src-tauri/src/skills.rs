@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::dirs_home;
 use crate::fs::expand_home;
-use vibegrid_app::skills::{claude_plugin_policy_allows, PluginPolicyEntry};
+use vibegrid_app::skills::{PluginPolicyEntry, claude_plugin_policy_allows};
 
 const MAX_SKILLS: usize = 5_000;
 const MAX_FRONTMATTER_BYTES: usize = 16 * 1024;
@@ -1085,9 +1085,11 @@ mod tests {
         assert_eq!(skill.description, "Plan from plugin");
         assert_eq!(skill.source, "claude");
         assert_eq!(skill.scope, "user");
-        assert!(skill
-            .path
-            .ends_with("workflow-kit/1.2.3/skills/quick-plan/SKILL.md"));
+        assert!(
+            skill
+                .path
+                .ends_with("workflow-kit/1.2.3/skills/quick-plan/SKILL.md")
+        );
         assert!(skills.iter().any(|skill| skill.name == "quick-plan"));
     }
 
@@ -1132,9 +1134,11 @@ mod tests {
         assert_eq!(skill.scope, "project");
 
         let unrelated = list_skills_from(&other.0, Some(&home.0), None);
-        assert!(!unrelated
-            .iter()
-            .any(|skill| skill.name == "workflow-kit:feature-delivery"));
+        assert!(
+            !unrelated
+                .iter()
+                .any(|skill| skill.name == "workflow-kit:feature-delivery")
+        );
     }
 
     #[test]
@@ -1158,9 +1162,11 @@ mod tests {
         write_plugin_setting(&home.0, "settings.json", "workflow-kit@community", false);
 
         let skills = list_skills_from(&project.0, Some(&home.0), None);
-        assert!(!skills
-            .iter()
-            .any(|skill| skill.name == "workflow-kit:quick-plan"));
+        assert!(
+            !skills
+                .iter()
+                .any(|skill| skill.name == "workflow-kit:quick-plan")
+        );
     }
 
     #[test]

@@ -1192,10 +1192,13 @@ mod tests {
         assert_eq!((diff.additions, diff.deletions), (1, 1));
         assert!(diff.patch.contains("rename from src/old.ts"));
         assert!(diff.truncated);
-        assert_eq!(requests, [
-            "GET /gitlab/api/v4/projects/acme%2Fplatform%2Fweb/merge_requests/9/diffs?per_page=100 HTTP/1.1",
-            "GET /gitlab/api/v4/projects/acme%2Fplatform%2Fweb/merge_requests/9/changes HTTP/1.1",
-        ]);
+        assert_eq!(
+            requests,
+            [
+                "GET /gitlab/api/v4/projects/acme%2Fplatform%2Fweb/merge_requests/9/diffs?per_page=100 HTTP/1.1",
+                "GET /gitlab/api/v4/projects/acme%2Fplatform%2Fweb/merge_requests/9/changes HTTP/1.1",
+            ]
+        );
     }
 
     #[test]
@@ -1281,11 +1284,13 @@ mod tests {
             .as_deref(),
             Some("acme/web")
         );
-        assert!(project_from_remote(
-            "https://code.example.com/gitlab-old/acme/web.git",
-            "https://code.example.com/gitlab"
-        )
-        .is_none());
+        assert!(
+            project_from_remote(
+                "https://code.example.com/gitlab-old/acme/web.git",
+                "https://code.example.com/gitlab"
+            )
+            .is_none()
+        );
     }
 
     #[test]

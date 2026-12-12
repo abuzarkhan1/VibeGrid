@@ -42,7 +42,7 @@ describe("tabCopy", () => {
     ["search", "Search"],
     ["notes", "Notes"],
     ["automations", "Automations"],
-    ["plugins", "Plugins"],
+    ["plugins", "Connectors"],
   ] as const)(
     "uses a standalone label for the %s app tab",
     (appView, label) => {

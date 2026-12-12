@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -105,7 +105,7 @@ fn directory_identity(path: &Path) -> Result<String, String> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, GetFileInformationByHandle,
     };
 
     let file = OpenOptions::new()
@@ -1950,11 +1950,7 @@ fn git_diff_compare_file_for(
     let too_large =
         orig.len() as u64 > MAX_TEXT_FILE_BYTES || current.len() as u64 > MAX_TEXT_FILE_BYTES;
     let status = if had_original {
-        if had_current {
-            "modified"
-        } else {
-            "deleted"
-        }
+        if had_current { "modified" } else { "deleted" }
     } else if !had_current {
         return Err("No such file".into());
     } else {
@@ -1970,11 +1966,7 @@ fn git_diff_compare_file_for(
             ],
         )
         .is_some_and(|listed| !listed.is_empty());
-        if untracked {
-            "untracked"
-        } else {
-            "added"
-        }
+        if untracked { "untracked" } else { "added" }
     };
     let (original_text, current_text) = if binary || too_large {
         (String::new(), String::new())
@@ -2350,11 +2342,7 @@ fn git_file_diff_for(root: &Path, relative: &str, staged: bool) -> Result<GitFil
     let too_large =
         orig.len() as u64 > MAX_TEXT_FILE_BYTES || current.len() as u64 > MAX_TEXT_FILE_BYTES;
     let status = if !had_original && had_current {
-        if staged {
-            "added"
-        } else {
-            "untracked"
-        }
+        if staged { "added" } else { "untracked" }
     } else if had_original && !had_current {
         "deleted"
     } else {
@@ -3044,7 +3032,7 @@ fn git_selected_paths(root: &Path, paths: &[String]) -> Result<Vec<String>, Stri
         let target = canonical_root.join(&relative);
         let exists = match std::fs::symlink_metadata(&target) {
             Ok(entry) if entry.is_dir() => {
-                return Err("Select files rather than directories".into())
+                return Err("Select files rather than directories".into());
             }
             Ok(_) => true,
             Err(error) if error.kind() == ErrorKind::NotFound => false,
@@ -5450,11 +5438,7 @@ fn git_stdout(root: &Path, args: &[&str]) -> Option<String> {
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if text.is_empty() {
-        None
-    } else {
-        Some(text)
-    }
+    if text.is_empty() { None } else { Some(text) }
 }
 
 fn file_name(path: &Path) -> Option<String> {
@@ -6736,8 +6720,8 @@ mod tests {
             assert!(!is_streamable_video(Path::new(path)), "{path}");
         }
     }
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -6779,31 +6763,37 @@ mod tests {
     fn github_rate_limit_probe_failure_still_pauses_requests() {
         let backoff = Mutex::new(None);
         let mut calls = 0;
-        assert!(gh_with_backoff(&backoff, &["pr", "list"], false, |_, _| {
-            calls += 1;
-            if calls == 1 {
-                Err("GraphQL: API rate limit already exceeded".into())
-            } else {
-                Err("offline".into())
-            }
-        })
-        .is_err());
+        assert!(
+            gh_with_backoff(&backoff, &["pr", "list"], false, |_, _| {
+                calls += 1;
+                if calls == 1 {
+                    Err("GraphQL: API rate limit already exceeded".into())
+                } else {
+                    Err("offline".into())
+                }
+            })
+            .is_err()
+        );
         assert_eq!(calls, 2);
-        assert!(gh_with_backoff(&backoff, &["pr", "view"], false, |_, _| {
-            panic!("A failed reset lookup must not cause a request storm")
-        })
-        .is_err());
+        assert!(
+            gh_with_backoff(&backoff, &["pr", "view"], false, |_, _| {
+                panic!("A failed reset lookup must not cause a request storm")
+            })
+            .is_err()
+        );
     }
 
     #[test]
     fn github_secondary_rate_limit_pauses_without_a_quota_probe() {
         let backoff = Mutex::new(None);
         let mut calls = 0;
-        assert!(gh_with_backoff(&backoff, &["pr", "list"], false, |_, _| {
-            calls += 1;
-            Err("You have exceeded a secondary rate limit".into())
-        })
-        .is_err());
+        assert!(
+            gh_with_backoff(&backoff, &["pr", "list"], false, |_, _| {
+                calls += 1;
+                Err("You have exceeded a secondary rate limit".into())
+            })
+            .is_err()
+        );
         assert_eq!(calls, 1);
         assert!(backoff.lock().unwrap().is_some());
     }
@@ -6811,15 +6801,19 @@ mod tests {
     #[test]
     fn github_network_errors_do_not_pause_other_commands() {
         let backoff = Mutex::new(None);
-        assert!(gh_with_backoff(&backoff, &["pr", "list"], false, |_, _| {
-            Err("error connecting to api.github.com".into())
-        })
-        .is_err());
+        assert!(
+            gh_with_backoff(&backoff, &["pr", "list"], false, |_, _| {
+                Err("error connecting to api.github.com".into())
+            })
+            .is_err()
+        );
         assert!(backoff.lock().unwrap().is_none());
-        assert!(gh_with_backoff(&backoff, &["pr", "view"], false, |_, _| {
-            Ok("fresh".into())
-        })
-        .is_ok());
+        assert!(
+            gh_with_backoff(&backoff, &["pr", "view"], false, |_, _| {
+                Ok("fresh".into())
+            })
+            .is_ok()
+        );
     }
 
     #[test]
@@ -6836,10 +6830,12 @@ mod tests {
                 .is_none()
         );
         assert!(parse_github_rate_limit_backoff(r#"{"errors":[{"message":"offline"}]}"#).is_err());
-        assert!(parse_github_rate_limit_backoff(
-            r#"{"data":{"rateLimit":{"remaining":0,"resetAt":"invalid"}}}"#
-        )
-        .is_err());
+        assert!(
+            parse_github_rate_limit_backoff(
+                r#"{"data":{"rateLimit":{"remaining":0,"resetAt":"invalid"}}}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -7573,16 +7569,20 @@ mod tests {
         // The walk still sees the file, so falling through after a cancelled
         // `git_ls_files` would reintroduce the listing the cancel was meant
         // to drop.
-        assert!(walk_project_files(&dir.0, WalkStop::Never)
-            .iter()
-            .any(|file| file.relative == "tracked.ts"));
+        assert!(
+            walk_project_files(&dir.0, WalkStop::Never)
+                .iter()
+                .any(|file| file.relative == "tracked.ts")
+        );
         let files =
             list_project_files_sync_cancellable(&dir.0.to_string_lossy(), Some(&cancel)).unwrap();
         assert!(files.is_empty());
-        assert!(git_ls_files(&dir.0, None)
-            .unwrap()
-            .iter()
-            .any(|file| file.relative == "tracked.ts"));
+        assert!(
+            git_ls_files(&dir.0, None)
+                .unwrap()
+                .iter()
+                .any(|file| file.relative == "tracked.ts")
+        );
     }
 
     fn init_git(dir: &Path, branch: &str, origin: Option<&str>) -> bool {
@@ -7764,10 +7764,12 @@ mod tests {
         std::fs::write(repo.0.join("other.txt"), "other\n").unwrap();
         assert!(git(&repo.0, &["add", "other.txt"]));
         let paths = vec!["chosen.txt".into()];
-        assert!(git_selected_context_for(&repo.0, &paths)
-            .unwrap()
-            .patch
-            .contains("+chosen"));
+        assert!(
+            git_selected_context_for(&repo.0, &paths)
+                .unwrap()
+                .patch
+                .contains("+chosen")
+        );
         git_commit_selected_for(&repo.0, "First selected commit", &paths).unwrap();
         assert_eq!(
             git_stdout(&repo.0, &["ls-tree", "--name-only", "HEAD"]).as_deref(),
@@ -8506,10 +8508,12 @@ mod tests {
         );
         assert!(history.commits[0].head);
         assert!(!history.commits[1].head);
-        assert!(history.commits[0]
-            .refs
-            .iter()
-            .any(|r| r.kind == "local" && r.name == "main"));
+        assert!(
+            history.commits[0]
+                .refs
+                .iter()
+                .any(|r| r.kind == "local" && r.name == "main")
+        );
     }
 
     #[test]
@@ -8629,13 +8633,17 @@ mod tests {
         assert!(subjects.contains(&"main only"));
         assert!(subjects.contains(&"init"));
         assert!(!subjects.iter().any(|s| s.contains("feature only")));
-        assert!(!subjects
-            .iter()
-            .any(|s| s.contains("wip stash") || s.contains("WIP on")));
-        assert!(!history
-            .commits
-            .iter()
-            .any(|commit| commit.refs.iter().any(|r| r.name.contains("stash"))));
+        assert!(
+            !subjects
+                .iter()
+                .any(|s| s.contains("wip stash") || s.contains("WIP on"))
+        );
+        assert!(
+            !history
+                .commits
+                .iter()
+                .any(|commit| commit.refs.iter().any(|r| r.name.contains("stash")))
+        );
     }
 
     #[test]
@@ -8854,10 +8862,12 @@ mod tests {
             .unwrap();
         assert!(file.staged);
         assert!(!file.unstaged);
-        assert!(git_diff_index_for(&dir.0)
-            .files
-            .iter()
-            .all(|file| !file.unstaged));
+        assert!(
+            git_diff_index_for(&dir.0)
+                .files
+                .iter()
+                .all(|file| !file.unstaged)
+        );
     }
 
     #[test]
@@ -9811,7 +9821,9 @@ mod tests {
         let states: Vec<&str> = checks.checks.iter().map(|c| c.state.as_str()).collect();
         assert_eq!(
             states,
-            ["skipping", "cancel", "fail", "unknown", "unknown", "pending"]
+            [
+                "skipping", "cancel", "fail", "unknown", "unknown", "pending"
+            ]
         );
     }
 
@@ -10206,10 +10218,11 @@ mod tests {
         let listed = git_branches_for(&dir.0);
         assert_eq!(listed.current.as_deref(), Some("main"));
         assert!(!listed.detached);
-        assert!(listed
-            .branches
-            .iter()
-            .any(|branch| { branch.name == "main" && branch.current && branch.remote.is_none() }));
+        assert!(
+            listed.branches.iter().any(|branch| {
+                branch.name == "main" && branch.current && branch.remote.is_none()
+            })
+        );
     }
 
     #[test]
@@ -10354,10 +10367,12 @@ mod tests {
             .find(|branch| branch.name == "feature")
             .unwrap();
         assert_eq!(remote.remote.as_deref(), Some("origin"));
-        assert!(!listed
-            .branches
-            .iter()
-            .any(|branch| branch.name == "main" && branch.remote.is_some()));
+        assert!(
+            !listed
+                .branches
+                .iter()
+                .any(|branch| branch.name == "main" && branch.remote.is_some())
+        );
         assert_eq!(
             git_checkout_for(&repo.0, "feature", Some("origin")).unwrap(),
             "feature"

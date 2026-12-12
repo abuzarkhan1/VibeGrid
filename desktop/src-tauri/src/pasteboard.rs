@@ -402,7 +402,7 @@ mod path_tests {
 
 #[cfg(test)]
 mod png_tests {
-    use super::{encode_png, MAX_CLIPBOARD_PIXELS};
+    use super::{MAX_CLIPBOARD_PIXELS, encode_png};
     use std::io::Cursor;
 
     #[test]

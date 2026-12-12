@@ -86,7 +86,7 @@ mod platform {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
-    use objc2::{define_class, AnyThread, DefinedClass, MainThreadMarker};
+    use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class};
     use objc2_foundation::{NSArray, NSError, NSSet, NSString};
     use objc2_user_notifications::{
         UNAlertStyle, UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent,
@@ -361,7 +361,7 @@ mod platform {
     mod tests {
         use super::*;
         use objc2::runtime::AnyProtocol;
-        use objc2::{sel, ClassType};
+        use objc2::{ClassType, sel};
 
         #[test]
         fn identifier_round_trips_the_session() {
@@ -506,7 +506,7 @@ mod platform {
 mod platform {
     use tauri::AppHandle;
 
-    use super::{handle_click, Permission};
+    use super::{Permission, handle_click};
 
     /// Action payload for the explicit "Show" button. The body click carries
     /// no arguments, so the session id is also captured in the activation
@@ -544,8 +544,8 @@ mod platform {
     /// system could not be asked — an unknown ID (`tauri dev` before the
     /// shortcut exists) or a WinRT failure — and the dispatch itself decides.
     fn toasts_blocked(app_id: &str) -> Option<bool> {
-        use windows::core::HSTRING;
         use windows::UI::Notifications::ToastNotificationManager;
+        use windows::core::HSTRING;
         let notifier =
             ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id)).ok()?;
         blocked_from_setting(notifier.Setting().ok())

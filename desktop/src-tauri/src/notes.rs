@@ -1,12 +1,12 @@
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::fs::expand_home;
-use crate::session_store::{now_millis, validate_id, SessionStore};
+use crate::session_store::{SessionStore, now_millis, validate_id};
 
 const TITLE_MAX: usize = 200;
 const BODY_MAX: usize = 1_000_000;
@@ -667,16 +667,18 @@ mod tests {
         assert_eq!(list_content(&conn, "artifact").unwrap()[0].id, "doc-1");
         assert!(upsert_content(&conn, &input, "artifact", Some("code")).is_err());
         assert!(upsert_note(&conn, &input).is_err());
-        assert!(upsert_content(
-            &conn,
-            &NoteUpsert {
-                id: "note-1".into(),
-                ..input.clone()
-            },
-            "artifact",
-            Some("document"),
-        )
-        .is_err());
+        assert!(
+            upsert_content(
+                &conn,
+                &NoteUpsert {
+                    id: "note-1".into(),
+                    ..input.clone()
+                },
+                "artifact",
+                Some("document"),
+            )
+            .is_err()
+        );
         delete_note(&conn, "doc-1").unwrap();
         assert!(get_content(&conn, "doc-1", "artifact").unwrap().is_some());
         upsert_content(

@@ -243,5 +243,18 @@ describe("secondary model target picker", () => {
     );
     expect(button).toBeTruthy();
     expect(button?.disabled).toBe(false);
+
+    act(() => button!.click());
+    const codexRow = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (row) => row.textContent?.includes("Codex"),
+    )!;
+    expect(codexRow.getAttribute("title")).toBe(
+      "Codex — fork, steering, accounts, account profiles, extra folders",
+    );
+    hover(codexRow);
+    expect(
+      document.querySelector('[role="menu"][aria-label="Codex models"] [role="status"]')
+        ?.textContent,
+    ).toBe("Loading models…");
   });
 });

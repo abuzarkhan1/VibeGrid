@@ -50,6 +50,12 @@ import {
   loadShowExcludedFiles,
   saveShowExcludedFiles,
   SHOW_EXCLUDED_FILES_DEFAULT,
+  loadComposerFrost,
+  saveComposerFrost,
+  COMPOSER_FROST_DEFAULT,
+  loadCompanionPet,
+  saveCompanionPet,
+  COMPANION_PET_DEFAULT,
   THEME_DARK_LIGHTNESS_DEFAULT,
   THEME_HUE_DEFAULT,
   THEME_SATURATION_DEFAULT,
@@ -121,6 +127,8 @@ export function useAppearanceSettings(
   const [showExcludedFiles, setShowExcludedFiles] = useState(
     loadShowExcludedFiles,
   );
+  const [composerFrost, setComposerFrost] = useState(loadComposerFrost);
+  const [companionPet, setCompanionPet] = useState(loadCompanionPet);
   const [chatBackgroundPath, setChatBackgroundPath] = useState(
     loadChatBackgroundPath,
   );
@@ -197,6 +205,16 @@ export function useAppearanceSettings(
   const onShowExcludedFiles = useCallback((next: boolean) => {
     saveShowExcludedFiles(next);
     setShowExcludedFiles(next);
+  }, []);
+
+  const onComposerFrost = useCallback((next: boolean) => {
+    saveComposerFrost(next);
+    setComposerFrost(next);
+  }, []);
+
+  const onCompanionPet = useCallback((next: boolean) => {
+    saveCompanionPet(next);
+    setCompanionPet(next);
   }, []);
 
   const onChooseChatBackground = useCallback(async () => {
@@ -307,6 +325,8 @@ export function useAppearanceSettings(
     onTint(THEME_HUE_DEFAULT, THEME_SATURATION_DEFAULT);
     onDarkLightness(THEME_DARK_LIGHTNESS_DEFAULT);
     onShowExcludedFiles(SHOW_EXCLUDED_FILES_DEFAULT);
+    onComposerFrost(COMPOSER_FROST_DEFAULT);
+    onCompanionPet(COMPANION_PET_DEFAULT);
     onChatBackgroundEmptyOpacity(
       Math.round(CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT * 100),
     );
@@ -336,6 +356,8 @@ export function useAppearanceSettings(
     onClearChatBackground,
     onAccentColor,
     onShowExcludedFiles,
+    onComposerFrost,
+    onCompanionPet,
     onThemePreference,
     onTint,
     onDarkLightness,
@@ -356,6 +378,8 @@ export function useAppearanceSettings(
     themeDarkLightness,
     appIcon,
     showExcludedFiles,
+    composerFrost,
+    companionPet,
     chatBackgroundPath,
     chatBackgroundEmptyOpacity,
     chatBackgroundSessionOpacity,
@@ -376,6 +400,8 @@ export function useAppearanceSettings(
     onTint,
     onDarkLightness,
     onShowExcludedFiles,
+    onComposerFrost,
+    onCompanionPet,
     onChooseChatBackground,
     onClearChatBackground,
     onChatBackgroundEmptyOpacity,

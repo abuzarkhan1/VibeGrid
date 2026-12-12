@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 const SPEND_URL: &str = "https://api.cursor.com/teams/spend";
@@ -275,10 +275,12 @@ mod tests {
     #[test]
     fn rejects_envelopes_without_member_spend() {
         assert!(parse_spend_page(&json!({ "totalPages": 1 })).is_err());
-        assert!(parse_spend_page(&json!({
-            "teamMemberSpend": [{ "spendCents": "12.34" }]
-        }))
-        .is_err());
+        assert!(
+            parse_spend_page(&json!({
+                "teamMemberSpend": [{ "spendCents": "12.34" }]
+            }))
+            .is_err()
+        );
     }
 
     #[test]

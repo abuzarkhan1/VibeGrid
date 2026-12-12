@@ -8,7 +8,7 @@ import {
 } from "../model/providerCapabilities";
 import { UsageCard } from "./UsagePrimitives";
 
-type ExportFormat = "csv" | "json";
+type ExportFormat = "csv" | "json" | "turns-csv";
 
 type Props = {
   dataSince: string | null;
@@ -91,6 +91,14 @@ export function UsageDataTab({
               onClick={() => onExport("csv")}
             >
               {exporting === "csv" ? "Exporting…" : "Export models (CSV)"}
+            </SecondaryButton>
+            <SecondaryButton
+              disabled={exporting !== null}
+              aria-label="Export per-turn provider report as CSV"
+              title="Export per-turn provider report (model, latency, tokens, cache, cost) as CSV"
+              onClick={() => onExport("turns-csv")}
+            >
+              {exporting === "turns-csv" ? "Exporting…" : "Export turns (CSV)"}
             </SecondaryButton>
             <SecondaryButton
               disabled={exporting !== null}

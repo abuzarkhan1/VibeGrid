@@ -435,6 +435,20 @@ describe("workspace navigation keybindings", () => {
       },
     ]);
   });
+  it("documents new session and composer access cycling shortcuts", () => {
+    expect(KEYBINDINGS.find((row) => row.command === "Session: New")).toEqual({
+      command: "Session: New",
+      keys: `${MOD}N`,
+      when: "Always",
+    });
+    expect(
+      KEYBINDINGS.find((row) => row.command === "Composer: Cycle Access Mode"),
+    ).toEqual({
+      command: "Composer: Cycle Access Mode",
+      keys: `${SHIFT}Tab`,
+      when: "composerFocus && !compact",
+    });
+  });
 });
 
 describe("format on save setting", () => {

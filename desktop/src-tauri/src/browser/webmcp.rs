@@ -7,11 +7,11 @@
 //! agent, and feeds the pane chrome's Page tools section.
 
 use std::collections::HashMap;
-use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::webviews::BrowserWebviews;
@@ -222,14 +222,14 @@ pub fn remove(app: &AppHandle, pane: &str) {
 mod channel {
     use objc2::rc::Retained;
     use objc2::runtime::ProtocolObject;
-    use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
+    use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
     use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
     use objc2_web_kit::{
         WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKWebView,
     };
     use tauri::{AppHandle, Emitter, Manager};
 
-    use super::{WebMcpHost, EVENT};
+    use super::{EVENT, WebMcpHost};
 
     struct Ivars {
         app: AppHandle,
@@ -432,9 +432,10 @@ mod tests {
                 .unwrap_err(),
             "No page tool named missing on this pane."
         );
-        assert!(host
-            .begin_call("pane-a", "lookup", false, 0, "https://example.com")
-            .is_ok());
+        assert!(
+            host.begin_call("pane-a", "lookup", false, 0, "https://example.com")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -479,11 +480,13 @@ mod tests {
     #[test]
     fn noise_on_the_channel_is_ignored() {
         let host = WebMcpHost::default();
-        assert!(host
-            .message("pane-a", "https://example.com", "not json")
-            .is_none());
-        assert!(host
-            .message("pane-a", "https://example.com", r#"{"kind":"hello"}"#)
-            .is_none());
+        assert!(
+            host.message("pane-a", "https://example.com", "not json")
+                .is_none()
+        );
+        assert!(
+            host.message("pane-a", "https://example.com", r#"{"kind":"hello"}"#)
+                .is_none()
+        );
     }
 }

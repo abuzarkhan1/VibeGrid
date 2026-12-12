@@ -1492,6 +1492,7 @@ function AgentTranscriptComponent({
                   key={item.blocks[0].id}
                   blocks={item.blocks}
                   cwd={cwd}
+                  hideSingleHeader={showFoldLine}
                   done={
                     settled ||
                     itemIndex < foldedAt ||
@@ -1880,7 +1881,7 @@ function TranscriptContent({
   // The clip keeps the follow motion's in-flight offset out of scrollHeight.
   if (!bottomAligned) {
     return (
-      <div className="mx-auto w-full min-w-0 max-w-[var(--chat-column-max-width)] overflow-clip">
+      <div className="mx-auto w-full min-w-0 max-w-[min(56rem,var(--chat-column-max-width))] overflow-clip px-2 sm:px-6">
         <div
           data-transcript-content
           className="flex min-w-0 flex-col gap-1 pb-8"
@@ -1891,7 +1892,7 @@ function TranscriptContent({
     );
   }
   return (
-    <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[var(--chat-column-max-width)] flex-col justify-end overflow-clip pb-8">
+    <div className="mx-auto flex min-h-full w-full min-w-0 max-w-[min(56rem,var(--chat-column-max-width))] flex-col justify-end overflow-clip px-2 pb-8 sm:px-6">
       <div
         data-transcript-content
         className="flex min-w-0 shrink-0 flex-col gap-1"
@@ -3258,6 +3259,8 @@ type ActivityPhasesProps = {
   done?: boolean;
   /** False inside a nested panel, which supplies its own gutter. */
   padded?: boolean;
+  /** Omit a single headline-less phase header when the turn line already summarizes it. */
+  hideSingleHeader?: boolean;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
@@ -3268,6 +3271,7 @@ const ActivityPhases = memo(function ActivityPhases({
   cwd,
   done,
   padded = true,
+  hideSingleHeader = false,
   onApproval,
   onOpenFile,
   onOpenDiff,
@@ -3282,6 +3286,7 @@ const ActivityPhases = memo(function ActivityPhases({
           phase={phase}
           cwd={cwd}
           active={!done && index === phases.length - 1}
+          omitHeader={hideSingleHeader && phases.length === 1 && !phase.headline}
           onApproval={onApproval}
           onOpenFile={onOpenFile}
           onOpenDiff={onOpenDiff}
@@ -3301,6 +3306,7 @@ function sameActivity(a: ActivityPhasesProps, b: ActivityPhasesProps): boolean {
     a.cwd === b.cwd &&
     a.done === b.done &&
     a.padded === b.padded &&
+    a.hideSingleHeader === b.hideSingleHeader &&
     a.onApproval === b.onApproval &&
     a.onOpenFile === b.onOpenFile &&
     a.onOpenDiff === b.onOpenDiff &&
@@ -3734,6 +3740,7 @@ function ActivityPhaseGroup({
   phase,
   cwd,
   active,
+  omitHeader = false,
   onApproval,
   onOpenFile,
   onOpenDiff,
@@ -3741,6 +3748,7 @@ function ActivityPhaseGroup({
   phase: ActivityPhase;
   cwd?: string;
   active: boolean;
+  omitHeader?: boolean;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
@@ -3785,6 +3793,40 @@ function ActivityPhaseGroup({
       ? phase.headline
       : undefined;
   const inert = phase.steps.length === 0 && !headlineHasMore(phase.headline);
+
+  // When a single headline-less phase sits directly under WorkFoldLine, omit
+  // the redundant phase toggle so the same summary does not appear twice.
+  if (omitHeader && !phase.headline && phase.steps.length > 0) {
+    return (
+      <div
+        ref={setLiveScroller}
+        className={active ? "zen-phase-live" : undefined}
+      >
+        <div className="zen-phase-root flex min-w-0 flex-col">
+          {phase.steps.map((block) => {
+            const arriving =
+              active && !returning && !settled.current?.has(block.id);
+            return (
+              <PhaseStep
+                key={block.id}
+                live={active}
+                turn={arriving ? turnFor(block.id) : undefined}
+              >
+                <ActivityRow
+                  block={block}
+                  cwd={cwd}
+                  live={active}
+                  onApproval={onApproval}
+                  onOpenFile={onOpenFile}
+                  onOpenDiff={onOpenDiff}
+                />
+              </PhaseStep>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   // A lone call the agent never introduced is not a group: a header repeating
   // the single row under it says nothing twice.
@@ -4764,17 +4806,17 @@ function ActivityNoteRow({
   const [open, setOpen] = useState(false);
   const text = proseSummary(block.text);
   const icon = bare ? null : (
-    <Minus className="size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
+    <Minus className="mt-1 size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />
   );
 
   if (!expandable) {
     return (
       <div
         aria-label={`Agent said: ${text}`}
-        className="flex min-w-0 items-center gap-1.5 py-1"
+        className="flex min-w-0 items-start gap-1.5 py-1"
       >
         {icon}
-        <span className="min-w-0 flex-1 truncate font-sans text-sm text-content/70">
+        <span className="min-w-0 flex-1 line-clamp-2 break-words font-sans text-sm leading-relaxed text-content/80">
           {text}
         </span>
       </div>
@@ -4788,10 +4830,10 @@ function ActivityNoteRow({
         aria-expanded={open}
         aria-label={open ? "Hide the full note" : `Agent said: ${text}`}
         onClick={() => setOpen((value) => !value)}
-        className="group flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-content/5 focus-visible:outline-2 focus-visible:outline-ring"
+        className="group flex max-w-full min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-content/5 focus-visible:outline-2 focus-visible:outline-ring"
       >
         {icon}
-        <span className="min-w-0 flex-1 truncate font-sans text-sm text-content/70 transition-colors duration-200 group-hover:text-content">
+        <span className="min-w-0 flex-1 line-clamp-2 break-words font-sans text-sm leading-relaxed text-content/80 transition-colors duration-200 group-hover:text-content">
           {text}
         </span>
       </button>
@@ -5234,14 +5276,25 @@ function ToolCallSummary({
   const { action, target, fileName, filePath, isFile, previewMatchesFile } =
     resolveToolCallDisplay(label, preview, cwd);
   if (!action || !target) {
+    if (chip) {
+      return (
+        <span className="min-w-0 flex-1" title={label}>
+          <span
+            className={`inline-flex max-w-full rounded-md border px-2 py-0.5 font-mono text-[12px] leading-relaxed ${
+              failed
+                ? "border-state-danger/30 bg-state-danger/8 text-state-danger"
+                : "border-content/10 bg-content/[0.045] text-content/75"
+            }`}
+          >
+            <span className="line-clamp-2 break-words">{label}</span>
+          </span>
+        </span>
+      );
+    }
     return (
       <span
-        className={`min-w-0 flex-1 truncate font-mono text-[13px] ${
-          failed
-            ? "text-state-danger"
-            : chip
-              ? "text-content/65"
-              : "text-content/80"
+        className={`min-w-0 flex-1 line-clamp-2 break-words font-mono text-[13px] ${
+          failed ? "text-state-danger" : "text-content/80"
         }`}
         title={label}
       >
@@ -5325,7 +5378,19 @@ function ToolCallSummary({
           className={`flex min-w-0 flex-1 items-center gap-1.5 pl-1 ${targetTone}`}
           title={target}
         >
-          <span className="min-w-0 truncate">{target}</span>
+          {chip ? (
+            <span
+              className={`inline-flex max-w-full rounded-md border px-2 py-0.5 font-mono text-[12px] leading-relaxed ${
+                failed
+                  ? "border-state-danger/30 bg-state-danger/8 text-state-danger"
+                  : "border-content/10 bg-content/[0.045] text-content/75"
+              }`}
+            >
+              <span className="line-clamp-2 break-words">{target}</span>
+            </span>
+          ) : (
+            <span className="min-w-0 line-clamp-2 break-words">{target}</span>
+          )}
         </span>
       )}
     </span>

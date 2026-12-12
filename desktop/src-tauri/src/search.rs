@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::fs::{expand_home, list_project_files_sync_cancellable, MAX_TEXT_FILE_BYTES};
+use crate::fs::{MAX_TEXT_FILE_BYTES, expand_home, list_project_files_sync_cancellable};
 
 const MAX_MATCHES: usize = 500;
 const MAX_FILE_BYTES: u64 = 512 * 1024;
@@ -570,10 +570,12 @@ mod tests {
         assert!(result.truncated);
         assert!(!result.matches.is_empty());
         assert!(result.matches.len() < 2_000);
-        assert!(result
-            .matches
-            .iter()
-            .all(|found| found.preview == "find me" && found.line > 0));
+        assert!(
+            result
+                .matches
+                .iter()
+                .all(|found| found.preview == "find me" && found.line > 0)
+        );
     }
 
     #[test]

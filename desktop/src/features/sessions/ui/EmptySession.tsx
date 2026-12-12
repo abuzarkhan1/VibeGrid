@@ -11,11 +11,17 @@ import {
   ProjectPickerPopover,
 } from "../../projects/ui/SearchableProjectPicker";
 import {
+  COMPOSER_FROST_DEFAULT,
+  loadComposerFrost,
+  subscribeComposerFrost,
+} from "../../settings/model/appearance";
+import {
   loadTabGroupLabels,
   resolveTabGroupLabel,
   subscribeTabGroupLabels,
 } from "../../workspace/model/tabGroups";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
+import { LandingWinterAtmosphere } from "./ComposerFrostEffect";
 
 type Props = {
   cwd: string;
@@ -48,24 +54,29 @@ export function EmptySession({
     getProjectLabel,
   );
   const projects = pickerProjects(recents ?? [], cwd);
+  const composerFrost = useSyncExternalStore(
+    subscribeComposerFrost,
+    loadComposerFrost,
+    () => COMPOSER_FROST_DEFAULT,
+  );
 
   return (
     <div
       ref={lockOverscroll}
       className="@container relative flex h-full min-h-0 overflow-y-auto overscroll-none"
     >
+      {composerFrost ? <LandingWinterAtmosphere /> : null}
       {/* Both composer slots share an inset so the field stays put on send. */}
       {composer ? (
         <div
           data-chat-column
           className="pointer-events-none relative z-10 mx-auto flex w-full max-w-[min(56rem,var(--chat-column-max-width))] flex-1 flex-col overflow-clip pb-3 sm:pb-4"
         >
-          <div className="pointer-events-auto flex min-h-0 flex-1 items-end pb-[clamp(2rem,8vh,6rem)]">
+          <div className="pointer-events-auto flex min-h-0 flex-1 items-end pb-[clamp(2.75rem,11vh,7.25rem)]">
             <div className="flex w-full min-w-0 flex-col items-start gap-3 px-6">
               <h1
                 data-testid="empty-landing-heading"
                 className="chat-landing-title min-w-0 max-w-full"
-                title={project ? cwd : undefined}
               >
                 {project && onSelectProject ? (
                   <button

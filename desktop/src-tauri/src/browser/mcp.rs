@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub const SERVER_NAME: &str = "vibegrid-browser";
 const CLI_TIMEOUT: Duration = Duration::from_secs(15);
@@ -1166,9 +1166,11 @@ mod tests {
         let host = crate::browser::BrowserHost::default();
         let cli_env = env(&[("VIBEGRID_BIN", "/opt/vibegrid-bridge")]);
         register(&host, "session-cli", "opencode", &root, &cli_env).unwrap();
-        assert!(std::fs::read_to_string(root.join("AGENTS.md"))
-            .unwrap()
-            .contains("There is no MCP"));
+        assert!(
+            std::fs::read_to_string(root.join("AGENTS.md"))
+                .unwrap()
+                .contains("There is no MCP")
+        );
 
         let rendezvous = root.join("browser-bridge.json");
         register(

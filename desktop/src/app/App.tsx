@@ -1,4 +1,5 @@
 import { RemoteNotice } from "../features/remote-notice/RemoteNotice";
+import { LiquidGlassWallpaper } from "./shell/LiquidGlassWallpaper";
 import { trackFeature, trackFeatureAction, trackSessionStarted, trackTurnOutcome } from "../features/telemetry/telemetry";
 import { sessionConversationPage } from "../features/agent-app/model/sessionConversation";
 import { useExternalWorkspace } from "../features/external/hooks/useExternalWorkspace";
@@ -264,7 +265,6 @@ import {
   worktreeSessionIds,
   type Worktree,
 } from "../features/source-control/model/worktrees";
-import { UsageFooter } from "./shell/UsageFooter";
 import { useProjectBranches } from "../features/source-control/hooks/useProjectBranches";
 import { useInboxActivity } from "../features/inbox/hooks/useInboxUnseen";
 import {
@@ -427,7 +427,6 @@ import {
 } from "../features/workspace/model/tabGroups";
 import { type WindowTransferPayload } from "./model/windowTransfer";
 import {
-  listRunningTerminals,
   newTerminalCwd,
   terminalTabLabel,
   type TerminalMetaPatch,
@@ -624,12 +623,10 @@ import {
 import { createSessionRemover } from "../features/sessions/model/sessionRemoval";
 import { shouldGenerateSessionTitle } from "../features/sessions/model/sessionTitle";
 import {
-  DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccountExists,
   sameProviderAccountId,
   selectedProviderAccountId,
   supportsProviderAccounts,
-  type ProviderAccountProvider,
 } from "../features/providers/model/providerAccounts";
 import { startProviderShimSync } from "../features/providers/model/providerShims";
 import {
@@ -718,7 +715,18 @@ import {
   fetchCodexRateLimits,
 } from "../features/providers/model/rateLimitsFetch";
 import { exhaustedWindowResetAt } from "../features/providers/model/rateLimits";
-import { dropContextWindow } from "../features/sessions/model/contextUsage";
+import {
+  contextRatio,
+  dropContextWindow,
+} from "../features/sessions/model/contextUsage";
+import {
+  AUTO_COMPACT_RATIO,
+  applyVibeGridCompaction,
+  consumeCompactionBrief,
+  shouldAutoCompact,
+  wrapCompactionPrompt,
+} from "../features/sessions/model/contextCompaction";
+import { runVibeCompaction } from "../features/sessions/model/vibeCompaction";
 import {
   discardDraftSessionRecord,
   deleteSession,
@@ -984,6 +992,8 @@ import {
   loadCloseToTray,
   loadAutosave,
   loadColdResumeEnabled,
+  loadAutoCompactEnabled,
+  subscribeAutoCompactEnabled,
   loadCollapsedProjectRailMode,
   loadFileTabMode,
   loadLiveAgentsEnabled,
@@ -2591,38 +2601,6 @@ function Workspace({
     void refreshHarnessCatalogs([activeHarness]);
   }, [activeHarness]);
 
-  const usageSource = active;
-  const usageProviders = useMemo(() => {
-    if (
-      usageSource?.harness === "claude" ||
-      usageSource?.harness === "codex" ||
-      usageSource?.harness === "opencode" ||
-      usageSource?.harness === "devin"
-    ) {
-      return [usageSource.harness];
-    }
-    return [];
-  }, [usageSource?.harness]);
-  const usageSession = useMemo(() => {
-    if (!usageSource) return undefined;
-    return {
-      id: usageSource.id,
-      harness: usageSource.harness,
-      model: usageSource.model,
-      authRequired: latestTurnNeedsHarnessLogin(usageSource.blocks),
-      providerAccountId:
-        usageSource.providerAccountId ??
-        (usageSource.blocks.some((block) => block.role === "user")
-          ? DEFAULT_PROVIDER_ACCOUNT_ID
-          : undefined),
-    };
-  }, [
-    usageSource?.id,
-    usageSource?.harness,
-    usageSource?.model,
-    usageSource?.blocks,
-    usageSource?.providerAccountId,
-  ]);
   const activeProviderSignInRequest = useMemo(() => {
     if (
       !active ||
@@ -2653,29 +2631,6 @@ function Workspace({
       setProviderSignInRequest(null);
     }
   }, [active?.id, providerSignInRequest]);
-  const runningTerminals = useMemo(() => {
-    const files: FilePaneTab[] = [];
-    const dock = findProjectTerminal(projectTerminals, projectCwd);
-    if (dock) files.push(...dock.pane.files);
-    for (const tab of tabs) {
-      for (const pane of tab.terminalPanes ?? []) {
-        files.push(...pane.files);
-      }
-    }
-    return listRunningTerminals(files);
-  }, [projectCwd, projectTerminals, tabs]);
-  const runningTerminalOpen = useMemo(() => {
-    const ids = new Set(runningTerminals.map((terminal) => terminal.id));
-    if (
-      currentProjectDock?.open &&
-      currentProjectDock.pane.files.some((file) => ids.has(file.id))
-    ) {
-      return true;
-    }
-    const focused = activeTab ? focusedFileTab(activeTab) : undefined;
-    return !!focused && ids.has(focused.id);
-  }, [activeTab, currentProjectDock, runningTerminals]);
-
   const nextApprovalSessionIds = useMemo(() => {
     const ids = new Set<string>();
     for (const session of sessions) {
@@ -2785,10 +2740,6 @@ function Workspace({
   );
   const [reminderNoticesHeight, setReminderNoticesHeight] = useState(0);
   const [harnessUpdateHeight, setHarnessUpdateHeight] = useState(0);
-  // The footer's slot for the resource pressure chip. Monitoring continues
-  // while the footer is hidden.
-  const [pressureChipHost, setPressureChipHost] =
-    useState<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     syncDockBadge(sessions);
@@ -3340,73 +3291,6 @@ function Workspace({
   const accountHandoffRef = useRef<
     ((sessionId: string, accountId: string) => Promise<void>) | null
   >(null);
-  const onSelectProviderAccount = useCallback(
-    (provider: ProviderAccountProvider, accountId: string) => {
-      const current = sessionsRef.current.find(
-        (session) => session.id === active?.id,
-      );
-      if (!current || current.harness !== provider) return;
-      if (current.fleet && current.busy) {
-        void message("Stop this fleet agent before changing its account.", {
-          title: "VibeGrid",
-          kind: "info",
-        });
-        return;
-      }
-
-      // A limited session continues in place under the selected account.
-      if (current.usageLimit && !current.busy) {
-        void usageLimitAccountChangeRef.current?.(current.id, accountId);
-        return;
-      }
-
-      if (current.blocks.length === 0 && !current.busy) {
-        if (current.providerAccountId === accountId) return;
-        updateSessionState(sessionsRef, setSessions, (sessions) =>
-          sessions.map((session) =>
-            session.id === current.id
-              ? { ...session, providerAccountId: accountId }
-              : session,
-          ),
-        );
-        return;
-      }
-
-      const currentId =
-        current.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
-      if (currentId === accountId) return;
-
-      // An idle conversation moves to the account in place, carrying its
-      // transcript when the copy succeeds; only a running turn falls through
-      // to a fresh session.
-      if (!current.busy) {
-        void accountHandoffRef.current?.(current.id, accountId);
-        return;
-      }
-
-      // Provider thread ids are account-owned. Keep the current conversation
-      // pinned to its account and open a clean one for the selected profile.
-      const session = {
-        ...newSession(
-          current.harness,
-          current.cwd,
-          current.model,
-          current.runtimeMode,
-          current.modelSettings,
-        ),
-        providerAccountId: accountId,
-      };
-      const tab = newTab(session.id);
-      updateSessionState(sessionsRef, setSessions, (sessions) => [
-        ...sessions,
-        session,
-      ]);
-      appendTab(tab, current.cwd);
-      setActiveTabId(tab.id);
-      setComposerFocused(true);
-    },
-    [active?.id, appendTab],
-  );
 
   const onOpenWhatsNew = useCallback((version: string) => {
     setWhatsNewVersion(version.trim() || null);
@@ -4397,65 +4281,6 @@ function Workspace({
     [],
   );
 
-  const onToggleRunningTerminal = useCallback(
-    (fileId: string) => {
-      const dock = projectTerminalsRef.current.find((entry) =>
-        entry.pane.files.some((file) => file.id === fileId),
-      );
-      if (dock) {
-        if (dock.open) {
-          setProjectTerminals((prev) =>
-            mapProjectTerminal(prev, dock.projectPath, (entry) =>
-              withDockOpen(entry, false),
-            ),
-          );
-          setProjectTerminalFocused(false);
-          return;
-        }
-        setProjectTerminals((prev) =>
-          mapProjectTerminal(prev, dock.projectPath, (entry) =>
-            withDockOpen(selectDockTerminal(entry, fileId), true),
-          ),
-        );
-        focusProjectTerminal();
-        return;
-      }
-      for (const tab of tabsRef.current) {
-        for (const pane of tab.terminalPanes ?? []) {
-          if (!pane.files.some((file) => file.id === fileId)) continue;
-          const showing =
-            activeTabIdRef.current === tab.id &&
-            tab.focusedId === pane.id &&
-            pane.activeFileId === fileId;
-          if (showing) {
-            setComposerFocused(true);
-            setProjectTerminalFocused(false);
-            return;
-          }
-          setActiveTabId(tab.id);
-          setTabs((prev) =>
-            prev.map((entry) => {
-              if (entry.id !== tab.id) return entry;
-              return withSurfacePanes(
-                { ...entry, focusedId: pane.id },
-                "terminal",
-                (entry.terminalPanes ?? []).map((item) =>
-                  item.id === pane.id
-                    ? { ...item, activeFileId: fileId }
-                    : item,
-                ),
-              );
-            }),
-          );
-          setProjectTerminalFocused(false);
-          setComposerFocused(false);
-          return;
-        }
-      }
-    },
-    [focusProjectTerminal],
-  );
-
   const onNewTerminalTab = useCallback(() => {
     onOpenTerminal(terminalCwd, true);
   }, [terminalCwd, onOpenTerminal]);
@@ -5161,6 +4986,16 @@ function Workspace({
     if (focusedDockTerminal()) onNewTerminal();
     else onNew();
   }, [focusedDockTerminal, onNew, onNewTerminal]);
+
+  /** ⌘N / Ctrl+N: start a fresh chat session in the active project regardless of focus. */
+  const onNewSession = useCallback(() => {
+    closeMonoView();
+    setSettingsOpen(false);
+    setFilePickerOpen(false);
+    setImportDialogOpen(false);
+    setWhatsNewVersion(null);
+    onNew();
+  }, [closeMonoView, onNew]);
 
   /** ⌘W / Ctrl+W: close the focused dock terminal, else the focused pane. */
   const onCloseFocused = useCallback(() => {
@@ -9912,6 +9747,11 @@ function Workspace({
                 : turnPrompt,
             ),
           );
+          // A VibeGrid-owned compaction seeded a fresh provider thread. Its
+          // brief rides with this first prompt, not with every later turn.
+          if (current.compactionBrief && !rawCommand) {
+            sendText = wrapCompactionPrompt(current.compactionBrief, sendText);
+          }
           if (monoRotation) {
             if (current.harness === "codex" && current.providerSessionId) {
               await migrateVibeCodexSession({
@@ -10111,6 +9951,15 @@ function Workspace({
               // A command owns its arguments; deliver the recap with the next chat prompt.
               return rawCommand ? ready : consumeHandoff(ready);
             });
+            setSessions(sessionsRef.current);
+          }
+          // The brief has been accepted by the fresh thread and must not be
+          // repeated on the next turn. Keep it on failure so a retry still
+          // seeds the provider with the earlier conversation.
+          if (current.compactionBrief && !rawCommand) {
+            sessionsRef.current = sessionsRef.current.map((s) =>
+              s.id === sessionId ? consumeCompactionBrief(s) : s,
+            );
             setSessions(sessionsRef.current);
           }
           buildSucceeded = true;
@@ -11704,29 +11553,30 @@ function Workspace({
       session: Session,
       cwd: string,
       focusComposer = false,
-    ) => {
+    ): boolean => {
       const source = sessionsRef.current.find((entry) => entry.id === sourceId);
-      const separateTab = source?.fleet || session.fleet;
       const tab = tabsRef.current.find((entry) =>
         leafIds(entry.layout).includes(sourceId),
       );
       if (
         workspaceSessionHost(sourceId, source?.cwd) !== "local" ||
-        workspaceSessionHost(session.id, session.cwd) !== "local" ||
-        (tab && !canSplitWorkspaceTab(tab, sessionsRef.current))
+        workspaceSessionHost(session.id, session.cwd) !== "local"
       )
-        return;
+        return false;
+      const separateTab =
+        Boolean(source?.fleet || session.fleet) ||
+        (!!tab && !canSplitWorkspaceTab(tab, sessionsRef.current));
 
       const nextSessions = [...sessionsRef.current, session];
       sessionsRef.current = nextSessions;
       setSessions(nextSessions);
 
       if (separateTab) {
-        const tab = newTab(session.id);
-        appendTab(tab, cwd);
-        setActiveTabId(tab.id);
+        const nextTab = newTab(session.id);
+        appendTab(nextTab, cwd);
+        setActiveTabId(nextTab.id);
         setComposerFocused(focusComposer);
-        return;
+        return true;
       }
       if (tab) {
         const nextTabs = tabsRef.current.map((entry) =>
@@ -11750,6 +11600,7 @@ function Workspace({
 
       setProjectTerminalFocused(false);
       setComposerFocused(focusComposer);
+      return true;
     },
     [appendTab],
   );
@@ -11771,6 +11622,9 @@ function Workspace({
       });
       const session = {
         ...newSession(harness, source.cwd, model, source.runtimeMode),
+        ...(harness === source.harness && source.providerAccountId
+          ? { providerAccountId: source.providerAccountId }
+          : {}),
         worktreeCwd: source.worktreeCwd,
         branch: source.branch,
         modelSettings: mergeModelSettings(
@@ -11779,7 +11633,7 @@ function Workspace({
         ),
         title: formatSessionTitle(harness, SECOND_OPINION_TITLE),
       };
-      openSessionBeside(sourceId, session, source.cwd);
+      if (!openSessionBeside(sourceId, session, source.cwd)) return;
       onSubmit(session.id, request.prompt, [], request.options);
     },
     [onSubmit, openSessionBeside],
@@ -12552,6 +12406,100 @@ function Workspace({
     return () => window.clearTimeout(timer);
   }, [autoContinueKey, onSubmit]);
 
+  /**
+   * Compaction for a provider with no native primitive. VibeGrid summarises
+   * the transcript on an available text harness, drops the provider thread and
+   * seeds the next prompt with the brief. Kept outside `onCompactContext` so
+   * the existing unit test can stub one boundary instead of the whole body.
+   */
+  const compactWithVibeGrid = useCallback(
+    (sessionId: string, onDone?: () => void) => {
+      const current = sessionsRef.current.find(
+        (session) => session.id === sessionId,
+      );
+      if (!current || current.busy || current.worktreeRemoved) return false;
+      const workCwd = sessionWorkCwd(current);
+      const gen = (turnGen.current.get(sessionId) ?? 0) + 1;
+      turnGen.current.set(sessionId, gen);
+      const started = sessionsRef.current.map((session) =>
+        session.id === sessionId
+          ? applyHarnessEvent(
+              { ...session, busy: true },
+              {
+                type: "status",
+                key: "context-compaction",
+                text: "Compacting context…",
+              },
+            )
+          : session,
+      );
+      sessionsRef.current = started;
+      syncDockBadge(started);
+      setSessions(started);
+
+      void (async () => {
+        let compacted = false;
+        try {
+          const next = await runVibeCompaction(current, workCwd, pickTextHarness(current.harness), {
+            runPrompt: (input) => runHarnessTextPrompt(input),
+            forgetSession: forgetHarnessSession,
+          });
+          if (turnGen.current.get(sessionId) !== gen) return;
+          // Summarisation is async; apply to the latest session so events that
+          // arrived meanwhile are not dropped with a stale snapshot.
+          const summary = next.compactionBrief ?? "";
+          const updated = sessionsRef.current.map((session) =>
+            session.id === sessionId
+              ? applyVibeGridCompaction(session, summary)
+              : session,
+          );
+          sessionsRef.current = updated;
+          syncDockBadge(updated);
+          setSessions(updated);
+          enqueueHarnessEvent(sessionId, {
+            type: "status",
+            key: "context-compaction",
+            text: "Compacted context",
+          });
+          compacted = true;
+        } catch (error: unknown) {
+          if (turnGen.current.get(sessionId) !== gen) return;
+          enqueueHarnessEvent(sessionId, {
+            type: "status",
+            key: "context-compaction",
+            text: "",
+          });
+          enqueueHarnessEvent(sessionId, {
+            type: "session.error",
+            message:
+              error instanceof Error
+                ? error.message
+                : `${current.harness} could not compact this context`,
+          });
+        } finally {
+          if (turnGen.current.get(sessionId) !== gen) return;
+          flushHarnessEvents();
+          const finished = sessionsRef.current.map((session) =>
+            session.id === sessionId ? { ...session, busy: false } : session,
+          );
+          sessionsRef.current = finished;
+          syncDockBadge(finished);
+          setSessions(finished);
+          if (compacted) onDone?.();
+        }
+      })();
+      return true;
+    },
+    [
+      enqueueHarnessEvent,
+      flushHarnessEvents,
+      forgetHarnessSession,
+      runHarnessTextPrompt,
+      sessionWorkCwd,
+      syncDockBadge,
+    ],
+  );
+
   const onCompactContext = useCallback(
     (sessionId: string, onDone?: () => void) => {
       const current = sessionsRef.current.find(
@@ -12563,18 +12511,7 @@ function Workspace({
         return false;
       }
       if (!canCompactHarnessContext(current.harness)) {
-        const unsupported = sessionsRef.current.map((session) =>
-          session.id === sessionId
-            ? applyHarnessEvent(session, {
-                type: "status",
-                text: `${HARNESS_TITLE[current.harness]} does not support manual context compaction.`,
-              })
-            : session,
-        );
-        sessionsRef.current = unsupported;
-        syncDockBadge(unsupported);
-        setSessions(unsupported);
-        return true;
+        return compactWithVibeGrid(sessionId, onDone);
       }
 
       const gen = (turnGen.current.get(sessionId) ?? 0) + 1;
@@ -12584,7 +12521,11 @@ function Workspace({
         session.id === sessionId
           ? applyHarnessEvent(
               { ...session, busy: true },
-              { type: "status", text: "Compacting context…" },
+              {
+                type: "status",
+                key: "context-compaction",
+                text: "Compacting context…",
+              },
             )
           : session,
       );
@@ -12620,11 +12561,17 @@ function Workspace({
           if (turnGen.current.get(sessionId) !== gen) return;
           enqueueHarnessEvent(sessionId, {
             type: "status",
+            key: "context-compaction",
             text: "Compacted context",
           });
           compacted = true;
         } catch (error: unknown) {
           if (turnGen.current.get(sessionId) !== gen) return;
+          enqueueHarnessEvent(sessionId, {
+            type: "status",
+            key: "context-compaction",
+            text: "",
+          });
           enqueueHarnessEvent(sessionId, {
             type: "session.error",
             message:
@@ -12646,7 +12593,7 @@ function Workspace({
       })();
       return true;
     },
-    [enqueueHarnessEvent, flushHarnessEvents],
+    [compactWithVibeGrid, enqueueHarnessEvent, flushHarnessEvents],
   );
 
   const onColdResumeChoice = useCallback(
@@ -12677,6 +12624,62 @@ function Workspace({
     },
     [coldResumePrompt, onCompactContext, submitSession],
   );
+
+  // Automatic compaction is opt-in: it resets the provider thread and makes a
+  // one-shot model call, so it must not happen silently. Manual compaction is
+  // available on every provider regardless of this setting.
+  const autoCompactEnabled = useSyncExternalStore(
+    subscribeAutoCompactEnabled,
+    loadAutoCompactEnabled,
+    loadAutoCompactEnabled,
+  );
+  const autoCompactAttempted = useRef(new Set<string>());
+  const autoCompactKey = autoCompactEnabled
+    ? sessions
+        .filter((session) => {
+          const ratio = contextRatio(session.context);
+          // Hysteresis: reset after compaction clears context or once usage
+          // drops well below the threshold, while staying single-shot otherwise.
+          if (ratio === null || ratio < AUTO_COMPACT_RATIO - 0.1) {
+            autoCompactAttempted.current.delete(session.id);
+          }
+          return shouldAutoCompact({
+            usage: session.context,
+            busy: session.busy,
+            pendingQuestion: !!session.pendingQuestion,
+            queued: session.queuedMessages?.length,
+            worktreeRemoved: session.worktreeRemoved,
+            remote: !!remoteProjectFor(session.cwd),
+            alreadyAttempted: autoCompactAttempted.current.has(session.id),
+          });
+        })
+        .map((session) => session.id)
+        .join("\n")
+    : "";
+
+  useEffect(() => {
+    if (!autoCompactKey) return;
+    const ids = autoCompactKey.split("\n");
+    // Let StrictMode replay effects before claiming a session, and keep the
+    // claim visible to the next render so a second compact cannot start.
+    const timer = window.setTimeout(() => {
+      for (const id of ids) {
+        const session = sessionsRef.current.find((entry) => entry.id === id);
+        if (!session || !shouldAutoCompact({
+          usage: session.context,
+          busy: session.busy,
+          pendingQuestion: !!session.pendingQuestion,
+          queued: session.queuedMessages?.length,
+          worktreeRemoved: session.worktreeRemoved,
+          remote: !!remoteProjectFor(session.cwd),
+          alreadyAttempted: autoCompactAttempted.current.has(id),
+        })) continue;
+        autoCompactAttempted.current.add(id);
+        onCompactContext(id);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoCompactKey, onCompactContext, remoteProjectFor]);
 
   const onStop = useCallback(
     (sessionId: string, managed = false) => {
@@ -15852,6 +15855,7 @@ function Workspace({
 
   const actions = useRef({
     onNewFocused,
+    onNewSession,
     onArchiveFocusedSession,
     onBrowserNewTab: onAddBrowserTab,
     onBrowserCloseActiveTab,
@@ -15888,6 +15892,7 @@ function Workspace({
   });
   actions.current = {
     onNewFocused,
+    onNewSession,
     onArchiveFocusedSession,
     onBrowserNewTab: onAddBrowserTab,
     onBrowserCloseActiveTab,
@@ -16094,7 +16099,8 @@ function Workspace({
         e.preventDefault();
         e.stopPropagation();
         const a = actions.current;
-        if (cmd === "new") run("new", a.onNewFocused);
+        if (cmd === "new-session") run("new-session", a.onNewSession);
+        else if (cmd === "new") run("new", a.onNewFocused);
         else if (cmd === "close-others")
           run("close-others", a.onCloseOtherTabs);
         else if (cmd === "close-all") run("close-all", a.onCloseAllTabs);
@@ -16184,6 +16190,8 @@ function Workspace({
           run("open_settings", () => a.openSettings());
         else if (shortcut === "App: Find in Files")
           run("find_in_project", a.onFindInProject);
+        else if (shortcut === "App: Inbox") run("open_inbox", a.onOpenInbox);
+        else if (shortcut === "App: Notes") run("open_notes", a.onOpenNotes);
         return;
       }
     };
@@ -16207,6 +16215,9 @@ function Workspace({
 
   useEffect(() => {
     const unlisten: Array<Promise<() => void>> = [
+      listen("new_session", () =>
+        run("new-session", actions.current.onNewSession),
+      ),
       listen("new_tab", () => run("new", actions.current.onNewFocused)),
       listen("close_other_tabs", () =>
         run("close-others", actions.current.onCloseOtherTabs),
@@ -16439,6 +16450,8 @@ function Workspace({
     onSubmit,
     onStop,
     onCompactContext,
+    onExportSession: onExportHistorySession,
+    onOpenStatuslineSettings: () => openSettings("appearance", "custom-statusline"),
     onPlaceSessionInFolder,
     onDeleteQueuedMessage,
     onEditQueuedMessage,
@@ -16984,44 +16997,15 @@ function Workspace({
     />
   );
 
-  const usageFooter =
-    chromeSurfaceOpen || monoCovers ? null : (
-      <UsageFooter
-        pressureSlot={setPressureChipHost}
-        providers={usageProviders}
-        session={usageSession}
-        project={usageSource?.cwd ?? projectCwd}
-        onSelectAccount={onSelectProviderAccount}
-        onManageAccounts={() => openSettings("providers", "provider-accounts")}
-        // A Mono in full view has no terminal of its own.
-        terminals={monoCovers ? undefined : runningTerminals}
-        terminalOpen={!monoCovers && runningTerminalOpen}
-        onToggleTerminal={onToggleRunningTerminal}
-        onNewTerminal={
-          !monoCovers && isLocalProject(projectCwd) ? onNewTerminal : undefined
-        }
-        onToggleProjectTerminal={
-          !monoCovers && isLocalProject(projectCwd)
-            ? onToggleProjectTerminal
-            : undefined
-        }
-        projectTerminalActive={
-          !monoCovers &&
-          !!currentProjectDock &&
-          currentProjectDock.pane.files.length > 0
-        }
-        projectTerminalOpen={!monoCovers && !!currentProjectDock?.open}
-      />
-    );
-
   return (
     <SessionStateContext.Provider value={sessionState}>
       <OrchestrationActions.Provider value={orchestrationActions}>
         <OrchestrationWorkers.Provider value={orchestrationWorkers}>
-          <div className="workspace-background flex h-full flex-col bg-background-base text-content">
+          <div className="workspace-background relative isolate flex h-full flex-col bg-background-base text-content">
+            <LiquidGlassWallpaper />
             {titleBarSpansWindow ? workspaceTitleBar : null}
             <RemoteNotice />
-            <div className="flex min-h-0 min-w-0 flex-1">
+            <div className="relative z-[1] flex min-h-0 min-w-0 flex-1">
               <div className={sessionSidebarMaximized ? "hidden" : "contents"}>
                 {sessionSidebar}
               </div>
@@ -17083,6 +17067,7 @@ function Workspace({
                       {!IS_MAC ? (
                         <MenuBar
                           onNew={onNew}
+                          onNewSession={onNewSession}
                           onNewTerminal={onNewTerminal}
                           onToggleTerminal={onToggleProjectTerminal}
                           onGoToFile={onGoToFile}
@@ -17656,7 +17641,6 @@ function Workspace({
                         }
                       />
                     ) : null}
-                    {usageFooter}
                   </div>
                   <div
                     ref={setSessionPanelHost}
@@ -17733,7 +17717,7 @@ function Workspace({
               onStopAgent={(id) => onStop(id, true)}
               onStopSession={onStop}
               onPressureChange={transcriptPool.setResourcePressure}
-              chipHost={pressureChipHost}
+              chipHost={null}
             />
             <ApprovalToasts
               notices={hiddenApprovalToasts}

@@ -688,6 +688,7 @@ pub fn run() {
             usage::usage_query_top,
             usage::usage_query_models,
             usage::usage_query_model_series,
+            usage::usage_query_turns,
             usage::usage_backfill_status,
             usage::usage_clear_history,
             quota_history::quota_record_snapshots,

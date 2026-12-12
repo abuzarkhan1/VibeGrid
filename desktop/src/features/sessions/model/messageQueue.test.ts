@@ -221,3 +221,29 @@ it("automatically steers only an explicitly steered Mono follow-up", () => {
     }),
   ).toBe(false);
 });
+
+it("picks the last restorable queued draft and merges text without losing edits", async () => {
+  const {
+    isRestorableQueuedMessage,
+    lastRestorableQueuedMessage,
+    mergeRestoredQueuedText,
+  } = await import("./messageQueue");
+  const goal = {
+    id: "goal",
+    text: "internal goal continuation",
+    attachments: [],
+    goalContinuation: true,
+  };
+  const first = queued("a", "first draft");
+  const second = queued("b", "second draft");
+
+  expect(isRestorableQueuedMessage(first)).toBe(true);
+  expect(isRestorableQueuedMessage(goal)).toBe(false);
+  expect(lastRestorableQueuedMessage([first, second, goal])?.id).toBe("b");
+  expect(lastRestorableQueuedMessage([goal])).toBeUndefined();
+
+  expect(mergeRestoredQueuedText("queued text", "")).toBe("queued text");
+  expect(mergeRestoredQueuedText("queued text", "existing draft")).toBe(
+    "queued text\nexisting draft",
+  );
+});

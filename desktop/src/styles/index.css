@@ -262,7 +262,7 @@
   --motion-tab-ease-out: cubic-bezier(0.3333, 0.6667, 0.6667, 1);
   --theme-hue: 240;
   --theme-saturation: 0%;
-  --theme-dark-lightness: 6%;
+  --theme-dark-lightness: 2%;
   --chat-background-empty-opacity: 0.24;
   --chat-background-session-opacity: 0.24;
   /* The Haze fades its artwork out toward the composer. */
@@ -1875,6 +1875,99 @@ html.is-resizing * {
   }
 }
 
+/* VibeGrid's composer material: a frosted raised pane. */
+:root {
+  --composer-radius: 1.35rem;
+  --composer-glass-surface: var(--color-surface);
+  --composer-glass-opacity: 78%;
+  --composer-glass-filter: blur(28px);
+}
+
+html.theme-light {
+  --composer-glass-surface: var(--color-chrome);
+  --composer-glass-opacity: 82%;
+  --composer-glass-filter: blur(40px) saturate(150%);
+}
+
+[data-composer-shell] {
+  padding: 4px;
+  border-radius: calc(var(--composer-radius) + 4px);
+  border: 1px solid color-mix(in srgb, var(--color-content) 7%, transparent);
+  background: rgb(7 7 10 / 0.92);
+  box-shadow: 0 10px 30px -14px rgb(0 0 0 / 0.65);
+}
+
+html.theme-light [data-composer-shell] {
+  border-color: color-mix(in srgb, var(--color-content) 8%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--color-background-base) 76%,
+    transparent
+  );
+  box-shadow: 0 6px 24px -10px
+    color-mix(in srgb, var(--color-content) 10%, transparent);
+}
+
+[data-composer-box] {
+  background: rgb(24 23 30 / 0.94);
+  -webkit-backdrop-filter: var(--composer-glass-filter);
+  backdrop-filter: var(--composer-glass-filter);
+  box-shadow:
+    0 4px 18px -8px rgb(0 0 0 / 0.42),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.05);
+}
+
+html.theme-light [data-composer-box] {
+  background: color-mix(
+    in srgb,
+    var(--composer-glass-surface) var(--composer-glass-opacity),
+    transparent
+  );
+  box-shadow: 0 4px 18px -6px
+    color-mix(in srgb, var(--color-content) 7%, transparent);
+}
+
+[data-composer-box][data-winter-frost] {
+  box-shadow:
+    0 6px 24px -10px rgb(0 0 0 / 0.42),
+    inset 0 1px 0 0 rgb(218 234 255 / 0.14);
+}
+
+html.theme-light [data-composer-box][data-winter-frost] {
+  box-shadow:
+    0 4px 18px -6px color-mix(in srgb, var(--color-content) 7%, transparent),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.65);
+}
+
+/* The mono workspace's composer keeps its opaque light plate. */
+html.theme-light .agent-chat-composer {
+  background: var(--color-background-base);
+  box-shadow:
+    0 6px 24px color-mix(in srgb, var(--color-content) 9%, transparent),
+    0 2px 6px color-mix(in srgb, var(--color-content) 6%, transparent);
+}
+
+/* The first composer of an empty session rises in like the mockup's.
+   `backwards` releases the transform after the run, so no containing block
+   outlives the animation. */
+.empty-session-enter {
+  animation: empty-session-rise 0.55s 0.08s cubic-bezier(0.16, 1, 0.3, 1)
+    backwards;
+}
+
+@keyframes empty-session-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .empty-session-enter {
+    animation: none;
+  }
+}
+
 /* A picked accent recolors every accent role, not just the composer: the
    solid accent plate (primary actions, switches, slider thumbs) and VibeGrid's
    orange marks (links, mentions, usage). Focus rings stay neutral. */
@@ -2946,7 +3039,7 @@ html.theme-light .mono-pill {
  */
 .zen-phase-step {
   position: relative;
-  padding-left: 20px;
+  padding-left: 28px;
   /*
    * Opaque, not translucent: the curve leaves the spine on a tangent, so the
    * two run along each other for a pixel or two. A translucent rail stacks
@@ -2954,7 +3047,7 @@ html.theme-light .mono-pill {
    */
   --zen-rail: color-mix(
     in srgb,
-    var(--color-content) 14%,
+    var(--color-content) 22%,
     var(--color-background-base)
   );
 }
@@ -2963,7 +3056,17 @@ html.theme-light .mono-pill {
 .zen-phase-step::after {
   content: "";
   position: absolute;
-  left: 6px;
+  left: 15px;
+}
+
+.zen-phase-root > .zen-phase-step,
+.zen-phase-root .zen-phase-step {
+  padding-left: 22px;
+}
+
+.zen-phase-root .zen-phase-step::before,
+.zen-phase-root .zen-phase-step::after {
+  left: 7px;
 }
 
 /*
@@ -3069,13 +3172,13 @@ html.theme-light .mono-pill {
 .zen-fold-rail::before {
   position: absolute;
   width: 1px;
-  background: var(--chat-line);
+  background: color-mix(in srgb, var(--color-content) 22%, transparent);
   content: "";
 }
 
 .zen-fold-drop::after {
-  inset: auto auto -4px 15px;
-  height: 7px;
+  inset: auto auto -6px 15px;
+  height: 9px;
 }
 
 .zen-fold-rail::before {
@@ -3855,6 +3958,340 @@ html.theme-light .btw-burst {
     animation: none;
     opacity: 0.7;
   }
+}
+
+/* Liquid Glass theme: curated midnight-sapphire silk wallpaper inside the window
+   with multi-layer frosted obsidian panels, backdrop blur, and specular rim optics. */
+html.theme-glass {
+  color-scheme: dark;
+  --theme-glass-tint: hsl(
+    var(--theme-hue) calc(var(--theme-saturation) * 0.65) 10%
+  );
+  --color-background-base: color-mix(
+    in srgb,
+    var(--theme-glass-tint) 36%,
+    rgb(6 9 18 / 0.24)
+  );
+  --color-chrome: color-mix(
+    in srgb,
+    var(--theme-glass-tint) 38%,
+    rgb(9 13 24 / 0.34)
+  );
+  --color-rail: color-mix(
+    in srgb,
+    var(--theme-glass-tint) 44%,
+    rgb(10 14 26 / 0.44)
+  );
+  --color-rail-hover: rgb(255 255 255 / 0.09);
+  --color-editor: color-mix(
+    in srgb,
+    var(--theme-glass-tint) 52%,
+    rgb(9 13 24 / 0.52)
+  );
+  --color-surface: color-mix(
+    in srgb,
+    var(--theme-glass-tint) 58%,
+    rgb(12 16 29 / 0.56)
+  );
+  --color-surface-hi: color-mix(
+    in srgb,
+    var(--theme-glass-tint) 66%,
+    rgb(18 24 42 / 0.68)
+  );
+  --color-content-muted: rgb(255 255 255 / 0.76);
+  --color-stroke: rgb(255 255 255 / 0.14);
+  --color-border: rgb(255 255 255 / 0.10);
+  --selection-subtle-strength: 8%;
+  --selection-strength: 12%;
+  --selection-strong-strength: 16%;
+  --selection-hover-strength: 20%;
+  --selection-emphasis-strength: 26%;
+  --composer-glass-surface: color-mix(
+    in srgb,
+    var(--theme-glass-tint) 36%,
+    rgb(10 14 26)
+  );
+  --composer-glass-opacity: 54%;
+  --composer-glass-filter: blur(36px) saturate(200%);
+  --shadow-raised:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.28),
+    inset 0 0 0 1px rgb(255 255 255 / 0.14),
+    0 6px 20px -6px rgb(0 0 0 / 0.5);
+  --shadow-float:
+    0 24px 56px -14px rgb(0 0 0 / 0.68),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.26);
+}
+
+html.theme-glass,
+html.theme-glass body,
+html.theme-glass #root {
+  background: #040711;
+}
+
+html.theme-glass .workspace-background {
+  background: #040711 !important;
+}
+
+@keyframes liquid-glass-drift {
+  0% {
+    transform: scale(1.04) translate3d(0%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-1.2%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.04) translate3d(0%, 0%, 0);
+  }
+}
+
+.liquid-glass-wallpaper-img {
+  filter: hue-rotate(calc((var(--theme-hue, 240) - 240) * 1deg))
+    brightness(0.88)
+    saturate(1.08);
+  animation: liquid-glass-drift 28s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-glass-wallpaper-img {
+    animation: none;
+    transform: scale(1.03);
+  }
+}
+
+.liquid-glass-wallpaper-veil {
+  background:
+    radial-gradient(
+      115% 85% at 50% 42%,
+      rgb(4 7 17 / 0.08) 0%,
+      rgb(4 7 17 / 0.36) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgb(4 7 17 / 0.22) 0%,
+      transparent 22%,
+      transparent 78%,
+      rgb(4 7 17 / 0.34) 100%
+    );
+}
+
+html.theme-glass [data-workspace-surface].body-surface {
+  background: transparent;
+}
+
+html.theme-glass .sidebar-surface {
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.06) 0%,
+    color-mix(in srgb, var(--theme-glass-tint) 42%, rgb(10 14 26 / 0.42)) 26%,
+    color-mix(in srgb, var(--theme-glass-tint) 50%, rgb(7 10 20 / 0.52)) 100%
+  );
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  backdrop-filter: blur(36px) saturate(185%);
+  box-shadow:
+    inset -1px 0 0 rgb(255 255 255 / 0.14),
+    inset 0 1px 0 rgb(255 255 255 / 0.22);
+}
+
+html.theme-glass [data-selected="true"],
+html.theme-glass [aria-selected="true"] {
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.26),
+    inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+
+html.theme-glass header.body-surface {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.06) 0%,
+    rgb(9 13 24 / 0.32) 100%
+  );
+  border-bottom-color: rgb(255 255 255 / 0.10);
+  -webkit-backdrop-filter: blur(30px) saturate(185%);
+  backdrop-filter: blur(30px) saturate(185%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.24);
+}
+
+/* Turn active tab into a sculpted floating glass capsule instead of a flat tab bump. */
+html.theme-glass [data-title-tab] {
+  margin-top: 5px;
+  margin-bottom: 5px;
+  height: calc(100% - 10px);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  align-self: center;
+}
+
+html.theme-glass [data-title-tab-active="true"] {
+  border-color: transparent;
+  background:
+    linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0.13) 0%,
+      rgb(255 255 255 / 0.04) 100%
+    )
+    padding-box,
+    linear-gradient(
+      135deg,
+      rgb(255 255 255 / 0.38) 0%,
+      rgb(255 255 255 / 0.10) 52%,
+      rgb(255 255 255 / 0.22) 100%
+    )
+    border-box;
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.32),
+    0 4px 14px -4px rgb(0 0 0 / 0.44);
+}
+
+/* Carved midnight-sapphire Liquid Glass composer pill over the flowing waves. */
+html.theme-glass [data-composer-shell] {
+  padding: 3px;
+  border-color: rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.04);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  backdrop-filter: blur(24px) saturate(185%);
+  box-shadow:
+    0 24px 56px -12px rgb(0 0 0 / 0.70),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.22);
+}
+
+html.theme-glass [data-composer-box] {
+  border-color: transparent;
+  background:
+    linear-gradient(
+      174deg,
+      rgb(255 255 255 / 0.13) 0%,
+      color-mix(in srgb, var(--theme-glass-tint) 44%, rgb(11 15 28 / 0.50)) 24%,
+      color-mix(in srgb, var(--theme-glass-tint) 56%, rgb(7 10 20 / 0.64)) 100%
+    )
+    padding-box,
+    linear-gradient(
+      138deg,
+      rgb(255 255 255 / 0.54) 0%,
+      rgb(140 205 255 / 0.20) 38%,
+      rgb(255 255 255 / 0.08) 70%,
+      rgb(255 255 255 / 0.28) 100%
+    )
+    border-box;
+  -webkit-backdrop-filter: blur(38px) saturate(210%);
+  backdrop-filter: blur(38px) saturate(210%);
+  box-shadow:
+    0 12px 30px -8px rgb(0 0 0 / 0.56),
+    inset 0 1.5px 0 0 rgb(255 255 255 / 0.44),
+    inset 0 -1px 0 0 rgb(255 255 255 / 0.10);
+}
+
+html.theme-glass [data-composer-box][data-winter-frost] {
+  box-shadow:
+    0 12px 32px -8px rgb(0 0 0 / 0.56),
+    inset 0 1.5px 0 0 rgb(225 240 255 / 0.48),
+    inset 0 -1px 0 0 rgb(200 228 255 / 0.14);
+}
+
+/* Keep the winter frost delicate in Liquid Glass so the curved top rim gleams cleanly. */
+html.theme-glass [data-composer-winter-crown] {
+  opacity: 0.24;
+  filter: blur(0.5px);
+}
+
+html.theme-glass [data-composer-frost-backdrop] {
+  opacity: 0.30;
+}
+
+html.theme-glass [data-composer-box] textarea::placeholder {
+  color: rgb(255 255 255 / 0.62);
+}
+
+html.theme-glass .chat-landing-title {
+  color: #ffffff;
+  text-shadow: 0 2px 18px rgb(0 0 0 / 0.48);
+}
+
+html.theme-glass [data-testid="empty-landing-heading"] + button {
+  border-color: rgb(255 255 255 / 0.26);
+  border-radius: 9999px;
+  padding-inline: 14px;
+  color: rgb(255 255 255 / 0.94);
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.14) 0%,
+    rgb(12 16 29 / 0.48) 100%
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.36),
+    0 8px 22px -6px rgb(0 0 0 / 0.50);
+}
+
+html.theme-glass [data-testid="empty-landing-heading"] + button:hover {
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.20) 0%,
+    rgb(16 21 38 / 0.56) 100%
+  );
+}
+
+html.theme-glass .popover-backdrop {
+  background: linear-gradient(
+    160deg,
+    rgb(255 255 255 / 0.11) 0%,
+    color-mix(in srgb, var(--theme-glass-tint) 56%, rgb(12 16 29 / 0.56)) 36%,
+    color-mix(in srgb, var(--theme-glass-tint) 66%, rgb(8 11 21 / 0.68)) 100%
+  );
+  -webkit-backdrop-filter: blur(40px) saturate(200%);
+  backdrop-filter: blur(40px) saturate(200%);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.34),
+    inset 0 0 0 1px rgb(255 255 255 / 0.14);
+}
+
+html.theme-glass .modal-surface {
+  border-color: transparent;
+  background:
+    linear-gradient(
+      158deg,
+      rgb(255 255 255 / 0.11) 0%,
+      color-mix(in srgb, var(--theme-glass-tint) 60%, rgb(11 15 28 / 0.62)) 40%,
+      color-mix(in srgb, var(--theme-glass-tint) 70%, rgb(8 11 21 / 0.72)) 100%
+    )
+    padding-box,
+    linear-gradient(
+      135deg,
+      rgb(255 255 255 / 0.44) 0%,
+      rgb(140 205 255 / 0.16) 45%,
+      rgb(255 255 255 / 0.22) 100%
+    )
+    border-box;
+  -webkit-backdrop-filter: blur(40px) saturate(200%);
+  backdrop-filter: blur(40px) saturate(200%);
+  box-shadow:
+    0 28px 64px -16px rgb(0 0 0 / 0.72),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.32);
+}
+
+html.theme-glass .user-message-bubble,
+html.theme-glass .agent-chat-user-bubble {
+  background: linear-gradient(
+    168deg,
+    rgb(255 255 255 / 0.15) 0%,
+    rgb(255 255 255 / 0.05) 48%,
+    color-mix(in srgb, var(--theme-glass-tint) 50%, rgb(12 16 30 / 0.50)) 100%
+  );
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
+  box-shadow:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.30),
+    inset 0 0 0 1px rgb(255 255 255 / 0.14),
+    0 6px 20px -8px rgb(0 0 0 / 0.42);
+}
+
+html.theme-glass .usage-filter-bar {
+  background: color-mix(in srgb, var(--theme-glass-tint) 45%, rgb(10 14 26 / 0.44));
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  backdrop-filter: blur(24px) saturate(185%);
 }
 
 /* Match the solid labels' brighter hues on light surfaces. */

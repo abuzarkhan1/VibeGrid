@@ -276,11 +276,7 @@ fn github_auth_token() -> Option<String> {
         return None;
     }
     let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token)
-    }
+    if token.is_empty() { None } else { Some(token) }
 }
 
 #[cfg(test)]
@@ -289,22 +285,26 @@ mod tests {
 
     #[test]
     fn github_and_linear_attachments_are_allowed() {
-        assert!(parse_allowed_media_url(
-            "https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-        )
-        .is_ok());
+        assert!(
+            parse_allowed_media_url(
+                "https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+            )
+            .is_ok()
+        );
         assert!(
             parse_allowed_media_url("https://user-images.githubusercontent.com/1/shot.png").is_ok()
         );
         assert!(parse_allowed_media_url("https://uploads.linear.app/org/uuid/file.png").is_ok());
-        assert!(parse_allowed_media_url(
-            "https://github-production-user-asset-6210df.s3.amazonaws.com/1/shot.png"
-        )
-        .is_ok());
-        assert!(parse_allowed_media_url(
-            "https://github.com/acme/web/assets/12/aaaaaaaa-bbbb-cccc"
-        )
-        .is_ok());
+        assert!(
+            parse_allowed_media_url(
+                "https://github-production-user-asset-6210df.s3.amazonaws.com/1/shot.png"
+            )
+            .is_ok()
+        );
+        assert!(
+            parse_allowed_media_url("https://github.com/acme/web/assets/12/aaaaaaaa-bbbb-cccc")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -314,10 +314,10 @@ mod tests {
         assert!(parse_allowed_media_url("https://github.com/user-attachments/../login").is_err());
         assert!(parse_allowed_media_url("http://github.com/user-attachments/assets/x").is_err());
         assert!(parse_allowed_media_url("https://evil.example/shot.png").is_err());
-        assert!(parse_allowed_media_url(
-            "https://github.com@evil.example/user-attachments/assets/x"
-        )
-        .is_err());
+        assert!(
+            parse_allowed_media_url("https://github.com@evil.example/user-attachments/assets/x")
+                .is_err()
+        );
         assert!(parse_allowed_media_url("https://127.0.0.1/shot.png").is_err());
     }
 
@@ -329,11 +329,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(next.host, "objects.githubusercontent.com");
-        assert!(redirect_target(
-            "https://github.com/user-attachments/assets/abcd",
-            "https://evil.example/shot.png"
-        )
-        .is_ok());
+        assert!(
+            redirect_target(
+                "https://github.com/user-attachments/assets/abcd",
+                "https://evil.example/shot.png"
+            )
+            .is_ok()
+        );
         assert!(!is_allowed_media_target(
             &redirect_target(
                 "https://github.com/user-attachments/assets/abcd",
@@ -341,10 +343,12 @@ mod tests {
             )
             .unwrap()
         ));
-        assert!(redirect_target(
-            "https://github.com/user-attachments/assets/abcd",
-            "http://objects.githubusercontent.com/x"
-        )
-        .is_err());
+        assert!(
+            redirect_target(
+                "https://github.com/user-attachments/assets/abcd",
+                "http://objects.githubusercontent.com/x"
+            )
+            .is_err()
+        );
     }
 }

@@ -5,11 +5,11 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 const APP_TURN_INACTIVE: &str = "VibeGrid app access is inactive. Use /operator once in this thread to enable it, then call the CLI during an active agent turn. Retrying this request now will not enable access.";
@@ -199,13 +199,15 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
             let rx = rx.clone();
             let app = app.clone();
             let inner = inner.clone();
-            std::thread::spawn(move || loop {
-                let stream = match rx.lock() {
-                    Ok(rx) => rx.recv(),
-                    Err(_) => return,
-                };
-                let Ok(stream) = stream else { return };
-                serve(stream, &app, &inner);
+            std::thread::spawn(move || {
+                loop {
+                    let stream = match rx.lock() {
+                        Ok(rx) => rx.recv(),
+                        Err(_) => return,
+                    };
+                    let Ok(stream) = stream else { return };
+                    serve(stream, &app, &inner);
+                }
             });
         }
         for stream in listener.incoming().flatten() {
@@ -718,9 +720,10 @@ mod tests {
         let mut cmd = Command::new("unused");
         configure_worker_scratch(&mut cmd, &first);
         for key in ["TMPDIR", "TMP", "TEMP"] {
-            assert!(cmd
-                .get_envs()
-                .any(|(name, value)| name == key && value == Some(first.as_os_str())));
+            assert!(
+                cmd.get_envs()
+                    .any(|(name, value)| name == key && value == Some(first.as_os_str()))
+            );
         }
         let new_file = first.join("new/helper.py");
         assert_eq!(
@@ -740,13 +743,15 @@ mod tests {
             .unwrap();
             assert_eq!(resolved, second.join("helper.py").to_string_lossy());
             std::os::unix::fs::symlink(first.join("missing"), first.join("dangling")).unwrap();
-            assert!(control_write_path(
-                first
-                    .join("dangling/helper.py")
-                    .to_string_lossy()
-                    .into_owned()
-            )
-            .is_err());
+            assert!(
+                control_write_path(
+                    first
+                        .join("dangling/helper.py")
+                        .to_string_lossy()
+                        .into_owned()
+                )
+                .is_err()
+            );
         }
         std::fs::remove_dir_all(first).unwrap();
         std::fs::remove_dir_all(second).unwrap();
@@ -821,15 +826,19 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         assert!(resolve_scope(&root, "../escape").is_err());
         assert!(resolve_scope(&root, "/absolute").is_err());
-        assert!(control_scopes(
-            root.to_string_lossy().into_owned(),
-            vec!["../escape".into()]
-        )
-        .unwrap_err()
-        .contains("Invalid write scope \"../escape\""));
-        assert!(resolve_scope(&root, "src/new.ts")
-            .unwrap()
-            .ends_with("/src/new.ts"));
+        assert!(
+            control_scopes(
+                root.to_string_lossy().into_owned(),
+                vec!["../escape".into()]
+            )
+            .unwrap_err()
+            .contains("Invalid write scope \"../escape\"")
+        );
+        assert!(
+            resolve_scope(&root, "src/new.ts")
+                .unwrap()
+                .ends_with("/src/new.ts")
+        );
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(std::env::temp_dir(), root.join("outside")).unwrap();

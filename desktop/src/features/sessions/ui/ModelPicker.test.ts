@@ -2591,4 +2591,52 @@ describe("per-account codex catalogs", () => {
     });
     expect(trigger.textContent).not.toContain("GPT-5.6 Work");
   });
+
+  it("shows capability summaries in provider tab tooltips and the header bar", () => {
+    setHarnessModels("codex", [ULTRAFAST_MODEL]);
+    act(() =>
+      root.render(
+        createElement(ModelPicker, {
+          harness: "codex",
+          model: "codex:gpt-5.6-sol",
+          values: {},
+          hideSettings: true,
+          onChange: vi.fn(),
+          onSettingsChange: vi.fn(),
+        }),
+      ),
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
+        .click(),
+    );
+
+    const codexTab = container.querySelector<HTMLButtonElement>(
+      '[role="tab"][aria-label="Codex"]',
+    )!;
+    expect(codexTab.getAttribute("title")).toBe(
+      "Codex — fork, steering, accounts, account profiles, extra folders",
+    );
+    expect(
+      container.querySelector("[data-provider-capabilities]")?.textContent,
+    ).toBe(
+      "Codex supports fork, steering, accounts, account profiles, extra folders",
+    );
+
+    const kimiTab = container.querySelector<HTMLButtonElement>(
+      '[role="tab"][aria-label="Kimi Code"]',
+    )!;
+    expect(kimiTab.getAttribute("title")).toBe("Kimi Code — conversations only");
+    act(() => kimiTab.click());
+    expect(
+      container.querySelector("[data-provider-capabilities]")?.textContent,
+    ).toBe("Kimi Code supports conversations only");
+
+    const favoritesTab = container.querySelector<HTMLButtonElement>(
+      '[role="tab"][aria-label="Favorites"]',
+    )!;
+    act(() => favoritesTab.click());
+    expect(container.querySelector("[data-provider-capabilities]")).toBeNull();
+  });
 });
