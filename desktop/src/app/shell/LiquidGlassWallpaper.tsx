@@ -22,10 +22,6 @@ function getGlassSnapshot(): boolean {
   return isGlassTheme();
 }
 
-/**
- * Curated dark liquid-silk backdrop shown only when the Liquid Glass theme is
- * active so floating frosted panels refract rich color gradients in-window.
- */
 export function LiquidGlassWallpaper() {
   const active = useSyncExternalStore(
     subscribeGlassTheme,

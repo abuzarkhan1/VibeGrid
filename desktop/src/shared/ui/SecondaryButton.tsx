@@ -14,7 +14,7 @@ export function SecondaryButton({
     <button
       {...props}
       type={type}
-      className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-ui font-medium ${
+      className={`secondary-button flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-ui font-medium ${
         danger
           ? "border-danger-fg/25 bg-danger-fg/10 text-danger-fg hover:border-danger-fg/40 hover:bg-danger-fg/15"
           : "border-border bg-transparent text-content hover:bg-content/[.06]"

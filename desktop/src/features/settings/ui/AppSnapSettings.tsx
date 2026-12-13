@@ -28,7 +28,7 @@ import {
   isGlobalShortcut,
   quickComposerShortcutLabel,
 } from "../../quick-composer/model/quickComposerShortcut";
-import { playCue } from "../model/sounds";
+import { Toggle } from "./settingsPrimitives";
 import { ShortcutEditor } from "./ShortcutEditor";
 
 const settingDomId = (id: string) => `setting-${id}`;
@@ -65,37 +65,6 @@ function SnapRow({
   );
 }
 
-function SnapToggle({
-  label,
-  on,
-  onChange,
-}: {
-  label: string;
-  on: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={on}
-      onClick={() => {
-        onChange(!on);
-        playCue("switch");
-      }}
-      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-        on ? "bg-accent" : "bg-content/20"
-      }`}
-    >
-      <span
-        className={`absolute top-0.5 size-4 rounded-full bg-white transition-[left] ${
-          on ? "left-4.5" : "left-0.5"
-        }`}
-      />
-    </button>
-  );
-}
 
 function RowButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -237,7 +206,7 @@ export function AppSnapSettings() {
         {error ? (
           <span className="text-[12px] text-content-muted">{error}</span>
         ) : null}
-        <SnapToggle
+        <Toggle
           label="App window capture"
           on={enabled}
           onChange={(next) => void onEnabled(next)}
@@ -265,7 +234,7 @@ export function AppSnapSettings() {
         label="Audio levels only"
         description="Microphone levels are displayed during capture, never stored or sent."
       >
-        <SnapToggle
+        <Toggle
           label="Audio levels only"
           on={audioLevels}
           onChange={onAudioLevels}

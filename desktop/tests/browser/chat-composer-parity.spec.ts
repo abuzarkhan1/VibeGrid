@@ -17,7 +17,7 @@ async function openLanding(page: Page) {
     ).setReplayBlocks([], false);
   });
   await expect(
-    page.getByRole("heading", { name: "repo" }),
+    page.getByRole("heading", { name: "What should we work on?" }),
   ).toBeVisible();
   return page.locator('[data-session-drop="replay"]');
 }
@@ -77,7 +77,7 @@ test("anchors the empty-landing composer to the bottom of the pane", async ({
   const pane = await openLanding(page);
   const box = page.locator("[data-composer-box]");
   const heading = page.getByRole("heading", {
-    name: "repo",
+    name: "What should we work on?",
   });
   const paneBox = (await pane.boundingBox())!;
   const boxBox = (await box.boundingBox())!;
@@ -91,35 +91,42 @@ test("anchors the empty-landing composer to the bottom of the pane", async ({
   expect(headingBox.y + headingBox.height).toBeLessThan(boxBox.y);
 });
 
-test("aligns the project heading with the prompt", async ({ page }) => {
-  await openLanding(page);
-  const heading = page.getByTestId("empty-landing-heading");
-  const prompt = page.getByRole("textbox", { name: "Message the agent" });
-  const titleBox = (await heading.boundingBox())!;
-  const promptBox = (await prompt.boundingBox())!;
-  const padding = await prompt.evaluate((el) =>
-    Number.parseFloat(getComputedStyle(el).paddingLeft),
-  );
-  expect(Math.abs(titleBox.x - promptBox.x - padding)).toBeLessThanOrEqual(2);
+test("centers the welcome question within the chat pane", async ({ page }) => {
+  const pane = await openLanding(page);
+  const title = (await page.getByTestId("empty-landing-heading").boundingBox())!;
+  const bounds = (await pane.boundingBox())!;
+  expect(Math.abs(title.x + title.width / 2 - bounds.x - bounds.width / 2)).toBeLessThanOrEqual(2);
 });
 
-test("paints the workspace on the reference black canvas", async ({ page }) => {
+test("prefills a suggestion without sending and hides suggestions while editing", async ({ page }) => {
+  await openLanding(page);
+  const field = page.getByRole("textbox", { name: "Message the agent" });
+  const suggestions = page.getByRole("button", { name: "Suggestions" });
+  await suggestions.click();
+  await page.getByRole("menuitem", { name: "Review changes" }).click();
+  await expect(field).toHaveValue(/^Review my local changes/);
+  await expect(suggestions).toBeHidden();
+  await expect(field).toBeFocused();
+  await expect(page.getByTestId("empty-landing-heading")).toBeVisible();
+});
+
+test("paints the workspace on the charcoal canvas", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.goto("/tests/browser/workspace-performance.html");
-  await page.locator("[data-workspace-surface]").waitFor();
-  // The reference app's content plane is its #0e0e0e background; this theme's
-  // 6% lightness lands on the nearest dark step.
-  await expect
-    .poll(() =>
-      page
-        .locator("[data-workspace-surface]")
-        .evaluate((el) => getComputedStyle(el).backgroundColor),
-    )
-    .toBe("rgb(15, 15, 15)");
+  const surface = page.locator("[data-workspace-surface]").first();
+  await expect(surface).toBeVisible();
+  const rgb = await surface.evaluate((el) => {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.fillStyle = getComputedStyle(el).backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+  });
+  expect(rgb).toEqual([21, 23, 25, 255]);
 });
 
-test("shows the landing heading without an app mark", async ({ page }) => {
+test("shows the landing heading with an app mark", async ({ page }) => {
   await openLanding(page);
-  await expect(page.locator('[data-chat-column] img[src="/splash.png"]')).toHaveCount(0);
+  await expect(page.locator('[data-chat-column] img[src="/splash.png"]')).toHaveCount(1);
   await expect(page.getByTestId("empty-landing-heading")).toBeVisible();
 });
 
@@ -130,13 +137,17 @@ test("opens the project picker from the landing heading project name", async ({
   const trigger = page.getByTestId("empty-landing-heading-project-trigger");
   await expect(trigger).toHaveText("repo");
   await expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
-  expect(await trigger.locator("xpath=ancestor::h1").count()).toBe(1);
+  expect(await trigger.locator("xpath=ancestor::h1").count()).toBe(0);
 
+  const draft = page.getByRole("textbox", {name: "Message the agent"});
+  await draft.fill("Keep this draft");
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Project picker" });
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(draft).toHaveValue("Keep this draft");
 });
 
 test("keeps a projectless chat ID out of the welcome screen and lets the user choose a project", async ({
@@ -146,14 +157,14 @@ test("keeps a projectless chat ID out of the welcome screen and lets the user ch
   await page.waitForFunction(() => "setReplayBlocks" in window);
   await replay(page, []);
   const heading = page.getByTestId("empty-landing-heading");
-  await expect(heading).toHaveText("New chat");
+  await expect(heading).toHaveText("What would you like to build?");
   await expect(heading).not.toHaveAttribute("title", /.+/);
   await page.getByRole("button", { name: "Choose a project" }).click();
   const picker = page.getByRole("dialog", { name: "Project picker" });
   await expect(picker).toBeVisible();
   await expect(picker).not.toContainText("replay");
   await picker.getByText("repo", { exact: true }).click();
-  await expect(heading).toHaveText("repo");
+  await expect(page.getByTestId("empty-landing-heading-project-trigger")).toHaveText("repo");
 });
 
 test("chooses a composer mode from the model picker and shows it on the trigger", async ({
@@ -197,7 +208,7 @@ test("chooses a composer mode from the model picker and shows it on the trigger"
   await expect(pane.getByRole("button", { name: "Attach files", exact: true })).toBeVisible();
 });
 
-test("uses a solid rounded composer surface", async ({
+test("uses a frosted rounded composer surface", async ({
   page,
 }) => {
   await openLanding(page);
@@ -213,9 +224,9 @@ test("uses a solid rounded composer surface", async ({
     };
   });
 
-  expect(style.radius).toBe("14px");
-  expect(style.background).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
-  expect(style.backdrop === "none" || style.backdrop === "").toBe(true);
+  expect(parseFloat(style.radius)).toBeCloseTo(21.6);
+  expect(style.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(style.backdrop + style.webkitBackdrop).toContain("blur(");
   await expect(page.locator("[data-composer-workspace]")).toBeVisible();
   const box = (await page.locator("[data-composer-box]").boundingBox())!;
   const workspace = (await page.locator("[data-composer-workspace]").boundingBox())!;
@@ -290,7 +301,7 @@ test("keeps the composer in its landing slot after the first message", async ({
 
 test("keeps context usage next to the model picker and opens the provider reading", async ({ page }) => {
   const pane = await openLanding(page);
-  const toolbar = pane.locator(".chat-input-toolbar");
+  const toolbar = pane.locator(".composer-toolbar");
   const trigger = toolbar.getByRole("button", { name: "Context usage", exact: true });
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Context usage" });

@@ -4,6 +4,12 @@
 // Layer: Settings UI
 // Exports: AppearancePage
 
+import {
+  defaultStyle,
+  updateWorkspaceStyle,
+  useWorkspaceSaveError,
+  useWorkspaceStyle,
+} from "../../model/workspaceStyle";
 import type { AppearanceSettings as AppearanceSettingsValue } from "../../model/appearanceSettings";
 import { ImagePlus, Loader } from "../../../../shared/ui/icons";
 import { useEffect, useRef, useState } from "react";
@@ -62,25 +68,39 @@ export function AppearancePage({
 }: {
   appearance: AppearanceSettings;
 }) {
+  const style = useWorkspaceStyle();
+  const saveError = useWorkspaceSaveError();
   const lightScheme = useColorScheme() === "light";
   const glassTheme = appearance.themePreference === "glass";
   const nestAgentCreatedThreads = useNestAgentCreatedThreads();
 
   return (
     <>
-      <Group title="App icon">
-        <Row id="app-icon" label="App icon">
-          <AppIconPicker
-            value={appearance.appIcon}
-            onChange={appearance.onAppIcon}
-          />
-        </Row>
-      </Group>
-
+      {saveError && (
+        <p
+          role="alert"
+          className="flex items-center gap-2 text-ui-sm text-danger-fg"
+        >
+          Workspace preferences couldn’t be saved.
+          <button
+            type="button"
+            className="underline"
+            onClick={() => updateWorkspaceStyle({})}
+          >
+            Retry
+          </button>
+        </p>
+      )}
       <Group title="Theme">
         <Row id="theme" label="Theme">
           <Segmented
             label="Theme"
+            className="theme-options"
+            preview={(theme) => (
+              <span className="theme-mini" data-preview={theme} aria-hidden>
+                <span />
+              </span>
+            )}
             value={appearance.themePreference}
             options={[
               { value: "system", label: "System" },
@@ -91,6 +111,32 @@ export function AppearancePage({
             onChange={appearance.onThemePreference}
           />
         </Row>
+        {glassTheme && (
+          <>
+            <Row label="Wallpaper intensity">
+              <Slider
+                label="Wallpaper intensity"
+                min={0}
+                max={100}
+                value={style.wallpaper}
+                display={style.wallpaper + "%"}
+                onChange={(wallpaper) => updateWorkspaceStyle({ wallpaper })}
+              />
+            </Row>
+            <Row label="Sidebar opacity">
+              <Slider
+                label="Sidebar opacity"
+                min={40}
+                max={100}
+                value={style.glassOpacity}
+                display={style.glassOpacity + "%"}
+                onChange={(glassOpacity) =>
+                  updateWorkspaceStyle({ glassOpacity })
+                }
+              />
+            </Row>
+          </>
+        )}
         <Row id="accent-color" label="Accent color">
           <AccentColorPicker
             value={appearance.accentColor}
@@ -107,6 +153,83 @@ export function AppearancePage({
               { value: "high-contrast", label: "High contrast" },
             ]}
             onChange={appearance.onDiffPalette}
+          />
+        </Row>
+      </Group>
+
+      <Group
+        title="Workspace"
+        action={
+          <button
+            type="button"
+            className="text-ui-sm text-content-muted hover:text-content"
+            aria-label="Reset workspace appearance"
+            onClick={() => updateWorkspaceStyle(defaultStyle)}
+          >
+            Reset
+          </button>
+        }
+      >
+        <Row id="ui-density" label="Density">
+          <Segmented
+            label="Density"
+            value={style.density}
+            options={[
+              { value: "compact", label: "Compact" },
+              { value: "standard", label: "Standard" },
+              { value: "roomy", label: "Roomy" },
+            ]}
+            onChange={(density) => updateWorkspaceStyle({ density })}
+          />
+        </Row>
+        <Row
+          id="ui-contrast"
+          label="Contrast"
+          description="Strengthen secondary text and dividers."
+        >
+          <Slider
+            label="Contrast"
+            min={0}
+            max={100}
+            value={style.contrast}
+            display={style.contrast + "%"}
+            onChange={(contrast) => updateWorkspaceStyle({ contrast })}
+          />
+        </Row>
+        <Row
+          id="ui-motion"
+          label="Motion"
+          description="Reduce transitions and pause decorative movement."
+        >
+          <Segmented
+            label="Motion"
+            value={style.motion}
+            options={[
+              { value: "system", label: "System" },
+              { value: "reduced", label: "Reduced" },
+            ]}
+            onChange={(motion) => updateWorkspaceStyle({ motion })}
+          />
+        </Row>
+        {!glassTheme && (
+          <Row
+            label="Grid texture"
+            description="Show a subtle grid behind new chats."
+          >
+            <Toggle
+              label="Grid texture"
+              on={style.texture}
+              onChange={(texture) => updateWorkspaceStyle({ texture })}
+            />
+          </Row>
+        )}
+      </Group>
+
+      <Group title="App icon">
+        <Row id="app-icon" label="App icon">
+          <AppIconPicker
+            value={appearance.appIcon}
+            onChange={appearance.onAppIcon}
           />
         </Row>
       </Group>
@@ -139,7 +262,7 @@ export function AppearancePage({
           label="Dark-mode lightness"
           description={
             glassTheme
-              ? "Glass floats over a curated dark liquid-glass wallpaper instead of a solid lightness base."
+              ? "Liquid Glass uses an alpine wallpaper. This slider only affects Dark mode."
               : lightScheme
                 ? "This only affects dark mode. Your dark-mode value is preserved."
                 : "Base brightness of the dark theme. Lower values are darker; zero is true black."

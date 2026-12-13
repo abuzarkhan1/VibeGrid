@@ -64,7 +64,7 @@ export function RailAction({
       }
       disabled={!onClick}
       aria-label={ariaLabel ?? (shortcut ? `${label} ${shortcut}` : label)}
-      className={`relative flex h-8 items-center rounded-md ${compact ? "w-8 justify-center" : "w-full gap-2 px-2 text-left"} ${
+      className={`rail-action relative flex h-8 items-center rounded-md ${compact ? "w-8 justify-center" : "w-full gap-2 px-2 text-left"} ${
         active
           ? "bg-selection text-content"
           : "text-content-muted hover:bg-content/10 hover:text-content"
@@ -73,7 +73,7 @@ export function RailAction({
       {badge != null ? (
         <span
           aria-hidden
-          className="absolute left-1 top-1/2 grid min-w-4 -translate-y-1/2 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-none text-accent-foreground tabular-nums"
+          className="absolute left-1 top-1/2 grid min-w-4 -translate-y-1/2 place-items-center rounded-full bg-accent px-1 text-ui-2xs font-semibold leading-none text-accent-foreground tabular-nums"
         >
           {badge > 99 ? "99+" : badge}
         </span>
@@ -83,7 +83,7 @@ export function RailAction({
         strokeWidth={1.75}
       />
       {!compact ? (
-        <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
+        <span className="min-w-0 flex-1 truncate text-ui font-medium leading-tight">
           {label}
         </span>
       ) : null}
@@ -99,7 +99,7 @@ export function RailAction({
       ) : shortcut ? (
         <>
           {" "}
-          <span aria-hidden className="shrink-0 text-[11px] text-content-muted">
+          <span aria-hidden className="shrink-0 text-ui-xs text-content-muted">
             {shortcut}
           </span>
         </>

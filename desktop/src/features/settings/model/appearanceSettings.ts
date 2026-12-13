@@ -4,6 +4,7 @@
 // Layer: Settings model
 // Exports: useAppearanceSettings, AppearanceSettings
 
+import { defaultStyle, updateWorkspaceStyle } from "./workspaceStyle";
 import {
   useCallback,
   useEffect,
@@ -320,6 +321,7 @@ export function useAppearanceSettings(
   );
 
   const restoreDefaults = useCallback(() => {
+    updateWorkspaceStyle(defaultStyle);
     onThemePreference(THEME_PREFERENCE_DEFAULT);
     onAccentColor(ACCENT_COLOR_DEFAULT);
     onTint(THEME_HUE_DEFAULT, THEME_SATURATION_DEFAULT);

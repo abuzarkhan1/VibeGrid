@@ -140,8 +140,8 @@ describe("sidebar tab order", () => {
     expect(loadSidebarTabOrder()).toEqual([...order, "background"]);
   });
 
-  it("starts with an empty dock so the launcher shows, like the reference", () => {
-    expect(loadSidebarTabOrder()).toEqual([]);
+  it("starts with review and browser available", () => {
+    expect(loadSidebarTabOrder()).toEqual(["review", "browser"]);
   });
 });
 
@@ -469,8 +469,8 @@ describe("dark theme lightness setting", () => {
   });
 
   it("defaults to the VibeGrid canvas lightness", () => {
-    expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(2);
-    expect(loadThemeDarkLightness()).toBe(2);
+    expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(9);
+    expect(loadThemeDarkLightness()).toBe(9);
   });
 
   it("persists true black and clamps overly light values", () => {

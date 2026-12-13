@@ -56,7 +56,7 @@ function subscribeThemeAndMotion(onChange: () => void) {
       : null;
   observer?.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["class"],
+    attributeFilter: ["class", "data-motion"],
   });
 
   const motionQuery =
@@ -601,7 +601,7 @@ export function ComposerWinterCrown({ paused = false }: { paused?: boolean }) {
 
     const step = (now: number) => {
       frameId = 0;
-      if (paused || document.hidden || motionQuery?.matches) {
+      if (paused || document.hidden || (motionQuery?.matches || document.documentElement.dataset.motion === "reduced")) {
         drawSnow();
         return;
       }
@@ -624,7 +624,7 @@ export function ComposerWinterCrown({ paused = false }: { paused?: boolean }) {
       layout();
       drawSnow();
       stopLoop();
-      if (!paused && !document.hidden && !motionQuery?.matches && snowCtx) {
+      if (!paused && !document.hidden && !(motionQuery?.matches || document.documentElement.dataset.motion === "reduced") && snowCtx) {
         frameId = requestAnimationFrame(step);
       }
     };
@@ -792,7 +792,7 @@ export function LandingWinterAtmosphere() {
 
     const step = (now: number) => {
       frameId = 0;
-      if (document.hidden || motionQuery?.matches) {
+      if (document.hidden || (motionQuery?.matches || document.documentElement.dataset.motion === "reduced")) {
         draw();
         return;
       }
@@ -814,7 +814,7 @@ export function LandingWinterAtmosphere() {
       layout();
       draw();
       stopLoop();
-      if (!document.hidden && !motionQuery?.matches) {
+      if (!document.hidden && !(motionQuery?.matches || document.documentElement.dataset.motion === "reduced")) {
         frameId = requestAnimationFrame(step);
       }
     };

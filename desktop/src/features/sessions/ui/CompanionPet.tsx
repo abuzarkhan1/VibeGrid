@@ -1,3 +1,4 @@
+import { useWorkspaceStyle } from "../../settings/model/workspaceStyle";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   COMPANION_PET_DEFAULT,
@@ -35,7 +36,8 @@ function prefersReducedMotion() {
  * staying strictly clear of the text input area.
  */
 export function ComposerPeekPet() {
-  const enabled = useCompanionPetEnabled();
+  const { motion } = useWorkspaceStyle();
+  const enabled = useCompanionPetEnabled() && motion !== "reduced";
   const [peeking, setPeeking] = useState(false);
   const [cycle, setCycle] = useState(0);
 

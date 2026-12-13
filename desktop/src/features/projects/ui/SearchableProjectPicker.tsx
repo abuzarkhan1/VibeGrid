@@ -24,7 +24,7 @@ import {
   resolveTabGroupLogo,
 } from "../../workspace/model/tabGroups";
 import { Check, ChevronDown, Plus, Search } from "../../../shared/ui/icons";
-import { Popover, type PopoverAnchor } from "../../../shared/ui/Popover";
+import { Popover, type PopoverDismissReason, type PopoverAnchor } from "../../../shared/ui/Popover";
 import { ProjectLogoIcon } from "./ProjectLogoIcon";
 import { ProjectDot } from "./ProjectDot";
 import { VibeStatusDot } from "../../vibes/ui/VibeStatusDot";
@@ -239,10 +239,11 @@ type ProjectPickerPopoverProps = Pick<
   | "projectMenuActive"
   | "monos"
 > & {
+  onGeneralChat?: () => void;
   anchor: PopoverAnchor;
   projects: readonly RecentProject[];
   currentProject?: string;
-  onDismiss: () => void;
+  onDismiss: (reason?: PopoverDismissReason) => void;
   label?: string;
   emptyMessage?: string;
   /** A flyout off another menu opens beside it, and that menu owns outside
@@ -252,6 +253,7 @@ type ProjectPickerPopoverProps = Pick<
 
 /** Shared searchable project menu for switching projects or adding them to a Mono. */
 export function ProjectPickerPopover({
+  onGeneralChat,
   anchor,
   projects,
   currentProject,
@@ -512,6 +514,18 @@ export function ProjectPickerPopover({
           </p>
         )}
       </div>
+      {onGeneralChat ? (
+        <button
+          type="button"
+          className="shrink-0 border-t border-stroke px-4 py-2.5 text-left text-ui text-content-muted hover:bg-selection hover:text-content"
+          onClick={() => {
+            onDismiss();
+            onGeneralChat();
+          }}
+        >
+          New chat without a project
+        </button>
+      ) : null}
       {onOpenProject || monos?.onCreate ? (
         <div className="shrink-0 border-t border-stroke p-1.5">
           {monos?.onCreate ? (

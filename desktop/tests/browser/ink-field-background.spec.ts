@@ -30,6 +30,7 @@ async function openLanding(page: Page, reduced = false) {
   });
   await page.addInitScript(() => {
     localStorage.clear();
+    localStorage.setItem("vibegrid.composerFrost", "0");
     Math.random = () => 0.5;
   });
   await page.goto("/tests/browser/session-pane.html");

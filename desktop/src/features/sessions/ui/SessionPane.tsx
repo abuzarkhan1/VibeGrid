@@ -1,3 +1,4 @@
+import { ask } from "@tauri-apps/plugin-dialog";
 import { useSessionSnapshot } from "../model/sessionStateStore";
 import { lazySurface } from "../../../shared/ui/lazySurface";
 import { useRememberThreadPullRequests } from "../model/pullRequestLedger";
@@ -145,7 +146,8 @@ import { isAstraModel } from "../model/astraWelcome";
 import { isOpus55Model } from "../model/opusWelcome";
 import { AstraWelcome } from "./AstraWelcome";
 import { OpusWelcome } from "./OpusWelcome";
-import { projectKey } from "../../../shared/lib/paths";
+import { FolderOpen, ChevronRight } from "../../../shared/ui/icons";
+import { projectKey, projectName } from "../../../shared/lib/paths";
 import { canEditLastTurn, lastTurnRecall } from "../model/editLastTurn";
 import { canForkFromTurn } from "../model/fork";
 import {
@@ -207,6 +209,8 @@ export type SessionPaneProps = {
   onRunProjectAction?: (cwd: string, action: ProjectAction) => void;
   onFocus: (sessionId: string) => void;
   onClose: (sessionId: string) => void;
+  onOpenLandingProject?: () => void;
+  onGeneralChat?: () => void;
   onCwdChange: (sessionId: string, cwd: string) => void;
   onBranchChange: (sessionId: string) => void;
   onWorktreeChange?: (sessionId: string, tree: Worktree) => Promise<void>;
@@ -378,6 +382,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
   onFocus,
   onClose,
   onCwdChange,
+  onOpenLandingProject,
+  onGeneralChat,
   onBranchChange,
   onWorktreeChange,
   onWorkspaceModeChange,
@@ -790,6 +796,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
   // small ledger, so the rail can say how many it has without loading it.
   useRememberThreadPullRequests(session.id, session.blocks);
   const draftRef = useRef<string | undefined>(getComposerDraft(session.id));
+  const [hasAttachments, setHasAttachments] = useState(false);
+  const changeProject = async (change: () => void) => {
+    if (hasAttachments && !(await ask(
+      "The new project may use a model that removes your attachments. Switch projects anyway?",
+      { title: "Switch project", kind: "warning" },
+    ))) return;
+    change();
+  };
+  const selectProject = (path: string) => void changeProject(() => onCwdChange(session.id, path));
   const composerPredictionsEnabled = useComposerPredictions();
   const predictionMessages = useMemo(
     () => composerPredictionMessages(session.blocks),
@@ -899,7 +914,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onQuestionInteraction={(id) => onQuestionInteraction?.(session.id, id)}
       questionShortcuts={focused && visible ? "global" : "local"}
       onFocus={focusComposer}
-      onCwdChange={(cwd) => onCwdChange(session.id, cwd)}
+      onHasAttachmentsChange={setHasAttachments}
+      onCwdChange={selectProject}
       onBranchChange={() => onBranchChange(session.id)}
       onWorktreeChange={
         onWorktreeChange
@@ -1012,6 +1028,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     <div
       data-session-drop={session.id}
       data-session-empty={isEmpty}
+      data-global-chat-background={!!globalBackgroundPath}
       data-project-chat-background={!!projectBackground}
       data-project-background-effect={projectBackground?.effect}
       data-project-background-scope={projectBackground?.scope}
@@ -1043,6 +1060,18 @@ const LocalSessionPane = memo(function LocalSessionPane({
         ) : (
           <OpusWelcome key={modelWelcome.run} onDone={dismissModelWelcome} />
         )
+      ) : null}
+      {!inSplit && !agent && !isEmpty ? (
+        <div className="flex h-10 shrink-0 items-center gap-2 px-4 text-[13px] text-content-muted">
+          {!projectless ? (
+            <>
+              <FolderOpen className="size-4 shrink-0" />
+              <span className="max-w-[40%] truncate" title={session.cwd}>{projectName(session.cwd)}</span>
+              <ChevronRight className="size-3 shrink-0" />
+            </>
+          ) : null}
+          <span className="truncate text-content/85">{title}</span>
+        </div>
       ) : null}
       {inSplit ? (
         <SplitPaneHeader
@@ -1111,13 +1140,17 @@ const LocalSessionPane = memo(function LocalSessionPane({
                 </div>
               ) : (
                 <EmptySession
+                  visible={visible}
+                  onOpenProject={onOpenLandingProject ? () => void changeProject(onOpenLandingProject) : undefined}
+                  onGeneralChat={onGeneralChat}
+                  onInsertPrompt={
+                    workspaceSwitchingSessionId === session.id
+                      ? undefined
+                      : (text) => addSelectionToChat(text, "plain")
+                  }
                   cwd={projectless ? "~" : session.cwd}
                   recents={recents}
-                  onSelectProject={
-                    composerProjectPickerHidden
-                      ? undefined
-                      : (path) => onCwdChange(session.id, path)
-                  }
+                  onSelectProject={remote ? undefined : selectProject}
                   composer={
                     dockComposer ? undefined : (
                       <div

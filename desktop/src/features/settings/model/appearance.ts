@@ -1,3 +1,4 @@
+import { initWorkspaceStyle } from "./workspaceStyle";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { isHexColor } from "../../../shared/lib/colorUtils";
 import { IS_MAC } from "../../../platform/tauri/platform";
@@ -124,8 +125,7 @@ export type SidebarTabId =
   | "sidechats"
   | "background";
 
-/** The reference launches into an empty dock, so the launcher is the first thing seen. */
-const DEFAULT_SIDEBAR_TAB_ORDER: SidebarTabId[] = [];
+const DEFAULT_SIDEBAR_TAB_ORDER: SidebarTabId[] = ["review", "browser"];
 
 export const THEME_HUE_MIN = 0;
 export const THEME_HUE_MAX = 360;
@@ -137,16 +137,16 @@ export const THEME_SATURATION_DEFAULT = 0;
 
 export const THEME_DARK_LIGHTNESS_MIN = 0;
 export const THEME_DARK_LIGHTNESS_MAX = 30;
-export const THEME_DARK_LIGHTNESS_DEFAULT = 2;
+export const THEME_DARK_LIGHTNESS_DEFAULT = 9;
 
 export const PROJECT_RAIL_WIDTH_MIN = 220;
 export const PROJECT_RAIL_WIDTH_MAX = 360;
-export const PROJECT_RAIL_WIDTH_DEFAULT = 248;
+export const PROJECT_RAIL_WIDTH_DEFAULT = 302;
 
 /** Wide enough for the inset one-line rows, tall enough for the classic panel. */
 export const WORKSPACE_SIDEBAR_WIDTH_MIN = 200;
 export const WORKSPACE_SIDEBAR_WIDTH_MAX = 560;
-export const WORKSPACE_SIDEBAR_WIDTH_DEFAULT = 260;
+export const WORKSPACE_SIDEBAR_WIDTH_DEFAULT = 380;
 
 export const CHAT_BACKGROUND_OPACITY_MIN = 0.05;
 export const CHAT_BACKGROUND_OPACITY_MAX = 0.65;
@@ -325,6 +325,7 @@ function applyStoredTheme() {
 }
 
 export function initAppearance() {
+  initWorkspaceStyle();
   document.documentElement.classList.toggle("is-mac", IS_MAC);
   applyStoredTheme();
   watchSystemColorScheme();
@@ -711,11 +712,6 @@ export function loadSidebarTabOrder(): SidebarTabId[] {
       if (!isSidebarTabId(value) || seen.has(value)) continue;
       seen.add(value);
       next.push(value);
-    }
-    // A list holding only retired ids still resolves to an empty dock: the
-    // launcher already offers every pane, so nothing needs resurrecting.
-    if (next.length === 0 && parsed.length > 0) {
-      return [...DEFAULT_SIDEBAR_TAB_ORDER];
     }
     return next;
   } catch {

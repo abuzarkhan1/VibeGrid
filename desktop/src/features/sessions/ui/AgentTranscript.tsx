@@ -1346,7 +1346,7 @@ function AgentTranscriptComponent({
                 item.type === "block" ? [] : item.blocks,
               )
             : folded;
-          const workOpen = openWork[turnId] ?? false;
+          const workOpen = openWork[turnId] ?? folded.some(failedTool);
           // The fold line is the turn's status line from the first token to
           // the last: the mark, and the clock beside it. It never moves, so a
           // turn settling does not shuffle the layout around the answer.
@@ -1656,12 +1656,12 @@ function AgentTranscriptComponent({
               <TranscriptHighlightPriority.Provider value={highlightPriority}>
               {items
                 .flatMap((item, itemIndex) => {
-                  // The header carries the process; only approvals need a row
+                  // The header carries the process; approvals and failures need a row
                   // in the chat. The full turn remains in the activity sidebar.
                   if (
                     inlineWork &&
                     item.type !== "block" &&
-                    !item.blocks.some(needsApproval)
+                    !item.blocks.some(needsAttention)
                   )
                     return itemIndex === foldLineAt ? [foldLineRow] : [];
                   const inFold =
@@ -3599,7 +3599,16 @@ type MonoWorkApprovalsProps = Pick<
   "blocks" | "cwd" | "onApproval" | "onOpenFile" | "onOpenDiff"
 >;
 
-/** Pending approvals stay actionable while the rest of the work is hidden. */
+function failedTool(block: Block) {
+  // Delegated runs have their own activity pane and may carry private details.
+  return !!block.tool && !isSubagentBlock(block) && toolCallState(block) === "rejected";
+}
+
+function needsAttention(block: Block) {
+  return needsApproval(block) || failedTool(block);
+}
+
+/** Keep failures and pending approvals in chat when routine work is folded. */
 const MonoWorkApprovals = memo(function MonoWorkApprovals({
   blocks,
   cwd,
@@ -3609,7 +3618,7 @@ const MonoWorkApprovals = memo(function MonoWorkApprovals({
 }: MonoWorkApprovalsProps) {
   return (
     <div className="flex min-w-0 flex-col px-4">
-      {blocks.filter(needsApproval).map((block) => (
+      {blocks.filter(needsAttention).map((block) => (
         <ToolCall
           key={block.id}
           block={block}
@@ -3755,7 +3764,7 @@ function ActivityPhaseGroup({
 }) {
   const [override, setOverride] = useState<boolean | null>(null);
   const waiting = phase.steps.some(needsApproval);
-  const open = waiting || (override ?? active);
+  const open = waiting || (override ?? (active || phase.steps.some(failedTool)));
   const [liveScroller, setLiveScroller] = useState<HTMLDivElement | null>(null);
   // A hidden tab stays as it was, open and live, so coming back neither
   // unfolds the group again nor plays in the steps that ran meanwhile. Those

@@ -402,6 +402,7 @@ type Props = {
   onNew?: () => string | void;
   onNewGeneralSession?: () => void;
   generalSessions?: readonly SessionSummary[];
+  recentSessions?: readonly SessionSummary[];
   generalHistoryError?: boolean;
   onRetryGeneralHistory?: () => void;
   onNewTerminal?: () => void;
@@ -535,6 +536,7 @@ function SidebarComponent({
   onProjectRelocated,
   onNew,
   onNewGeneralSession,
+  recentSessions,
   generalSessions,
   generalHistoryError,
   onRetryGeneralHistory,
@@ -1895,6 +1897,17 @@ function SidebarComponent({
 
   const renderProjectChats = (path: string, model: ProjectChatsModel) => {
     const isActive = sameProjectPath(path, cwd);
+    if (!model.loading && !model.error && !model.hasSessions) {
+      if (!isActive) return null;
+      if (onNew && !(remoteProject && !remote.machine)) {
+        return (
+          <button type="button" onClick={() => onNew()}
+            className="mx-3 flex min-h-7 items-center gap-2 rounded-md px-2 text-ui-sm text-content-muted hover:bg-content/5 hover:text-content">
+            <span aria-hidden>+</span> Start a session
+          </button>
+        );
+      }
+    }
     const navigationIds = sessionListNavigationIds(model.entries, false);
     return (
       <ProjectChatEntries
@@ -2012,12 +2025,13 @@ function SidebarComponent({
 
   const workspaceTabItems = visibleTabs.map((itemId) => {
     const active = activeTab === itemId;
+    const TabIcon = COMPACT_TAB_ICONS[itemId];
     const isChangesTab = itemId === "changes";
     return (
       <div
         key={itemId}
         ref={(el) => sortable.setItemRef(itemId, el)}
-        data-tour={isChangesTab ? "changes" : undefined}
+        data-tour={isChangesTab ? "changes" : itemId === "browser" ? "browser" : undefined}
         className="reorder-item workspace-tab relative flex min-w-0 flex-1 touch-none items-stretch"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
@@ -2034,10 +2048,11 @@ function SidebarComponent({
             if (sortable.consumeClick()) return;
             onTabPick(itemId);
           }}
-          className={`flex h-6 min-w-0 flex-1 items-center justify-center self-center rounded-md pl-2 pr-4 text-[12px] leading-none ${
+          className={`flex h-7 min-w-0 flex-1 items-center justify-center self-center rounded-md pl-2 pr-6 text-ui-sm leading-none ${
             active ? "bg-selection text-content" : "text-content-muted"
           }`}
         >
+          {visibleTabs.length <= 2 ? <TabIcon className="mr-1.5 size-3.5 shrink-0" /> : null}
           {isChangesTab && hasChangeStats ? (
             <DiffStat additions={changeAdditions} deletions={changeDeletions} />
           ) : (
@@ -2054,7 +2069,7 @@ function SidebarComponent({
             event.stopPropagation();
             closeTab(itemId);
           }}
-          className="absolute right-0.5 top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-sm text-content/40 hover:bg-content/10 hover:text-content"
+          className="absolute right-0.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-sm text-content/55 hover:bg-content/10 hover:text-content"
         >
           <X className="size-3" strokeWidth={1.75} />
         </button>
@@ -2145,7 +2160,7 @@ function SidebarComponent({
             switchError={workspaceSwitchError}
           />
         ) : (
-          <span className="min-w-0 truncate text-sm font-medium leading-tight">
+          <span className="min-w-0 truncate text-ui font-medium leading-tight">
             Workspace
           </span>
         )}
@@ -2154,6 +2169,8 @@ function SidebarComponent({
       {/* The rail's toggle, mirrored: the docked panel folds itself away. */}
       {!onToggleSessionSidebar ? null : (
         <span data-session-sidebar-toggle className="flex">
+          <button type="button" className="return-to-chat rounded-md px-2 text-ui-sm hover:bg-content/10"
+            onClick={onToggleSessionSidebar}>Back to chat</button>
           <IconButton
             label={`Toggle Session Sidebar (${MOD}${SHIFT}B)`}
             active
@@ -2199,7 +2216,7 @@ function SidebarComponent({
           ) : null}
         </div>
       ) : (
-        <p className="px-3 py-2 text-[12px] text-content-muted">
+        <p className="px-3 py-2 text-ui-sm text-content-muted">
           No project folder
         </p>
       )}
@@ -2244,8 +2261,14 @@ function SidebarComponent({
       />
     </div>
   ) : null;
-  // Same contract as the terminal: hiding the pane keeps the page alive.
-  const browserPane = visibleTabs.includes("browser") ? (
+  // Mount the browser on first use and keep its page alive until the tab closes.
+  const [browserVisited, setBrowserVisited] = useState(false);
+  const browserOpen = visibleTabs.includes("browser");
+  useEffect(() => {
+    if (!browserOpen) setBrowserVisited(false);
+    else if (activeTab === "browser") setBrowserVisited(true);
+  }, [browserOpen, activeTab]);
+  const browserPane = browserOpen && (browserVisited || activeTab === "browser") ? (
     <div
       className={`flex min-h-0 flex-1 flex-col overflow-hidden ${
         activeTab === "browser" ? "" : "hidden"
@@ -2254,7 +2277,7 @@ function SidebarComponent({
       {remoteBrowserOwner ? (
         <div
           role="status"
-          className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm text-content-muted"
+          className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-ui text-content-muted"
         >
           {REMOTE_BROWSER_EXPLANATION}
         </div>
@@ -2293,7 +2316,7 @@ function SidebarComponent({
         className="flex min-h-0 flex-1 flex-col overflow-hidden overflow-y-auto p-2"
       >
         {sideChats.length === 0 ? (
-          <p className="px-2 py-1 text-[12px] text-content-muted">
+          <p className="px-2 py-1 text-ui-sm text-content-muted">
             No side chats yet
           </p>
         ) : (
@@ -2586,10 +2609,12 @@ function SidebarComponent({
         <ProjectRail
           onNewGeneralSession={onNewGeneralSession}
           generalSessions={generalSessions}
+          recentSessions={recentSessions}
           generalHistoryError={generalHistoryError}
           onRetryGeneralHistory={onRetryGeneralHistory}
           onSelectGeneralSession={onOpenAnySession ?? onSelectSession}
-          onArchiveGeneralSession={onArchiveSession}
+          onPinRecentSession={onPinLocalSession}
+          onArchiveGeneralSession={onArchiveLocalSession}
           onSearch={onSearch}
           visible={railVisible}
           cwd={generalChatActive ? "" : cwd}
@@ -3536,7 +3561,7 @@ function FolderRow({
             onRename();
           }
         }}
-        className={`relative flex h-7 w-full touch-none items-center gap-1.5 rounded-md px-2 text-left text-[12px] font-medium text-content-muted hover:text-content/80 ${
+        className={`relative flex h-7 w-full touch-none items-center gap-1.5 rounded-md px-2 text-left text-ui-sm font-medium text-content-muted hover:text-content/80 ${
           dropTarget ? "text-content" : ""
         }`}
       >
@@ -3557,14 +3582,14 @@ function FolderRow({
           }`}
           strokeWidth={2}
         />
-        <span className="relative ml-auto flex shrink-0 items-center gap-1 text-[11px] tabular-nums">
+        <span className="relative ml-auto flex shrink-0 items-center gap-1 text-ui-xs tabular-nums">
           {!expanded && needsApproval ? (
             <CircleAlert
               className="size-3 text-state-waiting-fg"
               strokeWidth={1.75}
             />
           ) : !expanded && busy ? (
-            <TerminalSpinner className="inline-block w-3 select-none text-center text-[11px] leading-none text-state-working" />
+            <TerminalSpinner className="inline-block w-3 select-none text-center text-ui-xs leading-none text-state-working" />
           ) : !expanded && done ? (
             <Check className="size-3 text-state-done" strokeWidth={2.25} />
           ) : null}
@@ -3646,14 +3671,14 @@ function FolderRow({
       <span
         className={`relative min-w-0 flex-1 truncate ${
           dense
-            ? "text-sm font-medium leading-tight"
-            : "text-[13px] font-semibold leading-snug text-content"
+            ? "text-ui font-medium leading-tight"
+            : "text-ui font-semibold leading-snug text-content"
         }`}
       >
         {folder.name}
       </span>
       <span
-        className={`relative flex shrink-0 items-center gap-1 text-[11px] tabular-nums ${
+        className={`relative flex shrink-0 items-center gap-1 text-ui-xs tabular-nums ${
           dense ? "text-content-muted" : "text-content-muted"
         }`}
       >
@@ -3663,7 +3688,7 @@ function FolderRow({
             strokeWidth={1.75}
           />
         ) : !expanded && busy ? (
-          <TerminalSpinner className="inline-block w-3 select-none text-center text-[11px] leading-none text-state-working" />
+          <TerminalSpinner className="inline-block w-3 select-none text-center text-ui-xs leading-none text-state-working" />
         ) : !expanded && done ? (
           <Check className="size-3 text-state-done" strokeWidth={2.25} />
         ) : null}
@@ -3741,9 +3766,9 @@ function FolderRenameRow({
             finish(false);
           }
         }}
-        className="relative min-w-0 flex-1 rounded bg-content/10 px-2 py-0.5 text-[13px] font-semibold leading-snug text-content outline-none ring-1 ring-accent/40"
+        className="relative min-w-0 flex-1 rounded bg-content/10 px-2 py-0.5 text-ui font-semibold leading-snug text-content outline-none ring-1 ring-accent/40"
       />
-      <span className="relative shrink-0 text-[11px] tabular-nums text-content-muted">
+      <span className="relative shrink-0 text-ui-xs tabular-nums text-content-muted">
         {memberCount}
       </span>
     </div>
@@ -3974,7 +3999,7 @@ function ProjectChatEntries({
   if (model.loading) return null;
   if (model.error) {
     return (
-      <p className="px-3 py-1.5 text-[12px] text-content-muted">
+      <p className="px-3 py-1.5 text-ui-sm text-content-muted">
         Couldn’t load sessions
       </p>
     );
@@ -3982,7 +4007,7 @@ function ProjectChatEntries({
   if (model.entries.length === 0) {
     if (!model.hasSessions) {
       return (
-        <p className="px-3 py-1.5 text-[12px] text-content/45">
+        <p className="px-3 py-1.5 text-ui-sm text-content/45">
           {remoteDisconnected
             ? "This project’s machine isn’t connected on this computer."
             : "No sessions yet"}
@@ -3990,7 +4015,7 @@ function ProjectChatEntries({
       );
     }
     return (
-      <p className="px-3 py-1.5 text-[12px] text-content-muted">
+      <p className="px-3 py-1.5 text-ui-sm text-content-muted">
         No sessions match these filters
       </p>
     );
@@ -4185,7 +4210,7 @@ function ProjectChatEntries({
                             className="size-3 shrink-0"
                             strokeWidth={1.75}
                           />
-                          <span className="text-[13px] font-semibold leading-snug">
+                          <span className="text-ui font-semibold leading-snug">
                             New session
                           </span>
                         </button>
@@ -4213,7 +4238,7 @@ function ProjectChatEntries({
           <button
             type="button"
             onClick={model.onShowMore}
-            className="flex h-7 w-full items-center rounded-md px-2 text-left text-[12px] text-content-muted hover:bg-content/5 hover:text-content/70"
+            className="flex h-7 w-full items-center rounded-md px-2 text-left text-ui-sm text-content-muted hover:bg-content/5 hover:text-content/70"
           >
             Show {remaining} more
           </button>
@@ -4399,7 +4424,7 @@ function ChildThreadsChip({
         event.stopPropagation();
         onToggle();
       }}
-      className={`group/child-chip z-20 grid size-4 shrink-0 cursor-pointer place-items-center rounded border text-[10px] font-semibold leading-none tabular-nums transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring/50 ${
+      className={`group/child-chip z-20 grid size-4 shrink-0 cursor-pointer place-items-center rounded border text-ui-2xs font-semibold leading-none tabular-nums transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring/50 ${
         collapsed
           ? CHILD_THREADS_CHIP_TONE_CLASS[tone]
           : "border-content/15 bg-content/10 text-content/80"
@@ -4617,7 +4642,7 @@ export const SessionCard = memo(function SessionCard({
           : "text-content-muted";
   const status = (
     <span
-      className={`flex shrink-0 items-center gap-1 text-[11px] tabular-nums ${statusClass}`}
+      className={`flex shrink-0 items-center gap-1 text-ui-xs tabular-nums ${statusClass}`}
     >
       {needsApproval ? (
         <>
@@ -4626,7 +4651,7 @@ export const SessionCard = memo(function SessionCard({
         </>
       ) : busy ? (
         <>
-          <TerminalSpinner className="inline-block w-3 select-none text-center text-[11px] leading-none text-state-working" />
+          <TerminalSpinner className="inline-block w-3 select-none text-center text-ui-xs leading-none text-state-working" />
           <span>Working...</span>
         </>
       ) : done ? (
@@ -4682,7 +4707,7 @@ export const SessionCard = memo(function SessionCard({
         event.stopPropagation();
         void openUrl(linkedWorkItem.url).catch(() => undefined);
       }}
-      className="flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-0.5 text-[11px] tabular-nums text-accent hover:underline"
+      className="flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-0.5 text-ui-xs tabular-nums text-accent hover:underline"
     >
       {linkedWorkItem.kind === "pr" ? (
         <GitPullRequest className="size-3" strokeWidth={1.75} />
@@ -4715,7 +4740,7 @@ export const SessionCard = memo(function SessionCard({
           event.stopPropagation();
           setPullRequestsAnchor(event.currentTarget);
         }}
-        className="flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-0.5 text-[11px] tabular-nums text-accent hover:underline"
+        className="flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-0.5 text-ui-xs tabular-nums text-accent hover:underline"
       >
         <GitPullRequest className="size-3" strokeWidth={1.75} />
         <span>{pullRequests.count}</span>
@@ -5029,7 +5054,7 @@ export const SessionCard = memo(function SessionCard({
                   >
                     <TerminalSpinner
                       aria-label="Working"
-                      className="inline-block w-3.5 select-none text-center text-[11px] leading-none text-state-working"
+                      className="inline-block w-3.5 select-none text-center text-ui-xs leading-none text-state-working"
                     />
                   </span>
                 ) : done ? (
@@ -5059,12 +5084,12 @@ export const SessionCard = memo(function SessionCard({
                   text={title}
                   className={`line-clamp-1 min-w-0 flex-1 leading-tight ${
                     nested
-                      ? `text-[13px] ${
+                      ? `text-ui ${
                           isActive || isSelected
                             ? "text-content"
                             : "text-content/55 group-hover:text-content/80"
                         }`
-                      : "text-sm font-medium text-content"
+                      : "text-ui font-medium text-content"
                   }`}
                 />
                 <span className="flex shrink-0 items-center gap-1">
@@ -5107,7 +5132,7 @@ export const SessionCard = memo(function SessionCard({
                   {/* A state worth noticing takes the time's place, as an icon
                     so the row keeps its alignment. */}
                   <span
-                    className={`flex items-center text-[11px] tabular-nums text-content-muted ${
+                    className={`flex items-center text-ui-xs tabular-nums text-content-muted ${
                       onArchive
                         ? "group-focus-within:hidden group-hover:hidden"
                         : ""
@@ -5143,7 +5168,7 @@ export const SessionCard = memo(function SessionCard({
                     harness={session.harness}
                     className="size-3.5 shrink-0"
                   />
-                  <span className="min-w-0 truncate text-[11px] text-content-muted">
+                  <span className="min-w-0 truncate text-ui-xs text-content-muted">
                     {model}
                   </span>
                 </span>
@@ -5167,7 +5192,7 @@ export const SessionCard = memo(function SessionCard({
                 ) : null}
                 <ParticleText
                   text={title}
-                  className="line-clamp-1 text-[13px] font-semibold leading-snug text-content"
+                  className="line-clamp-1 text-ui font-semibold leading-snug text-content"
                 />
                 {headerRow ? null : (
                   <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
@@ -5188,7 +5213,7 @@ export const SessionCard = memo(function SessionCard({
             <span className="relative mt-1 flex items-center gap-2">
               {project && !gitLabel ? (
                 <span
-                  className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-content-muted"
+                  className="flex min-w-0 flex-1 items-center gap-1 text-ui-xs text-content-muted"
                   title={session.cwd}
                 >
                   <Folder className="size-3 shrink-0" strokeWidth={1.75} />
@@ -5196,7 +5221,7 @@ export const SessionCard = memo(function SessionCard({
                 </span>
               ) : gitLabel ? (
                 <span
-                  className="flex min-w-0 flex-1 items-center gap-1 text-[11px] text-content/45"
+                  className="flex min-w-0 flex-1 items-center gap-1 text-ui-xs text-content/45"
                   title={
                     session.worktreeCwd
                       ? `${gitLabel}\n${session.worktreeCwd}`
@@ -5218,7 +5243,7 @@ export const SessionCard = memo(function SessionCard({
                 {modelInFooter && model ? (
                   <span
                     title={model}
-                    className="flex min-w-0 items-center text-[11px] text-content-muted"
+                    className="flex min-w-0 items-center text-ui-xs text-content-muted"
                   >
                     <span className="max-w-0 truncate pr-0 opacity-0 transition-[max-width,opacity,padding] duration-200 ease-out group-focus-within:max-w-32 group-focus-within:pr-1.5 group-focus-within:opacity-100 group-hover:max-w-32 group-hover:pr-1.5 group-hover:opacity-100 motion-reduce:transition-none">
                       {model}
@@ -5323,10 +5348,10 @@ export const SessionCard = memo(function SessionCard({
             className="pointer-events-none overflow-y-auto p-2.5"
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[11px] font-semibold text-content/85">
+              <span className="text-ui-xs font-semibold text-content/85">
                 Subagents
               </span>
-              <span className="shrink-0 text-[10px] tabular-nums text-content-muted">
+              <span className="shrink-0 text-ui-2xs tabular-nums text-content-muted">
                 {orchestrationDone}/{orchestration.tasks.length} done
               </span>
             </div>
@@ -5342,11 +5367,11 @@ export const SessionCard = memo(function SessionCard({
                       harness={task.harness}
                       className="size-3.5 shrink-0 opacity-75"
                     />
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-content/75">
+                    <span className="min-w-0 flex-1 truncate text-ui-xs text-content/75">
                       {task.title}
                     </span>
                     <span
-                      className={`shrink-0 text-[10px] ${
+                      className={`shrink-0 text-ui-2xs ${
                         task.needsInput ||
                         task.status === "failed" ||
                         task.status === "blocked" ||
@@ -5461,7 +5486,7 @@ function SessionRenameRow({
         onChange={(e) => setValue(e.target.value)}
         onBlur={() => finish(true)}
         onKeyDown={onKeyDown}
-        className="w-full rounded bg-content/10 px-2 py-1 text-[13px] font-semibold leading-snug text-content outline-none ring-1 ring-accent/40"
+        className="w-full rounded bg-content/10 px-2 py-1 text-ui font-semibold leading-snug text-content outline-none ring-1 ring-accent/40"
       />
     </div>
   );
@@ -5536,7 +5561,7 @@ function DiffStat({
     >
       <span
         ref={contentRef}
-        className="flex shrink-0 items-center gap-[0.55em] whitespace-nowrap font-sans text-[11px] font-semibold tabular-nums"
+        className="flex shrink-0 items-center gap-[0.55em] whitespace-nowrap font-sans text-ui-xs font-semibold tabular-nums"
       >
         {additions > 0 ? (
           <span className="text-diff-add-fg">

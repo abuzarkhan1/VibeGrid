@@ -719,7 +719,7 @@ it("removes a draft-only conversation with its draft, as a local one", async () 
     false,
   );
   expect(remoteSessionFor("shell")).toBeUndefined();
-  expect(container.querySelector('[data-testid="empty-landing-heading"]')?.textContent).toBe("repo");
+  expect(container.querySelector('[data-testid="empty-landing-heading"]')?.textContent).toBe("What should we work on?");
 });
 
 it("keeps a sent message visible until the host sync confirms it", async () => {

@@ -331,6 +331,28 @@ describe("project rail chat trees", () => {
 });
 
 describe("project rail navigation", () => {
+  it("keeps the rail and project tree while switching between Chat and Bot", () => {
+    renderRail();
+    expect(container.querySelector('[aria-label="Main navigation"]')).not.toBeNull();
+    const modes = container.querySelector('[aria-label="Workspace mode"]')!;
+    const [chat, bot] = modes.querySelectorAll("button");
+    const project = container.querySelector("[data-project-card]")!;
+    expect(project).not.toBeNull();
+    expect(chat.textContent?.trim()).toBe("Chat");
+    expect(bot.textContent?.trim()).toBe("Bot");
+    expect(chat.getAttribute("aria-pressed")).toBe("true");
+    act(() => bot.click());
+    expect(bot.getAttribute("aria-pressed")).toBe("true");
+    expect(project.closest("[hidden]")).not.toBeNull();
+    expect(container.querySelector('[aria-label="Bot teammates"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Main navigation"]')).not.toBeNull();
+    act(() => chat.click());
+    expect(container.querySelector("[data-project-card]")).toBe(project);
+    expect(project.closest("[hidden]")).toBeNull();
+    expect(container.querySelector('[aria-label="Bot teammates"]')).toBeNull();
+    expect(container.querySelector('[data-testid="rail-wordmark"]')).not.toBeNull();
+  });
+
   it("shows PRs and omits Library, Search, Filter, and Notes", () => {
     renderRail();
 

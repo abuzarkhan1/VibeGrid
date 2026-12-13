@@ -1196,14 +1196,10 @@ describe("settings pages", () => {
     document.documentElement.style.removeProperty("zoom");
   });
 
-  it("no longer offers a density control", async () => {
+  it("offers three workspace densities and four live theme previews", async () => {
     await render("appearance");
-    expect(
-      container.querySelector('[data-setting-id="ui-density"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[role="radiogroup"][aria-label="Density"]'),
-    ).toBeNull();
+    expect(container.querySelectorAll('[aria-label="Density"] [role="radio"]')).toHaveLength(3);
+    expect(container.querySelectorAll(".theme-mini")).toHaveLength(4);
   });
 
   it("sets the conversation column width from presets", async () => {

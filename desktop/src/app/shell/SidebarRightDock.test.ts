@@ -218,7 +218,7 @@ it("saves the docked width when a resize settles", async () => {
   await act(async () => {
     handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   });
-  expect(localStorage.getItem("vibegrid.workspaceSidebarWidth")).toBe("260");
+  expect(localStorage.getItem("vibegrid.workspaceSidebarWidth")).toBe("380");
 });
 
 it("closes a docked tab from its header and activates its neighbor", async () => {
@@ -526,7 +526,13 @@ it("keeps the dock browser pane mounted while another tab shows", async () => {
     "vibegrid.sidebarTabOrder",
     JSON.stringify(["files", "browser"]),
   );
-  await act(async () => render());
+  await act(async () => render({ tab: "files" }));
+  expect(container.querySelector("[data-dock-browser]")).toBeNull();
+  await act(async () => render({ tab: "browser" }));
+  const opened = container.querySelector("[data-dock-browser]");
+  expect(opened).not.toBeNull();
+  await act(async () => render({ tab: "files" }));
+  expect(container.querySelector("[data-dock-browser]")).toBe(opened);
   const views = Array.from(
     container.querySelectorAll<HTMLElement>("[data-dock-browser]"),
   );
@@ -700,6 +706,7 @@ it("uncovers the add menu by hiding the docked browser surface", async () => {
 });
 
 it("anchors the feature tour on the launcher Browser row", async () => {
+  localStorage.setItem("vibegrid.sidebarTabOrder", "[]");
   await act(async () => render());
   const browser = launcherRows(container).find(
     (row) => row.dataset.openPanel === "browser",

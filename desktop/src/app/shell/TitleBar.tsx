@@ -354,7 +354,7 @@ function TabHarnesses({
             } ${i > 0 ? "-ml-0.5" : ""}`}
           >
             {status === "busy" ? (
-              <TerminalSpinner className="inline-block w-3.5 select-none text-center text-[11px] leading-none text-state-working" />
+              <TerminalSpinner className="inline-block w-3.5 select-none text-center text-ui-xs leading-none text-state-working" />
             ) : status === "done" ? (
               <CheckCircle
                 className="size-3.5 shrink-0 text-state-done"
@@ -368,7 +368,7 @@ function TabHarnesses({
       })}
       {extra > 0 ? (
         <span
-          className={`pl-0.5 text-[10px] leading-none ${dimmed ? "text-content-muted" : "text-content"}`}
+          className={`pl-0.5 text-ui-2xs leading-none ${dimmed ? "text-content-muted" : "text-content"}`}
         >
           +{extra}
         </span>
@@ -496,8 +496,8 @@ function TitleTabItem({
             <TabLabel
               className={`leading-tight ${tab.previewFileId ? "italic" : ""} ${
                 meta
-                  ? "text-[13px] @min-[11rem]:text-[10px] @min-[11rem]:font-medium"
-                  : "text-[13px]"
+                  ? "text-ui @min-[11rem]:text-ui-2xs @min-[11rem]:font-medium"
+                  : "text-ui"
               }`}
             >
               {headline}
@@ -511,7 +511,7 @@ function TitleTabItem({
             ) : null}
           </span>
           {meta ? (
-            <TabLabel className="hidden text-[10px] leading-tight text-content-muted @min-[11rem]:block">
+            <TabLabel className="hidden text-ui-2xs leading-tight text-content-muted @min-[11rem]:block">
               {meta}
             </TabLabel>
           ) : null}
@@ -663,7 +663,7 @@ export function DevModeLabel() {
   return (
     <span
       title="Development build"
-      className="mr-1 min-w-0 truncate rounded-md bg-skill/15 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-skill"
+      className="mr-1 min-w-0 truncate rounded-md bg-skill/15 px-1.5 py-0.5 text-ui-2xs font-medium tracking-wide text-skill"
     >
       Development
     </span>
@@ -748,7 +748,7 @@ export function MonoViewActions({
           title={overviewOpen ? "Hide overview" : "Show overview"}
           data-tauri-drag-region="false"
           onClick={onToggleOverview}
-          className={`flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px] ${
+          className={`flex h-6 items-center gap-1.5 rounded-md px-2 text-ui-sm ${
             overviewOpen
               ? "bg-content/10 text-content"
               : "bg-content/5 text-content/70 hover:bg-content/8 hover:text-content"
@@ -937,8 +937,10 @@ function TitleBarComponent({
   const scrollTabsBy = useCallback((direction: -1 | 1) => {
     const el = tabStripRef.current;
     if (!el) return;
-    const amount = Math.max(el.clientWidth * 0.6, 112);
-    el.scrollBy({ left: direction * amount, behavior: "smooth" });
+    const tabWidth = el.querySelector("[data-title-tab]")?.clientWidth ?? 0;
+    const amount = Math.max(el.clientWidth * 0.6, tabWidth);
+    const reduced = document.documentElement.dataset.motion === "reduced" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollBy({ left: direction * amount, behavior: reduced ? "instant" : "smooth" });
   }, []);
   const activeTabRef = useRef<HTMLDivElement | null>(null);
   const canDrag = tabs.length > 1;
@@ -1276,7 +1278,7 @@ function TitleBarComponent({
           placement="below"
           onCwdChange={onSelectProject}
           onNewTerminal={onNewTerminal}
-          buttonClassName="flex h-full min-w-0 max-w-64 shrink items-center gap-2 px-6 text-left text-sm font-medium leading-tight"
+          buttonClassName="flex h-full min-w-0 max-w-64 shrink items-center gap-2 px-6 text-left text-ui font-medium leading-tight"
         >
           <span className="min-w-0 truncate text-content-muted">No project</span>
         </CwdPicker>
@@ -1319,7 +1321,7 @@ function TitleBarComponent({
                     className={
                       entry.closing || entry.opening
                         ? "relative flex h-full w-full min-w-0 overflow-hidden items-center"
-                        : "relative flex h-full w-56 min-w-28 shrink cursor-default items-center"
+                        : "relative flex h-full w-56 min-w-[var(--tab-min-width)] shrink cursor-default items-center"
                     }
                     data-title-tab-id={entry.closing ? undefined : tab.id}
                     data-tab-slot-id={entry.closing ? undefined : tab.id}
@@ -1447,12 +1449,12 @@ function MonoTitle({ look, state }: { look: VibeLook; state: VibeState }) {
         className="size-4 shrink-0"
         dotClassName="size-2"
       />
-      <span className="min-w-0 truncate text-[13px] font-medium text-content">
+      <span className="min-w-0 truncate text-ui font-medium text-content">
         {look.name}
       </span>
       <span
         data-mono-status={state.status}
-        className={`shrink-0 text-[12px] ${
+        className={`shrink-0 text-ui-sm ${
           state.status === "needs-you"
             ? "text-state-waiting-fg"
             : "text-content-muted"

@@ -74,5 +74,19 @@ describe("shared Segmented", () => {
     await act(async () => weekly.click());
     expect(weekly.getAttribute("aria-checked")).toBe("true");
     expect(weekly.className).toContain("shadow-raised");
+    const radios = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+    expect(radios.map((item) => item.tabIndex)).toEqual([-1, 0, -1]);
+    weekly.focus();
+    for (const [key, target] of [
+      ["ArrowRight", 2], ["ArrowRight", 0], ["ArrowLeft", 2],
+      ["Home", 0], ["End", 2], ["ArrowUp", 1], ["ArrowDown", 2],
+    ] as const) {
+      await act(async () => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      });
+      expect(document.activeElement).toBe(radios[target]);
+      expect(radios[target].getAttribute("aria-checked")).toBe("true");
+      expect(radios.filter((item) => item.tabIndex === 0)).toEqual([radios[target]]);
+    }
   });
 });

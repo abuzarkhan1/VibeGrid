@@ -15,6 +15,7 @@ import {
   Inbox,
   Bot,
   ListEnd,
+  MessageSquare,
   MoreHorizontal,
   Pin,
   PinOff,
@@ -157,9 +158,11 @@ type Props = {
   cwd: string;
   onNewGeneralSession?: () => void;
   generalSessions?: readonly SessionSummary[];
+  recentSessions?: readonly SessionSummary[];
   generalHistoryError?: boolean;
   onRetryGeneralHistory?: () => void;
   onSelectGeneralSession?: (id: string) => void;
+  onPinRecentSession?: (id: string, pinned: boolean) => void;
   onArchiveGeneralSession?: (id: string, archived: boolean) => void;
   onSearch?: (trigger: HTMLButtonElement) => void;
   recents: RecentProject[];
@@ -238,10 +241,12 @@ export function ProjectRail({
   headerless = false,
   sharedWidth,
   onNewGeneralSession,
+  recentSessions,
   generalSessions = [],
   generalHistoryError = false,
   onRetryGeneralHistory,
   onSelectGeneralSession,
+  onPinRecentSession,
   onArchiveGeneralSession,
   onSearch,
   cwd,
@@ -583,7 +588,7 @@ export function ProjectRail({
                             onClick={() =>
                               onSelectTerminalAgentSession?.(session)
                             }
-                            className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md pl-2 pr-8 text-left text-[13px] text-content hover:bg-content/5 aria-[current=true]:bg-selection-strong"
+                            className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md pl-2 pr-8 text-left text-ui text-content hover:bg-content/5 aria-[current=true]:bg-selection-strong"
                           >
                             <HarnessIcon
                               harness={session.harnessId}
@@ -707,7 +712,38 @@ export function ProjectRail({
     onReorderProjects,
     "y",
   );
+  const [mode, setMode] = useState<"Chat" | "Bot">("Chat");
   const [showMoreNavigation, setShowMoreNavigation] = useState(false);
+  const generalIds = useMemo(() => new Set(generalSessions.map(s => s.id)), [generalSessions]);
+  const [recentView, setRecentView] = useState(false);
+  // The tree loads history on expansion. Recent also needs unopened projects.
+  const missingHistory = useMemo(() =>
+    !recentView || !loadedProjects ? [] : [...allProjects.keys()].filter(path =>
+      !isRemoteProjectPath(path) && !loadedProjects.has(normalizeProjectPath(path))),
+    [allProjects, recentView, loadedProjects]);
+  const missingErrors = missingHistory.filter(path => historyErrors?.has(normalizeProjectPath(path)));
+  useEffect(() => {
+    if (!chatsEnabled || mode !== "Chat" || !onEnsureProjectHistory) return;
+    for (const path of missingHistory) {
+      if (!historyErrors?.has(normalizeProjectPath(path))) onEnsureProjectHistory(path);
+    }
+  }, [missingHistory, historyErrors, onEnsureProjectHistory, chatsEnabled, mode]);
+  const recentGroups = useMemo(() => {
+    if (!recentView) return [];
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const rows = recentSessions ?? [...projectSessions, ...generalSessions, ...openSessions];
+    const unique = new Map(rows.map(s => [s.id, s]));
+    const groups: Record<string, SessionSummary[]> = { Pinned: [], Today: [], Yesterday: [], Earlier: [] };
+    for (const session of [...unique.values()].sort((a, b) => b.updatedAt - a.updatedAt)) {
+      if (session.archived || session.sidebarHidden || session.draft) continue;
+      const date = session.updatedAt;
+      groups[session.pinned ? "Pinned" : date >= +today ? "Today" : date >= +yesterday ? "Yesterday" : "Earlier"].push(session);
+    }
+    return Object.entries(groups).filter(([, sessions]) => sessions.length);
+  }, [recentView, recentSessions, projectSessions, generalSessions, openSessions, now]);
   const [showAllGeneralSessions, setShowAllGeneralSessions] = useState(false);
   const railTooltip = useRailTooltip();
   return (
@@ -725,7 +761,7 @@ export function ProjectRail({
           {trafficLightsVisible ? <div className="w-[78px] shrink-0" /> : null}
           <span
             data-testid="rail-wordmark"
-            className="flex shrink-0 select-none items-center pl-1.5 text-[13px] font-semibold tracking-tight text-content/90"
+            className="flex shrink-0 select-none items-center pl-1.5 text-ui font-semibold tracking-tight text-content/90"
           >
             VibeGrid
           </span>
@@ -861,127 +897,285 @@ export function ProjectRail({
             />
           ) : (
             <>
-              {onNewGeneralSession ? (
-                <div className="shrink-0 px-2 pb-2 pt-1">
-                  <RailAction
-                    label="New session"
-                    icon={PenLine}
-                    onClick={onNewGeneralSession}
-                  />
-                </div>
-              ) : null}
-              {onSearch ? (
-                <div className="shrink-0 px-2 pb-2">
-                  <RailAction
-                    label="Search sessions"
-                    icon={Search}
-                    onClick={(event) => onSearch(event.currentTarget)}
-                  />
-                </div>
-              ) : null}
               <div
-                ref={(el) => {
-                  lockOverscroll(el);
-                  scrollRef.current = el;
-                }}
-                className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none pb-2"
+                role="group"
+                aria-label="Workspace mode"
+                data-mode={mode}
+                className="rail-switcher mx-2 my-2 flex shrink-0 rounded-full bg-content/5"
               >
-                {generalHistoryError ? (
-                  <div role="alert" className="mx-4 my-2 text-xs text-content-muted">
-                    Could not load recent chats. {onRetryGeneralHistory ? <button type="button" className="underline hover:text-content focus-visible:outline focus-visible:outline-1" onClick={onRetryGeneralHistory}>Try again</button> : null}
+                {(["Chat", "Bot"] as const).map((name) => {
+                  const Icon = name === "Chat" ? MessageSquare : Bot;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={mode === name}
+                      onClick={() => setMode(name)}
+                      className="flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full text-ui font-medium text-content-muted hover:text-content focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-content"
+                    >
+                      <Icon aria-hidden className="size-4" strokeWidth={1.75} />
+                      {name}
+                    </button>
+                  );
+                })}
+              </div>
+              {mode === "Bot" ? (
+                <section
+                  aria-label="Bot teammates"
+                  className="rail-view min-h-0 flex-1 overflow-y-auto px-4 py-5 text-center"
+                >
+                  <Bot aria-hidden className="mx-auto mb-2 size-6 text-content-muted" />
+                  <h2 className="text-ui font-medium">Bot teammates</h2>
+                  <p className="mt-1 text-xs text-content-muted">Coming soon</p>
+                </section>
+              ) : null}
+              {/* Keep the project tree mounted to preserve its scroll position. */}
+              <div hidden={mode !== "Chat"} className="rail-view flex min-h-0 flex-1 flex-col">
+                {onNewGeneralSession ? (
+                  <div className="shrink-0 px-2 pb-2 pt-1">
+                    <RailAction
+                      label="New session"
+                      icon={PenLine}
+                      onClick={onNewGeneralSession}
+                    />
                   </div>
                 ) : null}
-                {generalSessions.length > 0 && onSelectGeneralSession ? (
-                  <section aria-label="Recent chats" className="mb-3 px-2">
-                    <div className="px-2 pb-1 pt-2 text-xs font-medium text-content-muted">
-                      Recent chats
+                {onSearch ? (
+                  <div className="shrink-0 px-2 pb-2">
+                    <RailAction
+                      label="Search sessions"
+                      icon={Search}
+                      onClick={(event) => onSearch(event.currentTarget)}
+                    />
+                  </div>
+                ) : null}
+                {onSelectGeneralSession ? (
+                  <div role="group" aria-label="Browse sessions" className="mx-4 mb-1 flex gap-4 border-b border-stroke">
+                    {["By project", "Recent"].map((label, i) => (
+                      <button key={label} type="button" aria-pressed={recentView === Boolean(i)}
+                        className="h-8 border-b-2 border-transparent text-ui-sm text-content-muted hover:text-content aria-pressed:border-content/70 aria-pressed:text-content"
+                        onClick={() => { setRecentView(Boolean(i)); scrollRef.current?.scrollTo?.(0, 0); }}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <div
+                  ref={(el) => {
+                    lockOverscroll(el);
+                    scrollRef.current = el;
+                  }}
+                  className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-none pb-2"
+                >
+                  {generalHistoryError ? (
+                    <div role="alert" className="mx-4 my-2 text-xs text-content-muted">
+                      Could not load recent chats. {onRetryGeneralHistory ? <button type="button" className="underline hover:text-content focus-visible:outline focus-visible:outline-1" onClick={onRetryGeneralHistory}>Try again</button> : null}
                     </div>
-                    {generalSessions
-                      .slice(0, showAllGeneralSessions ? undefined : 12)
-                      .map((session) => (
-                        <div
-                          key={session.id}
-                          className="group flex min-w-0 items-center rounded-md hover:bg-content/10"
-                        >
-                          <button
-                            type="button"
-                            aria-current={
-                              session.id === activeSessionId && !otherViewActive
-                                ? "page"
-                                : undefined
-                            }
-                            onClick={() => onSelectGeneralSession(session.id)}
-                            className={`flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${session.id === activeSessionId && !otherViewActive ? "bg-selection text-content" : "text-content/75 hover:text-content"}`}
-                          >
-                            <HarnessIcon
-                              harness={session.harness}
-                              className="size-4 shrink-0"
-                            />
-                            <span className="min-w-0 flex-1 truncate">
-                              {sessionDisplayTitle(
-                                session.title,
-                                session.harness,
-                              )}
-                            </span>
-                            {approvalSessionIds.has(session.id) ? (
-                              <span
-                                className="size-2 rounded-full bg-state-waiting"
-                                aria-label="Needs your attention"
-                              />
-                            ) : busySessionIds.has(session.id) ? (
-                              <span
-                                className="size-2 rounded-full bg-state-working"
-                                aria-label="Working"
-                              />
-                            ) : null}
-                          </button>
-                          {onArchiveGeneralSession ? (
-                            <button
-                              type="button"
-                              aria-label={`Archive ${sessionDisplayTitle(session.title, session.harness)}`}
-                              title="Archive session"
-                              onClick={() =>
-                                onArchiveGeneralSession(session.id, true)
-                              }
-                              className="mr-1 grid size-7 shrink-0 place-items-center rounded-md text-content-muted opacity-0 hover:bg-content/10 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                            >
-                              <Archive
-                                className="size-3.5"
-                                strokeWidth={1.75}
-                              />
+                  ) : null}
+                  {recentView && onSelectGeneralSession ? (
+                    <section aria-label="Recent sessions" className="px-2">
+                      {missingErrors.length > 0 && <p role="alert" className="p-2 text-ui-sm text-content-muted">
+                        Some sessions couldn’t load. <button type="button" className="underline" onClick={() => missingErrors.forEach(path => onEnsureProjectHistory?.(path))}>Retry</button>
+                      </p>}
+                      {missingHistory.length > missingErrors.length && <p role="status" className="p-2 text-ui-sm text-content-muted">Loading sessions…</p>}
+                      {!missingHistory.length && !recentGroups.length && <p className="p-2 text-ui-sm text-content-muted">No recent sessions</p>}
+                      {recentGroups.map(([label, sessions]) => (
+                        <div key={label}>
+                          <h3 className="px-2 pb-1 pt-3 text-ui-xs font-medium text-content-muted">{label}</h3>
+                          {sessions.map(s => (
+                            <div key={s.id} className="group flex items-center rounded-md hover:bg-content/5 has-[[aria-current=page]]:bg-selection">
+                            <button type="button" aria-current={!otherViewActive && activeSessionId === s.id ? "page" : undefined}
+                              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left"
+                              title={generalIds.has(s.id) ? "General chat" : s.cwd} onClick={() => onSelectGeneralSession(s.id)}>
+                              <HarnessIcon harness={s.harness} className="size-4 shrink-0" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-ui">{sessionDisplayTitle(s.title, s.harness)}</span>
+                                <span className="block truncate text-ui-xs text-content-muted">{generalIds.has(s.id) ? "General chat" : [s.cwd.split(/[\\/]/).pop() || "General", s.branch].filter(Boolean).join(" · ")}</span>
+                              </span>
+                              {approvalSessionIds.has(s.id) ? <span className="text-state-waiting" aria-label="Needs your attention">!</span> :
+                                busySessionIds.has(s.id) ? <span aria-label="Working">…</span> : null}
                             </button>
-                          ) : null}
+                            <div className="flex opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+                              {onPinRecentSession && <button type="button" className="grid size-7 place-items-center rounded-md hover:bg-content/10"
+                                aria-label={s.pinned ? "Unpin session" : "Pin session"}
+                                onClick={() => onPinRecentSession(s.id, !s.pinned)}>
+                                {s.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                              </button>}
+                              {onArchiveGeneralSession && !approvalSessionIds.has(s.id) && !busySessionIds.has(s.id) &&
+                                <button type="button" className="grid size-7 place-items-center rounded-md hover:bg-content/10"
+                                  aria-label="Archive session" onClick={() => onArchiveGeneralSession(s.id, true)}>
+                                  <Archive className="size-3.5" />
+                                </button>}
+                            </div>
+                            </div>
+                          ))}
                         </div>
                       ))}
-                    {generalSessions.length > 12 ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setShowAllGeneralSessions((shown) => !shown)
-                        }
-                        className="rounded-md px-2 py-1 text-xs text-content-muted hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                      >
-                        {showAllGeneralSessions ? "Show less" : "Show more"}
-                      </button>
-                    ) : null}
-                  </section>
-                ) : null}
-                <NeedsYouSection
-                  items={needsYou}
-                  onOpen={(item) => onOpenNeedsYou?.(item)}
-                />
-                {monos ? <MonoRailSection {...monos} /> : null}
+                    </section>
+                  ) : <>
+                  {generalSessions.length > 0 && onSelectGeneralSession ? (
+                    <section aria-label="Recent chats" className="mb-3 px-2">
+                      <div className="px-2 pb-1 pt-2 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
+                        Recent chats
+                      </div>
+                      {generalSessions
+                        .slice(0, showAllGeneralSessions ? undefined : 12)
+                        .map((session) => (
+                          <div
+                            key={session.id}
+                            className="recent-chat-row group flex min-w-0 items-center rounded-md has-[[aria-current=page]]:bg-selection hover:bg-content/10"
+                          >
+                            <button
+                              type="button"
+                              aria-current={
+                                session.id === activeSessionId && !otherViewActive
+                                  ? "page"
+                                  : undefined
+                              }
+                              onClick={() => onSelectGeneralSession(session.id)}
+                              className={`flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${session.id === activeSessionId && !otherViewActive ? "text-content" : "text-content/75 hover:text-content"}`}
+                            >
+                              <HarnessIcon
+                                harness={session.harness}
+                                className="size-4 shrink-0"
+                              />
+                              <span className="min-w-0 flex-1 truncate">
+                                {sessionDisplayTitle(
+                                  session.title,
+                                  session.harness,
+                                )}
+                              </span>
+                              {approvalSessionIds.has(session.id) ? (
+                                <span
+                                  className="size-2 rounded-full bg-state-waiting"
+                                  aria-label="Needs your attention"
+                                />
+                              ) : busySessionIds.has(session.id) ? (
+                                <span
+                                  className="size-2 rounded-full bg-state-working"
+                                  aria-label="Working"
+                                />
+                              ) : null}
+                            </button>
+                            {onArchiveGeneralSession ? (
+                              <button
+                                type="button"
+                                aria-label={`Archive ${sessionDisplayTitle(session.title, session.harness)}`}
+                                title="Archive session"
+                                onClick={() =>
+                                  onArchiveGeneralSession(session.id, true)
+                                }
+                                className="mr-1 grid size-7 shrink-0 place-items-center rounded-md text-content-muted opacity-0 hover:bg-content/10 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                              >
+                                <Archive
+                                  className="size-3.5"
+                                  strokeWidth={1.75}
+                                />
+                              </button>
+                            ) : null}
+                          </div>
+                        ))}
+                      {generalSessions.length > 12 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowAllGeneralSessions((shown) => !shown)
+                          }
+                          className="rounded-md px-2 py-1 text-xs text-content-muted hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                        >
+                          {showAllGeneralSessions ? "Show less" : "Show more"}
+                        </button>
+                      ) : null}
+                    </section>
+                  ) : null}
+                  <NeedsYouSection
+                    items={needsYou}
+                    onOpen={(item) => onOpenNeedsYou?.(item)}
+                  />
+                  {monos ? <MonoRailSection {...monos} /> : null}
 
-                {sections.pinned.length > 0 ? (
+                  {sections.pinned.length > 0 ? (
+                    <ProjectSection
+                      label="Pinned"
+                      items={sections.pinned}
+                      muteStatuses={muteStatuses}
+                      cwd={cwd}
+                      busy={busy}
+                      statsEnabled={visible}
+                      sortable={pinnedSortable}
+                      pinned
+                      searchActive={otherViewActive}
+                      onSelect={handleSelectProject}
+                      onTogglePin={toggleProjectPin}
+                      onContextMenu={onProjectContextMenu}
+                      onOpenMenu={projectMenu.open}
+                      groupLabels={groupLabels}
+                      chats={chats}
+                      threads={projectThreads}
+                      now={now}
+                    />
+                  ) : null}
+
+                  {projectGroups.length > 0 ? (
+                    <div className="mb-2 shrink-0">
+                      <ProjectSectionHeader
+                        label="Groups"
+                        onAddGroup={(x, y) => projectMenu.createGroup(x, y)}
+                      />
+                      <div className="flex flex-col gap-px px-2">
+                        {groupedProjectSections.grouped.map(
+                          ({ group, items }) => (
+                            <ProjectGroupSection
+                              key={group.id}
+                              group={group}
+                              active={group.id === activeSpaceId}
+                              groupSortable={groupSortable}
+                              items={items}
+                              muteStatuses={muteStatuses}
+                              cwd={cwd}
+                              busy={busy}
+                              statsEnabled={visible}
+                              searchActive={otherViewActive}
+                              onSelect={handleSelectProject}
+                              onTogglePin={toggleProjectPin}
+                              onContextMenu={onProjectContextMenu}
+                              onOpenMenu={projectMenu.open}
+                              onReorder={onReorderProjects}
+                              onToggleCollapsed={() =>
+                                updateProjectGroup(group.id, (current) => ({
+                                  ...current,
+                                  collapsed: !current.collapsed,
+                                }))
+                              }
+                              onOpenGroupMenu={(x, y) =>
+                                projectMenu.openGroupMenu(group.id, x, y)
+                              }
+                              groupLabels={groupLabels}
+                              chats={chats}
+                              threads={projectThreads}
+                              now={now}
+                            />
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+
                   <ProjectSection
-                    label="Pinned"
-                    items={sections.pinned}
+                    label="Projects"
+                    items={groupedProjectSections.ungrouped}
                     muteStatuses={muteStatuses}
+                    emptyLabel={
+                      sections.projects.length === 0 && projectGroups.length === 0
+                        ? "No projects yet"
+                        : undefined
+                    }
+                    onAdd={onOpenProject}
                     cwd={cwd}
                     busy={busy}
                     statsEnabled={visible}
-                    sortable={pinnedSortable}
-                    pinned
+                    sortable={projectSortable}
+                    pinned={false}
                     searchActive={otherViewActive}
                     onSelect={handleSelectProject}
                     onTogglePin={toggleProjectPin}
@@ -992,78 +1186,8 @@ export function ProjectRail({
                     threads={projectThreads}
                     now={now}
                   />
-                ) : null}
-
-                {projectGroups.length > 0 ? (
-                  <div className="mb-2 shrink-0">
-                    <ProjectSectionHeader
-                      label="Groups"
-                      onAddGroup={(x, y) => projectMenu.createGroup(x, y)}
-                    />
-                    <div className="flex flex-col gap-px px-2">
-                      {groupedProjectSections.grouped.map(
-                        ({ group, items }) => (
-                          <ProjectGroupSection
-                            key={group.id}
-                            group={group}
-                            active={group.id === activeSpaceId}
-                            groupSortable={groupSortable}
-                            items={items}
-                            muteStatuses={muteStatuses}
-                            cwd={cwd}
-                            busy={busy}
-                            statsEnabled={visible}
-                            searchActive={otherViewActive}
-                            onSelect={handleSelectProject}
-                            onTogglePin={toggleProjectPin}
-                            onContextMenu={onProjectContextMenu}
-                            onOpenMenu={projectMenu.open}
-                            onReorder={onReorderProjects}
-                            onToggleCollapsed={() =>
-                              updateProjectGroup(group.id, (current) => ({
-                                ...current,
-                                collapsed: !current.collapsed,
-                              }))
-                            }
-                            onOpenGroupMenu={(x, y) =>
-                              projectMenu.openGroupMenu(group.id, x, y)
-                            }
-                            groupLabels={groupLabels}
-                            chats={chats}
-                            threads={projectThreads}
-                            now={now}
-                          />
-                        ),
-                      )}
-                    </div>
-                  </div>
-                ) : null}
-
-                <ProjectSection
-                  label="Projects"
-                  items={groupedProjectSections.ungrouped}
-                  muteStatuses={muteStatuses}
-                  emptyLabel={
-                    sections.projects.length === 0 && projectGroups.length === 0
-                      ? "No projects yet"
-                      : undefined
-                  }
-                  onAdd={onOpenProject}
-                  cwd={cwd}
-                  busy={busy}
-                  statsEnabled={visible}
-                  sortable={projectSortable}
-                  pinned={false}
-                  searchActive={otherViewActive}
-                  onSelect={handleSelectProject}
-                  onTogglePin={toggleProjectPin}
-                  onContextMenu={onProjectContextMenu}
-                  onOpenMenu={projectMenu.open}
-                  groupLabels={groupLabels}
-                  chats={chats}
-                  threads={projectThreads}
-                  now={now}
-                />
+                  </>}
+                </div>
               </div>
               <LiveAgentsPreview
                 agents={liveAgents}
@@ -1171,7 +1295,7 @@ function ProjectSection({
     <div className="shrink-0 mb-2">
       <ProjectSectionHeader label={label} onAdd={onAdd} />
       {items.length === 0 && emptyLabel ? (
-        <p className="px-4 pb-1 text-[11px] leading-tight text-content-muted">
+        <p className="px-4 pb-1 text-ui-xs leading-tight text-content-muted">
           {emptyLabel}
         </p>
       ) : null}
@@ -1213,7 +1337,7 @@ function ProjectSectionHeader({
   return (
     <div className="flex items-center gap-1 px-3 pb-1.5 pt-1">
       {/* As tall as the header buttons, so every section header matches. */}
-      <span className="min-w-0 flex-1 truncate px-1 text-[11px] font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
+      <span className="min-w-0 flex-1 truncate px-1 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
         {label}
       </span>
       {onAddGroup ? (
@@ -1406,7 +1530,7 @@ function ProjectGroupSection({
 }
 
 const nameClassName =
-  "min-w-0 flex-1 truncate text-sm font-medium leading-tight";
+  "min-w-0 flex-1 truncate text-ui font-medium leading-tight";
 
 function ProjectCard({
   item,
@@ -1483,7 +1607,7 @@ function ProjectCard({
   );
   const cardAriaLabel = projectCardAriaLabel(name, stats, busy, machine?.name);
   const labelClassName = machine
-    ? "min-w-0 max-w-[75%] shrink-0 truncate text-sm font-medium leading-tight"
+    ? "min-w-0 max-w-[75%] shrink-0 truncate text-ui font-medium leading-tight"
     : nameClassName;
   const expanded = chats ? chats.isExpanded(item.path) : false;
   const hasChats = chats ? chats.hasChats(item.path) : false;
@@ -1551,7 +1675,7 @@ function ProjectCard({
               if (sortable.consumeClick()) return;
               chats.toggle(item.path);
             }}
-            className={`mr-0.5 grid size-4 shrink-0 place-items-center rounded-sm ${
+            className={`mr-0.5 grid size-4 shrink-0 self-center place-items-center rounded-sm ${
               hasChats
                 ? "text-content/45 hover:text-content"
                 : "cursor-default text-content/20"
@@ -1574,7 +1698,7 @@ function ProjectCard({
           aria-current={selected ? "true" : undefined}
           className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left transition-[padding] duration-150 motion-reduce:transition-none group-hover:pr-6 group-has-[button:focus-visible]:pr-6"
         >
-          <div className="project-card-logo grid size-4 shrink-0 place-items-center transition-opacity group-hover:opacity-0">
+          <div className="project-card-logo grid size-4 shrink-0 place-items-center transition-opacity group-hover:opacity-0 group-has-[button:focus-visible]:opacity-0">
             <FolderOpen
               className="size-4"
               strokeWidth={1.75}
@@ -1589,7 +1713,7 @@ function ProjectCard({
             <span className={labelClassName}>{name}</span>
           )}
           {machine ? (
-            <span className="min-w-0 flex-1 truncate text-[11px] leading-tight text-content-muted">
+            <span className="min-w-0 flex-1 truncate text-ui-xs leading-tight text-content-muted">
               {machine.name}
             </span>
           ) : null}
@@ -1676,7 +1800,7 @@ function ProjectCard({
             event.stopPropagation();
             onTogglePin(item.path);
           }}
-          className="absolute left-6 top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-sm text-content/55 opacity-0 pointer-events-none transition-opacity hover:text-content group-hover:pointer-events-auto group-hover:opacity-100"
+          className="absolute left-5 top-1/2 grid size-6 focus-visible:opacity-100 group-has-[button:focus-visible]:opacity-100 -translate-y-1/2 place-items-center rounded-sm text-content/55 opacity-0 pointer-events-none transition-opacity hover:text-content group-hover:pointer-events-auto group-hover:opacity-100"
         >
           {pinned ? (
             <PinOff className="size-3.5" strokeWidth={1.75} />
@@ -1702,6 +1826,8 @@ function isBusyPath(path: string, busy: Set<string>): boolean {
   return false;
 }
 
+const compactStat = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
 function ProjectDiffStat({
   additions,
   deletions,
@@ -1721,13 +1847,13 @@ function ProjectDiffStat({
   return (
     <span
       title={`${label} uncommitted`}
-      className="flex shrink-0 items-center gap-1 font-sans text-[11px] font-semibold tabular-nums"
+      className="flex shrink-0 items-center gap-1 font-sans text-ui-xs font-semibold tabular-nums"
     >
       {additions > 0 ? (
-        <span className="text-diff-add-fg">+{formatInteger(additions)}</span>
+        <span className="text-diff-add-fg">+{compactStat.format(additions)}</span>
       ) : null}
       {deletions > 0 ? (
-        <span className="text-diff-del-fg">-{formatInteger(deletions)}</span>
+        <span className="text-diff-del-fg">-{compactStat.format(deletions)}</span>
       ) : null}
     </span>
   );
@@ -1787,7 +1913,7 @@ function AddProjectButton({ onOpenFolder }: { onOpenFolder: () => void }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const item =
-    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-content/80 hover:bg-content/8 hover:text-content";
+    "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-ui text-content/80 hover:bg-content/8 hover:text-content";
   return (
     <>
       <button

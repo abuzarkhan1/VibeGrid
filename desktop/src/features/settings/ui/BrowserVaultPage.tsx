@@ -18,7 +18,7 @@ import {
   type VaultLogin,
   type VaultSnapshot,
 } from "../../../platform/tauri/browserVault";
-import { playCue } from "../model/sounds";
+import { Toggle } from "./settingsPrimitives";
 
 const REVEAL_TICK = 250;
 const MIN_MASTER_CHARS = 12;
@@ -392,7 +392,7 @@ export function BrowserVaultPage() {
 
       <Card id="browser-saved-logins" title="Saved logins">
         <SettingRow id="browser-offer-save" label="Offer to save logins">
-          <Switch
+          <Toggle
             label="Offer to save logins"
             on={offerSave}
             disabled={busy || locked}
@@ -407,7 +407,7 @@ export function BrowserVaultPage() {
           />
         </SettingRow>
         <SettingRow id="browser-autosave" label="Save logins without asking">
-          <Switch
+          <Toggle
             label="Save logins without asking"
             on={autosave}
             disabled={busy || locked || !offerSave}
@@ -825,40 +825,5 @@ function InfoRow({ children }: { children: ReactNode }) {
     <div className="border-b border-content/5 px-4 py-3 text-[12px] text-content-muted last:border-b-0">
       {children}
     </div>
-  );
-}
-
-function Switch({
-  label,
-  on,
-  onChange,
-  disabled = false,
-}: {
-  label: string;
-  on: boolean;
-  onChange: (on: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={on}
-      disabled={disabled}
-      onClick={() => {
-        onChange(!on);
-        playCue("switch");
-      }}
-      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-        on ? "bg-accent" : "bg-content/20"
-      }`}
-    >
-      <span
-        className={`absolute top-0.5 size-4 rounded-full bg-white transition-[left] ${
-          on ? "left-4.5" : "left-0.5"
-        }`}
-      />
-    </button>
   );
 }

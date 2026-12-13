@@ -1,10 +1,12 @@
 import { LAYER } from "../lib/layers";
 
 export function PersistenceStatus({
+  inline = false,
   status,
   pending,
   onRetry,
 }: {
+  inline?: boolean;
   status: "saved" | "saving" | "error";
   pending: number;
   onRetry: () => void;
@@ -16,7 +18,7 @@ export function PersistenceStatus({
       role="status"
       aria-live="polite"
       style={{ zIndex: LAYER.toast }}
-      className={`fixed right-4 bottom-4 flex min-h-8 items-center gap-3 rounded-lg border px-3 text-[12px] shadow-float ${
+      className={`${inline ? "min-w-0 truncate" : "fixed left-1/2 top-12 -translate-x-1/2 rounded-lg border px-3 shadow-float"} ${failed ? "" : "pointer-events-none"} flex min-h-7 items-center gap-2 text-ui-sm ${
         failed
           ? "border-state-danger/30 bg-background-base text-danger-fg"
           : "border-border bg-background-base text-content-muted"

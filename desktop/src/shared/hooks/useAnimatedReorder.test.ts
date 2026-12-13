@@ -64,6 +64,7 @@ function setup(
   rows = equalRows,
 ) {
   Object.assign(browser, { matchMedia: () => ({ matches: reducedMotion }) });
+  document.documentElement.dataset.motion = reducedMotion ? "reduced" : "system";
   const onReorder = vi.fn();
   const itemIds = ids.slice(0, rows.length);
   let reorder!: ReturnType<typeof useAnimatedReorder<string>>;
@@ -111,6 +112,7 @@ beforeEach(() => {
   vi.stubGlobal("document", {
     body: { style: { cursor: "" } },
     documentElement: {
+      dataset: {} as Record<string, string>,
       classList: {
         add: (name: string) => classes.add(name),
         remove: (name: string) => classes.delete(name),

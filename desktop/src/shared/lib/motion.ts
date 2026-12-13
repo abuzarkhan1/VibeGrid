@@ -5,7 +5,7 @@ export function reorderMotion() {
   const milliseconds =
     parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000);
   return {
-    duration: Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : 0,
+    duration: document.documentElement.dataset.motion !== "reduced" && Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : 0,
     easing: style.getPropertyValue("--motion-ease-out").trim() || "linear",
   };
 }

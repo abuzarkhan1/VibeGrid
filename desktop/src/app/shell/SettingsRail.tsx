@@ -53,11 +53,11 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
       <div
         ref={lockOverscroll}
         aria-label="Settings"
-        className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-none px-3 py-4"
+        className="rail-view flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-none px-2 py-4"
       >
         {settingsSectionsByGroup().map((group) => (
           <div key={group.id} className="flex flex-col gap-px">
-            <div className="px-2 pb-2 text-[11px] font-semibold tracking-wide text-content-muted">
+            <div className="px-2 pb-2 text-ui-xs font-semibold uppercase tracking-wide text-content-muted">
               {group.label}
             </div>
             {group.sections.map((item) => (
@@ -95,14 +95,14 @@ function NavRow({
       type="button"
       onClick={onClick}
       aria-current={active ? "true" : undefined}
-      className={`flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+      className={`flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
         active
           ? "bg-content/10 text-content"
           : "text-content-muted hover:bg-content/5 hover:text-content"
       }`}
     >
       <Icon className={`size-4 shrink-0 ${active ? "opacity-90" : "opacity-70"}`} strokeWidth={1.75} />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
+      <span className="min-w-0 flex-1 truncate text-ui font-medium leading-tight">
         {label}
       </span>
     </button>

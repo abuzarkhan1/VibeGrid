@@ -376,6 +376,7 @@ type Props = {
   onUsageLimitAccountChange?: (accountId: string) => void;
   providerAccountId?: string;
   onOpenFile?: (path: string) => void;
+  onHasAttachmentsChange?: (attached: boolean) => void;
   onDraftChange?: (text: string) => void;
   onRecallLastTurnReady?: (recall: () => void) => void;
   onEditingLastTurnChange?: (editing: boolean) => void;
@@ -514,6 +515,7 @@ export function Composer({
   onUsageLimitAccountChange,
   providerAccountId,
   onOpenFile,
+  onHasAttachmentsChange,
   onDraftChange,
   onRecallLastTurnReady,
   onEditingLastTurnChange,
@@ -609,6 +611,9 @@ export function Composer({
     if (!question) setQuestionExpanded(false);
   }, [question]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  useEffect(() => {
+    onHasAttachmentsChange?.(attachments.length > 0);
+  }, [attachments.length, onHasAttachmentsChange]);
   const [pasteError, setPasteError] = useState<string | null>(null);
   // Attachments routed to this session from outside the composer (a captured
   // screenshot today): consume whatever is queued, whenever it arrives.
@@ -672,7 +677,21 @@ export function Composer({
     loadComposerFrost,
     () => COMPOSER_FROST_DEFAULT,
   );
-  const controlsBeside = modelControls === "beside";
+  const [wideToolbar, setWideToolbar] = useState(true);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || modelControls !== "beside" || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      // An unlaid-out box reports 0; keep the wide default until it measures.
+      if (width <= 0) return;
+      // Leave room for small layout changes while a picker is open.
+      setWideToolbar((wide) => width >= (wide ? 600 : 632));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [modelControls]);
+  const controlsBeside = modelControls === "beside" && wideToolbar;
   const [notes, setNotes] = useState<Note[]>(() => peekNotes() ?? []);
   const [mention, setMention] = useState<MentionToken | null>(null);
   const [mentionActive, setMentionActive] = useState(0);
@@ -2258,7 +2277,7 @@ export function Composer({
   const workspaceBar = hideTopBar ? null : (
     <div
       data-composer-workspace
-      className="flex min-w-0 items-center gap-2.5 overflow-hidden px-2.5 pt-1.5 text-[11px] text-content-muted"
+      className="flex min-w-0 items-center gap-2.5 overflow-hidden px-2.5 pt-1.5 text-ui-xs text-content-muted"
     >
       {!remote && !hideProjectPicker ? (
         <CwdPicker
@@ -2392,7 +2411,7 @@ export function Composer({
       {failedTurn && onResume ? (
         <div
           data-failed-turn-banner
-          className="mb-1 flex items-center justify-between gap-2 rounded-md border border-state-danger/30 bg-state-danger/10 px-2.5 py-1.5 text-[11px] text-content/80"
+          className="mb-1 flex items-center justify-between gap-2 rounded-md border border-state-danger/30 bg-state-danger/10 px-2.5 py-1.5 text-ui-xs text-content/80"
         >
           <span>The last turn failed.</span>
           <button
@@ -2658,7 +2677,7 @@ export function Composer({
                   setQuestionExpanded(true);
                   requestAnimationFrame(() => ref.current?.focus());
                 }}
-                className="flex h-9 w-full items-center gap-2 rounded-[var(--composer-radius)] px-3 text-left text-[13px] text-content-muted hover:bg-content/5 hover:text-content/70"
+                className="flex h-9 w-full items-center gap-2 rounded-[var(--composer-radius)] px-3 text-left text-ui text-content-muted hover:bg-content/5 hover:text-content/70"
               >
                 <MessageSquare className="size-3.5 shrink-0" strokeWidth={1.6} />
                 <span className="min-w-0 flex-1 truncate">
@@ -2671,7 +2690,7 @@ export function Composer({
               className={questionPill ? "hidden" : "relative z-1"}
             >
               {fileDrag ? (
-                <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[inherit] bg-accent/8 text-[12px] text-content/70">
+                <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[inherit] bg-accent/8 text-ui-sm text-content/70">
                   Drop files to attach
                 </div>
               ) : null}
@@ -2713,7 +2732,7 @@ export function Composer({
                 ref={highlightRef}
                 aria-hidden
                 style={{ textIndent: modeIndent }}
-                className={`composer-highlight pointer-events-none absolute inset-0 max-h-40 overflow-hidden whitespace-pre-wrap wrap-break-word px-4 text-sm leading-5.5 text-content font-sans ${
+                className={`composer-highlight pointer-events-none absolute inset-0 max-h-40 overflow-hidden whitespace-pre-wrap wrap-break-word px-4 text-ui-lg leading-5.5 text-content font-sans ${
                   fieldPadding
                 }`}
               >
@@ -2730,10 +2749,10 @@ export function Composer({
                   data-testid="composer-prediction"
                   aria-hidden
                   style={{ textIndent: modeIndent }}
-                  className={`pointer-events-none absolute inset-0 max-h-40 overflow-hidden whitespace-pre-wrap wrap-break-word px-4 text-sm leading-5.5 text-content/40 line-clamp-3 font-sans ${fieldPadding}`}
+                  className={`pointer-events-none absolute inset-0 max-h-40 overflow-hidden whitespace-pre-wrap wrap-break-word px-4 text-ui-lg leading-5.5 text-content/40 line-clamp-3 font-sans ${fieldPadding}`}
                 >
                   {prediction}
-                  <kbd className="ml-1.5 inline-block rounded border border-stroke px-1 py-px align-baseline text-[10px] leading-4 text-content/40">
+                  <kbd className="ml-1.5 inline-block rounded border border-stroke px-1 py-px align-baseline text-ui-2xs leading-4 text-content/40">
                     Tab
                   </kbd>
                 </div>
@@ -2762,7 +2781,7 @@ export function Composer({
                 }
                 aria-label={inputAriaLabel ?? "Message the agent"}
                 disabled={disabled}
-                className={`composer-field scrollbar-none relative max-h-40 w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-4 text-sm leading-5.5 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap font-sans ${
+                className={`composer-field scrollbar-none relative max-h-40 w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-4 text-ui-lg leading-5.5 outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap font-sans ${
                   fieldPadding
                 }`}
                 onFocus={onFocus}
@@ -2800,7 +2819,7 @@ export function Composer({
             </div>
 
             {artifactsHint ? (
-              <p className="px-3 pt-1.5 text-[11px] leading-4 text-content-muted">
+              <p className="px-3 pt-1.5 text-ui-xs leading-4 text-content-muted">
                 {artifactsHint}
               </p>
             ) : null}
@@ -2808,7 +2827,7 @@ export function Composer({
             {dictation.error ? (
               <p
                 role="alert"
-                className="flex items-center gap-1 px-3 pb-1 text-[11px] text-state-danger"
+                className="flex items-center gap-1 px-3 pb-1 text-ui-xs text-state-danger"
               >
                 <span className="min-w-0 flex-1">{dictation.error}</span>
                 <button
@@ -2823,7 +2842,7 @@ export function Composer({
             ) : dictation.status !== "idle" ? (
               <p
                 role="status"
-                className="flex items-center gap-1.5 px-3 pb-1 text-[11px] text-content-muted"
+                className="flex items-center gap-1.5 px-3 pb-1 text-ui-xs text-content-muted"
               >
                 <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-state-danger" />
                 <span className="min-w-0 truncate">
@@ -2865,8 +2884,8 @@ export function Composer({
                     el.scrollLeft += e.deltaY;
                 }}
               >
-                <div className="flex w-full min-w-max items-center gap-1.5">
-                  <div className="flex shrink-0 items-center gap-1">
+                <div className="flex w-full min-w-0 items-center gap-1.5">
+                  <div className="flex min-w-0 items-center gap-1">
                     <ModelPicker
                       variant={compact ? "pill" : "ghost"}
                       modes={
@@ -2909,6 +2928,7 @@ export function Composer({
                   </div>
                   {!compact && harness !== "fx" ? (
                     <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                      <div className="composer-meter flex">
                       <ContextMeter
                         usage={context}
                         onCompact={
@@ -2918,6 +2938,7 @@ export function Composer({
                         }
                         compactDisabled={busy || disabled}
                       />
+                      </div>
                       <AccessPicker
                         variant="ghost"
                         value={runtimeMode}
@@ -2937,7 +2958,7 @@ export function Composer({
                   aria-label="Stop editing last message"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={exitEditMode}
-                  className="edit-last-turn-button flex h-6 shrink-0 items-center gap-1 rounded-full border border-current/20 px-2.5 text-[11px] font-medium transition-[background-color,color,border-color] hover:border-current/35 hover:bg-content/15 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="edit-last-turn-button flex h-6 shrink-0 items-center gap-1 rounded-full border border-current/20 px-2.5 text-ui-xs font-medium transition-[background-color,color,border-color] hover:border-current/35 hover:bg-content/15 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   <X className="size-3" strokeWidth={1.8} />
                   <span>Cancel edit</span>

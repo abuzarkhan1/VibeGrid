@@ -132,7 +132,7 @@ test("reopens a persisted general chat from recent chats", async ({ page }) => {
 test("a new general chat does not become a project", async ({ page }) => {
   await boot(page);
   await rail(page).getByRole("button", { name: "New session", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "New chat" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What would you like to build?" })).toBeVisible();
   await expect(rail(page).getByRole("region", { name: "Recent chats" })).toBeVisible();
   await expect(rail(page).locator('[data-project-card^="/fixture/chats/"]')).toHaveCount(0);
 });
@@ -269,7 +269,7 @@ test("search opens a conversation from a project the rail has not loaded", async
   );
 });
 
-test("opens saved connectors from Plugins instead of Settings", async ({
+test("opens saved connectors from the rail instead of Settings", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -295,9 +295,9 @@ test("opens saved connectors from Plugins instead of Settings", async ({
 
   await rail(page).getByRole("button", { name: "More tools" }).click();
   await rail(page)
-    .getByRole("button", { name: "Plugins", exact: true })
+    .getByRole("button", { name: "Connectors", exact: true })
     .click();
-  const plugins = page.getByRole("region", { name: "Plugins" });
+  const plugins = page.getByRole("region", { name: "Connectors" });
   await expect(plugins.getByText("Supabase", { exact: true })).toBeVisible();
   await expect(
     plugins.getByRole("button", { name: "Connect custom server" }),
@@ -309,7 +309,7 @@ test("opens saved connectors from Plugins instead of Settings", async ({
   await page.getByRole("menuitem", { name: /All settings/ }).click();
   await expect(page.getByRole("region", { name: "Settings" })).toBeVisible();
   await expect(
-    rail(page).getByRole("button", { name: "Connectors" }),
+    rail(page).locator('[aria-label="Settings"]').getByRole("button", { name: "Connectors" }),
   ).toHaveCount(0);
   await expect(
     rail(page).getByRole("button", { name: "MCP", exact: true }),
@@ -322,15 +322,15 @@ test("opens saved connectors from Plugins instead of Settings", async ({
   await expect(page.getByRole("region", { name: "PRs" })).toBeVisible();
 });
 
-test("switches between Plugins and Usage without showing both", async ({
+test("switches between Connectors and Usage without showing both", async ({
   page,
 }) => {
   await boot(page);
   await rail(page).getByRole("button", { name: "More tools" }).click();
   await rail(page)
-    .getByRole("button", { name: "Plugins", exact: true })
+    .getByRole("button", { name: "Connectors", exact: true })
     .click();
-  await expect(page.getByRole("region", { name: "Plugins" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Connectors" })).toBeVisible();
 
   await rail(page)
     .getByRole("button", { name: "Usage & Analytics", exact: true })
@@ -338,12 +338,12 @@ test("switches between Plugins and Usage without showing both", async ({
   await expect(
     page.getByRole("region", { name: "Usage & Analytics" }),
   ).toBeVisible();
-  await expect(page.getByRole("region", { name: "Plugins" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Connectors" })).toHaveCount(0);
 
   await rail(page)
-    .getByRole("button", { name: "Plugins", exact: true })
+    .getByRole("button", { name: "Connectors", exact: true })
     .click();
-  await expect(page.getByRole("region", { name: "Plugins" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Connectors" })).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Usage & Analytics" }),
   ).toHaveCount(0);
@@ -373,4 +373,25 @@ test("ships the Classic layout alone: no inset root and no layout picker", async
   await expect(
     settings.getByRole("button", { name: /Focused|Boxy/ }),
   ).toHaveCount(0);
+});
+
+test("browses recent sessions across projects without duplicate rows", async ({ page }) => {
+  await boot(page);
+  const browse = rail(page).getByRole("group", { name: "Browse sessions" });
+  await browse.getByText("Recent", { exact: true }).click();
+  const recent = rail(page).getByRole("region", { name: "Recent sessions" });
+  await expect(recent.getByText("Session 1", { exact: true })).toHaveCount(1);
+  await recent.getByText("Alpha planning", { exact: true }).click();
+  await expect(page.locator('[data-title-tab-active="true"]')).toContainText("Alpha planning");
+  await browse.getByText("By project").click();
+  await expect(chats(page, ALPHA)).toContainText("Alpha planning");
+});
+
+test("returns from review without losing the thread at narrow widths", async ({ page }) => {
+  await boot(page);
+  await page.setViewportSize({ width: 900, height: 620 });
+  const panel = page.locator("#workspace-panel");
+  await panel.getByRole("button", { name: "Back to chat" }).click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('[data-title-tab-active="true"]')).toContainText("Session 1");
 });

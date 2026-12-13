@@ -1,4 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useWorkspaceStyle } from "../../settings/model/workspaceStyle";
+import { loadComposerFrost, subscribeComposerFrost, COMPOSER_FROST_DEFAULT } from "../../settings/model/appearance";
+
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   CHARGE,
   FIELD,
@@ -38,6 +41,12 @@ const isInteractive = (target: EventTarget | null) =>
   target instanceof Element && !!target.closest(INTERACTIVE_SELECTOR);
 
 export function InkFieldBackground() {
+  const { texture, motion } = useWorkspaceStyle();
+  const frost = useSyncExternalStore(subscribeComposerFrost, loadComposerFrost, () => COMPOSER_FROST_DEFAULT);
+  return frost || texture || motion === "reduced" ? null : <InteractiveInk />;
+}
+
+function InteractiveInk() {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 

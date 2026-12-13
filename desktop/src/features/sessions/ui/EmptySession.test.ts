@@ -70,7 +70,8 @@ describe("EmptySession Home Screen", () => {
     });
 
     const heading = container.querySelector('[data-testid="empty-landing-heading"]');
-    expect(heading?.textContent).toBe("VibeGrid-Desktop-OpenSource");
+    expect(heading?.textContent).toBe("What should we work on?");
+    expect(container.textContent).toContain("VibeGrid-Desktop-OpenSource");
     expect(heading?.getAttribute("title")).toBeNull();
     expect(container.querySelector('[data-testid="empty-landing-path-eyebrow"]')).toBeNull();
     expect(container.querySelector('[data-testid="empty-landing-subtitle"]')).toBeNull();
@@ -88,7 +89,7 @@ describe("EmptySession Home Screen", () => {
     expect(container.querySelector("[data-landing-winter-atmosphere]")).toBeNull();
   });
 
-  it("shows New chat and Choose a project without extra pills when projectless", async () => {
+  it("shows a welcome prompt and Choose a project without extra pills when projectless", async () => {
     await act(async () => {
       root.render(
         createElement(EmptySession, {
@@ -104,7 +105,7 @@ describe("EmptySession Home Screen", () => {
     });
 
     const heading = container.querySelector('[data-testid="empty-landing-heading"]');
-    expect(heading?.textContent).toBe("New chat");
+    expect(heading?.textContent).toBe("What would you like to build?");
     expect(heading?.getAttribute("title")).toBeNull();
 
     const buttons = Array.from(container.querySelectorAll("button"));

@@ -136,13 +136,13 @@ export function Toggle({
         onChange(!on);
         playCue("switch");
       }}
-      className={`relative h-5 w-8 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`setting-switch relative h-5 w-8 shrink-0 rounded-full motion-safe:transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         on ? "bg-accent" : "bg-content/20"
       }`}
     >
       <span
-        className={`absolute top-0.5 size-4 rounded-full bg-white transition-[left] ${
-          on ? "left-3.5" : "left-0.5"
+        className={`absolute left-0.5 top-0.5 size-4 rounded-full shadow-sm motion-safe:transition-transform ${
+          on ? "translate-x-3 bg-accent-foreground" : "bg-white"
         }`}
       />
     </button>

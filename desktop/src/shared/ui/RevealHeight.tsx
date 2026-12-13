@@ -34,7 +34,7 @@ export function RevealHeight({
       return;
     }
     // Without motion there is no animation to end, so leave at once.
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+    if (document.documentElement.dataset.motion === "reduced" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
       setRendered(false);
   }, [open]);
 

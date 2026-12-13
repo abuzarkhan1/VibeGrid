@@ -64,19 +64,23 @@
         --theme-dark-lightness: 9%;
         --sidebar-opacity: 0.85;
         --background-lightness: var(--theme-dark-lightness);
-        --color-background-base: hsl(
-          var(--theme-hue) var(--theme-saturation) var(--background-lightness)
+        --canvas-tint: 214 36%;
+        --color-background-base: color-mix(
+          in srgb,
+          hsl(var(--theme-hue) var(--theme-saturation) var(--background-lightness)) 75%,
+          hsl(var(--canvas-tint) var(--background-lightness))
         );
       }
 
       html.theme-light {
-        --background-lightness: 97%;
+        --background-lightness: 91.5%;
+        --canvas-tint: 40 84%;
       }
 
       html.theme-glass,
       html.theme-glass body,
       html.theme-glass #boot-splash {
-        background: #040711;
+        background: #101212;
       }
 
       html,

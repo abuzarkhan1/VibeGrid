@@ -14784,14 +14784,13 @@ function Workspace({
     sameSessionSummaries,
   );
 
-  const generalSessionRows = useMemo(() => {
+  const recentSessionRows = useMemo(() => {
     const byId = new Map<string, SessionSummary>();
     for (const row of history) {
-      if (needsChatWorkspace(row.cwd) || isOwnChatWorkspace(row.cwd, row.id)) byId.set(row.id, row);
+      if (!row.orchestrationLeadId) byId.set(row.id, row);
     }
     for (const session of sessions) {
       if (session.inboxAsk || session.ephemeral || session.orchestrationLeadId) continue;
-      if (!needsChatWorkspace(session.cwd) && !isOwnChatWorkspace(session.cwd, session.id)) continue;
       const previous = byId.get(session.id);
       const live = summaryFromSession(session);
       byId.set(session.id, previous ? { ...live, archived: previous.archived, pinned: previous.pinned, updatedAt: previous.updatedAt } : live);
@@ -14799,6 +14798,11 @@ function Workspace({
     return [...byId.values()].filter((row) => !row.archived && !row.sidebarHidden)
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
   }, [history, sessions]);
+
+  const generalSessionRows = useMemo(
+    () => recentSessionRows.filter(row => needsChatWorkspace(row.cwd) || isOwnChatWorkspace(row.cwd, row.id)),
+    [recentSessionRows],
+  );
 
   const onToggleSessionSidebarMaximized = useCallback(() => {
     setSessionSidebarMaximized((value) => !value);
@@ -16436,6 +16440,8 @@ function Workspace({
     onFocus: onFocusPane,
     onClose: onClosePane,
     onCwdChange,
+    onOpenLandingProject: pickProject,
+    onGeneralChat: onNewGeneralSession,
     onBranchChange,
     onWorktreeChange: onComposerWorktreeChange,
     onRemoteSnapshot,
@@ -16947,6 +16953,7 @@ function Workspace({
       onNew={onNew}
       onNewGeneralSession={onNewGeneralSession}
       generalSessions={generalSessionRows}
+      recentSessions={recentSessionRows}
       generalHistoryError={generalHistoryError}
       onRetryGeneralHistory={() => setGeneralHistoryAttempt((attempt) => attempt + 1)}
       openSessions={openProjectSessions}
@@ -17011,7 +17018,7 @@ function Workspace({
               </div>
 
               <div className="contents">
-                <div className="contents">
+                <div className="chat-layout relative flex min-w-0 flex-1">
                   <div
                     data-workspace-surface
                     className={
@@ -17605,6 +17612,10 @@ function Workspace({
                     ) : null}
                     {settingsOpen ? (
                       <SettingsView
+                        saveStatus={persistence.status === "saved" ? null : (
+                          <PersistenceStatus inline status={persistence.status} pending={persistence.pending}
+                            onRetry={() => persistenceQueue.retry()} />
+                        )}
                         section={settingsSection}
                         anchor={settingsAnchor}
                         notificationProjectPath={notificationProjectPath}
@@ -17643,6 +17654,7 @@ function Workspace({
                     ) : null}
                   </div>
                   <div
+                    data-panel-host={sessionSidebarMaximized ? "maximized" : "docked"}
                     ref={setSessionPanelHost}
                     className={
                       sessionSidebarMaximized
@@ -17729,11 +17741,11 @@ function Workspace({
               onFocusSession={onOpenApprovalSession}
               onApproval={onApproval}
             />
-            <PersistenceStatus
+            {!settingsOpen && <PersistenceStatus
               status={persistence.status}
               pending={persistence.pending}
               onRetry={() => persistenceQueue.retry()}
-            />
+            />}
             <ReminderNotices
               reminders={sessionReminders.due}
               error={sessionReminders.error}

@@ -435,7 +435,25 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "theme",
     section: "appearance",
     label: "Theme",
-    keywords: "dark light system appearance mode",
+    keywords: "dark light system appearance mode glass wallpaper intensity sidebar opacity",
+  },
+  {
+    id: "ui-density",
+    section: "appearance",
+    label: "Density",
+    keywords: "workspace spacing compact standard roomy",
+  },
+  {
+    id: "ui-contrast",
+    section: "appearance",
+    label: "Contrast",
+    keywords: "workspace dividers secondary text",
+  },
+  {
+    id: "ui-motion",
+    section: "appearance",
+    label: "Motion",
+    keywords: "workspace reduced transitions animations",
   },
   {
     id: "accent-color",

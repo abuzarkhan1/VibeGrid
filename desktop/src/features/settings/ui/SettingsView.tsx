@@ -159,6 +159,7 @@ type Props = {
    * render there in place of the tabs and the page drops its own header row;
    * `null` means the slot hasn't mounted yet, so neither shows for a frame.
    */
+  saveStatus?: ReactNode;
   headerHost?: HTMLElement | null;
   onClose: () => void;
   /** Lets search jump to a setting that lives on another page. */
@@ -190,6 +191,7 @@ export function SettingsView({
   onCheckWorktreeRemoval,
   onDeleteWorktreeSessions,
   besideRail = false,
+  saveStatus,
   headerHost,
   onClose,
   onSelectSection,
@@ -391,6 +393,7 @@ export function SettingsView({
         </div>
       )}
 
+      {saveStatus ? <div className="flex justify-end px-4">{saveStatus}</div> : null}
       {section === "skills" ? (
         <SkillsPage
           key={cwd}

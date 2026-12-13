@@ -69,10 +69,10 @@ export function SessionReview({
           role="status"
           className="rounded-xl border border-content/6 bg-content/3 px-3 py-2.5"
         >
-          <p className="text-[12px] font-medium text-content/80">
+          <p className="text-ui-sm font-medium text-content/80">
             Couldn’t record changes
           </p>
-          <p className="mt-1 text-[11px] text-content-muted">{error}</p>
+          <p className="mt-1 text-ui-xs text-content-muted">{error}</p>
         </div>
       </div>
     );
@@ -115,12 +115,12 @@ export function SessionReview({
             <FileDiff className="size-4" strokeWidth={1.75} />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[12px] font-medium text-content/80">
+            <div className="truncate text-ui-sm font-medium text-content/80">
               <span title="Workspace changes recorded during the latest turn">
                 Changed {files.length} {files.length === 1 ? "file" : "files"}
               </span>
             </div>
-            <div className="flex items-center gap-1.5 font-sans text-[11px] font-semibold tabular-nums -mt-0.5">
+            <div className="flex items-center gap-1.5 font-sans text-ui-xs font-semibold tabular-nums -mt-0.5">
               <span className="text-diff-add-fg">
                 +{formatInteger(totals.additions)}
               </span>
@@ -141,7 +141,7 @@ export function SessionReview({
               }
               disabled={disabled || !canUndoAll}
               onClick={() => run("undo")}
-              className="h-7 rounded-md px-2.5 text-[11px] text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-35"
+              className="h-7 rounded-md px-2.5 text-ui-xs text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-35"
             >
               Undo
             </button>
@@ -150,7 +150,7 @@ export function SessionReview({
               title="Keep the recorded changes and dismiss this card"
               disabled={disabled}
               onClick={() => run("keep")}
-              className="h-7 rounded-md px-2.5 text-[11px] text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-35"
+              className="h-7 rounded-md px-2.5 text-ui-xs text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-35"
             >
               Keep
             </button>
@@ -159,7 +159,7 @@ export function SessionReview({
                 type="button"
                 title="Commit these changes"
                 onClick={() => onCommit({ sessionId, cwd })}
-                className="h-7 rounded-md px-2.5 text-[11px] text-content-muted hover:bg-content/8 hover:text-content"
+                className="h-7 rounded-md px-2.5 text-ui-xs text-content-muted hover:bg-content/8 hover:text-content"
               >
                 Commit
               </button>
@@ -168,7 +168,7 @@ export function SessionReview({
               type="button"
               title="Review changes"
               onClick={() => onOpenDiff(undefined, { sessionId, cwd })}
-              className="h-7 rounded-md bg-content/8 px-2.5 text-[11px] font-medium text-content/75 hover:bg-content/12 hover:text-content"
+              className="h-7 rounded-md bg-content/8 px-2.5 text-ui-xs font-medium text-content/75 hover:bg-content/12 hover:text-content"
             >
               Review
             </button>
@@ -195,7 +195,7 @@ export function SessionReview({
             type="button"
             aria-expanded={expanded}
             onClick={() => setExpanded((open) => !open)}
-            className="flex h-8 w-full items-center gap-1.5 border-t border-content/5 px-3 text-left text-[11px] text-content/45 hover:bg-content/5 hover:text-content/70"
+            className="flex h-8 w-full items-center gap-1.5 border-t border-content/5 px-3 text-left text-ui-xs text-content/45 hover:bg-content/5 hover:text-content/70"
           >
             {expanded ? (
               <ChevronDown className="size-3.5" strokeWidth={1.75} />
@@ -341,7 +341,7 @@ function FileRow({
       className="flex h-8 w-full min-w-0 items-center gap-2 px-3 text-left text-content/65 hover:bg-content/5 hover:text-content"
     >
       <FileTypeIcon name={name} isDir={false} size={15} />
-      <span className="min-w-0 flex-1 truncate font-mono text-[12px]">
+      <span className="min-w-0 flex-1 truncate font-mono text-ui-sm">
         {file.relative}
       </span>
       <DiffCounts file={file} />
@@ -354,14 +354,14 @@ function DiffCounts({ file }: { file: CheckpointFile }) {
     return (
       <span
         title="This older checkpoint has no exact before/after diff"
-        className="shrink-0 text-[11px] font-medium text-content-muted"
+        className="shrink-0 text-ui-xs font-medium text-content-muted"
       >
         Diff unavailable
       </span>
     );
   }
   return (
-    <span className="flex shrink-0 gap-2 font-sans text-[11px] font-semibold tabular-nums">
+    <span className="flex shrink-0 gap-2 font-sans text-ui-xs font-semibold tabular-nums">
       <span className="text-diff-add-fg">+{formatInteger(file.additions)}</span>
       <span className="text-diff-del-fg">-{formatInteger(file.deletions)}</span>
     </span>
