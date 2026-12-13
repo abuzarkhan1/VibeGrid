@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./chat.css";
 @import "./workspace.css";
+@import "./settingsGlass.css";
 @source not "../../orca";
 @source "../../node_modules/streamdown/dist/*.js";
 @source "../../node_modules/@streamdown/code/dist/*.js";
@@ -3594,23 +3595,11 @@ html.theme-light .mono-pill {
   animation: zen-thinking-pulse 1.8s ease-in-out infinite;
 }
 
-@keyframes zen-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* The dashed ring on a running tool turns slowly, so the line reads as live. */
-.zen-tool-spin {
-  animation: zen-spin 3.6s linear infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .agent-markdown.word-fading [data-word-fade],
   .zen-phase-step[data-entering],
   .zen-phase-step[data-entering]::before,
   .zen-phase-step[data-entering]::after,
-  .zen-tool-spin,
   .zen-thinking-pulse {
     animation: none;
   }

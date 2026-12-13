@@ -52,7 +52,7 @@ export function Group({
     <section
       id={id ? settingDomId(id) : undefined}
       data-setting-id={id}
-      className="grid gap-3 border-b border-content/10 py-7 last:border-b-0 @min-[720px]/settings:grid-cols-[minmax(0,0.34fr)_minmax(0,1fr)] @min-[720px]/settings:gap-8"
+      className="settings-group grid gap-3 border-b border-content/10 py-7 last:border-b-0 @min-[720px]/settings:grid-cols-[minmax(0,0.34fr)_minmax(0,1fr)] @min-[720px]/settings:gap-8"
     >
       <div className="flex items-start gap-4 @min-[720px]/settings:pt-3.5">
         <div className="min-w-0 flex-1">

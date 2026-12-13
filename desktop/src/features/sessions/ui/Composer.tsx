@@ -3205,7 +3205,7 @@ export function ComposerAction({
         title="Stop"
         aria-label="Stop"
         onClick={onStop}
-        className="grid size-7.5 shrink-0 place-items-center rounded-full bg-content/[.10] text-state-danger transition-colors hover:bg-content/[.16]"
+        className="composer-stop grid size-7.5 shrink-0 place-items-center rounded-full"
       >
         <Square className="size-2.5 fill-current rounded-[2px]" strokeWidth={0} />
       </button>

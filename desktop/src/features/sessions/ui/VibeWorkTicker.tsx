@@ -8,7 +8,6 @@ import {
   Terminal,
   Wrench,
 } from "../../../shared/ui/icons";
-import { Shimmer } from "../../../shared/ui/Shimmer";
 import type { MonoWorkStatus } from "../model/vibeWorkStatus";
 
 const TICK_MS = 340;
@@ -121,9 +120,9 @@ function StatusRow({
         />
       ) : null}
       {status.active ? (
-        <Shimmer className="min-w-0 truncate font-sans text-sm" duration={1.6}>
+        <span className="min-w-0 truncate font-sans text-sm text-content">
           {status.label}
-        </Shimmer>
+        </span>
       ) : (
         <span className="min-w-0 truncate font-sans text-sm text-content-muted transition-colors duration-200 group-hover/mono-work:text-content/80">
           {status.label}

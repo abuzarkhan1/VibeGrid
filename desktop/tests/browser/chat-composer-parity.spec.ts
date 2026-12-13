@@ -40,17 +40,19 @@ test("keeps the work label steady and limits animation to active work", async ({
   const prompt = { id: "user", role: "user", text: "Go", startedAt: Date.now() - 5000 };
   await replay(page, [prompt], true);
   const row = pane.locator(".chat-activity-line");
-  const spinner = row.locator('svg[class*="animate-spin"]');
+  const orb = row.locator("[data-orb]");
   const clock = row.locator("[data-work-elapsed]");
   await expect(row).toContainText(/Opus.*Working/);
   await expect(row.locator(".shimmer-text")).toHaveCount(0);
-  await expect(spinner).toHaveCSS("animation-name", "spin");
+  await expect(orb).toHaveAttribute("data-orb", "working");
+  await expect(orb).toHaveAttribute("data-paused", "false");
+  await expect(orb.locator("canvas")).toBeVisible();
   const time = await clock.textContent();
   await expect(clock).not.toHaveText(time!);
   await expect(pane.getByRole("status").filter({ hasText: /^Working$/ })).toHaveCount(1);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(spinner).toHaveCSS("animation-name", "none");
+  await expect(orb).toHaveAttribute("data-paused", "true");
 
   await replay(page, [prompt, {
     id: "approval",
@@ -60,7 +62,8 @@ test("keeps the work label steady and limits animation to active work", async ({
     tool: { kind: "shell", status: "pending" },
   }], true);
   await expect(row).toHaveText("Waiting for approval");
-  await expect(spinner).toHaveCount(0);
+  await expect(orb).toHaveAttribute("data-orb", "listening");
+  await expect(orb).toHaveAttribute("data-paused", "true");
   await expect(clock).toHaveCount(0);
 
   await replay(page, [
@@ -68,7 +71,7 @@ test("keeps the work label steady and limits animation to active work", async ({
     { id: "answer", role: "assistant", text: "Done." },
   ]);
   await expect(row).toContainText("Worked for 24s");
-  await expect(spinner).toHaveCount(0);
+  await expect(orb).toHaveCount(0);
 });
 
 test("anchors the empty-landing composer to the bottom of the pane", async ({
@@ -338,4 +341,28 @@ test("keeps context usage next to the model picker and opens the provider readin
   await expect.poll(() =>
     pane.locator(".composer-toolbar").evaluate((element) => element.scrollWidth - element.clientWidth),
   ).toBe(0);
+});
+
+test("one orb follows thinking, research and writing without moving the final answer", async ({ page }) => {
+  const pane = await openLanding(page);
+  const prompt = { id: "question", role: "user", text: "Review the settings.", startedAt: Date.now() - 5000 };
+  const thought = { id: "reason", role: "reasoning", text: "Inspect the settings styles.", streaming: true };
+  const read = { id: "read", role: "tool", text: "Read styles.css", tool: { kind: "read", status: "running" } };
+  const reply = { id: "summary", role: "assistant", text: "The settings are readable.", streaming: true };
+  const orb = pane.locator("[data-orb]");
+  await replay(page, [prompt, thought], true);
+  await expect(orb).toHaveAttribute("data-orb", "solving");
+  await expect(pane.getByText("Thinking…", {exact:true})).toHaveCount(0);
+  await replay(page, [prompt, thought, read], true);
+  await expect(orb).toHaveAttribute("data-orb", "searching");
+  const completed = { ...read, tool: { ...read.tool, status: "completed" } };
+  await replay(page, [prompt, thought, completed, reply], true);
+  await expect(orb).toHaveAttribute("data-orb", "composing");
+  const answer = pane.getByText(reply.text, { exact: true });
+  await expect(answer).toBeVisible();
+  const before = await answer.boundingBox();
+  await replay(page, [{...prompt, durationMs: 5000}, thought, completed, {...reply, streaming:false}]);
+  await expect(orb).toHaveCount(0);
+  await expect(answer).toBeVisible();
+  expect(Math.abs((await answer.boundingBox())!.y - before!.y)).toBeLessThan(2);
 });

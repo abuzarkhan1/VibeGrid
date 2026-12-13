@@ -1,12 +1,6 @@
 import { useState } from "react";
-import {
-  isFeatureRelease,
-  releaseNotesForVersion,
-  releaseNotesTitle,
-} from "../model/releaseNotes";
-import { AgentMarkdown } from "../../features/sessions/ui/AgentMarkdown";
-import { Sparkles } from "../../shared/ui/icons";
-import { AnnouncementSheet } from "./AnnouncementSheet";
+import { presentReleaseNotes } from "../model/releaseNotes";
+import { ReleaseDialog, ReleaseMarkdown } from "../shell/WhatsNewDialog";
 import {
   markAnnouncementSeen,
   shouldShowAnnouncement,
@@ -15,11 +9,33 @@ import {
 type Props = {
   version: string | null;
   onOpenNotes?: (version: string) => void;
-  /** The changelog to read; the bundled one unless a test supplies its own. */
   changelog?: string;
 };
 
-/** Announces the release notes of the running version once per version. */
+// Short, hand-edited introductions are optional. Releases without one use
+// the bundled Markdown, including links and any upgrade instructions.
+const highlights: Partial<Record<string, readonly [string, string][]>> = {
+  "0.17.6": [
+    [
+      "Appearance",
+      "Adjust spacing, contrast and motion in Settings. Fine-tune the wallpaper and sidebar in Liquid Glass.",
+    ],
+    [
+      "Sidebar",
+      "Switch between Chat and Bot. Recent groups chats by date and keeps pinned sessions at the top.",
+    ],
+    [
+      "New sessions",
+      "Choose a project, then open Suggestions to explore code, review changes or plan a feature.",
+    ],
+    [
+      "Composer",
+      "Model controls fit smaller panes. You’ll get a warning if switching projects could drop attachments.",
+    ],
+    ["Saving settings", "If your preferences don’t save, retry in Settings."],
+  ],
+};
+
 export function WhatsNewAnnouncement({
   version,
   onOpenNotes,
@@ -27,41 +43,42 @@ export function WhatsNewAnnouncement({
 }: Props) {
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (!version) return null;
-  const notes = releaseNotesForVersion(version, changelog);
-  if (!notes) return null;
-  const id = `whats-new:${notes.source.version}`;
+  const notes = presentReleaseNotes(version, changelog);
+  if (!notes?.markdown) return null;
+  const id = `whats-new:${notes.version}`;
   if (dismissed === id || !shouldShowAnnouncement(id)) return null;
 
   const dismiss = () => {
     markAnnouncementSeen(id);
     setDismissed(id);
   };
+  const items = changelog === undefined ? highlights[notes.version] : undefined;
 
   return (
-    <AnnouncementSheet
-      hero={<Sparkles className="size-7" strokeWidth={1.5} />}
-      title={releaseNotesTitle(notes.source.version)}
-      description="Highlights from this release."
-      details={
-        <AgentMarkdown
-          className="whats-new-md"
-          text={notes.markdown}
-          streaming={false}
-        />
+    <ReleaseDialog
+      version={notes.version}
+      date={notes.date}
+      onClose={dismiss}
+      onOpenNotes={
+        onOpenNotes &&
+        (() => {
+          dismiss();
+          onOpenNotes(notes.version);
+        })
       }
-      presentation={
-        isFeatureRelease(notes.source.version) ? "feature" : "sheet"
-      }
-      confirmLabel={onOpenNotes ? "Read full notes" : undefined}
-      onConfirm={
-        onOpenNotes
-          ? () => {
-              dismiss();
-              onOpenNotes(notes.source.version);
-            }
-          : undefined
-      }
-      onDismiss={dismiss}
-    />
+    >
+      {items ? (
+        <dl className="release-highlights">
+          {items.map(([topic, detail]) => (
+            <div key={topic}>
+              <dt>{topic}</dt>
+              <dd>{detail}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <ReleaseMarkdown markdown={notes.markdown} />
+      )}
+    </ReleaseDialog>
   );
 }

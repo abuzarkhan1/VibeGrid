@@ -24,6 +24,8 @@ export function useReplyReflowAnchor(
     let width = scroller.clientWidth;
     let anchor = following.current ? undefined : retained.current;
     let frame = 0;
+    let settleFrame = 0;
+    let reflowUntil = 0;
     // The activation effect restores the cached native offset before this
     // hook runs. Its queued scroll event must not replace the retained glyph
     // before the first resize delivery can restore that glyph's position.
@@ -102,7 +104,7 @@ export function useReplyReflowAnchor(
       // unless input identifies this scroll as the reader's own movement.
       if (
         anchor &&
-        layoutTransitionActive() &&
+        (settleFrame || now < reflowUntil || layoutTransitionActive()) &&
         !draggingScroll &&
         !waitingForScroll &&
         now >= manualUntil
@@ -151,31 +153,7 @@ export function useReplyReflowAnchor(
       )
         manualScroll();
     };
-    const resize = new ResizeObserver(() => {
-      const next = scroller.clientWidth;
-      if (!next || !scroller.isConnected) return;
-      const reflow = next !== width;
-      if (reflow && anchor) {
-        // A wheel's pending capture must not choose a different character
-        // after the divider has already changed the line wrapping.
-        manualUntil = 0;
-        waitingForScroll = false;
-        if (frame) cancelAnimationFrame(frame);
-        frame = 0;
-      } else if (
-        (draggingScroll ||
-          waitingForScroll ||
-          performance.now() < manualUntil) &&
-        (adjustments.current == null ||
-          Math.abs(scroller.scrollTop - adjustments.current) > 0.5) &&
-        Math.abs(scroller.scrollTop - measuredTop) > 0.5
-      ) {
-        // Only an offset change belongs to the gesture. Streaming can reflow
-        // after the reader stops, while the input's quiet window is still open.
-        capture();
-        width = next;
-        return;
-      }
+    const restoreCharacter = () => {
       if (!following.current && anchor?.message.isConnected) {
         // Markdown can merge text into a surviving node during word-fade
         // cleanup. Resolve the saved character even if that node stayed
@@ -207,6 +185,53 @@ export function useReplyReflowAnchor(
           }
         }
       }
+    };
+    const resize = new ResizeObserver(() => {
+      const next = scroller.clientWidth;
+      if (!next || !scroller.isConnected) return;
+      const reflow = next !== width;
+      if (reflow && anchor) {
+        // Scroll events can trail the last frame of an editor slide.
+        reflowUntil = performance.now() + 180;
+        // A wheel's pending capture must not choose a different character
+        // after the divider has already changed the line wrapping.
+        manualUntil = 0;
+        waitingForScroll = false;
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+      } else if (
+        (draggingScroll ||
+          waitingForScroll ||
+          performance.now() < manualUntil) &&
+        (adjustments.current == null ||
+          Math.abs(scroller.scrollTop - adjustments.current) > 0.5) &&
+        Math.abs(scroller.scrollTop - measuredTop) > 0.5
+      ) {
+        // Only an offset change belongs to the gesture. Streaming can reflow
+        // after the reader stops, while the input's quiet window is still open.
+        capture();
+        width = next;
+        return;
+      }
+      restoreCharacter();
+      if (reflow && anchor && !following.current && !settleFrame) {
+        // WebKit can clamp the native scroll position *after* resize delivery.
+        // Recheck once after layout, unless the reader has taken control.
+        settleFrame = requestAnimationFrame(() => {
+          settleFrame = 0;
+          if (
+            !scroller.isConnected ||
+            scroller.clientWidth !== width ||
+            draggingScroll ||
+            waitingForScroll ||
+            performance.now() < manualUntil
+          )
+            return;
+          // Line wrapping can change even when the scroll offset does not.
+          restoreCharacter();
+          measuredTop = scroller.scrollTop;
+        });
+      }
       width = next;
       measuredTop = scroller.scrollTop;
       // Other transcript observers can also adjust the offset in this resize
@@ -230,6 +255,7 @@ export function useReplyReflowAnchor(
     document.addEventListener("pointerup", pointerUp, { passive: true });
     if (!anchor) schedule();
     return () => {
+      if (settleFrame) cancelAnimationFrame(settleFrame);
       retained.current = anchor;
       resize.disconnect();
       scroller.removeEventListener("scroll", onScroll);

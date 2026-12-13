@@ -24,30 +24,30 @@ const nearPalette = (color: string) => {
   );
 };
 
-async function openLanding(page: Page, reduced = false) {
+async function openLanding(page: Page, reduced = false, ascii = false) {
   await page.emulateMedia({
     reducedMotion: reduced ? "reduce" : "no-preference",
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((ascii) => {
     localStorage.clear();
-    localStorage.setItem("vibegrid.composerFrost", "0");
+    if (!ascii) localStorage.setItem("vibegrid.composerFrost", "0");
     Math.random = () => 0.5;
-  });
+  }, ascii);
   await page.goto("/tests/browser/session-pane.html");
   await page.waitForFunction(() => "setReplayBlocks" in window);
-  await page.evaluate(() => {
+  await page.evaluate(async (ascii) => {
+    const path = "/src/features/settings/model/appearance.ts";
+    (await import(path)).applyThemePreference(ascii ? "dark" : "glass");
     document.getElementById("root")!.style.width = "1000px";
     (
       window as unknown as {
         setReplayBlocks(blocks: unknown[], busy: boolean): void;
       }
     ).setReplayBlocks([], false);
-  });
-  await expect(
-    page.getByTestId("empty-landing-heading"),
-  ).toBeVisible();
+  }, ascii);
+  await expect(page.getByTestId("empty-landing-heading")).toBeVisible();
   const canvas = page.locator("[data-ink-field] canvas");
-  if (!reduced) {
+  if (!reduced && !ascii) {
     // Heading visibility can precede the greeting's first animation-frame
     // paint. Observe that paint so a later sleep check cannot pass on a canvas
     // that has only ever been blank.
@@ -103,9 +103,7 @@ async function frame(canvas: Locator) {
 }
 
 async function paneBox(page: Page) {
-  const box = await page
-    .locator('[data-session-drop="replay"]')
-    .boundingBox();
+  const box = await page.locator('[data-session-drop="replay"]').boundingBox();
   return box!;
 }
 
@@ -162,13 +160,15 @@ test("holding charges a vortex and release bursts it", async ({ page }) => {
   await page.mouse.down();
   await page.waitForTimeout(700);
   await expect
-    .poll(async () => (await inkPixels(canvas)).count, { intervals: [100, 200] })
+    .poll(async () => (await inkPixels(canvas)).count, {
+      intervals: [100, 200],
+    })
     .toBeGreaterThan(0);
   const charged = await frame(canvas);
   await page.mouse.up();
-  await expect.poll(() => frame(canvas), { intervals: [50, 100] }).not.toBe(
-    charged,
-  );
+  await expect
+    .poll(() => frame(canvas), { intervals: [50, 100] })
+    .not.toBe(charged);
 });
 
 test("reduced motion keeps the field off and leaves typing alone", async ({
@@ -322,4 +322,42 @@ test("preserves custom project and global wallpaper precedence", async ({
     appearance.saveChatBackgroundPath("/global-wallpaper.png");
   });
   await expect(canvas).toHaveCount(0);
+});
+
+test("Dark ASCII trail and pane-wide wave coexist with frost and follow theme changes", async ({
+  page,
+}) => {
+  const canvas = await openLanding(page, false, true);
+  await expect(page.locator('[data-ink-field="ascii"]')).toBeVisible();
+  await expect(page.locator("[data-composer-winter-crown]")).toBeAttached();
+  await stir(page);
+  await expect
+    .poll(async () => (await inkPixels(canvas)).count)
+    .toBeGreaterThan(0);
+  await waitForSleep(canvas);
+  await page.mouse.click(60, 80);
+  await expect
+    .poll(
+      () =>
+        canvas.evaluate((el: HTMLCanvasElement) =>
+          el
+            .getContext("2d")!
+            .getImageData(el.width * 0.8, 0, el.width * 0.2, el.height)
+            .data.some((byte, i) => i % 4 === 3 && byte > 0),
+        ),
+      { intervals: [40, 60] },
+    )
+    .toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await stir(page);
+  await expect.poll(async () => (await inkPixels(canvas)).count).toBe(0);
+  for (const theme of ["light", "glass", "dark"]) {
+    await page.evaluate(async (theme) => {
+      const path = "/src/features/settings/model/appearance.ts";
+      (await import(path)).applyThemePreference(theme);
+    }, theme);
+    await expect(page.locator('[data-ink-field="ascii"]')).toHaveCount(
+      theme === "dark" ? 1 : 0,
+    );
+  }
 });

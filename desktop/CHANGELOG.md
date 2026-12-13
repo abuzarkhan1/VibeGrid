@@ -1,5 +1,18 @@
 # VibeGrid Desktop changelog
 
+## [0.17.7] - 2026-12-13
+
+### Desktop
+
+- The transcript's live status now shows an activity orb that reflects the running step: searching, editing, running a command, thinking or writing, and it pauses while waiting for approval.
+- On dark themes the composer background is an interactive ASCII ink field whose ripples respect reduced motion, forced colors and higher contrast.
+- What's New is a redesigned release dialog with highlights, a full-notes view, and a wallpaper masthead.
+- Liquid Glass settings get a frosted reading surface, and pane slides finish quickly at narrow widths.
+
+### Fixes
+
+- The transcript keeps its reading position while a file pane opens or closes instead of jumping during the slide.
+
 ## [0.17.6] - 2026-12-13
 
 ### Desktop

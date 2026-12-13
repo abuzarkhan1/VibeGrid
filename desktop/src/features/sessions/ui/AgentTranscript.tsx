@@ -7,7 +7,6 @@ import {
   FilePlusCorner,
   GitBranch,
   ListBullet,
-  LoaderCircle,
   Minus,
   Pencil,
   PenLine,
@@ -68,7 +67,8 @@ import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import { ArtifactCard } from "../../artifacts/ui/ArtifactCard";
 import { artifactCards } from "../../artifacts/artifacts";
 
-import { TerminalSpinner } from "./TerminalSpinner";
+import { ActivityOrb, activityOrbs } from "./ActivityOrb";
+import type { OrbState } from "thinking-orbs";
 import { Popover } from "../../../shared/ui/Popover";
 import { ProjectDot } from "../../projects/ui/ProjectDot";
 import type { VibeLook } from "../../vibes/model/vibe";
@@ -101,7 +101,6 @@ import { legacyTaskListFromText } from "../model/taskList";
 import { resolveModel } from "../model/models";
 import { harnessForTurn } from "../model/secondOpinion";
 import { TranscriptTurnCache } from "../model/transcriptTurnCache";
-import { Shimmer } from "../../../shared/ui/Shimmer";
 import {
   PROVIDER_ACCOUNT_PROVIDERS,
   providerAccountLabel,
@@ -168,6 +167,7 @@ import {
   subagentModelName,
   subagentName,
   subagentReport,
+  toolCategory,
   toolCallLabel,
   toolCallState,
   turnCopyText,
@@ -524,11 +524,15 @@ function AgentTranscriptComponent({
       // queued event from a previous pin must not unpin (or re-pin) the view.
       // A taller viewport or shorter transcript can also clamp the previous
       // offset to the new bottom; that is a layout adjustment, not a scroll up.
-      stickToBottom.current = followsAfterScroll(
-        el,
-        lastScrollTop.current,
-        stickToBottom.current,
-      );
+      // A file pane slide can temporarily shrink the scroll range all the
+      // way to the reader. Only a gesture should resume following mid-slide.
+      if (!layoutTransitionActive() || pointerScrolling.current || wasFollowing) {
+        stickToBottom.current = followsAfterScroll(
+          el,
+          lastScrollTop.current,
+          wasFollowing,
+        );
+      }
       lastScrollTop.current = el.scrollTop;
       distanceFromBottom.current = distance;
       if (stickToBottom.current && !wasFollowing) refreshChatMotion.current?.();
@@ -1360,27 +1364,24 @@ function AgentTranscriptComponent({
           // its own row, which says who is working and how it went, so saying
           // it again here would be two lines telling the same story.
           const workingLine = live && !inlineWork && !habit && !standaloneReply;
-          const liveStatus = workingLine
-            ? waitingForApproval
-              ? managed
-                ? "Waiting for orchestrator"
-                : pendingQuestion
-                  ? "Waiting for answers"
-                  : "Waiting for approval"
-              : backgroundTasks?.length
-                ? backgroundLabel(backgroundTasks)
-                : workSummaryLine(turn.filter((block) => block.role === "tool"), true)
+          const activity = workingLine
+            ? liveActivity(
+                turn,
+                waitingForApproval,
+                managed,
+                pendingQuestion,
+                backgroundTasks,
+              )
             : undefined;
-          const turnStatus =
-            liveStatus && liveStatus !== "Thinking" ? liveStatus : "Working";
           const foldTitle: ReactNode =
             habit || standaloneReply ? (
               (agentName ?? habit?.name)
-            ) : workingLine ? (
+            ) : activity ? (
               <LiveFoldTitle
                 startedAt={startedAt}
                 paused={waitingForApproval}
-                status={turnStatus}
+                status={activity.status}
+                state={activity.state}
                 background={backgroundTasks}
                 modelName={turnModelName}
               />
@@ -1483,10 +1484,9 @@ function AgentTranscriptComponent({
                   onOpenDiff={onOpenDiff}
                 />
               ) : itemIndex === initialThinkingAt ? (
-                <InitialThinking
-                  key={item.blocks[0].id}
-                  live={visible && !settled}
-                />
+                activity ? null : (
+                  <InitialThinking key={item.blocks[0].id} live={live} />
+                )
               ) : (
                 <ActivityPhases
                   key={item.blocks[0].id}
@@ -1624,9 +1624,10 @@ function AgentTranscriptComponent({
                   harness={turnHarness}
                   agentColor={agentColor}
                   live={live}
+                  activeRow={!!activity}
                   announcement={
-                    workingLine
-                      ? turnStatus
+                    activity
+                      ? activity.status
                       : settled && durationMs != null && typeof foldTitle === "string"
                         ? foldTitle
                         : undefined
@@ -1975,56 +1976,97 @@ function DaySeparator({ at }: { at: number }) {
 }
 
 /** Placeholder for private reasoning before the first assistant text arrives. */
-function InitialThinking({
-  live,
-  embedded = false,
-}: {
-  live: boolean;
-  embedded?: boolean;
-}) {
+function InitialThinking({ live }: { live: boolean }) {
   return (
-    <div
-      className={`min-w-0 pt-3 pb-1 font-sans text-sm text-content-muted ${embedded ? "" : "px-4"}`}
-    >
-      {live ? <Shimmer duration={1.6}>Thinking…</Shimmer> : "Thinking…"}
+    <div className="flex min-w-0 items-center gap-2 px-4 pt-3 pb-1 font-sans text-sm text-content-muted">
+      {live && <ActivityOrb state="solving" />}
+      Thinking…
     </div>
   );
 }
 
-/** Only the activity icon moves. The label and clock stay readable. */
+/** Follow the currently running call, never a past tool from earlier in the turn. */
+function liveActivity(
+  turn: Block[],
+  waiting: boolean,
+  managed: boolean,
+  question: boolean,
+  tasks?: string[],
+): { status: string; state: OrbState } {
+  if (waiting) {
+    return {
+      status: managed
+        ? "Waiting for orchestrator"
+        : question
+          ? "Waiting for answers"
+          : "Waiting for approval",
+      state: "listening",
+    };
+  }
+  const running = turn.filter(
+    (block) => block.role === "tool" && toolCallState(block) === "pending",
+  );
+  if (running.length) {
+    const kind = toolCategory(running[running.length - 1]);
+    return {
+      status: workSummaryLine(running, true),
+      state: activityOrbs[kind],
+    };
+  }
+  for (let index = turn.length - 1; index >= 0; index--) {
+    const block = turn[index];
+    if (block.role === "user" || block.role === "tool") break;
+    if (block.streaming && isProseBlock(block))
+      return { status: "Writing reply", state: "composing" };
+    if (isThinkingBlock(block)) return { status: "Thinking", state: "solving" };
+  }
+  if (tasks?.length)
+    return { status: backgroundLabel(tasks), state: "weaving" };
+  return { status: "Working", state: "working" };
+}
+
 function LiveFoldTitle({
   startedAt,
   paused,
   status,
+  state,
   background,
   modelName,
 }: {
   startedAt?: number;
   paused: boolean;
   status: string;
+  state: OrbState;
   background?: string[];
   modelName?: string;
 }) {
   const elapsed = formatElapsed(useElapsedFrom(startedAt, paused));
-  if (paused) return <span className="font-sans text-sm">{status}</span>;
-
   const name = modelName?.trim();
+  const compact = state === "composing" || paused;
   return (
     <span
-      className="flex min-w-0 items-center gap-1.5 font-sans text-sm"
+      className="turn-progress font-sans"
+      data-compact={compact}
       title={background?.length ? background.join("\n") : undefined}
     >
-      <span className="min-w-0 truncate" title={name}>
-        {name ? `${name} · ${status}` : status}
+      <ActivityOrb state={state} large={!compact} />
+      <span className="turn-progress-copy">
+        {name && !paused && (
+          <span className="turn-model truncate" title={name}>
+            {name}
+          </span>
+        )}
+        <span className="turn-progress-detail">
+          <span className="truncate" key={status} title={status}>
+            {status}
+          </span>
+          {!paused && elapsed ? (
+            <span className="shrink-0" data-work-elapsed>
+              {elapsed}
+            </span>
+          ) : null}
+        </span>
       </span>
-      <LoaderCircle
-        aria-hidden="true"
-        className="size-3 shrink-0 motion-safe:animate-spin"
-        strokeWidth={1.75}
-      />
-      {elapsed ? (
-        <span className="shrink-0" data-work-elapsed>{elapsed}</span>
-      ) : null}
     </span>
   );
 }
@@ -3180,6 +3222,7 @@ function WorkFoldLine({
   harness,
   agentColor,
   live = false,
+  activeRow,
   announcement,
   expandable,
   open,
@@ -3190,6 +3233,7 @@ function WorkFoldLine({
   harness?: HarnessId;
   agentColor?: Props["agentColor"];
   live?: boolean;
+  activeRow: boolean;
   announcement?: string;
   expandable: boolean;
   open: boolean;
@@ -3197,7 +3241,7 @@ function WorkFoldLine({
 }) {
   const content = (
     <>
-      {agentColor ? (
+      {activeRow ? null : agentColor ? (
         <ProjectDot color={agentColor.color} className="size-3.5 shrink-0" />
       ) : harness ? (
         <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
@@ -3214,7 +3258,7 @@ function WorkFoldLine({
       ) : null}
     </>
   );
-  const row = `chat-activity-line ${open ? "zen-fold-drop" : ""}`;
+  const row = `chat-activity-line ${activeRow ? "turn-live" : ""} ${open ? "zen-fold-drop" : ""}`;
 
   return (
     <>
@@ -3279,7 +3323,7 @@ const ActivityPhases = memo(function ActivityPhases({
   const phases = useMemo(() => buildActivityPhases(blocks), [blocks]);
 
   return (
-    <div className={`flex min-w-0 flex-col gap-1 ${padded ? "px-4" : ""}`}>
+    <div className={`turn-steps flex min-w-0 flex-col gap-1 ${padded ? "px-4" : ""}`}>
       {phases.map((phase, index) => (
         <ActivityPhaseGroup
           key={phase.id}
@@ -3520,7 +3564,10 @@ function MonoTurnHeader({
     <ActivityPhaseIcon kind={status.kind} />
   );
   const ticker = (
-    <MonoWorkTicker status={{ ...status, active: live }} showIcon={false} />
+    <div className="flex min-w-0 items-center gap-2">
+      {live && <ActivityOrb state={status.key === "question" || status.key.startsWith("approval:") ? "listening" : activityOrbs[status.kind]} />}
+      <MonoWorkTicker status={{ ...status, active: live }} showIcon={false} />
+    </div>
   );
   return (
     <div
@@ -3860,9 +3907,9 @@ function ActivityPhaseGroup({
   }
 
   const label = active ? (
-    <Shimmer className="min-w-0 truncate font-sans text-sm" duration={1.6}>
+    <span className="min-w-0 truncate font-sans text-sm font-medium text-content">
       {title}
-    </Shimmer>
+    </span>
   ) : (
     // Dimmed to sit with the icons: the work is chrome around the answer, and
     // only the answer reads at full strength.
@@ -4183,12 +4230,9 @@ function SubagentPanel({
   const label = (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
       {active ? (
-        <Shimmer
-          className="min-w-0 flex-1 truncate font-sans text-sm"
-          duration={1.6}
-        >
+        <span className="min-w-0 flex-1 truncate font-sans text-sm font-medium text-content">
           {name}
-        </Shimmer>
+        </span>
       ) : (
         <span
           className={`min-w-0 flex-1 truncate font-sans text-sm transition-colors duration-200 ${
@@ -4513,7 +4557,7 @@ function agentStepBlock(step: AgentStep, parentId: string): Block {
 /** What a delegated run is up to: its newest step, or how much it got through. */
 /**
  * A run is counted, never narrated. Echoing the call in flight put a second
- * scrolling command line on every row — the shimmer on the name already says
+ * scrolling command line on every row. The active name already says
  * the agent is working, and the count says how far it has got.
  */
 function subagentStatusLine(block: Block, steps: AgentStep[]): string {
@@ -4728,9 +4772,8 @@ function ActivityThinkingRow({
 }) {
   const [open, setOpen] = useState(false);
   const text = proseSummary(block.text) || "Thinking";
-  // In a group the rail is the bullet, so there is nothing to breathe while
-  // reasoning streams in — the line itself does.
-  const pulse = block.streaming ? "zen-thinking-pulse" : "";
+  // Keep streamed summaries readable. Only the standalone marker pulses.
+  const pulse = block.streaming && !bare ? "zen-thinking-pulse" : "";
   const icon = bare ? null : (
     <Minus
       className={`size-3.5 shrink-0 text-content/40 ${pulse}`}
@@ -5046,7 +5089,7 @@ function ActivityToolIcon({
   if (state === "pending") {
     return (
       <CircleDashed
-        className={`size-3.5 shrink-0 text-content/40 ${live ? "zen-tool-spin" : ""}`}
+        className={`size-3.5 shrink-0 ${live ? "text-content/80" : "text-content/40"}`}
         strokeWidth={1.75}
       />
     );
@@ -5433,7 +5476,7 @@ function ApprovalControls({
   const approval = block.approval;
   if (!approval || approval.decided || !onApproval) return null;
   return (
-    <div className="mt-1.5 flex gap-2">
+    <div className="turn-approval flex flex-wrap items-center gap-2">
       <button
         type="button"
         className="primary-action chat-action-button"
@@ -5484,8 +5527,8 @@ function HandoffDivider({ block }: { block: Block }) {
         >
           {preparing ? (
             <>
-              <TerminalSpinner className="inline-block w-3.5 shrink-0 select-none text-center text-[11px] leading-none text-content/45" />
-              <Shimmer duration={1.4}>{label}</Shimmer>
+              <ActivityOrb state="connecting" />
+              {label}
             </>
           ) : (
             <>

@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
+import { beginLayoutTransition } from "../../../shared/lib/layoutTransition";
 import { AgentTranscript } from "./AgentTranscript";
 
 let container: HTMLDivElement;
@@ -454,6 +455,25 @@ describe("transcript scrolling", () => {
       expect(geometry.top).toBe(600);
     },
   );
+
+  it("does not resume following when a pane slide temporarily reaches the end", () => {
+    const { scroller, geometry, observer } = mountScroller();
+    act(() => {
+      scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 }));
+      geometry.top = 500;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    const finish = beginLayoutTransition();
+    try {
+      geometry.top = 600;
+      act(() => scroller.dispatchEvent(new Event("scroll")));
+      geometry.height = 1200;
+    } finally {
+      act(() => finish());
+    }
+    act(() => observer.resize());
+    expect(geometry.top).toBe(600);
+  });
 
   it("keeps following paused when a resize clamps a reader to the bottom", () => {
     const { scroller, geometry, observer } = mountScroller();

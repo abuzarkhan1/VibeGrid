@@ -154,6 +154,8 @@ const fixtureInvoke = async (
 ) => {
   commands.add(command);
   commandCalls.push([command, args]);
+  if (command === "plugin:app|version")
+    return new URLSearchParams(location.search).get("release") ?? "0.0.0";
   if (
     nativeInvoke &&
     (command.startsWith("plugin:event|") ||
@@ -497,6 +499,7 @@ const fixtureInvoke = async (
       truncated: false,
       untrusted: true,
     };
+  if (command === "browser_vault_cookie_sources") return [];
   if (command === "browser_vault_status")
     return {
       protection: { configured: false, locked: false, osProtected: false },

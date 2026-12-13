@@ -93,6 +93,14 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     expect(scroller.scrollTop).toBe(100);
     expect(remember).toHaveBeenCalledWith(scroller);
 
+    // A native clamp after resize delivery must not become the new bookmark.
+    scroller.scrollTop = 30;
+    scroller.dispatchEvent(new Event("scroll"));
+    act(() => {
+      while (frames.length) frames.shift()!(now);
+    });
+    expect(scroller.scrollTop).toBe(100);
+
     // A queued correction from another layout observer is not new user
     // input and must not replace the character retained across a divider drag.
     scroller.scrollTop = 130;

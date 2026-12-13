@@ -38,7 +38,8 @@ describe("AgentTranscript running turn clock", () => {
         true,
       );
       // Started 90s ago; without the joined turn's start it read from mount.
-      expect(markup).toContain("Working");
+      expect(markup).toContain("Writing reply");
+      expect(markup).toContain('data-orb="composing"');
       expect(markup).toContain("data-work-elapsed=\"true\">1m 30s</span>");
     } finally {
       vi.restoreAllMocks();
@@ -605,9 +606,9 @@ describe("AgentTranscript collapsed work", () => {
     expect(markup).toContain("1 step");
     expect(markup).not.toContain("Read src/App.tsx");
     expect(markup).not.toContain("starting up");
-    // The name carries the shimmer while the run is live, and each row opens
-    // on its own.
-    expect(markup).toContain("shimmer-text");
+    // The main orb carries motion while each agent name stays readable.
+    expect(markup).toContain('data-orb="weaving"');
+    expect(markup).not.toContain("shimmer-text");
     expect(markup).toContain("Show Correctness review&#x27;s work");
     // The rows sit outside the fold, so they stay put as the work collapses.
     expect(markup).toContain("Both reviewers agree.");

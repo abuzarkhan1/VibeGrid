@@ -230,3 +230,138 @@ button.chat-activity-step:hover {
     transition: transform 150ms ease-out;
   }
 }
+
+/* A single moving mark carries the live state. Keep time and labels readable. */
+.activity-orb {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  pointer-events: none;
+  line-height: 0;
+}
+
+.turn-live.chat-activity-line {
+  max-width: calc(100% - 16px);
+  padding: 4px 10px 4px 4px;
+  border-radius: 14px;
+  gap: 12px;
+}
+
+.turn-progress {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+}
+
+.turn-live:has(.turn-progress[data-compact="true"]) {
+  padding-inline-start: 8px;
+  padding-block: 0;
+}
+
+.turn-progress[data-compact="true"] {
+  gap: 8px;
+}
+
+.turn-progress[data-compact="true"] .turn-progress-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.turn-progress[data-compact="true"] .turn-model {
+  max-width: 42%;
+  font-size: 0.8125rem;
+}
+
+.chat-activity-line {
+  font-family: var(--font-sans);
+}
+
+.turn-progress-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.45;
+}
+
+.turn-model {
+  color: var(--color-content);
+  font-size: 0.875rem;
+  font-weight: 550;
+  letter-spacing: -0.012em;
+}
+
+.turn-progress-detail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.turn-progress-detail [data-work-elapsed] {
+  border-inline-start: 1px solid var(--chat-line);
+  padding-inline-start: 10px;
+  font-size: 0.75rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-steps .chat-activity-step {
+  border-radius: 8px;
+  padding-block: 6px;
+}
+
+.user-message-row .user-message-bubble:not([data-draft], .edit-last-turn-bubble) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-content) 7%, transparent);
+  line-height: 1.55;
+}
+
+.composer-stop {
+  background: var(--color-content);
+  color: var(--color-background-base);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+.composer-stop:hover {
+  background: color-mix(in srgb, var(--color-content) 84%, var(--color-state-danger));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .turn-progress-detail > [title] {
+    animation: turn-status-in 175ms ease-out;
+  }
+
+  .composer-stop,
+  button.chat-activity-line,
+  button.chat-activity-step {
+    transition: background-color 150ms ease-out, color 150ms ease-out, scale 120ms ease-out;
+  }
+
+  .composer-stop:active {
+    scale: 0.92;
+  }
+}
+
+@keyframes turn-status-in {
+  from { opacity: 0.4; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.turn-approval {
+  margin-block: 8px 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--chat-line);
+}
+
+.turn-approval .chat-action-button {
+  min-width: 5rem;
+  min-height: 32px;
+  justify-content: center;
+}
+
+.turn-approval .chat-action-button:not(.primary-action) {
+  border: 1px solid var(--chat-line);
+}

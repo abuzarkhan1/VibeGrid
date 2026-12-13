@@ -53,7 +53,7 @@ export function SettingsNav({ section, onSelect, onClose }: Props) {
       <div
         ref={lockOverscroll}
         aria-label="Settings"
-        className="rail-view flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-none px-2 py-4"
+        className="settings-nav rail-view flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-none px-2 py-4"
       >
         {settingsSectionsByGroup().map((group) => (
           <div key={group.id} className="flex flex-col gap-px">

@@ -477,9 +477,9 @@ function PaneTreeComponent({
     for (const [id, edge] of entering) enteringPanes.current.set(id, edge);
     for (const [id, pane] of leaving) leavingPanes.current.set(id, pane);
     const tree = treeRef.current;
-    const reduceMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
+    const reduceMotion =
+      document.documentElement.dataset.motion === "reduced" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const finish = (reveal = false) => {
       for (const id of entering.keys()) {
         enteringPanes.current.delete(id);
@@ -494,6 +494,12 @@ function PaneTreeComponent({
       return;
     }
     const box = tree.getBoundingClientRect();
+    // At narrow widths the review dock moves below the editor. Change the
+    // transcript's height and width together, then fade in the file contents.
+    if (box.width > 0 && box.width < 800) {
+      finish(true);
+      return;
+    }
     const opening = entering.size > 0;
     // A wide pane covers more ground than the terminal dock; it takes a
     // little longer so it moves at a similar pace.

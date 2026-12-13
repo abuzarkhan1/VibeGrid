@@ -39,7 +39,9 @@ describe("AnnouncementSheet", () => {
   it("opens a one-time notice with the quiet band", async () => {
     await render(sheet());
     expect(document.body.textContent).toContain("Something new");
-    const band = document.body.querySelector('[data-hero-band="announcement"]')!;
+    const band = document.body.querySelector(
+      '[data-hero-band="announcement"]',
+    )!;
     // The quiet presentation is the 64px strip, not the launch illustration.
     expect(band.getAttribute("data-hero-tall")).toBeNull();
     expect(
@@ -55,7 +57,9 @@ describe("AnnouncementSheet", () => {
         onConfirm: () => {},
       }),
     );
-    const band = document.body.querySelector('[data-hero-band="announcement"]')!;
+    const band = document.body.querySelector(
+      '[data-hero-band="announcement"]',
+    )!;
     expect(band.getAttribute("data-hero-tall")).toBe("true");
     // The launch band carries a close button because the panel's own is hidden.
     expect(
@@ -90,48 +94,26 @@ describe("WhatsNewAnnouncement", () => {
     "",
   ].join("\n");
 
-  function presentation(): string | null {
-    return (
-      document.body
-        .querySelector("[data-announcement-presentation]")
-        ?.getAttribute("data-announcement-presentation") ?? null
-    );
-  }
-
-  it("gives a feature release the launch presentation", async () => {
+  it.each([
+    ["0.16.0", "19 Oct 2026", "A capability landed."],
+    ["0.16.1", "20 Oct 2026", "A fix landed."],
+  ])("uses the release layout for %s", async (version, date, text) => {
     await render(
-      createElement(WhatsNewAnnouncement, {
-        version: "0.16.0",
-        changelog: TWO_RELEASES,
-      }),
+      createElement(WhatsNewAnnouncement, { version, changelog: TWO_RELEASES }),
     );
-    expect(presentation()).toBe("feature");
-    expect(
-      document.body
-        .querySelector('[data-hero-band="announcement"]')
-        ?.getAttribute("data-hero-tall"),
-    ).toBe("true");
-  });
-
-  it("gives a patch release the quiet sheet", async () => {
-    // The bundled changelog carries only x.y.0 releases, so the patch path needs
-    // a changelog that has one — otherwise this test proves nothing.
-    await render(
-      createElement(WhatsNewAnnouncement, {
-        version: "0.16.1",
-        changelog: TWO_RELEASES,
-      }),
+    const panel = document.querySelector(".release-dialog")!;
+    expect(panel.querySelector("time")?.textContent).toBe(date);
+    expect(panel.querySelector(".release-content")?.textContent).toContain(
+      text,
     );
-    expect(presentation()).toBe("sheet");
-    expect(
-      document.body
-        .querySelector('[data-hero-band="announcement"]')
-        ?.getAttribute("data-hero-tall"),
-    ).toBeNull();
+    expect(panel.querySelector(".release-content")?.textContent).not.toContain(
+      version,
+    );
+    expect(panel.querySelector("[data-hero-band]")).toBeNull();
   });
 
   it("announces nothing when the version has no notes", async () => {
     await render(createElement(WhatsNewAnnouncement, { version: "9.9.9" }));
-    expect(presentation()).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });

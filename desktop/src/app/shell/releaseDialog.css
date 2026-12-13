@@ -1,0 +1,168 @@
+.release-dialog {
+  --release-inset: clamp(16px, 5vw, 26px);
+  border-radius: 16px;
+  color: var(--color-content);
+  font-family: var(--font-sans);
+  font-size: var(--app-font-size-ui);
+}
+.release-dialog .modal-panel > header + div {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.release-dialog .modal-panel > header button {
+  color: var(--color-content);
+  background: color-mix(in srgb, var(--color-background-base) 52%, transparent);
+  border-radius: 50%;
+}
+.release-dialog .modal-panel > header button:hover {
+  background: var(--color-background-base);
+}
+.release-masthead {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  padding: 24px 52px 21px var(--release-inset);
+  border-bottom: 1px solid var(--color-stroke);
+}
+/* A crop of VibeGrid's alpine wallpaper fades before it reaches the type. */
+.release-masthead::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: url("../../assets/wallpapers/liquid-glass.jpg") right 23% / 72%
+    auto no-repeat;
+  mask-image: linear-gradient(
+    100deg,
+    transparent 34%,
+    black 78%,
+    transparent 106%
+  );
+  filter: grayscale(0.82);
+  opacity: 0.68;
+}
+.theme-light .release-masthead::before {
+  mix-blend-mode: multiply;
+  opacity: 0.32;
+}
+.release-masthead h3 {
+  font-size: 1.85em;
+  font-weight: 600;
+  letter-spacing: -0.038em;
+  line-height: 1.15;
+}
+.release-masthead p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  color: var(--color-content-muted);
+  margin-top: 7px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--app-font-size-ui-sm);
+}
+.release-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-inline: var(--release-inset);
+  outline-offset: -3px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  container-type: inline-size;
+}
+.release-highlights > div {
+  display: grid;
+  grid-template-columns: 8.4em 1fr;
+  gap: 16px;
+  padding-block: 13px;
+  line-height: 1.52;
+}
+.release-highlights > div + div {
+  border-top: 1px solid var(--color-stroke);
+}
+.release-highlights dt {
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+.release-highlights dd {
+  color: var(--color-content-muted);
+  text-wrap: pretty;
+}
+.release-dialog .whats-new-md.agent-markdown {
+  padding-block: 19px;
+  font-size: inherit;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.release-dialog .whats-new-md.agent-markdown [data-streamdown="heading-3"] {
+  font-size: 1.08em;
+  letter-spacing: -0.015em;
+  text-transform: none;
+  color: var(--color-content);
+}
+.release-actions {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px var(--release-inset);
+  border-top: 1px solid var(--color-stroke);
+}
+.release-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  font-weight: 500;
+  color: var(--color-content-muted);
+  border-radius: 7px;
+  transition:
+    color 140ms,
+    background-color 140ms;
+}
+.release-actions button:hover {
+  color: var(--color-content);
+}
+.release-actions .release-done {
+  margin-inline-start: auto;
+  background: var(--color-content);
+  color: var(--color-background-base);
+  padding-inline: 19px;
+}
+.release-actions .release-done:hover {
+  color: var(--color-background-base);
+  background: color-mix(
+    in srgb,
+    var(--color-content) 88%,
+    var(--color-background-base)
+  );
+}
+@container (width < 30em) {
+  .release-highlights > div {
+    grid-template-columns: 1fr;
+    gap: 3px;
+    padding-block: 12px;
+  }
+}
+@media (max-height: 540px) {
+  .release-masthead {
+    padding-block: 14px;
+  }
+  .release-actions {
+    padding-block: 9px;
+  }
+}
+@media (forced-colors: active) {
+  .release-masthead::before {
+    display: none;
+  }
+  .release-actions button {
+    border: 1px solid ButtonText;
+  }
+}

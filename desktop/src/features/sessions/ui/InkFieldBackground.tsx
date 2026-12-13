@@ -1,5 +1,13 @@
 import { useWorkspaceStyle } from "../../settings/model/workspaceStyle";
-import { loadComposerFrost, subscribeComposerFrost, COMPOSER_FROST_DEFAULT } from "../../settings/model/appearance";
+import { AsciiField } from "../model/asciiField";
+import {
+  SCHEME_CHANGE_EVENT,
+  isGlassTheme,
+  isLightScheme,
+  loadComposerFrost,
+  subscribeComposerFrost,
+  COMPOSER_FROST_DEFAULT,
+} from "../../settings/model/appearance";
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
@@ -40,13 +48,30 @@ const INK_COLORS = SPINNER_INK.map((color) => ({
 const isInteractive = (target: EventTarget | null) =>
   target instanceof Element && !!target.closest(INTERACTIVE_SELECTOR);
 
-export function InkFieldBackground() {
-  const { texture, motion } = useWorkspaceStyle();
-  const frost = useSyncExternalStore(subscribeComposerFrost, loadComposerFrost, () => COMPOSER_FROST_DEFAULT);
-  return frost || texture || motion === "reduced" ? null : <InteractiveInk />;
+function subscribeScheme(change: () => void) {
+  window.addEventListener(SCHEME_CHANGE_EVENT, change);
+  return () => window.removeEventListener(SCHEME_CHANGE_EVENT, change);
 }
 
-function InteractiveInk() {
+const darkWorkspace = () => !isLightScheme() && !isGlassTheme();
+
+export function InkFieldBackground() {
+  const { texture, motion } = useWorkspaceStyle();
+  const frost = useSyncExternalStore(
+    subscribeComposerFrost,
+    loadComposerFrost,
+    () => COMPOSER_FROST_DEFAULT,
+  );
+  const ascii = useSyncExternalStore(
+    subscribeScheme,
+    darkWorkspace,
+    () => false,
+  );
+  if (motion === "reduced" || texture || (frost && !ascii)) return null;
+  return <InteractiveInk ascii={ascii} />;
+}
+
+function InteractiveInk({ ascii }: { ascii: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -56,8 +81,13 @@ function InteractiveInk() {
     const ctx = canvas?.getContext("2d");
     if (!container || !canvas || !ctx) return;
 
-    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let sim = new InkFieldSim();
+    const motionQuery = window.matchMedia(
+      ascii
+        ? "(prefers-reduced-motion: reduce), (forced-colors: active), (prefers-contrast: more)"
+        : "(prefers-reduced-motion: reduce)",
+    );
+    const createField = () => (ascii ? new AsciiField() : new InkFieldSim());
+    let sim = createField();
     let reduce = motionQuery.matches;
     let frameId = 0;
     let retryId = 0;
@@ -75,7 +105,7 @@ function InteractiveInk() {
       const dpr = window.devicePixelRatio || 1;
       const ratio = Math.min(
         dpr,
-        Math.max(1, Math.sqrt(MAX_BACKING_PIXELS / (rect.width * rect.height))),
+        Math.sqrt(MAX_BACKING_PIXELS / (rect.width * rect.height)),
       );
       const width = Math.round(rect.width * ratio);
       const height = Math.round(rect.height * ratio);
@@ -85,9 +115,18 @@ function InteractiveInk() {
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       sim.resize(rect.width, rect.height);
+      if (ascii) {
+        const welcome = container.parentElement
+          ?.querySelector(".landing-welcome")
+          ?.getBoundingClientRect();
+        canvas.style.maskImage = welcome
+          ? `radial-gradient(ellipse ${welcome.width * 0.78 + 38}px ${welcome.height + 34}px at 50% ${welcome.top - rect.top + welcome.height / 2}px, transparent 53%, black 100%)`
+          : "";
+      }
     };
 
     const paint = () => {
+      if (sim instanceof AsciiField) return sim.paint(ctx);
       const light = document.documentElement.classList.contains("theme-light");
       const boost = light ? LIGHT_ALPHA_BOOST : 1;
       const inkFill = INK_COLORS.map(
@@ -124,7 +163,14 @@ function InteractiveInk() {
         if (ring.radius < 1 || ring.amp < 0.01) continue;
         const inner = Math.max(0, ring.radius - ring.band * 2);
         const outer = ring.radius + ring.band * 2;
-        const glow = ctx.createRadialGradient(ring.x, ring.y, inner, ring.x, ring.y, outer);
+        const glow = ctx.createRadialGradient(
+          ring.x,
+          ring.y,
+          inner,
+          ring.x,
+          ring.y,
+          outer,
+        );
         const alpha = ring.amp * (light ? 0.025 : 0.045);
         glow.addColorStop(0, `rgba(${PINK},0)`);
         glow.addColorStop(0.5, `rgba(${PINK},${alpha})`);
@@ -199,7 +245,12 @@ function InteractiveInk() {
           if (fill !== runFill) {
             if (runFill) {
               ctx.fillStyle = runFill;
-              ctx.fillRect(runStart * CELL, row * CELL, (col - runStart) * CELL, CELL);
+              ctx.fillRect(
+                runStart * CELL,
+                row * CELL,
+                (col - runStart) * CELL,
+                CELL,
+              );
             }
             runFill = fill;
             runStart = col;
@@ -250,7 +301,7 @@ function InteractiveInk() {
     const host = container.parentElement ?? container;
     const onPointerMove = (event: PointerEvent) => {
       if (reduce || !event.isPrimary) return;
-      if (isInteractive(event.target)) {
+      if (isInteractive(event.target) || (ascii && event.buttons !== 0)) {
         sim.left();
         return;
       }
@@ -291,10 +342,16 @@ function InteractiveInk() {
       }
       sim.released();
       wake();
+      wake();
+    };
+    const cancelPress = () => {
+      press = null;
+      sim.press = null;
     };
     const onPointerLeave = () => {
       sim.left();
     };
+    window.addEventListener("pointercancel", cancelPress);
     host.addEventListener("pointermove", onPointerMove, { passive: true });
     host.addEventListener("pointerdown", onPointerDown, { passive: true });
     window.addEventListener("pointerup", onPointerUp, { passive: true });
@@ -306,6 +363,8 @@ function InteractiveInk() {
       wake();
     });
     resizeObserver.observe(container);
+    const stage = container.parentElement?.querySelector(".landing-stage");
+    if (ascii && stage) resizeObserver.observe(stage);
 
     const onVisibility = () => {
       if (!document.hidden) wake();
@@ -319,7 +378,7 @@ function InteractiveInk() {
       if (retryId !== 0) window.clearTimeout(retryId);
       retryId = 0;
       press = null;
-      sim = new InkFieldSim();
+      sim = createField();
       clear();
       if (!reduce) {
         layout();
@@ -334,6 +393,7 @@ function InteractiveInk() {
     }
 
     return () => {
+      window.removeEventListener("pointercancel", cancelPress);
       host.removeEventListener("pointermove", onPointerMove);
       host.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
@@ -344,12 +404,12 @@ function InteractiveInk() {
       if (frameId !== 0) cancelAnimationFrame(frameId);
       if (retryId !== 0) window.clearTimeout(retryId);
     };
-  }, []);
+  }, [ascii]);
 
   return (
     <div
       ref={containerRef}
-      data-ink-field=""
+      data-ink-field={ascii ? "ascii" : "ink"}
       aria-hidden="true"
       className="ink-field-background pointer-events-none absolute inset-0 overflow-hidden"
     >
