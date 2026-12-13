@@ -7,8 +7,8 @@ version.workspace = true
 edition.workspace = true
 description = "VibeGrid — one UI for every agent harness"
 authors = ["Nick"]
-repository = "https://github.com/hardbeat920/vibegrid"
-homepage = "https://vibegrid.dev"
+repository = "https://github.com/abuzarkhan1/VibeGrid"
+homepage = "https://thevibegrid.com"
 license.workspace = true
 
 [lib]
