@@ -1,5 +1,18 @@
 # VibeGrid Desktop changelog
 
+## [0.17.6] - 2026-12-13
+
+### Desktop
+
+- Tune the workspace in Settings: compact, standard, or roomy density, contrast and motion, plus wallpaper intensity and sidebar opacity for the glass theme.
+- Switch the project rail between Chat and Bot, and open Recent to find sessions grouped by Pinned, Today, Yesterday, and Earlier.
+- Start from a redesigned landing with a project picker and suggested prompts for exploring code, reviewing changes, planning, and drafting.
+- Composer model controls adapt to the pane width, and switching projects warns when attachments may be dropped.
+
+### Fixes
+
+- Workspace preference save errors appear in Settings and can be retried.
+
 ## [0.17.5] - 2026-12-12
 
 ### Desktop
