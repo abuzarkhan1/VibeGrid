@@ -1284,13 +1284,11 @@ mod tests {
             .as_deref(),
             Some("acme/web")
         );
-        assert!(
-            project_from_remote(
-                "https://code.example.com/gitlab-old/acme/web.git",
-                "https://code.example.com/gitlab"
-            )
-            .is_none()
-        );
+        assert!(project_from_remote(
+            "https://code.example.com/gitlab-old/acme/web.git",
+            "https://code.example.com/gitlab"
+        )
+        .is_none());
     }
 
     #[test]

@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use rusqlite::{Connection, params};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 
-use crate::session_store::{SessionStore, now_millis, validate_id};
+use crate::session_store::{now_millis, validate_id, SessionStore};
 
 pub(crate) const CHANGED: &str = "vibegrid:reminders-changed";
 const OPEN: &str = "vibegrid:reminder-open";
@@ -436,19 +436,15 @@ mod tests {
         set(&mut conn, &["muted".into(), "timed".into()], 200, 100).unwrap();
         let mut preferences: DeliveryPreferences =
             serde_json::from_str(r#"{"notificationsEnabled":true,"sound":false}"#).unwrap();
-        assert!(
-            take_due(&mut conn, 300, |reminder| {
-                preferences.project_rules.contains_key(&reminder.session_id)
-            })
+        assert!(take_due(&mut conn, 300, |reminder| {
+            preferences.project_rules.contains_key(&reminder.session_id)
+        })
+        .unwrap()
+        .is_empty());
+        assert!(list(&conn)
             .unwrap()
-            .is_empty()
-        );
-        assert!(
-            list(&conn)
-                .unwrap()
-                .iter()
-                .all(|reminder| reminder.fired_at.is_none())
-        );
+            .iter()
+            .all(|reminder| reminder.fired_at.is_none()));
 
         preferences.project_rules.insert(
             "muted".into(),
@@ -479,12 +475,10 @@ mod tests {
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].session_id, "timed");
         assert!(!preferences.allows(&due[0]));
-        assert!(
-            list(&conn)
-                .unwrap()
-                .iter()
-                .all(|reminder| reminder.fired_at.is_some())
-        );
+        assert!(list(&conn)
+            .unwrap()
+            .iter()
+            .all(|reminder| reminder.fired_at.is_some()));
 
         preferences.project_rules.get_mut("muted").unwrap().enabled = true;
         assert!(take_due(&mut conn, 400, |_| true).unwrap().is_empty());

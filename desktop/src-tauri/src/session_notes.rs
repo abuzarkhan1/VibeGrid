@@ -1,8 +1,8 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::State;
 
-use crate::session_store::{SessionStore, now_millis, validate_id};
+use crate::session_store::{now_millis, validate_id, SessionStore};
 
 const BODY_MAX: usize = 100_000;
 

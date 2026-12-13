@@ -4,11 +4,11 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
-use std::sync::{Mutex, mpsc};
+use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tauri::menu::{IconMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
@@ -16,7 +16,7 @@ use tauri::{
     Window,
 };
 
-use crate::window::{MONO_CHAT_PREFIX, is_workspace_window, workspace_windows};
+use crate::window::{is_workspace_window, workspace_windows, MONO_CHAT_PREFIX};
 
 mod menu_bar;
 
@@ -944,13 +944,12 @@ mod tests {
             height - occupied_rows.last().unwrap() - 1
         );
         // The terminal cutout and space around the orbit remain transparent.
-        assert!(
-            icon.rgba()
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|pixel| pixel[3] == 0)
-        );
+        assert!(icon
+            .rgba()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] == 0));
     }
 
     #[test]

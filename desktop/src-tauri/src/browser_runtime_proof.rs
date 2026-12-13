@@ -1,14 +1,14 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::browser::{BrowserHost, webviews::BrowserWebviews};
 use crate::browser::{popup, webmcp};
+use crate::browser::{webviews::BrowserWebviews, BrowserHost};
 
 const PANE: &str = "runtime-proof-pane";
 const SESSION: &str = "runtime-proof-session";

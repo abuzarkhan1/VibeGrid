@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const MIGRATION_V1: &str = r#"
@@ -3109,12 +3109,10 @@ mod tests {
                 },
             )
             .unwrap();
-            assert!(
-                result
-                    .hits
-                    .iter()
-                    .any(|hit| hit.session_id == "fleet-pane-0" && hit.kind == "conversation")
-            );
+            assert!(result
+                .hits
+                .iter()
+                .any(|hit| hit.session_id == "fleet-pane-0" && hit.kind == "conversation"));
         }
     }
 
@@ -3917,13 +3915,11 @@ mod tests {
         assert!(json.get("sourceSessionId").is_none());
         assert!(json.get("creationSource").is_none());
         assert!(json.get("parentSessionId").is_none());
-        assert!(
-            get_session(&conn, "s1")
-                .unwrap()
-                .unwrap()
-                .source_session_id
-                .is_none()
-        );
+        assert!(get_session(&conn, "s1")
+            .unwrap()
+            .unwrap()
+            .source_session_id
+            .is_none());
     }
 
     #[test]
@@ -4145,12 +4141,10 @@ mod tests {
             assert!(worker.orchestration_lead_id.is_none());
             assert!(worker.blocks[0].get("orchestrationLeadId").is_none());
             assert_eq!(worker.blocks[0]["text"], "Keep this transcript");
-            assert!(
-                list_by_project(&conn, "/tmp/a")
-                    .unwrap()
-                    .iter()
-                    .any(|row| row.id == id)
-            );
+            assert!(list_by_project(&conn, "/tmp/a")
+                .unwrap()
+                .iter()
+                .any(|row| row.id == id));
             assert!(list_linked(&conn).unwrap().iter().any(|row| row.id == id));
         }
         assert!(orchestration_summary(&conn, "lead").unwrap().is_none());
@@ -4750,12 +4744,10 @@ mod tests {
             },
         )
         .expect("unscoped search must not fail when the index was restored");
-        assert!(
-            result
-                .hits
-                .iter()
-                .any(|hit| hit.session_id == "s1" && hit.kind == "conversation")
-        );
+        assert!(result
+            .hits
+            .iter()
+            .any(|hit| hit.session_id == "s1" && hit.kind == "conversation"));
         drop(conn);
         drop(store);
         let _ = std::fs::remove_file(&path);
@@ -4793,10 +4785,9 @@ mod tests {
         .unwrap();
 
         assert!(result.hits.iter().any(|hit| hit.session_id == "s1"));
-        assert!(
-            conn.execute("UPDATE sessions SET title = 'nope' WHERE id = 's1'", [])
-                .is_err()
-        );
+        assert!(conn
+            .execute("UPDATE sessions SET title = 'nope' WHERE id = 's1'", [])
+            .is_err());
         drop(read_conn);
         drop(store);
         let _ = std::fs::remove_file(&path);
@@ -4835,24 +4826,18 @@ mod tests {
         .unwrap();
 
         assert!(result.truncated);
-        assert!(
-            result
-                .hits
-                .iter()
-                .any(|hit| hit.session_id == "huge" && hit.kind == "conversation")
-        );
-        assert!(
-            !result
-                .hits
-                .iter()
-                .any(|hit| hit.session_id == "huge" && hit.kind == "message")
-        );
-        assert!(
-            result
-                .hits
-                .iter()
-                .any(|hit| hit.session_id == "small" && hit.kind == "message")
-        );
+        assert!(result
+            .hits
+            .iter()
+            .any(|hit| hit.session_id == "huge" && hit.kind == "conversation"));
+        assert!(!result
+            .hits
+            .iter()
+            .any(|hit| hit.session_id == "huge" && hit.kind == "message"));
+        assert!(result
+            .hits
+            .iter()
+            .any(|hit| hit.session_id == "small" && hit.kind == "message"));
     }
 
     #[test]
@@ -4869,10 +4854,9 @@ mod tests {
             .unwrap()
             .map(|row| row.unwrap())
             .collect();
-        assert!(
-            plan.iter()
-                .any(|step| step.contains("USING INDEX sessions_cwd_cover_idx"))
-        );
+        assert!(plan
+            .iter()
+            .any(|step| step.contains("USING INDEX sessions_cwd_cover_idx")));
         for step in &plan {
             if step.contains("sessions") {
                 assert!(step.contains("USING INDEX"), "table access: {step}");
@@ -4911,12 +4895,10 @@ mod tests {
         )
         .unwrap();
 
-        assert!(
-            result
-                .hits
-                .iter()
-                .any(|hit| hit.session_id == "s1" && hit.kind == "conversation")
-        );
+        assert!(result
+            .hits
+            .iter()
+            .any(|hit| hit.session_id == "s1" && hit.kind == "conversation"));
         assert!(!session_search_token_registered(owner));
     }
 
@@ -5013,12 +4995,10 @@ mod tests {
         )
         .unwrap();
 
-        assert!(
-            result
-                .hits
-                .iter()
-                .any(|hit| hit.session_id == "s1" && hit.kind == "conversation")
-        );
+        assert!(result
+            .hits
+            .iter()
+            .any(|hit| hit.session_id == "s1" && hit.kind == "conversation"));
         assert!(!session_search_token_registered(owner));
     }
 
@@ -5140,12 +5120,10 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(
-            with_archived
-                .hits
-                .iter()
-                .any(|hit| hit.session_id == "s1" && hit.kind == "conversation")
-        );
+        assert!(with_archived
+            .hits
+            .iter()
+            .any(|hit| hit.session_id == "s1" && hit.kind == "conversation"));
 
         let other = search_sessions(
             &conn,
@@ -5275,11 +5253,9 @@ mod provider_import_tests {
         let claude = imported_provider_ids(&conn, "claude").unwrap();
         assert!(claude.contains("claude-thread"));
         assert!(!claude.contains("codex-thread"));
-        assert!(
-            imported_session_id(&conn, "codex", "codex-thread")
-                .unwrap()
-                .is_some()
-        );
+        assert!(imported_session_id(&conn, "codex", "codex-thread")
+            .unwrap()
+            .is_some());
         assert_eq!(
             imported_session_id(&conn, "claude", "missing").unwrap(),
             None

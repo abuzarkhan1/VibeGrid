@@ -988,11 +988,9 @@ mod tests {
         let tree = create(&root, "feature/test", "main", false).unwrap();
         let path = Path::new(&tree.path);
         assert!(!path.join("main-only").exists());
-        assert!(
-            git(path, &["diff", "--cached", "--name-only"])
-                .unwrap()
-                .is_empty()
-        );
+        assert!(git(path, &["diff", "--cached", "--name-only"])
+            .unwrap()
+            .is_empty());
         std::fs::write(path.join("feature-only"), "feature change").unwrap();
         git_checked(path, &["add", "feature-only"]).unwrap();
         git_checked(
@@ -1100,13 +1098,11 @@ mod tests {
         let tree = create(&root, "mc/12345678", "main", false).unwrap();
         let renamed = rename_branch(&root, Path::new(&tree.path), "mc/faster-worktrees").unwrap();
         assert_eq!(renamed.branch.as_deref(), Some("mc/faster-worktrees"));
-        assert!(
-            git(
-                &root,
-                &["rev-parse", "--verify", "refs/heads/mc/faster-worktrees"]
-            )
-            .is_ok()
-        );
+        assert!(git(
+            &root,
+            &["rev-parse", "--verify", "refs/heads/mc/faster-worktrees"]
+        )
+        .is_ok());
         assert!(rename_branch(&root, &root, "mc/nope").is_err());
 
         let regular = create(&root, "feature/manual", "main", false).unwrap();
@@ -1136,11 +1132,9 @@ mod tests {
         let tree = create(&root, "feature", "main", false).unwrap();
         let path = Path::new(&tree.path);
         std::fs::write(path.join("keep-me"), "local changes").unwrap();
-        assert!(
-            check_removal(&root, path, true, true)
-                .unwrap_err()
-                .contains("terminals")
-        );
+        assert!(check_removal(&root, path, true, true)
+            .unwrap_err()
+            .contains("terminals"));
         assert!(check_removal(&root, path, false, false).is_err());
         check_removal(&root, path, true, false).unwrap();
         assert!(path.join("keep-me").exists());
@@ -1148,11 +1142,9 @@ mod tests {
         assert!(check_removal(&root, &root, true, false).is_err());
         assert!(check_removal(&root, &repo.0, true, false).is_err());
         git_checked(&root, &["worktree", "lock", &tree.path]).unwrap();
-        assert!(
-            check_removal(&root, path, true, false)
-                .unwrap_err()
-                .contains("locked")
-        );
+        assert!(check_removal(&root, path, true, false)
+            .unwrap_err()
+            .contains("locked"));
         assert!(path.join("keep-me").exists());
     }
 

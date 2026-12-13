@@ -515,21 +515,15 @@ mod tests {
 
     #[test]
     fn permission_panes_are_whitelisted() {
-        assert!(
-            permission_url("screen-recording")
-                .unwrap()
-                .ends_with("Privacy_ScreenCapture")
-        );
-        assert!(
-            permission_url("microphone")
-                .unwrap()
-                .ends_with("Privacy_Microphone")
-        );
-        assert!(
-            permission_url("accessibility")
-                .unwrap()
-                .ends_with("Privacy_Accessibility")
-        );
+        assert!(permission_url("screen-recording")
+            .unwrap()
+            .ends_with("Privacy_ScreenCapture"));
+        assert!(permission_url("microphone")
+            .unwrap()
+            .ends_with("Privacy_Microphone"));
+        assert!(permission_url("accessibility")
+            .unwrap()
+            .ends_with("Privacy_Accessibility"));
         assert!(permission_url("full-disk-access").is_err());
         assert!(permission_url("").is_err());
     }

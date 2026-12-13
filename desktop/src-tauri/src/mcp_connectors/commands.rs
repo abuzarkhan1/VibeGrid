@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use tauri::State;
-use vibegrid_app::mcp_connectors::{ConnectorView, catalog, catalog::Preset};
+use vibegrid_app::mcp_connectors::{catalog, catalog::Preset, ConnectorView};
 
 use super::{ConnectRequest, ConnectorHost};
 

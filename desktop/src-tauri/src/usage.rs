@@ -4,12 +4,12 @@
 //! the same transcript repeatedly without double counting. Deleting a session
 //! deliberately leaves its rows behind; `usage_clear_history` is the only
 //! eraser.
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
 
-use crate::session_store::{SessionStore, now_millis};
+use crate::session_store::{now_millis, SessionStore};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UsageSource {
@@ -1066,7 +1066,7 @@ pub fn usage_clear_history(store: State<'_, SessionStore>) -> Result<usize, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session_store::{SessionUpsert, upsert_session};
+    use crate::session_store::{upsert_session, SessionUpsert};
     use serde_json::json;
 
     const T1: i64 = 1_793_665_800_000; // 2026-11-03T00:30:00Z

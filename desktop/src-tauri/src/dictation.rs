@@ -12,9 +12,9 @@ mod macos {
     use std::time::{Duration, Instant};
 
     use block2::RcBlock;
-    use objc2::AnyThread;
     use objc2::rc::Retained;
     use objc2::runtime::Bool;
+    use objc2::AnyThread;
     use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
     use objc2_avf_audio::{AVAudioEngine, AVAudioInputNode, AVAudioPCMBuffer, AVAudioTime};
     use objc2_foundation::NSError;

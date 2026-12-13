@@ -254,11 +254,9 @@ mod tests {
         assert_eq!(result.total_used_usd, Some(4.5));
         let request = worker.join().unwrap().to_lowercase();
         assert!(request.contains("authorization: bearer synthetic-gateway-key\r\n"));
-        assert!(
-            !serde_json::to_string(&result)
-                .unwrap()
-                .contains("synthetic-gateway-key")
-        );
+        assert!(!serde_json::to_string(&result)
+            .unwrap()
+            .contains("synthetic-gateway-key"));
     }
 
     #[test]
@@ -266,11 +264,9 @@ mod tests {
         let (url, worker) = serve("401 Unauthorized", "private upstream detail".into());
         let result = request_credits("synthetic", &url);
         assert_eq!(result.status, "unavailable");
-        assert!(
-            !serde_json::to_string(&result)
-                .unwrap()
-                .contains("private upstream detail")
-        );
+        assert!(!serde_json::to_string(&result)
+            .unwrap()
+            .contains("private upstream detail"));
         worker.join().unwrap();
 
         let (url, worker) = serve(
@@ -279,11 +275,9 @@ mod tests {
         );
         let result = request_credits("synthetic", &url);
         assert_eq!(result.status, "error");
-        assert!(
-            !serde_json::to_string(&result)
-                .unwrap()
-                .contains("private upstream detail")
-        );
+        assert!(!serde_json::to_string(&result)
+            .unwrap()
+            .contains("private upstream detail"));
         worker.join().unwrap();
     }
 

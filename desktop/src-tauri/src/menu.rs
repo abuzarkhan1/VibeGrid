@@ -5,11 +5,11 @@ use std::collections::HashMap;
 #[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "macos")]
-use tauri::Wry;
-#[cfg(target_os = "macos")]
 use tauri::menu::{
     AboutMetadata, CheckMenuItem, Menu, MenuItem, MenuItemBuilder, MenuItemKind, SubmenuBuilder,
 };
+#[cfg(target_os = "macos")]
+use tauri::Wry;
 use tauri::{AppHandle, Emitter};
 
 #[cfg(target_os = "macos")]

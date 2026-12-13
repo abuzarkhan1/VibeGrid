@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
@@ -951,12 +951,10 @@ mod tests {
 
     #[test]
     fn rejects_stalled_project_pagination() {
-        assert!(
-            fetch_jira_projects(|_| Ok(json!({
-                "isLast": false, "values": []
-            })))
-            .is_err()
-        );
+        assert!(fetch_jira_projects(|_| Ok(json!({
+            "isLast": false, "values": []
+        })))
+        .is_err());
     }
 
     #[test]

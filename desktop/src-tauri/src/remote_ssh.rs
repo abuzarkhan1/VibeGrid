@@ -6,8 +6,8 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::{
-    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, Ordering},
+    Arc, Mutex, PoisonError,
 };
 use std::time::{Duration, Instant};
 
@@ -821,10 +821,8 @@ mod tests {
             upgrade_script(HostPlatform::Unix, 3774).starts_with("VIBEGRID_HOST_FORCE_UPGRADE=1")
         );
         assert!(!upgrade_script(HostPlatform::Unix, 3774).contains('\r'));
-        assert!(
-            upgrade_script(HostPlatform::Windows, 3774)
-                .starts_with("$env:VIBEGRID_HOST_FORCE_UPGRADE = '1'")
-        );
+        assert!(upgrade_script(HostPlatform::Windows, 3774)
+            .starts_with("$env:VIBEGRID_HOST_FORCE_UPGRADE = '1'"));
     }
     #[test]
     fn remote_platform_probe_handles_cmd_powershell_and_unix() {
