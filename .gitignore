@@ -59,12 +59,6 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 
-# Local document preview mockup
-/work/mono-document-preview.html
-
-# Separate local project (its own git repo) — never commit into this repo
-/orca/
-
 # Local agent tooling and generated OpenCode MCP config
 /.perch/
 /desktop/src-tauri/opencode.json
