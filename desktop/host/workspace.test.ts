@@ -339,3 +339,120 @@ it("stages selected host diff content without replacing the working file", async
     hostGitAction(root, "stageContents", "../escape", undefined, "x"),
   ).rejects.toThrow("outside");
 });
+
+it("supports search modes, paging, brace globs, and regex diagnostics on the host", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "vibegrid-workspace-search-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" });
+  git("init", "-q");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "src", "a.ts"), "needle one\nxx needle two\n");
+  writeFileSync(join(root, "src", "b.tsx"), "needle\n");
+  writeFileSync(join(root, "src", "c.js"), "needle\n");
+  git("add", "--", "src");
+  git("commit", "-qm", "initial");
+
+  const content = await searchHostContent(root, {
+    query: "needle",
+    include: "*.{ts,tsx}",
+    limit: 2,
+  });
+  expect(content.total).toBe(3);
+  expect(content.fileCount).toBe(2);
+  expect(content.matches).toHaveLength(2);
+  expect(content.matches.map((m) => `${m.relative}:${m.line}`)).toEqual([
+    "src/a.ts:1",
+    "src/a.ts:2",
+  ]);
+  expect(content.hasMore).toBe(true);
+  expect(content.nextOffset).toBe(2);
+  expect(content.truncated).toBe(false);
+
+  const secondPage = await searchHostContent(root, {
+    query: "needle",
+    include: "*.{ts,tsx}",
+    limit: 2,
+    offset: 2,
+  });
+  expect(secondPage.matches.map((m) => `${m.relative}:${m.line}`)).toEqual([
+    "src/b.tsx:1",
+  ]);
+  expect(secondPage.hasMore).toBe(false);
+  expect(secondPage.nextOffset).toBeNull();
+
+  const files = await searchHostContent(root, {
+    query: "needle",
+    include: "*.{ts,tsx}",
+    mode: "files_with_matches",
+  });
+  expect(files.files.map((file) => file.relative)).toEqual([
+    "src/a.ts",
+    "src/b.tsx",
+  ]);
+  expect(files.total).toBe(2);
+  expect(files.fileCount).toBe(2);
+
+  const counts = await searchHostContent(root, {
+    query: "needle",
+    include: "*.{ts,tsx}",
+    mode: "count",
+  });
+  expect(counts.counts).toEqual([
+    expect.objectContaining({ relative: "src/a.ts", count: 2 }),
+    expect.objectContaining({ relative: "src/b.tsx", count: 1 }),
+  ]);
+  expect(counts.total).toBe(3);
+  expect(counts.fileCount).toBe(2);
+
+  const regex = await searchHostContent(root, {
+    query: "needle\\s+two",
+    regex: true,
+  });
+  expect(regex.matches).toEqual([
+    expect.objectContaining({ relative: "src/a.ts", line: 2, column: 4 }),
+  ]);
+
+  await expect(
+    searchHostContent(root, { query: "(", regex: true }),
+  ).rejects.toThrow("Invalid regular expression");
+
+  // Non-git folders fall back to the bounded scan with identical semantics.
+  const plain = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "vibegrid-workspace-search-plain-")),
+  );
+  roots.push(plain);
+  mkdirSync(join(plain, "src"), { recursive: true });
+  writeFileSync(join(plain, "src", "a.ts"), "needle one\nxx needle two\n");
+  writeFileSync(join(plain, "src", "b.tsx"), "needle\n");
+  writeFileSync(join(plain, "src", "c.js"), "needle\n");
+  const fallback = await searchHostContent(plain, {
+    query: "needle",
+    include: "*.{ts,tsx}",
+    mode: "count",
+  });
+  expect(fallback.counts).toEqual([
+    expect.objectContaining({ relative: "src/a.ts", count: 2 }),
+    expect.objectContaining({ relative: "src/b.tsx", count: 1 }),
+  ]);
+  expect(fallback.total).toBe(3);
+  const fallbackRegex = await searchHostContent(plain, {
+    query: "needle\\s+two",
+    regex: true,
+  });
+  expect(fallbackRegex.matches).toEqual([
+    expect.objectContaining({ relative: "src/a.ts", line: 2, column: 4 }),
+  ]);
+  const unicode = await searchHostContent(plain, { query: "foo" });
+  expect(unicode.matches).toEqual([]);
+  writeFileSync(join(plain, "src", "u.txt"), "\u0130\u0130 foo\n");
+  const unicodeHit = await searchHostContent(plain, { query: "foo" });
+  expect(unicodeHit.matches).toEqual([
+    expect.objectContaining({ relative: "src/u.txt", line: 1, column: 4 }),
+  ]);
+});

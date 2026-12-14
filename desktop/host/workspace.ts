@@ -231,6 +231,8 @@ export async function searchHostFiles(
     }));
 }
 
+type ContentSearchMode = "content" | "files_with_matches" | "count";
+
 type ContentSearchOptions = {
   query: string;
   caseSensitive: boolean;
@@ -238,7 +240,123 @@ type ContentSearchOptions = {
   regex: boolean;
   include: string[];
   exclude: string[];
+  mode: ContentSearchMode;
+  offset: number;
+  limit: number;
 };
+
+const HOST_SEARCH_DEFAULT_LIMIT = 500;
+const HOST_SEARCH_CEILING = 5_000;
+const HOST_SEARCH_MAX_FILE_BYTES = 4 * 1024 * 1024;
+const HOST_SEARCH_MAX_BYTES = 32 * 1024 * 1024;
+const HOST_SEARCH_MAX_SCANNED_FILES = 5_000;
+
+type HostCollected = {
+  matches: ProjectSearchMatch[];
+  files: Map<string, { path: string; relative: string }>;
+  counts: Map<string, { path: string; relative: string; count: number }>;
+  truncated: boolean;
+};
+
+function emptyHostResult(): ProjectSearchResult {
+  return {
+    matches: [],
+    files: [],
+    counts: [],
+    total: 0,
+    fileCount: 0,
+    hasMore: false,
+    nextOffset: null,
+    truncated: false,
+  };
+}
+
+function emptyCollected(): HostCollected {
+  return { matches: [], files: new Map(), counts: new Map(), truncated: false };
+}
+
+function splitTopLevelCommas(value: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of value) {
+    if (ch === "{") {
+      depth += 1;
+      current += ch;
+    } else if (ch === "}") {
+      depth = Math.max(0, depth - 1);
+      current += ch;
+    } else if (ch === "," && depth === 0) {
+      parts.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return parts;
+}
+
+const MAX_BRACE_EXPANSIONS = 64;
+
+/** Expands `{a,b}` alternations so every engine searches the same file set. */
+function expandBraces(pattern: string, depth = 0): string[] {
+  if (depth >= 8) return [pattern];
+  const open = pattern.indexOf("{");
+  if (open < 0) return [pattern];
+  let level = 0;
+  let close = -1;
+  for (let index = open; index < pattern.length; index++) {
+    const ch = pattern[index]!;
+    if (ch === "{") level += 1;
+    else if (ch === "}") {
+      level -= 1;
+      if (level === 0) {
+        close = index;
+        break;
+      }
+    }
+  }
+  if (close < 0) return [pattern];
+  const inner = pattern.slice(open + 1, close);
+  const alternatives = splitTopLevelCommas(inner);
+  const prefix = pattern.slice(0, open);
+  const suffix = pattern.slice(close + 1);
+  if (alternatives.length < 2) {
+    const out: string[] = [];
+    for (const expanded of expandBraces(suffix, depth + 1)) {
+      out.push(`${prefix}{${inner}}${expanded}`);
+      if (out.length >= MAX_BRACE_EXPANSIONS) break;
+    }
+    return out;
+  }
+  const out: string[] = [];
+  for (const alternative of alternatives) {
+    for (const expanded of expandBraces(
+      `${prefix}${alternative}${suffix}`,
+      depth + 1,
+    )) {
+      if (!out.includes(expanded)) out.push(expanded);
+      if (out.length >= MAX_BRACE_EXPANSIONS) return out;
+    }
+  }
+  return out;
+}
+
+function globTokens(value: unknown): string[] {
+  const tokens: string[] = [];
+  for (const part of splitTopLevelCommas(typeof value === "string" ? value : "")) {
+    for (const expanded of expandBraces(part.trim())) {
+      const trimmed = expanded.trim();
+      if (trimmed && !tokens.includes(trimmed)) tokens.push(trimmed);
+    }
+  }
+  return tokens;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function searchOptions(input: unknown): ContentSearchOptions {
   if (!input || typeof input !== "object" || Array.isArray(input))
@@ -258,105 +376,409 @@ function searchOptions(input: unknown): ContentSearchOptions {
   for (const key of ["caseSensitive", "wholeWord", "regex"])
     if (value[key] !== undefined && typeof value[key] !== "boolean")
       throw new Error("Invalid search");
-  const tokens = (item: unknown) =>
-    (typeof item === "string" ? item : "")
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
+  const rawMode = value.mode;
+  const mode: ContentSearchMode =
+    rawMode === undefined
+      ? "content"
+      : rawMode === "files" || rawMode === "files-with-matches"
+        ? "files_with_matches"
+        : (rawMode as ContentSearchMode);
+  if (
+    mode !== "content" &&
+    mode !== "files_with_matches" &&
+    mode !== "count"
+  )
+    throw new Error("Invalid search");
+  const offset =
+    value.offset === undefined
+      ? 0
+      : typeof value.offset === "number" &&
+          Number.isInteger(value.offset) &&
+          value.offset >= 0
+        ? value.offset
+        : Number.NaN;
+  const limit =
+    value.limit === undefined
+      ? HOST_SEARCH_DEFAULT_LIMIT
+      : typeof value.limit === "number" &&
+          Number.isInteger(value.limit) &&
+          value.limit >= 1
+        ? Math.min(value.limit, HOST_SEARCH_CEILING)
+        : Number.NaN;
+  if (!Number.isFinite(offset) || !Number.isFinite(limit))
+    throw new Error("Invalid search");
+  const query = value.query.trim();
+  const regex = value.regex === true;
+  const caseSensitive = value.caseSensitive === true;
+  if (regex && query) {
+    try {
+      new RegExp(query, caseSensitive ? "" : "i");
+    } catch (error) {
+      throw new Error(
+        `Invalid regular expression: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   return {
-    query: value.query.trim(),
-    caseSensitive: value.caseSensitive === true,
+    query,
+    caseSensitive,
     wholeWord: value.wholeWord === true,
-    regex: value.regex === true,
-    include: tokens(value.include),
-    exclude: tokens(value.exclude),
+    regex,
+    include: globTokens(value.include),
+    exclude: globTokens(value.exclude),
+    mode,
+    offset,
+    limit,
   };
 }
 
-function searchColumn(line: string, options: ContentSearchOptions): number {
-  if (options.regex) return 1;
-  const pattern = new RegExp(
-    options.query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-    options.caseSensitive ? "g" : "gi",
-  );
-  for (const match of line.matchAll(pattern)) {
-    if (options.wholeWord) {
-      const before = line[match.index - 1];
-      const after = line[match.index + match[0].length];
-      if (
-        (before && /[\p{L}\p{N}_]/u.test(before)) ||
-        (after && /[\p{L}\p{N}_]/u.test(after))
-      )
-        continue;
-    }
-    return match.index + 1;
+type LineMatcher = { regex: RegExp; wholeWord: boolean };
+
+function lineMatcher(options: ContentSearchOptions): LineMatcher {
+  const pattern = options.regex
+    ? options.query
+    : escapeRegExp(options.query);
+  return {
+    regex: new RegExp(pattern, options.caseSensitive ? "g" : "gi"),
+    wholeWord: options.wholeWord,
+  };
+}
+
+function charBefore(text: string, index: number): string | undefined {
+  if (index <= 0) return undefined;
+  const low = text.charCodeAt(index - 1);
+  if (low >= 0xdc00 && low <= 0xdfff && index >= 2) {
+    const high = text.charCodeAt(index - 2);
+    if (high >= 0xd800 && high <= 0xdbff) return text.slice(index - 2, index);
+  }
+  return text[index - 1];
+}
+
+function charAfter(text: string, index: number): string | undefined {
+  if (index >= text.length) return undefined;
+  return String.fromCodePoint(text.codePointAt(index)!);
+}
+
+function wordBounded(text: string, start: number, end: number): boolean {
+  const word = /[\p{L}\p{N}_]/u;
+  const before = charBefore(text, start);
+  const after = charAfter(text, end);
+  return !(before && word.test(before)) && !(after && word.test(after));
+}
+
+/** Returns the 1-based Unicode scalar column of the first valid match, or 0. */
+function findColumn(line: string, matcher: LineMatcher): number {
+  const { regex } = matcher;
+  regex.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(line))) {
+    if (match[0].length === 0) regex.lastIndex += 1;
+    if (
+      !matcher.wholeWord ||
+      wordBounded(line, match.index, match.index + match[0].length)
+    )
+      return Array.from(line.slice(0, match.index)).length + 1;
+    if (match[0].length === 0) continue;
+    regex.lastIndex = match.index + 1;
   }
   return 0;
 }
 
-/** Search file contents with the same controls and result shape as local search. */
-export async function searchHostContent(
+const globRegexCache = new Map<string, RegExp | null>();
+
+function globToRegExpSource(pattern: string): string | null {
+  let out = "";
+  for (let index = 0; index < pattern.length; index++) {
+    const ch = pattern[index]!;
+    if (ch === "*") {
+      let stars = 1;
+      while (pattern[index + 1] === "*") {
+        index += 1;
+        stars += 1;
+      }
+      if (stars >= 2) {
+        if (pattern[index + 1] === "/") {
+          index += 1;
+          out += "(?:.*/)?";
+        } else {
+          out += ".*";
+        }
+      } else {
+        out += "[^/]*";
+      }
+    } else if (ch === "?") {
+      out += "[^/]";
+    } else if (ch === "[") {
+      let inner = "";
+      let closed = false;
+      let negate = false;
+      let first = true;
+      while (index + 1 < pattern.length) {
+        index += 1;
+        const c = pattern[index]!;
+        if (c === "]" && !first) {
+          closed = true;
+          break;
+        }
+        if (first && (c === "!" || c === "^")) {
+          negate = true;
+          first = false;
+          continue;
+        }
+        first = false;
+        inner += c;
+      }
+      if (!closed || !inner) return null;
+      out += `[${negate ? "^" : ""}${inner.replace(/[\\\]^]/g, "\\$&")}]`;
+    } else if (ch === "\\") {
+      if (index + 1 < pattern.length) {
+        index += 1;
+        out += escapeRegExp(pattern[index]!);
+      }
+    } else {
+      out += escapeRegExp(ch);
+    }
+  }
+  return out;
+}
+
+function globMatch(glob: string, path: string): boolean {
+  const normalized = glob.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (!normalized) return false;
+  if (normalized.includes("{")) {
+    return expandBraces(normalized).some((expanded) =>
+      globMatch(expanded, path),
+    );
+  }
+  const literal = (value: string) =>
+    path === value || path.startsWith(`${value}/`);
+  if (!/[*?[]/.test(normalized)) return literal(normalized);
+  const cached = globRegexCache.get(normalized);
+  let regex: RegExp | null;
+  if (cached !== undefined) {
+    regex = cached;
+  } else {
+    const body = globToRegExpSource(normalized);
+    if (body == null) {
+      regex = null;
+    } else {
+      const source = normalized.includes("/")
+        ? `^${body}$`
+        : `^(?:.*/)?${body}$`;
+      try {
+        regex = new RegExp(source);
+      } catch {
+        regex = null;
+      }
+    }
+    globRegexCache.set(normalized, regex);
+  }
+  return regex ? regex.test(path) : literal(normalized);
+}
+
+function matchesFilters(path: string, options: ContentSearchOptions): boolean {
+  return (
+    (!options.include.length ||
+      options.include.some((glob) => globMatch(glob, path))) &&
+    !options.exclude.some((glob) => globMatch(glob, path))
+  );
+}
+
+function hostSearchPath(root: string, relative: string): string | null {
+  try {
+    return workspacePath(root, relative).split(sep).join("/");
+  } catch {
+    return null;
+  }
+}
+
+function buildHostResult(
+  mode: ContentSearchMode,
+  collected: HostCollected,
+  offset: number,
+  limit: number,
+): ProjectSearchResult {
+  const truncated = collected.truncated;
+  if (mode === "content") {
+    collected.matches.sort(
+      (a, b) =>
+        a.relative.localeCompare(b.relative) ||
+        a.line - b.line ||
+        a.column - b.column ||
+        a.path.localeCompare(b.path),
+    );
+    const total = collected.matches.length;
+    const start = Math.min(offset, total);
+    const end = Math.min(start + limit, total);
+    const page = collected.matches.slice(start, end);
+    const fileCount = new Set(collected.matches.map((match) => match.path)).size;
+    const hasMore = end < total;
+    return {
+      matches: page,
+      files: [],
+      counts: [],
+      total,
+      fileCount,
+      hasMore,
+      nextOffset: hasMore ? end : null,
+      truncated,
+    };
+  }
+  if (mode === "files_with_matches") {
+    const items = [...collected.files.values()].sort((a, b) =>
+      a.relative.localeCompare(b.relative) || a.path.localeCompare(b.path),
+    );
+    const total = items.length;
+    const start = Math.min(offset, total);
+    const end = Math.min(start + limit, total);
+    const hasMore = end < total;
+    return {
+      matches: [],
+      files: items.slice(start, end),
+      counts: [],
+      total,
+      fileCount: total,
+      hasMore,
+      nextOffset: hasMore ? end : null,
+      truncated,
+    };
+  }
+  const items = [...collected.counts.values()].sort((a, b) =>
+    a.relative.localeCompare(b.relative) || a.path.localeCompare(b.path),
+  );
+  const fileTotal = items.length;
+  const total = items.reduce((sum, entry) => sum + entry.count, 0);
+  const start = Math.min(offset, fileTotal);
+  const end = Math.min(start + limit, fileTotal);
+  const hasMore = end < fileTotal;
+  return {
+    matches: [],
+    files: [],
+    counts: items.slice(start, end),
+    total,
+    fileCount: fileTotal,
+    hasMore,
+    nextOffset: hasMore ? end : null,
+    truncated,
+  };
+}
+
+function collectedSize(collected: HostCollected, mode: ContentSearchMode): number {
+  if (mode === "content") return collected.matches.length;
+  if (mode === "files_with_matches") return collected.files.size;
+  return collected.counts.size;
+}
+
+async function gitGrepHost(
   root: string,
-  input: unknown,
-): Promise<ProjectSearchResult> {
-  const options = searchOptions(input);
-  if (!options.query) return { matches: [], truncated: false };
-  const args = ["grep", "-z", "-n"];
+  options: ContentSearchOptions,
+  matcher: LineMatcher,
+): Promise<HostCollected | null> {
+  const args = ["grep", "-z"];
+  if (options.mode === "content") args.push("-n");
+  else if (options.mode === "files_with_matches") args.push("-l");
+  else args.push("-c");
   if (!options.caseSensitive) args.push("-i");
   if (options.wholeWord) args.push("-w");
-  args.push(options.regex ? "-E" : "-F", "-e", options.query, "--");
-  args.push(
-    ...options.include,
-    ...options.exclude.map((glob) => `:(exclude)${glob}`),
-  );
+  args.push(options.regex ? "-E" : "-F", "-e", options.query);
+  let output: string;
   try {
-    const output = await git(root, args, 8 * 1024 * 1024);
-    const matches: ProjectSearchMatch[] = [];
-    let offset = 0;
-    while (offset < output.length && matches.length < 501) {
-      const pathEnd = output.indexOf("\0", offset);
-      const lineEnd = output.indexOf("\0", pathEnd + 1);
-      const previewEnd = output.indexOf("\n", lineEnd + 1);
-      if (pathEnd < 0 || lineEnd < 0) break;
-      const relative = output.slice(offset, pathEnd).replace(/\\/g, "/");
-      const preview = output.slice(
-        lineEnd + 1,
-        previewEnd < 0 ? undefined : previewEnd,
-      );
-      offset = previewEnd < 0 ? output.length : previewEnd + 1;
-      if (
-        !relative ||
-        !Number.isFinite(Number(output.slice(pathEnd + 1, lineEnd)))
-      )
-        continue;
-      const path = workspacePath(root, relative);
-      matches.push({
-        path: path.split(sep).join("/"),
-        relative,
-        line: Number(output.slice(pathEnd + 1, lineEnd)),
-        column: searchColumn(preview, options) || 1,
-        preview,
-      });
-    }
-    return { matches: matches.slice(0, 500), truncated: matches.length > 500 };
+    output = await git(root, args, HOST_SEARCH_MAX_BYTES);
   } catch (reason) {
     const code = (reason as { code?: number | string }).code;
-    if (code === 1 || code === "1") return { matches: [], truncated: false };
-    if (
-      !/not a git repository|not in a git directory|maxBuffer/i.test(
-        String(reason),
-      )
-    )
-      throw reason;
+    if (code === 1 || code === "1") return emptyCollected();
+    const text = String(reason);
+    if (/not a git repository|not in a git directory|maxBuffer/i.test(text))
+      return null;
+    throw reason;
   }
+  const collected = emptyCollected();
+  const addMatch = (relative: string, line: number, preview: string) => {
+    if (!matchesFilters(relative, options)) return true;
+    const path = hostSearchPath(root, relative);
+    if (!path) return true;
+    collected.matches.push({
+      path,
+      relative,
+      line,
+      column: findColumn(preview, matcher) || 1,
+      preview,
+    });
+    return collected.matches.length < HOST_SEARCH_CEILING;
+  };
+  if (options.mode === "files_with_matches") {
+    for (const part of output.split("\0")) {
+      if (!part) continue;
+      const relative = part.replace(/\\/g, "/");
+      if (!matchesFilters(relative, options) || collected.files.has(relative))
+        continue;
+      const path = hostSearchPath(root, relative);
+      if (!path) continue;
+      collected.files.set(relative, { path, relative });
+      if (collected.files.size >= HOST_SEARCH_CEILING) {
+        collected.truncated = true;
+        break;
+      }
+    }
+    return collected;
+  }
+  if (options.mode === "count") {
+    let offset = 0;
+    while (offset < output.length) {
+      const pathEnd = output.indexOf("\0", offset);
+      if (pathEnd < 0) break;
+      const relative = output.slice(offset, pathEnd).replace(/\\/g, "/");
+      const lineEnd = output.indexOf("\n", pathEnd + 1);
+      const countText = output.slice(
+        pathEnd + 1,
+        lineEnd < 0 ? undefined : lineEnd,
+      );
+      offset = lineEnd < 0 ? output.length : lineEnd + 1;
+      const count = Number.parseInt(countText.trim(), 10);
+      if (!relative || !Number.isFinite(count) || count <= 0) continue;
+      if (!matchesFilters(relative, options) || collected.counts.has(relative))
+        continue;
+      const path = hostSearchPath(root, relative);
+      if (!path) continue;
+      collected.counts.set(relative, { path, relative, count });
+      if (collected.counts.size >= HOST_SEARCH_CEILING) {
+        collected.truncated = true;
+        break;
+      }
+    }
+    return collected;
+  }
+  let offset = 0;
+  while (offset < output.length) {
+    const pathEnd = output.indexOf("\0", offset);
+    const lineEnd = output.indexOf("\0", pathEnd + 1);
+    const previewEnd = output.indexOf("\n", lineEnd + 1);
+    if (pathEnd < 0 || lineEnd < 0) break;
+    const relative = output.slice(offset, pathEnd).replace(/\\/g, "/");
+    const preview = output.slice(
+      lineEnd + 1,
+      previewEnd < 0 ? undefined : previewEnd,
+    );
+    offset = previewEnd < 0 ? output.length : previewEnd + 1;
+    const line = Number(output.slice(pathEnd + 1, lineEnd));
+    if (!relative || !Number.isFinite(line)) continue;
+    if (!addMatch(relative, line, preview)) {
+      collected.truncated = true;
+      break;
+    }
+  }
+  return collected;
+}
 
-  // Ordinary folders use a bounded text scan, like the local fallback.
-  if (options.regex) return { matches: [], truncated: false };
-  const matches: ProjectSearchMatch[] = [];
+async function scanHostFiles(
+  root: string,
+  options: ContentSearchOptions,
+  matcher: LineMatcher,
+): Promise<HostCollected> {
+  const collected = emptyCollected();
   const pending = [""];
   let files = 0;
-  let truncated = false;
-  while (pending.length && matches.length <= 500 && files < 5000) {
+  while (pending.length && collectedSize(collected, options.mode) < HOST_SEARCH_CEILING) {
     const parent = pending.pop()!;
     const entries = await readdir(resolve(root, parent), {
       withFileTypes: true,
@@ -369,64 +791,88 @@ export async function searchHostContent(
         continue;
       }
       if (!entry.isFile()) continue;
-      files++;
-      if (files > 5000) {
-        truncated = true;
-        break;
+      files += 1;
+      if (files > HOST_SEARCH_MAX_SCANNED_FILES) {
+        collected.truncated = true;
+        return collected;
       }
       if (!matchesFilters(relative, options)) continue;
       let content: string;
-      let path: string;
       try {
-        path = await existingPath(root, relative);
-        if ((await stat(path)).size > 512 * 1024) continue;
-        content = await readHostFile(root, relative);
+        const path = await existingPath(root, relative);
+        const info = await stat(path);
+        if (!info.isFile() || info.size > HOST_SEARCH_MAX_FILE_BYTES) continue;
+        const bytes = await readFile(path);
+        if (bytes.includes(0)) continue;
+        content = bytes.toString("utf8");
       } catch {
         continue;
       }
+      const path = hostSearchPath(root, relative);
+      if (!path) continue;
+      if (options.mode === "files_with_matches") {
+        if (
+          content
+            .split(/\r?\n/)
+            .some((line) => findColumn(line, matcher) > 0)
+        ) {
+          collected.files.set(relative, { path, relative });
+          if (collected.files.size >= HOST_SEARCH_CEILING) {
+            collected.truncated = true;
+            return collected;
+          }
+        }
+        continue;
+      }
+      if (options.mode === "count") {
+        const count = content
+          .split(/\r?\n/)
+          .filter((line) => findColumn(line, matcher) > 0).length;
+        if (count > 0) {
+          collected.counts.set(relative, { path, relative, count });
+          if (collected.counts.size >= HOST_SEARCH_CEILING) {
+            collected.truncated = true;
+            return collected;
+          }
+        }
+        continue;
+      }
       for (const [index, line] of content.split(/\r?\n/).entries()) {
-        const column = searchColumn(line, options);
+        const column = findColumn(line, matcher);
         if (!column) continue;
-        matches.push({
-          path: path.split(sep).join("/"),
+        collected.matches.push({
+          path,
           relative,
           line: index + 1,
           column,
           preview: line,
         });
-        if (matches.length > 500) {
-          truncated = true;
-          break;
+        if (collected.matches.length >= HOST_SEARCH_CEILING) {
+          collected.truncated = true;
+          return collected;
         }
       }
-      if (matches.length > 500) break;
     }
   }
-  if (files >= 5000 && pending.length) truncated = true;
-  return { matches: matches.slice(0, 500), truncated };
+  if (pending.length) collected.truncated = true;
+  return collected;
 }
 
-function matchesFilters(path: string, options: ContentSearchOptions): boolean {
-  const matches = (glob: string) => {
-    const normalized = glob.replace(/^\.\//, "");
-    if (!/[?*]/.test(normalized))
-      return path === normalized || path.startsWith(`${normalized}/`);
-    const pattern = normalized
-      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-      .replace(/\*\*/g, "\u0000")
-      .replace(/\*/g, "[^/]*")
-      .replace(/\?/g, "[^/]")
-      .replace(/\u0000/g, ".*");
-    const regex = new RegExp(`^${pattern}$`);
-    return (
-      regex.test(path) ||
-      (!normalized.includes("/") && regex.test(path.split("/").pop()!))
-    );
-  };
-  return (
-    (!options.include.length || options.include.some(matches)) &&
-    !options.exclude.some(matches)
-  );
+/** Search file contents with the same controls and result shape as local search. */
+export async function searchHostContent(
+  root: string,
+  input: unknown,
+): Promise<ProjectSearchResult> {
+  const options = searchOptions(input);
+  if (!options.query) return emptyHostResult();
+  const matcher = lineMatcher(options);
+  // Regular expressions always use the JavaScript scan so git and non-git
+  // folders share one regex dialect instead of mixing POSIX ERE with JS.
+  const collected = options.regex
+    ? await scanHostFiles(root, options, matcher)
+    : (await gitGrepHost(root, options, matcher)) ??
+      (await scanHostFiles(root, options, matcher));
+  return buildHostResult(options.mode, collected, options.offset, options.limit);
 }
 
 export async function readHostFile(

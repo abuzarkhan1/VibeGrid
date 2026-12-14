@@ -204,11 +204,89 @@ export function projectSearchSummary(
   } else {
     base = `${result.total} result${result.total === 1 ? "" : "s"} in ${result.fileCount} file${result.fileCount === 1 ? "" : "s"}`;
   }
-  return result.truncated && !result.hasMore ? `${base} (limited)` : base;
+  return result.truncated ? `${base} (limited)` : base;
 }
 
 function searchRoots(cwd: string): string[] {
   return isLocalProject(cwd) ? [cwd, ...loadProjectFolders(cwd)] : [cwd];
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function mergeMultiRootResults(
+  results: ProjectSearchResult[],
+  mode: ProjectSearchMode,
+  offset: number,
+  limit: number,
+): ProjectSearchResult {
+  const seenMatches = new Set<string>();
+  const matches: ProjectSearchMatch[] = [];
+  for (const result of results) {
+    for (const match of result.matches) {
+      const key = `${match.path}:${match.line}:${match.column}`;
+      if (seenMatches.has(key)) continue;
+      seenMatches.add(key);
+      matches.push(match);
+    }
+  }
+  matches.sort(
+    (a, b) =>
+      compareText(a.relative, b.relative) ||
+      a.line - b.line ||
+      a.column - b.column ||
+      compareText(a.path, b.path),
+  );
+  const seenFiles = new Set<string>();
+  const files: ProjectSearchFile[] = [];
+  for (const result of results) {
+    for (const file of result.files) {
+      if (seenFiles.has(file.path)) continue;
+      seenFiles.add(file.path);
+      files.push(file);
+    }
+  }
+  files.sort(
+    (a, b) =>
+      compareText(a.relative, b.relative) || compareText(a.path, b.path),
+  );
+  const seenCounts = new Set<string>();
+  const counts: ProjectSearchFileCount[] = [];
+  for (const result of results) {
+    for (const entry of result.counts) {
+      if (seenCounts.has(entry.path)) continue;
+      seenCounts.add(entry.path);
+      counts.push(entry);
+    }
+  }
+  counts.sort(
+    (a, b) =>
+      compareText(a.relative, b.relative) || compareText(a.path, b.path),
+  );
+
+  const items: Array<
+    ProjectSearchMatch | ProjectSearchFile | ProjectSearchFileCount
+  > = mode === "content" ? matches : mode === "files_with_matches" ? files : counts;
+  const page = items.slice(offset, offset + limit);
+  const total = results.reduce((sum, result) => sum + result.total, 0);
+  const fileCount = results.reduce((sum, result) => sum + result.fileCount, 0);
+  const hasMore =
+    results.some((result) => result.hasMore) ||
+    offset + page.length < items.length;
+  const nextOffset = hasMore ? offset + page.length : null;
+  const truncated = results.some((result) => result.truncated);
+  return {
+    matches: mode === "content" ? (page as ProjectSearchMatch[]) : [],
+    files:
+      mode === "files_with_matches" ? (page as ProjectSearchFile[]) : [],
+    counts: mode === "count" ? (page as ProjectSearchFileCount[]) : [],
+    total,
+    fileCount,
+    hasMore,
+    nextOffset,
+    truncated,
+  };
 }
 
 export async function searchProject(
@@ -226,6 +304,8 @@ export async function searchProject(
   }
   const offset = options.offset ?? 0;
   const limit = options.limit ?? DEFAULT_PROJECT_SEARCH_LIMIT;
+  // Each root returns enough of its prefix to fill the merged page after
+  // de-duplication and global sorting.
   const rawResults = await Promise.all(
     roots.map((root) =>
       invokeWorkspace<ProjectSearchResult>("search_project", {
@@ -241,33 +321,7 @@ export async function searchProject(
   const results = rawResults.map((raw) =>
     normalizeProjectSearchResult(raw, mode),
   );
-  const total = results.reduce((sum, result) => sum + result.total, 0);
-  const fileCount = results.reduce(
-    (sum, result) => sum + result.fileCount,
-    0,
-  );
-  const matches = results.flatMap((result) => result.matches);
-  const files = results.flatMap((result) => result.files);
-  const counts = results.flatMap((result) => result.counts);
-  const items: Array<ProjectSearchMatch | ProjectSearchFile | ProjectSearchFileCount> =
-    mode === "content" ? matches : mode === "files_with_matches" ? files : counts;
-  const page = items.slice(offset, offset + limit);
-  const pageableTotal = mode === "count" ? fileCount : total;
-  const hasMore = offset + page.length < pageableTotal;
-  const nextOffset = hasMore ? offset + page.length : null;
-  const truncated =
-    results.some((result) => result.truncated) || hasMore;
-  return {
-    matches: mode === "content" ? (page as ProjectSearchMatch[]) : [],
-    files:
-      mode === "files_with_matches" ? (page as ProjectSearchFile[]) : [],
-    counts: mode === "count" ? (page as ProjectSearchFileCount[]) : [],
-    total,
-    fileCount,
-    hasMore,
-    nextOffset,
-    truncated,
-  };
+  return mergeMultiRootResults(results, mode, offset, limit);
 }
 
 export function cancelProjectSearch(

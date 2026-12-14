@@ -146,8 +146,10 @@ export function SearchView({
   const [paging, setPaging] = useState(false);
   const [remoteHits, setRemoteHits] = useState<AppSearchHit[]>([]);
   const [sessionTruncated, setSessionTruncated] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [sessionLoading, setSessionLoading] = useState(false);
+  const [projectLoading, setProjectLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loading = sessionLoading || projectLoading;
 
   const trimmed = query.trim();
   const truncated = sessionTruncated;
@@ -214,97 +216,96 @@ export function SearchView({
 
   useEffect(() => {
     const sequence = ++requestSeq.current;
-    const projectSequence = ++projectSeq.current;
-    setProjectResult(null);
-    setPaging(false);
-    setError(null);
-
-    if (!trimmed || scope === "actions") {
+    const wantSessions = scope === "all" || scope === "conversations";
+    if (!trimmed || scope === "actions" || !wantSessions) {
       setRemoteHits([]);
       setSessionTruncated(false);
-      setLoading(false);
+      setSessionLoading(false);
       return;
     }
-
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      const jobs: Promise<void>[] = [];
-      const wantSessions = scope === "all" || scope === "conversations";
-      const wantFiles = scope === "all" || scope === "files";
-
-      if (wantSessions) {
-        const searchOwner = crypto.randomUUID();
-        activeSessionOwner.current = searchOwner;
-        setLoading(true);
-        jobs.push(
-          searchSessions({ query: trimmed, searchOwner })
-            .then((result) => {
-              if (cancelled || sequence !== requestSeq.current) return;
-              setRemoteHits(hitsFromSessionSearch(result.hits));
-              setSessionTruncated(result.truncated);
-            })
-            .catch(() => {
-              if (cancelled || sequence !== requestSeq.current) return;
-              setRemoteHits([]);
-              setSessionTruncated(false);
-            })
-            .finally(() => {
-              if (activeSessionOwner.current === searchOwner) {
-                activeSessionOwner.current = null;
-              }
-            }),
-        );
-      } else {
-        setRemoteHits([]);
-        setSessionTruncated(false);
-      }
-
-      if (wantFiles && isLocalProject(cwd)) {
-        const searchId = crypto.randomUUID();
-        activeProjectSearchId.current = searchId;
-        setLoading(true);
-        jobs.push(
-          searchProject({
-            cwd,
-            query: trimmed,
-            searchId,
-            mode: fileMode,
-          })
-            .then((result) => {
-              if (cancelled || projectSequence !== projectSeq.current) return;
-              setProjectResult(result);
-              setError(null);
-            })
-            .catch((err: unknown) => {
-              if (cancelled || projectSequence !== projectSeq.current) return;
-              setProjectResult(null);
-              setError(err instanceof Error ? err.message : String(err));
-            })
-            .finally(() => {
-              if (activeProjectSearchId.current === searchId) {
-                activeProjectSearchId.current = null;
-              }
-            }),
-        );
-      } else {
-        setProjectResult(null);
-      }
-
-      void Promise.all(jobs).then(() => {
-        if (!cancelled && sequence === requestSeq.current) setLoading(false);
-      });
+      const searchOwner = crypto.randomUUID();
+      activeSessionOwner.current = searchOwner;
+      setSessionLoading(true);
+      void searchSessions({ query: trimmed, searchOwner })
+        .then((result) => {
+          if (cancelled || sequence !== requestSeq.current) return;
+          setRemoteHits(hitsFromSessionSearch(result.hits));
+          setSessionTruncated(result.truncated);
+        })
+        .catch(() => {
+          if (cancelled || sequence !== requestSeq.current) return;
+          setRemoteHits([]);
+          setSessionTruncated(false);
+        })
+        .finally(() => {
+          if (activeSessionOwner.current === searchOwner) {
+            activeSessionOwner.current = null;
+          }
+          if (!cancelled && sequence === requestSeq.current) {
+            setSessionLoading(false);
+          }
+        });
     }, 200);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
       requestSeq.current += 1;
-      projectSeq.current += 1;
       const searchOwner = activeSessionOwner.current;
       activeSessionOwner.current = null;
       if (searchOwner) {
         void cancelSessionSearch(searchOwner).catch(() => undefined);
       }
+    };
+  }, [scope, trimmed]);
+
+  useEffect(() => {
+    const projectSequence = ++projectSeq.current;
+    setProjectResult(null);
+    setPaging(false);
+    setError(null);
+    const wantFiles = scope === "all" || scope === "files";
+    if (!trimmed || !wantFiles || !isLocalProject(cwd)) {
+      setProjectLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const searchId = crypto.randomUUID();
+      activeProjectSearchId.current = searchId;
+      setProjectLoading(true);
+      void searchProject({
+        cwd,
+        query: trimmed,
+        searchId,
+        mode: fileMode,
+      })
+        .then((result) => {
+          if (cancelled || projectSequence !== projectSeq.current) return;
+          setProjectResult(result);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (cancelled || projectSequence !== projectSeq.current) return;
+          setProjectResult(null);
+          setError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (activeProjectSearchId.current === searchId) {
+            activeProjectSearchId.current = null;
+          }
+          if (!cancelled && projectSequence === projectSeq.current) {
+            setProjectLoading(false);
+          }
+        });
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      projectSeq.current += 1;
       const searchId = activeProjectSearchId.current;
       activeProjectSearchId.current = null;
       if (searchId && isLocalProject(cwd)) {
@@ -570,6 +571,14 @@ export function SearchView({
                       : "Enter a search term")}
             </p>
           ) : null}
+          {error && rows.length > 0 ? (
+            <p
+              role="alert"
+              className="px-2 py-1 text-ui-sm text-state-danger"
+            >
+              {error}
+            </p>
+          ) : null}
           <ResultList
             id={resultsId}
             hits={rows}
@@ -824,9 +833,20 @@ function rowCopy(
 function Highlight({ text, query }: { text: string; query: string }) {
   const needle = query.trim();
   if (!needle) return <>{text}</>;
-  const index = text.toLowerCase().indexOf(needle.toLowerCase());
-  if (index < 0) return <>{text}</>;
-  const end = index + needle.length;
+  // Match case-insensitively on the original text so characters whose case
+  // folding changes length (for example "İ") cannot shift the slice indices.
+  let match: RegExpExecArray | null;
+  try {
+    match = new RegExp(
+      needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+      "i",
+    ).exec(text);
+  } catch {
+    return <>{text}</>;
+  }
+  if (!match || match.index == null) return <>{text}</>;
+  const index = match.index;
+  const end = index + match[0].length;
   return (
     <>
       {text.slice(0, index)}

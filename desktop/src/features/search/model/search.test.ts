@@ -78,7 +78,7 @@ describe("multi-folder project search", () => {
     window.dispatchEvent(new Event("vibegrid:project-folders-changed"));
   });
 
-  it("searches every folder and merges matches primary-first", async () => {
+  it("searches every folder and merges matches in sorted order", async () => {
     saveProjectFolders("/repos/main", ["/repos/api", "/repos/web"]);
     vi.mocked(invoke).mockImplementation(async (_command, args) => {
       const cwd = (args as { options: { cwd: string } }).options.cwd;
@@ -101,8 +101,8 @@ describe("multi-folder project search", () => {
       { options: expect.objectContaining({ cwd: "/repos/web" }) },
     ]);
     expect(result.matches.map((m) => m.path)).toEqual([
-      "/repos/main/hit.ts",
       "/repos/api/hit.ts",
+      "/repos/main/hit.ts",
       "/repos/web/hit.ts",
     ]);
     expect(result.truncated).toBe(false);
@@ -157,7 +157,7 @@ describe("multi-folder project search", () => {
     expect(result.truncated).toBe(true);
   });
 
-  it("caps merged matches at 500 and reports the overflow", async () => {
+  it("pages merged matches beyond 500 across folders", async () => {
     saveProjectFolders("/repos/main", ["/repos/api"]);
     vi.mocked(invoke).mockImplementation(async (_command, args) => {
       const cwd = (args as { options: { cwd: string } }).options.cwd;
@@ -176,9 +176,54 @@ describe("multi-folder project search", () => {
       searchId: "search-9",
     });
     expect(result.matches.length).toBe(500);
-    expect(result.matches[0]!.path).toBe("/repos/main/file-0.ts");
-    expect(result.matches[499]!.path).toBe("/repos/api/file-99.ts");
-    expect(result.truncated).toBe(true);
+    expect(result.matches[0]!.path).toBe("/repos/api/file-0.ts");
+    expect(new Set(result.matches.map((m) => `${m.path}:${m.line}`)).size).toBe(
+      500,
+    );
+    expect(result.total).toBe(600);
+    expect(result.hasMore).toBe(true);
+    expect(result.truncated).toBe(false);
+  });
+
+  it("de-duplicates overlapping folders and sorts merged results globally", async () => {
+    saveProjectFolders("/repos/main", ["/repos/api"]);
+    vi.mocked(invoke).mockImplementation(async (_command, args) => {
+      const cwd = (args as { options: { cwd: string } }).options.cwd;
+      if (cwd === "/repos/main") {
+        return fullResult({
+          matches: [
+            match("/repos/main/z.ts", 2),
+            match("/repos/main/z.ts", 1),
+            match("/repos/shared/x.ts", 1),
+          ],
+          total: 3,
+          fileCount: 2,
+        });
+      }
+      return fullResult({
+        matches: [
+          match("/repos/shared/x.ts", 1),
+          match("/repos/api/a.ts", 1),
+        ],
+        total: 2,
+        fileCount: 2,
+      });
+    });
+
+    const result = await searchProject({
+      cwd: "/repos/main",
+      query: "needle",
+      searchId: "search-dup",
+      limit: 10,
+    });
+
+    expect(result.matches.map((m) => `${m.relative}:${m.line}`)).toEqual([
+      "a.ts:1",
+      "x.ts:1",
+      "z.ts:1",
+      "z.ts:2",
+    ]);
+    expect(result.total).toBe(5);
   });
 
   it("cancels the search in every folder", async () => {
@@ -466,7 +511,7 @@ describe("search result contract", () => {
     expect(first.fileCount).toBe(3);
     expect(first.hasMore).toBe(true);
     expect(first.nextOffset).toBe(2);
-    expect(first.truncated).toBe(true);
+    expect(first.truncated).toBe(false);
 
     const last = await searchProject({
       cwd: "/repos/main",
@@ -512,8 +557,8 @@ describe("search result contract", () => {
       expect(call.limit).toBe(600);
     }
     expect(result.matches).toHaveLength(600);
-    expect(result.matches[0]!.path).toBe("/repos/main/file-0.ts");
-    expect(result.matches[599]!.path).toBe("/repos/api/file-299.ts");
+    expect(result.matches[0]!.path).toBe("/repos/api/file-0.ts");
+    expect(result.matches[599]!.path).toBe("/repos/main/file-99.ts");
     expect(result.total).toBe(600);
     expect(result.hasMore).toBe(false);
     expect(result.nextOffset).toBeNull();
@@ -564,7 +609,7 @@ describe("search result contract", () => {
         { total: 3, fileCount: 2, truncated: true, hasMore: true },
         "count",
       ),
-    ).toBe("3 matches in 2 files");
+    ).toBe("3 matches in 2 files (limited)");
     expect(
       projectSearchSummary(
         { total: 0, fileCount: 0, truncated: false, hasMore: false },

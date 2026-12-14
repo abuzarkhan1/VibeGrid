@@ -6443,6 +6443,7 @@ dependencies = [
  "portable-pty",
  "quinn",
  "raw-window-handle",
+ "regex",
  "ring",
  "rusqlite",
  "serde",

@@ -535,37 +535,25 @@ function MatchPreview({
   regex: boolean;
 }) {
   if (!query) return <>{preview}</>;
-  if (regex) {
-    try {
-      const pattern = new RegExp(query, caseSensitive ? "" : "i");
-      const match = preview.match(pattern);
-      if (!match || match.index == null) return <>{preview}</>;
-      const start = match.index;
-      const end = start + match[0].length;
-      return (
-        <>
-          {preview.slice(0, start)}
-          <mark className="rounded-sm bg-accent/35 text-content">
-            {preview.slice(start, end)}
-          </mark>
-          {preview.slice(end)}
-        </>
-      );
-    } catch {
-      return <>{preview}</>;
-    }
+  // Match on the original text (never on a lowercased copy) so case folding
+  // that changes length cannot shift highlight indices.
+  const pattern = regex
+    ? query
+    : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let match: RegExpExecArray | null;
+  try {
+    match = new RegExp(pattern, caseSensitive ? "" : "i").exec(preview);
+  } catch {
+    return <>{preview}</>;
   }
-
-  const source = caseSensitive ? preview : preview.toLowerCase();
-  const needle = caseSensitive ? query : query.toLowerCase();
-  const index = source.indexOf(needle);
-  if (index < 0) return <>{preview}</>;
-  const end = index + needle.length;
+  if (!match || match.index == null) return <>{preview}</>;
+  const start = match.index;
+  const end = start + match[0].length;
   return (
     <>
-      {preview.slice(0, index)}
+      {preview.slice(0, start)}
       <mark className="rounded-sm bg-accent/35 text-content">
-        {preview.slice(index, end)}
+        {preview.slice(start, end)}
       </mark>
       {preview.slice(end)}
     </>

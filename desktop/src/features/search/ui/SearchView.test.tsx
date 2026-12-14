@@ -386,4 +386,107 @@ describe("SearchView file search modes", () => {
     });
     expect(onClose).toHaveBeenCalled();
   });
-});
+
+  it("does not repeat the session search when only the file mode changes", async () => {
+    const sessionCalls: unknown[] = [];
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "list_project_files") return [];
+      if (command === "session_search") {
+        sessionCalls.push(args);
+        return { hits: [], truncated: false };
+      }
+      if (command === "cancel_session_search") return undefined;
+      if (command === "cancel_project_search") return undefined;
+      if (command === "search_project") {
+        const options = (args as { options: ProjectSearchOptions }).options;
+        return options.mode === "files_with_matches"
+          ? result({
+              files: [{ path: "/repo/src/a.ts", relative: "src/a.ts" }],
+              total: 1,
+              fileCount: 1,
+            })
+          : contentResult([
+              {
+                path: "/repo/src/a.ts",
+                relative: "src/a.ts",
+                line: 1,
+                column: 1,
+                preview: "needle",
+              },
+            ]);
+      }
+      if (command.startsWith("plugin:event|")) return 0;
+      return undefined;
+    });
+    await render();
+    await typeQuery("needle");
+    await flush();
+    expect(sessionCalls).toHaveLength(1);
+
+    await act(async () => buttonByName("Matching files").click());
+    await flush();
+    expect(sessionCalls).toHaveLength(1);
+    expect(document.body.textContent).toContain("1 file");
+  });
+
+  it("shows a file-search error even when other results are present", async () => {
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "list_project_files") return [];
+      if (command === "session_search") {
+        return {
+          hits: [
+            {
+              kind: "conversation",
+              sessionId: "s1",
+              cwd: "/repo",
+              harness: "claude",
+              title: "needle chat",
+              updatedAt: Date.now(),
+              preview: "",
+            },
+          ],
+          truncated: false,
+        };
+      }
+      if (command === "cancel_session_search") return undefined;
+      if (command === "cancel_project_search") return undefined;
+      if (command === "search_project") {
+        void args;
+        throw new Error("Invalid regular expression: (");
+      }
+      if (command.startsWith("plugin:event|")) return 0;
+      return undefined;
+    });
+    await render();
+    await typeQuery("needle");
+    await flush();
+
+    expect(document.querySelectorAll('[role="option"]').length).toBeGreaterThan(
+      0,
+    );
+    const alert = document.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("Invalid regular expression");
+  });
+
+  it("highlights unicode previews without shifting slices", async () => {
+    mockBackend(() =>
+      contentResult([
+        {
+          path: "/repo/src/u.ts",
+          relative: "src/u.ts",
+          line: 1,
+          column: 3,
+          preview: "\u0130\u0130 needle",
+        },
+      ]),
+    );
+    await render();
+    await typeQuery("needle");
+    await flush();
+
+    const option = document.querySelector('[role="option"]')!;
+    expect(option.textContent).toContain("\u0130\u0130 needle");
+    const mark = option.querySelector(".text-accent");
+    expect(mark?.textContent).toBe("needle");
+  });
+})

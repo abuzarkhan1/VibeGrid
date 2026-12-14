@@ -108,8 +108,9 @@ pub struct SearchResult {
     pub file_count: usize,
     pub has_more: bool,
     pub next_offset: Option<usize>,
-    /// True when the scan hit the item ceiling/output cap or the current page
-    /// is not the last one.
+    /// True when the scan hit the item ceiling/output cap, so the collected
+    /// set (and therefore `total`) is incomplete. Paging state is reported
+    /// separately through `has_more`/`next_offset`.
     pub truncated: bool,
 }
 
@@ -276,9 +277,16 @@ fn search_project_sync_with_ceiling(
         .limit
         .unwrap_or_else(|| default_limit(options.mode))
         .clamp(1, ceiling);
+    // Compile the matcher once up front so an invalid regular expression is
+    // reported to the caller instead of every engine silently returning empty.
+    let matcher = LineMatcher::new(options, query)?;
+    let include = glob_tokens(&options.include);
+    let exclude = glob_tokens(&options.exclude);
 
     if let Some(rg) = rg {
-        let run = rg_search(root, rg, options, query, cancel, ceiling);
+        let run = rg_search(
+            root, rg, options, query, &matcher, &include, &exclude, cancel, ceiling,
+        );
         if run.cancelled {
             return Ok(empty_result());
         }
@@ -294,6 +302,9 @@ fn search_project_sync_with_ceiling(
         root,
         options,
         query,
+        &matcher,
+        &include,
+        &exclude,
         ceiling,
         MAX_GIT_GREP_BYTES,
         cancel,
@@ -307,7 +318,9 @@ fn search_project_sync_with_ceiling(
         return Ok(empty_result());
     }
 
-    let collected = scan_files_collect(root, options, query, ceiling, cancel)?;
+    let collected = scan_files_collect(
+        root, options, &matcher, &include, &exclude, ceiling, cancel,
+    )?;
     if cancel.load(Ordering::Acquire) {
         return Ok(empty_result());
     }
@@ -347,7 +360,7 @@ fn build_result(
                 file_count,
                 has_more,
                 next_offset: has_more.then_some(end),
-                truncated: collected.truncated || has_more,
+                truncated: collected.truncated,
             }
         }
         SearchMode::FilesWithMatches => {
@@ -365,7 +378,7 @@ fn build_result(
                 file_count: total,
                 has_more,
                 next_offset: has_more.then_some(end),
-                truncated: collected.truncated || has_more,
+                truncated: collected.truncated,
             }
         }
         SearchMode::Count => {
@@ -384,7 +397,7 @@ fn build_result(
                 file_count: file_total,
                 has_more,
                 next_offset: has_more.then_some(end),
-                truncated: collected.truncated || has_more,
+                truncated: collected.truncated,
             }
         }
     }
@@ -403,11 +416,15 @@ enum RgLine {
     LimitReached,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn rg_search(
     root: &Path,
     rg: &Path,
     options: &SearchOptions,
     query: &str,
+    matcher: &LineMatcher,
+    include: &[String],
+    exclude: &[String],
     cancel: &AtomicBool,
     ceiling: usize,
 ) -> RgRun {
@@ -421,14 +438,9 @@ fn rg_search(
     if !options.regex {
         args.push("-F".into());
     }
-    for glob in glob_tokens(&options.include) {
-        args.push("--glob".into());
-        args.push(glob);
-    }
-    for glob in glob_tokens(&options.exclude) {
-        args.push("--glob".into());
-        args.push(format!("!{glob}"));
-    }
+    // Include/exclude globs are applied by the shared matcher below rather
+    // than passed to ripgrep, so every engine searches the same file set even
+    // when their glob dialects differ (for example brace expansion).
     args.push("-e".into());
     args.push(query.to_string());
     args.push("--".into());
@@ -517,7 +529,17 @@ fn rg_search(
                     stopped_early = true;
                     break;
                 }
-                match parse_rg_line(&line, root, options, query, &mut collected, ceiling) {
+                match parse_rg_line(
+                    &line,
+                    root,
+                    options,
+                    query,
+                    matcher,
+                    include,
+                    exclude,
+                    &mut collected,
+                    ceiling,
+                ) {
                     RgLine::Continue | RgLine::Ignore => {}
                     RgLine::LimitReached => {
                         collected.truncated = true;
@@ -579,11 +601,15 @@ fn rg_search(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_rg_line(
     line: &str,
     root: &Path,
     options: &SearchOptions,
-    query: &str,
+    _query: &str,
+    matcher: &LineMatcher,
+    include: &[String],
+    exclude: &[String],
     collected: &mut Collected,
     ceiling: usize,
 ) -> RgLine {
@@ -610,7 +636,7 @@ fn parse_rg_line(
             .trim_start_matches("./")
             .to_string()
     };
-    if relative.is_empty() {
+    if relative.is_empty() || !matches_pathspec(&relative, include, exclude) {
         return RgLine::Ignore;
     }
     let full_path = crate::fs::path_to_js(&root.join(&relative));
@@ -633,16 +659,8 @@ fn parse_rg_line(
             let column = data
                 .pointer("/submatches/0/start")
                 .and_then(|v| v.as_u64())
-                .map(|start| (start + 1).min(u32::MAX as u64) as u32)
-                .unwrap_or_else(|| {
-                    match_column(
-                        &preview,
-                        query,
-                        options.case_sensitive,
-                        options.whole_word,
-                        options.regex,
-                    )
-                });
+                .map(|start| column_of_byte(&preview, start.min(u32::MAX as u64) as usize))
+                .unwrap_or_else(|| matcher.find(&preview).unwrap_or(1));
             collected.matches.push(SearchMatch {
                 path: full_path,
                 relative,
@@ -710,10 +728,16 @@ fn git_grep_capped(
     if cancel.load(Ordering::Acquire) {
         return Some(empty_result());
     }
+    let matcher = LineMatcher::new(options, query).ok()?;
+    let include = glob_tokens(&options.include);
+    let exclude = glob_tokens(&options.exclude);
     let collected = git_grep_collect(
         root,
         options,
         query,
+        &matcher,
+        &include,
+        &exclude,
         search_item_ceiling(),
         max_bytes,
         cancel,
@@ -731,10 +755,14 @@ fn git_grep_capped(
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn git_grep_collect(
     root: &Path,
     options: &SearchOptions,
     query: &str,
+    matcher: &LineMatcher,
+    include: &[String],
+    exclude: &[String],
     ceiling: usize,
     max_bytes: usize,
     cancel: &AtomicBool,
@@ -754,11 +782,9 @@ fn git_grep_collect(
     args.push(if options.regex { "-E" } else { "-F" }.to_string());
     args.push("-e".to_string());
     args.push(query.to_string());
-
-    // Terminate option parsing so an include glob starting with `-` is treated
-    // as a pathspec instead of a git grep flag.
-    args.push("--".to_string());
-    args.extend(pathspecs(&options.include, &options.exclude));
+    // Globs are applied by the shared matcher while parsing results, so a
+    // file name such as `-l` can never be mistaken for a git grep flag and
+    // every engine applies identical include/exclude semantics.
 
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (mut raw, truncated) =
@@ -811,18 +837,15 @@ fn git_grep_collect(
                 let preview_bytes = &raw[offset..line_end];
                 offset = line_end + usize::from(line_end < raw.len());
                 let relative = String::from_utf8_lossy(path_bytes).replace('\\', "/");
+                if !matches_pathspec(&relative, include, exclude) {
+                    continue;
+                }
                 let line = std::str::from_utf8(line_bytes)
                     .ok()
                     .and_then(|value| value.parse::<u32>().ok())
                     .unwrap_or(1);
                 let preview = String::from_utf8_lossy(preview_bytes).to_string();
-                let column = match_column(
-                    &preview,
-                    query,
-                    options.case_sensitive,
-                    options.whole_word,
-                    options.regex,
-                );
+                let column = matcher.find(&preview).unwrap_or(1);
                 if collected.matches.len() >= ceiling {
                     collected.truncated = true;
                     break;
@@ -842,7 +865,9 @@ fn git_grep_collect(
                     continue;
                 }
                 let relative = String::from_utf8_lossy(part).replace('\\', "/");
-                if collected.files.contains_key(&relative) {
+                if !matches_pathspec(&relative, include, exclude)
+                    || collected.files.contains_key(&relative)
+                {
                     continue;
                 }
                 if collected.files.len() >= ceiling {
@@ -876,6 +901,9 @@ fn git_grep_collect(
                 let count_bytes = &raw[offset..line_end];
                 offset = line_end + usize::from(line_end < raw.len());
                 let relative = String::from_utf8_lossy(path_bytes).replace('\\', "/");
+                if !matches_pathspec(&relative, include, exclude) {
+                    continue;
+                }
                 let count = std::str::from_utf8(count_bytes)
                     .ok()
                     .and_then(|value| value.trim().parse::<usize>().ok())
@@ -914,7 +942,18 @@ fn scan_files(
     query: &str,
     cancel: &AtomicBool,
 ) -> Result<SearchResult, String> {
-    let collected = scan_files_collect(root, options, query, search_item_ceiling(), cancel)?;
+    let matcher = LineMatcher::new(options, query)?;
+    let include = glob_tokens(&options.include);
+    let exclude = glob_tokens(&options.exclude);
+    let collected = scan_files_collect(
+        root,
+        options,
+        &matcher,
+        &include,
+        &exclude,
+        search_item_ceiling(),
+        cancel,
+    )?;
     Ok(build_result(
         options.mode,
         collected,
@@ -928,12 +967,14 @@ fn scan_files(
 fn scan_files_collect(
     root: &Path,
     options: &SearchOptions,
-    query: &str,
+    matcher: &LineMatcher,
+    include: &[String],
+    exclude: &[String],
     ceiling: usize,
     cancel: &AtomicBool,
 ) -> Result<Collected, String> {
     let mut collected = Collected::default();
-    if options.regex || cancel.load(Ordering::Acquire) {
+    if cancel.load(Ordering::Acquire) {
         return Ok(collected);
     }
 
@@ -942,19 +983,12 @@ fn scan_files_collect(
         return Ok(Collected::default());
     }
     files.sort_by(|a, b| a.relative.cmp(&b.relative));
-    let include = glob_tokens(&options.include);
-    let exclude = glob_tokens(&options.exclude);
-    let needle = if options.case_sensitive {
-        query.to_string()
-    } else {
-        query.to_lowercase()
-    };
 
     'files: for file in files {
         if cancel.load(Ordering::Acquire) {
             return Ok(Collected::default());
         }
-        if !matches_pathspec(&file.relative, &include, &exclude) {
+        if !matches_pathspec(&file.relative, include, exclude) {
             continue;
         }
         let path = PathBuf::from(&file.path);
@@ -977,7 +1011,7 @@ fn scan_files_collect(
         match options.mode {
             SearchMode::Content => {
                 for (index, line) in content.lines().enumerate() {
-                    if let Some(column) = find_on_line(line, &needle, options) {
+                    if let Some(column) = matcher.find(line) {
                         if collected.matches.len() >= ceiling {
                             collected.truncated = true;
                             break 'files;
@@ -995,7 +1029,7 @@ fn scan_files_collect(
             SearchMode::FilesWithMatches => {
                 if content
                     .lines()
-                    .any(|line| find_on_line(line, &needle, options).is_some())
+                    .any(|line| matcher.find(line).is_some())
                 {
                     if collected.files.len() >= ceiling {
                         collected.truncated = true;
@@ -1013,7 +1047,7 @@ fn scan_files_collect(
             SearchMode::Count => {
                 let count = content
                     .lines()
-                    .filter(|line| find_on_line(line, &needle, options).is_some())
+                    .filter(|line| matcher.find(line).is_some())
                     .count();
                 if count > 0 {
                     if collected.counts.len() >= ceiling {
@@ -1036,75 +1070,171 @@ fn scan_files_collect(
     Ok(collected)
 }
 
-fn find_on_line(line: &str, needle: &str, options: &SearchOptions) -> Option<u32> {
-    let haystack = if options.case_sensitive {
-        line.to_string()
-    } else {
-        line.to_lowercase()
-    };
-    let mut start = 0;
-    while let Some(index) = haystack[start..].find(needle) {
-        let column = start + index;
-        if options.whole_word && !is_word_boundary(line, column, needle.len()) {
-            start = column + 1;
-            continue;
-        }
-        return Some((column + 1) as u32);
-    }
-    None
+/// Compiled per-search line matcher shared by every engine so literal and
+/// regular-expression searches report the same match columns and the same
+/// Unicode/word-boundary behavior. Columns are 1-based Unicode scalar offsets
+/// (not raw UTF-8 byte offsets), matching the UI's column contract.
+struct LineMatcher {
+    regex: regex::Regex,
+    whole_word: bool,
 }
 
-fn is_word_boundary(line: &str, start: usize, len: usize) -> bool {
+impl LineMatcher {
+    fn new(options: &SearchOptions, query: &str) -> Result<Self, String> {
+        let pattern = if options.regex {
+            query.to_string()
+        } else {
+            regex::escape(query)
+        };
+        let regex = regex::RegexBuilder::new(&pattern)
+            .case_insensitive(!options.case_sensitive)
+            .build()
+            .map_err(|error| format!("Invalid regular expression: {error}"))?;
+        Ok(Self {
+            regex,
+            whole_word: options.whole_word,
+        })
+    }
+
+    fn find(&self, line: &str) -> Option<u32> {
+        let mut from = 0usize;
+        loop {
+            let matched = self.regex.find_at(line, from)?;
+            if !self.whole_word || is_word_bounded(line, matched.start(), matched.end()) {
+                return Some(column_of_byte(line, matched.start()));
+            }
+            if matched.start() >= line.len() {
+                return None;
+            }
+            // Advance one whole character so the next search starts on a valid
+            // UTF-8 boundary even when case folding changes byte lengths.
+            let step = line[matched.start()..]
+                .chars()
+                .next()
+                .map(char::len_utf8)
+                .unwrap_or(1);
+            from = matched.start() + step;
+            if from > line.len() {
+                return None;
+            }
+        }
+    }
+}
+
+fn column_of_byte(line: &str, byte_offset: usize) -> u32 {
+    let mut end = byte_offset.min(line.len());
+    while end > 0 && !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    (line[..end].chars().count() + 1).min(u32::MAX as usize) as u32
+}
+
+fn is_word_bounded(line: &str, start: usize, end: usize) -> bool {
     let before = line[..start].chars().next_back();
-    let after = line[start + len..].chars().next();
+    let after = line[end..].chars().next();
     let word = |ch: char| ch.is_alphanumeric() || ch == '_';
     !before.is_some_and(word) && !after.is_some_and(word)
 }
 
-fn match_column(
-    line: &str,
-    query: &str,
-    case_sensitive: bool,
-    whole_word: bool,
-    regex: bool,
-) -> u32 {
-    if regex {
-        return 1;
+fn split_top_level_commas(value: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (index, ch) in value.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(&value[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
     }
-    let needle = if case_sensitive {
-        query.to_string()
-    } else {
-        query.to_lowercase()
-    };
-    find_on_line(
-        line,
-        &needle,
-        &SearchOptions {
-            cwd: String::new(),
-            query: query.to_string(),
-            case_sensitive,
-            whole_word,
-            regex: false,
-            include: None,
-            exclude: None,
-            search_id: String::new(),
-            mode: SearchMode::Content,
-            offset: None,
-            limit: None,
-        },
-    )
-    .unwrap_or(1)
+    parts.push(&value[start..]);
+    parts
 }
 
-fn glob_tokens(value: &Option<String>) -> Vec<String> {
-    value
-        .as_deref()
-        .unwrap_or_default()
-        .split(',')
+/// Splits a comma-separated glob list without breaking brace alternations
+/// such as `*.{ts,tsx}`.
+fn split_glob_tokens(value: &str) -> Vec<String> {
+    split_top_level_commas(value)
+        .into_iter()
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .map(ToString::to_string)
         .collect()
+}
+
+const MAX_BRACE_EXPANSIONS: usize = 64;
+
+/// Expands `{a,b}` alternations into separate globs so engines without brace
+/// support (git pathspecs) and engines with it (ripgrep) search the same set.
+fn expand_braces(pattern: &str, depth: usize) -> Vec<String> {
+    if depth >= 8 {
+        return vec![pattern.to_string()];
+    }
+    let Some(open) = pattern.find('{') else {
+        return vec![pattern.to_string()];
+    };
+    let mut level = 0usize;
+    let mut close = None;
+    for (index, ch) in pattern[open..].char_indices() {
+        match ch {
+            '{' => level += 1,
+            '}' => {
+                level = level.saturating_sub(1);
+                if level == 0 {
+                    close = Some(open + index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(close) = close else {
+        return vec![pattern.to_string()];
+    };
+    let alternatives = split_top_level_commas(&pattern[open + 1..close]);
+    let prefix = &pattern[..open];
+    let suffix = &pattern[close + 1..];
+    if alternatives.len() < 2 {
+        let mut out = Vec::new();
+        for expanded in expand_braces(suffix, depth + 1) {
+            out.push(format!("{prefix}{{{}}}{expanded}", &pattern[open + 1..close]));
+            if out.len() >= MAX_BRACE_EXPANSIONS {
+                break;
+            }
+        }
+        return out;
+    }
+    let mut out: Vec<String> = Vec::new();
+    for alternative in alternatives {
+        let combined = format!("{prefix}{alternative}{suffix}");
+        for expanded in expand_braces(&combined, depth + 1) {
+            if !out.contains(&expanded) {
+                out.push(expanded);
+            }
+            if out.len() >= MAX_BRACE_EXPANSIONS {
+                return out;
+            }
+        }
+    }
+    out
+}
+
+fn glob_tokens(value: &Option<String>) -> Vec<String> {
+    let raw = value.as_deref().unwrap_or_default();
+    let mut tokens: Vec<String> = Vec::new();
+    for token in split_glob_tokens(raw) {
+        for expanded in expand_braces(&token, 0) {
+            let trimmed = expanded.trim().to_string();
+            if !trimmed.is_empty() && !tokens.contains(&trimmed) {
+                tokens.push(trimmed);
+            }
+        }
+    }
+    tokens
 }
 
 fn matches_pathspec(relative: &str, include: &[String], exclude: &[String]) -> bool {
@@ -1115,27 +1245,97 @@ fn matches_pathspec(relative: &str, include: &[String], exclude: &[String]) -> b
 }
 
 fn glob_match(glob: &str, path: &str) -> bool {
+    let glob = glob.replace('\\', "/");
     let glob = glob.trim_start_matches("./");
-    if glob.contains('*') || glob.contains('?') {
-        if let Some(prefix) = glob.strip_suffix('*') {
-            let prefix = prefix.trim_end_matches('/');
-            return path == prefix || path.starts_with(&format!("{prefix}/"));
-        }
-        if let Some(suffix) = glob.strip_prefix('*') {
-            let suffix = suffix.trim_start_matches('/');
-            return path.ends_with(suffix) || path.contains(suffix);
-        }
-        return path.contains(glob.trim_matches('*'));
+    if glob.is_empty() {
+        return false;
     }
-    path == glob || path.starts_with(&format!("{glob}/"))
+    if glob.contains('{') {
+        return expand_braces(glob, 0)
+            .iter()
+            .any(|expanded| glob_match(expanded, path));
+    }
+    if !glob.contains(['*', '?', '[']) {
+        return path == glob || path.starts_with(&format!("{glob}/"));
+    }
+    let Some(body) = glob_pattern_to_regex(glob) else {
+        return path == glob || path.starts_with(&format!("{glob}/"));
+    };
+    let expression = if glob.contains('/') {
+        format!("^{body}$")
+    } else {
+        format!("^(?:.*/)?{body}$")
+    };
+    regex::Regex::new(&expression)
+        .map(|regex| regex.is_match(path))
+        .unwrap_or(false)
 }
 
-fn pathspecs(include: &Option<String>, exclude: &Option<String>) -> Vec<String> {
-    let mut specs = glob_tokens(include);
-    for glob in glob_tokens(exclude) {
-        specs.push(format!(":(exclude){glob}"));
+fn glob_pattern_to_regex(pattern: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut chars = pattern.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '*' => {
+                let mut stars = 1usize;
+                while chars.peek() == Some(&'*') {
+                    chars.next();
+                    stars += 1;
+                }
+                if stars >= 2 {
+                    if chars.peek() == Some(&'/') {
+                        chars.next();
+                        out.push_str("(?:.*/)?");
+                    } else {
+                        out.push_str(".*");
+                    }
+                } else {
+                    out.push_str("[^/]*");
+                }
+            }
+            '?' => out.push_str("[^/]"),
+            '[' => {
+                let mut inner = String::new();
+                let mut closed = false;
+                let mut negate = false;
+                let mut first = true;
+                while let Some(c) = chars.next() {
+                    if c == ']' && !first {
+                        closed = true;
+                        break;
+                    }
+                    if first && (c == '!' || c == '^') {
+                        negate = true;
+                        first = false;
+                        continue;
+                    }
+                    first = false;
+                    inner.push(c);
+                }
+                if !closed || inner.is_empty() {
+                    return None;
+                }
+                out.push('[');
+                if negate {
+                    out.push('^');
+                }
+                for c in inner.chars() {
+                    if matches!(c, '\\' | ']' | '^') {
+                        out.push('\\');
+                    }
+                    out.push(c);
+                }
+                out.push(']');
+            }
+            '\\' => {
+                if let Some(next) = chars.next() {
+                    out.push_str(&regex::escape(&next.to_string()));
+                }
+            }
+            other => out.push_str(&regex::escape(&other.to_string())),
+        }
     }
-    specs
+    Some(out)
 }
 
 #[cfg(test)]
@@ -1452,7 +1652,7 @@ mod tests {
         assert_eq!(first.file_count, 3);
         assert!(first.has_more);
         assert_eq!(first.next_offset, Some(2));
-        assert!(first.truncated);
+        assert!(!first.truncated);
         assert!(first.files.is_empty());
         assert!(first.counts.is_empty());
 
@@ -1478,7 +1678,7 @@ mod tests {
         assert_eq!(second.total, 6);
         assert!(second.has_more);
         assert_eq!(second.next_offset, Some(4));
-        assert!(second.truncated);
+        assert!(!second.truncated);
 
         let third = page(
             &dir.0,
@@ -1561,7 +1761,7 @@ mod tests {
         assert_eq!(first.file_count, 2);
         assert!(first.has_more);
         assert_eq!(first.next_offset, Some(1));
-        assert!(first.truncated);
+        assert!(!first.truncated);
 
         let second = page(
             &dir.0,
@@ -1629,7 +1829,7 @@ mod tests {
         assert_eq!(first.file_count, 2);
         assert!(first.has_more);
         assert_eq!(first.next_offset, Some(1));
-        assert!(first.truncated);
+        assert!(!first.truncated);
 
         let second = page(
             &dir.0,
@@ -1985,5 +2185,144 @@ mod tests {
             .unwrap();
         assert!(result.matches.is_empty());
         assert!(!result.truncated);
+    }
+
+    #[test]
+    fn invalid_regex_is_reported_instead_of_returning_empty() {
+        let dir = tmp("search-invalid-regex");
+        std::fs::write(dir.0.join("a.txt"), "foo\n").unwrap();
+        let cancel = AtomicBool::new(false);
+        let error = search_project_sync_with_ceiling(
+            &dir.0,
+            &SearchOptions {
+                regex: true,
+                ..options(&dir.0, "(")
+            },
+            &cancel,
+            None,
+            100,
+        )
+        .expect_err("invalid regex must fail");
+        assert!(error.contains("Invalid regular expression"), "{error}");
+    }
+
+    #[test]
+    fn brace_globs_match_the_same_files_in_every_engine() {
+        let Some(dir) = repo(
+            "search-brace-globs",
+            &[
+                ("a.ts", "needle\n"),
+                ("b.tsx", "needle\n"),
+                ("c.js", "needle\n"),
+                ("sub/d.ts", "needle\n"),
+            ],
+        ) else {
+            return;
+        };
+        let cancel = AtomicBool::new(false);
+        let with_glob = SearchOptions {
+            mode: SearchMode::FilesWithMatches,
+            include: Some("*.{ts,tsx}".to_string()),
+            ..options(&dir.0, "needle")
+        };
+        let git_result = page(&dir.0, &with_glob, &cancel, None, 100);
+        let mut relative: Vec<&str> = git_result
+            .files
+            .iter()
+            .map(|file| file.relative.as_str())
+            .collect();
+        relative.sort_unstable();
+        assert_eq!(relative, vec!["a.ts", "b.tsx", "sub/d.ts"]);
+
+        let plain = tmp("search-brace-globs-plain");
+        for name in ["a.ts", "b.tsx", "c.js"] {
+            std::fs::write(plain.0.join(name), "needle\n").unwrap();
+        }
+        let fallback = page(
+            &plain.0,
+            &SearchOptions {
+                mode: SearchMode::FilesWithMatches,
+                include: Some("*.{ts,tsx}".to_string()),
+                ..options(&plain.0, "needle")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        let mut plain_relative: Vec<&str> = fallback
+            .files
+            .iter()
+            .map(|file| file.relative.as_str())
+            .collect();
+        plain_relative.sort_unstable();
+        assert_eq!(plain_relative, vec!["a.ts", "b.tsx"]);
+    }
+
+    #[test]
+    fn regex_matches_report_the_real_column_in_git_grep_and_fallback() {
+        let Some(dir) = repo("search-regex-column", &[("a.txt", "xx foo123 yy\n")]) else {
+            return;
+        };
+        let cancel = AtomicBool::new(false);
+        let regex_options = SearchOptions {
+            regex: true,
+            ..options(&dir.0, "foo[0-9]+")
+        };
+        let git_result = page(&dir.0, &regex_options, &cancel, None, 100);
+        assert_eq!(git_result.matches.len(), 1);
+        assert_eq!(git_result.matches[0].column, 4);
+
+        let plain = tmp("search-regex-column-plain");
+        std::fs::write(plain.0.join("a.txt"), "xx foo123 yy\n").unwrap();
+        let fallback = page(
+            &plain.0,
+            &SearchOptions {
+                regex: true,
+                ..options(&plain.0, "foo[0-9]+")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert_eq!(fallback.matches.len(), 1);
+        assert_eq!(fallback.matches[0].column, 4);
+    }
+
+    #[test]
+    fn case_folding_unicode_lines_does_not_panic() {
+        let line = "\u{130}\u{130} foo\n";
+        let dir = tmp("search-unicode-fold");
+        std::fs::write(dir.0.join("a.txt"), line).unwrap();
+        let cancel = AtomicBool::new(false);
+        let result = page(&dir.0, &options(&dir.0, "foo"), &cancel, None, 100);
+        assert_eq!(result.matches.len(), 1);
+        // Two characters plus a space precede the match.
+        assert_eq!(result.matches[0].column, 4);
+    }
+
+    #[test]
+    fn glob_tokens_keep_brace_alternations_and_expand_them() {
+        assert_eq!(
+            glob_tokens(&Some("*.{ts,tsx}, *.md".to_string())),
+            vec!["*.ts", "*.tsx", "*.md"]
+        );
+        assert_eq!(
+            glob_tokens(&Some("src/{a,b}/{x,y}.ts".to_string())),
+            vec!["src/a/x.ts", "src/a/y.ts", "src/b/x.ts", "src/b/y.ts"]
+        );
+    }
+
+    #[test]
+    fn glob_match_supports_double_star_question_and_basename_patterns() {
+        assert!(glob_match("*.ts", "src/a.ts"));
+        assert!(!glob_match("*.ts", "src/a.tsx"));
+        assert!(glob_match("src/**/*.ts", "src/a/b.ts"));
+        assert!(glob_match("src/**/*.ts", "src/b.ts"));
+        assert!(!glob_match("src/*.ts", "src/a/b.ts"));
+        assert!(glob_match("a?.ts", "ab.ts"));
+        assert!(!glob_match("a?.ts", "abc.ts"));
+        assert!(glob_match("src", "src/a.ts"));
+        assert!(glob_match("**/test/*.ts", "test/a.ts"));
+        assert!(glob_match("**/test/*.ts", "pkg/test/a.ts"));
     }
 }
