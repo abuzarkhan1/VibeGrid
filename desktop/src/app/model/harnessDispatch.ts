@@ -30,6 +30,15 @@ export type HarnessBatchDispatchDeps = {
     foreground: boolean,
   ): void;
   syncDockBadge(sessions: Session[]): void;
+  /**
+   * Central observation seam for every provider's events (workspace hooks).
+   * Runs once per flushed batch before the session is updated; must not
+   * mutate the session or throw.
+   */
+  observeHarnessEvents?(
+    session: Session,
+    events: readonly HarnessEvent[],
+  ): void;
 };
 
 /** Apply one flushed batch per session and publish shell updates when needed. */
@@ -48,6 +57,7 @@ export function dispatchHarnessEventBatches(
     const updated = current.map((session) => {
       const events = batches.get(session.id);
       if (!events) return session;
+      deps.observeHarnessEvents?.(session, events);
       const applied = deps.foldTurnLifecycle(
         deps.applyHarnessEvents(session, events),
         events,

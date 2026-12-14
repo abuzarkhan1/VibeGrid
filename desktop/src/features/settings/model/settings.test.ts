@@ -599,6 +599,7 @@ describe("settings navigation", () => {
       "inbox",
       "archive",
       "worktrees",
+      "hooks",
       "browser",
     ]);
   });

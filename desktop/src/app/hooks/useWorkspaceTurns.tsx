@@ -45,6 +45,7 @@ import { renewsGoalBudget, resetGoalContinuations, sessionGoalContext } from "..
 import { inlineVisualPrompt } from "../../features/sessions/model/inlineVisualPrompt";
 import { taskListPrompt } from "../../features/sessions/model/taskListPrompt";
 import { loadSessionGoal } from "../../features/sessions/model/sessionGoalStore";
+import { hookRuntime } from "../../features/hooks/model/hookRuntime";
 import { consumeOperatorCommand, operatorEnabledInThread } from "../../features/sessions/model/operatorCommand";
 import { isVibeSession, vibeForSession, vibeLook } from "../../features/vibes/model/vibe";
 import { loadVibeFiles, VIBE_PROMPT_VERSION, planAgentContext, vibeContext, vibeTurn, recordAgentContext } from "../../features/vibes/model/vibeFiles";
@@ -330,9 +331,31 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         !operatorCommand.matched &&
         isNativeCommandPrompt(submittedText, current.harness);
       const ciContext = options?.ciRepair?.prompt ?? options?.ciContext;
-      const harnessText =
+      let harnessText =
         options?.ciRepair?.prompt ??
         (rawCommand ? submittedText : composeNoteMessage(noteCard, promptText));
+
+      if (!rawCommand) {
+        const hookOutcome = await hookRuntime.runTurnBefore({
+          cwd: initialWorkCwd,
+          sessionId,
+          provider: current.harness,
+          prompt: harnessText,
+          intent,
+        });
+        if (hookOutcome.blocked) {
+          enqueueHarnessEvent(sessionId, {
+            type: "status",
+            key: "workspace-hook",
+            text: `Blocked by workspace hook: ${hookOutcome.reason ?? "hook veto"}`,
+          });
+          flushHarnessEvents();
+          return false;
+        }
+        if (hookOutcome.promptSuffix) {
+          harnessText += hookOutcome.promptSuffix;
+        }
+      }
 
       const pendingSwitch = pendingComposerSwitch(current);
 
@@ -1759,6 +1782,16 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                     : "failed",
             });
           }
+          void hookRuntime
+            .runTurnAfter({
+              cwd: current.worktreeCwd ?? initialWorkCwd,
+              sessionId,
+              provider: current.harness,
+              status: settled.status,
+              text: settled.text,
+              error: settled.error,
+            })
+            .catch(() => undefined);
           options?.onSettled?.(settled);
           if (turnStarted) void settleSessionGoal(sessionId, settled.status);
         });

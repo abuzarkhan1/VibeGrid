@@ -24,6 +24,7 @@ pub mod follow_up;
 pub mod git;
 pub mod github_failure;
 pub mod harness_updates;
+pub mod hooks;
 pub mod inbox;
 pub mod library;
 pub mod mcp_connectors;

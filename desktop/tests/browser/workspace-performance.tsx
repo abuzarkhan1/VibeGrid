@@ -499,6 +499,35 @@ const fixtureInvoke = async (
       truncated: false,
       untrusted: true,
     };
+  if (command === "hooks_config_load")
+    return localStorage.getItem("vibegrid.fixtureHooksConfig");
+  if (command === "hooks_config_save") {
+    localStorage.setItem(
+      "vibegrid.fixtureHooksConfig",
+      String(args.config ?? ""),
+    );
+    return;
+  }
+  if (command === "hooks_run") {
+    const request = (args.request ?? {}) as { command?: string };
+    if (String(request.command ?? "").includes("fail-lint"))
+      return {
+        ok: false,
+        exitCode: 1,
+        stdout: "",
+        stderr: "lint exploded",
+        timedOut: false,
+        durationMs: 2,
+      };
+    return {
+      ok: true,
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+      timedOut: false,
+      durationMs: 2,
+    };
+  }
   if (command === "browser_vault_cookie_sources") return [];
   if (command === "browser_vault_status")
     return {

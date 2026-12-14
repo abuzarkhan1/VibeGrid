@@ -3,6 +3,7 @@ import {
   Archive,
   ArrowLeft,
   Bot,
+  Code,
   Inbox,
   FolderTree,
   Gauge,
@@ -34,6 +35,7 @@ const SECTION_ICONS: Record<SettingsSectionId, IconComponent> = {
   skills: Sparkles,
   inbox: Inbox,
   worktrees: FolderTree,
+  hooks: Code,
   archive: Archive,
   browser: AppWindow,
 };

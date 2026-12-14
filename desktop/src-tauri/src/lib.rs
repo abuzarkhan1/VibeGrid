@@ -50,6 +50,7 @@ mod gitlab;
 mod harness;
 mod harness_updates;
 mod hermes_usage;
+mod hooks;
 mod hotkeys;
 mod inbox_media;
 mod integration_secrets;
@@ -612,6 +613,9 @@ pub fn run() {
             skills::list_skills,
             search::search_project,
             search::cancel_project_search,
+            hooks::hooks_config_load,
+            hooks::hooks_config_save,
+            hooks::hooks_run,
             cursor_store::cursor_tool_calls,
             cursor_store::cursor_subagent_runs,
             harness::harness_resolve_cursor,

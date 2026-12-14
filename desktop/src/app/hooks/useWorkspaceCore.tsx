@@ -42,7 +42,8 @@ import { useBrowserOverlayOpen } from "../../shared/lib/browserOverlay";
 import { findProjectTerminal, type DockSide, type ProjectTerminalDock as ProjectTerminal } from "../../features/projects/model/projectTerminal";
 import { insertTabBesideActive } from "../../features/workspace/model/tabGroups";
 import { newTerminalCwd } from "../../features/terminal/model/terminalTab";
-import { applyHarnessEvents, cancelHarnessTurn, migrateVibeCodexSession, isLiveHarness, latestTurnNeedsHarnessLogin, probeHarnessAvailability, refreshHarnessCatalogs, startHarnessBridge, stopHarnessSession, configureHarnessIdlePark, stopHarnessTextPrompts } from "../../integrations/harness";
+import { applyHarnessEvents, cancelHarnessTurn, migrateVibeCodexSession, isLiveHarness, latestTurnNeedsHarnessLogin, probeHarnessAvailability, refreshHarnessCatalogs, respondHarnessApproval, startHarnessBridge, stopHarnessSession, configureHarnessIdlePark, stopHarnessTextPrompts } from "../../integrations/harness";
+import { hookRuntime } from "../../features/hooks/model/hookRuntime";
 import { supportsHarnessLogin } from "../../integrations/harness/core/authSupport";
 import { sessionChildHarnesses } from "../../features/sessions/model/handoff";
 import { createEditedResendCoordinator } from "../../features/sessions/model/editLastTurn";
@@ -867,8 +868,29 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       foldTurnLifecycle,
       noteStreamApplied,
       syncDockBadge,
+      observeHarnessEvents: (session, events) =>
+        hookRuntime.observeHarnessEvents(session, events),
     }),
   );
+  useEffect(() => {
+    hookRuntime.setHandlers({
+      denyApproval: (sessionId, requestId) => {
+        const session = sessionsRef.current.find(
+          (entry) => entry.id === sessionId,
+        );
+        if (session && !session.worktreeRemoved) {
+          respondHarnessApproval(session.harness, sessionId, requestId, "deny");
+        }
+      },
+      status: (sessionId, text) =>
+        harnessEvents.enqueue(sessionId, {
+          type: "status",
+          key: "workspace-hook",
+          text,
+        }),
+    });
+    return () => hookRuntime.setHandlers({});
+  }, [harnessEvents]);
   // Cap warm agent CLIs, sparing the conversations on screen.
   useEffect(() => {
     configureHarnessIdlePark({

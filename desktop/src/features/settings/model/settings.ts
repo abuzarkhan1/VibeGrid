@@ -30,6 +30,7 @@ export type SettingsSectionId =
   | "skills"
   | "inbox"
   | "worktrees"
+  | "hooks"
   | "archive"
   | "browser";
 
@@ -188,6 +189,15 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "Worktrees",
     description: "Manage additional worktrees for each project.",
     keywords: "git branch worktree working copy project create delete",
+  },
+  {
+    id: "hooks",
+    group: "workspace",
+    label: "Hooks",
+    description:
+      "Run user-configured shell commands on session, turn, and tool lifecycle events.",
+    keywords:
+      "hook lifecycle shell command automation session turn tool gate veto observe",
   },
   {
     id: "browser",
@@ -460,6 +470,31 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     section: "appearance",
     label: "Field density",
     keywords: "ascii field ink texture background density new chats",
+  },
+  {
+    id: "hooks-enabled",
+    section: "hooks",
+    label: "Enable hooks",
+    keywords: "workspace hooks lifecycle shell command automation master switch",
+  },
+  {
+    id: "hooks-trust-workspace",
+    section: "hooks",
+    label: "Trust workspace hooks file",
+    keywords: "hooks.json .vibegrid trust workspace config",
+  },
+  {
+    id: "hooks-config",
+    section: "hooks",
+    label: "Workspace hook file",
+    keywords:
+      "hooks.json edit add remove hook command matcher timeout observe gate",
+  },
+  {
+    id: "hooks-errors",
+    section: "hooks",
+    label: "Recent hook errors",
+    keywords: "hook errors failures timeouts veto logs",
   },
   {
     id: "accent-color",

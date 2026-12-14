@@ -87,6 +87,10 @@ const ArchivePage = lazySurface(async () => {
   const module = await import("./pages/archive");
   return { default: module.ArchivePage };
 });
+const HooksPage = lazySurface(async () => {
+  const module = await import("../../hooks/ui/HooksPage");
+  return { default: module.HooksPage };
+});
 
 import { type RecentProject } from "../../projects/model/recents";
 import { SessionSummary } from "../../sessions/data/sessionStore";
@@ -121,6 +125,7 @@ export function preloadSettingsPages(): Promise<unknown> {
     ProvidersPage.preload(),
     AccountsPage.preload(),
     ArchivePage.preload(),
+    HooksPage.preload(),
     UsagePage.preload(),
     SkillsPage.preload(),
     WorktreesPage.preload(),
@@ -351,6 +356,7 @@ export function SettingsView({
         notificationSettingsRequest={notificationSettingsRequest}
       />
     ),
+    hooks: <HooksPage cwd={cwd} />,
     browser: <BrowserVaultPage />,
     archive: (
       <ArchivePage
