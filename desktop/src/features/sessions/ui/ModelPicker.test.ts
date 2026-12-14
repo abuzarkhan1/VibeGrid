@@ -192,9 +192,9 @@ describe("model picker", () => {
     const modelFlyout = container.querySelector<HTMLElement>(
       '[role="dialog"][aria-label="Models"]',
     )!;
-    expect(modelFlyout.style.height).toBe("512px");
-    expect(modelFlyout.dataset.minHeight).toBe("514");
-    expect(modelFlyout.dataset.maxHeight).toBe("514");
+    expect(modelFlyout.style.height).toBe("548px");
+    expect(modelFlyout.dataset.minHeight).toBe("550");
+    expect(modelFlyout.dataset.maxHeight).toBe("550");
     expect(
       container.querySelector('[role="tablist"][aria-orientation="vertical"]'),
     ).not.toBeNull();
@@ -2627,11 +2627,11 @@ describe("per-account codex catalogs", () => {
     const kimiTab = container.querySelector<HTMLButtonElement>(
       '[role="tab"][aria-label="Kimi Code"]',
     )!;
-    expect(kimiTab.getAttribute("title")).toBe("Kimi Code — conversations only");
+    expect(kimiTab.getAttribute("title")).toBe("Kimi Code — seeded fork");
     act(() => kimiTab.click());
     expect(
       container.querySelector("[data-provider-capabilities]")?.textContent,
-    ).toBe("Kimi Code supports conversations only");
+    ).toBe("Kimi Code supports seeded fork");
 
     const favoritesTab = container.querySelector<HTMLButtonElement>(
       '[role="tab"][aria-label="Favorites"]',

@@ -456,6 +456,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "workspace reduced transitions animations",
   },
   {
+    id: "field-density",
+    section: "appearance",
+    label: "Field density",
+    keywords: "ascii field ink texture background density new chats",
+  },
+  {
     id: "accent-color",
     section: "appearance",
     label: "Accent color",
