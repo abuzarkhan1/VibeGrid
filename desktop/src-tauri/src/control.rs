@@ -2,17 +2,25 @@
 //! receive arbitrary Tauri command access or direct database write access.
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 
+use crate::control_cli::{
+    exit_code_for_code, CODE_FORBIDDEN, CODE_RUN_ERROR, CODE_TIMEOUT, CODE_UNAUTHORIZED,
+    CODE_VALIDATION,
+};
+
 const APP_TURN_INACTIVE: &str = "VibeGrid app access is inactive. Use /operator once in this thread to enable it, then call the CLI during an active agent turn. Retrying this request now will not enable access.";
+const DEFAULT_HEADLESS_TIMEOUT_SECS: u64 = 3600;
+const MAX_HEADLESS_TIMEOUT_SECS: u64 = 86_400;
+const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(35);
 
 #[derive(Clone)]
 struct Grant {
@@ -25,6 +33,157 @@ struct Grant {
     extra_roots: Vec<PathBuf>,
     token: String,
 }
+
+/// A scoped credential for one headless orchestration run. It is bound to a
+/// single run, a validated workspace root (project root or registered
+/// worktree) plus configured additional folders, and an explicit allowlist of
+/// orchestration actions. Removing it from `Inner.headless` revokes it.
+#[derive(Clone, Debug)]
+struct HeadlessGrant {
+    run_id: String,
+    workspace: PathBuf,
+    extra_roots: Vec<PathBuf>,
+    actions: Vec<String>,
+    token: String,
+    /// Window hosting the run when attached to an existing window-bound lead.
+    /// `None` delivers to the headless host (broadcast control-request event).
+    host: Option<String>,
+    created_at: Instant,
+    expires_at: Instant,
+}
+
+impl HeadlessGrant {
+    fn is_expired(&self, now: Instant) -> bool {
+        now >= self.expires_at
+    }
+    fn remaining_seconds(&self, now: Instant) -> u64 {
+        let remaining = self.expires_at.saturating_duration_since(now);
+        let millis = remaining.as_millis();
+        if millis == 0 {
+            0
+        } else {
+            ((millis + 999) / 1000) as u64
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadlessGrantInfo {
+    pub run_id: String,
+    pub namespace: String,
+    pub endpoint: String,
+    pub token: String,
+    pub workspace_root: String,
+    pub additional_roots: Vec<String>,
+    pub actions: Vec<String>,
+    pub timeout_seconds: u64,
+    pub expires_in_seconds: u64,
+    pub attached: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadlessStatus {
+    pub run_id: String,
+    pub workspace_root: String,
+    pub additional_roots: Vec<String>,
+    pub actions: Vec<String>,
+    pub attached: bool,
+    pub workers: Vec<String>,
+    pub remaining_seconds: u64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadlessRevoke {
+    pub run_id: String,
+    pub revoked: bool,
+    pub released_sessions: Vec<String>,
+}
+
+/// Structured transport failure so the CLI can map errors to its documented
+/// exit-code table. Existing window-bound behavior keeps its error text and
+/// only gains additive `code`/`exitCode` fields.
+#[derive(Debug, Clone)]
+struct ControlError {
+    message: String,
+    code: &'static str,
+    retryable: Option<bool>,
+}
+
+impl ControlError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            code,
+            retryable: None,
+        }
+    }
+    fn unauthorized(message: impl Into<String>) -> Self {
+        Self::new(CODE_UNAUTHORIZED, message)
+    }
+    fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(CODE_FORBIDDEN, message)
+    }
+    fn validation(message: impl Into<String>) -> Self {
+        Self::new(CODE_VALIDATION, message)
+    }
+    fn timeout(message: impl Into<String>) -> Self {
+        Self::new(CODE_TIMEOUT, message)
+    }
+    fn run_error(message: impl Into<String>) -> Self {
+        Self::new(CODE_RUN_ERROR, message)
+    }
+    fn with_retryable(mut self, retryable: bool) -> Self {
+        self.retryable = Some(retryable);
+        self
+    }
+    fn exit_code(&self) -> i32 {
+        exit_code_for_code(self.code)
+    }
+    fn into_response(self) -> Value {
+        let mut response = json!({
+            "ok": false,
+            "error": self.message,
+            "code": self.code,
+            "exitCode": self.exit_code(),
+        });
+        if let Some(retryable) = self.retryable {
+            response["retryable"] = json!(retryable);
+        }
+        response
+    }
+}
+
+fn headless_window(run_id: &str) -> String {
+    format!("headless:{run_id}")
+}
+
+fn grant_boundaries(grant: &Grant) -> Vec<String> {
+    let mut roots = vec![grant.root.clone()];
+    if let Some(managed) = crate::worktrees::managed_root_for_checkout(&grant.root) {
+        roots.push(managed);
+    }
+    roots.extend(grant.extra_roots.iter().cloned());
+    roots
+        .iter()
+        .map(|path| comparison_path(path))
+        .collect()
+}
+
+fn headless_boundaries(grant: &HeadlessGrant) -> Vec<String> {
+    let mut roots = vec![grant.workspace.clone()];
+    if let Some(managed) = crate::worktrees::managed_root_for_checkout(&grant.workspace) {
+        roots.push(managed);
+    }
+    roots.extend(grant.extra_roots.iter().cloned());
+    roots
+        .iter()
+        .map(|path| comparison_path(path))
+        .collect()
+}
+
 struct Pending {
     window: String,
     reply: mpsc::Sender<Value>,
@@ -35,9 +194,10 @@ struct ActiveTurn {
     app_allowed: bool,
 }
 #[derive(Default)]
-struct Inner {
+pub(crate) struct Inner {
     grants: HashMap<String, Grant>,
     app_grants: HashMap<String, Grant>,
+    headless: HashMap<String, HeadlessGrant>,
     pending: HashMap<String, Pending>,
     workers: HashMap<String, String>,
     worker_roots: HashMap<String, Vec<PathBuf>>,
@@ -45,6 +205,73 @@ struct Inner {
     active: HashMap<String, ActiveTurn>,
 }
 impl Inner {
+    /// Remove expired headless grants and all state owned by them. Returns the
+    /// worker session IDs that must be stopped by the caller.
+    fn prune_expired_headless(&mut self, now: Instant) -> Vec<String> {
+        let expired: Vec<String> = self
+            .headless
+            .iter()
+            .filter(|(_, grant)| grant.is_expired(now))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut released = Vec::new();
+        for run_id in expired {
+            released.extend(self.close_headless(&run_id));
+        }
+        released
+    }
+
+    /// Revoke a headless run's grant/token and release every worker, scratch
+    /// scope and pending request owned by that run. Returns the worker
+    /// session IDs that were released. The run's own lead session (which may
+    /// be an existing app session when attached) is never returned here.
+    fn close_headless(&mut self, run_id: &str) -> Vec<String> {
+        let mut workers: Vec<String> = self
+            .workers
+            .iter()
+            .filter(|(_, lead)| lead.as_str() == run_id)
+            .map(|(id, _)| id.clone())
+            .collect();
+        workers.sort();
+        self.headless.remove(run_id);
+        self.workers.retain(|_, lead| lead != run_id);
+        self.worker_roots.retain(|id, _| !workers.contains(id));
+        self.scratch.retain(|id, _| !workers.contains(id));
+        self.active.retain(|id, _| !workers.contains(id));
+        let pending_key = headless_window(run_id);
+        let revoked = ControlError::unauthorized("VibeGrid headless run was revoked or expired")
+            .with_retryable(false)
+            .into_response();
+        self.pending.retain(|_, pending| {
+            if pending.window != pending_key {
+                return true;
+            }
+            let _ = pending.reply.send(revoked.clone());
+            false
+        });
+        workers
+    }
+
+    fn headless_workers(&self, run_id: &str) -> Vec<String> {
+        let mut workers: Vec<String> = self
+            .workers
+            .iter()
+            .filter(|(_, lead)| lead.as_str() == run_id)
+            .map(|(id, _)| id.clone())
+            .collect();
+        workers.sort();
+        workers
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reply(&mut self, id: &str, response: Value) -> bool {
+        if let Some(pending) = self.pending.remove(id) {
+            let _ = pending.reply.send(response);
+            true
+        } else {
+            false
+        }
+    }
     // Provider processes can stay alive between turns, so install the token
     // before their first spawn. request_grant still requires an opted-in turn.
     fn prepare_app_grant(
@@ -114,7 +341,18 @@ impl Inner {
         ids
     }
     fn close_window(&mut self, label: &str) -> Vec<String> {
-        let ids = self.window_sessions(label);
+        let mut ids = self.window_sessions(label);
+        let attached: Vec<String> = self
+            .headless
+            .iter()
+            .filter(|(_, grant)| grant.host.as_deref() == Some(label))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for run_id in attached {
+            ids.extend(self.close_headless(&run_id));
+        }
+        ids.sort();
+        ids.dedup();
         self.grants.retain(|id, _| !ids.contains(id));
         self.app_grants.retain(|id, _| !ids.contains(id));
         self.workers.retain(|id, _| !ids.contains(id));
@@ -234,18 +472,6 @@ fn resolve_additional_roots(values: Option<Vec<String>>) -> Result<Vec<PathBuf>,
         .collect()
 }
 
-fn grant_boundaries(grant: &Grant) -> Vec<String> {
-    let mut roots = vec![grant.root.clone()];
-    if let Some(managed) = crate::worktrees::managed_root_for_checkout(&grant.root) {
-        roots.push(managed);
-    }
-    roots.extend(grant.extra_roots.iter().cloned());
-    roots
-        .iter()
-        .map(|path| comparison_path(path))
-        .collect()
-}
-
 fn validate_worker_workspace(
     lead_root: &Path,
     candidate: &Path,
@@ -355,20 +581,25 @@ fn authorize_turn_inner(
             ));
         }
     } else if let Some(lead_id) = inner.workers.get(session_id).cloned() {
-        let lead = match inner.grants.get(&lead_id) {
-            Some(grant) if grant.window == window => grant.clone(),
-            _ => {
-                return Err(
-                    "This checkout is controlled by an orchestrator. Stop that run before starting independent work."
-                        .into(),
-                )
-            }
+        let lead_root = match inner.grants.get(&lead_id) {
+            Some(grant) if grant.window == window => Some(grant.root.clone()),
+            Some(_) => None,
+            None => inner
+                .headless
+                .get(&lead_id)
+                .map(|grant| grant.workspace.clone()),
+        };
+        let Some(lead_root) = lead_root else {
+            return Err(
+                "This checkout is controlled by an orchestrator. Stop that run before starting independent work."
+                    .into(),
+            );
         };
         let allowed = inner
             .worker_roots
             .get(session_id)
             .cloned()
-            .unwrap_or_else(|| vec![lead.root.clone()]);
+            .unwrap_or_else(|| vec![lead_root]);
         if !allowed
             .iter()
             .any(|root| key_within(&comparison_path(root), &cwd_key))
@@ -399,6 +630,35 @@ fn authorize_turn_inner(
             );
         }
     }
+    let headless_controlled = inner.headless.values().any(|grant| {
+        headless_boundaries(grant)
+            .iter()
+            .any(|root| key_within(root, &cwd_key))
+    });
+    if headless_controlled {
+        let run_id = inner
+            .headless
+            .values()
+            .find(|grant| {
+                headless_boundaries(grant)
+                    .iter()
+                    .any(|root| key_within(root, &cwd_key))
+            })
+            .map(|grant| grant.run_id.clone());
+        let allowed = run_id.as_deref().is_some_and(|run_id| {
+            session_id == run_id
+                || inner
+                    .workers
+                    .get(session_id)
+                    .is_some_and(|lead| lead == run_id)
+        });
+        if !allowed {
+            return Err(
+                "This checkout is controlled by an orchestrator. Stop that run before starting independent work."
+                    .into(),
+            );
+        }
+    }
     let eligible = inner.prepare_app_grant(session_id, window, &cwd_key, cwd_path, &[]);
     let app_allowed = app_access && eligible;
     inner.active.insert(
@@ -422,15 +682,33 @@ struct Request {
     request_id: String,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Event {
-    id: String,
-    namespace: String,
-    session_id: String,
-    request_id: String,
-    action: String,
-    input: Value,
+pub(crate) struct Event {
+    pub(crate) id: String,
+    pub(crate) namespace: String,
+    pub(crate) session_id: String,
+    pub(crate) request_id: String,
+    pub(crate) action: String,
+    pub(crate) input: Value,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct RoutedEvent {
+    pub(crate) event: Event,
+    /// Window label to deliver to. `None` broadcasts to the headless host.
+    pub(crate) window: Option<String>,
+    /// Set when the caller authenticated with a headless run credential.
+    pub(crate) headless_run_id: Option<String>,
+}
+
+pub(crate) type DispatchFn = Arc<dyn Fn(RoutedEvent) -> Result<(), String> + Send + Sync>;
+pub(crate) type ReleaseFn = Arc<dyn Fn(Vec<String>) + Send + Sync>;
+
+#[derive(Debug)]
+struct Delivery {
+    routed: RoutedEvent,
+    pending_key: String,
 }
 
 fn request_grant(host: &Inner, namespace: &str, token: &str) -> Result<Grant, String> {
@@ -454,6 +732,103 @@ fn request_grant(host: &Inner, namespace: &str, token: &str) -> Result<Grant, St
     Ok(grant)
 }
 
+fn find_headless(host: &Inner, token: &str) -> Option<HeadlessGrant> {
+    host.headless.values().find(|grant| grant.token == token).cloned()
+}
+
+fn map_grant_error(error: String) -> ControlError {
+    if error == APP_TURN_INACTIVE {
+        ControlError::forbidden(error).with_retryable(false)
+    } else if error == "Connection revoked or unauthorized" {
+        ControlError::unauthorized(error)
+    } else {
+        ControlError::validation(error)
+    }
+}
+
+fn window_delivery(grant: Grant, request: &Request, id: &str) -> Delivery {
+    Delivery {
+        routed: RoutedEvent {
+            event: Event {
+                id: id.to_string(),
+                namespace: request.namespace.clone(),
+                session_id: grant.session.clone(),
+                request_id: request.request_id.clone(),
+                action: request.action.clone(),
+                input: request.input.clone(),
+            },
+            window: Some(grant.window.clone()),
+            headless_run_id: None,
+        },
+        pending_key: grant.window,
+    }
+}
+
+fn headless_delivery(
+    grant: &HeadlessGrant,
+    request: &Request,
+    id: &str,
+) -> Result<Delivery, ControlError> {
+    if !crate::control_cli::ACTIONS.contains(&request.action.as_str()) {
+        return Err(ControlError::forbidden(
+            "Headless runs accept orchestration actions only; arbitrary commands and app actions are rejected.",
+        ));
+    }
+    if !grant.actions.iter().any(|action| action == &request.action) {
+        return Err(ControlError::forbidden(format!(
+            "Action \"{}\" is not allowed for this headless run. Allowed: {}.",
+            request.action,
+            grant.actions.join(", ")
+        )));
+    }
+    Ok(Delivery {
+        routed: RoutedEvent {
+            event: Event {
+                id: id.to_string(),
+                // The app's orchestrator listens on the control namespace; the
+                // headless boundary is enforced here by the scoped grant.
+                namespace: "control".into(),
+                session_id: grant.run_id.clone(),
+                request_id: request.request_id.clone(),
+                action: request.action.clone(),
+                input: request.input.clone(),
+            },
+            window: grant.host.clone(),
+            headless_run_id: Some(grant.run_id.clone()),
+        },
+        pending_key: headless_window(&grant.run_id),
+    })
+}
+
+fn resolve_delivery(host: &Inner, request: &Request, id: &str) -> Result<Delivery, ControlError> {
+    match request.namespace.as_str() {
+        "control" => match request_grant(host, "control", &request.token) {
+            Ok(grant) => Ok(window_delivery(grant, request, id)),
+            Err(error) if error == "Connection revoked or unauthorized" => {
+                match find_headless(host, &request.token) {
+                    Some(grant) => headless_delivery(&grant, request, id),
+                    None => Err(ControlError::unauthorized(error)),
+                }
+            }
+            Err(error) => Err(map_grant_error(error)),
+        },
+        "app" => request_grant(host, "app", &request.token)
+            .map(|grant| window_delivery(grant, request, id))
+            .map_err(map_grant_error),
+        "headless" => match find_headless(host, &request.token) {
+            Some(grant) => headless_delivery(&grant, request, id),
+            None => Err(ControlError::unauthorized(
+                "Connection revoked or unauthorized",
+            )),
+        },
+        _ => Err(ControlError::validation("Unknown control namespace")),
+    }
+}
+
+fn peer_is_loopback(addr: Option<SocketAddr>) -> bool {
+    addr.is_some_and(|addr| addr.ip().is_loopback())
+}
+
 pub fn init(app: &AppHandle) -> Result<(), String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let endpoint = listener
@@ -465,95 +840,550 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
         endpoint,
         inner: inner.clone(),
     });
-    let app = app.clone();
+    let dispatch: DispatchFn = {
+        let app = app.clone();
+        Arc::new(move |routed: RoutedEvent| {
+            let delivered = match routed.window {
+                Some(label) => {
+                    app.emit_to(label.as_str(), "vibegrid-control-request", routed.event)
+                }
+                None => app.emit("vibegrid-control-request", routed.event),
+            };
+            delivered.map_err(|_| "VibeGrid executor is unavailable".to_string())
+        })
+    };
+    let release: ReleaseFn = {
+        let app = app.clone();
+        Arc::new(move |sessions: Vec<String>| {
+            for id in sessions {
+                let _ = crate::harness::harness_kill(app.state(), id);
+            }
+        })
+    };
+    let loop_inner = inner.clone();
+    let sweep_app = app.clone();
+    let sweep_inner = inner.clone();
     std::thread::spawn(move || {
         // Limit concurrent readers, including unauthenticated sockets.
         let (tx, rx) = mpsc::sync_channel::<TcpStream>(32);
         let rx = Arc::new(Mutex::new(rx));
         for _ in 0..8 {
             let rx = rx.clone();
-            let app = app.clone();
-            let inner = inner.clone();
+            let inner = loop_inner.clone();
+            let dispatch = dispatch.clone();
+            let release = release.clone();
             std::thread::spawn(move || loop {
                 let stream = match rx.lock() {
                     Ok(rx) => rx.recv(),
                     Err(_) => return,
                 };
                 let Ok(stream) = stream else { return };
-                serve(stream, &app, &inner);
+                serve_with(
+                    stream,
+                    &inner,
+                    &dispatch,
+                    &release,
+                    CONTROL_REPLY_TIMEOUT,
+                );
             });
         }
         for stream in listener.incoming().flatten() {
             let _ = tx.try_send(stream);
         }
     });
+    // Expire headless credentials even when no requests arrive.
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(15));
+        let released = {
+            let Ok(mut inner) = sweep_inner.lock() else {
+                return;
+            };
+            inner.prune_expired_headless(Instant::now())
+        };
+        for id in released {
+            let _ = crate::harness::harness_kill(sweep_app.state(), id);
+        }
+    });
     Ok(())
 }
 
-fn serve(mut stream: TcpStream, app: &AppHandle, inner: &Arc<Mutex<Inner>>) {
+fn serve_with(
+    mut stream: TcpStream,
+    inner: &Arc<Mutex<Inner>>,
+    dispatch: &DispatchFn,
+    release: &ReleaseFn,
+    reply_timeout: Duration,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-    let result = (|| -> Result<Value, String> {
+    let result = (|| -> Result<Value, ControlError> {
+        if !peer_is_loopback(stream.peer_addr().ok()) {
+            return Err(ControlError::forbidden(
+                "VibeGrid control accepts loopback connections only",
+            ));
+        }
         let mut raw = String::new();
         BufReader::new(&mut stream)
             .take(262_145)
             .read_line(&mut raw)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| ControlError::validation(e.to_string()))?;
         if raw.len() > 262_144 {
-            return Err("Request exceeds 256 KiB".into());
+            return Err(ControlError::validation("Request exceeds 256 KiB"));
         }
-        let request: Request = serde_json::from_str(&raw).map_err(|_| "Invalid control request")?;
+        let request: Request =
+            serde_json::from_str(&raw).map_err(|_| ControlError::validation("Invalid control request"))?;
         if !request.input.is_object()
             || request.request_id.is_empty()
             || request.request_id.len() > 128
         {
-            return Err("Invalid input or request ID".into());
+            return Err(ControlError::validation("Invalid input or request ID"));
         }
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = mpsc::channel();
-        let grant = {
-            let mut host = inner.lock().map_err(|_| "Control service unavailable")?;
-            let grant = request_grant(&host, &request.namespace, &request.token)?;
-            if host.pending.len() >= 24 {
-                return Err("Too many pending control requests".into());
+        let pruned: Vec<String>;
+        let delivery = {
+            let mut host = inner
+                .lock()
+                .map_err(|_| ControlError::run_error("Control service unavailable"))?;
+            pruned = host.prune_expired_headless(Instant::now());
+            let resolved = resolve_delivery(&host, &request, &id);
+            match resolved {
+                Ok(delivery) => {
+                    if host.pending.len() >= 24 {
+                        Err(ControlError::run_error("Too many pending control requests"))
+                    } else {
+                        host.pending.insert(
+                            id.clone(),
+                            Pending {
+                                window: delivery.pending_key.clone(),
+                                reply: tx,
+                            },
+                        );
+                        Ok(delivery)
+                    }
+                }
+                Err(error) => Err(error),
             }
-            host.pending.insert(
-                id.clone(),
-                Pending {
-                    window: grant.window.clone(),
-                    reply: tx,
-                },
-            );
-            grant
         };
-        let event = Event {
-            id: id.clone(),
-            namespace: request.namespace,
-            session_id: grant.session,
-            request_id: request.request_id,
-            action: request.action,
-            input: request.input,
-        };
-        let delivered = app.emit_to(grant.window.as_str(), "vibegrid-control-request", event);
-        let result = if delivered.is_err() {
-            Err("VibeGrid executor is unavailable".into())
+        if !pruned.is_empty() {
+            release(pruned);
+        }
+        let delivery = delivery?;
+        let delivered = dispatch(delivery.routed.clone());
+        let result = if let Err(error) = delivered {
+            Err(ControlError::run_error(error))
         } else {
-            rx.recv_timeout(Duration::from_secs(35))
-                .map_err(|_| "Control request timed out. Retry with the same request ID.".into())
+            rx.recv_timeout(reply_timeout)
+                .map_err(|_| {
+                    ControlError::timeout(
+                        "Control request timed out. Retry with the same request ID.",
+                    )
+                })
         };
         if let Ok(mut host) = inner.lock() {
             host.pending.remove(&id);
         }
-        result
-    })();
-    let response = result.unwrap_or_else(|error| {
-        if error == APP_TURN_INACTIVE {
-            json!({"ok": false, "error": error, "retryable": false})
-        } else {
-            json!({"ok": false, "error": error})
+        let response = result?;
+        if delivery.routed.headless_run_id.is_some()
+            && delivery.routed.event.action == "finish"
+            && response.get("ok").and_then(Value::as_bool) == Some(true)
+        {
+            let released = {
+                let Ok(mut host) = inner.lock() else {
+                    return Ok(response);
+                };
+                delivery
+                    .routed
+                    .headless_run_id
+                    .as_deref()
+                    .map(|run_id| host.close_headless(run_id))
+                    .unwrap_or_default()
+            };
+            if !released.is_empty() {
+                release(released);
+            }
         }
-    });
+        Ok(response)
+    })();
+    let response = match result {
+        Ok(value) => value,
+        Err(error) => error.into_response(),
+    };
     let _ = writeln!(stream, "{response}");
+}
+
+fn validate_headless_actions(actions: Option<Vec<String>>) -> Result<Vec<String>, String> {
+    let requested = match actions {
+        Some(actions) => actions,
+        None => crate::control_cli::ACTIONS
+            .iter()
+            .map(|action| action.to_string())
+            .collect(),
+    };
+    if requested.is_empty() {
+        return Err("At least one orchestration action must be allowed".into());
+    }
+    if requested.len() > 32 {
+        return Err("At most 32 actions can be allowed".into());
+    }
+    let mut allowed = Vec::new();
+    for action in requested {
+        if !crate::control_cli::ACTIONS.contains(&action.as_str()) {
+            return Err(format!(
+                "Action \"{action}\" is not an orchestration action. Allowed: {}.",
+                crate::control_cli::ACTIONS.join(", ")
+            ));
+        }
+        if !allowed.contains(&action) {
+            allowed.push(action);
+        }
+    }
+    Ok(allowed)
+}
+
+fn validate_headless_timeout(timeout_seconds: Option<u64>) -> Result<Duration, String> {
+    let seconds = timeout_seconds.unwrap_or(DEFAULT_HEADLESS_TIMEOUT_SECS);
+    if seconds == 0 || seconds > MAX_HEADLESS_TIMEOUT_SECS {
+        return Err(format!(
+            "timeoutSeconds must be 1 to {MAX_HEADLESS_TIMEOUT_SECS}"
+        ));
+    }
+    Ok(Duration::from_secs(seconds))
+}
+
+fn validate_run_id(run_id: Option<String>) -> Result<String, String> {
+    match run_id {
+        None => Ok(format!("headless-{}", uuid::Uuid::new_v4().simple())),
+        Some(run_id) => {
+            let trimmed = run_id.trim();
+            if trimmed.is_empty()
+                || trimmed.len() > 128
+                || !trimmed
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            {
+                return Err(
+                    "runId must be 1-128 characters of letters, digits, '-', '_' or '.'".into(),
+                );
+            }
+            Ok(trimmed.to_string())
+        }
+    }
+}
+
+fn new_headless_token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+fn create_headless_grant(
+    inner: &mut Inner,
+    run_id: Option<String>,
+    cwd: &str,
+    additional_roots: Option<Vec<String>>,
+    actions: Option<Vec<String>>,
+    timeout: Duration,
+    now: Instant,
+) -> Result<HeadlessGrant, String> {
+    let run_id = validate_run_id(run_id)?;
+    if inner.headless.contains_key(&run_id) {
+        return Err(format!(
+            "A headless run already exists for \"{run_id}\". Revoke it before starting another."
+        ));
+    }
+    let expanded = crate::fs::expand_home(cwd);
+    let workspace = validate_workspace_root(&expanded)?;
+    if !workspace.is_dir() {
+        return Err("Choose a project folder first".into());
+    }
+    let extra_roots = resolve_additional_roots(additional_roots)?;
+    let actions = validate_headless_actions(actions)?;
+    let grant = HeadlessGrant {
+        run_id: run_id.clone(),
+        workspace,
+        extra_roots,
+        actions,
+        token: new_headless_token(),
+        host: None,
+        created_at: now,
+        expires_at: now + timeout,
+    };
+    inner.headless.insert(run_id, grant.clone());
+    Ok(grant)
+}
+
+fn attach_headless_grant(
+    inner: &mut Inner,
+    lead_id: &str,
+    window: &str,
+    actions: Option<Vec<String>>,
+    timeout: Duration,
+    now: Instant,
+) -> Result<HeadlessGrant, String> {
+    let lead = inner
+        .grants
+        .get(lead_id)
+        .filter(|grant| grant.window == window)
+        .cloned()
+        .ok_or("Lead connection is inactive")?;
+    if inner.headless.contains_key(lead_id) {
+        return Err("Headless access is already attached to this run".into());
+    }
+    let actions = validate_headless_actions(actions)?;
+    let grant = HeadlessGrant {
+        run_id: lead_id.to_string(),
+        workspace: lead.root,
+        extra_roots: lead.extra_roots,
+        actions,
+        token: new_headless_token(),
+        host: Some(lead.window),
+        created_at: now,
+        expires_at: now + timeout,
+    };
+    inner.headless.insert(lead_id.to_string(), grant.clone());
+    Ok(grant)
+}
+
+fn attach_headless_worker_inner(
+    inner: &mut Inner,
+    run_id: &str,
+    session_id: &str,
+    cwd: Option<&str>,
+    additional_roots: Option<Vec<String>>,
+    now: Instant,
+) -> Result<PathBuf, String> {
+    let grant = match inner.headless.get(run_id) {
+        Some(grant) if !grant.is_expired(now) => grant.clone(),
+        Some(_) => {
+            inner.close_headless(run_id);
+            return Err("Headless run has expired".into());
+        }
+        None => return Err(format!("No headless run found for \"{run_id}\"")),
+    };
+    if inner.grants.contains_key(session_id) {
+        return Err("A lead session cannot also be attached as a worker".into());
+    }
+    if let Some(existing) = inner.workers.get(session_id) {
+        if existing != run_id {
+            return Err("This session is already attached to another orchestration run".into());
+        }
+    }
+    let extra_roots = resolve_additional_roots(additional_roots)?;
+    let mut allowed_extra = grant.extra_roots.clone();
+    allowed_extra.extend(extra_roots);
+    let worker_root = match cwd {
+        Some(value) => {
+            let expanded = crate::fs::expand_home(value);
+            validate_worker_workspace(&grant.workspace, &expanded, &allowed_extra)?
+        }
+        None => grant.workspace.clone(),
+    };
+    let mut allowed_roots = vec![worker_root];
+    allowed_roots.extend(allowed_extra);
+    let scratch = match inner.scratch.get(session_id) {
+        Some(path) if path.is_dir() => path.clone(),
+        _ => create_worker_scratch()?,
+    };
+    inner
+        .workers
+        .insert(session_id.to_string(), run_id.to_string());
+    inner
+        .worker_roots
+        .insert(session_id.to_string(), allowed_roots);
+    inner.app_grants.remove(session_id);
+    inner.scratch.insert(session_id.to_string(), scratch.clone());
+    Ok(scratch)
+}
+
+fn headless_info(endpoint: &str, grant: &HeadlessGrant, now: Instant) -> HeadlessGrantInfo {
+    HeadlessGrantInfo {
+        run_id: grant.run_id.clone(),
+        namespace: "headless".into(),
+        endpoint: endpoint.to_string(),
+        token: grant.token.clone(),
+        workspace_root: grant.workspace.to_string_lossy().replace('\\', "/"),
+        additional_roots: grant
+            .extra_roots
+            .iter()
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .collect(),
+        actions: grant.actions.clone(),
+        timeout_seconds: grant
+            .expires_at
+            .saturating_duration_since(grant.created_at)
+            .as_secs(),
+        expires_in_seconds: grant.remaining_seconds(now),
+        attached: grant.host.is_some(),
+    }
+}
+
+fn child_environment(inner: &Inner, endpoint: &str, session_id: &str) -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    if let Some(grant) = inner.grants.get(session_id) {
+        env.push(("VIBEGRID_CONTROL_ENDPOINT".into(), endpoint.to_string()));
+        env.push(("VIBEGRID_CONTROL_TOKEN".into(), grant.token.clone()));
+    } else if let Some(grant) = inner.headless.get(session_id) {
+        env.push(("VIBEGRID_CONTROL_ENDPOINT".into(), endpoint.to_string()));
+        env.push(("VIBEGRID_CONTROL_TOKEN".into(), grant.token.clone()));
+    }
+    if let Some(grant) = inner.app_grants.get(session_id) {
+        env.push(("VIBEGRID_APP_ENDPOINT".into(), endpoint.to_string()));
+        env.push(("VIBEGRID_APP_TOKEN".into(), grant.token.clone()));
+    }
+    if let Some(scratch) = inner.scratch.get(session_id) {
+        let value = scratch.to_string_lossy().into_owned();
+        for key in ["TMPDIR", "TMP", "TEMP"] {
+            env.push((key.into(), value.clone()));
+        }
+    }
+    env
+}
+
+#[tauri::command]
+pub fn control_headless_create(
+    host: State<'_, ControlHost>,
+    cwd: String,
+    run_id: Option<String>,
+    additional_roots: Option<Vec<String>>,
+    actions: Option<Vec<String>>,
+    timeout_seconds: Option<u64>,
+) -> Result<HeadlessGrantInfo, String> {
+    let timeout = validate_headless_timeout(timeout_seconds)?;
+    let now = Instant::now();
+    let mut inner = host
+        .inner
+        .lock()
+        .map_err(|_| "Control service unavailable")?;
+    let grant = create_headless_grant(
+        &mut inner,
+        run_id,
+        &cwd,
+        additional_roots,
+        actions,
+        timeout,
+        now,
+    )?;
+    Ok(headless_info(&host.endpoint, &grant, now))
+}
+
+#[tauri::command]
+pub fn control_headless_attach(
+    window: Window,
+    host: State<'_, ControlHost>,
+    lead_id: String,
+    actions: Option<Vec<String>>,
+    timeout_seconds: Option<u64>,
+) -> Result<HeadlessGrantInfo, String> {
+    let timeout = validate_headless_timeout(timeout_seconds)?;
+    let now = Instant::now();
+    let mut inner = host
+        .inner
+        .lock()
+        .map_err(|_| "Control service unavailable")?;
+    let grant = attach_headless_grant(
+        &mut inner,
+        &lead_id,
+        window.label(),
+        actions,
+        timeout,
+        now,
+    )?;
+    Ok(headless_info(&host.endpoint, &grant, now))
+}
+
+#[tauri::command]
+pub fn control_headless_attach_worker(
+    host: State<'_, ControlHost>,
+    run_id: String,
+    session_id: String,
+    cwd: Option<String>,
+    additional_roots: Option<Vec<String>>,
+) -> Result<String, String> {
+    let mut inner = host
+        .inner
+        .lock()
+        .map_err(|_| "Control service unavailable")?;
+    let scratch = attach_headless_worker_inner(
+        &mut inner,
+        &run_id,
+        &session_id,
+        cwd.as_deref(),
+        additional_roots,
+        Instant::now(),
+    )?;
+    Ok(scratch.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub fn control_headless_revoke(
+    app: AppHandle,
+    host: State<'_, ControlHost>,
+    run_id: String,
+) -> Result<HeadlessRevoke, String> {
+    let (revoked, released) = {
+        let mut inner = host
+            .inner
+            .lock()
+            .map_err(|_| "Control service unavailable")?;
+        let revoked = inner.headless.contains_key(&run_id);
+        let released = inner.close_headless(&run_id);
+        (revoked, released)
+    };
+    for id in &released {
+        let _ = crate::harness::harness_kill(app.state(), id.clone());
+    }
+    Ok(HeadlessRevoke {
+        run_id,
+        revoked,
+        released_sessions: released,
+    })
+}
+
+#[tauri::command]
+pub fn control_headless_status(
+    app: AppHandle,
+    host: State<'_, ControlHost>,
+    run_id: Option<String>,
+) -> Result<Vec<HeadlessStatus>, String> {
+    let now = Instant::now();
+    let (statuses, released) = {
+        let mut inner = host
+            .inner
+            .lock()
+            .map_err(|_| "Control service unavailable")?;
+        let released = inner.prune_expired_headless(now);
+        let mut statuses: Vec<HeadlessStatus> = inner
+            .headless
+            .values()
+            .filter(|grant| {
+                run_id
+                    .as_deref()
+                    .map_or(true, |requested| requested == grant.run_id)
+            })
+            .map(|grant| HeadlessStatus {
+                run_id: grant.run_id.clone(),
+                workspace_root: grant.workspace.to_string_lossy().replace('\\', "/"),
+                additional_roots: grant
+                    .extra_roots
+                    .iter()
+                    .map(|path| path.to_string_lossy().replace('\\', "/"))
+                    .collect(),
+                actions: grant.actions.clone(),
+                attached: grant.host.is_some(),
+                workers: inner.headless_workers(&grant.run_id),
+                remaining_seconds: grant.remaining_seconds(now),
+            })
+            .collect();
+        statuses.sort_by(|a, b| a.run_id.cmp(&b.run_id));
+        (statuses, released)
+    };
+    for id in released {
+        let _ = crate::harness::harness_kill(app.state(), id);
+    }
+    Ok(statuses)
 }
 
 #[tauri::command]
@@ -699,6 +1529,7 @@ fn create_worker_scratch() -> Result<PathBuf, String> {
     std::fs::canonicalize(path).map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
 fn configure_worker_scratch(cmd: &mut Command, path: &Path) {
     // Native temp-file helpers and shell mktemp use the same private scope
     // that is named in the worker's assignment prompt.
@@ -766,16 +1597,8 @@ pub fn configure_child(app: &AppHandle, session_id: &str, cmd: &mut Command) {
         return;
     };
     if let Ok(inner) = host.inner.lock() {
-        if let Some(grant) = inner.grants.get(session_id) {
-            cmd.env("VIBEGRID_CONTROL_ENDPOINT", &host.endpoint)
-                .env("VIBEGRID_CONTROL_TOKEN", &grant.token);
-        }
-        if let Some(grant) = inner.app_grants.get(session_id) {
-            cmd.env("VIBEGRID_APP_ENDPOINT", &host.endpoint)
-                .env("VIBEGRID_APP_TOKEN", &grant.token);
-        }
-        if let Some(scratch) = inner.scratch.get(session_id) {
-            configure_worker_scratch(cmd, scratch);
+        for (key, value) in child_environment(&inner, &host.endpoint, session_id) {
+            cmd.env(key, value);
         }
     };
 }
@@ -899,6 +1722,164 @@ pub fn control_scopes(cwd: String, files: Vec<String>) -> Result<Vec<String>, St
                 .map_err(|error| format!("Invalid write scope \"{file}\": {error}"))
         })
         .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    pub(crate) struct TestHost {
+        pub(crate) endpoint: String,
+        pub(crate) released: Arc<Mutex<Vec<String>>>,
+    }
+
+    pub(crate) fn new_inner() -> Arc<Mutex<Inner>> {
+        Arc::new(Mutex::new(Inner::default()))
+    }
+
+    pub(crate) fn create_headless(
+        inner: &Arc<Mutex<Inner>>,
+        run_id: Option<&str>,
+        cwd: &str,
+        actions: Option<Vec<&str>>,
+        timeout: Duration,
+    ) -> Result<HeadlessGrantInfo, String> {
+        let now = Instant::now();
+        let mut host = inner.lock().unwrap();
+        let grant = create_headless_grant(
+            &mut host,
+            run_id.map(str::to_string),
+            cwd,
+            None,
+            actions.map(|actions| actions.into_iter().map(str::to_string).collect()),
+            timeout,
+            now,
+        )?;
+        Ok(headless_info("127.0.0.1:1", &grant, now))
+    }
+
+    pub(crate) fn attach_headless(
+        inner: &Arc<Mutex<Inner>>,
+        lead_id: &str,
+        window: &str,
+        actions: Option<Vec<&str>>,
+        timeout: Duration,
+    ) -> Result<HeadlessGrantInfo, String> {
+        let now = Instant::now();
+        let mut host = inner.lock().unwrap();
+        let grant = attach_headless_grant(
+            &mut host,
+            lead_id,
+            window,
+            actions.map(|actions| actions.into_iter().map(str::to_string).collect()),
+            timeout,
+            now,
+        )?;
+        Ok(headless_info("127.0.0.1:1", &grant, now))
+    }
+
+    pub(crate) fn insert_lead(
+        inner: &Arc<Mutex<Inner>>,
+        session: &str,
+        window: &str,
+        root: &Path,
+        extra_roots: Vec<PathBuf>,
+        token: &str,
+    ) {
+        let mut host = inner.lock().unwrap();
+        host.grants.insert(
+            session.to_string(),
+            Grant {
+                window: window.to_string(),
+                session: session.to_string(),
+                cwd: comparison_path(root),
+                root: root.to_path_buf(),
+                extra_roots,
+                token: token.to_string(),
+            },
+        );
+    }
+
+    pub(crate) fn spawn(
+        inner: Arc<Mutex<Inner>>,
+        reply_timeout: Duration,
+        handler: impl Fn(RoutedEvent, &Arc<Mutex<Inner>>) + Send + Sync + 'static,
+    ) -> TestHost {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = listener.local_addr().unwrap().to_string();
+        let released = Arc::new(Mutex::new(Vec::new()));
+        let handler = Arc::new(handler);
+        let handler_inner = inner.clone();
+        let dispatch: DispatchFn = Arc::new(move |routed| {
+            handler(routed, &handler_inner);
+            Ok(())
+        });
+        let released_for_server = released.clone();
+        let release: ReleaseFn = Arc::new(move |sessions| {
+            released_for_server.lock().unwrap().extend(sessions);
+        });
+        let server_inner = inner.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let inner = server_inner.clone();
+                let dispatch = dispatch.clone();
+                let release = release.clone();
+                std::thread::spawn(move || {
+                    serve_with(stream, &inner, &dispatch, &release, reply_timeout);
+                });
+            }
+        });
+        TestHost { endpoint, released }
+    }
+
+    pub(crate) fn close_headless(inner: &Arc<Mutex<Inner>>, run_id: &str) -> Vec<String> {
+        inner.lock().unwrap().close_headless(run_id)
+    }
+
+    pub(crate) fn attach_worker(
+        inner: &Arc<Mutex<Inner>>,
+        run_id: &str,
+        session_id: &str,
+        cwd: Option<&str>,
+        additional_roots: Option<Vec<String>>,
+    ) -> Result<PathBuf, String> {
+        let mut host = inner.lock().unwrap();
+        attach_headless_worker_inner(
+            &mut host,
+            run_id,
+            session_id,
+            cwd,
+            additional_roots,
+            Instant::now(),
+        )
+    }
+
+    pub(crate) fn counts(inner: &Arc<Mutex<Inner>>) -> (usize, usize, usize, usize, usize) {
+        let host = inner.lock().unwrap();
+        (
+            host.headless.len(),
+            host.workers.len(),
+            host.worker_roots.len(),
+            host.scratch.len(),
+            host.pending.len(),
+        )
+    }
+
+
+    pub(crate) fn send_raw(endpoint: &str, request: Value) -> Value {
+        let address: SocketAddr = endpoint.parse().unwrap();
+        let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        writeln!(stream, "{request}").unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
 }
 
 #[cfg(test)]
@@ -1357,6 +2338,782 @@ mod tests {
             authorize_turn_inner(&mut inner, "other", "lead", &root_canonical, false)
                 .unwrap_err();
         assert!(other_window.contains("controlled by an orchestrator"), "{other_window}");
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn headless_grants_validate_workspace_and_actions() {
+        let (base, root) = git_fixture();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let managed = base.join("repo-worktrees");
+        std::fs::create_dir_all(&managed).unwrap();
+        let tree_a = managed.join("a");
+        let external = base.join("external");
+        let tree_a_str = tree_a.to_string_lossy().into_owned();
+        let external_str = external.to_string_lossy().into_owned();
+        git_ok(&root, &["worktree", "add", "-b", "feature/a", "--", &tree_a_str]);
+        git_ok(&root, &["worktree", "add", "-b", "feature/ext", "--", &external_str]);
+        let extra = base.join("extra");
+        std::fs::create_dir_all(&extra).unwrap();
+        let missing = base.join("missing");
+
+        let mut inner = Inner::default();
+        let now = Instant::now();
+        let grant = create_headless_grant(
+            &mut inner,
+            Some("run-1".into()),
+            &root.to_string_lossy(),
+            Some(vec![extra.to_string_lossy().into_owned()]),
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap();
+        assert_eq!(grant.run_id, "run-1");
+        assert_eq!(grant.workspace, root.canonicalize().unwrap());
+        assert_eq!(grant.extra_roots, vec![extra.canonicalize().unwrap()]);
+        assert_eq!(grant.actions.len(), 12);
+        assert_eq!(grant.token.len(), 64);
+        assert_eq!(grant.host, None);
+        assert!(!grant.is_expired(now));
+        assert!(grant.is_expired(now + Duration::from_secs(60)));
+        assert_eq!(grant.remaining_seconds(now), 60);
+        assert_eq!(grant.remaining_seconds(now + Duration::from_secs(60)), 0);
+
+        // Run IDs are unique and validated.
+        let duplicate = create_headless_grant(
+            &mut inner,
+            Some("run-1".into()),
+            &root.to_string_lossy(),
+            None,
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap_err();
+        assert!(duplicate.contains("already exists"), "{duplicate}");
+        assert!(create_headless_grant(
+            &mut inner,
+            Some("bad id".into()),
+            &root.to_string_lossy(),
+            None,
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .is_err());
+        let generated = create_headless_grant(
+            &mut inner,
+            None,
+            &root.to_string_lossy(),
+            None,
+            Some(vec!["list".into(), "get".into(), "list".into()]),
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap();
+        assert!(generated.run_id.starts_with("headless-"));
+        assert_eq!(generated.actions, vec!["list", "get"]);
+
+        // Workspace boundaries match control_enable: project root or managed
+        // worktree only, never a subdirectory or external worktree.
+        let root_str = root.to_string_lossy().into_owned();
+        let subdir = create_headless_grant(
+            &mut inner,
+            Some("run-sub".into()),
+            &root.join("src").to_string_lossy(),
+            None,
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap_err();
+        assert!(subdir.contains("project root or a registered worktree"), "{subdir}");
+        let outside = create_headless_grant(
+            &mut inner,
+            Some("run-ext".into()),
+            &external.to_string_lossy(),
+            None,
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap_err();
+        assert!(outside.contains("project root or a registered worktree"), "{outside}");
+        let missing_err = create_headless_grant(
+            &mut inner,
+            Some("run-missing".into()),
+            &missing.to_string_lossy(),
+            None,
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap_err();
+        assert!(missing_err.contains("Workspace path"), "{missing_err}");
+        assert!(create_headless_grant(
+            &mut inner,
+            Some("run-dots".into()),
+            &format!("{root_str}/../external"),
+            None,
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .is_err());
+        let managed_tree = create_headless_grant(
+            &mut inner,
+            Some("run-tree".into()),
+            &tree_a_str,
+            None,
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap();
+        assert_eq!(managed_tree.workspace, tree_a.canonicalize().unwrap());
+
+        // Only orchestration actions may be granted; empty sets are rejected.
+        for actions in [
+            vec!["shell".to_string()],
+            vec!["notes.write".to_string()],
+            vec!["app.notes.read".to_string()],
+            Vec::new(),
+        ] {
+            let error = create_headless_grant(
+                &mut inner,
+                Some("run-bad-action".into()),
+                &root.to_string_lossy(),
+                None,
+                Some(actions),
+                Duration::from_secs(60),
+                now,
+            )
+            .unwrap_err();
+            assert!(
+                error.contains("orchestration action") || error.contains("At least one"),
+                "{error}"
+            );
+        }
+        assert!(validate_headless_timeout(Some(0)).is_err());
+        assert!(validate_headless_timeout(Some(86_401)).is_err());
+        assert_eq!(
+            validate_headless_timeout(None).unwrap(),
+            Duration::from_secs(DEFAULT_HEADLESS_TIMEOUT_SECS)
+        );
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn headless_tokens_are_scoped_to_run_workspace_and_actions() {
+        let base = std::env::temp_dir().join(format!(
+            "vibegrid-headless-scope-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let root = base.join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut inner = Inner::default();
+        let now = Instant::now();
+        let grant = create_headless_grant(
+            &mut inner,
+            Some("run-scoped".into()),
+            &root.to_string_lossy(),
+            None,
+            Some(vec!["list".into(), "get".into()]),
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap();
+        let token = grant.token.clone();
+        inner.grants.insert(
+            "lead".into(),
+            Grant {
+                window: "main".into(),
+                session: "lead".into(),
+                cwd: comparison_path(&root.canonicalize().unwrap()),
+                root: root.canonicalize().unwrap(),
+                extra_roots: Vec::new(),
+                token: "lead-token".into(),
+            },
+        );
+        let request = |namespace: &str, token: &str, action: &str| Request {
+            token: token.to_string(),
+            namespace: namespace.to_string(),
+            action: action.to_string(),
+            input: json!({}),
+            request_id: "r-1".into(),
+        };
+
+        let delivery = resolve_delivery(&inner, &request("headless", &token, "list"), "id-1")
+            .unwrap();
+        assert_eq!(delivery.routed.event.namespace, "control");
+        assert_eq!(delivery.routed.event.session_id, "run-scoped");
+        assert_eq!(delivery.routed.window, None);
+        assert_eq!(
+            delivery.routed.headless_run_id.as_deref(),
+            Some("run-scoped")
+        );
+        assert_eq!(delivery.pending_key, "headless:run-scoped");
+
+        // The run's own harness can use the headless token on control too.
+        let via_control =
+            resolve_delivery(&inner, &request("control", &token, "get"), "id-2").unwrap();
+        assert_eq!(
+            via_control.routed.headless_run_id.as_deref(),
+            Some("run-scoped")
+        );
+        assert_eq!(via_control.routed.window, None);
+
+        // Action allowlist is enforced.
+        let forbidden = resolve_delivery(&inner, &request("headless", &token, "delegate"), "id-3")
+            .unwrap_err();
+        assert_eq!(forbidden.code, CODE_FORBIDDEN);
+        assert_eq!(forbidden.exit_code(), 4);
+        assert!(forbidden.message.contains("not allowed"), "{}", forbidden.message);
+        assert!(forbidden.into_response().get("exitCode").is_some());
+
+        // Arbitrary commands and app actions are rejected.
+        for action in ["shell", "notes.write", "app.notes.read", "delegate --shell"] {
+            let error =
+                resolve_delivery(&inner, &request("headless", &token, action), "id-4").unwrap_err();
+            assert_eq!(error.code, CODE_FORBIDDEN);
+            assert!(
+                error.message.contains("orchestration actions only"),
+                "{}",
+                error.message
+            );
+        }
+
+        // Namespaces are isolated: headless tokens cannot reach app access and
+        // window control tokens cannot reach the headless namespace.
+        let app = resolve_delivery(&inner, &request("app", &token, "list"), "id-5").unwrap_err();
+        assert_eq!(app.code, CODE_UNAUTHORIZED);
+        let window_token = resolve_delivery(
+            &inner,
+            &request("headless", "lead-token", "list"),
+            "id-6",
+        )
+        .unwrap_err();
+        assert_eq!(window_token.code, CODE_UNAUTHORIZED);
+        let unknown = resolve_delivery(&inner, &request("control", "nope", "list"), "id-7")
+            .unwrap_err();
+        assert_eq!(unknown.code, CODE_UNAUTHORIZED);
+        let unknown_namespace =
+            resolve_delivery(&inner, &request("headless2", &token, "list"), "id-8").unwrap_err();
+        assert_eq!(unknown_namespace.code, CODE_VALIDATION);
+
+        // Window control behavior is unchanged.
+        let lead = resolve_delivery(&inner, &request("control", "lead-token", "list"), "id-9")
+            .unwrap();
+        assert_eq!(lead.routed.event.namespace, "control");
+        assert_eq!(lead.routed.event.session_id, "lead");
+        assert_eq!(lead.routed.window.as_deref(), Some("main"));
+        assert!(lead.routed.headless_run_id.is_none());
+
+        // Revocation removes the credential immediately.
+        assert!(inner.close_headless("run-scoped").is_empty());
+        assert!(resolve_delivery(&inner, &request("headless", &token, "list"), "id-10").is_err());
+        assert!(resolve_delivery(&inner, &request("control", &token, "list"), "id-11").is_err());
+        // The lead grant survives revoking a headless grant with the same run id.
+        assert!(inner.grants.contains_key("lead"));
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn headless_worker_workspace_and_cleanup() {
+        let (base, root) = git_fixture();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let managed = base.join("repo-worktrees");
+        std::fs::create_dir_all(&managed).unwrap();
+        let tree_a = managed.join("a");
+        let external = base.join("external");
+        let tree_a_str = tree_a.to_string_lossy().into_owned();
+        let external_str = external.to_string_lossy().into_owned();
+        git_ok(&root, &["worktree", "add", "-b", "feature/a", "--", &tree_a_str]);
+        git_ok(&root, &["worktree", "add", "-b", "feature/ext", "--", &external_str]);
+        let extra = base.join("extra");
+        std::fs::create_dir_all(&extra).unwrap();
+        let root_canonical = root.canonicalize().unwrap();
+        let extra_canonical = extra.canonicalize().unwrap();
+        let tree_a_canonical = tree_a.canonicalize().unwrap();
+
+        let mut inner = Inner::default();
+        let now = Instant::now();
+        let grant = create_headless_grant(
+            &mut inner,
+            Some("run-1".into()),
+            &root.to_string_lossy(),
+            Some(vec![extra.to_string_lossy().into_owned()]),
+            None,
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap();
+        create_headless_grant(
+            &mut inner,
+            Some("run-2".into()),
+            &root.to_string_lossy(),
+            None,
+            Some(vec!["list".into()]),
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap();
+        inner.grants.insert(
+            "lead".into(),
+            Grant {
+                window: "main".into(),
+                session: "lead".into(),
+                cwd: comparison_path(&root_canonical),
+                root: root_canonical.clone(),
+                extra_roots: Vec::new(),
+                token: "lead-token".into(),
+            },
+        );
+
+        // Workers stay inside the project, its managed worktrees or the
+        // grant's explicitly configured additional folders.
+        let scratch_one =
+            attach_headless_worker_inner(&mut inner, "run-1", "worker-1", None, None, now)
+                .unwrap();
+        assert!(scratch_one.is_absolute());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&scratch_one).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+        let scratch_two = attach_headless_worker_inner(
+            &mut inner,
+            "run-1",
+            "worker-2",
+            Some(&tree_a_str),
+            None,
+            now,
+        )
+        .unwrap();
+        assert_ne!(scratch_one, scratch_two);
+        assert_eq!(inner.workers["worker-1"], "run-1");
+        assert_eq!(
+            inner.worker_roots["worker-1"],
+            vec![root_canonical.clone(), extra_canonical.clone()]
+        );
+        assert_eq!(
+            inner.worker_roots["worker-2"][0],
+            tree_a_canonical
+        );
+        let in_extra = attach_headless_worker_inner(
+            &mut inner,
+            "run-1",
+            "worker-extra",
+            Some(&extra.to_string_lossy()),
+            None,
+            now,
+        )
+        .unwrap();
+        let external_error = attach_headless_worker_inner(
+            &mut inner,
+            "run-1",
+            "worker-3",
+            Some(&external_str),
+            None,
+            now,
+        )
+        .unwrap_err();
+        assert!(
+            external_error.contains("outside the orchestration workspace"),
+            "{external_error}"
+        );
+        let lead_error =
+            attach_headless_worker_inner(&mut inner, "run-1", "lead", None, None, now)
+                .unwrap_err();
+        assert!(lead_error.contains("lead session"), "{lead_error}");
+        let other_run_error =
+            attach_headless_worker_inner(&mut inner, "run-2", "worker-1", None, None, now)
+                .unwrap_err();
+        assert!(
+            other_run_error.contains("another orchestration run"),
+            "{other_run_error}"
+        );
+        assert!(attach_headless_worker_inner(
+            &mut inner,
+            "run-missing",
+            "worker-4",
+            None,
+            None,
+            now
+        )
+        .is_err());
+
+        // A pending headless request is released with an auth error on revoke.
+        let (reply, response) = mpsc::channel();
+        inner.pending.insert(
+            "pending-headless".into(),
+            Pending {
+                window: headless_window("run-1"),
+                reply,
+            },
+        );
+        let (other_reply, other_response) = mpsc::channel();
+        inner.pending.insert(
+            "pending-window".into(),
+            Pending {
+                window: "main".into(),
+                reply: other_reply,
+            },
+        );
+        let released = inner.close_headless("run-1");
+        assert_eq!(released, vec!["worker-1", "worker-2", "worker-extra"]);
+        assert!(!inner.headless.contains_key("run-1"));
+        assert!(inner.headless.contains_key("run-2"));
+        assert!(inner.workers.is_empty());
+        assert!(inner.worker_roots.is_empty());
+        assert!(inner.scratch.is_empty());
+        assert!(!inner.pending.contains_key("pending-headless"));
+        assert!(inner.pending.contains_key("pending-window"));
+        let revoked = response.try_recv().unwrap();
+        assert_eq!(revoked["ok"], false);
+        assert_eq!(revoked["code"], "unauthorized");
+        assert_eq!(revoked["exitCode"], 4);
+        assert!(other_response.try_recv().is_err());
+        // The lead grant survives revoking a headless grant for the same run id.
+        assert!(inner.grants.contains_key("lead"));
+
+        // Expiry prunes grants and workers without leaking state.
+        create_headless_grant(
+            &mut inner,
+            Some("run-short".into()),
+            &root.to_string_lossy(),
+            None,
+            Some(vec!["list".into()]),
+            Duration::from_millis(20),
+            now,
+        )
+        .unwrap();
+        let scratch_short = attach_headless_worker_inner(
+            &mut inner,
+            "run-short",
+            "worker-short",
+            None,
+            None,
+            now,
+        )
+        .unwrap();
+        let pruned = inner.prune_expired_headless(now + Duration::from_millis(30));
+        assert_eq!(pruned, vec!["worker-short"]);
+        assert!(!inner.headless.contains_key("run-short"));
+        assert!(!inner.workers.contains_key("worker-short"));
+        assert!(!inner.worker_roots.contains_key("worker-short"));
+        assert!(!inner.scratch.contains_key("worker-short"));
+        assert!(inner.headless.contains_key("run-2"));
+        // Expired workers are rejected.
+        let expired_error = attach_headless_worker_inner(
+            &mut inner,
+            "run-short",
+            "worker-late",
+            None,
+            None,
+            now + Duration::from_millis(30),
+        )
+        .unwrap_err();
+        assert!(expired_error.contains("No headless run"), "{expired_error}");
+
+        // Child environments expose the scoped credential and private scratch.
+        let env = child_environment(&inner, "127.0.0.1:9", "run-2");
+        let token = inner.headless["run-2"].token.clone();
+        assert!(env.contains(&("VIBEGRID_CONTROL_ENDPOINT".into(), "127.0.0.1:9".into())));
+        assert!(env.contains(&("VIBEGRID_CONTROL_TOKEN".into(), token)));
+        assert!(!env.iter().any(|(key, _)| key == "VIBEGRID_APP_TOKEN"));
+        let _ = grant;
+
+        let _ = std::fs::remove_dir_all(&scratch_one);
+        let _ = std::fs::remove_dir_all(&scratch_two);
+        let _ = std::fs::remove_dir_all(&in_extra);
+        let _ = std::fs::remove_dir_all(&scratch_short);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn headless_loopback_transport_enforces_scope_and_cleans_up() {
+        let base = std::env::temp_dir().join(format!(
+            "vibegrid-headless-transport-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let root = base.join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        let inner = test_support::new_inner();
+        let info = test_support::create_headless(
+            &inner,
+            Some("run-transport"),
+            &root.to_string_lossy(),
+            None,
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        let token = info.token.clone();
+        test_support::attach_worker(&inner, "run-transport", "worker-x", None, None).unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let events_for_host = events.clone();
+        let host = test_support::spawn(inner.clone(), Duration::from_secs(2), move |routed, state| {
+            events_for_host.lock().unwrap().push(routed.clone());
+            let response = if routed.event.action == "finish" {
+                json!({"ok": true, "result": {"finished": true}})
+            } else {
+                json!({"ok": true, "result": {"action": routed.event.action}})
+            };
+            state.lock().unwrap().reply(&routed.event.id, response);
+        });
+        let request = |token: &str, namespace: &str, action: &str, input: Value| {
+            json!({
+                "token": token,
+                "namespace": namespace,
+                "action": action,
+                "input": input,
+                "requestId": format!("req-{action}"),
+            })
+        };
+
+        // Auth failure never reaches the host.
+        let unauthorized = test_support::send_raw(
+            &host.endpoint,
+            request("wrong", "headless", "list", json!({})),
+        );
+        assert_eq!(unauthorized["ok"], false);
+        assert_eq!(unauthorized["code"], "unauthorized");
+        assert_eq!(unauthorized["exitCode"], 4);
+        assert!(events.lock().unwrap().is_empty());
+
+        // Malformed requests are validation errors.
+        let malformed = test_support::send_raw(&host.endpoint, json!({"token": token}));
+        assert_eq!(malformed["ok"], false);
+        assert_eq!(malformed["code"], "validation");
+        assert_eq!(malformed["exitCode"], 2);
+        let bad_input = test_support::send_raw(
+            &host.endpoint,
+            json!({"token": token, "namespace": "headless", "action": "list", "input": [], "requestId": "r"}),
+        );
+        assert_eq!(bad_input["code"], "validation");
+        assert_eq!(bad_input["exitCode"], 2);
+
+        // Arbitrary commands and app actions are rejected before dispatch.
+        for action in ["shell", "notes.write", "app_notes_write"] {
+            let response = test_support::send_raw(
+                &host.endpoint,
+                request(&token, "headless", action, json!({})),
+            );
+            assert_eq!(response["ok"], false, "{action}: {response}");
+            assert_eq!(response["code"], "forbidden");
+            assert_eq!(response["exitCode"], 4);
+        }
+        assert!(events.lock().unwrap().is_empty());
+
+        // Allowed orchestration actions dispatch to the headless host.
+        let ok = test_support::send_raw(
+            &host.endpoint,
+            request(&token, "headless", "list", json!({})),
+        );
+        assert_eq!(ok["ok"], true);
+        {
+            let recorded = events.lock().unwrap();
+            assert_eq!(recorded.len(), 1);
+            let routed = &recorded[0];
+            assert_eq!(routed.event.namespace, "control");
+            assert_eq!(routed.event.session_id, "run-transport");
+            assert_eq!(routed.event.action, "list");
+            assert_eq!(routed.window, None);
+            assert_eq!(routed.headless_run_id.as_deref(), Some("run-transport"));
+        }
+        assert_eq!(test_support::counts(&inner).4, 0);
+
+        // A narrower action allowlist rejects other orchestration actions.
+        let readonly = test_support::create_headless(
+            &inner,
+            Some("run-readonly"),
+            &root.to_string_lossy(),
+            Some(vec!["list"]),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        let denied = test_support::send_raw(
+            &host.endpoint,
+            request(&readonly.token, "headless", "delegate", json!({})),
+        );
+        assert_eq!(denied["code"], "forbidden");
+        assert_eq!(denied["exitCode"], 4);
+        assert!(denied["error"].as_str().unwrap().contains("not allowed"));
+        assert_eq!(events.lock().unwrap().len(), 1);
+
+        // finish succeeds and revokes the headless credential and its workers.
+        let finished = test_support::send_raw(
+            &host.endpoint,
+            request(&token, "headless", "finish", json!({})),
+        );
+        assert_eq!(finished["ok"], true);
+        assert_eq!(finished["result"]["finished"], true);
+        assert_eq!(
+            host.released.lock().unwrap().as_slice(),
+            ["worker-x".to_string()]
+        );
+        let (headless, workers, roots, scratch, pending) = test_support::counts(&inner);
+        assert_eq!((headless, workers, roots, scratch, pending), (1, 0, 0, 0, 0));
+        let after_finish = test_support::send_raw(
+            &host.endpoint,
+            request(&token, "headless", "list", json!({})),
+        );
+        assert_eq!(after_finish["code"], "unauthorized");
+        assert_eq!(after_finish["exitCode"], 4);
+
+        // Expiry during a request prunes the grant and releases its worker.
+        let short = test_support::create_headless(
+            &inner,
+            Some("run-short"),
+            &root.to_string_lossy(),
+            None,
+            Duration::from_millis(30),
+        )
+        .unwrap();
+        test_support::attach_worker(&inner, "run-short", "worker-short", None, None).unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        let expired = test_support::send_raw(
+            &host.endpoint,
+            request(&short.token, "headless", "list", json!({})),
+        );
+        assert_eq!(expired["code"], "unauthorized");
+        assert!(host
+            .released
+            .lock()
+            .unwrap()
+            .contains(&"worker-short".to_string()));
+        let (headless, workers, roots, scratch, pending) = test_support::counts(&inner);
+        assert_eq!((headless, workers, roots, scratch, pending), (1, 0, 0, 0, 0));
+
+        // A host that never replies times out and leaves no pending request.
+        let silent_inner = test_support::new_inner();
+        let silent = test_support::create_headless(
+            &silent_inner,
+            Some("run-silent"),
+            &root.to_string_lossy(),
+            None,
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        let silent_host = test_support::spawn(
+            silent_inner.clone(),
+            Duration::from_millis(80),
+            move |_routed, _state| {},
+        );
+        let timeout = test_support::send_raw(
+            &silent_host.endpoint,
+            request(&silent.token, "headless", "list", json!({})),
+        );
+        assert_eq!(timeout["ok"], false);
+        assert_eq!(timeout["code"], "timeout");
+        assert_eq!(timeout["exitCode"], 3);
+        assert_eq!(test_support::counts(&silent_inner).4, 0);
+
+        // Attached grants route to the lead's window; revoking them keeps the
+        // lead grant, while closing the window revokes attached headless runs.
+        let lead_inner = test_support::new_inner();
+        let root_canonical = root.canonicalize().unwrap();
+        test_support::insert_lead(
+            &lead_inner,
+            "lead-run",
+            "main",
+            &root_canonical,
+            Vec::new(),
+            "lead-token",
+        );
+        let attached = test_support::attach_headless(
+            &lead_inner,
+            "lead-run",
+            "main",
+            Some(vec!["list", "get"]),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        assert!(attached.attached);
+        let routed_events = Arc::new(Mutex::new(Vec::new()));
+        let routed_for_host = routed_events.clone();
+        let attached_host = test_support::spawn(
+            lead_inner.clone(),
+            Duration::from_secs(2),
+            move |routed, state| {
+                routed_for_host.lock().unwrap().push(routed.clone());
+                state
+                    .lock()
+                    .unwrap()
+                    .reply(&routed.event.id, json!({"ok": true, "result": {}}));
+            },
+        );
+        let routed = test_support::send_raw(
+            &attached_host.endpoint,
+            request(&attached.token, "headless", "list", json!({})),
+        );
+        assert_eq!(routed["ok"], true);
+        assert_eq!(
+            routed_events.lock().unwrap()[0].window.as_deref(),
+            Some("main")
+        );
+        assert!(test_support::close_headless(&lead_inner, "lead-run").is_empty());
+        assert!(lead_inner.lock().unwrap().grants.contains_key("lead-run"));
+        assert!(test_support::attach_worker(
+            &lead_inner,
+            "lead-run",
+            "worker-attached",
+            None,
+            None
+        )
+        .is_err());
+        // Closing the window releases attached headless grants and workers.
+        let attached_again = test_support::attach_headless(
+            &lead_inner,
+            "lead-run",
+            "main",
+            None,
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        test_support::attach_worker(&lead_inner, "lead-run", "worker-attached", None, None)
+            .unwrap();
+        let closed = lead_inner.lock().unwrap().close_window("main");
+        assert!(closed.contains(&"worker-attached".to_string()), "{closed:?}");
+        assert!(closed.contains(&"lead-run".to_string()));
+        assert!(lead_inner.lock().unwrap().headless.is_empty());
+        assert!(!lead_inner.lock().unwrap().grants.contains_key("lead-run"));
+        assert!(test_support::send_raw(
+            &attached_host.endpoint,
+            request(&attached_again.token, "headless", "list", json!({})),
+        )["ok"] == false);
+
+        // Loopback peer check accepts only 127.0.0.1 / ::1.
+        assert!(peer_is_loopback(Some("127.0.0.1:1234".parse().unwrap())));
+        assert!(peer_is_loopback(Some("[::1]:1234".parse().unwrap())));
+        assert!(!peer_is_loopback(Some("192.168.1.20:1234".parse().unwrap())));
+        assert!(!peer_is_loopback(Some("0.0.0.0:1234".parse().unwrap())));
+        assert!(!peer_is_loopback(None));
+
+        // Headless workspaces reserve the checkout for the run and its workers.
+        let reserve_inner = test_support::new_inner();
+        test_support::create_headless(
+            &reserve_inner,
+            Some("run-reserve"),
+            &root.to_string_lossy(),
+            None,
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        let mut reserve = reserve_inner.lock().unwrap();
+        let ordinary = authorize_turn_inner(&mut reserve, "main", "ordinary", &root_canonical, false)
+            .unwrap_err();
+        assert!(ordinary.contains("controlled by an orchestrator"), "{ordinary}");
+        authorize_turn_inner(&mut reserve, "headless", "run-reserve", &root_canonical, false)
+            .unwrap();
+        assert!(reserve.active.contains_key("run-reserve"));
 
         std::fs::remove_dir_all(&base).unwrap();
     }
