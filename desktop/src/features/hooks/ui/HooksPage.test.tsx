@@ -64,6 +64,15 @@ function mockBackend(options: {
   return { saved };
 }
 
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )!.set!;
+  setter.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 async function render(cwd = "/repo") {
   await act(async () => {
     root.render(createElement(HooksPage, { cwd }));
@@ -97,10 +106,7 @@ describe("HooksPage", () => {
     )!;
     expect(command.value).toBe("npm run lint");
 
-    await act(async () => {
-      command.value = "npm run lint -- --fix";
-      command.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await act(async () => setInputValue(command, "npm run lint -- --fix"));
     const enable = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Enable lint"]',
     )!;
@@ -117,10 +123,7 @@ describe("HooksPage", () => {
       'input[aria-label="Hook command"]',
     );
     expect(commands).toHaveLength(2);
-    await act(async () => {
-      commands[1].value = "echo added";
-      commands[1].dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await act(async () => setInputValue(commands[1], "echo added"));
 
     const save = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Save",

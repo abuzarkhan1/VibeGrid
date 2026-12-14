@@ -7,6 +7,7 @@ import {
   flattenGrouped,
   groupHits,
   hitsFromContentMatches,
+  hitsFromFileSearchResults,
   hitsFromSessionSearch,
   mergeHits,
   searchConversationTitles,
@@ -277,5 +278,33 @@ describe("filterHitsByProject", () => {
     expect(
       filterHitsByProject(hits, "/tmp/a").map((hit) => hit.id),
     ).toEqual(["conversation:s1"]);
+  });
+});
+
+describe("hitsFromFileSearchResults", () => {
+  it("maps file and count results to open-file hits", () => {
+    const files = hitsFromFileSearchResults([
+      { path: "/tmp/a/src/App.tsx", relative: "src/App.tsx" },
+    ]);
+    expect(files).toEqual([
+      expect.objectContaining({
+        kind: "file",
+        path: "/tmp/a/src/App.tsx",
+        relative: "src/App.tsx",
+        name: "App.tsx",
+      }),
+    ]);
+    expect(files[0]).not.toHaveProperty("matchCount");
+
+    const counts = hitsFromFileSearchResults(
+      [],
+      [{ path: "/tmp/a/src/App.tsx", relative: "src/App.tsx", count: 3 }],
+    );
+    expect(counts[0]).toMatchObject({
+      kind: "file",
+      path: "/tmp/a/src/App.tsx",
+      name: "App.tsx",
+      matchCount: 3,
+    });
   });
 });

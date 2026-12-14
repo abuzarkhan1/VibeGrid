@@ -13,7 +13,11 @@ import type {
   SessionSummary,
 } from "../../sessions/data/sessionStore";
 import type { RankedFile } from "../../files/model/fileIndex";
-import type { ProjectSearchMatch } from "./search";
+import type {
+  ProjectSearchFile,
+  ProjectSearchFileCount,
+  ProjectSearchMatch,
+} from "./search";
 import { transcriptBlockText } from "../../sessions/model/transcriptFind";
 
 export type SearchScope = "all" | "conversations" | "files" | "projects";
@@ -52,6 +56,8 @@ export type FileHit = {
   name: string;
   score: number;
   positions: number[];
+  /** Per-file match count when the hit came from count-mode project search. */
+  matchCount?: number;
 };
 
 export type ContentHit = {
@@ -277,6 +283,41 @@ export function hitsFromContentMatches(
     column: match.column,
     preview: match.preview.trimEnd(),
   }));
+}
+
+/**
+ * Maps files_with_matches and count search entries onto file hits. They keep
+ * the "file" kind so the palette opens them without line navigation.
+ */
+export function hitsFromFileSearchResults(
+  files: ProjectSearchFile[],
+  counts: ProjectSearchFileCount[] = [],
+): FileHit[] {
+  const hits: FileHit[] = [];
+  for (const file of files) {
+    hits.push({
+      id: `file-match:${file.path}`,
+      kind: "file",
+      path: file.path,
+      relative: file.relative,
+      name: file.relative.split("/").pop() ?? file.relative,
+      score: 0,
+      positions: [],
+    });
+  }
+  for (const entry of counts) {
+    hits.push({
+      id: `file-count:${entry.path}`,
+      kind: "file",
+      path: entry.path,
+      relative: entry.relative,
+      name: entry.relative.split("/").pop() ?? entry.relative,
+      score: 0,
+      positions: [],
+      matchCount: entry.count,
+    });
+  }
+  return hits;
 }
 
 export function hitsFromSessionSearch(

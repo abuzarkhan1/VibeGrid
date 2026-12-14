@@ -14,13 +14,20 @@ import {
   type ReactNode,
 } from "react";
 import {
+  appendProjectSearchPage,
   cancelProjectSearch,
+  normalizeProjectSearchResult,
+  projectSearchSummary,
   searchProject,
   type OpenFileFn,
+  type ProjectSearchFile,
+  type ProjectSearchFileCount,
   type ProjectSearchMatch,
+  type ProjectSearchMode,
   type ProjectSearchOptions,
   type ProjectSearchResult,
 } from "../../search/model/search";
+import { SearchModeSelector } from "../../search/ui/SearchModeSelector";
 import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 
 type Props = {
@@ -60,11 +67,13 @@ export function ProjectSearch({
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [regex, setRegex] = useState(false);
+  const [mode, setMode] = useState<ProjectSearchMode>("content");
   const [loading, setLoading] = useState(false);
+  const [paging, setPaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [matches, setMatches] = useState<ProjectSearchMatch[]>([]);
-  const [truncated, setTruncated] = useState(false);
+  const [result, setResult] = useState<ProjectSearchResult | null>(null);
   const activeSearchId = useRef<string | null>(null);
+  const requestSeq = useRef(0);
 
   useEffect(() => {
     if (!focusToken) return;
@@ -85,9 +94,10 @@ export function ProjectSearch({
 
   useEffect(() => {
     const trimmed = query.trim();
+    const sequence = ++requestSeq.current;
+    setResult(null);
+    setPaging(false);
     if (!trimmed || !cwd || cwd === "~") {
-      setMatches([]);
-      setTruncated(false);
       setError(null);
       setLoading(false);
       return;
@@ -99,7 +109,7 @@ export function ProjectSearch({
       activeSearchId.current = searchId;
       setLoading(true);
       setError(null);
-      void search({
+      const options: ProjectSearchOptions = {
         cwd,
         query: trimmed,
         searchId,
@@ -108,17 +118,17 @@ export function ProjectSearch({
         regex,
         include: include.trim() || undefined,
         exclude: exclude.trim() || undefined,
-      })
-        .then((result) => {
-          if (cancelled) return;
-          setMatches(result.matches);
-          setTruncated(result.truncated);
+        mode,
+      };
+      void search(options)
+        .then((raw) => {
+          if (cancelled || sequence !== requestSeq.current) return;
+          setResult(normalizeProjectSearchResult(raw, mode));
           setLoading(false);
         })
         .catch((err: unknown) => {
-          if (cancelled) return;
-          setMatches([]);
-          setTruncated(false);
+          if (cancelled || sequence !== requestSeq.current) return;
+          setResult(null);
           setError(err instanceof Error ? err.message : String(err));
           setLoading(false);
         })
@@ -130,17 +140,61 @@ export function ProjectSearch({
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      requestSeq.current += 1;
       const searchId = activeSearchId.current;
       activeSearchId.current = null;
       if (searchId) {
         void cancelProjectSearch(cwd, searchId).catch(() => undefined);
       }
     };
-  }, [caseSensitive, cwd, exclude, include, query, regex, wholeWord, search]);
+  }, [caseSensitive, cwd, exclude, include, mode, query, regex, search, wholeWord]);
 
+  const loadMore = () => {
+    if (!result || !result.hasMore || result.nextOffset == null || paging) {
+      return;
+    }
+    const trimmed = query.trim();
+    if (!trimmed || !cwd || cwd === "~") return;
+    const searchId = crypto.randomUUID();
+    activeSearchId.current = searchId;
+    const sequence = ++requestSeq.current;
+    setPaging(true);
+    setError(null);
+    const options: ProjectSearchOptions = {
+      cwd,
+      query: trimmed,
+      searchId,
+      caseSensitive,
+      wholeWord,
+      regex,
+      include: include.trim() || undefined,
+      exclude: exclude.trim() || undefined,
+      mode,
+      offset: result.nextOffset,
+    };
+    void search(options)
+      .then((raw) => {
+        if (sequence !== requestSeq.current) return;
+        const next = normalizeProjectSearchResult(raw, mode);
+        setResult((current) =>
+          current ? appendProjectSearchPage(current, next, mode) : next,
+        );
+        setPaging(false);
+      })
+      .catch((err: unknown) => {
+        if (sequence !== requestSeq.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setPaging(false);
+      })
+      .finally(() => {
+        if (activeSearchId.current === searchId) activeSearchId.current = null;
+      });
+  };
+
+  const matches = useMemo(() => result?.matches ?? [], [result]);
   const groups = useMemo(() => groupMatches(matches), [matches]);
-  const matchCount = matches.length;
-  const fileCount = groups.length;
+  const files = result?.files ?? [];
+  const counts = result?.counts ?? [];
 
   const openMatch = (match: ProjectSearchMatch, pin = false) => {
     if (onOpenMatch) onOpenMatch(match, pin);
@@ -152,15 +206,56 @@ export function ProjectSearch({
       );
   };
 
+  const openFileEntry = (
+    entry: ProjectSearchFile | ProjectSearchFileCount,
+    pin = false,
+  ) => {
+    if (onOpenMatch) {
+      onOpenMatch(
+        {
+          path: entry.path,
+          relative: entry.relative,
+          line: 1,
+          column: 1,
+          preview: "",
+        },
+        pin,
+      );
+    } else {
+      onOpenFile?.(entry.path, undefined, { exact: true, pin });
+    }
+  };
+
+  const openFirst = () => {
+    if (mode === "content") {
+      const first = matches[0];
+      if (first) openMatch(first);
+    } else if (mode === "files_with_matches") {
+      const first = files[0];
+      if (first) openFileEntry(first);
+    } else {
+      const first = counts[0];
+      if (first) openFileEntry(first);
+    }
+  };
+
   const onQueryKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
       onClose();
       return;
     }
-    if (event.key === "Enter" && matches[0]) {
-      event.preventDefault();
-      openMatch(matches[0]);
+    if (event.key === "Enter") {
+      const hasResult =
+        mode === "content"
+          ? matches.length > 0
+          : mode === "files_with_matches"
+            ? files.length > 0
+            : counts.length > 0;
+      if (hasResult) {
+        event.preventDefault();
+        openFirst();
+      }
     }
   };
 
@@ -169,6 +264,12 @@ export function ProjectSearch({
       <p className="px-3 py-2 text-[12px] text-content-muted">No project folder</p>
     );
   }
+
+  const summary = result
+    ? projectSearchSummary(result, mode)
+    : query.trim()
+      ? "Searching…"
+      : "Type to search across the project";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -185,6 +286,9 @@ export function ProjectSearch({
         <span className="min-w-0 flex-1 truncate text-[12px] text-content-muted">
           Search in files
         </span>
+      </div>
+      <div className="shrink-0 border-b border-stroke px-2 py-1">
+        <SearchModeSelector mode={mode} onChange={setMode} />
       </div>
       <div className="shrink-0 space-y-2 border-b border-stroke p-2">
         <div className="flex items-center gap-1 rounded-md border border-content/10 bg-content/5 px-2 pr-1">
@@ -246,62 +350,127 @@ export function ProjectSearch({
           </>
         ) : error ? (
           <span className="text-state-danger">{error}</span>
-        ) : query.trim() ? (
-          <span>
-            {matchCount === 0
-              ? "No results"
-              : `${matchCount} result${matchCount === 1 ? "" : "s"} in ${fileCount} file${fileCount === 1 ? "" : "s"}`}
-            {truncated ? " (limited)" : ""}
-          </span>
         ) : (
-          <span>Type to search across the project</span>
+          <span>{summary}</span>
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-none">
-        {groups.map((group) => (
-          <section key={group.path} className="border-b border-stroke">
-            <div className="flex items-center gap-1.5 px-2 py-1.5">
-              <FileTypeIcon name={group.name} isDir={false} size={16} />
-              <span className="min-w-0 flex-1 truncate text-[12px] text-content">
-                {group.name}
-              </span>
-              <span className="rounded-full bg-accent/20 px-1.5 py-0.5 text-[10px] tabular-nums text-accent">
-                {group.matches.length}
-              </span>
-            </div>
-            <p
-              className="truncate px-2 pb-1 text-[10px] text-content-muted"
-              title={group.relative}
-            >
-              {group.relative}
-            </p>
-            <ul>
-              {group.matches.map((match) => (
-                <li key={`${match.path}:${match.line}:${match.column}`}>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto overscroll-none"
+        aria-busy={loading || paging}
+      >
+        {mode === "content"
+          ? groups.map((group) => (
+              <section key={group.path} className="border-b border-stroke">
+                <div className="flex items-center gap-1.5 px-2 py-1.5">
+                  <FileTypeIcon name={group.name} isDir={false} size={16} />
+                  <span className="min-w-0 flex-1 truncate text-[12px] text-content">
+                    {group.name}
+                  </span>
+                  <span className="rounded-full bg-accent/20 px-1.5 py-0.5 text-[10px] tabular-nums text-accent">
+                    {group.matches.length}
+                  </span>
+                </div>
+                <p
+                  className="truncate px-2 pb-1 text-[10px] text-content-muted"
+                  title={group.relative}
+                >
+                  {group.relative}
+                </p>
+                <ul>
+                  {group.matches.map((match) => (
+                    <li key={`${match.path}:${match.line}:${match.column}`}>
+                      <button
+                        type="button"
+                        onClick={() => openMatch(match)}
+                        onDoubleClick={() => openMatch(match, true)}
+                        className="flex w-full items-start gap-2 px-2 py-1 text-left hover:bg-content/5"
+                      >
+                        <span className="w-7 shrink-0 pt-px text-right font-mono text-[11px] text-content-muted tabular-nums">
+                          {match.line}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] leading-5 text-content/80">
+                          <MatchPreview
+                            preview={match.preview.trimEnd()}
+                            query={query.trim()}
+                            caseSensitive={caseSensitive}
+                            regex={regex}
+                          />
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))
+          : null}
+        {mode === "files_with_matches" ? (
+          <ul>
+            {files.map((file) => {
+              const name = file.relative.split("/").pop() ?? file.relative;
+              return (
+                <li key={file.path}>
                   <button
                     type="button"
-                    onClick={() => openMatch(match)}
-                    onDoubleClick={() => openMatch(match, true)}
-                    className="flex w-full items-start gap-2 px-2 py-1 text-left hover:bg-content/5"
+                    onClick={() => openFileEntry(file)}
+                    onDoubleClick={() => openFileEntry(file, true)}
+                    className="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-content/5"
                   >
-                    <span className="w-7 shrink-0 pt-px text-right font-mono text-[11px] text-content-muted tabular-nums">
-                      {match.line}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-[11px] leading-5 text-content/80">
-                      <MatchPreview
-                        preview={match.preview.trimEnd()}
-                        query={query.trim()}
-                        caseSensitive={caseSensitive}
-                        regex={regex}
-                      />
+                    <FileTypeIcon name={name} isDir={false} size={16} />
+                    <span
+                      className="min-w-0 flex-1 truncate text-[12px] text-content"
+                      title={file.relative}
+                    >
+                      {file.relative}
                     </span>
                   </button>
                 </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+              );
+            })}
+          </ul>
+        ) : null}
+        {mode === "count" ? (
+          <ul>
+            {counts.map((entry) => {
+              const name = entry.relative.split("/").pop() ?? entry.relative;
+              return (
+                <li key={entry.path}>
+                  <button
+                    type="button"
+                    onClick={() => openFileEntry(entry)}
+                    onDoubleClick={() => openFileEntry(entry, true)}
+                    className="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-content/5"
+                  >
+                    <FileTypeIcon name={name} isDir={false} size={16} />
+                    <span
+                      className="min-w-0 flex-1 truncate text-[12px] text-content"
+                      title={entry.relative}
+                    >
+                      {entry.relative}
+                    </span>
+                    <span className="rounded-full bg-accent/20 px-1.5 py-0.5 text-[10px] tabular-nums text-accent">
+                      {entry.count}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {result && result.hasMore && result.nextOffset != null ? (
+          <div className="flex justify-center p-2">
+            <button
+              type="button"
+              aria-label="Load more results"
+              aria-busy={paging}
+              disabled={paging}
+              onClick={loadMore}
+              className="rounded-md border border-content/15 px-3 py-1 text-[11px] text-content hover:bg-content/5 disabled:opacity-60"
+            >
+              {paging ? "Loading…" : "Load more"}
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

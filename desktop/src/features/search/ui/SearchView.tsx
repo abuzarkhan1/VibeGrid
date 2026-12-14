@@ -30,6 +30,7 @@ import {
   groupHits,
   hitsFromContentMatches,
   hitsFromFileRanks,
+  hitsFromFileSearchResults,
   hitsFromSessionSearch,
   mergeHits,
   searchConversationTitles,
@@ -51,10 +52,15 @@ import {
   type RecentProject,
 } from "../../projects/model/recents";
 import {
+  appendProjectSearchPage,
   cancelProjectSearch,
+  projectSearchSummary,
   searchProject,
   type OpenFileFn,
+  type ProjectSearchMode,
+  type ProjectSearchResult,
 } from "../model/search";
+import { SearchModeSelector } from "./SearchModeSelector";
 import {
   sessionDisplayTitle,
   type Session,
@@ -125,21 +131,26 @@ export function SearchView({
   const inputRef = useRef<HTMLInputElement>(null);
   const activeProjectSearchId = useRef<string | null>(null);
   const activeSessionOwner = useRef<string | null>(null);
+  const requestSeq = useRef(0);
+  const projectSeq = useRef(0);
   const resultsId = useId();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<PaletteScope>("all");
+  const [fileMode, setFileMode] = useState<ProjectSearchMode>("content");
   const [active, setActive] = useState(0);
   const [files, setFiles] = useState(() => peekProjectFiles(cwd) ?? []);
-  const [contentHits, setContentHits] = useState<AppSearchHit[]>([]);
+  const [projectResult, setProjectResult] = useState<ProjectSearchResult | null>(
+    null,
+  );
+  const [paging, setPaging] = useState(false);
   const [remoteHits, setRemoteHits] = useState<AppSearchHit[]>([]);
-  const [contentTruncated, setContentTruncated] = useState(false);
   const [sessionTruncated, setSessionTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const trimmed = query.trim();
-  const truncated = contentTruncated || sessionTruncated;
+  const truncated = sessionTruncated;
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
@@ -202,13 +213,16 @@ export function SearchView({
   );
 
   useEffect(() => {
+    const sequence = ++requestSeq.current;
+    const projectSequence = ++projectSeq.current;
+    setProjectResult(null);
+    setPaging(false);
+    setError(null);
+
     if (!trimmed || scope === "actions") {
       setRemoteHits([]);
-      setContentHits([]);
       setSessionTruncated(false);
-      setContentTruncated(false);
       setLoading(false);
-      setError(null);
       return;
     }
 
@@ -225,12 +239,12 @@ export function SearchView({
         jobs.push(
           searchSessions({ query: trimmed, searchOwner })
             .then((result) => {
-              if (cancelled) return;
+              if (cancelled || sequence !== requestSeq.current) return;
               setRemoteHits(hitsFromSessionSearch(result.hits));
               setSessionTruncated(result.truncated);
             })
             .catch(() => {
-              if (cancelled) return;
+              if (cancelled || sequence !== requestSeq.current) return;
               setRemoteHits([]);
               setSessionTruncated(false);
             })
@@ -254,17 +268,16 @@ export function SearchView({
             cwd,
             query: trimmed,
             searchId,
+            mode: fileMode,
           })
             .then((result) => {
-              if (cancelled) return;
-              setContentHits(hitsFromContentMatches(result.matches));
-              setContentTruncated(result.truncated);
+              if (cancelled || projectSequence !== projectSeq.current) return;
+              setProjectResult(result);
               setError(null);
             })
             .catch((err: unknown) => {
-              if (cancelled) return;
-              setContentHits([]);
-              setContentTruncated(false);
+              if (cancelled || projectSequence !== projectSeq.current) return;
+              setProjectResult(null);
               setError(err instanceof Error ? err.message : String(err));
             })
             .finally(() => {
@@ -274,18 +287,19 @@ export function SearchView({
             }),
         );
       } else {
-        setContentHits([]);
-        setContentTruncated(false);
+        setProjectResult(null);
       }
 
       void Promise.all(jobs).then(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && sequence === requestSeq.current) setLoading(false);
       });
     }, 200);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      requestSeq.current += 1;
+      projectSeq.current += 1;
       const searchOwner = activeSessionOwner.current;
       activeSessionOwner.current = null;
       if (searchOwner) {
@@ -297,7 +311,60 @@ export function SearchView({
         void cancelProjectSearch(cwd, searchId).catch(() => undefined);
       }
     };
-  }, [cwd, scope, trimmed]);
+  }, [cwd, fileMode, scope, trimmed]);
+
+  const loadMoreProjectSearch = () => {
+    if (
+      !projectResult ||
+      !projectResult.hasMore ||
+      projectResult.nextOffset == null ||
+      paging ||
+      !trimmed ||
+      !isLocalProject(cwd)
+    ) {
+      return;
+    }
+    const searchId = crypto.randomUUID();
+    activeProjectSearchId.current = searchId;
+    const sequence = ++projectSeq.current;
+    setPaging(true);
+    setError(null);
+    void searchProject({
+      cwd,
+      query: trimmed,
+      searchId,
+      mode: fileMode,
+      offset: projectResult.nextOffset,
+    })
+      .then((next) => {
+        if (sequence !== projectSeq.current) return;
+        setProjectResult((current) =>
+          current ? appendProjectSearchPage(current, next, fileMode) : next,
+        );
+        setPaging(false);
+      })
+      .catch((err: unknown) => {
+        if (sequence !== projectSeq.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setPaging(false);
+      })
+      .finally(() => {
+        if (activeProjectSearchId.current === searchId) {
+          activeProjectSearchId.current = null;
+        }
+      });
+  };
+
+  const contentHits = useMemo<AppSearchHit[]>(() => {
+    if (!projectResult) return [];
+    if (fileMode === "content") {
+      return hitsFromContentMatches(projectResult.matches);
+    }
+    if (fileMode === "files_with_matches") {
+      return hitsFromFileSearchResults(projectResult.files);
+    }
+    return hitsFromFileSearchResults([], projectResult.counts);
+  }, [fileMode, projectResult]);
 
   const hits = useMemo(() => {
     if (scope === "actions") return [];
@@ -376,10 +443,19 @@ export function SearchView({
     [actions, hits, scope, trimmed],
   );
   const activeHit = rows[active] ?? rows[0];
+  const showProjectSearch =
+    trimmed !== "" &&
+    isLocalProject(cwd) &&
+    (scope === "all" || scope === "files") &&
+    projectResult != null;
+  const showProjectSummary =
+    showProjectSearch &&
+    projectResult != null &&
+    (projectResult.total > 0 || rows.length > 0);
 
   useEffect(() => {
     setActive(0);
-  }, [trimmed, scope]);
+  }, [trimmed, scope, fileMode]);
 
   useEffect(() => {
     if (active >= rows.length) setActive(0);
@@ -488,7 +564,7 @@ export function SearchView({
                 ? "Searching…"
                 : error ||
                   (trimmed
-                    ? "No matches"
+                    ? "No results"
                     : scope === "conversations"
                       ? "No recent sessions"
                       : "Enter a search term")}
@@ -502,6 +578,31 @@ export function SearchView({
             onActive={setActive}
             onOpen={openHit}
           />
+          {showProjectSummary && projectResult ? (
+            <p
+              role="status"
+              data-search-summary
+              className="px-2 py-1 text-ui-sm text-content-muted"
+            >
+              {projectSearchSummary(projectResult, fileMode)}
+            </p>
+          ) : null}
+          {showProjectSearch &&
+          projectResult?.hasMore &&
+          projectResult.nextOffset != null ? (
+            <div className="px-2 pb-1">
+              <button
+                type="button"
+                aria-label="Load more file results"
+                aria-busy={paging}
+                disabled={paging}
+                onClick={loadMoreProjectSearch}
+                className="rounded-md border border-content/15 px-2.5 py-1 text-ui-sm text-content hover:bg-content/5 disabled:opacity-60"
+              >
+                {paging ? "Loading…" : "Load more"}
+              </button>
+            </div>
+          ) : null}
           {truncated ? (
             <p className="px-2 py-1 text-ui-sm text-content-muted">
               Results limited to the first matches
@@ -509,29 +610,36 @@ export function SearchView({
           ) : null}
         </div>
 
-        <div
-          role="group"
-          aria-label="Search scope"
-          className="flex shrink-0 flex-wrap items-center gap-1 border-t border-stroke px-3 py-2"
-        >
-          {SCOPES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={scope === item.id}
-              onClick={() => {
-                setScope(item.id);
-                inputRef.current?.focus();
-              }}
-              className={`rounded-md px-2.5 py-1 text-ui-sm ${
-                scope === item.id
-                  ? "bg-selection text-content"
-                  : "text-content-muted hover:bg-content/5 hover:text-content"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-stroke px-3 py-2">
+          <div
+            role="group"
+            aria-label="Search scope"
+            className="flex flex-wrap items-center gap-1"
+          >
+            {SCOPES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={scope === item.id}
+                onClick={() => {
+                  setScope(item.id);
+                  inputRef.current?.focus();
+                }}
+                className={`rounded-md px-2.5 py-1 text-ui-sm ${
+                  scope === item.id
+                    ? "bg-selection text-content"
+                    : "text-content-muted hover:bg-content/5 hover:text-content"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <SearchModeSelector
+            mode={fileMode}
+            onChange={setFileMode}
+            className="ml-auto"
+          />
         </div>
       </div>
     </Modal>
@@ -645,7 +753,7 @@ function ResultList({
 function rowCopy(
   hit: PaletteHit,
   query: string,
-): { icon: ReactNode; title: ReactNode; meta: string } {
+): { icon: ReactNode; title: ReactNode; meta: ReactNode } {
   if (hit.kind === "action") {
     const Icon = hit.icon;
     return {
@@ -674,6 +782,17 @@ function rowCopy(
     };
   }
   if (hit.kind === "file") {
+    if (hit.matchCount != null) {
+      return {
+        icon: <FileTypeIcon name={hit.name} isDir={false} size={16} />,
+        title: <span className="truncate">{hit.relative}</span>,
+        meta: (
+          <span className="rounded-full bg-accent/20 px-1.5 py-0.5 text-[10px] tabular-nums text-accent">
+            {hit.matchCount}
+          </span>
+        ),
+      };
+    }
     return {
       icon: <FileTypeIcon name={hit.name} isDir={false} size={16} />,
       title: (

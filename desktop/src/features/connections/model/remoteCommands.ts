@@ -150,10 +150,37 @@ export async function runRemoteCommand(
     return { ...diff, path: fromHost(`${root}/${diff.path}`) };
   }
   if (command === "search_project" && result && typeof result === "object") {
-    const search = result as { matches: { path: string }[] };
+    const search = result as {
+      matches?: { path: string }[];
+      files?: { path: string }[];
+      counts?: { path: string }[];
+    };
     return {
       ...search,
-      matches: search.matches.map((match) => ({ ...match, path: fromHost(match.path) })),
+      ...(search.matches
+        ? {
+            matches: search.matches.map((match) => ({
+              ...match,
+              path: fromHost(match.path),
+            })),
+          }
+        : {}),
+      ...(search.files
+        ? {
+            files: search.files.map((file) => ({
+              ...file,
+              path: fromHost(file.path),
+            })),
+          }
+        : {}),
+      ...(search.counts
+        ? {
+            counts: search.counts.map((entry) => ({
+              ...entry,
+              path: fromHost(entry.path),
+            })),
+          }
+        : {}),
     };
   }
   if (command === "git_worktrees" && result && typeof result === "object") {

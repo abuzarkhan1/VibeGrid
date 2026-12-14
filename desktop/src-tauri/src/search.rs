@@ -1,16 +1,46 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::fs::{expand_home, list_project_files_sync_cancellable, MAX_TEXT_FILE_BYTES};
 
-const MAX_MATCHES: usize = 500;
-const MAX_FILE_BYTES: u64 = 512 * 1024;
-// ponytail: 4 MiB holds 500 normal previews; raise only if match previews stop being bounded.
-const MAX_GIT_GREP_BYTES: usize = 4 * 1024 * 1024;
+/// Default page size per mode. Kept at the historical 500 so callers that do
+/// not page keep the same first-page behavior.
+const DEFAULT_MATCH_LIMIT: usize = 500;
+const DEFAULT_FILE_LIMIT: usize = 500;
+
+/// Bounded scan ceiling per search: collect at most this many items before
+/// paging. Paging can reach the whole collected set; `truncated` reports when
+/// the ceiling or an output cap stopped the scan early.
+const DEFAULT_SEARCH_ITEMS: usize = 5_000;
+const MAX_SEARCH_ITEMS: usize = 10_000;
+/// Environment override for the hard item ceiling (clamped to MAX_SEARCH_ITEMS).
+const SEARCH_CEILING_ENV: &str = "VIBEGRID_SEARCH_ITEM_CEILING";
+
+/// Raised from 512 KiB: 4 MiB covers normal source files while keeping each
+/// file read bounded.
+const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+/// Raised from 4 MiB: 32 MiB holds thousands of match previews and files/count
+/// rows while staying bounded; git grep stops reading at this cap.
+const MAX_GIT_GREP_BYTES: usize = 32 * 1024 * 1024;
+/// Bounded stdout budget for `rg --json`; the child is killed past this cap.
+const MAX_RG_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchMode {
+    #[default]
+    Content,
+    #[serde(alias = "files", alias = "files-with-matches")]
+    FilesWithMatches,
+    Count,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,9 +57,15 @@ pub struct SearchOptions {
     pub exclude: Option<String>,
     #[serde(default)]
     pub search_id: String,
+    #[serde(default)]
+    pub mode: SearchMode,
+    #[serde(default)]
+    pub offset: Option<usize>,
+    #[serde(default)]
+    pub limit: Option<usize>,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchMatch {
     pub path: String,
@@ -39,11 +75,50 @@ pub struct SearchMatch {
     pub preview: String,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFile {
+    pub path: String,
+    pub relative: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchFileCount {
+    pub path: String,
+    pub relative: String,
+    pub count: usize,
+}
+
+#[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
+    /// Content mode page: matches ordered by (relative, line, column).
     pub matches: Vec<SearchMatch>,
+    /// files_with_matches page: files ordered by relative path.
+    pub files: Vec<SearchFile>,
+    /// count mode page: per-file match counts ordered by relative path.
+    pub counts: Vec<SearchFileCount>,
+    /// Total items for the active mode before paging: matches in content
+    /// mode, files in files_with_matches mode, and total matching lines across
+    /// all collected files in count mode.
+    pub total: usize,
+    /// Distinct matching files across the whole collected result (useful in
+    /// every mode; in count mode it is the number of count entries).
+    pub file_count: usize,
+    pub has_more: bool,
+    pub next_offset: Option<usize>,
+    /// True when the scan hit the item ceiling/output cap or the current page
+    /// is not the last one.
     pub truncated: bool,
+}
+
+#[derive(Default)]
+struct Collected {
+    matches: Vec<SearchMatch>,
+    files: BTreeMap<String, SearchFile>,
+    counts: BTreeMap<String, SearchFileCount>,
+    truncated: bool,
 }
 
 type SearchKey = (PathBuf, String);
@@ -91,13 +166,30 @@ pub fn cancel_project_search(cwd: String, search_id: String) {
     cancel_search(&expand_home(&cwd), &search_id);
 }
 
+fn empty_result() -> SearchResult {
+    SearchResult::default()
+}
+
+fn default_limit(mode: SearchMode) -> usize {
+    match mode {
+        SearchMode::Content => DEFAULT_MATCH_LIMIT,
+        SearchMode::FilesWithMatches | SearchMode::Count => DEFAULT_FILE_LIMIT,
+    }
+}
+
+fn search_item_ceiling() -> usize {
+    std::env::var(SEARCH_CEILING_ENV)
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .map(|value| value.min(MAX_SEARCH_ITEMS))
+        .unwrap_or(DEFAULT_SEARCH_ITEMS)
+}
+
 #[tauri::command]
 pub async fn search_project(options: SearchOptions) -> Result<SearchResult, String> {
     if options.query.trim().is_empty() {
-        return Ok(SearchResult {
-            matches: Vec::new(),
-            truncated: false,
-        });
+        return Ok(empty_result());
     }
     let root = expand_home(&options.cwd);
     if !root.is_dir() {
@@ -122,26 +214,482 @@ pub async fn search_project(options: SearchOptions) -> Result<SearchResult, Stri
     result
 }
 
+fn resolve_rg_binary() -> Option<PathBuf> {
+    if let Ok(value) = std::env::var("VIBEGRID_RG_PATH") {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            let path = PathBuf::from(trimmed);
+            return path.is_file().then_some(path);
+        }
+    }
+    let status = Command::new("rg")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .ok()?;
+    status.success().then(|| PathBuf::from("rg"))
+}
+
 fn search_project_sync(
     root: &Path,
     options: &SearchOptions,
     cancel: &AtomicBool,
 ) -> Result<SearchResult, String> {
-    let query = options.query.trim();
-    if query.is_empty() || cancel.load(Ordering::Acquire) {
-        return Ok(SearchResult {
-            matches: Vec::new(),
-            truncated: false,
-        });
-    }
-
-    if let Some(result) = git_grep(root, options, query, cancel) {
-        return Ok(result);
-    }
-
-    scan_files(root, options, query, cancel)
+    let rg = resolve_rg_binary();
+    search_project_sync_with_ceiling(
+        root,
+        options,
+        cancel,
+        rg.as_deref(),
+        search_item_ceiling(),
+    )
 }
 
+/// Testable entry point with an explicit ripgrep binary (or `None` to force
+/// the git grep / filesystem fallback).
+#[cfg_attr(not(test), allow(dead_code))]
+fn search_project_sync_with(
+    root: &Path,
+    options: &SearchOptions,
+    cancel: &AtomicBool,
+    rg: Option<&Path>,
+) -> Result<SearchResult, String> {
+    search_project_sync_with_ceiling(root, options, cancel, rg, search_item_ceiling())
+}
+
+fn search_project_sync_with_ceiling(
+    root: &Path,
+    options: &SearchOptions,
+    cancel: &AtomicBool,
+    rg: Option<&Path>,
+    ceiling: usize,
+) -> Result<SearchResult, String> {
+    let query = options.query.trim();
+    if query.is_empty() || cancel.load(Ordering::Acquire) {
+        return Ok(empty_result());
+    }
+    let ceiling = ceiling.max(1);
+    let offset = options.offset.unwrap_or(0).min(ceiling);
+    let limit = options
+        .limit
+        .unwrap_or_else(|| default_limit(options.mode))
+        .clamp(1, ceiling);
+
+    if let Some(rg) = rg {
+        let run = rg_search(root, rg, options, query, cancel, ceiling);
+        if run.cancelled {
+            return Ok(empty_result());
+        }
+        if let Some(collected) = run.collected {
+            return Ok(build_result(options.mode, collected, offset, limit));
+        }
+        if cancel.load(Ordering::Acquire) {
+            return Ok(empty_result());
+        }
+    }
+
+    if let Some(collected) = git_grep_collect(
+        root,
+        options,
+        query,
+        ceiling,
+        MAX_GIT_GREP_BYTES,
+        cancel,
+    ) {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(empty_result());
+        }
+        return Ok(build_result(options.mode, collected, offset, limit));
+    }
+    if cancel.load(Ordering::Acquire) {
+        return Ok(empty_result());
+    }
+
+    let collected = scan_files_collect(root, options, query, ceiling, cancel)?;
+    if cancel.load(Ordering::Acquire) {
+        return Ok(empty_result());
+    }
+    Ok(build_result(options.mode, collected, offset, limit))
+}
+
+fn build_result(
+    mode: SearchMode,
+    mut collected: Collected,
+    offset: usize,
+    limit: usize,
+) -> SearchResult {
+    collected.matches.sort_by(|a, b| {
+        a.relative
+            .cmp(&b.relative)
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+    });
+    match mode {
+        SearchMode::Content => {
+            let file_count = collected
+                .matches
+                .iter()
+                .map(|found| found.relative.as_str())
+                .collect::<BTreeSet<_>>()
+                .len();
+            let total = collected.matches.len();
+            let start = offset.min(total);
+            let end = start.saturating_add(limit).min(total);
+            let matches = collected.matches[start..end].to_vec();
+            let has_more = end < total;
+            SearchResult {
+                matches,
+                files: Vec::new(),
+                counts: Vec::new(),
+                total,
+                file_count,
+                has_more,
+                next_offset: has_more.then_some(end),
+                truncated: collected.truncated || has_more,
+            }
+        }
+        SearchMode::FilesWithMatches => {
+            let items: Vec<SearchFile> = collected.files.into_values().collect();
+            let total = items.len();
+            let start = offset.min(total);
+            let end = start.saturating_add(limit).min(total);
+            let files = items[start..end].to_vec();
+            let has_more = end < total;
+            SearchResult {
+                matches: Vec::new(),
+                files,
+                counts: Vec::new(),
+                total,
+                file_count: total,
+                has_more,
+                next_offset: has_more.then_some(end),
+                truncated: collected.truncated || has_more,
+            }
+        }
+        SearchMode::Count => {
+            let items: Vec<SearchFileCount> = collected.counts.into_values().collect();
+            let file_total = items.len();
+            let total: usize = items.iter().map(|item| item.count).sum();
+            let start = offset.min(file_total);
+            let end = start.saturating_add(limit).min(file_total);
+            let counts = items[start..end].to_vec();
+            let has_more = end < file_total;
+            SearchResult {
+                matches: Vec::new(),
+                files: Vec::new(),
+                counts,
+                total,
+                file_count: file_total,
+                has_more,
+                next_offset: has_more.then_some(end),
+                truncated: collected.truncated || has_more,
+            }
+        }
+    }
+}
+
+struct RgRun {
+    cancelled: bool,
+    /// `None` when ripgrep could not run or exited with an error, so the
+    /// caller falls back to git grep / filesystem scanning.
+    collected: Option<Collected>,
+}
+
+enum RgLine {
+    Continue,
+    Ignore,
+    LimitReached,
+}
+
+fn rg_search(
+    root: &Path,
+    rg: &Path,
+    options: &SearchOptions,
+    query: &str,
+    cancel: &AtomicBool,
+    ceiling: usize,
+) -> RgRun {
+    let mut args: Vec<String> = vec!["--json".into(), "--sort".into(), "path".into()];
+    if !options.case_sensitive {
+        args.push("-i".into());
+    }
+    if options.whole_word {
+        args.push("-w".into());
+    }
+    if !options.regex {
+        args.push("-F".into());
+    }
+    for glob in glob_tokens(&options.include) {
+        args.push("--glob".into());
+        args.push(glob);
+    }
+    for glob in glob_tokens(&options.exclude) {
+        args.push("--glob".into());
+        args.push(format!("!{glob}"));
+    }
+    args.push("-e".into());
+    args.push(query.to_string());
+    args.push("--".into());
+    args.push(".".into());
+
+    let Ok(mut child) = Command::new(rg)
+        .args(&args)
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return RgRun {
+            cancelled: false,
+            collected: None,
+        };
+    };
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return RgRun {
+            cancelled: false,
+            collected: None,
+        };
+    };
+    let (tx, rx) = mpsc::sync_channel::<Result<String, std::io::Error>>(64);
+    let reader = std::thread::Builder::new()
+        .name("rg-json-reader".into())
+        .spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        if tx.send(Ok(std::mem::take(&mut line))).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        let _ = tx.send(Err(error));
+                        break;
+                    }
+                }
+            }
+        });
+    let mut reader = match reader {
+        Ok(reader) => Some(reader),
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return RgRun {
+                cancelled: false,
+                collected: None,
+            };
+        }
+    };
+    let stop = |child: &mut Child, reader: &mut Option<std::thread::JoinHandle<()>>| {
+        let _ = child.kill();
+        let _ = child.wait();
+        // A killed ripgrep can leave a descendant holding stdout open, so the
+        // reader is detached instead of joined.
+        reader.take();
+    };
+
+    let mut collected = Collected::default();
+    let mut bytes = 0usize;
+    let mut stopped_early = false;
+    let mut reader_failed = false;
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            stop(&mut child, &mut reader);
+            return RgRun {
+                cancelled: true,
+                collected: None,
+            };
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Ok(line)) => {
+                bytes = bytes.saturating_add(line.len());
+                if bytes > MAX_RG_BYTES {
+                    collected.truncated = true;
+                    stop(&mut child, &mut reader);
+                    stopped_early = true;
+                    break;
+                }
+                match parse_rg_line(&line, root, options, query, &mut collected, ceiling) {
+                    RgLine::Continue | RgLine::Ignore => {}
+                    RgLine::LimitReached => {
+                        collected.truncated = true;
+                        stop(&mut child, &mut reader);
+                        stopped_early = true;
+                        break;
+                    }
+                }
+            }
+            Ok(Err(_)) => {
+                stop(&mut child, &mut reader);
+                reader_failed = true;
+                break;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if cancel.load(Ordering::Acquire) {
+                    stop(&mut child, &mut reader);
+                    return RgRun {
+                        cancelled: true,
+                        collected: None,
+                    };
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    if reader_failed {
+        return RgRun {
+            cancelled: false,
+            collected: None,
+        };
+    }
+    if stopped_early {
+        return RgRun {
+            cancelled: false,
+            collected: Some(collected),
+        };
+    }
+    let _ = reader.take().map(|handle| handle.join());
+    let status = match child.wait() {
+        Ok(status) => status,
+        Err(_) => {
+            return RgRun {
+                cancelled: false,
+                collected: None,
+            }
+        }
+    };
+    if status.success() || status.code() == Some(1) {
+        RgRun {
+            cancelled: false,
+            collected: Some(collected),
+        }
+    } else {
+        RgRun {
+            cancelled: false,
+            collected: None,
+        }
+    }
+}
+
+fn parse_rg_line(
+    line: &str,
+    root: &Path,
+    options: &SearchOptions,
+    query: &str,
+    collected: &mut Collected,
+    ceiling: usize,
+) -> RgLine {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+        return RgLine::Ignore;
+    };
+    if value.get("type").and_then(|v| v.as_str()) != Some("match") {
+        return RgLine::Ignore;
+    }
+    let Some(data) = value.get("data") else {
+        return RgLine::Ignore;
+    };
+    let Some(raw_path) = data.pointer("/path/text").and_then(|v| v.as_str()) else {
+        return RgLine::Ignore;
+    };
+    let path = Path::new(raw_path);
+    let relative = if path.is_absolute() {
+        path.strip_prefix(root)
+            .map(crate::fs::path_to_js)
+            .unwrap_or_default()
+    } else {
+        raw_path
+            .replace('\\', "/")
+            .trim_start_matches("./")
+            .to_string()
+    };
+    if relative.is_empty() {
+        return RgLine::Ignore;
+    }
+    let full_path = crate::fs::path_to_js(&root.join(&relative));
+    match options.mode {
+        SearchMode::Content => {
+            if collected.matches.len() >= ceiling {
+                return RgLine::LimitReached;
+            }
+            let line_number = data
+                .get("line_number")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1)
+                .min(u32::MAX as u64) as u32;
+            let preview = data
+                .pointer("/lines/text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim_end_matches(['\r', '\n'])
+                .to_string();
+            let column = data
+                .pointer("/submatches/0/start")
+                .and_then(|v| v.as_u64())
+                .map(|start| (start + 1).min(u32::MAX as u64) as u32)
+                .unwrap_or_else(|| {
+                    match_column(
+                        &preview,
+                        query,
+                        options.case_sensitive,
+                        options.whole_word,
+                        options.regex,
+                    )
+                });
+            collected.matches.push(SearchMatch {
+                path: full_path,
+                relative,
+                line: line_number,
+                column,
+                preview,
+            });
+            RgLine::Continue
+        }
+        SearchMode::FilesWithMatches => {
+            if collected.files.contains_key(&relative) {
+                return RgLine::Continue;
+            }
+            if collected.files.len() >= ceiling {
+                return RgLine::LimitReached;
+            }
+            collected.files.insert(
+                relative.clone(),
+                SearchFile {
+                    path: full_path,
+                    relative,
+                },
+            );
+            RgLine::Continue
+        }
+        SearchMode::Count => {
+            if let Some(entry) = collected.counts.get_mut(&relative) {
+                entry.count += 1;
+                return RgLine::Continue;
+            }
+            if collected.counts.len() >= ceiling {
+                return RgLine::LimitReached;
+            }
+            collected.counts.insert(
+                relative.clone(),
+                SearchFileCount {
+                    path: full_path,
+                    relative,
+                    count: 1,
+                },
+            );
+            RgLine::Continue
+        }
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 fn git_grep(
     root: &Path,
     options: &SearchOptions,
@@ -151,6 +699,7 @@ fn git_grep(
     git_grep_capped(root, options, query, MAX_GIT_GREP_BYTES, cancel)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn git_grep_capped(
     root: &Path,
     options: &SearchOptions,
@@ -158,7 +707,44 @@ fn git_grep_capped(
     max_bytes: usize,
     cancel: &AtomicBool,
 ) -> Option<SearchResult> {
-    let mut args = vec!["grep".to_string(), "-z".to_string(), "-n".to_string()];
+    if cancel.load(Ordering::Acquire) {
+        return Some(empty_result());
+    }
+    let collected = git_grep_collect(
+        root,
+        options,
+        query,
+        search_item_ceiling(),
+        max_bytes,
+        cancel,
+    )?;
+    if cancel.load(Ordering::Acquire) {
+        return Some(empty_result());
+    }
+    Some(build_result(
+        options.mode,
+        collected,
+        options.offset.unwrap_or(0),
+        options
+            .limit
+            .unwrap_or_else(|| default_limit(options.mode)),
+    ))
+}
+
+fn git_grep_collect(
+    root: &Path,
+    options: &SearchOptions,
+    query: &str,
+    ceiling: usize,
+    max_bytes: usize,
+    cancel: &AtomicBool,
+) -> Option<Collected> {
+    let mut args = vec!["grep".to_string(), "-z".to_string()];
+    match options.mode {
+        SearchMode::Content => args.push("-n".to_string()),
+        SearchMode::FilesWithMatches => args.push("-l".to_string()),
+        SearchMode::Count => args.push("-c".to_string()),
+    }
     if !options.case_sensitive {
         args.push("-i".to_string());
     }
@@ -175,80 +761,145 @@ fn git_grep_capped(
     args.extend(pathspecs(&options.include, &options.exclude));
 
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (mut raw, mut truncated) =
+    let (mut raw, truncated) =
         match crate::fs::git_output_capped(root, &args, max_bytes, Some(cancel)) {
             Some(output) => output,
-            None if cancel.load(Ordering::Acquire) => {
-                return Some(SearchResult {
-                    matches: Vec::new(),
-                    truncated: false,
-                });
-            }
             None => return None,
         };
     if truncated {
-        // The cap can land inside a match record. Keep only complete lines so the
+        // The cap can land inside a record. Keep only complete records so the
         // parser never invents a match from a partial path, number, or preview.
-        if let Some(line_end) = raw.iter().rposition(|byte| *byte == b'\n') {
-            raw.truncate(line_end + 1);
-        } else {
-            raw.clear();
+        match options.mode {
+            SearchMode::FilesWithMatches => {
+                if let Some(index) = raw.iter().rposition(|byte| *byte == 0) {
+                    raw.truncate(index + 1);
+                } else {
+                    raw.clear();
+                }
+            }
+            SearchMode::Content | SearchMode::Count => {
+                if let Some(index) = raw.iter().rposition(|byte| *byte == b'\n') {
+                    raw.truncate(index + 1);
+                } else {
+                    raw.clear();
+                }
+            }
         }
     }
 
-    let root = root.to_path_buf();
-    let mut matches = Vec::new();
-    let mut offset = 0;
-    while offset < raw.len() {
-        let Some((path_bytes, next)) = read_until(&raw[offset..], 0) else {
-            break;
-        };
-        offset += next;
-        if path_bytes.is_empty() {
-            continue;
+    let mut collected = Collected::default();
+    match options.mode {
+        SearchMode::Content => {
+            let mut offset = 0;
+            while offset < raw.len() {
+                let Some((path_bytes, next)) = read_until(&raw[offset..], 0) else {
+                    break;
+                };
+                offset += next;
+                if path_bytes.is_empty() {
+                    continue;
+                }
+                let Some((line_bytes, next)) = read_until(&raw[offset..], 0) else {
+                    break;
+                };
+                offset += next;
+                let line_end = raw[offset..]
+                    .iter()
+                    .position(|byte| *byte == b'\n')
+                    .map(|index| offset + index)
+                    .unwrap_or(raw.len());
+                let preview_bytes = &raw[offset..line_end];
+                offset = line_end + usize::from(line_end < raw.len());
+                let relative = String::from_utf8_lossy(path_bytes).replace('\\', "/");
+                let line = std::str::from_utf8(line_bytes)
+                    .ok()
+                    .and_then(|value| value.parse::<u32>().ok())
+                    .unwrap_or(1);
+                let preview = String::from_utf8_lossy(preview_bytes).to_string();
+                let column = match_column(
+                    &preview,
+                    query,
+                    options.case_sensitive,
+                    options.whole_word,
+                    options.regex,
+                );
+                if collected.matches.len() >= ceiling {
+                    collected.truncated = true;
+                    break;
+                }
+                collected.matches.push(SearchMatch {
+                    path: crate::fs::path_to_js(&root.join(&relative)),
+                    relative,
+                    line,
+                    column,
+                    preview,
+                });
+            }
         }
-
-        let Some((line_bytes, next)) = read_until(&raw[offset..], 0) else {
-            break;
-        };
-        offset += next;
-
-        let line_end = raw[offset..]
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .map(|index| offset + index)
-            .unwrap_or(raw.len());
-        let preview_bytes = &raw[offset..line_end];
-        offset = line_end + (usize::from(line_end < raw.len()));
-
-        let relative = String::from_utf8_lossy(path_bytes).replace('\\', "/");
-        let line = std::str::from_utf8(line_bytes)
-            .ok()
-            .and_then(|value| value.parse::<u32>().ok())
-            .unwrap_or(1);
-        let preview = String::from_utf8_lossy(preview_bytes).to_string();
-        let path = crate::fs::path_to_js(&root.join(&relative));
-        let column = match_column(
-            &preview,
-            query,
-            options.case_sensitive,
-            options.whole_word,
-            options.regex,
-        );
-        matches.push(SearchMatch {
-            path,
-            relative,
-            line,
-            column,
-            preview,
-        });
-        if matches.len() >= MAX_MATCHES {
-            truncated = true;
-            break;
+        SearchMode::FilesWithMatches => {
+            for part in raw.split(|byte| *byte == 0) {
+                if part.is_empty() {
+                    continue;
+                }
+                let relative = String::from_utf8_lossy(part).replace('\\', "/");
+                if collected.files.contains_key(&relative) {
+                    continue;
+                }
+                if collected.files.len() >= ceiling {
+                    collected.truncated = true;
+                    break;
+                }
+                collected.files.insert(
+                    relative.clone(),
+                    SearchFile {
+                        path: crate::fs::path_to_js(&root.join(&relative)),
+                        relative,
+                    },
+                );
+            }
+        }
+        SearchMode::Count => {
+            let mut offset = 0;
+            while offset < raw.len() {
+                let Some((path_bytes, next)) = read_until(&raw[offset..], 0) else {
+                    break;
+                };
+                offset += next;
+                if path_bytes.is_empty() {
+                    continue;
+                }
+                let line_end = raw[offset..]
+                    .iter()
+                    .position(|byte| *byte == b'\n')
+                    .map(|index| offset + index)
+                    .unwrap_or(raw.len());
+                let count_bytes = &raw[offset..line_end];
+                offset = line_end + usize::from(line_end < raw.len());
+                let relative = String::from_utf8_lossy(path_bytes).replace('\\', "/");
+                let count = std::str::from_utf8(count_bytes)
+                    .ok()
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if count == 0 || collected.counts.contains_key(&relative) {
+                    continue;
+                }
+                if collected.counts.len() >= ceiling {
+                    collected.truncated = true;
+                    break;
+                }
+                collected.counts.insert(
+                    relative.clone(),
+                    SearchFileCount {
+                        path: crate::fs::path_to_js(&root.join(&relative)),
+                        relative,
+                        count,
+                    },
+                );
+            }
         }
     }
-
-    Some(SearchResult { matches, truncated })
+    collected.truncated |= truncated;
+    Some(collected)
 }
 
 fn read_until(bytes: &[u8], delimiter: u8) -> Option<(&[u8], usize)> {
@@ -256,26 +907,41 @@ fn read_until(bytes: &[u8], delimiter: u8) -> Option<(&[u8], usize)> {
     Some((&bytes[..end], end + 1))
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn scan_files(
     root: &Path,
     options: &SearchOptions,
     query: &str,
     cancel: &AtomicBool,
 ) -> Result<SearchResult, String> {
+    let collected = scan_files_collect(root, options, query, search_item_ceiling(), cancel)?;
+    Ok(build_result(
+        options.mode,
+        collected,
+        options.offset.unwrap_or(0),
+        options
+            .limit
+            .unwrap_or_else(|| default_limit(options.mode)),
+    ))
+}
+
+fn scan_files_collect(
+    root: &Path,
+    options: &SearchOptions,
+    query: &str,
+    ceiling: usize,
+    cancel: &AtomicBool,
+) -> Result<Collected, String> {
+    let mut collected = Collected::default();
     if options.regex || cancel.load(Ordering::Acquire) {
-        return Ok(SearchResult {
-            matches: Vec::new(),
-            truncated: false,
-        });
+        return Ok(collected);
     }
 
-    let files = list_project_files_sync_cancellable(&root.to_string_lossy(), Some(cancel))?;
+    let mut files = list_project_files_sync_cancellable(&root.to_string_lossy(), Some(cancel))?;
     if cancel.load(Ordering::Acquire) {
-        return Ok(SearchResult {
-            matches: Vec::new(),
-            truncated: false,
-        });
+        return Ok(Collected::default());
     }
+    files.sort_by(|a, b| a.relative.cmp(&b.relative));
     let include = glob_tokens(&options.include);
     let exclude = glob_tokens(&options.exclude);
     let needle = if options.case_sensitive {
@@ -284,15 +950,9 @@ fn scan_files(
         query.to_lowercase()
     };
 
-    let mut matches = Vec::new();
-    let mut truncated = false;
-
     'files: for file in files {
         if cancel.load(Ordering::Acquire) {
-            return Ok(SearchResult {
-                matches: Vec::new(),
-                truncated: false,
-            });
+            return Ok(Collected::default());
         }
         if !matches_pathspec(&file.relative, &include, &exclude) {
             continue;
@@ -314,24 +974,66 @@ fn scan_files(
             continue;
         };
 
-        for (index, line) in content.lines().enumerate() {
-            if let Some(column) = find_on_line(line, &needle, options) {
-                matches.push(SearchMatch {
-                    path: file.path.clone(),
-                    relative: file.relative.clone(),
-                    line: (index + 1) as u32,
-                    column,
-                    preview: line.to_string(),
-                });
-                if matches.len() >= MAX_MATCHES {
-                    truncated = true;
-                    break 'files;
+        match options.mode {
+            SearchMode::Content => {
+                for (index, line) in content.lines().enumerate() {
+                    if let Some(column) = find_on_line(line, &needle, options) {
+                        if collected.matches.len() >= ceiling {
+                            collected.truncated = true;
+                            break 'files;
+                        }
+                        collected.matches.push(SearchMatch {
+                            path: file.path.clone(),
+                            relative: file.relative.clone(),
+                            line: (index + 1) as u32,
+                            column,
+                            preview: line.to_string(),
+                        });
+                    }
+                }
+            }
+            SearchMode::FilesWithMatches => {
+                if content
+                    .lines()
+                    .any(|line| find_on_line(line, &needle, options).is_some())
+                {
+                    if collected.files.len() >= ceiling {
+                        collected.truncated = true;
+                        break 'files;
+                    }
+                    collected.files.insert(
+                        file.relative.clone(),
+                        SearchFile {
+                            path: file.path.clone(),
+                            relative: file.relative.clone(),
+                        },
+                    );
+                }
+            }
+            SearchMode::Count => {
+                let count = content
+                    .lines()
+                    .filter(|line| find_on_line(line, &needle, options).is_some())
+                    .count();
+                if count > 0 {
+                    if collected.counts.len() >= ceiling {
+                        collected.truncated = true;
+                        break 'files;
+                    }
+                    collected.counts.insert(
+                        file.relative.clone(),
+                        SearchFileCount {
+                            path: file.path.clone(),
+                            relative: file.relative.clone(),
+                            count,
+                        },
+                    );
                 }
             }
         }
     }
 
-    Ok(SearchResult { matches, truncated })
+    Ok(collected)
 }
 
 fn find_on_line(line: &str, needle: &str, options: &SearchOptions) -> Option<u32> {
@@ -386,6 +1088,9 @@ fn match_column(
             include: None,
             exclude: None,
             search_id: String::new(),
+            mode: SearchMode::Content,
+            offset: None,
+            limit: None,
         },
     )
     .unwrap_or(1)
@@ -489,6 +1194,9 @@ mod tests {
             include: None,
             exclude: None,
             search_id: String::new(),
+            mode: SearchMode::Content,
+            offset: None,
+            limit: None,
         }
     }
 
@@ -675,5 +1383,607 @@ mod tests {
         assert_eq!(result.matches.len(), 1);
         assert_eq!(result.matches[0].relative, "-l");
         assert_eq!(result.matches[0].preview, "find me");
+    }
+
+    fn repo(label: &str, files: &[(&str, &str)]) -> Option<Tmp> {
+        let dir = tmp(label);
+        if !git(&dir.0, &["init", "--quiet"]) {
+            return None;
+        }
+        for (name, body) in files {
+            let path = dir.0.join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(path, body).unwrap();
+        }
+        let mut add = vec!["add", "--"];
+        add.extend(files.iter().map(|(name, _)| *name));
+        if !git(&dir.0, &add) {
+            return None;
+        }
+        Some(dir)
+    }
+
+    fn page(
+        root: &Path,
+        options: &SearchOptions,
+        cancel: &AtomicBool,
+        rg: Option<&Path>,
+        ceiling: usize,
+    ) -> SearchResult {
+        search_project_sync_with_ceiling(root, options, cancel, rg, ceiling).unwrap()
+    }
+
+    #[test]
+    fn content_mode_pages_matches_in_path_line_column_order() {
+        let Some(dir) = repo(
+            "search-content-pages",
+            &[
+                ("a.txt", "foo one\nfoo two\nfoo three\n"),
+                ("b.txt", "xx foo yy\nfoo\n"),
+                ("sub/c.txt", "foo foo\n"),
+            ],
+        ) else {
+            return;
+        };
+        let cancel = AtomicBool::new(false);
+
+        let first = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::Content,
+                limit: Some(2),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert_eq!(
+            first
+                .matches
+                .iter()
+                .map(|found| (found.relative.as_str(), found.line, found.column))
+                .collect::<Vec<_>>(),
+            vec![("a.txt", 1, 1), ("a.txt", 2, 1)]
+        );
+        assert_eq!(first.total, 6);
+        assert_eq!(first.file_count, 3);
+        assert!(first.has_more);
+        assert_eq!(first.next_offset, Some(2));
+        assert!(first.truncated);
+        assert!(first.files.is_empty());
+        assert!(first.counts.is_empty());
+
+        let second = page(
+            &dir.0,
+            &SearchOptions {
+                offset: Some(2),
+                limit: Some(2),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert_eq!(
+            second
+                .matches
+                .iter()
+                .map(|found| (found.relative.as_str(), found.line, found.column))
+                .collect::<Vec<_>>(),
+            vec![("a.txt", 3, 1), ("b.txt", 1, 4)]
+        );
+        assert_eq!(second.total, 6);
+        assert!(second.has_more);
+        assert_eq!(second.next_offset, Some(4));
+        assert!(second.truncated);
+
+        let third = page(
+            &dir.0,
+            &SearchOptions {
+                offset: Some(4),
+                limit: Some(2),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert_eq!(
+            third
+                .matches
+                .iter()
+                .map(|found| (found.relative.as_str(), found.line, found.column))
+                .collect::<Vec<_>>(),
+            vec![("b.txt", 2, 1), ("sub/c.txt", 1, 1)]
+        );
+        assert_eq!(third.total, 6);
+        assert_eq!(third.file_count, 3);
+        assert!(!third.has_more);
+        assert_eq!(third.next_offset, None);
+        assert!(!third.truncated);
+
+        let beyond = page(
+            &dir.0,
+            &SearchOptions {
+                offset: Some(99),
+                limit: Some(2),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert!(beyond.matches.is_empty());
+        assert_eq!(beyond.total, 6);
+        assert!(!beyond.has_more);
+        assert_eq!(beyond.next_offset, None);
+        assert!(!beyond.truncated);
+    }
+
+    #[test]
+    fn files_with_matches_mode_lists_unique_sorted_files_and_pages() {
+        let Some(dir) = repo(
+            "search-files-pages",
+            &[
+                ("a.txt", "foo\nfoo\n"),
+                ("b.txt", "nothing\n"),
+                ("sub/c.txt", "foo\n"),
+            ],
+        ) else {
+            return;
+        };
+        let cancel = AtomicBool::new(false);
+
+        let first = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::FilesWithMatches,
+                limit: Some(1),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert!(first.matches.is_empty());
+        assert_eq!(
+            first
+                .files
+                .iter()
+                .map(|file| file.relative.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a.txt"]
+        );
+        assert_eq!(first.total, 2);
+        assert_eq!(first.file_count, 2);
+        assert!(first.has_more);
+        assert_eq!(first.next_offset, Some(1));
+        assert!(first.truncated);
+
+        let second = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::FilesWithMatches,
+                offset: Some(1),
+                limit: Some(1),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert_eq!(
+            second
+                .files
+                .iter()
+                .map(|file| file.relative.as_str())
+                .collect::<Vec<_>>(),
+            vec!["sub/c.txt"]
+        );
+        assert_eq!(second.total, 2);
+        assert_eq!(second.file_count, 2);
+        assert!(!second.has_more);
+        assert_eq!(second.next_offset, None);
+        assert!(!second.truncated);
+    }
+
+    #[test]
+    fn count_mode_reports_per_file_counts_and_pages_over_files() {
+        let Some(dir) = repo(
+            "search-count-pages",
+            &[
+                ("a.txt", "foo one\nfoo two\nfoo three\n"),
+                ("b.txt", "nothing\n"),
+                ("sub/c.txt", "foo foo\nfoo\n"),
+            ],
+        ) else {
+            return;
+        };
+        let cancel = AtomicBool::new(false);
+
+        let first = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::Count,
+                limit: Some(1),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert!(first.matches.is_empty());
+        assert!(first.files.is_empty());
+        assert_eq!(
+            first
+                .counts
+                .iter()
+                .map(|entry| (entry.relative.as_str(), entry.count))
+                .collect::<Vec<_>>(),
+            vec![("a.txt", 3)]
+        );
+        assert_eq!(first.total, 5);
+        assert_eq!(first.file_count, 2);
+        assert!(first.has_more);
+        assert_eq!(first.next_offset, Some(1));
+        assert!(first.truncated);
+
+        let second = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::Count,
+                offset: Some(1),
+                limit: Some(1),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert_eq!(
+            second
+                .counts
+                .iter()
+                .map(|entry| (entry.relative.as_str(), entry.count))
+                .collect::<Vec<_>>(),
+            vec![("sub/c.txt", 2)]
+        );
+        assert_eq!(second.total, 5);
+        assert_eq!(second.file_count, 2);
+        assert!(!second.has_more);
+        assert_eq!(second.next_offset, None);
+        assert!(!second.truncated);
+    }
+
+    #[test]
+    fn item_ceiling_stops_collection_and_reports_truncated() {
+        let Some(dir) = repo(
+            "search-ceiling",
+            &[("a.txt", "foo\nfoo\nfoo\n"), ("b.txt", "foo\nfoo\n")],
+        ) else {
+            return;
+        };
+        let cancel = AtomicBool::new(false);
+
+        let result = page(&dir.0, &options(&dir.0, "foo"), &cancel, None, 3);
+        assert_eq!(result.matches.len(), 3);
+        assert_eq!(result.total, 3);
+        assert_eq!(result.file_count, 1);
+        assert!(!result.has_more);
+        assert_eq!(result.next_offset, None);
+        assert!(result.truncated);
+
+        // A page starting inside the collected ceiling is still served.
+        let paged = page(
+            &dir.0,
+            &SearchOptions {
+                offset: Some(2),
+                limit: Some(50),
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            3,
+        );
+        assert_eq!(paged.matches.len(), 1);
+        assert_eq!(paged.matches[0].line, 3);
+        assert_eq!(paged.total, 3);
+        assert!(paged.truncated);
+        assert!(!paged.has_more);
+    }
+
+    #[test]
+    fn cancelled_paging_request_returns_empty_result() {
+        let Some(dir) = repo("search-cancel-page", &[("a.txt", "foo\nfoo\n")]) else {
+            return;
+        };
+        for mode in [
+            SearchMode::Content,
+            SearchMode::FilesWithMatches,
+            SearchMode::Count,
+        ] {
+            let cancel = AtomicBool::new(true);
+            let result = page(
+                &dir.0,
+                &SearchOptions {
+                    mode,
+                    offset: Some(1),
+                    limit: Some(1),
+                    ..options(&dir.0, "foo")
+                },
+                &cancel,
+                None,
+                100,
+            );
+            assert!(result.matches.is_empty());
+            assert!(result.files.is_empty());
+            assert!(result.counts.is_empty());
+            assert_eq!(result.total, 0);
+            assert!(!result.truncated);
+        }
+    }
+
+    #[test]
+    fn filesystem_fallback_supports_all_modes_without_git() {
+        let dir = tmp("fs-search-modes");
+        std::fs::write(dir.0.join("a.txt"), "foo one\nfoo two\n").unwrap();
+        std::fs::write(dir.0.join("b.txt"), "nothing\n").unwrap();
+        let cancel = AtomicBool::new(false);
+
+        let content = page(&dir.0, &options(&dir.0, "foo"), &cancel, None, 100);
+        assert_eq!(content.matches.len(), 2);
+        assert_eq!(content.matches[0].relative, "a.txt");
+        assert_eq!(content.total, 2);
+        assert_eq!(content.file_count, 1);
+
+        let files = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::FilesWithMatches,
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert_eq!(
+            files
+                .files
+                .iter()
+                .map(|file| file.relative.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a.txt"]
+        );
+        assert_eq!(files.total, 1);
+
+        let counts = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::Count,
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            None,
+            100,
+        );
+        assert_eq!(
+            counts
+                .counts
+                .iter()
+                .map(|entry| (entry.relative.as_str(), entry.count))
+                .collect::<Vec<_>>(),
+            vec![("a.txt", 2)]
+        );
+        assert_eq!(counts.total, 2);
+    }
+
+    #[test]
+    fn missing_ripgrep_falls_back_to_git_grep() {
+        let Some(dir) = repo(
+            "rg-fallback",
+            &[("a.txt", "foo one\nfoo two\n"), ("b.txt", "foo\n")],
+        ) else {
+            return;
+        };
+        let cancel = AtomicBool::new(false);
+        let missing = Path::new("/nonexistent/vibegrid-rg");
+        let result = page(&dir.0, &options(&dir.0, "foo"), &cancel, Some(missing), 100);
+        assert_eq!(result.matches.len(), 3);
+        assert_eq!(result.total, 3);
+        assert_eq!(result.file_count, 2);
+
+        #[cfg(unix)]
+        {
+            let bin = tmp("rg-fallback-bin");
+            let rg = script(&bin.0, "rg", "echo 'not json' >&2\nexit 2\n");
+            let failed = page(
+                &dir.0,
+                &SearchOptions {
+                    mode: SearchMode::Count,
+                    ..options(&dir.0, "foo")
+                },
+                &cancel,
+                Some(&rg),
+                100,
+            );
+            assert_eq!(
+                failed
+                    .counts
+                    .iter()
+                    .map(|entry| (entry.relative.as_str(), entry.count))
+                    .collect::<Vec<_>>(),
+                vec![("a.txt", 2), ("b.txt", 1)]
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ripgrep_json_drives_content_files_and_count_modes() {
+        let dir = tmp("rg-modes");
+        std::fs::create_dir_all(dir.0.join("sub")).unwrap();
+        std::fs::write(dir.0.join("a.txt"), "foo here\nmore foo\n").unwrap();
+        std::fs::write(dir.0.join("sub/b.txt"), "xx foo\n").unwrap();
+        let bin = tmp("rg-modes-bin");
+        let args_file = bin.0.join("args.txt");
+        let events = [
+            r#"{"type":"begin","data":{"path":{"text":"./sub/b.txt"}}}"#,
+            r#"{"type":"match","data":{"path":{"text":"./sub/b.txt"},"line_number":2,"lines":{"text":"xx foo\n"},"submatches":[{"start":3}]}}"#,
+            r#"{"type":"match","data":{"path":{"text":"./a.txt"},"line_number":1,"lines":{"text":"foo here\n"},"submatches":[{"start":0}]}}"#,
+            r#"{"type":"match","data":{"path":{"text":"./a.txt"},"line_number":2,"lines":{"text":"more foo\n"},"submatches":[{"start":5}]}}"#,
+            r#"{"type":"summary","data":{}}"#,
+        ]
+        .join("\n");
+        let body = format!(
+            "printf '%s\\n' \"$@\" > '{}'\ncat <<'JSON'\n{events}\nJSON\n",
+            args_file.display()
+        );
+        let rg = script(&bin.0, "rg", &body);
+        let cancel = AtomicBool::new(false);
+
+        let content = page(&dir.0, &options(&dir.0, "foo"), &cancel, Some(&rg), 100);
+        assert_eq!(
+            content
+                .matches
+                .iter()
+                .map(|found| (
+                    found.relative.as_str(),
+                    found.line,
+                    found.column,
+                    found.preview.as_str()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                ("a.txt", 1, 1, "foo here"),
+                ("a.txt", 2, 6, "more foo"),
+                ("sub/b.txt", 2, 4, "xx foo"),
+            ]
+        );
+        assert_eq!(content.total, 3);
+        assert_eq!(content.file_count, 2);
+        assert_eq!(
+            content.matches[0].path,
+            crate::fs::path_to_js(&dir.0.join("a.txt"))
+        );
+        assert!(!content.has_more);
+        assert!(!content.truncated);
+
+        let args = std::fs::read_to_string(&args_file).unwrap();
+        let args: Vec<&str> = args.lines().collect();
+        assert_eq!(&args[..3], ["--json", "--sort", "path"]);
+        assert!(args.contains(&"-F"));
+        assert!(args.windows(2).any(|pair| pair == ["-e", "foo"]));
+        assert!(args.windows(2).any(|pair| pair == ["--", "."]));
+
+        let files = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::FilesWithMatches,
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            Some(&rg),
+            100,
+        );
+        assert_eq!(
+            files
+                .files
+                .iter()
+                .map(|file| file.relative.as_str())
+                .collect::<Vec<_>>(),
+            vec!["a.txt", "sub/b.txt"]
+        );
+        assert_eq!(files.total, 2);
+        assert_eq!(files.file_count, 2);
+        assert!(files.matches.is_empty());
+
+        let counts = page(
+            &dir.0,
+            &SearchOptions {
+                mode: SearchMode::Count,
+                ..options(&dir.0, "foo")
+            },
+            &cancel,
+            Some(&rg),
+            100,
+        );
+        assert_eq!(
+            counts
+                .counts
+                .iter()
+                .map(|entry| (entry.relative.as_str(), entry.count))
+                .collect::<Vec<_>>(),
+            vec![("a.txt", 2), ("sub/b.txt", 1)]
+        );
+        assert_eq!(counts.total, 3);
+        assert_eq!(counts.file_count, 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ripgrep_stops_at_the_item_ceiling() {
+        let dir = tmp("rg-ceiling");
+        std::fs::write(dir.0.join("a.txt"), "foo\n").unwrap();
+        let bin = tmp("rg-ceiling-bin");
+        let lines = (1..=6)
+            .map(|line| {
+                format!(
+                    r#"{{"type":"match","data":{{"path":{{"text":"./a.txt"}},"line_number":{line},"lines":{{"text":"foo\n"}},"submatches":[{{"start":0}}]}}}}"#
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let rg = script(&bin.0, "rg", &format!("cat <<'JSON'\n{lines}\nJSON\n"));
+        let cancel = AtomicBool::new(false);
+
+        let result = page(&dir.0, &options(&dir.0, "foo"), &cancel, Some(&rg), 2);
+        assert_eq!(result.matches.len(), 2);
+        assert_eq!(result.total, 2);
+        assert!(result.truncated);
+        assert!(!result.has_more);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_a_running_ripgrep_search_stops_it_and_returns_empty() {
+        let dir = tmp("rg-cancel");
+        std::fs::write(dir.0.join("a.txt"), "foo\n").unwrap();
+        let bin = tmp("rg-cancel-bin");
+        let rg = script(
+            &bin.0,
+            "rg",
+            "cat <<'JSON'\n{\"type\":\"match\",\"data\":{\"path\":{\"text\":\"./a.txt\"},\"line_number\":1,\"lines\":{\"text\":\"foo\\n\"},\"submatches\":[{\"start\":0}]}}\nJSON\nsleep 5\n",
+        );
+        let root = dir.0.clone();
+        let search = options(&root, "foo");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_thread = cancel.clone();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result =
+                search_project_sync_with_ceiling(&root, &search, &cancel_thread, Some(&rg), 100);
+            let _ = tx.send(result);
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        cancel.store(true, Ordering::Release);
+
+        let result = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("cancelled search should return promptly")
+            .unwrap();
+        assert!(result.matches.is_empty());
+        assert!(!result.truncated);
     }
 }
