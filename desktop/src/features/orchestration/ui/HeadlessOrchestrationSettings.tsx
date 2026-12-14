@@ -160,7 +160,7 @@ export function HeadlessOrchestrationSettings({ cwd = "" }: { cwd?: string }) {
             ))}
           </div>
           {!available.length ? (
-            <span className="text-content/50">
+            <span className="text-content-muted">
               No worker harness is installed yet. Install a provider CLI first.
             </span>
           ) : null}
@@ -234,18 +234,18 @@ export function HeadlessOrchestrationSettings({ cwd = "" }: { cwd?: string }) {
             </button>
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-            <dt className="text-content/50">Run ID</dt>
+            <dt className="text-content-muted">Run ID</dt>
             <dd className="font-mono">{grant.runId}</dd>
-            <dt className="text-content/50">Endpoint</dt>
+            <dt className="text-content-muted">Endpoint</dt>
             <dd className="font-mono">{grant.endpoint}</dd>
-            <dt className="text-content/50">Token</dt>
+            <dt className="text-content-muted">Token</dt>
             <dd className="break-all font-mono">{grant.token}</dd>
-            <dt className="text-content/50">Workspace</dt>
+            <dt className="text-content-muted">Workspace</dt>
             <dd className="font-mono">{grant.workspaceRoot}</dd>
-            <dt className="text-content/50">Actions</dt>
+            <dt className="text-content-muted">Actions</dt>
             <dd className="font-mono">{grant.actions.join(", ")}</dd>
           </dl>
-          <p className="text-content/50">
+          <p className="text-content-muted">
             Export VIBEGRID_HEADLESS_ENDPOINT and VIBEGRID_HEADLESS_TOKEN in CI,
             then run the control CLI with --headless. Never commit the token.
           </p>
@@ -274,7 +274,7 @@ export function HeadlessOrchestrationSettings({ cwd = "" }: { cwd?: string }) {
               >
                 <div className="flex min-w-0 flex-col">
                   <span className="font-mono">{run.runId}</span>
-                  <span className="truncate text-content/50">
+                  <span className="truncate text-content-muted">
                     {run.workspaceRoot} · {run.actions.join(", ")} ·{" "}
                     {run.workers.length} worker
                     {run.workers.length === 1 ? "" : "s"} ·{" "}
@@ -293,7 +293,7 @@ export function HeadlessOrchestrationSettings({ cwd = "" }: { cwd?: string }) {
             ))}
           </ul>
         ) : (
-          <p className="text-content/50">No active headless runs.</p>
+          <p className="text-content-muted">No active headless runs.</p>
         )}
       </section>
     </div>
