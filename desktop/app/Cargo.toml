@@ -67,6 +67,7 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = ["std"
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 rusty-leveldb = "1"
 tempfile = "3"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell"] }
 
 # Exercise WebView2 storage fixtures on Linux and macOS too.
 [target.'cfg(not(windows))'.dev-dependencies]

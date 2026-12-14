@@ -1569,3 +1569,97 @@ describe("worker health tick", () => {
     expect(f.host.steer).not.toHaveBeenCalled();
   });
 });
+
+describe("orchestration workspace boundaries", () => {
+  it("rejects traversal and absolute paths in delegated scopes", async () => {
+    const f = setup();
+    await f.start();
+    f.store.scopes.mockClear();
+    for (const files of [
+      ["../escape"],
+      ["src/../../outside"],
+      ["/etc/passwd"],
+      ["C:\\Windows\\system32"],
+      ["\\\\server\\share"],
+    ]) {
+      await expect(f.delegate(files)).rejects.toThrow(
+        "project-relative paths without '..'",
+      );
+    }
+    expect(f.store.scopes).not.toHaveBeenCalled();
+  });
+
+  it("rejects traversal in retry scopes before resolving them", async () => {
+    const f = setup();
+    await f.start();
+    await f.delegate(["src/a"]);
+    const task = f.tasks()[0];
+    await f.call("cancel", { taskId: task.id });
+    f.store.scopes.mockClear();
+    await expect(
+      f.call("retry", {
+        taskId: task.id,
+        text: "Try again",
+        files: ["../outside"],
+      }),
+    ).rejects.toThrow("project-relative paths without '..'");
+    expect(f.store.scopes).not.toHaveBeenCalled();
+  });
+
+  it("verifies writes against the worker workspace and reports boundary escapes", async () => {
+    const f = setup();
+    await f.start();
+    await f.delegate(["brief.py"]);
+    await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledOnce());
+    const task = f.tasks()[0];
+    const checkout = task.workspace!.checkoutCwd;
+
+    f.manager.observe(task.sessionId, {
+      type: "tool.started",
+      callId: "inside",
+      title: "Write",
+      preview: { kind: "write", path: "brief.py" },
+    });
+    await vi.waitFor(() => expect(f.store.resolvePath).toHaveBeenCalled());
+    expect(f.store.resolvePath).toHaveBeenLastCalledWith(
+      `${checkout}/brief.py`,
+      checkout,
+      [task.scratchDir],
+    );
+
+    // The host rejects a path outside the workspace root; the task is blocked
+    // with the host's reason instead of treating it as a scope mismatch.
+    f.store.resolvePath.mockRejectedValueOnce(
+      new Error("Reported write path is outside the allowed workspace root"),
+    );
+    f.manager.observe(task.sessionId, {
+      type: "tool.started",
+      callId: "escape",
+      title: "Write",
+      preview: { kind: "write", path: "../other-worktree/secret.ts" },
+    });
+    await vi.waitFor(() => expect(f.tasks()[0].status).toBe("blocked"));
+    expect(f.tasks()[0].error).toContain(
+      "outside the allowed workspace root",
+    );
+    expect(f.manager.run("lead")!.status).toBe("active");
+  });
+
+  it("blocks a resolved write that lands outside the assigned worktree", async () => {
+    const f = setup();
+    await f.start();
+    await f.delegate(["src/a"]);
+    await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledOnce());
+    const task = f.tasks()[0];
+    f.store.resolvePath.mockResolvedValueOnce("/repo-worktrees/other/src/a/x.ts");
+    f.manager.observe(task.sessionId, {
+      type: "tool.started",
+      callId: "cross",
+      title: "Write",
+      preview: { kind: "write", path: "src/a/x.ts" },
+    });
+    await vi.waitFor(() => expect(f.tasks()[0].status).toBe("blocked"));
+    expect(f.tasks()[0].error).toContain("outside its assignment");
+    expect(f.manager.run("lead")!.status).toBe("active");
+  });
+});

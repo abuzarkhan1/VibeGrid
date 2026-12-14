@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -72,7 +72,7 @@ fn parse_worktrees(text: &str) -> Vec<Worktree> {
     result
 }
 
-fn list(root: &Path) -> Result<Vec<Worktree>, String> {
+pub(crate) fn list(root: &Path) -> Result<Vec<Worktree>, String> {
     Ok(parse_worktrees(&git(
         root,
         &["worktree", "list", "--porcelain", "-z"],
@@ -125,6 +125,69 @@ fn session_ids(conn: &rusqlite::Connection, path: &Path) -> Result<Vec<String>, 
 fn default_root(main: &Path) -> PathBuf {
     let name = main.file_name().unwrap_or_default().to_string_lossy();
     main.with_file_name(format!("{name}-worktrees"))
+}
+
+fn reject_parent_dir(path: &Path, label: &str) -> Result<(), String> {
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(format!("{label} must not contain '..'"));
+    }
+    Ok(())
+}
+
+/// Canonical managed worktree root (`<main>-worktrees`) for the repository
+/// containing `root`. Refuses a managed root that is itself a symbolic link so
+/// create/remove operations cannot escape the folder beside the main checkout.
+fn managed_root(root: &Path) -> Result<PathBuf, String> {
+    let trees = list(root)?;
+    let main = trees
+        .first()
+        .filter(|tree| tree.is_main)
+        .ok_or("No main working copy found")?;
+    let main_path = Path::new(&main.path)
+        .canonicalize()
+        .map_err(|error| format!("Main working copy {}: {error}", main.path))?;
+    let managed = default_root(&main_path);
+    if let Ok(meta) = std::fs::symlink_metadata(&managed) {
+        if meta.file_type().is_symlink() {
+            return Err(format!(
+                "Managed worktree root {} is a symbolic link; refusing worktree access.",
+                managed.display()
+            ));
+        }
+    }
+    Ok(managed)
+}
+
+/// Canonical managed worktree root for `checkout`, or `None` when the folder
+/// is not a Git checkout or the managed root does not exist yet.
+pub(crate) fn managed_root_for_checkout(checkout: &Path) -> Option<PathBuf> {
+    let checkout = checkout.canonicalize().ok()?;
+    let managed = managed_root(&checkout).ok()?;
+    let canonical = managed.canonicalize().ok()?;
+    canonical.is_dir().then_some(canonical)
+}
+
+/// True when `candidate` is a registered linked worktree root inside this
+/// repository's managed worktree root.
+pub(crate) fn is_managed_worktree(checkout: &Path, candidate: &Path) -> bool {
+    let Ok(candidate) = candidate.canonicalize() else {
+        return false;
+    };
+    let Some(managed) = managed_root_for_checkout(checkout) else {
+        return false;
+    };
+    if !strictly_inside(&managed, &candidate) {
+        return false;
+    }
+    let Ok(trees) = list(checkout) else {
+        return false;
+    };
+    trees
+        .iter()
+        .any(|tree| !tree.is_main && same_path(Path::new(&tree.path), &candidate))
 }
 
 /// Keep the 15 most recently archived managed worktrees per repository.
@@ -320,7 +383,10 @@ fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Workt
         return Err("This branch already has a working copy. Select it from the picker.".into());
     }
     let main = trees.first().ok_or("No working copies found")?;
-    let parent = default_root(Path::new(&main.path));
+    let main_path = Path::new(&main.path)
+        .canonicalize()
+        .map_err(|error| format!("Main working copy {}: {error}", main.path))?;
+    let parent = default_root(&main_path);
     let slug: String = branch
         .chars()
         .map(|c| {
@@ -331,8 +397,14 @@ fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Workt
             }
         })
         .collect();
-    let path = parent.join(slug);
-    if path.exists() {
+    if slug.is_empty() || slug == "." || slug == ".." || slug.contains('/') || slug.contains('\\') {
+        return Err("Enter a valid branch name".into());
+    }
+    let path = parent.join(&slug);
+    if path.parent() != Some(parent.as_path()) || !path.starts_with(&parent) {
+        return Err("Worktree path must stay inside the managed worktree root".into());
+    }
+    if std::fs::symlink_metadata(&path).is_ok() {
         return Err(format!(
             "{} already exists. Choose another branch name.",
             path.display()
@@ -355,6 +427,17 @@ fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Workt
         ],
     )?;
     std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+    let parent = parent.canonicalize().map_err(|e| e.to_string())?;
+    if parent != default_root(&main_path) {
+        return Err(format!(
+            "Managed worktree root {} resolves outside the expected location.",
+            parent.display()
+        ));
+    }
+    let path = parent.join(&slug);
+    if path.parent() != Some(parent.as_path()) || !path.starts_with(&parent) {
+        return Err("Worktree path must stay inside the managed worktree root".into());
+    }
     let path_str = path_to_js(&path);
     if existing {
         git_checked(root, &["worktree", "add", "--", &path_str, branch])?;
@@ -373,12 +456,23 @@ fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Workt
             ],
         )?;
     }
-    list(root)?
+    let tree = list(root)?
         .into_iter()
         .find(|tree| same_path(Path::new(&tree.path), &path))
         .ok_or_else(|| {
-            "Worktree created, but could not be found. Refresh the working copies.".into()
-        })
+            "Worktree created, but could not be found. Refresh the working copies.".to_string()
+        })?;
+    let created = Path::new(&tree.path)
+        .canonicalize()
+        .map_err(|error| format!("Created worktree {}: {error}", tree.path))?;
+    if !strictly_inside(&parent, &created) {
+        return Err(format!(
+            "Created worktree {} is outside the managed worktree root {}.",
+            tree.path,
+            parent.display()
+        ));
+    }
+    Ok(tree)
 }
 
 #[tauri::command(async)]
@@ -503,10 +597,20 @@ fn checkout_state_matches(source: &Path, target: &Path) -> bool {
 }
 
 fn create_seeded(root: &Path, branch: &str) -> Result<Worktree, String> {
+    let managed = managed_root(root)?;
     if let Some(tree) = list(root)?
         .into_iter()
         .find(|tree| tree.branch.as_deref() == Some(branch))
     {
+        let tree_path = Path::new(&tree.path)
+            .canonicalize()
+            .map_err(|error| format!("Worktree {}: {error}", tree.path))?;
+        if !strictly_inside(&managed, &tree_path) {
+            return Err(format!(
+                "The orchestration branch {branch} has a worktree outside the managed worktree root {}.",
+                managed.display()
+            ));
+        }
         let source_head = git(root, &["rev-parse", "HEAD"])?;
         if tree.head != source_head.trim() || !checkout_state_matches(root, Path::new(&tree.path)) {
             return Err(format!(
@@ -591,6 +695,7 @@ pub async fn git_worktree_rename_branch(
 }
 
 fn removal_target(root: &Path, path: &Path) -> Result<Worktree, String> {
+    reject_parent_dir(path, "Worktree path")?;
     let tree = list(root)?
         .into_iter()
         .find(|tree| same_path(Path::new(&tree.path), path))
@@ -604,6 +709,16 @@ fn removal_target(root: &Path, path: &Path) -> Result<Worktree, String> {
     if tree.branch.is_none() {
         // There is no branch retaining detached commits after removal.
         return Err("Create a branch for this detached worktree before deleting it.".into());
+    }
+    let managed = managed_root(root)?;
+    let tree_path = Path::new(&tree.path)
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from(&tree.path));
+    if !strictly_inside(&managed, &tree_path) {
+        return Err(format!(
+            "This worktree is outside the managed worktree root {}. Only worktrees under that folder can be removed here; remove external worktrees with Git.",
+            managed.display()
+        ));
     }
     Ok(tree)
 }
@@ -1546,5 +1661,60 @@ mod tests {
             .unwrap();
         assert!(same_path(Path::new(&cwd), &root), "detached to {cwd}");
         assert!(detached);
+    }
+
+    #[test]
+    fn worktree_paths_stay_inside_the_managed_root() {
+        let repo = repo();
+        let root = repo.0.join("repo");
+        let tree = create(&root, "feature/confined", "main", false).unwrap();
+        let managed = managed_root(&root).unwrap();
+        let tree_path = Path::new(&tree.path).canonicalize().unwrap();
+        assert!(strictly_inside(&managed, &tree_path));
+        assert!(is_managed_worktree(&root, &tree_path));
+        assert!(!is_managed_worktree(&root, &root));
+        assert_eq!(managed_root_for_checkout(&root), Some(managed.clone()));
+
+        // A registered worktree created by hand outside the managed root is
+        // never removed by VibeGrid.
+        git_checked(&root, &["branch", "external"]).unwrap();
+        let external = repo.0.join("external");
+        let external_str = path_to_js(&external);
+        git_checked(&root, &["worktree", "add", "--", &external_str, "external"]).unwrap();
+        let error = check_removal(&root, &external, true, false).unwrap_err();
+        assert!(error.contains("outside the managed worktree root"), "{error}");
+        let error = remove(&root, &external, true).unwrap_err();
+        assert!(error.contains("outside the managed worktree root"), "{error}");
+        assert!(external.is_dir());
+        assert!(!is_managed_worktree(&root, &external));
+        assert!(remove(&root, &external.join("..").join("external"), true)
+            .unwrap_err()
+            .contains(".."));
+
+        // Orchestration recovery must not adopt an external worktree that
+        // happens to carry an orchestration branch name.
+        let outside = repo.0.join("outside-orch");
+        let outside_str = path_to_js(&outside);
+        git_checked(
+            &root,
+            &["worktree", "add", "-b", "mc/orch-outside", "--", &outside_str],
+        )
+        .unwrap();
+        let error = create_seeded(&root, "mc/orch-outside").unwrap_err();
+        assert!(error.contains("outside the managed worktree root"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_refuses_a_symlinked_managed_root() {
+        let repo = repo();
+        let root = repo.0.join("repo");
+        let outside = repo.0.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, repo.0.join("repo-worktrees")).unwrap();
+        let error = create(&root, "feature/escape", "main", false).unwrap_err();
+        assert!(error.contains("resolves outside") || error.contains("symbolic link"), "{error}");
+        assert!(!outside.join("feature-escape").exists());
+        assert!(remove(&root, &root.join("..").join("repo"), true).is_err());
     }
 }

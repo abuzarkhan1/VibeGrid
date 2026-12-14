@@ -364,14 +364,17 @@ pub fn delete_path(path: &Path) -> Result<(), String> {
         return remote::command("delete_path", serde_json::json!({"path":path}));
     }
     let path = expand_home(path);
-    if !path.exists() {
-        return Err(missing(&path));
+    crate::trash::trash_path(&path).map(|_| ())
+}
+
+/// Testable deletion helper that moves the path into an explicit trash root
+/// instead of the user's real OS Trash.
+pub fn delete_path_into(path: &Path, trash_root: &Path) -> Result<(), String> {
+    if remote::is_remote(path) {
+        return remote::command("delete_path", serde_json::json!({"path":path}));
     }
-    if path.is_dir() {
-        std::fs::remove_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))
-    } else {
-        std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))
-    }
+    let path = expand_home(path);
+    crate::trash::trash_path_into(&path, trash_root).map(|_| ())
 }
 
 /// Copy `from` into `dest_parent`, naming collisions `name copy.ext`,
@@ -665,11 +668,14 @@ mod tests {
         assert!(!Path::new(&copied).exists());
         assert_eq!(move_path(Path::new(&moved), &nested).unwrap(), moved);
 
-        delete_path(Path::new(&renamed)).unwrap();
+        let trash = tmp();
+        delete_path_into(Path::new(&renamed), trash.path()).unwrap();
         assert!(!Path::new(&renamed).exists());
-        delete_path(&nested).unwrap();
+        assert!(trash.path().join("readme.md").is_file());
+        delete_path_into(&nested, trash.path()).unwrap();
         assert!(!nested.exists());
-        assert!(delete_path(&nested)
+        assert!(trash.path().join("docs").is_dir());
+        assert!(delete_path_into(&nested, trash.path())
             .unwrap_err()
             .ends_with("No such file or directory"));
     }

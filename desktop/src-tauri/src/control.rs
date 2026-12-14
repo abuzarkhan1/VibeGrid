@@ -19,6 +19,10 @@ struct Grant {
     window: String,
     session: String,
     cwd: String,
+    /// Canonical allowed workspace root (project root or assigned worktree).
+    root: PathBuf,
+    /// Explicitly configured additional folders, canonicalized.
+    extra_roots: Vec<PathBuf>,
     token: String,
 }
 struct Pending {
@@ -36,13 +40,21 @@ struct Inner {
     app_grants: HashMap<String, Grant>,
     pending: HashMap<String, Pending>,
     workers: HashMap<String, String>,
+    worker_roots: HashMap<String, Vec<PathBuf>>,
     scratch: HashMap<String, PathBuf>,
     active: HashMap<String, ActiveTurn>,
 }
 impl Inner {
     // Provider processes can stay alive between turns, so install the token
     // before their first spawn. request_grant still requires an opted-in turn.
-    fn prepare_app_grant(&mut self, session: &str, window: &str, cwd: &str) -> bool {
+    fn prepare_app_grant(
+        &mut self,
+        session: &str,
+        window: &str,
+        cwd: &str,
+        root: &Path,
+        extra_roots: &[PathBuf],
+    ) -> bool {
         if self.workers.contains_key(session) || self.grants.contains_key(session) {
             return false;
         }
@@ -63,6 +75,8 @@ impl Inner {
                 window: window.to_string(),
                 session: session.to_string(),
                 cwd: cwd.to_string(),
+                root: root.to_path_buf(),
+                extra_roots: extra_roots.to_vec(),
                 token,
             },
         );
@@ -104,6 +118,7 @@ impl Inner {
         self.grants.retain(|id, _| !ids.contains(id));
         self.app_grants.retain(|id, _| !ids.contains(id));
         self.workers.retain(|id, _| !ids.contains(id));
+        self.worker_roots.retain(|id, _| !ids.contains(id));
         self.scratch.retain(|id, _| !ids.contains(id));
         self.active.retain(|id, _| !ids.contains(id));
         self.pending.retain(|_, pending| {
@@ -135,6 +150,266 @@ fn comparison_path(path: &Path) -> String {
     } else {
         value
     }
+}
+
+fn reject_parent_dir(path: &Path, label: &str) -> Result<(), String> {
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(format!("{label} must not contain '..'"));
+    }
+    Ok(())
+}
+
+fn canonical_directory(value: &Path, label: &str) -> Result<PathBuf, String> {
+    reject_parent_dir(value, label)?;
+    let canonical = std::fs::canonicalize(value)
+        .map_err(|error| format!("{label} {}: {error}", value.display()))?;
+    if !canonical.is_dir() {
+        return Err(format!("{label} {} is not a directory", canonical.display()));
+    }
+    Ok(canonical)
+}
+
+fn key_within(root: &str, candidate: &str) -> bool {
+    if candidate == root {
+        return true;
+    }
+    let root = root.trim_end_matches('/');
+    if root.is_empty() {
+        return candidate.starts_with('/');
+    }
+    candidate.starts_with(&format!("{root}/"))
+}
+
+fn same_path_key(a: &Path, b: &Path) -> bool {
+    comparison_path(a) == comparison_path(b)
+}
+
+/// Canonical allowed workspace root: the project root or a registered
+/// worktree of that repository. Non-Git folders are accepted as their own
+/// project root so shared-workspace runs keep working.
+fn validate_workspace_root(value: &Path) -> Result<PathBuf, String> {
+    let canonical = canonical_directory(value, "Workspace path")?;
+    if let Ok(trees) = crate::worktrees::list(&canonical) {
+        if let Some(main) = trees.first().filter(|tree| tree.is_main) {
+            let main_path = Path::new(&main.path)
+                .canonicalize()
+                .unwrap_or_else(|_| PathBuf::from(&main.path));
+            let managed = crate::worktrees::managed_root_for_checkout(&canonical);
+            let is_checkout_root = same_path_key(&main_path, &canonical)
+                || trees.iter().any(|tree| {
+                    if tree.is_main {
+                        return false;
+                    }
+                    let tree_path = Path::new(&tree.path);
+                    same_path_key(tree_path, &canonical)
+                        && managed.as_ref().is_some_and(|managed| {
+                            key_within(&comparison_path(managed), &comparison_path(tree_path))
+                        })
+                });
+            if !is_checkout_root {
+                return Err(format!(
+                    "Orchestration must use the project root or a registered worktree, not {}",
+                    canonical.display()
+                ));
+            }
+        }
+    }
+    Ok(canonical)
+}
+
+fn resolve_additional_roots(values: Option<Vec<String>>) -> Result<Vec<PathBuf>, String> {
+    let values = values.unwrap_or_default();
+    if values.len() > 32 {
+        return Err("At most 32 additional folders can be configured".into());
+    }
+    values
+        .iter()
+        .map(|value| {
+            let expanded = crate::fs::expand_home(value);
+            canonical_directory(&expanded, "Additional folder")
+        })
+        .collect()
+}
+
+fn grant_boundaries(grant: &Grant) -> Vec<String> {
+    let mut roots = vec![grant.root.clone()];
+    if let Some(managed) = crate::worktrees::managed_root_for_checkout(&grant.root) {
+        roots.push(managed);
+    }
+    roots.extend(grant.extra_roots.iter().cloned());
+    roots
+        .iter()
+        .map(|path| comparison_path(path))
+        .collect()
+}
+
+fn validate_worker_workspace(
+    lead_root: &Path,
+    candidate: &Path,
+    extra_roots: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let canonical = canonical_directory(candidate, "Worker workspace")?;
+    let lead_key = comparison_path(lead_root);
+    let candidate_key = comparison_path(&canonical);
+    if key_within(&lead_key, &candidate_key) {
+        return Ok(canonical);
+    }
+    if crate::worktrees::is_managed_worktree(lead_root, &canonical) {
+        return Ok(canonical);
+    }
+    if extra_roots
+        .iter()
+        .any(|root| key_within(&comparison_path(root), &candidate_key))
+    {
+        return Ok(canonical);
+    }
+    Err(format!(
+        "Worker workspace {} is outside the orchestration workspace. Use the project checkout ({}) or one of its managed worktrees.",
+        canonical.display(),
+        lead_root.display()
+    ))
+}
+
+fn resolve_write_path(value: &str) -> Result<PathBuf, String> {
+    let path = Path::new(value);
+    reject_parent_dir(path, "Reported write path")?;
+    if !path.is_absolute() {
+        return Err("Reported write paths must be absolute".into());
+    }
+    let mut existing = path;
+    let mut missing = Vec::new();
+    while !existing.exists() {
+        // A dangling symlink cannot be treated as a new ordinary file.
+        if std::fs::symlink_metadata(existing).is_ok() {
+            return Err("Reported write path contains a dangling symlink".into());
+        }
+        missing.push(
+            existing
+                .file_name()
+                .ok_or("Invalid write path")?
+                .to_os_string(),
+        );
+        existing = existing.parent().ok_or("Invalid write path")?;
+    }
+    let mut resolved = std::fs::canonicalize(existing).map_err(|e| e.to_string())?;
+    for part in missing.into_iter().rev() {
+        resolved.push(part);
+    }
+    Ok(resolved)
+}
+
+fn resolve_write_path_in_roots(
+    value: &str,
+    root: Option<&str>,
+    additional_roots: Option<&[String]>,
+) -> Result<PathBuf, String> {
+    let resolved = resolve_write_path(value)?;
+    let Some(root) = root else {
+        return Ok(resolved);
+    };
+    let root = validate_workspace_root(&crate::fs::expand_home(root))?;
+    let mut allowed = vec![root];
+    for extra in resolve_additional_roots(additional_roots.map(|roots| roots.to_vec()))? {
+        allowed.push(extra);
+    }
+    let resolved_key = comparison_path(&resolved);
+    if !allowed
+        .iter()
+        .any(|allowed| key_within(&comparison_path(allowed), &resolved_key))
+    {
+        return Err(format!(
+            "Reported write path {} is outside the allowed workspace root {}",
+            resolved.display(),
+            allowed
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok(resolved)
+}
+
+fn authorize_turn_inner(
+    inner: &mut Inner,
+    window: &str,
+    session_id: &str,
+    cwd_path: &Path,
+    app_access: bool,
+) -> Result<(), String> {
+    let cwd_key = comparison_path(cwd_path);
+    let is_lead = inner
+        .grants
+        .get(session_id)
+        .is_some_and(|grant| grant.window == window);
+    if is_lead {
+        let grant = &inner.grants[session_id];
+        if !key_within(&comparison_path(&grant.root), &cwd_key) {
+            return Err(format!(
+                "Working directory {} is outside this orchestration workspace ({}).",
+                cwd_path.display(),
+                grant.root.display()
+            ));
+        }
+    } else if let Some(lead_id) = inner.workers.get(session_id).cloned() {
+        let lead = match inner.grants.get(&lead_id) {
+            Some(grant) if grant.window == window => grant.clone(),
+            _ => {
+                return Err(
+                    "This checkout is controlled by an orchestrator. Stop that run before starting independent work."
+                        .into(),
+                )
+            }
+        };
+        let allowed = inner
+            .worker_roots
+            .get(session_id)
+            .cloned()
+            .unwrap_or_else(|| vec![lead.root.clone()]);
+        if !allowed
+            .iter()
+            .any(|root| key_within(&comparison_path(root), &cwd_key))
+        {
+            return Err(format!(
+                "Working directory {} is outside this worker's assigned workspace ({}).",
+                cwd_path.display(),
+                allowed
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+    let controlled = inner.grants.values().find(|grant| {
+        grant_boundaries(grant)
+            .iter()
+            .any(|root| key_within(root, &cwd_key))
+    });
+    if let Some(lead) = controlled {
+        let allowed = (lead.session == session_id && lead.window == window)
+            || (inner.workers.get(session_id) == Some(&lead.session) && lead.window == window);
+        if !allowed {
+            return Err(
+                "This checkout is controlled by an orchestrator. Stop that run before starting independent work."
+                    .into(),
+            );
+        }
+    }
+    let eligible = inner.prepare_app_grant(session_id, window, &cwd_key, cwd_path, &[]);
+    let app_allowed = app_access && eligible;
+    inner.active.insert(
+        session_id.to_string(),
+        ActiveTurn {
+            window: window.to_string(),
+            cwd: cwd_key,
+            app_allowed,
+        },
+    );
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -287,12 +562,15 @@ pub fn control_enable(
     host: State<'_, ControlHost>,
     session_id: String,
     cwd: String,
+    additional_roots: Option<Vec<String>>,
 ) -> Result<String, String> {
-    let cwd = std::fs::canonicalize(crate::fs::expand_home(&cwd)).map_err(|e| e.to_string())?;
-    if !cwd.is_dir() {
+    let expanded = crate::fs::expand_home(&cwd);
+    let root = validate_workspace_root(&expanded)?;
+    if !root.is_dir() {
         return Err("Choose a project folder first".into());
     }
-    let cwd = comparison_path(&cwd);
+    let extra_roots = resolve_additional_roots(additional_roots)?;
+    let cwd = comparison_path(&root);
     let mut inner = host
         .inner
         .lock()
@@ -313,13 +591,15 @@ pub fn control_enable(
     }
     // A lead may return to ordinary chat without respawning its provider.
     // Keep its app token installed but unusable until a later opted-in turn.
-    inner.prepare_app_grant(&session_id, window.label(), &cwd);
+    inner.prepare_app_grant(&session_id, window.label(), &cwd, &root, &extra_roots);
     inner.grants.insert(
         session_id.clone(),
         Grant {
             window: window.label().into(),
             session: session_id.clone(),
             cwd,
+            root,
+            extra_roots,
             token: format!(
                 "{}{}",
                 uuid::Uuid::new_v4().simple(),
@@ -350,6 +630,7 @@ pub fn control_disable(
         inner.workers.retain(|_, parent| parent != &session_id);
         let workers = inner.workers.clone();
         inner.scratch.retain(|id, _| workers.contains_key(id));
+        inner.worker_roots.retain(|id, _| workers.contains_key(id));
     }
     Ok(())
 }
@@ -360,23 +641,45 @@ pub fn control_attach_worker(
     host: State<'_, ControlHost>,
     lead_id: String,
     session_id: String,
+    cwd: Option<String>,
+    additional_roots: Option<Vec<String>>,
 ) -> Result<String, String> {
     let mut inner = host
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
-    if inner
+    let lead = inner
         .grants
         .get(&lead_id)
-        .is_none_or(|grant| grant.window != window.label())
-    {
-        return Err("Lead connection is inactive".into());
+        .filter(|grant| grant.window == window.label())
+        .cloned()
+        .ok_or("Lead connection is inactive")?;
+    if inner.grants.contains_key(&session_id) {
+        return Err("A lead session cannot also be attached as a worker".into());
     }
+    if let Some(existing) = inner.workers.get(&session_id) {
+        if existing != &lead_id {
+            return Err("This session is already attached to another orchestration run".into());
+        }
+    }
+    let extra_roots = resolve_additional_roots(additional_roots)?;
+    let worker_root = match cwd {
+        Some(value) => {
+            let expanded = crate::fs::expand_home(&value);
+            validate_worker_workspace(&lead.root, &expanded, &extra_roots)?
+        }
+        None => lead.root.clone(),
+    };
+    let mut allowed_roots = vec![worker_root];
+    allowed_roots.extend(extra_roots);
     let scratch = match inner.scratch.get(&session_id) {
         Some(path) if path.is_dir() => path.clone(),
         _ => create_worker_scratch()?,
     };
     inner.workers.insert(session_id.clone(), lead_id);
+    inner
+        .worker_roots
+        .insert(session_id.clone(), allowed_roots);
     inner.app_grants.remove(&session_id);
     inner.scratch.insert(session_id, scratch.clone());
     Ok(scratch.to_string_lossy().into_owned())
@@ -411,35 +714,26 @@ pub fn control_authorize_turn(
     app_access: bool,
 ) -> Result<(), String> {
     let workdir = crate::fs::expand_home(&cwd);
-    let cwd = std::fs::canonicalize(&workdir)
+    reject_parent_dir(&workdir, "Working directory")?;
+    let cwd_path = std::fs::canonicalize(&workdir)
         .map_err(|e| format!("Working directory {}: {e}", workdir.display()))?;
-    let cwd = comparison_path(&cwd);
+    if !cwd_path.is_dir() {
+        return Err(format!(
+            "Working directory {} is not a directory",
+            cwd_path.display()
+        ));
+    }
     let mut inner = host
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
-    if let Some(lead) = inner
-        .grants
-        .values()
-        .find(|grant| paths_overlap(&grant.cwd, &cwd))
-    {
-        if lead.window != window.label()
-            || (lead.session != session_id && inner.workers.get(&session_id) != Some(&lead.session))
-        {
-            return Err("This checkout is controlled by an orchestrator. Stop that run before starting independent work.".into());
-        }
-    }
-    let eligible = inner.prepare_app_grant(&session_id, window.label(), &cwd);
-    let app_allowed = app_access && eligible;
-    inner.active.insert(
-        session_id,
-        ActiveTurn {
-            window: window.label().to_string(),
-            cwd,
-            app_allowed,
-        },
-    );
-    Ok(())
+    authorize_turn_inner(
+        &mut inner,
+        window.label(),
+        &session_id,
+        &cwd_path,
+        app_access,
+    )
 }
 
 #[tauri::command]
@@ -579,31 +873,16 @@ fn resolve_scope(root: &Path, value: &str) -> Result<String, String> {
 
 /// Resolve reported writes as well as scopes: aliases and symlinks must not
 /// turn a private scratch directory into an exemption for another worker's files.
+/// When `root` is given the resolved path must stay inside that workspace root
+/// or one of the explicitly configured `additionalRoots`.
 #[tauri::command]
-pub fn control_write_path(path: String) -> Result<String, String> {
-    let path = Path::new(&path);
-    if !path.is_absolute() {
-        return Err("Reported write paths must be absolute".into());
-    }
-    let mut existing = path;
-    let mut missing = Vec::new();
-    while !existing.exists() {
-        // A dangling symlink cannot be treated as a new ordinary file.
-        if std::fs::symlink_metadata(existing).is_ok() {
-            return Err("Reported write path contains a dangling symlink".into());
-        }
-        missing.push(
-            existing
-                .file_name()
-                .ok_or("Invalid write path")?
-                .to_os_string(),
-        );
-        existing = existing.parent().ok_or("Invalid write path")?;
-    }
-    let mut resolved = std::fs::canonicalize(existing).map_err(|e| e.to_string())?;
-    for part in missing.into_iter().rev() {
-        resolved.push(part);
-    }
+pub fn control_write_path(
+    path: String,
+    root: Option<String>,
+    additional_roots: Option<Vec<String>>,
+) -> Result<String, String> {
+    let resolved =
+        resolve_write_path_in_roots(&path, root.as_deref(), additional_roots.as_deref())?;
     Ok(resolved.to_string_lossy().replace('\\', "/"))
 }
 
@@ -612,10 +891,11 @@ pub fn control_scopes(cwd: String, files: Vec<String>) -> Result<Vec<String>, St
     if files.len() > 64 {
         return Err("At most 64 write scopes per task".into());
     }
+    let root = validate_workspace_root(&crate::fs::expand_home(&cwd))?;
     files
         .iter()
         .map(|file| {
-            resolve_scope(&crate::fs::expand_home(&cwd), file)
+            resolve_scope(&root, file)
                 .map_err(|error| format!("Invalid write scope \"{file}\": {error}"))
         })
         .collect()
@@ -633,6 +913,8 @@ mod tests {
                 window: "main".into(),
                 session: "ordinary".into(),
                 cwd: "/repo".into(),
+                root: PathBuf::from("/repo"),
+                extra_roots: Vec::new(),
                 token: "app-token".into(),
             },
         );
@@ -658,7 +940,7 @@ mod tests {
     #[test]
     fn app_token_survives_normal_turns_but_only_works_when_opted_in() {
         let mut inner = Inner::default();
-        assert!(inner.prepare_app_grant("ordinary", "main", "/repo"));
+        assert!(inner.prepare_app_grant("ordinary", "main", "/repo", Path::new("/repo"), &[]));
         let token = inner.app_grants["ordinary"].token.clone();
         inner.active.insert(
             "ordinary".into(),
@@ -669,7 +951,7 @@ mod tests {
             },
         );
         assert!(request_grant(&inner, "app", &token).is_err());
-        assert!(inner.prepare_app_grant("ordinary", "main", "/repo"));
+        assert!(inner.prepare_app_grant("ordinary", "main", "/repo", Path::new("/repo"), &[]));
         assert_eq!(inner.app_grants["ordinary"].token, token);
         inner.grants.insert(
             "ordinary".into(),
@@ -677,14 +959,16 @@ mod tests {
                 window: "main".into(),
                 session: "ordinary".into(),
                 cwd: "/repo".into(),
+                root: PathBuf::from("/repo"),
+                extra_roots: Vec::new(),
                 token: "control-token".into(),
             },
         );
-        assert!(!inner.prepare_app_grant("ordinary", "main", "/repo"));
+        assert!(!inner.prepare_app_grant("ordinary", "main", "/repo", Path::new("/repo"), &[]));
         inner.active.get_mut("ordinary").unwrap().app_allowed = true;
         assert!(request_grant(&inner, "app", &token).is_err());
         inner.grants.remove("ordinary");
-        assert!(inner.prepare_app_grant("ordinary", "main", "/repo"));
+        assert!(inner.prepare_app_grant("ordinary", "main", "/repo", Path::new("/repo"), &[]));
         assert_eq!(inner.app_grants["ordinary"].token, token);
         inner.active.get_mut("ordinary").unwrap().app_allowed = true;
         assert!(request_grant(&inner, "app", &token).is_ok());
@@ -724,10 +1008,10 @@ mod tests {
         }
         let new_file = first.join("new/helper.py");
         assert_eq!(
-            control_write_path(new_file.to_string_lossy().into_owned()).unwrap(),
+            control_write_path(new_file.to_string_lossy().into_owned(), None, None).unwrap(),
             new_file.to_string_lossy().replace('\\', "/")
         );
-        assert!(control_write_path("relative.py".into()).is_err());
+        assert!(control_write_path("relative.py".into(), None, None).is_err());
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&second, first.join("escape")).unwrap();
@@ -736,6 +1020,8 @@ mod tests {
                     .join("escape/helper.py")
                     .to_string_lossy()
                     .into_owned(),
+                None,
+                None,
             )
             .unwrap();
             assert_eq!(resolved, second.join("helper.py").to_string_lossy());
@@ -744,7 +1030,9 @@ mod tests {
                 first
                     .join("dangling/helper.py")
                     .to_string_lossy()
-                    .into_owned()
+                    .into_owned(),
+                None,
+                None,
             )
             .is_err());
         }
@@ -776,6 +1064,8 @@ mod tests {
                     window: window.into(),
                     session: id.into(),
                     cwd: format!("/{id}"),
+                    root: PathBuf::from(format!("/{id}")),
+                    extra_roots: Vec::new(),
                     token: id.into(),
                 },
             );
@@ -842,5 +1132,232 @@ mod tests {
         assert!(paths_overlap("/repo", "/repo/src"));
         assert!(paths_overlap("/repo/src", "/repo"));
         assert!(!paths_overlap("/repo", "/repo2"));
+    }
+
+    fn git_ok(dir: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {:?}: {}",
+            args,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    fn git_fixture() -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("vibegrid-control-test-{}", uuid::Uuid::new_v4()));
+        let root = base.join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        git_ok(&root, &["init", "-b", "main"]);
+        git_ok(
+            &root,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "initial",
+            ],
+        );
+        (base, root)
+    }
+
+    #[test]
+    fn write_paths_and_scopes_stay_inside_the_allowed_root() {
+        let base = std::env::temp_dir().join(format!("vibegrid-control-paths-{}", uuid::Uuid::new_v4()));
+        let root = base.join("repo");
+        let outside = base.join("outside");
+        let scratch = base.join("scratch");
+        for dir in [&root, &outside, &scratch] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(root.join("inside.txt"), "ok").unwrap();
+        std::fs::write(outside.join("secret.txt"), "no").unwrap();
+        let root_str = root.to_string_lossy().into_owned();
+        let inside = root.join("src/new.ts");
+        assert_eq!(
+            resolve_write_path_in_roots(&inside.to_string_lossy(), Some(&root_str), None).unwrap(),
+            root.canonicalize().unwrap().join("src/new.ts")
+        );
+        // Traversal is rejected even when it would resolve back inside.
+        let traversal = format!("{root_str}/../outside/secret.txt");
+        assert!(resolve_write_path_in_roots(&traversal, Some(&root_str), None)
+            .unwrap_err()
+            .contains(".."));
+        // Absolute paths outside the root are rejected.
+        let outside_file = outside.join("secret.txt");
+        assert!(
+            resolve_write_path_in_roots(&outside_file.to_string_lossy(), Some(&root_str), None)
+                .unwrap_err()
+                .contains("outside the allowed workspace root")
+        );
+        // Explicitly configured additional folders are allowed, others are not.
+        let scratch_file = scratch.join("helper.py");
+        assert!(
+            resolve_write_path_in_roots(&scratch_file.to_string_lossy(), Some(&root_str), None)
+                .is_err()
+        );
+        let extras = vec![scratch.to_string_lossy().into_owned()];
+        assert!(resolve_write_path_in_roots(
+            &scratch_file.to_string_lossy(),
+            Some(&root_str),
+            Some(&extras)
+        )
+        .is_ok());
+        // Symlink escapes are resolved and rejected.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+            let escaped = root.join("link/secret.txt");
+            assert!(resolve_write_path_in_roots(
+                &escaped.to_string_lossy(),
+                Some(&root_str),
+                None
+            )
+            .unwrap_err()
+            .contains("outside the allowed workspace root"));
+            assert!(resolve_scope(&root, "link/secret.txt").is_err());
+        }
+        // Workspace roots reject traversal and non-root paths.
+        assert!(validate_workspace_root(&root.join("..").join("repo")).is_err());
+        assert!(validate_workspace_root(&root.join("missing")).is_err());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn workers_are_confined_to_the_project_or_assigned_managed_worktree() {
+        let (base, root) = git_fixture();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let managed = base.join("repo-worktrees");
+        std::fs::create_dir_all(&managed).unwrap();
+        let tree_a = managed.join("a");
+        let tree_b = managed.join("b");
+        let external = base.join("external");
+        let tree_a_str = tree_a.to_string_lossy().into_owned();
+        let tree_b_str = tree_b.to_string_lossy().into_owned();
+        let external_str = external.to_string_lossy().into_owned();
+        git_ok(
+            &root,
+            &["worktree", "add", "-b", "feature/a", "--", &tree_a_str],
+        );
+        git_ok(
+            &root,
+            &["worktree", "add", "-b", "feature/b", "--", &tree_b_str],
+        );
+        git_ok(
+            &root,
+            &["worktree", "add", "-b", "feature/external", "--", &external_str],
+        );
+
+        // Only the project root or a registered worktree may be an orchestration root.
+        assert_eq!(validate_workspace_root(&root).unwrap(), root.canonicalize().unwrap());
+        assert_eq!(
+            validate_workspace_root(&tree_a).unwrap(),
+            tree_a.canonicalize().unwrap()
+        );
+        assert!(validate_workspace_root(&root.join("src"))
+            .unwrap_err()
+            .contains("project root or a registered worktree"));
+        assert!(validate_workspace_root(&external)
+            .unwrap_err()
+            .contains("project root or a registered worktree"));
+
+        // Workers may use the lead checkout or a managed worktree, never an
+        // external worktree, another repo, or a symlink escape.
+        let tree_a_canonical = tree_a.canonicalize().unwrap();
+        let tree_b_canonical = tree_b.canonicalize().unwrap();
+        assert_eq!(
+            validate_worker_workspace(&root, &tree_a, &[]).unwrap(),
+            tree_a_canonical
+        );
+        assert!(validate_worker_workspace(&root, &external, &[])
+            .unwrap_err()
+            .contains("outside the orchestration workspace"));
+        #[cfg(unix)]
+        {
+            let escape_target = base.join("escape-target");
+            std::fs::create_dir_all(&escape_target).unwrap();
+            let link = base.join("escape-link");
+            std::os::unix::fs::symlink(&escape_target, &link).unwrap();
+            assert!(validate_worker_workspace(&root, &link, &[])
+                .unwrap_err()
+                .contains("outside the orchestration workspace"));
+            std::os::unix::fs::symlink(&tree_a, base.join("alias")).unwrap();
+            assert_eq!(
+                validate_worker_workspace(&root, &base.join("alias"), &[]).unwrap(),
+                tree_a_canonical
+            );
+        }
+
+        let root_canonical = root.canonicalize().unwrap();
+        let external_canonical = external.canonicalize().unwrap();
+        let mut inner = Inner::default();
+        let root_key = comparison_path(&root_canonical);
+        inner.grants.insert(
+            "lead".into(),
+            Grant {
+                window: "main".into(),
+                session: "lead".into(),
+                cwd: root_key.clone(),
+                root: root_canonical.clone(),
+                extra_roots: Vec::new(),
+                token: "lead-token".into(),
+            },
+        );
+        inner.workers.insert("worker-a".into(), "lead".into());
+        inner
+            .worker_roots
+            .insert("worker-a".into(), vec![tree_a_canonical.clone()]);
+        inner.workers.insert("worker-b".into(), "lead".into());
+        inner
+            .worker_roots
+            .insert("worker-b".into(), vec![tree_b_canonical.clone()]);
+
+        // Lead stays inside its checkout; workers stay in their assigned worktree.
+        authorize_turn_inner(&mut inner, "main", "lead", &root_canonical, false).unwrap();
+        authorize_turn_inner(&mut inner, "main", "worker-a", &tree_a_canonical, false).unwrap();
+        authorize_turn_inner(&mut inner, "main", "worker-b", &tree_b_canonical, false).unwrap();
+        let cross = authorize_turn_inner(&mut inner, "main", "worker-a", &tree_b_canonical, false)
+            .unwrap_err();
+        assert!(cross.contains("assigned workspace"), "{cross}");
+        let shared = authorize_turn_inner(&mut inner, "main", "worker-a", &root_canonical, false)
+            .unwrap_err();
+        assert!(shared.contains("assigned workspace"), "{shared}");
+        let lead_escape =
+            authorize_turn_inner(&mut inner, "main", "lead", &external_canonical, false)
+                .unwrap_err();
+        assert!(lead_escape.contains("outside this orchestration workspace"), "{lead_escape}");
+
+        // Ordinary sessions cannot start inside the controlled checkout or
+        // any managed worktree of that project.
+        let controlled_root =
+            authorize_turn_inner(&mut inner, "main", "ordinary", &root_canonical, false)
+                .unwrap_err();
+        assert!(controlled_root.contains("controlled by an orchestrator"), "{controlled_root}");
+        let controlled_tree =
+            authorize_turn_inner(&mut inner, "main", "ordinary", &tree_b_canonical, false)
+                .unwrap_err();
+        assert!(controlled_tree.contains("controlled by an orchestrator"), "{controlled_tree}");
+        authorize_turn_inner(&mut inner, "main", "ordinary", &external_canonical, false).unwrap();
+        assert!(inner.active.contains_key("ordinary"));
+        assert!(!inner.active["worker-a"].app_allowed);
+
+        // Other windows cannot drive this run's lead or workers.
+        let other_window =
+            authorize_turn_inner(&mut inner, "other", "lead", &root_canonical, false)
+                .unwrap_err();
+        assert!(other_window.contains("controlled by an orchestrator"), "{other_window}");
+
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

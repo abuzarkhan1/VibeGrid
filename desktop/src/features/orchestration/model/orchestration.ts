@@ -111,7 +111,11 @@ type Storage = {
   enable(id: string, cwd: string): Promise<string>;
   disable(id: string): Promise<void>;
   scopes(cwd: string, files: string[]): Promise<string[]>;
-  resolvePath(path: string): Promise<string>;
+  resolvePath(
+    path: string,
+    root?: string,
+    additionalRoots?: string[],
+  ): Promise<string>;
 };
 const storage: Storage = {
   save: (run) =>
@@ -131,7 +135,12 @@ const storage: Storage = {
   enable: (sessionId, cwd) => invoke("control_enable", { sessionId, cwd }),
   disable: (sessionId) => invoke("control_disable", { sessionId }),
   scopes: (cwd, files) => invoke("control_scopes", { cwd, files }),
-  resolvePath: (path) => invoke("control_write_path", { path }),
+  resolvePath: (path, root, additionalRoots) =>
+    invoke("control_write_path", {
+      path,
+      ...(root ? { root } : {}),
+      ...(additionalRoots?.length ? { additionalRoots } : {}),
+    }),
 };
 
 /**
@@ -217,6 +226,27 @@ function strings(value: unknown, label: string, max = 64): string[] {
   if (value.length > max)
     throw new Error(`Invalid ${label}: at most ${max} entries`);
   return [...new Set(value.map((item) => text(item, label, 512)))];
+}
+/**
+ * Reject traversal and absolute paths before they reach the host. Scopes are
+ * always project-relative; Rust resolves them against the worker checkout and
+ * rejects symlink escapes.
+ */
+function checkedScopes(value: unknown, label = "files"): string[] {
+  const files = strings(value, label);
+  for (const file of files) {
+    const slashed = file.replace(/\\/g, "/");
+    if (
+      slashed.split("/").includes("..") ||
+      slashed.startsWith("/") ||
+      /^[A-Za-z]:/.test(slashed) ||
+      slashed.startsWith("//")
+    )
+      throw new Error(
+        `Invalid file scope "${file}". Use project-relative paths without '..', or '.' for the whole project`,
+      );
+  }
+  return files;
 }
 /**
  * A mistyped field must fail loudly rather than silently change the task. A
@@ -1082,7 +1112,7 @@ export class Orchestrator {
           );
         const title = text(input.title, "title", 160);
         const prompt = text(input.prompt, "prompt");
-        const files = strings(input.files, "files");
+        const files = checkedScopes(input.files);
         if (!files.length)
           throw new Error(
             "Declare at least one file/directory scope in files, or '.' for exclusive checkout access",
@@ -1180,7 +1210,7 @@ export class Orchestrator {
           throw new Error(
             "A dependent task has already started; create a separate correction task after it finishes",
           );
-        const files = strings(input.files, "files");
+        const files = checkedScopes(input.files);
         if (!files.length)
           throw new Error(
             "Declare at least one corrected project-relative file/directory scope, or '.' for the whole checkout",
@@ -2267,13 +2297,22 @@ export class Orchestrator {
       );
     const checks = this.writeChecks.get(dispatchId);
     const check = (async () => {
+      const workspaceRoot =
+        task.workspace?.checkoutCwd ?? orchestrationCheckoutCwd(run);
+      const additionalRoots = task.scratchDir ? [task.scratchDir] : undefined;
+      const outsideMessage = (path: string) =>
+        `${task.title} reported a write outside its assignment: ${path}. Only this worker was stopped and its checkout was retained; other independent work continues. Inspect the reported path. Retry with corrected project-relative files only if the write is genuinely required, otherwise send a correction within the existing scope or cancel the task.`;
       for (const path of paths) {
         const absolute = /^(?:[\\/]|[a-z]:[\\/])/i.test(path)
           ? path
-          : `${task.workspace?.checkoutCwd ?? orchestrationCheckoutCwd(run)}/${path}`;
+          : `${workspaceRoot}/${path}`;
         let resolved: string;
         try {
-          resolved = await this.store.resolvePath(absolute);
+          resolved = await this.store.resolvePath(
+            absolute,
+            workspaceRoot,
+            additionalRoots,
+          );
         } catch (error) {
           if (stillRunning())
             await this.blockTask(
@@ -2285,6 +2324,15 @@ export class Orchestrator {
         }
         if (!stillRunning()) return;
         const normalized = orchestrationPathKey(resolved);
+        const insideWorkspace =
+          scopeContains(orchestrationPathKey(workspaceRoot), normalized) ||
+          (task.scratchDir
+            ? scopeContains(orchestrationPathKey(task.scratchDir), normalized)
+            : false);
+        if (!insideWorkspace) {
+          await this.blockTask(run.leadId, task.id, outsideMessage(path));
+          return;
+        }
         if (
           [
             ...(task.writeScopes ?? task.scopes),
@@ -2294,11 +2342,7 @@ export class Orchestrator {
           )
         )
           continue;
-        await this.blockTask(
-          run.leadId,
-          task.id,
-          `${task.title} reported a write outside its assignment: ${path}. Only this worker was stopped and its checkout was retained; other independent work continues. Inspect the reported path. Retry with corrected project-relative files only if the write is genuinely required, otherwise send a correction within the existing scope or cancel the task.`,
-        );
+        await this.blockTask(run.leadId, task.id, outsideMessage(path));
         return;
       }
     })().catch(console.error);

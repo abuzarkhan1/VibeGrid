@@ -6560,14 +6560,13 @@ pub async fn rename_path(path: String, name: String) -> Result<String, String> {
 
 fn delete_path_sync(path: &str) -> Result<(), String> {
     let path = expand_home(path);
-    if !path.exists() {
-        return Err(format!("{}: No such file or directory", path.display()));
-    }
-    if path.is_dir() {
-        std::fs::remove_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))
-    } else {
-        std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))
-    }
+    vibegrid_app::trash::trash_path(&path).map(|_| ())
+}
+
+#[cfg(test)]
+fn delete_path_sync_into(path: &str, trash_root: &Path) -> Result<(), String> {
+    let path = expand_home(path);
+    vibegrid_app::trash::trash_path_into(&path, trash_root).map(|_| ())
 }
 
 #[tauri::command]
@@ -7249,10 +7248,13 @@ mod tests {
         assert!(Path::new(&moved).ends_with("docs/readme copy.md"));
         assert!(!Path::new(&copied).exists());
 
-        delete_path_sync(&renamed).unwrap();
+        let trash = tmp("trash");
+        delete_path_sync_into(&renamed, &trash.0).unwrap();
         assert!(!Path::new(&renamed).exists());
-        delete_path_sync(&nested.to_string_lossy()).unwrap();
+        assert!(trash.0.join("readme.md").is_file());
+        delete_path_sync_into(&nested.to_string_lossy(), &trash.0).unwrap();
         assert!(!nested.exists());
+        assert!(trash.0.join("docs").is_dir());
     }
 
     #[test]

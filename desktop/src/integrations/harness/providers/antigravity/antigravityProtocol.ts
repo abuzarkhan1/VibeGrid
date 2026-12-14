@@ -71,8 +71,9 @@ export function antigravityModeId(
 ): AntigravityModeId {
   const advertised = (id: string) => availableModes.includes(id);
   if (planning) return advertised("plan") ? "plan" : "default";
-  // Full access is enforced in the permission handler; the server has no mode
-  // that switches command approval off.
+  // The legacy .par server advertises `yolo`; the current `agy acp` server
+  // does not, so full access falls back to client-side auto-approval.
+  if (runtimeMode === "full-access" && advertised("yolo")) return "yolo";
   if (runtimeMode !== "auto-accept-edits") return "default";
   if (advertised("accept-edits")) return "accept-edits";
   if (advertised("auto_edit")) return "auto_edit";

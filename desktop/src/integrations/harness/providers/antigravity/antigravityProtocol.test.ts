@@ -19,7 +19,8 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
 
   it("falls back safely when a server advertises legacy or no modes", () => {
     expect(mode("auto-accept-edits", false, ["default", "auto_edit"])).toBe("auto_edit");
-    expect(mode("full-access", false, ["default", "yolo"])).toBe("default");
+    expect(mode("full-access", false, ["default", "yolo"])).toBe("yolo");
+    expect(mode("full-access", false, ["default"])).toBe("default");
     expect(mode("auto-accept-edits")).toBe("default");
     expect(mode("supervised", true)).toBe("default");
     expect(protocol.availableModesFromSessionSetup({ modes: { availableModes: [

@@ -49,6 +49,7 @@ pub mod store;
 pub mod time;
 pub mod tool;
 pub mod transcript;
+pub mod trash;
 pub mod turn_lifecycle;
 pub mod usage;
 pub mod user_links;

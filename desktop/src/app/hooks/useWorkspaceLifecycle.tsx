@@ -944,6 +944,7 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         const scratchDir = await invoke<string>("control_attach_worker", {
           leadId: run.leadId,
           sessionId: task.sessionId,
+          cwd: checkoutCwd,
         });
         const existing = sessionsRef.current.find(
           (session) => session.id === task.sessionId,
