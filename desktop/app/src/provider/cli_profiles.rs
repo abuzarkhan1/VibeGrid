@@ -146,9 +146,13 @@ type ProfileEnv = (Vec<(&'static str, String)>, &'static [&'static str]);
 /// the profile's own login wins over an inherited key.
 fn env_entries(provider: Kind, profile_dir: &Path) -> Option<ProfileEnv> {
     let (dirs, cleared) = crate::accounts::profile_env(provider)?;
-    let value = profile_dir.to_string_lossy().into_owned();
     Some((
-        dirs.iter().map(|name| (*name, value.clone())).collect(),
+        dirs.iter()
+            .map(|name| {
+                let dir = crate::accounts::profile_env_dir(provider, name, profile_dir);
+                (*name, dir.to_string_lossy().into_owned())
+            })
+            .collect(),
         cleared,
     ))
 }
@@ -389,8 +393,10 @@ mod tests {
         assert!(grok.contains("unset XAI_API_KEY GROK_CODE_XAI_API_KEY"));
         let opencode =
             shim_script(Kind::OpenCode, Path::new("/data/opencode"), "opencode").unwrap();
-        assert!(opencode.contains("export XDG_DATA_HOME='/data/opencode'"));
-        assert!(opencode.contains("export XDG_STATE_HOME='/data/opencode'"));
+        assert!(opencode.contains("export XDG_DATA_HOME='/data/opencode/data'"));
+        assert!(opencode.contains("export XDG_CONFIG_HOME='/data/opencode/config'"));
+        assert!(opencode.contains("export XDG_CACHE_HOME='/data/opencode/cache'"));
+        assert!(opencode.contains("export XDG_STATE_HOME='/data/opencode/state'"));
         assert!(opencode.contains("unset OPENCODE_AUTH_CONTENT OPENCODE_CONFIG_CONTENT"));
         let kimi = shim_script(Kind::Kimi, Path::new("/data/kimi"), "kimi").unwrap();
         assert!(kimi.contains("export KIMI_CODE_HOME='/data/kimi'"));

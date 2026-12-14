@@ -43,7 +43,7 @@ export async function probeProviderAuthStatus(
 }
 
 const POLL_INTERVAL_MS = 2_000;
-const WATCH_TIMEOUT_MS = 10 * 60_000;
+export const PROVIDER_AUTH_TIMEOUT_MS = 10 * 60_000;
 
 type WatchOptions = {
   intervalMs?: number;
@@ -66,7 +66,7 @@ export function watchProviderAuthStatus(
 ): () => void {
   const {
     intervalMs = POLL_INTERVAL_MS,
-    timeoutMs = WATCH_TIMEOUT_MS,
+    timeoutMs = PROVIDER_AUTH_TIMEOUT_MS,
     probe = probeProviderAuthStatus,
   } = options;
   let stopped = false;

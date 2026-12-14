@@ -33,9 +33,9 @@ test("lists new provider accounts and skips probes they cannot answer", async ({
   for (const group of [
     "claude",
     "codex",
+    "devin",
     "grok",
     "opencode",
-    "devin",
     "kimi",
     "minimax",
   ]) {
@@ -89,8 +89,11 @@ test("adds a Kimi account from the profile terminal with manual confirmation", a
 
   const dialog = page.getByRole("dialog", { name: "Sign in to Kimi Code" });
   await expect(dialog).toBeVisible();
+  // Kimi has no CLI login subcommand: the copy must tell the user to type
+  // /login in its TUI and explain that confirmation is manual.
+  await expect(dialog.getByText("/login", { exact: true })).toBeVisible();
   await expect(
-    dialog.getByText(/confirm once the provider shows you are signed in/),
+    dialog.getByText(/confirm once the terminal shows you are signed in/),
   ).toBeVisible();
   // Kimi signs in from its own TUI, so only the profile command is typed.
   await expect

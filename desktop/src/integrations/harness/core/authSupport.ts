@@ -51,6 +51,15 @@ export function harnessTerminalLoginArgs(
   );
 }
 
+/**
+ * True when the CLI has no sign-in subcommand and the terminal only opens its
+ * TUI, where the user must type `/login` themselves (Kimi Code).
+ */
+export function harnessTerminalLoginUsesTui(harness: HarnessId): boolean {
+  const args = harnessTerminalLoginArgs(harness);
+  return args != null && args.length === 0;
+}
+
 /** True when a provider error is asking the user to authenticate again. */
 export function isHarnessAuthError(message: string): boolean {
   return [

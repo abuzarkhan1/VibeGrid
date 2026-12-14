@@ -26,7 +26,7 @@ import {
   resetHarnessLoginState,
   supportsHarnessLogin,
 } from "./auth";
-import { harnessTerminalLoginArgs } from "./authSupport";
+import { harnessTerminalLoginArgs, harnessTerminalLoginUsesTui } from "./authSupport";
 
 beforeEach(() => {
   resetHarnessLoginState();
@@ -51,6 +51,9 @@ describe("harness login", () => {
     expect(harnessTerminalLoginArgs("opencode")).toEqual(["auth", "login"]);
     expect(harnessTerminalLoginArgs("minimax")).toEqual(["login"]);
     expect(harnessTerminalLoginArgs("kimi")).toEqual([]);
+    expect(harnessTerminalLoginUsesTui("kimi")).toBe(true);
+    expect(harnessTerminalLoginUsesTui("opencode")).toBe(false);
+    expect(harnessTerminalLoginUsesTui("commandcode")).toBe(false);
     expect(harnessTerminalLoginArgs("cursor")).toEqual(["login"]);
     expect(harnessTerminalLoginArgs("commandcode")).toBeNull();
     // Browser sign-in stays restricted to CLIs with a non-interactive flow.

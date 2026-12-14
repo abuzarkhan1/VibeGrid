@@ -130,11 +130,12 @@ describe("sign-in terminal dialog", () => {
         command,
         onSignedIn,
         pollIntervalMs: 10,
-        timeoutMs: 30,
+        timeoutMs: 60_000,
       });
       const terminal = terminals.at(-1);
       expect(terminal?.initialInput).toBe(initialInput);
-      // No provider auth-status polling or timeout for these CLIs.
+      // No provider auth-status polling for these CLIs; they wait for manual
+      // confirmation until the dialog timeout.
       expect(
         vi
           .mocked(invoke)
@@ -160,4 +161,42 @@ describe("sign-in terminal dialog", () => {
       ]);
     },
   );
+
+  it("times out manual sign-in providers and disables confirmation", async () => {
+    const onSignedIn = vi.fn();
+    await render({
+      provider: "kimi",
+      command: "kimi-work",
+      onSignedIn,
+      timeoutMs: 30,
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(document.body.textContent?.toLowerCase()).toContain("timed out");
+    expect(trackProviderAuth).toHaveBeenCalledWith(
+      "kimi",
+      "provider_sign_in_timed_out",
+    );
+    const confirm = [...document.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("I've finished signing in"),
+    ) as HTMLButtonElement | undefined;
+    expect(confirm?.disabled).toBe(true);
+    await act(async () => confirm?.click());
+    expect(onSignedIn).not.toHaveBeenCalled();
+  });
+
+  it("tells Kimi users to type /login in the terminal", async () => {
+    await render({ provider: "kimi", command: "kimi-work" });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("/login");
+    expect(text).toContain("Type");
+    expect(text).toContain("Kimi");
+  });
+
+  it("says VibeGrid cannot verify providers without a status probe", async () => {
+    await render({ provider: "opencode", command: "opencode-work" });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("cannot check this provider's sign-in automatically");
+  });
 });

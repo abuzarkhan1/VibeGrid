@@ -54,6 +54,8 @@ pub const PROVIDERS: [Kind; 7] = [
 /// - Grok: `GROK_HOME` (`~/.grok/README.md`, default `~/.grok`; auth in `auth.json`).
 /// - OpenCode: XDG base dirs (`$XDG_DATA_HOME/opencode/auth.json`,
 ///   `$XDG_CONFIG_HOME/opencode`, state/cache), as read by the installed CLI.
+///   Each XDG variable points at its own subdirectory of the profile root so
+///   data, config, cache and state cannot collide.
 /// - Kimi Code: `KIMI_CODE_HOME` relocates the data root including OAuth credentials.
 /// - MiniMax Code: `MINIMAX_DATA_DIR` (legacy `MAVIS_DATA_DIR`), auth under `<data>/auth`.
 pub fn profile_env(
@@ -91,6 +93,23 @@ pub fn profile_env(
             &["MINIMAX_API_KEY"],
         )),
         _ => None,
+    }
+}
+/// The directory a profile environment variable scopes. Most providers keep
+/// everything in the profile root; OpenCode's XDG variables get separate
+/// subdirectories so its data, config, cache and state stay distinct.
+pub fn profile_env_dir(kind: Kind, name: &str, root: &Path) -> PathBuf {
+    let subdir = match (kind, name) {
+        (Kind::OpenCode, "XDG_DATA_HOME") => "data",
+        (Kind::OpenCode, "XDG_CONFIG_HOME") => "config",
+        (Kind::OpenCode, "XDG_CACHE_HOME") => "cache",
+        (Kind::OpenCode, "XDG_STATE_HOME") => "state",
+        _ => "",
+    };
+    if subdir.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(subdir)
     }
 }
 fn default_id() -> String {
@@ -191,7 +210,7 @@ impl Profile {
             return Err("Provider account profiles are not supported for this provider".into());
         };
         for name in dirs {
-            command.env(name, &dir);
+            command.env(name, profile_env_dir(kind, name, &dir));
         }
         for name in cleared {
             command.env_remove(name);

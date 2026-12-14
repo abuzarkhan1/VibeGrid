@@ -76,13 +76,11 @@ fn isolated_profiles_override_environment_and_cannot_escape_their_root() {
         command.env(secret, "fixture");
         profile.apply(kind, &mut command).unwrap();
         let env: HashMap<_, _> = command.get_envs().collect();
+        let dir = profile.directory(kind).unwrap().unwrap();
+        let expected = profile_env_dir(kind, home, &dir);
         assert_eq!(
             env[std::ffi::OsStr::new(home)],
-            profile
-                .directory(kind)
-                .unwrap()
-                .as_deref()
-                .map(Path::as_os_str),
+            Some(expected.as_os_str()),
             "{home}"
         );
         assert_eq!(env[std::ffi::OsStr::new(secret)], None, "{secret}");
@@ -338,11 +336,31 @@ fn additional_providers_list_accounts_and_isolate_named_profiles() {
         let env: HashMap<_, _> = command.get_envs().collect();
         let (vars, _) = profile_env(kind).unwrap();
         for name in vars {
+            let expected = profile_env_dir(kind, name, &dir);
             assert_eq!(
                 env[std::ffi::OsStr::new(name)],
-                Some(dir.as_os_str()),
+                Some(expected.as_os_str()),
                 "{name}"
             );
+        }
+        if kind == Kind::OpenCode {
+            let scoped: std::collections::HashSet<_> = vars
+                .iter()
+                .map(|name| env[std::ffi::OsStr::new(name)].unwrap().to_owned())
+                .collect();
+            assert_eq!(scoped.len(), 4, "OpenCode XDG dirs must stay distinct");
+            for (name, subdir) in [
+                ("XDG_DATA_HOME", "data"),
+                ("XDG_CONFIG_HOME", "config"),
+                ("XDG_CACHE_HOME", "cache"),
+                ("XDG_STATE_HOME", "state"),
+            ] {
+                assert_eq!(
+                    env[std::ffi::OsStr::new(name)],
+                    Some(dir.join(subdir).as_os_str()),
+                    "{name}"
+                );
+            }
         }
         profile.remove_credentials(kind).unwrap();
         assert!(!dir.exists());

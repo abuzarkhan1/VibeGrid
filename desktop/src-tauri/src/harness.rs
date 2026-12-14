@@ -1235,7 +1235,29 @@ pub(crate) fn provider_account_dir(
             dir.display()
         )
     })?;
+    restrict_account_dir(&dir).map_err(|error| {
+        format!(
+            "Could not secure the {provider} account directory {}: {error}",
+            dir.display()
+        )
+    })?;
     Ok(Some(dir))
+}
+
+/// Account directories hold provider credentials, so keep them owner-only as
+/// soon as they exist (the same mode `Profile::apply` enforces).
+fn restrict_account_dir(dir: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
 }
 
 pub(crate) fn provider_account_path(
@@ -3756,6 +3778,20 @@ mod tests {
         let merged =
             merge_windows_path_entries([r"C:\Profile\bin", r"C:\Machine\bin", r"C:\Profile\bin"]);
         assert_eq!(merged, r"C:\Profile\bin;C:\Machine\bin");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn account_directories_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("vibegrid-account-dir-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        restrict_account_dir(&dir).unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

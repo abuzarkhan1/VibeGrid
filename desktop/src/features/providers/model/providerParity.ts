@@ -32,6 +32,9 @@ export const PROVIDER_PARITY = {
     accounts: true,
     accountProfiles: true,
   },
+  // Cursor stores its session in the shared cursor-agent config/OS keychain
+  // with no verified profile-directory override, so named accounts cannot
+  // isolate credentials; only the default login is offered.
   cursor: {
     forkMode: "seeded",
     steering: true,
@@ -102,6 +105,8 @@ export const PROVIDER_PARITY = {
     accounts: true,
     accountProfiles: true,
   },
+  // Command Code keeps credentials in a shared home directory with no verified
+  // profile-directory override, so multiple accounts cannot be isolated.
   commandcode: {
     forkMode: "seeded",
     steering: false,
@@ -162,16 +167,24 @@ type ProvidersWith<Capability extends keyof ProviderParity> = {
     : never;
 }[HarnessId];
 
-export const PROVIDER_ACCOUNT_PROVIDERS = (
-  Object.keys(PROVIDER_PARITY) as HarnessId[]
-).filter(
-  (provider): provider is ProvidersWith<"accounts"> =>
-    PROVIDER_PARITY[provider].accounts,
-);
+// Ordered to match `accounts::PROVIDERS` in desktop/app/src/accounts.rs so the
+// settings list, shim assignment and native account book agree. The parity
+// test guards membership, order and the native roster.
+export const PROVIDER_ACCOUNT_PROVIDERS = [
+  "claude",
+  "codex",
+  "devin",
+  "grok",
+  "opencode",
+  "kimi",
+  "minimax",
+] as const satisfies readonly ProvidersWith<"accounts">[];
 
-export const PROVIDER_ACCOUNT_PROFILE_PROVIDERS = (
-  Object.keys(PROVIDER_PARITY) as HarnessId[]
-).filter(
-  (provider): provider is ProvidersWith<"accountProfiles"> =>
-    PROVIDER_PARITY[provider].accountProfiles,
-);
+export const PROVIDER_ACCOUNT_PROFILE_PROVIDERS = [
+  "claude",
+  "codex",
+  "grok",
+  "opencode",
+  "kimi",
+  "minimax",
+] as const satisfies readonly ProvidersWith<"accountProfiles">[];

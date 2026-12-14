@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   projectFoldersSessionIssue,
@@ -199,9 +201,9 @@ describe("provider parity drift", () => {
     expect(PROVIDER_ACCOUNT_PROVIDERS).toEqual([
       "claude",
       "codex",
+      "devin",
       "grok",
       "opencode",
-      "devin",
       "kimi",
       "minimax",
     ]);
@@ -221,6 +223,32 @@ describe("provider parity drift", () => {
         EXPECTED_PARITY[id].accountProfiles,
       );
     }
+  });
+
+  it("keeps the TS account rosters aligned with the native account providers", () => {
+    const source = readFileSync(
+      fileURLToPath(new URL("../../../../app/src/accounts.rs", import.meta.url)),
+      "utf8",
+    );
+    const providersBlock =
+      /pub const PROVIDERS: \[Kind; \d+\] = \[([\s\S]*?)\];/.exec(source)?.[1];
+    expect(providersBlock).toBeTruthy();
+    const nativeProviders = [...providersBlock!.matchAll(/Kind::(\w+)/g)].map(
+      (match) => match[1].toLowerCase(),
+    );
+    expect(nativeProviders).toEqual([...PROVIDER_ACCOUNT_PROVIDERS]);
+
+    const profilesBlock =
+      /pub fn supports_profiles\(kind: Kind\) -> bool \{([\s\S]*?)\n\}/.exec(
+        source,
+      )?.[1];
+    expect(profilesBlock).toBeTruthy();
+    const nativeProfiles = [...profilesBlock!.matchAll(/Kind::(\w+)/g)]
+      .map((match) => match[1].toLowerCase())
+      .sort();
+    expect(nativeProfiles).toEqual(
+      [...PROVIDER_ACCOUNT_PROFILE_PROVIDERS].sort(),
+    );
   });
 
   it("keeps adapter-native forking distinct from seeded session forks", () => {

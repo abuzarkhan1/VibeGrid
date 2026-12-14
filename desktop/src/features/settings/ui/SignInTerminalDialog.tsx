@@ -5,10 +5,12 @@ import { homeDir } from "../../../platform/tauri/fs";
 import {
   harnessLoginArgs,
   harnessTerminalLoginArgs,
+  harnessTerminalLoginUsesTui,
 } from "../../../integrations/harness/core/authSupport";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { TerminalView } from "../../terminal/ui/TerminalView";
 import {
+  PROVIDER_AUTH_TIMEOUT_MS,
   supportsAuthStatus,
   watchProviderAuthStatus,
 } from "../../providers/model/providerAuthStatus";
@@ -52,6 +54,7 @@ export function SignInTerminalDialog({
     harnessTerminalLoginArgs(provider) ?? harnessLoginArgs(provider) ?? ["login"];
   // An empty argument list means the CLI signs in from its own TUI (Kimi's
   // `/login`), so the profile command alone is typed into the terminal.
+  const usesTui = harnessTerminalLoginUsesTui(provider);
   const initialInput =
     loginArgs.length > 0
       ? `${command} ${loginArgs.join(" ")}\r`
@@ -78,20 +81,29 @@ export function SignInTerminalDialog({
       opened.current = true;
       trackProviderAuth(provider, "provider_sign_in_opened");
     }
-    if (!autoConfirms) return;
-    const stop = watchProviderAuthStatus(
-      provider,
-      accountId,
-      {
-        onSignedIn: () => { trackProviderAuth(provider, "provider_sign_in_confirmed"); onSignedInRef.current(); },
-        onTimeout: () => { trackProviderAuth(provider, "provider_sign_in_timed_out"); setTimedOut(true); },
-      },
-      { intervalMs: pollIntervalMs, timeoutMs },
-    );
-    return stop;
+    if (autoConfirms) {
+      const stop = watchProviderAuthStatus(
+        provider,
+        accountId,
+        {
+          onSignedIn: () => { trackProviderAuth(provider, "provider_sign_in_confirmed"); onSignedInRef.current(); },
+          onTimeout: () => { trackProviderAuth(provider, "provider_sign_in_timed_out"); setTimedOut(true); },
+        },
+        { intervalMs: pollIntervalMs, timeoutMs },
+      );
+      return stop;
+    }
+    // Providers without a status probe rely on the user's confirmation, but
+    // the dialog still expires so an abandoned sign-in cannot linger forever.
+    const timer = window.setTimeout(() => {
+      trackProviderAuth(provider, "provider_sign_in_timed_out");
+      setTimedOut(true);
+    }, timeoutMs ?? PROVIDER_AUTH_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
   }, [provider, accountId, pollIntervalMs, timeoutMs, autoConfirms]);
 
   const confirmSignedIn = () => {
+    if (timedOut) return;
     trackProviderAuth(provider, "provider_sign_in_confirmed");
     onSignedInRef.current();
   };
@@ -130,10 +142,17 @@ export function SignInTerminalDialog({
                 Finish the sign-in for “{label}” in the terminal below. This
                 window closes on its own once the provider confirms the session.
               </>
+            ) : usesTui ? (
+              <>
+                The {HARNESS_TITLE[provider]} terminal opens below. Type{" "}
+                <code>/login</code> there and finish signing in for “{label}”,
+                then confirm once the terminal shows you are signed in.
+              </>
             ) : (
               <>
-                Finish the sign-in for “{label}” in the terminal below, then
-                confirm once the provider shows you are signed in.
+                Finish the sign-in for “{label}” in the terminal below. VibeGrid
+                cannot check this provider&apos;s sign-in automatically, so
+                confirm once the terminal shows you are signed in.
               </>
             )}
           </p>
@@ -164,8 +183,9 @@ export function SignInTerminalDialog({
           {!autoConfirms ? (
             <button
               type="button"
+              disabled={timedOut}
               onClick={confirmSignedIn}
-              className="rounded-md bg-content px-3 py-1.5 text-[12px] font-medium text-background-base transition-[background-color,transform] duration-150 hover:bg-content/85 active:scale-[0.97]"
+              className="rounded-md bg-content px-3 py-1.5 text-[12px] font-medium text-background-base transition-[background-color,transform] duration-150 hover:bg-content/85 active:scale-[0.97] disabled:opacity-50"
             >
               I&apos;ve finished signing in
             </button>
