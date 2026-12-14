@@ -258,4 +258,51 @@ describe("provider accounts", () => {
       renameProviderAccount("codex", "account-work", "Work", "")?.cliAlias,
     ).toBeUndefined();
   });
+
+  it("supports named profiles for the additional profile-backed providers", () => {
+    for (const provider of ["grok", "opencode", "kimi", "minimax"] as const) {
+      expect(supportsAccountProfiles(provider), provider).toBe(true);
+      const account = {
+        id: `account-${provider}`,
+        provider,
+        label: "Work",
+      };
+      saveProviderAccount(account);
+      expect(providerAccounts(provider).map((entry) => entry.id)).toEqual([
+        DEFAULT_PROVIDER_ACCOUNT_ID,
+        account.id,
+      ]);
+      expect(providerAccounts(provider)[1]?.label).toBe("Work");
+      selectProviderAccount(provider, "/repo", account.id);
+      expect(selectedProviderAccountId(provider, "/repo")).toBe(account.id);
+      expect(
+        renameProviderAccount(provider, account.id, "Studio")?.label,
+      ).toBe("Studio");
+      expect(removeProviderAccount(provider, account.id)).toBe(true);
+      expect(providerAccounts(provider)).toHaveLength(1);
+      expect(selectedProviderAccountId(provider, "/repo")).toBe(
+        DEFAULT_PROVIDER_ACCOUNT_ID,
+      );
+    }
+  });
+
+  it("ignores stale stored accounts for providers without profile support", () => {
+    localStorage.setItem(
+      "vibegrid.providerAccounts.v1",
+      JSON.stringify({
+        cursor: [{ id: "account-old", provider: "cursor", label: "Old" }],
+        commandcode: [
+          { id: "account-old", provider: "commandcode", label: "Old" },
+        ],
+      }),
+    );
+    expect(supportsAccountProfiles("cursor")).toBe(false);
+    expect(supportsAccountProfiles("commandcode")).toBe(false);
+    expect(providerAccounts("cursor").map((account) => account.id)).toEqual([
+      DEFAULT_PROVIDER_ACCOUNT_ID,
+    ]);
+    expect(
+      providerAccounts("commandcode").map((account) => account.id),
+    ).toEqual([DEFAULT_PROVIDER_ACCOUNT_ID]);
+  });
 });

@@ -119,7 +119,7 @@ const providers = [
 ] as const;
 
 describe.each(providers)("$id lifecycle", (provider) => {
-  beforeEach(() => { mock.sent.length = 0; mock.fail.clear(); mock.silent.clear(); mock.autoPrompt = false; mock.busy = false; mock.setupModes = null; mock.promptStop = "end_turn"; mock.blockWrites = false; mock.setupConfigOptions = null; mock.setConfigResult = null; });
+  beforeEach(() => { mock.sent.length = 0; mock.spawn.mockClear(); mock.fail.clear(); mock.silent.clear(); mock.autoPrompt = false; mock.busy = false; mock.setupModes = null; mock.promptStop = "end_turn"; mock.blockWrites = false; mock.setupConfigOptions = null; mock.setConfigResult = null; });
   afterEach(async () => { await provider.forget("thread"); resetHarnessModelOverlays(); });
   it("releases an outstanding question when the session stops", async () => {
     const events: HarnessEvent[] = [];
@@ -188,5 +188,85 @@ describe.each(providers)("$id lifecycle", (provider) => {
     mock.listeners.get(key)!(JSON.stringify({jsonrpc:"2.0",id:prompt.id,result:{stopReason:"end_turn"}}));
     await turn;
     expect(events.some((e) => e.type === "question.resolved")).toBe(true);
+  });
+});
+
+describe.each([
+  { id: "kimi", send: kimi.sendKimiTurn, stop: kimi.stopKimiSession, forget: kimi.forgetKimiSession, bind: kimi.bindKimiSession, binary: "/fake/kimi" },
+  { id: "minimax", send: minimax.sendMinimaxTurn, stop: minimax.stopMinimaxSession, forget: minimax.forgetMinimaxSession, bind: minimax.bindMinimaxSession, binary: "/fake/mcode" },
+] as const)("$id account binding", (provider) => {
+  it("spawns under the selected account and resumes only within it", async () => {
+    mock.autoPrompt = true;
+    mock.spawn.mockClear();
+    mock.sent.length = 0;
+    const sessionId = `acct-${provider.id}`;
+    const input = {
+      sessionId,
+      cwd: "/repo",
+      model: `${provider.id}:m1`,
+      runtimeMode: "supervised" as const,
+      text: "hello",
+      onEvent: () => {},
+    };
+    try {
+      await provider.send({ ...input, providerAccountId: "account-work" });
+      expect(mock.spawn).toHaveBeenCalledWith(
+        expect.stringMatching(new RegExp(`^${sessionId}#`)),
+        provider.binary,
+        ["acp"],
+        "/repo",
+        { provider: provider.id, id: "account-work" },
+        provider.id,
+      );
+      await provider.stop(sessionId);
+
+      // Another account starts a fresh provider session, never the old one.
+      mock.spawn.mockClear();
+      mock.sent.length = 0;
+      await provider.send({ ...input, providerAccountId: "account-personal" });
+      expect(mock.spawn).toHaveBeenCalledWith(
+        expect.any(String),
+        provider.binary,
+        ["acp"],
+        "/repo",
+        { provider: provider.id, id: "account-personal" },
+        provider.id,
+      );
+      expect(
+        mock.sent.some(
+          (message) =>
+            message.method === "session/resume" ||
+            message.method === "session/load",
+        ),
+      ).toBe(false);
+      expect(
+        mock.sent.some((message) => message.method === "session/new"),
+      ).toBe(true);
+      await provider.stop(sessionId);
+
+      // A bound provider session resumes under the account it belongs to.
+      provider.bind(sessionId, "provider-session", "/repo", "account-work");
+      mock.sent.length = 0;
+      await provider.send({ ...input, providerAccountId: "account-work" });
+      expect(
+        mock.sent.find((message) => message.method === "session/resume")
+          ?.params,
+      ).toMatchObject({ sessionId: "provider-session" });
+      await provider.stop(sessionId);
+
+      // The same binding is ignored under a different account.
+      provider.bind(sessionId, "provider-session", "/repo", "account-work");
+      mock.sent.length = 0;
+      await provider.send({ ...input, providerAccountId: "account-personal" });
+      expect(
+        mock.sent.some(
+          (message) =>
+            message.method === "session/resume" ||
+            message.method === "session/load",
+        ),
+      ).toBe(false);
+    } finally {
+      await provider.forget(sessionId);
+    }
   });
 });

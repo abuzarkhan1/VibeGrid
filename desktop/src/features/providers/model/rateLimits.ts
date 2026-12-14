@@ -2,6 +2,20 @@ import { asRecord } from "../../../integrations/harness/providers/codex/codexPro
 
 export type RateLimitProvider = "claude" | "codex" | "opencode" | "devin";
 
+/** Providers whose usage windows VibeGrid can read from a CLI or API. */
+export const RATE_LIMIT_PROVIDERS: readonly RateLimitProvider[] = [
+  "claude",
+  "codex",
+  "opencode",
+  "devin",
+];
+
+export function supportsRateLimitUsage(
+  provider: string,
+): provider is RateLimitProvider {
+  return (RATE_LIMIT_PROVIDERS as readonly string[]).includes(provider);
+}
+
 export type RateLimitStatus =
   "idle" | "fetching" | "ok" | "error" | "unavailable";
 

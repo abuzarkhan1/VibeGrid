@@ -4,6 +4,7 @@ import {
   loadRateLimits,
   useCachedRateLimits,
 } from "../../providers/model/rateLimitsCache";
+import type { RateLimitProvider } from "../../providers/model/rateLimits";
 import {
   accountUsageKey,
   useProviderAccountUsage,
@@ -67,7 +68,9 @@ export function UsagePage() {
     setRefreshing(true);
     const jobs: Promise<unknown>[] = providerAccounts("claude")
       .concat(providerAccounts("codex"), providerAccounts("devin"))
-      .map((account) => loadRateLimits(account.provider, account.id, true));
+      .map((account) =>
+        loadRateLimits(account.provider as RateLimitProvider, account.id, true),
+      );
     jobs.push(loadRateLimits("opencode", "default", true));
     const run = Promise.allSettled(jobs).finally(() => {
       inflight.current = null;

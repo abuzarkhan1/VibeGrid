@@ -25,6 +25,32 @@ export function harnessLoginArgs(harness: HarnessId): readonly string[] | null {
   return LOGIN_ARGS[harness] ?? null;
 }
 
+/**
+ * Commands typed into an embedded profile terminal during account creation.
+ * Unlike LOGIN_ARGS these may prompt on the TTY and are not offered as a
+ * one-click browser sign-in. Verified against each CLI's own help:
+ * `opencode auth login` and `mcode login`; Kimi has no CLI sign-in command, so
+ * an empty list opens its TUI where the user runs `/login` (the same flow its
+ * auth help documents).
+ */
+const TERMINAL_LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
+  claude: ["auth", "login"],
+  codex: ["login"],
+  grok: ["login", "--oauth"],
+  opencode: ["auth", "login"],
+  minimax: ["login"],
+  kimi: [],
+};
+
+/** Terminal sign-in arguments for a profile command, or null if unsupported. */
+export function harnessTerminalLoginArgs(
+  harness: HarnessId,
+): readonly string[] | null {
+  return (
+    TERMINAL_LOGIN_ARGS[harness] ?? LOGIN_ARGS[harness] ?? null
+  );
+}
+
 /** True when a provider error is asking the user to authenticate again. */
 export function isHarnessAuthError(message: string): boolean {
   return [

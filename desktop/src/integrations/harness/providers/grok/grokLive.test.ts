@@ -1,12 +1,15 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const sent: string[] = [];
+const spawnCalls: unknown[][] = [];
 let onLine: ((line: string) => void) | undefined;
 let onExit: ((code: number | null) => void) | undefined;
 
 vi.mock("../../core/child", () => ({
   resolveGrokBinary: async () => ({ path: "/fake/grok" }),
-  spawnChild: async () => undefined,
+  spawnChild: async (...args: unknown[]) => {
+    spawnCalls.push(args);
+  },
   killChild: async () => undefined,
   unwatchChild: () => undefined,
   watchChild: (
@@ -86,6 +89,7 @@ async function handshake() {
 describe("grok live turn sequence", () => {
   beforeEach(() => {
     sent.length = 0;
+    spawnCalls.length = 0;
   });
 
   it("authenticates, selects the model, and prompts", async () => {
@@ -303,5 +307,79 @@ describe("grok live turn sequence", () => {
     reply(request.id, {});
     await compact;
     await stopGrokSession("t4");
+  });
+
+  it("spawns under the selected account and starts fresh when it changes", async () => {
+    const base = {
+      sessionId: "t-acct",
+      cwd: "/repo",
+      model: "grok:grok-4.6",
+      runtimeMode: "supervised" as const,
+      attachments: [],
+    };
+    try {
+      const first = sendGrokTurn({
+        ...base,
+        providerAccountId: "account-work",
+        text: "hey",
+        onEvent: () => undefined,
+      });
+      await handshake();
+      await waitFor(
+        () => parse().some((message) => message.method === "session/prompt"),
+        "prompt",
+      );
+      reply(parse().find((message) => message.method === "session/prompt")!.id, {
+        stopReason: "end_turn",
+      });
+      await first;
+      expect(spawnCalls[0]?.slice(0, 5)).toEqual([
+        "t-acct",
+        "/fake/grok",
+        expect.any(Array),
+        "/repo",
+        { provider: "grok", id: "account-work" },
+      ]);
+
+      // Switching accounts recycles the live child and never resumes the
+      // previous account's provider session.
+      sent.length = 0;
+      const second = sendGrokTurn({
+        ...base,
+        providerAccountId: "account-personal",
+        text: "again",
+        onEvent: () => undefined,
+      });
+      await waitFor(() => spawnCalls.length === 2, "account respawn");
+      await handshake();
+      expect(
+        sent.some(
+          (line) => {
+            const message = JSON.parse(line) as { method?: string };
+            return (
+              message.method === "session/resume" ||
+              message.method === "session/load"
+            );
+          },
+        ),
+      ).toBe(false);
+      expect(parse().some((message) => message.method === "session/new")).toBe(
+        true,
+      );
+      expect(spawnCalls[1]?.[4]).toEqual({
+        provider: "grok",
+        id: "account-personal",
+      });
+      await waitFor(
+        () => parse().some((message) => message.method === "session/prompt"),
+        "second prompt",
+      );
+      reply(parse().find((message) => message.method === "session/prompt")!.id, {
+        stopReason: "end_turn",
+      });
+      await second;
+    } finally {
+      await stopGrokSession("t-acct");
+    }
   });
 });

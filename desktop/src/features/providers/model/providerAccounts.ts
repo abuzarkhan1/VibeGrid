@@ -27,7 +27,10 @@ export function sameProviderAccountId(
 }
 
 /** Providers listed under Accounts, each with at least its CLI's own login. */
-export { PROVIDER_ACCOUNT_PROVIDERS };
+export {
+  PROVIDER_ACCOUNT_PROVIDERS,
+  PROFILE_PROVIDERS as PROVIDER_ACCOUNT_PROFILE_PROVIDERS,
+};
 
 export type ProviderAccountProvider =
   (typeof PROVIDER_ACCOUNT_PROVIDERS)[number];

@@ -32,7 +32,67 @@ pub fn set_claude_entrypoint(on: bool) {
 pub fn claude_entrypoint() -> bool {
     CLAUDE_ENTRYPOINT.load(std::sync::atomic::Ordering::Relaxed)
 }
-pub const PROVIDERS: [Kind; 3] = [Kind::Claude, Kind::Codex, Kind::Devin];
+/// Providers whose accounts VibeGrid lists. Named profiles require a verified
+/// config/data-dir override (see `profile_env`); the rest offer only the
+/// provider's own default login.
+pub const PROVIDERS: [Kind; 7] = [
+    Kind::Claude,
+    Kind::Codex,
+    Kind::Devin,
+    Kind::Grok,
+    Kind::OpenCode,
+    Kind::Kimi,
+    Kind::Minimax,
+];
+
+/// The environment variables that scope a provider profile, and the credential
+/// variables cleared so the profile's own login wins over an inherited key.
+///
+/// Verified sources:
+/// - Claude: `CLAUDE_CONFIG_DIR` + `CLAUDE_SECURESTORAGE_CONFIG_DIR` (macOS Keychain).
+/// - Codex: `CODEX_HOME`.
+/// - Grok: `GROK_HOME` (`~/.grok/README.md`, default `~/.grok`; auth in `auth.json`).
+/// - OpenCode: XDG base dirs (`$XDG_DATA_HOME/opencode/auth.json`,
+///   `$XDG_CONFIG_HOME/opencode`, state/cache), as read by the installed CLI.
+/// - Kimi Code: `KIMI_CODE_HOME` relocates the data root including OAuth credentials.
+/// - MiniMax Code: `MINIMAX_DATA_DIR` (legacy `MAVIS_DATA_DIR`), auth under `<data>/auth`.
+pub fn profile_env(
+    kind: Kind,
+) -> Option<(&'static [&'static str], &'static [&'static str])> {
+    match kind {
+        Kind::Claude => Some((
+            &["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"],
+            &[
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_AUTH_TOKEN",
+                "CLAUDE_CODE_OAUTH_TOKEN",
+            ],
+        )),
+        Kind::Codex => Some((
+            &["CODEX_HOME"],
+            &["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
+        )),
+        Kind::Grok => Some((
+            &["GROK_HOME"],
+            &["XAI_API_KEY", "GROK_CODE_XAI_API_KEY"],
+        )),
+        Kind::OpenCode => Some((
+            &[
+                "XDG_DATA_HOME",
+                "XDG_CONFIG_HOME",
+                "XDG_CACHE_HOME",
+                "XDG_STATE_HOME",
+            ],
+            &["OPENCODE_AUTH_CONTENT", "OPENCODE_CONFIG_CONTENT"],
+        )),
+        Kind::Kimi => Some((&["KIMI_CODE_HOME"], &["KIMI_API_KEY"])),
+        Kind::Minimax => Some((
+            &["MINIMAX_DATA_DIR", "MAVIS_DATA_DIR"],
+            &["MINIMAX_API_KEY"],
+        )),
+        _ => None,
+    }
+}
 fn default_id() -> String {
     DEFAULT.into()
 }
@@ -127,23 +187,14 @@ impl Profile {
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
                 .map_err(|e| e.to_string())?;
         }
-        match kind {
-            Kind::Claude => {
-                command
-                    .env("CLAUDE_CONFIG_DIR", &dir)
-                    .env("CLAUDE_SECURESTORAGE_CONFIG_DIR", &dir)
-                    .env_remove("ANTHROPIC_API_KEY")
-                    .env_remove("ANTHROPIC_AUTH_TOKEN")
-                    .env_remove("CLAUDE_CODE_OAUTH_TOKEN");
-            }
-            Kind::Codex => {
-                command
-                    .env("CODEX_HOME", &dir)
-                    .env_remove("OPENAI_API_KEY")
-                    .env_remove("CODEX_API_KEY")
-                    .env_remove("CODEX_ACCESS_TOKEN");
-            }
-            _ => unreachable!(),
+        let Some((dirs, cleared)) = profile_env(kind) else {
+            return Err("Provider account profiles are not supported for this provider".into());
+        };
+        for name in dirs {
+            command.env(name, &dir);
+        }
+        for name in cleared {
+            command.env_remove(name);
         }
         Ok(())
     }
@@ -178,7 +229,10 @@ pub fn home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 pub fn supports_profiles(kind: Kind) -> bool {
-    matches!(kind, Kind::Codex | Kind::Claude)
+    matches!(
+        kind,
+        Kind::Codex | Kind::Claude | Kind::Grok | Kind::OpenCode | Kind::Kimi | Kind::Minimax
+    )
 }
 pub fn supports_accounts(kind: Kind) -> bool {
     PROVIDERS.contains(&kind)

@@ -25,7 +25,7 @@ fn account_metadata_selection_and_removal_round_trip_without_credentials() {
     assert_eq!(book.list(Kind::Codex)[0].label, "Personal");
     assert!(book.remove(Kind::Codex, DEFAULT).is_err());
     assert!(book.add(Kind::Devin, "Second").is_err());
-    assert!(book.add(Kind::OpenCode, "Second").is_err());
+    assert!(book.add(Kind::Cursor, "Second").is_err());
     let store = Store::open(Path::new(":memory:")).unwrap();
     store.save_provider_accounts(&book).unwrap();
     let mut saved = store.provider_accounts().unwrap();
@@ -64,27 +64,28 @@ fn account_aliases_round_trip_and_clear_with_a_blank_value() {
 fn isolated_profiles_override_environment_and_cannot_escape_their_root() {
     let root = tempfile::tempdir().unwrap();
     let profile = Profile::new("work-1", root.path());
-    for kind in [Kind::Codex, Kind::Claude] {
+    for (kind, home, secret) in [
+        (Kind::Codex, "CODEX_HOME", "OPENAI_API_KEY"),
+        (Kind::Claude, "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"),
+        (Kind::Grok, "GROK_HOME", "XAI_API_KEY"),
+        (Kind::OpenCode, "XDG_DATA_HOME", "OPENCODE_AUTH_CONTENT"),
+        (Kind::Kimi, "KIMI_CODE_HOME", "KIMI_API_KEY"),
+        (Kind::Minimax, "MINIMAX_DATA_DIR", "MINIMAX_API_KEY"),
+    ] {
         let mut command = Command::new("provider");
-        command
-            .env("OPENAI_API_KEY", "fixture")
-            .env("ANTHROPIC_API_KEY", "fixture");
+        command.env(secret, "fixture");
         profile.apply(kind, &mut command).unwrap();
         let env: HashMap<_, _> = command.get_envs().collect();
-        let (home, secret) = if kind == Kind::Codex {
-            ("CODEX_HOME", "OPENAI_API_KEY")
-        } else {
-            ("CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY")
-        };
         assert_eq!(
             env[std::ffi::OsStr::new(home)],
             profile
                 .directory(kind)
                 .unwrap()
                 .as_deref()
-                .map(Path::as_os_str)
+                .map(Path::as_os_str),
+            "{home}"
         );
-        assert_eq!(env[std::ffi::OsStr::new(secret)], None);
+        assert_eq!(env[std::ffi::OsStr::new(secret)], None, "{secret}");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -271,6 +272,82 @@ for line in sys.stdin:
         )
         .unwrap();
         assert!(profile.identity(Kind::Codex).is_none());
+    }
+}
+
+#[test]
+fn additional_providers_list_accounts_and_isolate_named_profiles() {
+    assert_eq!(
+        PROVIDERS,
+        [
+            Kind::Claude,
+            Kind::Codex,
+            Kind::Devin,
+            Kind::Grok,
+            Kind::OpenCode,
+            Kind::Kimi,
+            Kind::Minimax,
+        ]
+    );
+    for kind in [
+        Kind::Grok,
+        Kind::OpenCode,
+        Kind::Kimi,
+        Kind::Minimax,
+    ] {
+        assert!(supports_accounts(kind));
+        assert!(supports_profiles(kind));
+        assert!(profile_env(kind).is_some());
+    }
+    for kind in [
+        Kind::Devin,
+        Kind::Cursor,
+        Kind::Pi,
+        Kind::Omp,
+        Kind::Fx,
+        Kind::Hermes,
+        Kind::Antigravity,
+        Kind::Commandcode,
+    ] {
+        assert!(!supports_profiles(kind));
+        assert!(profile_env(kind).is_none());
+    }
+    assert!(supports_accounts(Kind::Devin));
+    assert!(!supports_accounts(Kind::Cursor));
+    assert!(!supports_accounts(Kind::Commandcode));
+
+    let root = tempfile::tempdir().unwrap();
+    let mut book = Book::default();
+    for kind in [Kind::Grok, Kind::OpenCode, Kind::Kimi, Kind::Minimax] {
+        let work = book.add(kind, "Work").unwrap();
+        assert_eq!(work.provider, kind.id());
+        assert!(book.list(kind).iter().any(|a| a.id == work.id));
+        book.select(kind, "/project", &work.id).unwrap();
+        assert_eq!(book.selected(kind, "/project"), work.id);
+        book.set_alias(kind, &work.id, Some("vgwork")).unwrap();
+        assert_eq!(book.list(kind)[1].cli_alias.as_deref(), Some("vgwork"));
+        let profile = Profile::new(&work.id, root.path());
+        let dir = profile.directory(kind).unwrap().unwrap();
+        assert!(dir.ends_with(
+            Path::new("provider-accounts")
+                .join(kind.id())
+                .join(&work.id)
+        ));
+        let mut command = Command::new("provider");
+        profile.apply(kind, &mut command).unwrap();
+        let env: HashMap<_, _> = command.get_envs().collect();
+        let (vars, _) = profile_env(kind).unwrap();
+        for name in vars {
+            assert_eq!(
+                env[std::ffi::OsStr::new(name)],
+                Some(dir.as_os_str()),
+                "{name}"
+            );
+        }
+        profile.remove_credentials(kind).unwrap();
+        assert!(!dir.exists());
+        book.remove(kind, &work.id).unwrap();
+        assert_eq!(book.selected(kind, "/project"), DEFAULT);
     }
 }
 

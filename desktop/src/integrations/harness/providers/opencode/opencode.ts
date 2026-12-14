@@ -8,6 +8,7 @@ import type {
   TurnMetrics,
 } from "../../../../features/sessions/model/session";
 import { taskListFromToolInput } from "../../../../features/sessions/model/taskList";
+import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
 import {
   closeHarnessSse,
   execChild,
@@ -103,6 +104,7 @@ type Live = {
   client: OpenCodeClient;
   openCodeSessionId: string;
   cwd: string;
+  providerAccountId?: string;
   runtimeMode: RuntimeMode;
   planning: boolean;
   onEvent: (event: HarnessEvent) => void;
@@ -144,6 +146,7 @@ type Live = {
 type Resume = {
   sessionId: string;
   cwd: string;
+  providerAccountId?: string;
 };
 
 const SERVER_TIMEOUT_MS = 30_000;
@@ -435,17 +438,22 @@ export function bindOpenCodeSession(
   threadId: string,
   providerSessionId: string,
   cwd: string,
+  providerAccountId?: string,
 ): void {
   const sessionId = providerSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
-  resumeByThread.set(threadId, { sessionId, cwd });
+  resumeByThread.set(threadId, { sessionId, cwd, providerAccountId });
 }
 
 async function ensureLive(
   input: HarnessSessionInput & { signal?: AbortSignal },
 ): Promise<Live> {
   const existing = liveByThread.get(input.sessionId);
-  if (existing && existing.cwd === input.cwd) {
+  if (
+    existing &&
+    existing.cwd === input.cwd &&
+    sameProviderAccountId(existing.providerAccountId, input.providerAccountId)
+  ) {
     existing.onEvent = input.onEvent;
     if (existing.runtimeMode !== input.runtimeMode) {
       await existing.client.updateSession(existing.openCodeSessionId, {
@@ -463,11 +471,18 @@ async function ensureLive(
   }
 
   const resume = resumeByThread.get(input.sessionId);
-  const canResume = resume != null && resume.cwd === input.cwd;
-  if (resume && resume.cwd !== input.cwd) {
+  const canResume =
+    resume != null &&
+    resume.cwd === input.cwd &&
+    sameProviderAccountId(resume.providerAccountId, input.providerAccountId);
+  if (resume && !canResume) {
     resumeByThread.delete(input.sessionId);
   }
 
+  const account = {
+    provider: "opencode" as const,
+    id: input.providerAccountId ?? "default",
+  };
   const { path } = await resolveOpenCodeBinaryImpl();
   throwIfTurnAborted(input.signal);
   const generation = await assertOpenCodeVersion(path, input.cwd);
@@ -476,13 +491,13 @@ async function ensureLive(
   const liveRef: { current: Live | null } = { current: null };
   const service =
     generation === "v2"
-      ? await resolveOpenCodeV2Service(path, input.cwd)
+      ? await resolveOpenCodeV2Service(path, input.cwd, account)
       : undefined;
   throwIfTurnAborted(input.signal);
   if (generation === "v2") {
     // The shared service never inherited this child's environment; the host
     // writes the browser into the project config and reloads it here.
-    await registerOpenCodeBrowser(path, input.cwd, input.sessionId);
+    await registerOpenCodeBrowser(path, input.cwd, input.sessionId, account);
     throwIfTurnAborted(input.signal);
   }
   let serverUrl = service?.url ?? "";
@@ -522,7 +537,7 @@ async function ensureLive(
       path,
       ["serve", `--hostname=127.0.0.1`, `--port=${port}`],
       input.cwd,
-      undefined,
+      account,
       "opencode",
     );
     if (input.signal?.aborted) {
@@ -566,6 +581,7 @@ async function ensureLive(
       client,
       openCodeSessionId: openCodeSession.id,
       cwd: input.cwd,
+      providerAccountId: input.providerAccountId,
       runtimeMode: input.runtimeMode,
       planning: input.intent === "plan",
       onEvent: input.onEvent,
@@ -596,6 +612,7 @@ async function ensureLive(
     resumeByThread.set(input.sessionId, {
       sessionId: openCodeSession.id,
       cwd: input.cwd,
+      providerAccountId: input.providerAccountId,
     });
 
     await client.subscribeEvents(

@@ -3,6 +3,7 @@ import {
   clampUsedPercent,
   exhaustedWindowResetAt,
   formatResetDuration,
+  supportsRateLimitUsage,
   type ProviderRateLimits,
 } from "./rateLimits";
 import {
@@ -151,12 +152,19 @@ export function useProviderAccountUsage(
 
   const load = useCallback(
     async (targets: ProviderAccount[], force = false) => {
-      if (targets.length === 0) return;
+      // Providers without a usage reader still have accounts; they just do
+      // not produce meter snapshots, so never probe them as if they could.
+      const readable = targets.flatMap((account) =>
+        supportsRateLimitUsage(account.provider)
+          ? [{ provider: account.provider, accountId: account.id }]
+          : [],
+      );
+      if (readable.length === 0) return;
       setInflight((count) => count + 1);
       try {
         await Promise.allSettled(
-          targets.map((account) =>
-            loadRateLimits(account.provider, account.id, force),
+          readable.map(({ provider, accountId }) =>
+            loadRateLimits(provider, accountId, force),
           ),
         );
       } finally {

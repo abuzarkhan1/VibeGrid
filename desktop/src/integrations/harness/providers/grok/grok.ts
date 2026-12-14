@@ -1,4 +1,5 @@
 import { nativeModelId } from "../../../../features/sessions/model/models";
+import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { throwIfTurnAborted } from "../turnCancellation";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
@@ -48,6 +49,7 @@ type Live = {
   acp: AcpClient;
   acpSessionId: string;
   cwd: string;
+  providerAccountId?: string;
   modelId: string;
   contextWindow?: number;
   muteUpdates: boolean;
@@ -64,6 +66,7 @@ type Live = {
 type Resume = {
   acpSessionId: string;
   cwd: string;
+  providerAccountId?: string;
 };
 
 const INIT_TIMEOUT_MS = 12_000;
@@ -129,7 +132,11 @@ export async function compactGrokContext(
   input: CompactContextInput,
 ): Promise<void> {
   let live = liveByThread.get(input.sessionId);
-  if (!live || live.cwd !== input.cwd) {
+  if (
+    !live ||
+    live.cwd !== input.cwd ||
+    !sameProviderAccountId(live.providerAccountId, input.providerAccountId)
+  ) {
     live = await ensureLive(input);
   }
   if (cancelledThreads.delete(input.sessionId)) return;
@@ -218,10 +225,11 @@ export function bindGrokSession(
   threadId: string,
   acpSessionId: string,
   cwd: string,
+  providerAccountId?: string,
 ): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
-  resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
+  resumeByThread.set(threadId, { acpSessionId: sessionId, cwd, providerAccountId });
 }
 
 async function ensureLive(
@@ -233,6 +241,7 @@ async function ensureLive(
   if (
     existing &&
     existing.cwd === input.cwd &&
+    sameProviderAccountId(existing.providerAccountId, input.providerAccountId) &&
     existing.fullAccess === wantFullAccess &&
     existing.planning === wantPlanning
   ) {
@@ -246,8 +255,11 @@ async function ensureLive(
   }
 
   const resume = resumeByThread.get(input.sessionId);
-  const canLoad = resume != null && resume.cwd === input.cwd;
-  if (resume && resume.cwd !== input.cwd) {
+  const canLoad =
+    resume != null &&
+    resume.cwd === input.cwd &&
+    sameProviderAccountId(resume.providerAccountId, input.providerAccountId);
+  if (resume && !canLoad) {
     resumeByThread.delete(input.sessionId);
   }
 
@@ -314,7 +326,7 @@ async function ensureLive(
         plan: wantPlanning,
       }),
       input.cwd,
-      undefined,
+      { provider: "grok", id: input.providerAccountId ?? "default" },
       "grok",
     );
     throwIfTurnAborted(input.signal);
@@ -411,6 +423,7 @@ async function ensureLive(
       acp,
       acpSessionId,
       cwd: input.cwd,
+      providerAccountId: input.providerAccountId,
       modelId: currentModelId(setup) ?? nativeModelId(input.model),
       contextWindow:
         contextWindowFromSetup(setup) ?? contextWindowFromSetup(init),
@@ -429,6 +442,7 @@ async function ensureLive(
     resumeByThread.set(input.sessionId, {
       acpSessionId,
       cwd: input.cwd,
+      providerAccountId: input.providerAccountId,
     });
     live.onEvent({
       type: "session.providerBound",

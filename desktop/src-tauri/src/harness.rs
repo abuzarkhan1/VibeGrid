@@ -1243,7 +1243,9 @@ pub(crate) fn provider_account_path(
     provider: &str,
     account_id: &str,
 ) -> Result<PathBuf, String> {
-    if provider != "claude" && provider != "codex" {
+    let supported = vibegrid_app::provider::Kind::parse(provider)
+        .is_some_and(vibegrid_app::accounts::supports_profiles);
+    if !supported {
         return Err("Provider account profiles are not supported for this provider".into());
     }
     if account_id == DEFAULT_PROVIDER_ACCOUNT_ID {
@@ -1311,10 +1313,8 @@ pub fn provider_shims_sync(
         let Some(kind) = vibegrid_app::provider::Kind::parse(&input.provider) else {
             continue;
         };
-        if !matches!(
-            kind,
-            vibegrid_app::provider::Kind::Claude | vibegrid_app::provider::Kind::Codex
-        ) || input.id == DEFAULT_PROVIDER_ACCOUNT_ID
+        if !vibegrid_app::accounts::supports_profiles(kind)
+            || input.id == DEFAULT_PROVIDER_ACCOUNT_ID
         {
             continue;
         }
@@ -1470,29 +1470,17 @@ fn apply_provider_account(
     let Some(account) = account else {
         return Ok(());
     };
-    let Some(dir) = provider_account_dir(app, &account.provider, Some(&account.id))? else {
+    if account.id == DEFAULT_PROVIDER_ACCOUNT_ID {
         return Ok(());
-    };
-    match account.provider.as_str() {
-        "claude" => {
-            // Claude scopes both its ordinary config and its macOS Keychain
-            // credential to these exact strings. Setting both keeps profiles
-            // isolated on every supported platform.
-            cmd.env("CLAUDE_CONFIG_DIR", &dir)
-                .env("CLAUDE_SECURESTORAGE_CONFIG_DIR", &dir)
-                .env_remove("ANTHROPIC_API_KEY")
-                .env_remove("ANTHROPIC_AUTH_TOKEN")
-                .env_remove("CLAUDE_CODE_OAUTH_TOKEN");
-        }
-        "codex" => {
-            cmd.env("CODEX_HOME", &dir)
-                .env_remove("OPENAI_API_KEY")
-                .env_remove("CODEX_API_KEY")
-                .env_remove("CODEX_ACCESS_TOKEN");
-        }
-        _ => unreachable!("provider_account_dir validates the provider"),
     }
-    Ok(())
+    let kind = vibegrid_app::provider::Kind::parse(&account.provider)
+        .filter(|kind| vibegrid_app::accounts::supports_profiles(*kind))
+        .ok_or("Provider account profiles are not supported for this provider")?;
+    let root = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    vibegrid_app::accounts::Profile::new(&account.id, &root).apply(kind, cmd)
 }
 
 /// Claude Code reads its artifacts opt-in once, at launch.
@@ -1805,6 +1793,7 @@ pub async fn harness_exec(
     cwd: Option<String>,
     binary_provider: Option<String>,
     binary_path: Option<String>,
+    account: Option<HarnessAccount>,
 ) -> Result<String, String> {
     if !crate::crash_report::policy_allows(&app, "orchestration", binary_provider.as_deref()) {
         return Err(
@@ -1814,19 +1803,42 @@ pub async fn harness_exec(
     if !exec_args_allowed(binary_provider.as_deref(), &args) {
         return Err("harness_exec: unsupported arguments".into());
     }
+    let account_profile = match account.as_ref().filter(|account| {
+        account.id != DEFAULT_PROVIDER_ACCOUNT_ID
+    }) {
+        Some(account) => {
+            let kind = vibegrid_app::provider::Kind::parse(&account.provider)
+                .filter(|kind| vibegrid_app::accounts::supports_profiles(*kind))
+                .ok_or("Provider account profiles are not supported for this provider")?;
+            let root = app
+                .path()
+                .app_data_dir()
+                .map_err(|error| error.to_string())?;
+            Some((kind, vibegrid_app::accounts::Profile::new(&account.id, &root)))
+        }
+        None => None,
+    };
     tauri::async_runtime::spawn_blocking(move || {
         if !is_resolved_harness_binary(&command, binary_provider.as_deref(), binary_path.as_deref())
         {
             return Err("harness_exec: not a resolved harness CLI".to_string());
         }
-        exec_capture(&command, &args, cwd.as_deref())
+        let account = account_profile
+            .as_ref()
+            .map(|(kind, profile)| (*kind, profile));
+        exec_capture(&command, &args, cwd.as_deref(), account)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-fn exec_capture(command: &str, args: &[String], cwd: Option<&str>) -> Result<String, String> {
-    let output = exec_output(command, args, cwd, EXEC_TIMEOUT)?;
+fn exec_capture(
+    command: &str,
+    args: &[String],
+    cwd: Option<&str>,
+    account: Option<(vibegrid_app::provider::Kind, &vibegrid_app::accounts::Profile)>,
+) -> Result<String, String> {
+    let output = exec_output_with_account(command, args, cwd, EXEC_TIMEOUT, account)?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     if output.status.success() || !stdout.trim().is_empty() {
         return Ok(stdout);
@@ -1843,12 +1855,25 @@ pub(crate) fn exec_output(
     cwd: Option<&str>,
     timeout: Duration,
 ) -> Result<std::process::Output, String> {
+    exec_output_with_account(command, args, cwd, timeout, None)
+}
+
+pub(crate) fn exec_output_with_account(
+    command: &str,
+    args: &[String],
+    cwd: Option<&str>,
+    timeout: Duration,
+    account: Option<(vibegrid_app::provider::Kind, &vibegrid_app::accounts::Profile)>,
+) -> Result<std::process::Output, String> {
     let mut cmd = Command::new(command);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     prepare_child(&mut cmd, command, true);
+    if let Some((kind, profile)) = account {
+        profile.apply(kind, &mut cmd)?;
+    }
     if let Some(dir) = cwd {
         let workdir = expand_home(dir);
         if workdir.is_dir() {
@@ -2545,7 +2570,12 @@ fn validate_harness_binary_version(provider: &str, path: &Path) -> Result<(), St
     if provider == "antigravity" && !binary_name_eq(path, "agy") {
         return Ok(());
     }
-    let version = exec_capture(&path.to_string_lossy(), &["--version".to_string()], None)?;
+    let version = exec_capture(
+        &path.to_string_lossy(),
+        &["--version".to_string()],
+        None,
+        None,
+    )?;
     let lower = version.to_ascii_lowercase();
     let has_version = is_supported_harness_version(&version);
     let provider_marker = match provider {

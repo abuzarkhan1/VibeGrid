@@ -2627,11 +2627,13 @@ describe("per-account codex catalogs", () => {
     const kimiTab = container.querySelector<HTMLButtonElement>(
       '[role="tab"][aria-label="Kimi Code"]',
     )!;
-    expect(kimiTab.getAttribute("title")).toBe("Kimi Code — seeded fork");
+    expect(kimiTab.getAttribute("title")).toBe(
+      "Kimi Code — seeded fork, accounts, account profiles",
+    );
     act(() => kimiTab.click());
     expect(
       container.querySelector("[data-provider-capabilities]")?.textContent,
-    ).toBe("Kimi Code supports seeded fork");
+    ).toBe("Kimi Code supports seeded fork, accounts, account profiles");
 
     const favoritesTab = container.querySelector<HTMLButtonElement>(
       '[role="tab"][aria-label="Favorites"]',

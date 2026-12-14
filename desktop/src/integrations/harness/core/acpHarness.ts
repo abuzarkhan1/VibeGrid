@@ -10,6 +10,7 @@ import type { PromptContentBlock } from "../../../features/sessions/model/attach
 import { AcpSubagents } from "./acpSubagents";
 import { AcpClient, acpBrowserServers, type AcpHandlers } from "./acp";
 import { killChild, spawnChild, unwatchChild, watchChild } from "./child";
+import { sameProviderAccountId } from "../../../features/providers/model/providerAccounts";
 import {
   acpModeId,
   acpPromptBlocks,
@@ -50,6 +51,7 @@ type Live = {
   acp: AcpClient;
   acpSessionId: string;
   cwd: string;
+  providerAccountId?: string;
   additionalFolders: readonly string[];
   modelConfigId: string;
   configOptions: SessionConfigOption[];
@@ -74,6 +76,7 @@ type Live = {
 type Resume = {
   acpSessionId: string;
   cwd: string;
+  providerAccountId?: string;
 };
 
 // Bound startup and control requests; a prompt may legitimately run much longer.
@@ -148,7 +151,12 @@ export type AcpHarness = {
   cancelTurn: (sessionId: string) => Promise<void>;
   stopSession: (sessionId: string) => Promise<void>;
   forgetSession: (sessionId: string) => Promise<void>;
-  bindSession: (threadId: string, acpSessionId: string, cwd: string) => void;
+  bindSession: (
+    threadId: string,
+    acpSessionId: string,
+    cwd: string,
+    providerAccountId?: string,
+  ) => void;
 };
 
 /**
@@ -381,10 +389,11 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     threadId: string,
     acpSessionId: string,
     cwd: string,
+    providerAccountId?: string,
   ): void {
     const sessionId = acpSessionId.trim();
     if (!threadId || !sessionId || !cwd.trim()) return;
-    resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
+    resumeByThread.set(threadId, { acpSessionId: sessionId, cwd, providerAccountId });
   }
 
   /** Terminal settle for a retired transport: stop the clock and release waits. */
@@ -455,6 +464,10 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       if (
         !existing.stale &&
         existing.cwd === input.cwd &&
+        sameProviderAccountId(
+          existing.providerAccountId,
+          input.providerAccountId,
+        ) &&
         sameAdditionalFolders(
           existing.additionalFolders,
           additionalFolders(input),
@@ -490,6 +503,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         if (
           !live.stale &&
           live.cwd === input.cwd &&
+          sameProviderAccountId(live.providerAccountId, input.providerAccountId) &&
           sameAdditionalFolders(
             live.additionalFolders,
             additionalFolders(input),
@@ -497,7 +511,12 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         ) {
           return live;
         }
-        if (live.cwd !== input.cwd) resumeByThread.delete(input.sessionId);
+        if (
+          live.cwd !== input.cwd ||
+          !sameProviderAccountId(live.providerAccountId, input.providerAccountId)
+        ) {
+          resumeByThread.delete(input.sessionId);
+        }
         await teardownLive(live);
         live = undefined;
       }
@@ -515,8 +534,11 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
 
   async function startLive(input: SendTurnInput, life: number): Promise<Live> {
     const resume = resumeByThread.get(input.sessionId);
-    const canLoad = resume != null && resume.cwd === input.cwd;
-    if (resume && resume.cwd !== input.cwd) {
+    const canLoad =
+      resume != null &&
+      resume.cwd === input.cwd &&
+      sameProviderAccountId(resume.providerAccountId, input.providerAccountId);
+    if (resume && !canLoad) {
       resumeByThread.delete(input.sessionId);
     }
 
@@ -613,7 +635,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         path,
         spawnArgs,
         spawnCwd(path, input.cwd),
-        undefined,
+        { provider: profile.id, id: input.providerAccountId ?? "default" },
         profile.id,
       );
       if (retired()) throw new Error(stoppedMessage);
@@ -713,6 +735,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         acp,
         acpSessionId,
         cwd: input.cwd,
+        providerAccountId: input.providerAccountId,
         additionalFolders: extraFolders,
         modelConfigId: extractModelConfigId(configOptions),
         configOptions,
@@ -734,6 +757,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       resumeByThread.set(input.sessionId, {
         acpSessionId,
         cwd: input.cwd,
+        providerAccountId: input.providerAccountId,
       });
       // Registration ends before the first listener callback: a cancel reentered
       // from onEvent must take the live path, never abortPendingSetup — closing

@@ -831,6 +831,39 @@ describe("settings pages", () => {
     ).toContain("Signed in");
   });
 
+  it("lists the additional profile-backed providers with their own accounts", async () => {
+    saveProviderAccount({
+      id: "account-grok-work",
+      provider: "grok",
+      label: "Grok Work",
+    });
+    saveProviderAccount({
+      id: "account-kimi-work",
+      provider: "kimi",
+      label: "Kimi Work",
+    });
+    await render("accounts");
+
+    for (const title of [
+      "Grok Build",
+      "OpenCode",
+      "Kimi Code",
+      "MiniMax Code",
+    ]) {
+      expect(container.textContent).toContain(title);
+    }
+    expect(container.textContent).toContain("Grok Work");
+    expect(container.textContent).toContain("Kimi Work");
+    expect(providerAccounts("grok")[1]?.label).toBe("Grok Work");
+    expect(providerAccounts("kimi")[1]?.label).toBe("Kimi Work");
+    // Grok, OpenCode, Kimi, MiniMax, Claude and Codex each offer Add account;
+    // Devin keeps only its default CLI login.
+    const addButtons = [
+      ...container.querySelectorAll<HTMLButtonElement>("button"),
+    ].filter((button) => button.textContent?.includes("Add account"));
+    expect(addButtons).toHaveLength(6);
+  });
+
   it("validates and stores Codex and OpenCode binary overrides", async () => {
     let failAutoCodex = false;
     vi.mocked(invoke).mockImplementation(async (command, args) => {

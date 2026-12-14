@@ -28,7 +28,9 @@ pub async fn provider_account_identity(
     tauri::async_runtime::spawn_blocking(move || match provider.as_str() {
         "claude" => Ok(claude_identity(dir)),
         "codex" => Ok(codex_identity(dir)),
-        _ => Err("Account identity is not supported for this provider".into()),
+        // Providers whose cached identity is not read yet report signed-out
+        // rather than failing the account list.
+        _ => Ok(None),
     })
     .await
     .map_err(|e| e.to_string())?

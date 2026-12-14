@@ -15,6 +15,18 @@ export type ProviderAccountIdentity = {
   organization?: string | null;
 };
 
+/** Only these CLIs cache an identity on disk the host can parse. */
+const IDENTITY_PROVIDERS: readonly ProviderAccountProvider[] = [
+  "claude",
+  "codex",
+];
+
+export function supportsAccountIdentity(
+  provider: ProviderAccountProvider,
+): boolean {
+  return IDENTITY_PROVIDERS.includes(provider);
+}
+
 export async function readProviderAccountIdentity(
   provider: ProviderAccountProvider,
   accountId: string,
@@ -24,6 +36,7 @@ export async function readProviderAccountIdentity(
     await loadRateLimits("devin", accountId);
     return cachedDevinIdentity();
   }
+  if (!supportsAccountIdentity(provider)) return null;
   try {
     return await invoke<ProviderAccountIdentity | null>(
       "provider_account_identity",

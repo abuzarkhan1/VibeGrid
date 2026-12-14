@@ -26,7 +26,13 @@ pub fn arguments(kind: Kind, action: AuthAction) -> Option<&'static [&'static st
         (Kind::Codex | Kind::Cursor, AuthAction::SignIn) => Some(&["login"]),
         (Kind::Codex | Kind::Cursor, AuthAction::SignOut) => Some(&["logout"]),
         (Kind::Grok, AuthAction::SignIn) => Some(&["login", "--oauth"]),
+        (Kind::OpenCode, AuthAction::SignIn) => Some(&["auth", "login"]),
+        (Kind::OpenCode, AuthAction::SignOut) => Some(&["auth", "logout"]),
+        (Kind::Minimax, AuthAction::SignIn) => Some(&["login"]),
+        (Kind::Minimax, AuthAction::SignOut) => Some(&["logout"]),
         (Kind::Fx, AuthAction::SignIn) => Some(&["login", "vercel"]),
+        // Kimi Code signs in through its TUI (`/login`); it has no single
+        // non-interactive CLI sign-in command.
         _ => None,
     }
 }
@@ -185,6 +191,23 @@ mod tests {
             arguments(Kind::Grok, AuthAction::SignIn),
             Some(["login", "--oauth"].as_slice())
         );
+        assert_eq!(
+            arguments(Kind::OpenCode, AuthAction::SignIn),
+            Some(["auth", "login"].as_slice())
+        );
+        assert_eq!(
+            arguments(Kind::OpenCode, AuthAction::SignOut),
+            Some(["auth", "logout"].as_slice())
+        );
+        assert_eq!(
+            arguments(Kind::Minimax, AuthAction::SignIn),
+            Some(["login"].as_slice())
+        );
+        assert_eq!(
+            arguments(Kind::Minimax, AuthAction::SignOut),
+            Some(["logout"].as_slice())
+        );
+        assert!(arguments(Kind::Kimi, AuthAction::SignIn).is_none());
         assert!(arguments(Kind::Pi, AuthAction::SignIn).is_none());
         assert_eq!(
             safe_detail("first line\n Complete at https://example.test/?code=private\n"),

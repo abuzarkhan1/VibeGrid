@@ -116,4 +116,48 @@ describe("sign-in terminal dialog", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onSignedIn).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["opencode", "opencode-work", "opencode-work auth login\r"],
+    ["minimax", "mcode-work", "mcode-work login\r"],
+    ["kimi", "kimi-work", "kimi-work\r"],
+  ] as const)(
+    "types the %s profile sign-in command and waits for manual confirmation",
+    async (provider, command, initialInput) => {
+      const onSignedIn = vi.fn();
+      await render({
+        provider,
+        command,
+        onSignedIn,
+        pollIntervalMs: 10,
+        timeoutMs: 30,
+      });
+      const terminal = terminals.at(-1);
+      expect(terminal?.initialInput).toBe(initialInput);
+      // No provider auth-status polling or timeout for these CLIs.
+      expect(
+        vi
+          .mocked(invoke)
+          .mock.calls.some(([name]) => name === "provider_auth_status"),
+      ).toBe(false);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      });
+      expect(document.body.textContent?.toLowerCase()).not.toContain(
+        "timed out",
+      );
+      expect(onSignedIn).not.toHaveBeenCalled();
+
+      const confirm = [...document.querySelectorAll("button")].find((button) =>
+        button.textContent?.includes("I've finished signing in"),
+      );
+      expect(confirm).toBeTruthy();
+      await act(async () => confirm?.click());
+      expect(onSignedIn).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(trackProviderAuth).mock.calls).toEqual([
+        [provider, "provider_sign_in_opened"],
+        [provider, "provider_sign_in_confirmed"],
+      ]);
+    },
+  );
 });

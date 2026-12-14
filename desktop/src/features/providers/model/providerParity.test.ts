@@ -11,6 +11,7 @@ import { HARNESSES, type HarnessId } from "../../sessions/model/session";
 import * as registry from "../../../integrations/harness/core/registry";
 import { registerBuiltinHarnesses } from "../../../integrations/harness/core/register";
 import {
+  PROVIDER_ACCOUNT_PROFILE_PROVIDERS,
   PROVIDER_ACCOUNT_PROVIDERS,
   supportsAccountProfiles,
   supportsProviderAccounts,
@@ -52,15 +53,15 @@ const EXPECTED_PARITY = {
     forkMode: "seeded",
     steering: false,
     additionalFolders: false,
-    accounts: false,
-    accountProfiles: false,
+    accounts: true,
+    accountProfiles: true,
   },
   opencode: {
     forkMode: "native",
     steering: true,
     additionalFolders: false,
-    accounts: false,
-    accountProfiles: false,
+    accounts: true,
+    accountProfiles: true,
   },
   pi: {
     forkMode: "native",
@@ -101,8 +102,8 @@ const EXPECTED_PARITY = {
     forkMode: "seeded",
     steering: false,
     additionalFolders: false,
-    accounts: false,
-    accountProfiles: false,
+    accounts: true,
+    accountProfiles: true,
   },
   commandcode: {
     forkMode: "seeded",
@@ -122,8 +123,8 @@ const EXPECTED_PARITY = {
     forkMode: "seeded",
     steering: false,
     additionalFolders: false,
-    accounts: false,
-    accountProfiles: false,
+    accounts: true,
+    accountProfiles: true,
   },
 } as const;
 
@@ -195,7 +196,23 @@ describe("provider parity drift", () => {
   });
 
   it("keeps account and named-profile consumers aligned with the canonical matrix", () => {
-    expect(PROVIDER_ACCOUNT_PROVIDERS).toEqual(["claude", "codex", "devin"]);
+    expect(PROVIDER_ACCOUNT_PROVIDERS).toEqual([
+      "claude",
+      "codex",
+      "grok",
+      "opencode",
+      "devin",
+      "kimi",
+      "minimax",
+    ]);
+    expect(PROVIDER_ACCOUNT_PROFILE_PROVIDERS).toEqual([
+      "claude",
+      "codex",
+      "grok",
+      "opencode",
+      "kimi",
+      "minimax",
+    ]);
     for (const id of HARNESSES) {
       expect(supportsProviderAccounts(id), id).toBe(
         EXPECTED_PARITY[id].accounts,

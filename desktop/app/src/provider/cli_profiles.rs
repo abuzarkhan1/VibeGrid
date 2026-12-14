@@ -139,31 +139,13 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-fn profile_env(provider: Kind) -> Option<(&'static [&'static str], &'static [&'static str])> {
-    match provider {
-        Kind::Claude => Some((
-            &["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"],
-            &[
-                "ANTHROPIC_API_KEY",
-                "ANTHROPIC_AUTH_TOKEN",
-                "CLAUDE_CODE_OAUTH_TOKEN",
-            ],
-        )),
-        Kind::Codex => Some((
-            &["CODEX_HOME"],
-            &["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
-        )),
-        _ => None,
-    }
-}
-
 /// The directories a profile scopes, and the credentials it clears.
 type ProfileEnv = (Vec<(&'static str, String)>, &'static [&'static str]);
 
 /// The profile directories a shim exports, and the credentials it clears so
 /// the profile's own login wins over an inherited key.
 fn env_entries(provider: Kind, profile_dir: &Path) -> Option<ProfileEnv> {
-    let (dirs, cleared) = profile_env(provider)?;
+    let (dirs, cleared) = crate::accounts::profile_env(provider)?;
     let value = profile_dir.to_string_lossy().into_owned();
     Some((
         dirs.iter().map(|name| (*name, value.clone())).collect(),
@@ -180,7 +162,9 @@ pub fn shim_script(provider: Kind, profile_dir: &Path, binary: &str) -> Result<S
     for (name, value) in dirs {
         script.push_str(&format!("export {name}={}\n", shell_quote(&value)));
     }
-    script.push_str(&format!("unset {}\n", cleared.join(" ")));
+    if !cleared.is_empty() {
+        script.push_str(&format!("unset {}\n", cleared.join(" ")));
+    }
     script.push_str(&format!("exec {} \"$@\"\n", shell_quote(binary)));
     Ok(script)
 }
@@ -400,6 +384,19 @@ mod tests {
         assert!(codex.contains("unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN"));
         assert!(codex.contains("exec 'codex' \"$@\""));
         assert!(shim_script(Kind::Devin, Path::new("/data/x"), "devin").is_err());
+        let grok = shim_script(Kind::Grok, Path::new("/data/grok"), "grok").unwrap();
+        assert!(grok.contains("export GROK_HOME='/data/grok'"));
+        assert!(grok.contains("unset XAI_API_KEY GROK_CODE_XAI_API_KEY"));
+        let opencode =
+            shim_script(Kind::OpenCode, Path::new("/data/opencode"), "opencode").unwrap();
+        assert!(opencode.contains("export XDG_DATA_HOME='/data/opencode'"));
+        assert!(opencode.contains("export XDG_STATE_HOME='/data/opencode'"));
+        assert!(opencode.contains("unset OPENCODE_AUTH_CONTENT OPENCODE_CONFIG_CONTENT"));
+        let kimi = shim_script(Kind::Kimi, Path::new("/data/kimi"), "kimi").unwrap();
+        assert!(kimi.contains("export KIMI_CODE_HOME='/data/kimi'"));
+        let minimax = shim_script(Kind::Minimax, Path::new("/data/minimax"), "mcode").unwrap();
+        assert!(minimax.contains("export MINIMAX_DATA_DIR='/data/minimax'"));
+        assert!(minimax.contains("export MAVIS_DATA_DIR='/data/minimax'"));
     }
 
     #[test]

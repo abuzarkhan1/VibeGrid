@@ -353,12 +353,15 @@ export function unwatchSse(sessionId: string) {
   ownedSse.delete(sessionId);
 }
 
+/** Named provider profile a child runs under; `default` is the CLI's own login. */
+export type HarnessAccount = { provider: HarnessId; id: string };
+
 export async function spawnChild(
   sessionId: string,
   command: string,
   args: string[],
   cwd: string,
-  account?: { provider: "claude" | "codex"; id: string },
+  account?: HarnessAccount,
   binaryProvider?: ConfigurableBinaryProvider,
   codexStore?: "mono",
   /** `devin acp` only: start with an approval rule for every edit. */
@@ -617,6 +620,7 @@ export function execChild(
   cwd?: string,
   binaryProvider?: ConfigurableBinaryProvider,
   binaryPathOverride?: string | null,
+  account?: HarnessAccount,
 ): Promise<string> {
   const binaryPath =
     binaryPathOverride === undefined && binaryProvider
@@ -628,6 +632,7 @@ export function execChild(
     cwd,
     binaryProvider,
     binaryPath,
+    ...(account ? { account } : {}),
   });
 }
 

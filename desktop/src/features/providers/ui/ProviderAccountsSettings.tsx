@@ -49,6 +49,7 @@ import {
   accountUsageKey,
   useProviderAccountUsage,
 } from "../model/accountUsage";
+import { supportsRateLimitUsage } from "../model/rateLimits";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { SignInTerminalDialog } from "../../settings/ui/SignInTerminalDialog";
 import {
@@ -200,7 +201,9 @@ export function ProviderAccountsSettings() {
     try {
       await removeProviderAccountCredentials(account.provider, account.id);
       removeProviderAccount(account.provider, account.id);
-      clearCachedRateLimits(account.provider, account.id);
+      if (supportsRateLimitUsage(account.provider)) {
+        clearCachedRateLimits(account.provider, account.id);
+      }
       if (
         editor?.provider === account.provider &&
         editor.accountId === account.id
@@ -235,9 +238,11 @@ export function ProviderAccountsSettings() {
       {PROVIDER_ACCOUNT_PROVIDERS.map((provider) => {
         const accounts = providerAccounts(provider);
         const adding = editor?.provider === provider && !editor.accountId;
+        const readsUsage = supportsRateLimitUsage(provider);
         return (
           <div
             key={provider}
+            data-provider-account-group={provider}
             className="border-b border-content/5 last:border-b-0"
           >
             <div className="flex items-center gap-4 px-4 py-3.5">
@@ -277,7 +282,7 @@ export function ProviderAccountsSettings() {
                 const orgTag = identityOrganizationTag(identity);
                 const limits = usage.usage[accountUsageKey(account)];
                 const command = commands.get(account.id);
-                const authState = authStates[account.id];
+                const authState = authStates[identityKey(account)];
                 return editing ? (
                   <ProviderAccountEditor
                     key={account.id}
@@ -308,10 +313,12 @@ export function ProviderAccountsSettings() {
                         ) : null}
                       </div>
                       <div className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[10px]">
-                        <AccountStatusLabel
-                          status={accountStatus(limits, usage.now)}
-                          className="shrink-0"
-                        />
+                        {readsUsage ? (
+                          <AccountStatusLabel
+                            status={accountStatus(limits, usage.now)}
+                            className="shrink-0"
+                          />
+                        ) : null}
                         {authState != null ? (
                           <button
                             type="button"
@@ -360,7 +367,9 @@ export function ProviderAccountsSettings() {
                         <span className="truncate">{command}</span>
                       </button>
                     ) : null}
-                    <AccountUsageMeters limits={limits} now={usage.now} />
+                    {readsUsage ? (
+                      <AccountUsageMeters limits={limits} now={usage.now} />
+                    ) : null}
                     <div className="flex w-24 shrink-0 items-center justify-end gap-1">
                       {account.isDefault ? (
                         <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-content-muted">
@@ -450,7 +459,10 @@ function useProviderAuthStates(version: number) {
       void probeProviderAuthStatus(account.provider, account.id).then(
         (state) => {
           if (!cancelled) {
-            setStates((current) => ({ ...current, [account.id]: state }));
+            setStates((current) => ({
+              ...current,
+              [identityKey(account)]: state,
+            }));
           }
         },
       );
@@ -461,7 +473,10 @@ function useProviderAuthStates(version: number) {
   }, [version]);
   const refresh = (account: ProviderAccount) => {
     void probeProviderAuthStatus(account.provider, account.id).then((state) =>
-      setStates((current) => ({ ...current, [account.id]: state })),
+      setStates((current) => ({
+        ...current,
+        [identityKey(account)]: state,
+      })),
     );
   };
   return { states, refresh };

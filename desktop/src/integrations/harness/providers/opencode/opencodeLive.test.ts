@@ -23,6 +23,13 @@ let v2ForkFailure: { status: number; body: string } | undefined;
 const spawnChild = vi.fn(async () => {
   onStdout?.("opencode server listening on http://127.0.0.1:4096");
 });
+const execChild = vi.fn(async (_command: string, args: string[]) =>
+  args[0] !== "service"
+    ? openCodeVersion
+    : args[1] === "get"
+      ? "secret"
+      : "http://127.0.0.1:4096",
+);
 const killChild = vi.fn(async () => undefined);
 const closeHarnessSse = vi.fn(async (_id: string) => undefined);
 const harnessHttp = vi.fn(
@@ -110,12 +117,7 @@ vi.mock("../../../../platform/tauri/browser", () => ({
 
 vi.mock("../../core/child", () => ({
   closeHarnessSse,
-  execChild: async (_command: string, args: string[]) =>
-    args[0] !== "service"
-      ? openCodeVersion
-      : args[1] === "get"
-        ? "secret"
-        : "http://127.0.0.1:4096",
+  execChild,
   freeHarnessPort: async () => 4096,
   harnessHttp,
   killChild,
@@ -232,6 +234,7 @@ beforeEach(() => {
   v2MoveApplies = true;
   v2ForkFailure = undefined;
   spawnChild.mockClear();
+  execChild.mockClear();
   killChild.mockClear();
   closeHarnessSse.mockClear();
   harnessHttp.mockClear();
@@ -472,6 +475,119 @@ it("surfaces a failed v2 execution as a session error", async () => {
     type: "session.error",
     message: "Rate limited",
   });
+});
+
+it("spawns the OpenCode server under the selected account and restarts on a change", async () => {
+  const input = {
+    sessionId: "opencode-live",
+    cwd: "/repo",
+    model: "opencode:openrouter/anthropic/claude-sonnet-4.6",
+    runtimeMode: "supervised" as const,
+    text: "hello",
+    attachments: [],
+  };
+  const first = sendOpenCodeTurn({
+    ...input,
+    providerAccountId: "account-work",
+    onEvent: () => undefined,
+  });
+  await waitFor(
+    () =>
+      harnessHttp.mock.calls.some(([request]) =>
+        request.url.includes("/prompt_async"),
+      ),
+    "first prompt",
+  );
+  expect(spawnChild).toHaveBeenCalledWith(
+    "opencode-live",
+    "/fake/opencode",
+    ["serve", "--hostname=127.0.0.1", "--port=4096"],
+    "/repo",
+    { provider: "opencode", id: "account-work" },
+    "opencode",
+  );
+  idle();
+  await first;
+
+  spawnChild.mockClear();
+  harnessHttp.mockClear();
+  const second = sendOpenCodeTurn({
+    ...input,
+    text: "again",
+    providerAccountId: "account-personal",
+    onEvent: () => undefined,
+  });
+  await waitFor(() => spawnChild.mock.calls.length === 1, "account respawn");
+  expect(spawnChild).toHaveBeenCalledWith(
+    "opencode-live",
+    "/fake/opencode",
+    ["serve", "--hostname=127.0.0.1", "--port=4096"],
+    "/repo",
+    { provider: "opencode", id: "account-personal" },
+    "opencode",
+  );
+  await waitFor(
+    () =>
+      harnessHttp.mock.calls.some(([request]) =>
+        request.url.includes("/prompt_async"),
+      ),
+    "second prompt",
+  );
+  // A new account starts a new provider session, never resuming the old one.
+  expect(
+    harnessHttp.mock.calls.some(
+      ([request]) =>
+        request.method === "GET" &&
+        new URL(request.url).pathname === "/session/session_1",
+    ),
+  ).toBe(false);
+  expect(
+    harnessHttp.mock.calls.some(
+      ([request]) =>
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/session",
+    ),
+  ).toBe(true);
+  idle();
+  await second;
+});
+
+it("runs the OpenCode 2.x background service under the selected account", async () => {
+  openCodeVersion = "opencode v2.0.15";
+  execChild.mockClear();
+  const done = sendOpenCodeTurn({
+    sessionId: "opencode-live",
+    cwd: "/repo",
+    model: "opencode:openrouter/anthropic/claude-sonnet-4.6",
+    runtimeMode: "supervised",
+    text: "hello",
+    attachments: [],
+    providerAccountId: "account-work",
+    onEvent: () => undefined,
+  });
+  await waitFor(
+    () =>
+      harnessHttp.mock.calls.some(
+        ([request]) =>
+          new URL(request.url).pathname === "/api/session/session_1/prompt",
+      ),
+    "v2 prompt",
+  );
+  expect(execChild).toHaveBeenCalledWith(
+    "/fake/opencode",
+    ["service", "status"],
+    "/repo",
+    "opencode",
+    undefined,
+    { provider: "opencode", id: "account-work" },
+  );
+  expect(spawnChild).not.toHaveBeenCalled();
+  onSseEvent?.({
+    id: "evt_idle",
+    type: "session.idle",
+    data: { sessionID: "session_1" },
+  });
+  await done;
 });
 
 describe("OpenCode 2.x resumed session folders", () => {

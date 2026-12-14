@@ -143,6 +143,7 @@ mod tests {
             "codex":[{"id":"default","label":" Personal "},{"id":"account-work","label":"Work account"},
                 {"id":"account-work","label":"Duplicate"},{"id":"../bad","label":"Invalid"}],
             "claude":[{"id":"account-work","label":"Claude Work"}],
+            "grok":[{"id":"account-grok","label":"Grok Work"}],
             "devin":[{"id":"unavailable-profile","label":"Ignore"}]
         }), &json!({"/project/":{"codex":"account-work","claude":"missing"}})).unwrap();
         assert_eq!(
@@ -155,6 +156,7 @@ mod tests {
         assert_eq!(book.selected(Kind::Codex, "/project"), "account-work");
         assert_eq!(book.selected(Kind::Claude, "/project"), DEFAULT);
         assert_eq!(book.list(Kind::Claude)[1].label, "Claude Work");
+        assert_eq!(book.list(Kind::Grok)[1].label, "Grok Work");
         assert_eq!(book.list(Kind::Devin).len(), 1);
     }
 

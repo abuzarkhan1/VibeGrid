@@ -2,10 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LAYER } from "../../../shared/lib/layers";
 import { homeDir } from "../../../platform/tauri/fs";
-import { harnessLoginArgs } from "../../../integrations/harness/core/authSupport";
+import {
+  harnessLoginArgs,
+  harnessTerminalLoginArgs,
+} from "../../../integrations/harness/core/authSupport";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { TerminalView } from "../../terminal/ui/TerminalView";
-import { watchProviderAuthStatus } from "../../providers/model/providerAuthStatus";
+import {
+  supportsAuthStatus,
+  watchProviderAuthStatus,
+} from "../../providers/model/providerAuthStatus";
 import { trackProviderAuth } from "../../telemetry/telemetry";
 
 type Props = {
@@ -23,7 +29,9 @@ type Props = {
 
 /**
  * Runs the provider's own login inside an embedded terminal, under the
- * account's profile command, and closes once the CLI confirms the session.
+ * account's profile command. Providers whose CLI exposes a sign-in status
+ * close on their own once it confirms the session; the others ask the user to
+ * confirm once the terminal shows they are signed in.
  */
 export function SignInTerminalDialog({
   provider,
@@ -40,8 +48,15 @@ export function SignInTerminalDialog({
   const onSignedInRef = useRef(onSignedIn);
   const opened = useRef(false);
   onSignedInRef.current = onSignedIn;
-  const loginArgs = harnessLoginArgs(provider) ?? ["login"];
-  const initialInput = `${command} ${loginArgs.join(" ")}\r`;
+  const loginArgs =
+    harnessTerminalLoginArgs(provider) ?? harnessLoginArgs(provider) ?? ["login"];
+  // An empty argument list means the CLI signs in from its own TUI (Kimi's
+  // `/login`), so the profile command alone is typed into the terminal.
+  const initialInput =
+    loginArgs.length > 0
+      ? `${command} ${loginArgs.join(" ")}\r`
+      : `${command}\r`;
+  const autoConfirms = supportsAuthStatus(provider);
   const terminalId = `signin-${provider}-${accountId}`;
 
   useEffect(() => {
@@ -63,6 +78,7 @@ export function SignInTerminalDialog({
       opened.current = true;
       trackProviderAuth(provider, "provider_sign_in_opened");
     }
+    if (!autoConfirms) return;
     const stop = watchProviderAuthStatus(
       provider,
       accountId,
@@ -73,7 +89,12 @@ export function SignInTerminalDialog({
       { intervalMs: pollIntervalMs, timeoutMs },
     );
     return stop;
-  }, [provider, accountId, pollIntervalMs, timeoutMs]);
+  }, [provider, accountId, pollIntervalMs, timeoutMs, autoConfirms]);
+
+  const confirmSignedIn = () => {
+    trackProviderAuth(provider, "provider_sign_in_confirmed");
+    onSignedInRef.current();
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -104,8 +125,17 @@ export function SignInTerminalDialog({
             Sign in to {HARNESS_TITLE[provider]}
           </h2>
           <p className="text-[12px] leading-snug text-content-muted">
-            Finish the sign-in for “{label}” in the terminal below. This
-            window closes on its own once the provider confirms the session.
+            {autoConfirms ? (
+              <>
+                Finish the sign-in for “{label}” in the terminal below. This
+                window closes on its own once the provider confirms the session.
+              </>
+            ) : (
+              <>
+                Finish the sign-in for “{label}” in the terminal below, then
+                confirm once the provider shows you are signed in.
+              </>
+            )}
           </p>
         </div>
         <div className="h-64 overflow-hidden rounded-md border border-content/10 bg-background-base">
@@ -123,7 +153,7 @@ export function SignInTerminalDialog({
             Sign-in timed out. Close this window and try again.
           </p>
         ) : null}
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
           <button
             type="button"
             onClick={onCancel}
@@ -131,6 +161,15 @@ export function SignInTerminalDialog({
           >
             Close
           </button>
+          {!autoConfirms ? (
+            <button
+              type="button"
+              onClick={confirmSignedIn}
+              className="rounded-md bg-content px-3 py-1.5 text-[12px] font-medium text-background-base transition-[background-color,transform] duration-150 hover:bg-content/85 active:scale-[0.97]"
+            >
+              I&apos;ve finished signing in
+            </button>
+          ) : null}
         </div>
       </div>
     </div>,

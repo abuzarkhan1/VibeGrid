@@ -43,15 +43,15 @@ export const PROVIDER_PARITY = {
     forkMode: "seeded",
     steering: false,
     additionalFolders: false,
-    accounts: false,
-    accountProfiles: false,
+    accounts: true,
+    accountProfiles: true,
   },
   opencode: {
     forkMode: "native",
     steering: true,
     additionalFolders: false,
-    accounts: false,
-    accountProfiles: false,
+    accounts: true,
+    accountProfiles: true,
   },
   pi: {
     forkMode: "native",
@@ -99,8 +99,8 @@ export const PROVIDER_PARITY = {
     forkMode: "seeded",
     steering: false,
     additionalFolders: false,
-    accounts: false,
-    accountProfiles: false,
+    accounts: true,
+    accountProfiles: true,
   },
   commandcode: {
     forkMode: "seeded",
@@ -113,8 +113,8 @@ export const PROVIDER_PARITY = {
     forkMode: "seeded",
     steering: false,
     additionalFolders: false,
-    accounts: false,
-    accountProfiles: false,
+    accounts: true,
+    accountProfiles: true,
   },
 } as const satisfies Record<HarnessId, ProviderParity>;
 

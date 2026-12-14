@@ -26,6 +26,7 @@ import {
   resetHarnessLoginState,
   supportsHarnessLogin,
 } from "./auth";
+import { harnessTerminalLoginArgs } from "./authSupport";
 
 beforeEach(() => {
   resetHarnessLoginState();
@@ -42,6 +43,18 @@ describe("harness login", () => {
     expect(supportsHarnessLogin("opencode")).toBe(false);
     expect(supportsHarnessLogin("pi")).toBe(false);
     expect(supportsHarnessLogin("omp")).toBe(false);
+  });
+
+  it("exposes terminal sign-in arguments for profile sign-in dialogs", () => {
+    expect(harnessTerminalLoginArgs("claude")).toEqual(["auth", "login"]);
+    expect(harnessTerminalLoginArgs("grok")).toEqual(["login", "--oauth"]);
+    expect(harnessTerminalLoginArgs("opencode")).toEqual(["auth", "login"]);
+    expect(harnessTerminalLoginArgs("minimax")).toEqual(["login"]);
+    expect(harnessTerminalLoginArgs("kimi")).toEqual([]);
+    expect(harnessTerminalLoginArgs("cursor")).toEqual(["login"]);
+    expect(harnessTerminalLoginArgs("commandcode")).toBeNull();
+    // Browser sign-in stays restricted to CLIs with a non-interactive flow.
+    expect(supportsHarnessLogin("opencode")).toBe(false);
   });
 
   it("recognizes provider authentication failures without matching unrelated errors", () => {
