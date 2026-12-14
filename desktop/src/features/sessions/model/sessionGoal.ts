@@ -181,9 +181,9 @@ export type SessionGoalVerification = {
 };
 
 export const GOAL_VERIFICATION_TIMEOUT_MS = 60_000;
-const VERIFICATION_SECTION_MAX = 4_000;
-const VERIFICATION_CONVERSATION_BLOCKS = 6;
-const VERIFICATION_BLOCK_CHARS = 800;
+const VERIFICATION_SECTION_MAX = 8_000;
+const VERIFICATION_CONVERSATION_BLOCKS = 12;
+const VERIFICATION_BLOCK_CHARS = 2_000;
 
 function boundVerificationText(
   value: string,
@@ -254,6 +254,54 @@ export function goalDiffSummary(
     }
   }
   return boundVerificationText(lines.join("\n"));
+}
+
+/** Compact added/removed line summary for changed files (bounded per file). */
+export function goalPatchSummary(
+  files: Array<{
+    relative: string;
+    original?: string | null;
+    current?: string | null;
+    binary?: boolean;
+    tooLarge?: boolean;
+  }>,
+  maxFiles = 5,
+  maxChars = 1_200,
+): string {
+  const parts: string[] = [];
+  for (const file of files.slice(0, maxFiles)) {
+    if (file.binary || file.tooLarge) {
+      parts.push(`--- ${file.relative} (binary or too large)`);
+      continue;
+    }
+    const original = (file.original ?? "").split(/\r?\n/);
+    const current = (file.current ?? "").split(/\r?\n/);
+    const originalCounts = new Map<string, number>();
+    for (const line of original)
+      originalCounts.set(line, (originalCounts.get(line) ?? 0) + 1);
+    const added: string[] = [];
+    for (const line of current) {
+      const remaining = originalCounts.get(line) ?? 0;
+      if (remaining > 0) originalCounts.set(line, remaining - 1);
+      else added.push(line);
+    }
+    const currentCounts = new Map<string, number>();
+    for (const line of current)
+      currentCounts.set(line, (currentCounts.get(line) ?? 0) + 1);
+    const removed: string[] = [];
+    for (const line of original) {
+      const remaining = currentCounts.get(line) ?? 0;
+      if (remaining > 0) currentCounts.set(line, remaining - 1);
+      else removed.push(line);
+    }
+    const lines = [
+      `--- ${file.relative}`,
+      ...removed.slice(0, 40).map((line) => `-${line}`),
+      ...added.slice(0, 40).map((line) => `+${line}`),
+    ];
+    parts.push(lines.join("\n").slice(0, maxChars));
+  }
+  return parts.join("\n\n");
 }
 
 export function buildGoalVerificationPrompt(input: {
@@ -372,7 +420,18 @@ export function parseGoalVerification(raw: string): ParsedGoalVerification {
     const parsed = tryParseObject(json);
     if (parsed) candidates.push(parsed);
   }
-  const record = candidates.find((item) => typeof item.verified === "boolean");
+  // Prefer complete replies that include a reason string, and prefer the last
+  // matching object so a schema example quoted earlier in the prose cannot win
+  // over the verifier's final verdict.
+  const complete = candidates.filter(
+    (item) =>
+      typeof item.verified === "boolean" && typeof item.reason === "string",
+  );
+  const booleanOnly = candidates.filter(
+    (item) => typeof item.verified === "boolean",
+  );
+  const record =
+    complete[complete.length - 1] ?? booleanOnly[booleanOnly.length - 1];
   if (!record) {
     if (candidates.length > 0) {
       return {

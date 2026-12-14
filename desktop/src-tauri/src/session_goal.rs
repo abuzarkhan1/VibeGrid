@@ -282,10 +282,14 @@ fn set_paused(
             ..current
         }
     };
+    let evidence = serde_json::to_string(&next.verification_evidence)
+        .map_err(|error| error.to_string())?;
     conn.execute(
         "UPDATE session_goals
             SET started_at = ?2, paused_at = ?3, updated_at = ?4,
-                outcome = ?5, blocked_turns = ?6, outcome_at = ?7
+                outcome = ?5, blocked_turns = ?6, outcome_at = ?7,
+                verification_status = ?8, verification_note = ?9,
+                verification_evidence = ?10, verified_at = ?11
           WHERE session_id = ?1",
         params![
             session_id,
@@ -294,7 +298,11 @@ fn set_paused(
             next.updated_at,
             next.outcome.as_str(),
             next.blocked_turns,
-            next.outcome_at
+            next.outcome_at,
+            next.verification_status.map(|status| status.as_str()),
+            next.verification_note,
+            evidence,
+            next.verified_at
         ],
     )
     .map_err(|error| error.to_string())?;
@@ -319,11 +327,23 @@ fn sanitize_evidence(evidence: &[String]) -> Vec<String> {
         .collect()
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn signal(
     conn: &Connection,
     session_id: &str,
     outcome: SessionGoalSignal,
     verification: Option<&SessionGoalVerification>,
+    now: i64,
+) -> Result<Option<SessionGoal>, String> {
+    signal_with_expected(conn, session_id, outcome, verification, None, now)
+}
+
+fn signal_with_expected(
+    conn: &Connection,
+    session_id: &str,
+    outcome: SessionGoalSignal,
+    verification: Option<&SessionGoalVerification>,
+    expected: Option<(&str, i64)>,
     now: i64,
 ) -> Result<Option<SessionGoal>, String> {
     validate_id(session_id, "session")?;
@@ -335,6 +355,14 @@ fn signal(
             && matches!(outcome, SessionGoalSignal::Blocked))
     {
         return Ok(Some(current));
+    }
+    // The verifier runs before this call. If the goal was replaced, paused,
+    // or cleared in the meantime, its verdict no longer applies: never mark a
+    // newer goal achieved with evidence gathered for the old one.
+    if let Some((goal, started_at)) = expected {
+        if current.goal != goal || current.started_at != started_at {
+            return Ok(Some(current));
+        }
     }
     let next = match outcome {
         SessionGoalSignal::Achieved => match verification {
@@ -466,13 +494,20 @@ pub fn session_goal_signal(
     session_id: String,
     outcome: SessionGoalSignal,
     verification: Option<SessionGoalVerification>,
+    expected_goal: Option<String>,
+    expected_started_at: Option<i64>,
 ) -> Result<Option<SessionGoal>, String> {
     let conn = store.lock_conn()?;
-    signal(
+    let expected = match (expected_goal.as_deref(), expected_started_at) {
+        (Some(goal), Some(started_at)) => Some((goal, started_at)),
+        _ => None,
+    };
+    signal_with_expected(
         &conn,
         &session_id,
         outcome,
         verification.as_ref(),
+        expected,
         now_millis(),
     )
 }
@@ -1069,5 +1104,66 @@ mod tests {
         assert!(get(&conn, "").is_err());
         assert!(set_paused(&conn, "../escape", true, 1).is_err());
         assert!(clear(&conn, "").is_err());
+    }
+
+    #[test]
+    fn resuming_a_blocked_goal_clears_stale_verification_columns() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        set(&conn, "session-1", "goal", 1).unwrap();
+        let rejected = SessionGoalVerification {
+            status: SessionGoalVerificationStatus::Rejected,
+            note: "not done yet".into(),
+            evidence: vec!["missing tests".into()],
+        };
+        signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&rejected),
+            2,
+        )
+        .unwrap();
+        for now in [3, 4, 5] {
+            signal(&conn, "session-1", SessionGoalSignal::Blocked, None, now).unwrap();
+        }
+        let blocked = get(&conn, "session-1").unwrap().unwrap();
+        assert_eq!(blocked.outcome, SessionGoalOutcome::Blocked);
+        assert_eq!(
+            blocked.verification_status,
+            Some(SessionGoalVerificationStatus::Rejected)
+        );
+
+        let resumed = set_paused(&conn, "session-1", false, 6).unwrap().unwrap();
+        assert_eq!(resumed.outcome, SessionGoalOutcome::Active);
+        assert_eq!(resumed.verification_status, None);
+        assert_eq!(resumed.verification_note, None);
+        assert!(resumed.verification_evidence.is_empty());
+        assert_eq!(resumed.verified_at, None);
+        let reloaded = get(&conn, "session-1").unwrap().unwrap();
+        assert_eq!(reloaded, resumed);
+    }
+
+    #[test]
+    fn signal_for_a_replaced_goal_does_not_achieve_the_new_goal() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        set(&conn, "session-1", "old goal", 1).unwrap();
+        let replaced = set(&conn, "session-1", "new goal", 2).unwrap();
+        let achieved = signal_with_expected(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&verified("old goal done")),
+            Some(("old goal", 1)),
+            10,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(achieved.outcome, SessionGoalOutcome::Active);
+        assert_eq!(achieved.goal, "new goal");
+        assert_eq!(achieved.started_at, replaced.started_at);
+        assert_eq!(achieved.verification_status, None);
+        assert_eq!(get(&conn, "session-1").unwrap().unwrap(), replaced);
     }
 }

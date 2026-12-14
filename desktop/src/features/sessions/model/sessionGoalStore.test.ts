@@ -184,7 +184,8 @@ describe("signals", () => {
     expect(harness.runHarnessTextPrompt).toHaveBeenCalledWith(
       expect.objectContaining({
         harness: "codex",
-        timeoutMs: model.GOAL_VERIFICATION_TIMEOUT_MS,
+        intent: "plan",
+        timeoutMs: expect.any(Number),
         prompt: expect.stringContaining("Ship the goal bar"),
       }),
     );
@@ -196,6 +197,8 @@ describe("signals", () => {
         note: "Tests pass",
         evidence: ["npm test"],
       },
+      expectedGoal: "Ship the goal bar",
+      expectedStartedAt: 100,
     });
     expect(store.readSessionGoal("session-1")).toEqual(achieved);
     expect(store.readSessionGoal("session-1")?.verificationStatus).toBe("verified");
@@ -241,6 +244,8 @@ describe("signals", () => {
       sessionId: "session-1",
       outcome: "achieved",
       verification: { status: "rejected", note: "Missing tests", evidence: [] },
+      expectedGoal: "Ship the goal bar",
+      expectedStartedAt: 100,
     });
   });
 
@@ -262,6 +267,15 @@ describe("signals", () => {
           ],
         };
       }
+      if (command === "git_file_diff") {
+        return {
+          relative: "src/search.ts",
+          original: "old line\n",
+          current: "old line\nnew search line\n",
+          binary: false,
+          tooLarge: false,
+        };
+      }
       if (command === "session_goal_signal") {
         return goal({
           outcome: "achieved",
@@ -280,17 +294,26 @@ describe("signals", () => {
     await store.signalSessionGoal("session-1", "achieved", {
       cwd: "/repo",
       harness: "claude",
+      providerAccountId: "account-2",
       conversationSummary: "user: finish search\nassistant: implemented it",
     });
 
     expect(harness.pickTextHarness).toHaveBeenCalledWith("claude");
     const call = harness.runHarnessTextPrompt.mock.calls[0]![0];
     expect(call.cwd).toBe("/repo");
+    expect(call.providerAccountId).toBe("account-2");
+    expect(call.intent).toBe("plan");
     expect(call.prompt).toContain("Finish the search work");
     expect(call.prompt).toContain("user: finish search");
     expect(call.prompt).toContain("modified src/search.ts (+4 -1)");
+    expect(call.prompt).toContain("+new search line");
     expect(call.prompt).toContain("strict JSON");
     expect(invoke).toHaveBeenCalledWith("git_diff_files", { cwd: "/repo" });
+    expect(invoke).toHaveBeenCalledWith("git_file_diff", {
+      cwd: "/repo",
+      relative: "src/search.ts",
+      staged: false,
+    });
   });
 
   it("fails closed when no text runner is available", async () => {
@@ -319,6 +342,8 @@ describe("signals", () => {
         note: "No isolated text runner is available to verify goal completion",
         evidence: [],
       },
+      expectedGoal: "Ship the goal bar",
+      expectedStartedAt: 100,
     });
   });
 
@@ -376,6 +401,8 @@ describe("signals", () => {
         sessionId,
         outcome: "achieved",
         verification: { status: "error", note: entry.note, evidence: [] },
+        expectedGoal: "Ship the goal bar",
+        expectedStartedAt: 100,
       });
     }
 
@@ -405,6 +432,8 @@ describe("signals", () => {
         note: "Goal verification was cancelled",
         evidence: [],
       },
+      expectedGoal: "Ship the goal bar",
+      expectedStartedAt: 100,
     });
   });
 
@@ -430,6 +459,8 @@ describe("signals", () => {
         note: "Verifier response was not valid JSON",
         evidence: [],
       },
+      expectedGoal: "Ship the goal bar",
+      expectedStartedAt: 100,
     });
   });
 

@@ -5,12 +5,13 @@ import {
   pickTextHarness,
   runHarnessTextPrompt,
 } from "../../../integrations/harness";
-import { gitDiffFiles } from "../../../platform/tauri/fs";
+import { gitDiffFiles, gitFileDiff } from "../../../platform/tauri/fs";
 import type { HarnessId } from "./session";
 import {
   GOAL_VERIFICATION_TIMEOUT_MS,
   buildGoalVerificationPrompt,
   goalDiffSummary,
+  goalPatchSummary,
   parseGoalVerification,
   resetGoalContinuations,
   type SessionGoal,
@@ -104,9 +105,88 @@ export async function setSessionGoalPaused(
 export type SessionGoalSignalContext = {
   cwd?: string;
   harness?: HarnessId;
+  providerAccountId?: string;
   conversationSummary?: string;
   signal?: AbortSignal;
 };
+
+const EVIDENCE_TIMEOUT_MS = Math.floor(GOAL_VERIFICATION_TIMEOUT_MS / 3);
+const EVIDENCE_PATCH_FILES = 5;
+
+/** Races a read against a deadline and the caller's abort signal. */
+function withDeadline<T>(
+  promise: Promise<T>,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Goal verification was cancelled"));
+      return;
+    }
+    const onAbort = () => {
+      cleanup();
+      reject(new Error("Goal verification was cancelled"));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("Goal verification timed out"));
+    }, ms);
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
+async function collectDiffEvidence(
+  cwd: string,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  try {
+    const index = await withDeadline(
+      gitDiffFiles(cwd),
+      EVIDENCE_TIMEOUT_MS,
+      signal,
+    );
+    const summary = goalDiffSummary(index);
+    const changed = (index.files ?? [])
+      .filter((file) => file.status !== "deleted")
+      .slice(0, EVIDENCE_PATCH_FILES);
+    if (changed.length === 0) return summary;
+    const diffs = await withDeadline(
+      Promise.allSettled(
+        changed.map((file) =>
+          gitFileDiff(cwd, file.relative, file.staged ? "staged" : "unstaged"),
+        ),
+      ),
+      EVIDENCE_TIMEOUT_MS,
+      signal,
+    );
+    const patches = diffs.flatMap((result, position) =>
+      result.status === "fulfilled"
+        ? [{ ...result.value, relative: changed[position]!.relative }]
+        : [],
+    );
+    const patchSummary = goalPatchSummary(patches);
+    return patchSummary ? `${summary}\n\n${patchSummary}` : summary;
+  } catch {
+    // Not every project is a git checkout, and evidence reads are bounded so a
+    // slow repository cannot consume the verifier's whole timeout.
+    return undefined;
+  }
+}
 
 function verificationErrorNote(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -139,14 +219,10 @@ export async function verifySessionGoalCompletion(
       evidence: [],
     };
   }
-  let diffSummary: string | undefined;
-  if (context?.cwd) {
-    try {
-      diffSummary = goalDiffSummary(await gitDiffFiles(context.cwd));
-    } catch {
-      // Not every project is a git checkout; verify from the rest of the evidence.
-    }
-  }
+  const startedAt = Date.now();
+  const diffSummary = context?.cwd
+    ? await collectDiffEvidence(context.cwd, context.signal)
+    : undefined;
   if (context?.signal?.aborted) {
     return {
       status: "error",
@@ -159,12 +235,20 @@ export async function verifySessionGoalCompletion(
     conversation: context?.conversationSummary,
     diffSummary,
   });
+  const remaining = Math.max(
+    1_000,
+    GOAL_VERIFICATION_TIMEOUT_MS - (Date.now() - startedAt),
+  );
   try {
     const output = await runHarnessTextPrompt({
       harness,
       cwd: context?.cwd ?? ".",
+      providerAccountId: context?.providerAccountId,
+      // Read-only intent makes the runner deny edits (Claude plan mode, Codex
+      // read-only, OpenCode plan agent) instead of trusting the prompt alone.
+      intent: "plan",
       prompt,
-      timeoutMs: GOAL_VERIFICATION_TIMEOUT_MS,
+      timeoutMs: remaining,
       signal: context?.signal,
     });
     const parsed = parseGoalVerification(output);
@@ -211,6 +295,10 @@ export async function signalSessionGoal(
       sessionId,
       outcome,
       verification,
+      // The server refuses the transition if the goal was replaced while the
+      // verifier ran, so stale evidence can never mark a newer goal achieved.
+      expectedGoal: current?.goal,
+      expectedStartedAt: current?.startedAt,
     });
     if (goal?.outcome === "achieved") resetGoalContinuations(sessionId);
     publish(sessionId, goal ?? null);

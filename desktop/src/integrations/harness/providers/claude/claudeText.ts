@@ -201,16 +201,21 @@ async function promptOnLive(input: {
       ),
     );
 
-    await Promise.race([
-      turnPromise,
-      new Promise<void>((_, reject) => {
-        setTimeout(
-          () => reject(new Error("Claude text generation timed out")),
-          timeoutMs,
-        );
-      }),
-      ...(abortPromise ? [abortPromise] : []),
-    ]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        turnPromise,
+        new Promise<void>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Claude text generation timed out")),
+            timeoutMs,
+          );
+        }),
+        ...(abortPromise ? [abortPromise] : []),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
 
     const output = session.output.trim();
     if (!output) throw new Error("Claude returned empty output.");

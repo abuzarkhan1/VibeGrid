@@ -17,6 +17,7 @@ import {
   buildGoalVerificationPrompt,
   goalConversationSummary,
   goalDiffSummary,
+  goalPatchSummary,
   parseGoalVerification,
   type SessionGoal,
 } from "./sessionGoal";
@@ -283,7 +284,7 @@ describe("goal verification helpers", () => {
       conversation: "c".repeat(10_000),
       diffSummary: "d".repeat(10_000),
     });
-    expect(huge.length).toBeLessThan(14_000);
+    expect(huge.length).toBeLessThan(30_000);
     expect(huge).toContain("[truncated]");
   });
 
@@ -296,7 +297,7 @@ describe("goal verification helpers", () => {
     const summary = goalConversationSummary(blocks);
     expect(summary).toContain("message-11");
     expect(summary).not.toContain("message-0 ");
-    expect(summary.length).toBeLessThanOrEqual(4_010);
+    expect(summary.length).toBeLessThanOrEqual(8_010);
 
     expect(goalDiffSummary(null)).toBe("");
     expect(goalDiffSummary({ branch: null, files: [] })).toContain(
@@ -350,4 +351,30 @@ describe("goal verification helpers", () => {
       evidence: ["ok"],
     });
   });
-});
+
+  it("prefers the verifier's final complete verdict over quoted examples", () => {
+    const raw = [
+      'Format example: {"verified": true, "reason": "example"}',
+      'Actual result: {"verified": false, "reason": "Tests are missing", "evidence": ["no test output"]}',
+    ].join("\n");
+    expect(parseGoalVerification(raw)).toEqual({
+      verified: false,
+      reason: "Tests are missing",
+      evidence: ["no test output"],
+    });
+  });
+
+  it("summarizes added and removed lines for changed files", () => {
+    const summary = goalPatchSummary([
+      {
+        relative: "src/a.ts",
+        original: "one\ntwo\n",
+        current: "one\ntwo changed\nthree\n",
+      },
+    ]);
+    expect(summary).toContain("--- src/a.ts");
+    expect(summary).toContain("-two");
+    expect(summary).toContain("+two changed");
+    expect(summary).toContain("+three");
+  });
+})

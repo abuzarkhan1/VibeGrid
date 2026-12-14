@@ -438,9 +438,11 @@ export function getOpenCodeTextResponse(parts: unknown[] | undefined): string {
 function waitForUrl(read: () => string, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = () => {
       const url = read();
       if (url) {
+        if (timer) clearTimeout(timer);
         resolve(url);
         return;
       }
@@ -448,7 +450,7 @@ function waitForUrl(read: () => string, timeoutMs: number): Promise<string> {
         reject(new Error("Timed out waiting for OpenCode text server"));
         return;
       }
-      setTimeout(tick, 50);
+      timer = setTimeout(tick, 50);
     };
     tick();
   });

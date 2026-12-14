@@ -1691,6 +1691,7 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
                   ? {
                       cwd: session.cwd,
                       harness: session.harness,
+                      providerAccountId: session.providerAccountId,
                       conversationSummary: goalConversationSummary(
                         session.blocks,
                       ),
