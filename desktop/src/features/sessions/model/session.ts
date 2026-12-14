@@ -29,7 +29,8 @@ export type HarnessId =
   | "antigravity"
   | "devin"
   | "kimi"
-  | "commandcode";
+  | "commandcode"
+  | "minimax";
 
 export const HARNESSES: HarnessId[] = [
   "claude",
@@ -45,6 +46,7 @@ export const HARNESSES: HarnessId[] = [
   "devin",
   "kimi",
   "commandcode",
+  "minimax",
 ];
 
 export type BlockRole =
@@ -682,6 +684,7 @@ export const HARNESS_LABEL: Record<HarnessId, string> = {
   devin: "devin",
   kimi: "kimi",
   commandcode: "commandcode",
+  minimax: "minimax",
 };
 
 export const HARNESS_TITLE: Record<HarnessId, string> = {
@@ -698,6 +701,7 @@ export const HARNESS_TITLE: Record<HarnessId, string> = {
   devin: "Devin",
   kimi: "Kimi Code",
   commandcode: "Command Code",
+  minimax: "MiniMax Code",
 };
 
 /** fx ACP rejects attachment prompt blocks. */

@@ -38,6 +38,7 @@ vi.mock("../../../platform/tauri/fs", () => ({
 vi.mock("../../../integrations/harness", () => ({
   generateCommitMessage: vi.fn(async () => ""),
   generatePrContent: vi.fn(async () => null),
+  reviewWorkingTreeChanges: vi.fn(async () => ({ summary: "", findings: [] })),
 }));
 
 vi.mock("../../files/model/fileWatch", () => ({
@@ -65,7 +66,9 @@ import { COMPARE_REFS_KEY } from "../model/compareRefs";
 import {
   generateCommitMessage,
   generatePrContent,
+  reviewWorkingTreeChanges,
 } from "../../../integrations/harness";
+import { ADD_TO_CHAT_EVENT } from "../../sessions/model/quoteDraft";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { GitChangedFile, GitDiffIndex } from "../../../platform/tauri/fs";
 
@@ -107,6 +110,7 @@ beforeEach(() => {
   vi.mocked(gitUnstageFile).mockReset().mockResolvedValue(undefined);
   vi.mocked(notifyGitChanged).mockClear();
   vi.mocked(generateCommitMessage).mockReset();
+  vi.mocked(reviewWorkingTreeChanges).mockReset();
   invalidateWatchedFiles.mockReset();
   container = document.createElement("div");
   document.body.append(container);
@@ -180,6 +184,139 @@ describe("GitChangesPanel commit message generation", () => {
   });
 });
 
+describe("GitChangesPanel diff review", () => {
+  const files = [
+    {
+      path: "/repo/change.ts",
+      relative: "change.ts",
+      status: "modified" as const,
+      additions: 1,
+      deletions: 0,
+      staged: false,
+      unstaged: true,
+    },
+  ];
+
+  it("runs an agent review and renders findings as diff comments", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index({ files }));
+    vi.mocked(reviewWorkingTreeChanges).mockResolvedValue({
+      summary: "Adds a guard.",
+      findings: [
+        {
+          path: "change.ts",
+          line: 3,
+          side: "new",
+          severity: "bug",
+          title: "Handle null input",
+          body: "Check the value before reading it.",
+          lineText: "const value = read();",
+        },
+      ],
+    });
+    const onOpenFile = vi.fn();
+    await renderPanel("/repo", onOpenFile);
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Review changes"]')!
+        .click();
+    });
+    await act(async () => {});
+
+    expect(reviewWorkingTreeChanges).toHaveBeenCalledOnce();
+    expect(reviewWorkingTreeChanges.mock.calls[0][0]).toBe("/repo");
+    const panel = container.querySelector<HTMLElement>(
+      '[aria-label="Diff review"]',
+    );
+    expect(panel?.textContent).toContain("Adds a guard.");
+    expect(panel?.textContent).toContain("change.ts:3");
+    expect(panel?.textContent).toContain("Handle null input");
+    expect(panel?.textContent).toContain("Check the value before reading it.");
+
+    await act(async () => {
+      panel!.querySelector<HTMLButtonElement>("li button")!.click();
+    });
+    expect(onOpenFile).toHaveBeenCalledWith("/repo/change.ts", "unstaged");
+
+    const events: CustomEvent[] = [];
+    const listener = (event: Event) => events.push(event as CustomEvent);
+    window.addEventListener(ADD_TO_CHAT_EVENT, listener);
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Add review to chat"]')!
+        .click();
+    });
+    window.removeEventListener(ADD_TO_CHAT_EVENT, listener);
+    expect(events).toHaveLength(1);
+    expect(events[0].detail).toEqual({
+      mode: "plain",
+      text: [
+        "Review summary: Adds a guard.",
+        "",
+        "Diff comment on `change.ts:3`:",
+        "",
+        "> +const value = read();",
+        "",
+        "Handle null input",
+        "",
+        "Check the value before reading it.",
+      ].join("\n"),
+    });
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Dismiss diff review"]')!
+        .click();
+    });
+    expect(
+      container.querySelector('[aria-label="Diff review"]'),
+    ).toBeNull();
+  });
+
+  it("cancels an in-flight review and ignores a late result", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index({ files }));
+    let resolveReview!: (review: {
+      summary: string;
+      findings: never[];
+    }) => void;
+    vi.mocked(reviewWorkingTreeChanges).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveReview = resolve;
+        }),
+    );
+    await renderPanel();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Review changes"]')!
+        .click();
+    });
+    const signal = vi.mocked(reviewWorkingTreeChanges).mock.calls[0][2];
+    expect(signal?.aborted).toBe(false);
+    expect(
+      container.querySelector('[aria-label="Cancel diff review"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Cancel diff review"]')!
+        .click();
+    });
+    expect(signal?.aborted).toBe(true);
+    expect(
+      container.querySelector('[aria-label="Review changes"]'),
+    ).not.toBeNull();
+
+    await act(async () => {
+      resolveReview({ summary: "Late review", findings: [] });
+    });
+    expect(
+      container.querySelector('[aria-label="Diff review"]'),
+    ).toBeNull();
+  });
+});
+
 afterEach(() => {
   act(() => root.unmount());
   vi.clearAllTimers();
@@ -191,13 +328,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderPanel(cwd = "/repo") {
+async function renderPanel(cwd = "/repo", onOpenFile = vi.fn()) {
   act(() =>
     root.render(
       createElement(GitChangesPanel, {
         cwd,
         enabled: true,
-        onOpenFile: vi.fn(),
+        onOpenFile,
         onOpenAllChanges: vi.fn(),
         onOpenCommit: vi.fn(),
       }),

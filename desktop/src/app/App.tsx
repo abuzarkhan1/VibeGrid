@@ -514,6 +514,7 @@ import { useSessionChangeTotals } from "../features/sessions/ui/SessionReview";
 import {
   createEditedResendAttempt,
   createEditedResendCoordinator,
+  replaceEditedResend,
 } from "../features/sessions/model/editLastTurn";
 import {
   beginSessionTurn,
@@ -8574,7 +8575,9 @@ function Workspace({
       if (options?.resendEdited && !editedResend) return false;
       const editedProviderTurnId = editedResend?.providerTurnId;
       if (editedResend) {
-        current = { ...current, blocks: editedResend.blocks };
+        // Seeded-rewind providers also clear the provider binding and append a
+        // handoff recap; native-rewind providers just drop the last turn.
+        current = replaceEditedResend(current);
       }
       const intent = options?.intent ?? "default";
       if (intent === "orchestrate") {
@@ -9369,6 +9372,14 @@ function Workspace({
         sessionsRef.current = locked;
         syncDockBadge(locked);
         setSessions(locked);
+      } else if (editedResend) {
+        // VibeGrid-owned rewind for providers without a native rewind RPC:
+        // release the old provider conversation so the next send starts a
+        // fresh thread seeded with the remaining transcript's handoff.
+        await forgetHarnessSession(current.harness, sessionId).catch(
+          () => undefined,
+        );
+        editedResend.markProviderRewound();
       }
 
       if (proposalId && proposalDraft) {

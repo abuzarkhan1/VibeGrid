@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import claude from "../../../assets/providers/claude.svg";
 import kimi from "../../../assets/providers/kimi.svg";
 import commandcode from "../../../assets/providers/commandcode.svg";
+import minimax from "../../../assets/providers/minimax.svg";
 import codex from "../../../assets/providers/codex.svg";
 import cursor from "../../../assets/providers/cursor.svg";
 import devin from "../../../assets/providers/devin.svg";
@@ -28,6 +29,7 @@ export const HARNESS_ICONS: Record<HarnessId, string> = {
   devin,
   kimi,
   commandcode,
+  minimax,
 };
 
 /** White marks that must follow `currentColor` so they stay visible in light mode. */

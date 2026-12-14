@@ -5,16 +5,25 @@ import type {
   HarnessId,
   Session,
 } from "./session";
+import { providerForkMode } from "../../providers/model/providerParity";
+import {
+  appendReadyHandoff,
+  buildDeterministicHandoff,
+} from "./handoff";
 import { isOperatorUserTurn, operatorUserPrompt } from "./operatorCommand";
 
-/** Harnesses that can rewind provider state before resending an edited prompt. */
+/**
+ * Every provider can edit its last turn: native adapters rewind provider state
+ * directly, and providers without a rewind RPC use VibeGrid's seeded rewind
+ * (a fresh provider thread seeded from the remaining transcript).
+ */
 export function harnessSupportsEditLastTurn(harness: HarnessId): boolean {
-  return (
-    harness === "pi" ||
-    harness === "omp" ||
-    harness === "codex" ||
-    harness === "opencode"
-  );
+  return providerForkMode(harness) !== null;
+}
+
+/** Providers whose rewind is owned by VibeGrid rather than the adapter. */
+export function harnessUsesSeededRewind(harness: HarnessId): boolean {
+  return providerForkMode(harness) === "seeded";
 }
 
 /** Index of the user block that starts the latest turn. */
@@ -72,16 +81,31 @@ export function prepareEditedResend(
   const block = lastUserTurnBlock(session.blocks);
   if (!block) return null;
   return {
-    blocks: truncateBeforeLastEditableTurn(session),
+    blocks: replaceEditedResend(session).blocks,
     ...(block.providerTurnId ? { providerTurnId: block.providerTurnId } : {}),
   };
 }
 
+/**
+ * Drop the last editable turn. Native-rewind providers keep their provider
+ * binding; seeded-rewind providers get a fresh provider thread: the old
+ * binding is cleared and a ready handoff recapping the remaining transcript is
+ * appended, so the next send starts with that context.
+ */
 export function replaceEditedResend(session: Session): Session {
-  return {
+  const truncated: Session = {
     ...session,
     blocks: truncateBeforeLastEditableTurn(session),
   };
+  if (!harnessUsesSeededRewind(session.harness)) return truncated;
+  const seeded: Session = {
+    ...truncated,
+    providerSessionId: undefined,
+    context: undefined,
+  };
+  const brief = buildDeterministicHandoff(seeded);
+  if (!brief.trim()) return seeded;
+  return appendReadyHandoff(seeded, session.harness, session.harness, brief);
 }
 
 export type EditedResendAttempt = EditedResendPreparation & {

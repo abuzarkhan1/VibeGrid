@@ -3,6 +3,7 @@
 
 pub mod catalog;
 pub mod discovery;
+pub mod disclosure;
 pub mod endpoint;
 pub mod host;
 pub mod naming;

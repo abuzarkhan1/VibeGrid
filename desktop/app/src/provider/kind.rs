@@ -14,9 +14,10 @@ pub enum Kind {
     Devin,
     Kimi,
     Commandcode,
+    Minimax,
 }
 impl Kind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Claude,
         Self::Codex,
         Self::Cursor,
@@ -30,6 +31,7 @@ impl Kind {
         Self::Devin,
         Self::Kimi,
         Self::Commandcode,
+        Self::Minimax,
     ];
     pub fn id(self) -> &'static str {
         match self {
@@ -46,6 +48,7 @@ impl Kind {
             Self::Devin => "devin",
             Self::Kimi => "kimi",
             Self::Commandcode => "commandcode",
+            Self::Minimax => "minimax",
         }
     }
     pub fn label(self) -> &'static str {
@@ -63,6 +66,7 @@ impl Kind {
             Self::Devin => "Devin",
             Self::Kimi => "Kimi Code",
             Self::Commandcode => "Command Code",
+            Self::Minimax => "MiniMax Code",
         }
     }
     pub fn parse(id: &str) -> Option<Self> {
@@ -75,6 +79,7 @@ impl Kind {
         match self {
             Self::Cursor => "cursor-agent",
             Self::Antigravity => "agy",
+            Self::Minimax => "mcode",
             _ => self.id(),
         }
     }
@@ -116,6 +121,7 @@ impl Kind {
             Self::Devin => "Devin CLI",
             Self::Kimi => "Kimi Code CLI",
             Self::Commandcode => "Command Code CLI",
+            Self::Minimax => "MiniMax Code CLI",
         }
     }
     /// The install command React shows in its hint, when it has one.
@@ -140,7 +146,8 @@ impl Kind {
             | Self::Cursor
             | Self::OpenCode
             | Self::Kimi
-            | Self::Commandcode => None,
+            | Self::Commandcode
+            | Self::Minimax => None,
         }
     }
     /// The same "not found" copy React uses. React only checks that a binary

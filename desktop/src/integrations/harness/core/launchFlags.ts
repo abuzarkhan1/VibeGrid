@@ -92,6 +92,12 @@ export const LAUNCH_FLAGS: Record<HarnessId, HarnessLaunchFlags> = {
   },
   kimi: { mode: "unverified", hint: "Kimi launches with its configured permission mode.", source: "https://moonshotai.github.io/kimi-code/en/", verified: "2026-12-01" },
   commandcode: { mode: "unverified", hint: "Command Code launches with its configured permission mode.", source: "https://commandcode.ai/docs", verified: "2026-12-01" },
+  minimax: {
+    mode: "unverified",
+    hint: "MiniMax Code launches with its configured permission mode.",
+    source: "https://platform.minimax.io/docs",
+    verified: "2026-12-15",
+  },
   devin: {
     // `dangerous` is Devin's documented mode name, not Claude's spelling.
     mode: "flag",

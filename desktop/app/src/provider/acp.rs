@@ -356,7 +356,7 @@ impl Protocol {
                     "default"
                 }
             }
-            Kind::Kimi | Kind::Commandcode => {
+            Kind::Kimi | Kind::Commandcode | Kind::Minimax => {
                 let has = |id: &str| {
                     setup["modes"]["availableModes"]
                         .as_array()
@@ -410,7 +410,7 @@ impl Protocol {
             _ => "",
         };
         let modes = setup["modes"]["availableModes"].as_array();
-        if matches!(kind, Kind::Kimi | Kind::Commandcode)
+        if matches!(kind, Kind::Kimi | Kind::Commandcode | Kind::Minimax)
             && ((planning && mode != "plan")
                 || !modes.is_some_and(|modes| modes.iter().any(|item| item["id"] == mode)))
         {
@@ -684,7 +684,7 @@ impl Protocol {
                     )?;
                 } else if method == "session/request_permission" {
                     let request = &v["params"];
-                    if matches!(self.request.kind, Kind::Kimi | Kind::Commandcode) {
+                    if matches!(self.request.kind, Kind::Kimi | Kind::Commandcode | Kind::Minimax) {
                         let tool = request
                             .get("toolCall")
                             .or_else(|| request.get("tool_call"))
@@ -787,11 +787,11 @@ impl Protocol {
                         || (access == AccessMode::Auto
                             && self.request.kind != Kind::Antigravity
                             && self.request.kind != Kind::Devin
-                            && !matches!(self.request.kind, Kind::Kimi | Kind::Commandcode))
+                            && !matches!(self.request.kind, Kind::Kimi | Kind::Commandcode | Kind::Minimax))
                         || (access == AccessMode::AutoAcceptEdits
                             && if matches!(
                                 self.request.kind,
-                                Kind::Antigravity | Kind::Kimi | Kind::Commandcode
+                                Kind::Antigravity | Kind::Kimi | Kind::Commandcode | Kind::Minimax
                             ) {
                                 kind == Some("edit")
                             } else {
@@ -1687,7 +1687,7 @@ mod tests {
     }
     #[test]
     fn new_acp_choice_requests_use_question_ui_and_return_the_selected_id() {
-        for kind in [Kind::Kimi, Kind::Commandcode] {
+        for kind in [Kind::Kimi, Kind::Commandcode, Kind::Minimax] {
             let mut p = protocol(kind);
             p.acp.stage = Stage::Prompt;
             p.request.settings.access = AccessMode::FullAccess;
@@ -1722,7 +1722,7 @@ mod tests {
     }
     #[test]
     fn new_acp_providers_refuse_unverified_safe_mode() {
-        for kind in [Kind::Kimi, Kind::Commandcode] {
+        for kind in [Kind::Kimi, Kind::Commandcode, Kind::Minimax] {
             let mut p = protocol(kind);
             assert!(p.acp_options(&json!({})).is_err());
             assert!(p
@@ -1735,7 +1735,7 @@ mod tests {
     }
     #[test]
     fn new_acp_providers_keep_commands_supervised_in_auto_modes() {
-        for kind in [Kind::Kimi, Kind::Commandcode] {
+        for kind in [Kind::Kimi, Kind::Commandcode, Kind::Minimax] {
             for access in [
                 AccessMode::Supervised,
                 AccessMode::Auto,

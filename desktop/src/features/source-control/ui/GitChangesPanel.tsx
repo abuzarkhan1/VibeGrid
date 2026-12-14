@@ -17,6 +17,7 @@ import {
   MoreHorizontal,
   Plus,
   RefreshCw,
+  Sparkles,
   Undo2,
   WandSparkles,
   X,
@@ -78,7 +79,14 @@ import {
 import {
   generateCommitMessage,
   generatePrContent,
+  reviewWorkingTreeChanges,
 } from "../../../integrations/harness";
+import {
+  formatDiffReviewForChat,
+  type DiffReview,
+} from "../model/diffReview";
+import { DiffReviewPanel } from "./DiffReviewPanel";
+import { requestAddToChat } from "../../sessions/model/quoteDraft";
 import { invalidateWatchedFiles } from "../../files/model/fileWatch";
 import { setCompareRef, useCompareRef } from "../model/compareRefs";
 import { CompareRefMenu } from "./CompareRefMenu";
@@ -565,7 +573,9 @@ function ChangedFiles({
   const menuRef = useRef<HTMLDivElement>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const generateAbortRef = useRef<AbortController | null>(null);
+  const reviewAbortRef = useRef<AbortController | null>(null);
   const [message, setMessage] = useState("");
+  const [review, setReview] = useState<DiffReview | null>(null);
   const [amendTarget, setAmendTarget] = useState<AmendTarget | null>(null);
   const amend = amendTarget !== null;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -586,6 +596,7 @@ function ChangedFiles({
     !!index.defaultBranch &&
     index.branch === index.defaultBranch;
   const canGenerate = files.length > 0 && !busy && !isRemoteProjectPath(cwd);
+  const canReview = files.length > 0 && !busy && !isRemoteProjectPath(cwd);
   const canCommit =
     (staged.length > 0 || amend) && message.trim().length > 0 && !busy;
   const canCreatePr =
@@ -635,8 +646,12 @@ function ChangedFiles({
       if (generateAbortRef.current) {
         generateAbortRef.current.abort();
         generateAbortRef.current = null;
-        setBusy(null);
       }
+      if (reviewAbortRef.current) {
+        reviewAbortRef.current.abort();
+        reviewAbortRef.current = null;
+      }
+      setBusy(null);
     },
     [cwd, setBusy],
   );
@@ -691,7 +706,10 @@ function ChangedFiles({
     try {
       if (action === "stage") await gitStageFile(cwd, file.relative);
       else if (action === "unstage") await gitUnstageFile(cwd, file.relative);
-      else await gitDiscardFile(cwd, file.relative);
+      else {
+        await gitDiscardFile(cwd, file.relative);
+        setReview(null);
+      }
       onMutated([file.path]);
     } catch (error) {
       fail(error);
@@ -721,7 +739,10 @@ function ChangedFiles({
     try {
       if (action === "stage") await gitStageAll(cwd);
       else if (action === "unstage") await gitUnstageAll(cwd);
-      else await gitDiscardAll(cwd);
+      else {
+        await gitDiscardAll(cwd);
+        setReview(null);
+      }
       onMutated(
         action === "discard" ? unstaged.map((file) => file.path) : undefined,
       );
@@ -778,6 +799,34 @@ function ChangedFiles({
     setBusy(null);
   };
 
+  const reviewChanges = async () => {
+    if (!canReview || reviewAbortRef.current) return;
+    const controller = new AbortController();
+    reviewAbortRef.current = controller;
+    setBusy("review");
+    try {
+      const result = await reviewWorkingTreeChanges(
+        cwd,
+        textHarness,
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setReview(result);
+    } catch (error) {
+      if (!controller.signal.aborted) fail(error);
+    } finally {
+      if (reviewAbortRef.current === controller) {
+        reviewAbortRef.current = null;
+        setBusy(null);
+      }
+    }
+  };
+
+  const cancelReview = () => {
+    reviewAbortRef.current?.abort();
+    reviewAbortRef.current = null;
+    setBusy(null);
+  };
+
   const toggleAmend = async () => {
     setMenuOpen(false);
     if (amend) {
@@ -823,6 +872,7 @@ function ChangedFiles({
       }
       setMessage("");
       setAmendTarget(null);
+      setReview(null);
       onMutated();
       if (createPr) {
         await openCreatedPr();
@@ -1044,11 +1094,53 @@ function ChangedFiles({
             }}
           />
         ) : null}
+        <button
+          type="button"
+          aria-label={busy === "review" ? "Cancel diff review" : "Review changes"}
+          title={
+            busy === "review"
+              ? "Cancel diff review"
+              : "Review working-tree changes with the selected agent"
+          }
+          disabled={busy !== "review" && !canReview}
+          onClick={() =>
+            busy === "review" ? cancelReview() : void reviewChanges()
+          }
+          className="mt-1.5 flex h-7 w-full items-center justify-center gap-1.5 rounded-md bg-content/8 text-[12px] font-medium text-content hover:bg-content/12 disabled:opacity-40"
+        >
+          {busy === "review" ? (
+            <Loader className="size-3.5 animate-spin" strokeWidth={1.75} />
+          ) : (
+            <Sparkles className="size-3.5" strokeWidth={1.75} />
+          )}
+          {busy === "review" ? "Reviewing changes…" : "Review changes"}
+        </button>
       </div>
       <div
         ref={lockOverscroll}
         className="min-h-0 flex-1 overflow-y-auto overscroll-none py-1"
       >
+        {review ? (
+          <DiffReviewPanel
+            review={review}
+            onOpenFinding={(finding) => {
+              const match = files.find(
+                (file) =>
+                  file.relative === finding.path ||
+                  file.path === finding.path ||
+                  file.path.endsWith(`/${finding.path}`),
+              );
+              if (!match) return;
+              const kind: GitFileDiffKind =
+                match.staged && !match.unstaged ? "staged" : "unstaged";
+              onOpenFile(match.path, kind);
+            }}
+            onAddToChat={() =>
+              requestAddToChat(formatDiffReviewForChat(review), "plain")
+            }
+            onDismiss={() => setReview(null)}
+          />
+        ) : null}
         {files.length === 0 ? (
           <p className="px-3 py-2 text-[12px] text-content/45">
             {index

@@ -9,7 +9,7 @@ import {
   harnessSupportsFork,
 } from "./fork";
 import { pendingHandoff } from "./handoff";
-import { newSession, type Block, type HarnessId } from "./session";
+import { HARNESSES, newSession, type Block, type HarnessId } from "./session";
 
 function chat(blocks: Block[], harness: HarnessId = "pi") {
   return {
@@ -29,14 +29,17 @@ const transcript: Block[] = [
 describe("fork model", () => {
   it("maps every provider to its fork mode", () => {
     const native: HarnessId[] = ["pi", "omp", "opencode", "codex"];
-    const seeded: HarnessId[] = ["claude"];
-    const unsupported: HarnessId[] = [
+    const seeded: HarnessId[] = [
+      "claude",
       "cursor",
       "grok",
       "fx",
       "hermes",
       "antigravity",
       "devin",
+      "kimi",
+      "commandcode",
+      "minimax",
     ];
     for (const id of native) {
       expect(harnessForkMode(id)).toBe("native");
@@ -46,20 +49,12 @@ describe("fork model", () => {
       expect(harnessForkMode(id)).toBe("seeded");
       expect(harnessSupportsFork(id)).toBe(true);
     }
-    for (const id of unsupported) {
-      expect(harnessForkMode(id)).toBeNull();
-      expect(harnessSupportsFork(id)).toBe(false);
-    }
+    expect([...native, ...seeded].sort()).toEqual([...HARNESSES].sort());
   });
 
-  it("gives forkable providers no disabled reason and others an honest one", () => {
-    for (const id of ["pi", "omp", "opencode", "claude", "codex"] as const) {
-      expect(forkDisabledReason(id)).toBeNull();
-    }
-    for (const id of ["cursor", "grok", "fx", "hermes"] as const) {
-      expect(forkDisabledReason(id)).toBe(
-        "Forking is not supported by this provider.",
-      );
+  it("gives every provider no disabled reason", () => {
+    for (const id of HARNESSES) {
+      expect(forkDisabledReason(id), id).toBeNull();
     }
   });
 
@@ -141,9 +136,13 @@ describe("fork model", () => {
     expect(canForkFromTurn(chat(transcript, "codex"), 2)).toBe(false);
   });
 
-  it("refuses unsupported providers and special side-conversation turns", () => {
-    expect(canForkFromTurn(chat(transcript, "cursor"), 0)).toBe(false);
-    expect(canForkFromTurn(chat(transcript, "grok"), 0)).toBe(false);
+  it("allows seeded forks on providers without a native primitive", () => {
+    expect(harnessForkMode("cursor")).toBe("seeded");
+    expect(canForkFromTurn(chat(transcript, "cursor"), 0)).toBe(true);
+    expect(canForkFromTurn(chat(transcript, "grok"), 2)).toBe(true);
+  });
+
+  it("refuses special side-conversation turns", () => {
     expect(
       canForkFromTurn(
         chat([

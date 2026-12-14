@@ -142,6 +142,7 @@ export {
   generateCommitMessage,
   generatePrContent,
   pickTextHarness,
+  reviewWorkingTreeChanges,
   warmupText,
 } from "./core/textHarness";
 export { warmupCursorText } from "./providers/cursor/cursorText";

@@ -1,12 +1,14 @@
 import type { HarnessId } from "../../../features/sessions/model/session";
 import { isHarnessAvailable } from "./availability";
 import type { PrContent } from "../../../features/source-control/model/gitText";
+import type { DiffReview } from "../../../features/source-control/model/diffReview";
 import {
   canRunHarnessTextPrompt,
   generateHarnessCommitMessage,
   generateHarnessPrContent,
   warmupHarnessText,
 } from "./registry";
+import { generateDiffReview } from "./diffReview";
 
 const TEXT_HARNESSES: HarnessId[] = [
   "claude",
@@ -60,4 +62,13 @@ export function generatePrContent(
   preferred?: HarnessId,
 ): Promise<(PrContent & { base: string; head: string }) | null> {
   return generateHarnessPrContent(pickTextHarness(preferred), cwd);
+}
+
+/** Review the working-tree diff (staged, unstaged, untracked) with an agent. */
+export function reviewWorkingTreeChanges(
+  cwd: string,
+  preferred?: HarnessId,
+  signal?: AbortSignal,
+): Promise<DiffReview> {
+  return generateDiffReview(pickTextHarness(preferred), cwd, signal);
 }

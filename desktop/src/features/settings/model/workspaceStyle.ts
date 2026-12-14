@@ -5,6 +5,8 @@ export type WorkspaceStyle = {
   contrast: number;
   wallpaper: number;
   glassOpacity: number;
+  /** How much of the dark-mode ASCII field carries ink, 0 to 100. */
+  fieldDensity: number;
   texture: boolean;
   motion: "system" | "reduced";
 };
@@ -15,6 +17,7 @@ export const defaultStyle: WorkspaceStyle = {
   contrast: 0,
   wallpaper: 80,
   glassOpacity: 76,
+  fieldDensity: 50,
   texture: false,
   motion: "system",
 };
@@ -36,6 +39,7 @@ export function loadWorkspaceStyle(): WorkspaceStyle {
       contrast: bounded(data.contrast, 0),
       wallpaper: bounded(data.wallpaper, defaultStyle.wallpaper),
       glassOpacity: bounded(data.glassOpacity, defaultStyle.glassOpacity, 40),
+      fieldDensity: bounded(data.fieldDensity, defaultStyle.fieldDensity),
       texture: data.texture === true,
       motion: data.motion === "reduced" ? "reduced" : "system",
     };

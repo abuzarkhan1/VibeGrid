@@ -39,6 +39,9 @@ vi.mock("../core/child", () => ({
   resolveCommandcodeBinary: async () => {
     return { path: "/fake/commandcode", args: ["acp"] };
   },
+  resolveMinimaxBinary: async () => {
+    return { path: "/fake/mcode", args: ["acp"] };
+  },
   spawnChild: mock.spawn,
   killChild: mock.kill,
   unwatchChild: (id: string) => {
@@ -108,9 +111,11 @@ vi.mock("../../../platform/tauri/browser", async (importOriginal) => ({
 
 const kimi = await import("./kimi/kimi");
 const commandcode = await import("./commandcode/commandcode");
+const minimax = await import("./minimax/minimax");
 const providers = [
   { id: "kimi", send: kimi.sendKimiTurn, forget: kimi.forgetKimiSession, stop: kimi.stopKimiSession, answer: kimi.respondKimiQuestion, approve: kimi.respondKimiApproval },
   { id: "commandcode", send: commandcode.sendCommandcodeTurn, forget: commandcode.forgetCommandcodeSession, stop: commandcode.stopCommandcodeSession, answer: commandcode.respondCommandcodeQuestion, approve: commandcode.respondCommandcodeApproval },
+  { id: "minimax", send: minimax.sendMinimaxTurn, forget: minimax.forgetMinimaxSession, stop: minimax.stopMinimaxSession, answer: minimax.respondMinimaxQuestion, approve: minimax.respondMinimaxApproval },
 ] as const;
 
 describe.each(providers)("$id lifecycle", (provider) => {

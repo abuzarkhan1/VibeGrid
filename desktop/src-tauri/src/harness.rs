@@ -960,6 +960,22 @@ pub fn harness_resolve_commandcode() -> Result<CursorBinary, String> {
         })
 }
 
+#[tauri::command(async)]
+pub fn harness_resolve_minimax() -> Result<CursorBinary, String> {
+    resolve_named_acp("mcode")
+        .map(|path| CursorBinary {
+            path: path.to_string_lossy().into_owned(),
+        })
+        .ok_or_else(|| {
+            "MiniMax Code CLI not found. Install and sign in to MiniMax Code, then retry.".into()
+        })
+}
+
+/// MiniMax Code installs its ACP server as `mcode`.
+fn resolve_minimax() -> Option<PathBuf> {
+    resolve_named_acp("mcode")
+}
+
 fn resolve_named_acp(name: &str) -> Option<PathBuf> {
     which_via_login_shell(name).or_else(|| {
         dirs_home().and_then(|home| {
@@ -2172,6 +2188,7 @@ fn is_harness_argv_token(part: &str) -> bool {
             | "devin"
             | "kimi"
             | "commandcode"
+            | "mcode"
             | "agy"
             | "agy_acp_server.par"
             | "pi"
@@ -2415,6 +2432,7 @@ fn resolve_harness_binary_default(provider: &str) -> Option<PathBuf> {
         "antigravity" => resolve_antigravity(),
         "devin" => resolve_devin(),
         "kimi" | "commandcode" => resolve_named_acp(provider),
+        "minimax" => resolve_minimax(),
         _ => None,
     }
 }
@@ -2460,6 +2478,7 @@ fn resolve_harness_binary_override(provider: &str, binary_path: &str) -> Result<
         "devin" => &["devin"],
         "kimi" => &["kimi"],
         "commandcode" => &["commandcode"],
+        "minimax" => &["mcode"],
         _ => {
             return Err(format!(
                 "Unsupported configured harness provider: {provider}"

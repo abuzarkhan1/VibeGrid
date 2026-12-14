@@ -30,3 +30,14 @@ export function formatDiffComment(
     body,
   ].join("\n");
 }
+
+/** A comment anchored to a file location without quoting a diff line. */
+export function formatLocatedComment(
+  location: string,
+  comment: string,
+): string {
+  const body = comment.replace(/\r\n?/g, "\n").trim();
+  if (!body) return "";
+  const safe = location.replace(/`/g, "\\`");
+  return [`Diff comment on \`${safe}\`:`, "", body].join("\n");
+}

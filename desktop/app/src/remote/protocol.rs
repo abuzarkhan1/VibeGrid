@@ -20,6 +20,7 @@ pub fn supported_providers() -> &'static [&'static str] {
         "devin",
         "kimi",
         "commandcode",
+        "minimax",
     ]
 }
 
@@ -332,5 +333,6 @@ mod provider_tests {
     fn advertises_new_acp_providers() {
         assert!(supported_providers().contains(&"kimi"));
         assert!(supported_providers().contains(&"commandcode"));
+        assert!(supported_providers().contains(&"minimax"));
     }
 }

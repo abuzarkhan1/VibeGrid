@@ -53,6 +53,52 @@ export type SessionConfigOption = {
   choices?: string[];
 };
 
+/**
+ * Provider-specific fields mined from a tool call before the generic path runs.
+ *
+ * Every ACP provider speaks the same `session/update` shape, but a few bury
+ * their tool metadata somewhere the protocol does not define (grok's
+ * `_meta["x.ai/tool"]`, fx's result blob). A hook returns just those fields;
+ * the shared parser still owns titles, previews, usage and permissions.
+ */
+export type AcpToolInfo = {
+  title?: string;
+  kind?: string;
+  detail?: string;
+  preview?: ToolPreview;
+  /** Provider resolved the tool; skip generic preview/label fallbacks. */
+  resolved?: boolean;
+  callId?: string;
+  command?: string;
+  path?: string;
+  query?: string;
+  /** Native input, when the provider nests it outside rawInput. */
+  input?: Record<string, unknown>;
+};
+
+export type AcpProtocolHooks = {
+  /** Provider-specific tool fields; used by both updates and permission requests. */
+  toolInfo?(
+    update: Record<string, unknown>,
+    tool: Record<string, unknown>,
+  ): AcpToolInfo | null;
+  /** Provider-specific preview merge; defaults to the hook's preview or generic extraction. */
+  preview?(
+    base: ToolPreview | undefined,
+    info: AcpToolInfo,
+    kind: string | undefined,
+  ): ToolPreview | undefined;
+  /** Provider-specific update kinds handled before generic parsing. Return null to fall through. */
+  handleUpdate?(
+    kind: string,
+    update: Record<string, unknown>,
+  ): HarnessEvent[] | null;
+  /** Extra keys counted first as `used` in usage events. */
+  usedFields?: readonly string[];
+  /** Extra flat keys that identify a usage object. */
+  usageFields?: readonly string[];
+};
+
 /** Attachments as ACP content blocks. Identical for every provider. */
 export function acpPromptBlocks(
   text: string,
@@ -134,6 +180,7 @@ export function permissionOptionId(
 
 export function permissionRequestFromAcp(
   params: unknown,
+  hooks: AcpProtocolHooks = {},
 ): AcpPermissionRequest {
   const rec = asRecord(params);
   const subject = asRecord(rec?.subject);
@@ -144,10 +191,16 @@ export function permissionRequestFromAcp(
     asRecord(subject) ??
     rec ??
     {};
-  const command = stringField(subject ?? {}, "command");
-  const kind = stringField(tool, "kind") ?? stringField(subject ?? {}, "kind");
-  const preview = extractToolPreview(tool, tool);
+  const info = hooks.toolInfo?.(tool, tool) ?? null;
+  const command = info?.command ?? stringField(subject ?? {}, "command");
+  const kind =
+    info?.kind ?? stringField(tool, "kind") ?? stringField(subject ?? {}, "kind");
+  const basePreview = extractToolPreview(tool, tool);
+  const preview = hooks.preview
+    ? hooks.preview(basePreview, info ?? {}, kind)
+    : (info?.preview ?? basePreview);
   const label =
+    info?.title ??
     toolLabel(tool) ??
     command ??
     stringField(rec ?? {}, "title");
@@ -157,10 +210,10 @@ export function permissionRequestFromAcp(
       title: label,
       command: command ?? extractShellCommand(tool),
       skill: extractSkillName(tool),
-      path: preview?.path,
-      query: preview?.query ?? extractSearchQuery(tool),
+      path: preview?.path ?? info?.path,
+      query: preview?.query ?? info?.query ?? extractSearchQuery(tool),
       previewKind: preview?.kind,
-    }) || "Permission";
+    }) || info?.title || toolLabel(tool) || "Permission";
   const options = Array.isArray(rec?.options) ? rec.options : [];
   const optionIds = options
     .map((item) => asRecord(item)?.optionId ?? asRecord(item)?.option_id)
@@ -178,6 +231,7 @@ export function permissionRequestFromAcp(
     title,
     kind,
     callId:
+      info?.callId ??
       stringField(tool, "toolCallId") ??
       stringField(tool, "tool_call_id") ??
       stringField(rec ?? {}, "toolCallId") ??
@@ -188,13 +242,19 @@ export function permissionRequestFromAcp(
   };
 }
 
-export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
+export function eventsFromAcpUpdate(
+  params: unknown,
+  hooks: AcpProtocolHooks = {},
+): HarnessEvent[] {
   const rec = asRecord(params);
   const update = asRecord(rec?.update) ?? rec;
   if (!update) return [];
   const kind = String(
     update.sessionUpdate ?? update.session_update ?? update.type ?? "",
   );
+
+  const handled = hooks.handleUpdate?.(kind, update);
+  if (handled) return handled;
 
   if (kind === "agent_message_chunk" || kind === "agent_message") {
     const text = textFromContent(
@@ -219,8 +279,10 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
   ) {
     const tool =
       asRecord(update.toolCall) ?? asRecord(update.tool_call) ?? update;
+    const info = hooks.toolInfo?.(update, tool) ?? null;
     const callId = String(
-      tool.toolCallId ??
+      info?.callId ??
+        tool.toolCallId ??
         tool.tool_call_id ??
         update.toolCallId ??
         update.tool_call_id ??
@@ -228,21 +290,28 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
     );
     if (!callId) return [];
     const status = stringField(update, "status") ?? stringField(tool, "status");
-    const toolKind = stringField(update, "kind") ?? stringField(tool, "kind");
-    const preview = extractToolPreview(update, tool);
+    const toolKind =
+      info?.kind ?? stringField(update, "kind") ?? stringField(tool, "kind");
+    const basePreview = extractToolPreview(update, tool);
+    const preview = hooks.preview
+      ? hooks.preview(basePreview, info ?? {}, toolKind)
+      : (info?.preview ?? basePreview);
     const title =
       composeToolTitle({
         kind: toolKind,
-        title: toolLabel(update) ?? toolLabel(tool),
-        command: extractShellCommand(
-          update.rawInput,
-          tool.rawInput,
-          update.raw_input,
-          tool.raw_input,
-          update.input,
-          tool.input,
-          update,
-        ),
+        title: info?.title ?? toolLabel(update) ?? toolLabel(tool),
+        command:
+          info?.command ??
+          extractShellCommand(
+            update.rawInput,
+            tool.rawInput,
+            update.raw_input,
+            tool.raw_input,
+            update.input,
+            tool.input,
+            ...(info?.input != null ? [info.input] : []),
+            update,
+          ),
         skill: extractSkillName(
           update.rawInput,
           tool.rawInput,
@@ -250,21 +319,23 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
           tool.raw_input,
           update.input,
           tool.input,
-          update,
         ),
-        path: preview?.path,
+        path: preview?.path ?? info?.path,
         query:
           preview?.query ??
+          info?.query ??
           extractSearchQuery(
             update.rawInput ??
               tool.rawInput ??
               update.raw_input ??
               tool.raw_input ??
               update.input ??
-              tool.input,
+              tool.input ??
+              info?.input,
           ),
         previewKind: preview?.kind,
       }) ||
+      info?.title ||
       toolLabel(update) ||
       toolLabel(tool);
     return [
@@ -274,9 +345,11 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
         title,
         kind: toolKind,
         status,
-        detail: toolDetail(update, tool),
+        detail: info?.detail?.trim()
+          ? cap(info.detail)
+          : toolDetail(update, tool),
         preview,
-        ...acpAgentInfo(update, tool, toolKind, title),
+        ...acpAgentInfo(update, tool, toolKind, title, info?.input),
       },
     ];
   }
@@ -286,7 +359,7 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
     return event ? [event] : [];
   }
 
-  return usageFromUpdate(update);
+  return usageFromUpdate(update, hooks);
 }
 
 /**
@@ -424,14 +497,21 @@ export function sessionIdFromResult(result: unknown): string | undefined {
   return typeof id === "string" && id.trim() ? id.trim() : undefined;
 }
 
-function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
+function usageFromUpdate(
+  update: Record<string, unknown>,
+  hooks: AcpProtocolHooks = {},
+): HarnessEvent[] {
   const usage =
     asRecord(update.usage) ??
     asRecord(update.tokenUsage) ??
     asRecord(update.token_usage) ??
-    (hasUsageFields(update) ? update : null);
+    (hasUsageFields(update, hooks) ? update : null);
   if (!usage) return [];
+  const preferred = (hooks.usedFields ?? [])
+    .map((field) => numberField(usage, field))
+    .find((value) => value != null);
   const used =
+    preferred ??
     numberField(usage, "used") ??
     numberField(usage, "usedTokens") ??
     numberField(usage, "used_tokens") ??
@@ -484,7 +564,10 @@ function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
   return events;
 }
 
-function hasUsageFields(rec: Record<string, unknown>): boolean {
+function hasUsageFields(
+  rec: Record<string, unknown>,
+  hooks: AcpProtocolHooks = {},
+): boolean {
   return [
     "used",
     "usedTokens",
@@ -503,6 +586,7 @@ function hasUsageFields(rec: Record<string, unknown>): boolean {
     "context_window",
     "maxTokens",
     "max_tokens",
+    ...(hooks.usageFields ?? []),
   ].some((key) => numberField(rec, key) != null);
 }
 
@@ -549,7 +633,9 @@ function toolDetail(
   const output = update.rawOutput ?? tool.rawOutput;
   if (typeof output === "string" && output.trim()) return cap(output);
   const outputText = textFromContent(output);
-  return outputText.trim() ? cap(outputText) : undefined;
+  if (outputText.trim()) return cap(outputText);
+  const concise = stringField(asRecord(output) ?? {}, "content_concise");
+  return concise ? cap(concise) : undefined;
 }
 
 function cap(value: string, max = 8_000): string {
@@ -563,6 +649,21 @@ function pickOption(optionIds: string[], preferred: string[]): string | null {
     if (optionIds.includes(id)) return id;
   }
   return null;
+}
+
+/** Provider modules that keep their own fallback policy reuse the matcher. */
+export function pickAcpOption(
+  optionIds: string[],
+  preferred: string[],
+): string | null {
+  return pickOption(optionIds, preferred);
+}
+
+/** Provider modules that shape their own labels reuse the human-field filter. */
+export function acpToolLabel(
+  rec: Record<string, unknown>,
+): string | undefined {
+  return toolLabel(rec);
 }
 
 function humanField(

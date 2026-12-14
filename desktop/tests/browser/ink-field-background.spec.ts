@@ -63,9 +63,16 @@ async function openLanding(page: Page, reduced = false, ascii = false) {
 
 async function inkPixels(canvas: Locator) {
   return canvas.evaluate((el: HTMLCanvasElement) => {
-    const { data } = el
-      .getContext("2d")!
-      .getImageData(0, 0, el.width, el.height);
+    const ascii = el.parentElement?.getAttribute("data-ink-field") === "ascii";
+    const gl = ascii ? el.getContext("webgl2") : null;
+    let data: Uint8ClampedArray;
+    if (gl) {
+      const raw = new Uint8Array(el.width * el.height * 4);
+      gl.readPixels(0, 0, el.width, el.height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+      data = raw as unknown as Uint8ClampedArray;
+    } else {
+      data = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
+    }
     let count = 0;
     const colors = new Set<string>();
     for (let i = 0; i < data.length; i += 4) {
@@ -324,33 +331,36 @@ test("preserves custom project and global wallpaper precedence", async ({
   await expect(canvas).toHaveCount(0);
 });
 
-test("Dark ASCII trail and pane-wide wave coexist with frost and follow theme changes", async ({
+test("Dark ASCII renders the drifting shader field and follows theme changes", async ({
   page,
 }) => {
   const canvas = await openLanding(page, false, true);
-  await expect(page.locator('[data-ink-field="ascii"]')).toBeVisible();
-  await expect(page.locator("[data-composer-winter-crown]")).toBeAttached();
-  await stir(page);
+  // The shader field comes on cell by cell and keeps drifting.
   await expect
-    .poll(async () => (await inkPixels(canvas)).count)
+    .poll(async () => (await inkPixels(canvas)).count, {
+      timeout: 6_000,
+      intervals: [60, 120, 200],
+    })
     .toBeGreaterThan(0);
-  await waitForSleep(canvas);
-  await page.mouse.click(60, 80);
-  await expect
-    .poll(
-      () =>
-        canvas.evaluate((el: HTMLCanvasElement) =>
-          el
-            .getContext("2d")!
-            .getImageData(el.width * 0.8, 0, el.width * 0.2, el.height)
-            .data.some((byte, i) => i % 4 === 3 && byte > 0),
-        ),
-      { intervals: [40, 60] },
-    )
-    .toBe(true);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await stir(page);
-  await expect.poll(async () => (await inkPixels(canvas)).count).toBe(0);
+  const first = await frame(canvas);
+  await page.waitForTimeout(400);
+  expect(await frame(canvas)).not.toBe(first);
+  // The landing copy sits on a cleared block in the middle of the field.
+  const cleared = await canvas.evaluate((el: HTMLCanvasElement) => {
+    const gl = el.getContext("webgl2")!;
+    const raw = new Uint8Array(4);
+    gl.readPixels(
+      Math.floor(el.width / 2),
+      Math.floor(el.height / 2),
+      1,
+      1,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      raw,
+    );
+    return raw[3];
+  });
+  expect(cleared).toBe(0);
   for (const theme of ["light", "glass", "dark"]) {
     await page.evaluate(async (theme) => {
       const path = "/src/features/settings/model/appearance.ts";
@@ -360,4 +370,70 @@ test("Dark ASCII trail and pane-wide wave coexist with frost and follow theme ch
       theme === "dark" ? 1 : 0,
     );
   }
+});
+
+test("Dark ASCII brightens around the pointer and holds still under reduced motion", async ({
+  page,
+}) => {
+  const canvas = await openLanding(page, false, true);
+  await expect
+    .poll(async () => (await inkPixels(canvas)).count, { timeout: 6_000 })
+    .toBeGreaterThan(0);
+  const box = await paneBox(page);
+  // Let the arrival decode band finish before sampling steady-state ink.
+  await page.waitForTimeout(1_500);
+  const hover = { x: box.x + 100, y: box.y + 100 };
+  // Ink in a block centred on the hover point, in device pixels (bottom-left origin).
+  const near = () =>
+    canvas.evaluate((el: HTMLCanvasElement, point) => {
+      const gl = el.getContext("webgl2")!;
+      const rect = el.getBoundingClientRect();
+      const ratio = el.width / Math.max(rect.width, 1);
+      const size = Math.max(8, Math.round(120 * ratio));
+      const cx = (point.x - rect.left) * ratio;
+      const cy = el.height - (point.y - rect.top) * ratio;
+      const x = Math.min(Math.max(Math.round(cx - size / 2), 0), el.width - size);
+      const y = Math.min(Math.max(Math.round(cy - size / 2), 0), el.height - size);
+      const raw = new Uint8Array(4 * size * size);
+      gl.readPixels(x, y, size, size, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+      let sum = 0;
+      for (let i = 3; i < raw.length; i += 4) sum += raw[i];
+      return sum;
+    }, hover);
+  const before = await near();
+  await page.mouse.move(hover.x, hover.y, { steps: 4 });
+  await expect.poll(near, { timeout: 3_000 }).toBeGreaterThan(before);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect
+    .poll(async () => {
+      const a = await frame(canvas);
+      await page.waitForTimeout(120);
+      return a === (await frame(canvas));
+    })
+    .toBe(true);
+});
+
+test("Dark ASCII keeps drifting slowly when a blur never gets its focus back", async ({
+  page,
+}) => {
+  const canvas = await openLanding(page, false, true);
+  await expect
+    .poll(async () => (await inkPixels(canvas)).count, { timeout: 6_000 })
+    .toBeGreaterThan(0);
+  // Simulate a window blur whose matching focus event never arrives: the
+  // field must keep painting on its slow trickle instead of parking blank.
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event("blur"));
+  });
+  const first = await frame(canvas);
+  await expect
+    .poll(() => frame(canvas), { timeout: 4_000, intervals: [100, 200] })
+    .not.toBe(first);
+  // Pointer activity heals the focus state and returns the field to full rate.
+  const box = await paneBox(page);
+  await page.mouse.move(box.x + 100, box.y + 100, { steps: 4 });
+  await expect
+    .poll(async () => (await inkPixels(canvas)).count, { timeout: 3_000 })
+    .toBeGreaterThan(0);
 });

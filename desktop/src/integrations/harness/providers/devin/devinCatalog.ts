@@ -5,7 +5,7 @@ import {
 } from "../../../../features/sessions/model/models";
 import { killChild, unwatchChild, watchChild } from "../../core/child";
 import { JsonRpcClient } from "../../core/jsonRpc";
-import { sessionIdFromResult } from "../antigravity/antigravityProtocol";
+import { sessionIdFromResult } from "../../core/acpProtocol";
 import { startDevinAcp } from "./devin";
 import {
   devinModelChoices,

@@ -28,7 +28,7 @@ import {
   resolveSettingConfigId,
   sessionIdFromResult,
   type SessionConfigOption,
-} from "../antigravity/antigravityProtocol";
+} from "../../core/acpProtocol";
 import { readDevinApiKey } from "./devinAuth";
 import {
   DEVIN_AUTH_HELP,

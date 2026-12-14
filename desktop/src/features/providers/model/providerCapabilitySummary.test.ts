@@ -27,8 +27,11 @@ describe("capabilitySummary", () => {
     ]);
   });
 
-  it("marks a provider with nothing beyond a conversation as bare", () => {
-    expect(capabilitySummary("fx")).toEqual({ labels: [], bare: true });
+  it("labels seeded fork for a provider with no other capability", () => {
+    expect(capabilitySummary("fx")).toEqual({
+      labels: ["seeded fork"],
+      bare: false,
+    });
   });
 
   it("falls back to bare for a provider the matrix does not know", () => {
@@ -54,8 +57,11 @@ describe("capabilitySummaryText", () => {
     );
   });
 
-  it("says conversations only when there is nothing else", () => {
-    expect(capabilitySummaryText("fx", "fx")).toBe("fx — conversations only");
+  it("says conversations only for an unknown provider", () => {
+    expect(capabilitySummaryText("nonesuch" as never, "Nonesuch")).toBe(
+      "Nonesuch — conversations only",
+    );
+    expect(capabilitySummaryText("fx", "fx")).toBe("fx — seeded fork");
   });
 
   it("matches the matrix it summarises", () => {

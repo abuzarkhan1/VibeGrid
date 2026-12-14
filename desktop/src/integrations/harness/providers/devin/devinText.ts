@@ -3,7 +3,7 @@ import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { killChild, unwatchChild, watchChild } from "../../core/child";
 import { JsonRpcClient } from "../../core/jsonRpc";
 import type { TextPromptInput } from "../../core/registry";
-import { asRecord, permissionOptionId, permissionRequestFromAcp, sessionIdFromResult } from "../antigravity/antigravityProtocol";
+import { asRecord, permissionOptionId, permissionRequestFromAcp, sessionIdFromResult } from "../../core/acpProtocol";
 import { startDevinAcp } from "./devin";
 import {
   devinAgentMessageText,

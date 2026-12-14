@@ -4,6 +4,7 @@ import {
   resolveAntigravityBinary,
   resolveKimiBinary,
   resolveCommandcodeBinary,
+  resolveMinimaxBinary,
   resolveClaudeBinary,
   resolveCodexBinary,
   resolveCursorBinary,
@@ -62,6 +63,7 @@ const CLI: Record<HarnessId, { name: string; install?: string }> = {
   },
   kimi: { name: "Kimi Code CLI" },
   commandcode: { name: "Command Code CLI" },
+  minimax: { name: "MiniMax Code CLI" },
   devin: {
     name: "Devin CLI",
     install: IS_WIN
@@ -177,9 +179,17 @@ export function probeHarnessAvailability(
           return [id, false] as const;
         }
       }
-      if (id === "kimi" || id === "commandcode") {
-        try { await (id === "kimi" ? resolveKimiBinary() : resolveCommandcodeBinary()); return [id, true] as const; }
-        catch { return [id, false] as const; }
+      if (id === "kimi" || id === "commandcode" || id === "minimax") {
+        try {
+          await (id === "kimi"
+            ? resolveKimiBinary()
+            : id === "commandcode"
+              ? resolveCommandcodeBinary()
+              : resolveMinimaxBinary());
+          return [id, true] as const;
+        } catch {
+          return [id, false] as const;
+        }
       }
       if (id === "devin") {
         try {

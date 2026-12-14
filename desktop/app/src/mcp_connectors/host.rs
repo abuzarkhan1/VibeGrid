@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use super::{
     catalog,
     discovery::{self, Discovery, SignInDiscovery},
+    disclosure,
     naming, now_ms,
     proxy::{
         self, ForwardError, HttpTransport, OutgoingRequest, ProxyBody, ProxyMethod, ProxyRequest,
@@ -433,6 +434,63 @@ impl ConnectorHost {
     }
 
     pub fn forward(
+        &self,
+        connector: &str,
+        instance: &str,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, String> {
+        // Progressive disclosure lives here so every provider's connector
+        // sidecar gets it without provider-specific work.
+        if method == "tools/list" && params.get("cursor").is_none() {
+            let mut catalog = self.fetch_catalog(connector, instance)?;
+            disclosure::disclose_catalog(&mut catalog);
+            return Ok(catalog);
+        }
+        if method == "tools/call" {
+            if let Some(request) = disclosure::search_request(method, params) {
+                let catalog = self.fetch_catalog(connector, instance)?;
+                return Ok(disclosure::search_result(&catalog, &request));
+            }
+        }
+        self.forward_raw(connector, instance, method, params)
+    }
+
+    /// Merge every upstream `tools/list` page into one catalog so disclosure
+    /// sees the whole tool set, not just the first page.
+    fn fetch_catalog(&self, connector: &str, instance: &str) -> Result<Value, String> {
+        let mut tools: Vec<Value> = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut catalog = json!({});
+        for _ in 0..disclosure::MAX_CATALOG_PAGES {
+            let params = match &cursor {
+                Some(cursor) => json!({ "cursor": cursor }),
+                None => json!({}),
+            };
+            let page = self.forward_raw(connector, instance, "tools/list", &params)?;
+            if tools.is_empty() && catalog.as_object().is_some_and(|object| object.is_empty()) {
+                catalog = page.clone();
+            }
+            if let Some(page_tools) = page.get("tools").and_then(Value::as_array) {
+                tools.extend(page_tools.iter().cloned());
+            }
+            cursor = page
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        if let Some(object) = catalog.as_object_mut() {
+            object.insert("tools".to_string(), Value::Array(tools));
+            // The merged catalog already includes every page.
+            object.remove("nextCursor");
+        }
+        Ok(catalog)
+    }
+
+    fn forward_raw(
         &self,
         connector: &str,
         instance: &str,
@@ -1572,6 +1630,120 @@ mod tests {
         assert!(!encoded.contains("cap-secret"));
         assert!(!encoded.contains("access-1"));
         assert!(!encoded.contains("\"token\""));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn large_catalogs_are_disclosed_and_tool_search_returns_full_schemas() {
+        struct CatalogHttp {
+            calls: Mutex<Vec<String>>,
+        }
+        impl HttpTransport for CatalogHttp {
+            fn send(&self, request: OutgoingRequest) -> Result<OutgoingResponse, ProxyError> {
+                let body = request
+                    .body
+                    .as_ref()
+                    .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                    .unwrap_or_default();
+                let sent: Value = serde_json::from_str(&body).unwrap();
+                let method = sent["method"].as_str().unwrap_or_default().to_string();
+                self.calls.lock().unwrap().push(method.clone());
+                let result = if method == "tools/list" {
+                    let tools: Vec<Value> = (0..80)
+                        .map(|index| {
+                            json!({
+                                "name": format!("tool_{index:02}"),
+                                "description": format!("Capability {index}"),
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": { "query": { "type": "string" } }
+                                }
+                            })
+                        })
+                        .collect();
+                    json!({ "tools": tools })
+                } else {
+                    json!({ "content": [{ "type": "text", "text": "ok" }] })
+                };
+                let body = json!({ "jsonrpc": "2.0", "id": 1, "result": result }).to_string();
+                Ok(OutgoingResponse {
+                    status: 200,
+                    headers: vec![("content-type".to_string(), "application/json".to_string())],
+                    reader: Box::new(Cursor::new(body.into_bytes())),
+                })
+            }
+        }
+
+        let directory = scratch("disclosure");
+        let tokens = FakeTokens::default();
+        tokens
+            .save("acme_io", &bundle("access-1", Some("refresh-1")))
+            .unwrap();
+        ConnectorStore::new(&directory)
+            .save(&[ConnectorRecord {
+                id: "acme_io".to_string(),
+                preset: None,
+                label: "acme.io".to_string(),
+                url: "https://mcp.acme.io/mcp".to_string(),
+                status: ConnectorStatus::Connected,
+                error_code: None,
+                account_label: None,
+                created_at_ms: 1,
+                last_used_at_ms: None,
+            }])
+            .unwrap();
+        let http = Arc::new(CatalogHttp {
+            calls: Mutex::new(Vec::new()),
+        });
+        let host = ConnectorHost::new(
+            directory.clone(),
+            Arc::new(tokens),
+            Arc::new(FakeEvents::default()),
+        )
+        .with_transports(Arc::new(ScriptedHttp::default()), http.clone());
+
+        let listed = host
+            .forward("acme_io", "instance-a", "tools/list", &json!({}))
+            .unwrap();
+        let tools = listed["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 81);
+        assert_eq!(tools[0]["name"], "tool_search");
+        assert!(tools[1]["inputSchema"]["properties"]["query"].is_object());
+        assert_eq!(tools[80]["_meta"]["vibegrid/deferred"], true);
+        assert_eq!(listed["_meta"]["vibegrid/disclosure"]["total"], 80);
+
+        let searched = host
+            .forward(
+                "acme_io",
+                "instance-a",
+                "tools/call",
+                &json!({"name": "tool_search", "arguments": {"query": "tool_42", "limit": 2}}),
+            )
+            .unwrap();
+        let payload: Value =
+            serde_json::from_str(searched["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(payload["matches"][0]["name"], "tool_42");
+        assert!(payload["matches"][0]["inputSchema"]["properties"]["query"].is_object());
+        assert!(http
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|method| method == "tools/list"));
+
+        let called = host
+            .forward(
+                "acme_io",
+                "instance-a",
+                "tools/call",
+                &json!({"name": "tool_42", "arguments": {}}),
+            )
+            .unwrap();
+        assert_eq!(called["content"][0]["text"], "ok");
+        assert_eq!(
+            http.calls.lock().unwrap().last().map(String::as_str),
+            Some("tools/call")
+        );
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

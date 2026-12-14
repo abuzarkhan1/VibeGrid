@@ -1,5 +1,5 @@
 import type { HarnessEvent } from "../../core/types";
-import { asRecord } from "../antigravity/antigravityProtocol";
+import { asRecord } from "../../core/acpProtocol";
 
 type Spawn = {
   title?: string;

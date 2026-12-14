@@ -223,6 +223,24 @@ export function AppearancePage({
             />
           </Row>
         )}
+        {!glassTheme && !lightScheme && (
+          <Row
+            id="field-density"
+            label="Field density"
+            description="How much of the ASCII field carries ink behind new chats."
+          >
+            <Slider
+              label="Field density"
+              min={0}
+              max={100}
+              value={style.fieldDensity}
+              display={style.fieldDensity + "%"}
+              onChange={(fieldDensity) =>
+                updateWorkspaceStyle({ fieldDensity })
+              }
+            />
+          </Row>
+        )}
       </Group>
 
       <Group title="App icon">

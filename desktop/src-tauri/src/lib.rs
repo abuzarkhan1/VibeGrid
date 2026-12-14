@@ -635,6 +635,7 @@ pub fn run() {
             harness::harness_resolve_antigravity,
             harness::harness_resolve_kimi,
             harness::harness_resolve_commandcode,
+            harness::harness_resolve_minimax,
             harness::harness_free_port,
             harness::harness_spawn,
             codex_vibe_store::codex_vibe_store_prepare,

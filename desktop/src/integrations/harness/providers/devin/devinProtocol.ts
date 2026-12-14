@@ -3,7 +3,7 @@ import type { AgentModel, ModelSetting } from "../../../../features/sessions/mod
 import type { Attachment, RuntimeMode, ToolPreview } from "../../../../features/sessions/model/session";
 import { nativeCommandInvocation, type NativeCommand } from "../../core/nativeCommands";
 import type { HarnessEvent } from "../../core/types";
-import { asRecord, eventsFromAcpUpdate, stringField } from "../antigravity/antigravityProtocol";
+import { asRecord, eventsFromAcpUpdate, stringField } from "../../core/acpProtocol";
 
 export const DEVIN_AUTH_HELP =
   "Run `devin auth login` in a terminal, then retry.";

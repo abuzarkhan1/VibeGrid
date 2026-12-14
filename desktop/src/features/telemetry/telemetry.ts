@@ -265,7 +265,7 @@ export function trackFeatureAction(feature: Feature, action: Exclude<NonNullable
   safeTrack("feature_action", { feature, action });
 }
 export function trackProviderAuth(provider: string, action: ProviderAuthAction) {
-  if (["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "devin", "kimi", "commandcode"].includes(provider))
+  if (["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "devin", "kimi", "commandcode", "minimax"].includes(provider))
     safeTrack("feature_action", { feature: "settings", action, provider });
 }
 export function trackAppError(

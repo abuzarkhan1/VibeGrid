@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import * as kimi from "../kimi/kimiProtocol";
 import * as commandcode from "../commandcode/commandcodeProtocol";
+import * as minimax from "../minimax/minimaxProtocol";
 
 const providers = [
   { id: "kimi", protocol: kimi, mode: kimi.kimiModeId },
   { id: "commandcode", protocol: commandcode, mode: commandcode.commandcodeModeId },
+  { id: "minimax", protocol: minimax, mode: minimax.minimaxModeId },
 ] as const;
 
 describe.each(providers)("$id ACP integration", ({ id, protocol, mode }) => {

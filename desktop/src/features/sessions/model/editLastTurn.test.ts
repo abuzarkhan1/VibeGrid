@@ -11,7 +11,7 @@ import {
   truncateBeforeLastEditableTurn,
   truncateBeforeLastUserTurn,
 } from "./editLastTurn";
-import { newSession, type Block } from "./session";
+import { HARNESSES, newSession, type Block } from "./session";
 
 function chat(blocks: Block[]) {
   return { ...newSession("pi", "/tmp"), blocks };
@@ -222,7 +222,7 @@ describe("editLastTurn", () => {
     expect(canEditLastTurn(session)).toBe(true);
   });
 
-  it("blocks edit while busy, queued, or on unsupported harnesses", () => {
+  it("blocks edit while busy, queued, or without a user turn", () => {
     const base = chat([
       { id: "u1", role: "user", text: "hello" },
       { id: "a1", role: "assistant", text: "hi" },
@@ -237,5 +237,80 @@ describe("editLastTurn", () => {
       }),
     ).toBe(false);
     expect(canEditLastTurn({ ...chat([]), harness: "claude" })).toBe(false);
+  });
+
+  it("enables edit on every provider via native or seeded rewind", () => {
+    const base = chat([
+      { id: "u1", role: "user", text: "hello", providerTurnId: "turn-1" },
+      { id: "a1", role: "assistant", text: "hi" },
+    ]);
+    for (const harness of HARNESSES) {
+      expect(canEditLastTurn({ ...base, harness }), harness).toBe(true);
+    }
+  });
+
+  it("rewinds seeded providers by clearing the binding and seeding a handoff", () => {
+    const session = {
+      ...chat([
+        { id: "u1", role: "user", text: "build the app" },
+        { id: "a1", role: "assistant", text: "built" },
+        { id: "u2", role: "user", text: "replace me" },
+        { id: "a2", role: "assistant", text: "old answer" },
+      ]),
+      harness: "claude" as const,
+      providerSessionId: "provider-1",
+      context: { tokens: 1000 } as never,
+    };
+    const rewound = replaceEditedResend(session);
+    expect(rewound.providerSessionId).toBeUndefined();
+    expect(rewound.context).toBeUndefined();
+    expect(rewound.blocks.map((block) => block.role)).toEqual([
+      "user",
+      "assistant",
+      "handoff",
+    ]);
+    expect(rewound.blocks.slice(0, 2).map((block) => block.id)).toEqual([
+      "u1",
+      "a1",
+    ]);
+    expect(rewound.blocks[2].handoff).toMatchObject({
+      from: "claude",
+      to: "claude",
+      status: "ready",
+      pending: true,
+    });
+    expect(rewound.blocks[2].text).toContain("build the app");
+    expect(prepareEditedResend(session)?.blocks.map((block) => block.role)).toEqual([
+      "user",
+      "assistant",
+      "handoff",
+    ]);
+  });
+
+  it("leaves native-rewind providers bound to their provider thread", () => {
+    const session = {
+      ...chat([
+        { id: "u1", role: "user", text: "build the app" },
+        { id: "a1", role: "assistant", text: "built" },
+        { id: "u2", role: "user", text: "replace me" },
+        { id: "a2", role: "assistant", text: "old answer" },
+      ]),
+      harness: "pi" as const,
+      providerSessionId: "provider-1",
+    };
+    const rewound = replaceEditedResend(session);
+    expect(rewound.providerSessionId).toBe("provider-1");
+    expect(rewound.blocks.map((block) => block.id)).toEqual(["u1", "a1"]);
+  });
+
+  it("seeds no handoff when the first turn is the one being replaced", () => {
+    const session = {
+      ...chat([{ id: "u1", role: "user", text: "only turn" }]),
+      harness: "grok" as const,
+      providerSessionId: "provider-1",
+    };
+    const rewound = replaceEditedResend(session);
+    expect(rewound.providerSessionId).toBeUndefined();
+    expect(rewound.blocks).toEqual([]);
   });
 });

@@ -1,5 +1,11 @@
 import { useWorkspaceStyle } from "../../settings/model/workspaceStyle";
-import { AsciiField } from "../model/asciiField";
+import { ARRIVAL_SECONDS, AsciiField } from "../model/asciiField";
+import {
+  AsciiShaderRenderer,
+  REVEAL_SECONDS,
+  type AsciiClearZone,
+  type Rgb,
+} from "../model/asciiShader";
 import {
   SCHEME_CHANGE_EVENT,
   isGlassTheme,
@@ -33,10 +39,29 @@ const INTERACTIVE_SELECTOR =
 const CLICK_SLOP_PX = 4;
 
 const PINK = "228,127,166";
+// Idle drift is paced to ~60fps (every tick on 60Hz, every other on 120Hz);
+// pointer work paints every frame. A window that lost focus drops to a slow
+// trickle instead of stopping, so the field can never sit parked on its blank
+// first frame if a focus event is missed.
+const IDLE_FRAME_MS = 1000 / 60 - 2;
+const UNFOCUSED_FRAME_MS = 250;
+// How often the canvas re-checks whether it is still visible; the probe costs
+// a style recalc, so it does not belong in the per-frame path. Kept short so a
+// hidden landing stops painting within a couple of frames.
+const VISIBILITY_CHECK_MS = 120;
 
 function hexRgb(hex: string): string {
   const value = Number.parseInt(hex.slice(1), 16);
   return `${(value >> 16) & 0xff},${(value >> 8) & 0xff},${value & 0xff}`;
+}
+
+function hexToRgb(hex: string): Rgb {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [
+    ((value >> 16) & 0xff) / 255,
+    ((value >> 8) & 0xff) / 255,
+    (value & 0xff) / 255,
+  ];
 }
 
 const INK_COLORS = SPINNER_INK.map((color) => ({
@@ -44,6 +69,11 @@ const INK_COLORS = SPINNER_INK.map((color) => ({
   ink: color.ink,
   lit: color.lit,
 }));
+
+// The working spinner's peach and pink accent the shader's brightest ridges and
+// the pointer glow, so the field shares a palette with the rest of the shell.
+const ACCENT = hexToRgb(SPINNER_INK[1].hex);
+const GLOW_TINT = hexToRgb(SPINNER_INK[2].hex);
 
 const isInteractive = (target: EventTarget | null) =>
   target instanceof Element && !!target.closest(INTERACTIVE_SELECTOR);
@@ -55,8 +85,42 @@ function subscribeScheme(change: () => void) {
 
 const darkWorkspace = () => !isLightScheme() && !isGlassTheme();
 
+/** Reads a themed CSS colour as 0..1 RGB through a probe element. */
+function probeColor(variable: string, fallback: Rgb): Rgb {
+  const probe = document.createElement("span");
+  probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;color:var(${variable})`;
+  document.body.appendChild(probe);
+  const computed = getComputedStyle(probe).color;
+  probe.remove();
+  const match = computed.match(/rgba?\(([^)]+)\)/);
+  if (!match) return fallback;
+  const parts = match[1].split(/[,\s/]+/).map(Number);
+  if (parts.length < 3 || parts.some((value) => !Number.isFinite(value)))
+    return fallback;
+  return [parts[0] / 255, parts[1] / 255, parts[2] / 255];
+}
+
+function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
+}
+
+/** Faint and bright glyph colours that follow the active dark theme. */
+function themeInk(): { faint: Rgb; bright: Rgb } {
+  const content = probeColor("--color-content", [0.94, 0.94, 0.94]);
+  const background = probeColor("--color-background-base", [0.09, 0.1, 0.11]);
+  return {
+    faint: mixRgb(background, content, 0.26),
+    // Never full white: the field stays a quiet texture behind the copy.
+    bright: mixRgb(background, content, 0.62),
+  };
+}
+
 export function InkFieldBackground() {
-  const { texture, motion } = useWorkspaceStyle();
+  const { texture, motion, fieldDensity } = useWorkspaceStyle();
   const frost = useSyncExternalStore(
     subscribeComposerFrost,
     loadComposerFrost,
@@ -68,35 +132,111 @@ export function InkFieldBackground() {
     () => false,
   );
   if (motion === "reduced" || texture || (frost && !ascii)) return null;
-  return <InteractiveInk ascii={ascii} />;
+  return <InteractiveInk ascii={ascii} density={fieldDensity / 100} />;
 }
 
-function InteractiveInk({ ascii }: { ascii: boolean }) {
+function InteractiveInk({ ascii, density }: { ascii: boolean; density: number }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const densityRef = useRef(density);
+  densityRef.current = density;
+  // Lets a style change repaint the shader even when reduced motion has parked
+  // the loop on a single still frame.
+  const repaintRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    repaintRef.current();
+  }, [density]);
 
   useEffect(() => {
     const container = containerRef.current;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!container || !canvas || !ctx) return;
+    if (!container) return;
+    // The effect owns its canvas: a canvas keeps the first context it is given,
+    // and a React-reused node can still hold a 2D context that would block
+    // WebGL2 (e.g. after a hot reload or a theme switch).
+    const canvas = document.createElement("canvas");
+    canvas.className = "size-full";
+    container.appendChild(canvas);
 
     const motionQuery = window.matchMedia(
       ascii
         ? "(prefers-reduced-motion: reduce), (forced-colors: active), (prefers-contrast: more)"
         : "(prefers-reduced-motion: reduce)",
     );
-    const createField = () => (ascii ? new AsciiField() : new InkFieldSim());
-    let sim = createField();
     let reduce = motionQuery.matches;
     let frameId = 0;
     let retryId = 0;
+    let introId = 0;
+    let initId = 0;
+    let disposed = false;
+    let greeted = false;
     let lastFrame = 0;
+    let lastPaint = 0;
+    let lastVisibilityCheck = 0;
+    let windowFocused = true;
     let press: { id: number; x: number; y: number } | null = null;
 
+    // Dark theme runs the WebGL2 ASCII shader field. Without WebGL2 it falls
+    // back to the 2D constellation, and glass keeps the halftone ink field.
+    // The renderer is created after the landing's first paint (see init), so
+    // shader compilation and the first draw never stall startup.
+    let shader: AsciiShaderRenderer | null = null;
+    let ctx: CanvasRenderingContext2D | null = null;
+    const createField = () => (ascii ? new AsciiField() : new InkFieldSim());
+    let sim: AsciiField | InkFieldSim | null = null;
+
+    // Shader state: pointer in device pixels (bottom-left origin), eased glow.
+    let pointerInside = false;
+    let pointerTarget = 0;
+    let pointerAmount = 0;
+    let pointerX = 0;
+    let pointerY = 0;
+    let shaderTime = 0;
+    let reveal = 0;
+    let ink = themeInk();
+    let shaderRatio = 1;
+
+    const drawShader = (revealValue: number, amount: number) => {
+      if (!shader) return;
+      const rawDensity = densityRef.current;
+      shader.draw({
+        time: shaderTime,
+        reveal: revealValue,
+        pointerX,
+        pointerY,
+        pointerAmount: amount,
+        density: Number.isFinite(rawDensity)
+          ? Math.min(1, Math.max(0, rawDensity))
+          : 0.5,
+        faint: ink.faint,
+        bright: ink.bright,
+        accent: ACCENT,
+        glowTint: GLOW_TINT,
+      });
+    };
+
     const clear = () => {
+      if (shader) {
+        drawShader(0, 0);
+        return;
+      }
+      if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+    };
+
+    // Claude's mark decodes in as a constellation once the landing has settled:
+    // a band sweeps the field, scrambling glyphs under it before they lock on.
+    // It is skipped when the field is too small or motion is reduced.
+    const scheduleIntro = () => {
+      if (shader || greeted || !ascii || reduce || introId !== 0) return;
+      if (!(sim instanceof AsciiField) || sim.width < 2) return;
+      const field = sim;
+      greeted = true;
+      introId = window.setTimeout(() => {
+        introId = 0;
+        if (reduce) return;
+        field.decode(ARRIVAL_SECONDS);
+        wake();
+      }, 320);
     };
 
     const layout = () => {
@@ -113,8 +253,36 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
         canvas.width = width;
         canvas.height = height;
       }
+      if (shader) {
+        shaderRatio = ratio;
+        // Clear an ellipse around the landing copy itself, so the field opens
+        // up around whatever the heading and project picker currently occupy.
+        const welcome = container.parentElement
+          ?.querySelector(".landing-welcome")
+          ?.getBoundingClientRect();
+        const clearZone: AsciiClearZone | undefined =
+          welcome && welcome.width > 2 && welcome.height > 2
+            ? {
+                centerX: (welcome.left + welcome.width / 2 - rect.left) * ratio,
+                centerY:
+                  (rect.bottom - (welcome.top + welcome.height / 2)) * ratio,
+                radiusX: (welcome.width / 2 + 150) * ratio,
+                radiusY: (welcome.height / 2 + 140) * ratio,
+              }
+            : undefined;
+        shader.resize(
+          width,
+          height,
+          ratio,
+          rect.width,
+          rect.height,
+          clearZone,
+        );
+        return;
+      }
+      if (!ctx) return;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      sim.resize(rect.width, rect.height);
+      sim?.resize(rect.width, rect.height);
       if (ascii) {
         const welcome = container.parentElement
           ?.querySelector(".landing-welcome")
@@ -123,9 +291,20 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
           ? `radial-gradient(ellipse ${welcome.width * 0.78 + 38}px ${welcome.height + 34}px at 50% ${welcome.top - rect.top + welcome.height / 2}px, transparent 53%, black 100%)`
           : "";
       }
+      scheduleIntro();
     };
 
+    const paintShader = () => {
+      drawShader(reveal, pointerAmount);
+    };
+    repaintRef.current = paintShader;
+
     const paint = () => {
+      if (shader) {
+        paintShader();
+        return;
+      }
+      if (!ctx || !sim) return;
       if (sim instanceof AsciiField) return sim.paint(ctx);
       const light = document.documentElement.classList.contains("theme-light");
       const boost = light ? LIGHT_ALPHA_BOOST : 1;
@@ -259,31 +438,63 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
       }
     };
 
+    const stepShader = (dt: number) => {
+      shaderTime += dt;
+      reveal = Math.min(1, reveal + dt / REVEAL_SECONDS);
+      pointerAmount += (pointerTarget - pointerAmount) * Math.min(1, dt * 7);
+    };
+
     const tick = (now: number) => {
       frameId = 0;
       if (reduce || document.hidden) return;
-      // Retained chat owners can be parked under an invisible ancestor.
-      if (
-        !container.checkVisibility({
-          visibilityProperty: true,
-          opacityProperty: true,
-        })
-      ) {
-        retryId = window.setTimeout(() => {
-          retryId = 0;
-          tick(performance.now());
-        }, 1000);
-        return;
+      // Retained chat owners can be parked under an invisible ancestor. The
+      // probe forces a style recalc, so poll it instead of paying every frame.
+      if (now - lastVisibilityCheck >= VISIBILITY_CHECK_MS) {
+        lastVisibilityCheck = now;
+        if (
+          !container.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          })
+        ) {
+          retryId = window.setTimeout(() => {
+            retryId = 0;
+            tick(performance.now());
+          }, 1000);
+          return;
+        }
       }
       const dt = lastFrame ? Math.min((now - lastFrame) / 1000, 0.05) : 0;
       lastFrame = now;
-      sim.step(dt);
+      if (shader) {
+        stepShader(dt);
+        // A missed focus event heals itself as soon as the window is key again.
+        if (!windowFocused && document.hasFocus()) windowFocused = true;
+        // Pointer work paints every frame; the drift is paced to ~60fps (one
+        // paint per tick on 60Hz, every other tick on 120Hz), and an
+        // unfocused window drops to a slow trickle instead of stopping.
+        const active =
+          pointerAmount > 0.01 || pointerTarget > 0 || press !== null;
+        const interval = active
+          ? 0
+          : windowFocused
+            ? IDLE_FRAME_MS
+            : UNFOCUSED_FRAME_MS;
+        if (now - lastPaint >= interval) {
+          paintShader();
+          lastPaint = now;
+        }
+        // The field drifts continuously while the landing is on screen.
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
+      sim?.step(dt);
       paint();
-      if (!sim.quiet()) {
+      if (sim && !sim.quiet()) {
         frameId = requestAnimationFrame(tick);
       } else {
         lastFrame = 0;
-        ctx.clearRect(0, 0, sim.width, sim.height);
+        if (ctx) ctx.clearRect(0, 0, sim?.width ?? 0, sim?.height ?? 0);
       }
     };
 
@@ -301,12 +512,28 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
     const host = container.parentElement ?? container;
     const onPointerMove = (event: PointerEvent) => {
       if (reduce || !event.isPrimary) return;
+      // Pointer activity proves the window is in use, even if focus was missed.
+      windowFocused = true;
+      if (shader) {
+        const rect = container.getBoundingClientRect();
+        pointerX = (event.clientX - rect.left) * shaderRatio;
+        pointerY = (rect.bottom - event.clientY) * shaderRatio;
+        if (isInteractive(event.target) || event.buttons !== 0) {
+          pointerTarget = 0;
+          pointerInside = false;
+          return;
+        }
+        pointerInside = true;
+        pointerTarget = 1;
+        wake();
+        return;
+      }
       if (isInteractive(event.target) || (ascii && event.buttons !== 0)) {
-        sim.left();
+        sim?.left();
         return;
       }
       const rect = container.getBoundingClientRect();
-      const woke = sim.moved(
+      const woke = sim?.moved(
         event.clientX - rect.left,
         event.clientY - rect.top,
         performance.now() / 1000,
@@ -316,16 +543,30 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
     const onPointerDown = (event: PointerEvent) => {
       press = null;
       if (reduce || event.button !== 0 || !event.isPrimary) return;
+      windowFocused = true;
       if (isInteractive(event.target)) return;
       const rect = container.getBoundingClientRect();
       press = { id: event.pointerId, x: event.clientX, y: event.clientY };
-      sim.pressed(event.clientX - rect.left, event.clientY - rect.top);
+      if (shader) {
+        pointerX = (event.clientX - rect.left) * shaderRatio;
+        pointerY = (rect.bottom - event.clientY) * shaderRatio;
+        pointerTarget = 1.6;
+        wake();
+        return;
+      }
+      sim?.pressed(event.clientX - rect.left, event.clientY - rect.top);
       wake();
     };
     const onPointerUp = (event: PointerEvent) => {
       const start = press;
       press = null;
-      if (!start || start.id !== event.pointerId || !sim.press) return;
+      if (!start || start.id !== event.pointerId) return;
+      if (shader) {
+        pointerTarget = pointerInside ? 1 : 0;
+        wake();
+        return;
+      }
+      if (!sim?.press) return;
       if (
         Math.hypot(event.clientX - start.x, event.clientY - start.y) >
         CLICK_SLOP_PX
@@ -346,11 +587,30 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
     };
     const cancelPress = () => {
       press = null;
-      sim.press = null;
+      if (shader) {
+        pointerTarget = pointerInside ? 1 : 0;
+        return;
+      }
+      if (sim) sim.press = null;
     };
     const onPointerLeave = () => {
-      sim.left();
+      if (shader) {
+        pointerInside = false;
+        pointerTarget = 0;
+        return;
+      }
+      sim?.left();
     };
+    // A backgrounded window drops the drift to a slow trickle until it returns.
+    const onWindowBlur = () => {
+      windowFocused = false;
+    };
+    const onWindowFocus = () => {
+      windowFocused = true;
+      wake();
+    };
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
     window.addEventListener("pointercancel", cancelPress);
     host.addEventListener("pointermove", onPointerMove, { passive: true });
     host.addEventListener("pointerdown", onPointerDown, { passive: true });
@@ -365,19 +625,52 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
     resizeObserver.observe(container);
     const stage = container.parentElement?.querySelector(".landing-stage");
     if (ascii && stage) resizeObserver.observe(stage);
+    const welcome = container.parentElement?.querySelector(".landing-welcome");
+    if (ascii && welcome) resizeObserver.observe(welcome);
 
     const onVisibility = () => {
-      if (!document.hidden) wake();
+      if (document.hidden) return;
+      // Returning to the window blooms the constellation back in.
+      if (!shader && ascii && sim instanceof AsciiField && sim.quiet())
+        sim.begin();
+      wake();
     };
     document.addEventListener("visibilitychange", onVisibility);
 
+    const onSchemeChange = () => {
+      if (!shader) return;
+      ink = themeInk();
+      wake();
+    };
+    window.addEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
+
     const onMotionChange = () => {
       reduce = motionQuery.matches;
+      if (!shader && !ctx) return;
       if (frameId !== 0) cancelAnimationFrame(frameId);
       frameId = 0;
       if (retryId !== 0) window.clearTimeout(retryId);
       retryId = 0;
+      if (introId !== 0) window.clearTimeout(introId);
+      introId = 0;
+      greeted = false;
       press = null;
+      if (shader) {
+        if (reduce) {
+          // Reduced motion holds one still frame of the field.
+          shaderTime = 0.6;
+          reveal = 1;
+          pointerAmount = 0;
+          layout();
+          paintShader();
+        } else {
+          shaderTime = 0;
+          reveal = 0;
+          layout();
+          wake();
+        }
+        return;
+      }
       sim = createField();
       clear();
       if (!reduce) {
@@ -387,22 +680,56 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
     };
     motionQuery.addEventListener("change", onMotionChange);
 
-    if (!reduce) {
-      layout();
-      wake();
-    }
+    // Build the renderer and paint the first frame one task after mount, once
+    // the landing has had its first paint. Compiling the shaders, allocating
+    // the canvas backing store and the first draw then cost nothing at startup.
+    const init = () => {
+      initId = 0;
+      if (disposed) return;
+      shader = ascii ? AsciiShaderRenderer.create(canvas) : null;
+      ctx = shader ? null : canvas.getContext("2d");
+      if (!shader && !ctx) return;
+      sim = shader ? null : createField();
+      if (shader) {
+        ink = themeInk();
+        if (reduce) {
+          shaderTime = 0.6;
+          reveal = 1;
+          layout();
+          paintShader();
+        } else {
+          layout();
+          wake();
+        }
+        return;
+      }
+      if (!reduce) {
+        layout();
+        wake();
+      }
+    };
+    initId = window.setTimeout(init, 0);
 
     return () => {
+      disposed = true;
+      repaintRef.current = () => {};
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
       window.removeEventListener("pointercancel", cancelPress);
       host.removeEventListener("pointermove", onPointerMove);
       host.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
       host.removeEventListener("pointerleave", onPointerLeave);
+      window.removeEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
       resizeObserver.disconnect();
       motionQuery.removeEventListener("change", onMotionChange);
       document.removeEventListener("visibilitychange", onVisibility);
       if (frameId !== 0) cancelAnimationFrame(frameId);
       if (retryId !== 0) window.clearTimeout(retryId);
+      if (introId !== 0) window.clearTimeout(introId);
+      if (initId !== 0) window.clearTimeout(initId);
+      shader?.dispose();
+      canvas.remove();
     };
   }, [ascii]);
 
@@ -412,8 +739,6 @@ function InteractiveInk({ ascii }: { ascii: boolean }) {
       data-ink-field={ascii ? "ascii" : "ink"}
       aria-hidden="true"
       className="ink-field-background pointer-events-none absolute inset-0 overflow-hidden"
-    >
-      <canvas ref={canvasRef} className="size-full" />
-    </div>
+    />
   );
 }

@@ -19,6 +19,7 @@ it("applies workspace preferences immediately and persists them across launches"
     texture: true,
     contrast: 50,
     wallpaper: 55,
+    fieldDensity: 70,
   } as const;
   updateWorkspaceStyle(style);
   const root = document.documentElement;
@@ -33,12 +34,13 @@ it("applies workspace preferences immediately and persists them across launches"
 it("bounds stored values and recovers from corrupt data", () => {
   localStorage.setItem(
     "vibegrid.workspaceStyle",
-    '{"contrast":777,"glassOpacity":-1,"density":"invalid"}',
+    '{"contrast":777,"glassOpacity":-1,"density":"invalid","fieldDensity":500}',
   );
   expect(loadWorkspaceStyle()).toEqual({
     ...defaultStyle,
     contrast: 100,
     glassOpacity: 40,
+    fieldDensity: 100,
   });
   localStorage.setItem("vibegrid.workspaceStyle", "{");
   expect(loadWorkspaceStyle()).toEqual(defaultStyle);

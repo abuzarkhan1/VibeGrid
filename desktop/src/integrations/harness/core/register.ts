@@ -1,5 +1,6 @@
 import { ensureKimiRegistered } from "../providers/kimi/kimiAdapter";
 import { ensureCommandcodeRegistered } from "../providers/commandcode/commandcodeAdapter";
+import { ensureMinimaxRegistered } from "../providers/minimax/minimaxAdapter";
 import { ensureClaudeRegistered } from "../providers/claude/claudeAdapter";
 import { ensureCodexRegistered } from "../providers/codex/codexAdapter";
 import { ensureCursorRegistered } from "../providers/cursor/cursorAdapter";
@@ -16,6 +17,7 @@ import { ensureDevinRegistered } from "../providers/devin/devinAdapter";
 export function registerBuiltinHarnesses(): void {
   ensureKimiRegistered();
   ensureCommandcodeRegistered();
+  ensureMinimaxRegistered();
   ensureClaudeRegistered();
   ensureCursorRegistered();
   ensureCodexRegistered();

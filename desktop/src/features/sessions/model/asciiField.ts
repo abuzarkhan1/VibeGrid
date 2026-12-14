@@ -1,32 +1,128 @@
-// CSS pixels. The sparse trail and the wave share the same fixed character grid.
+// CSS pixels. The trail, the click wave and the Claude mark constellation
+// share one fixed character grid.
 const CELL = 12;
-const FADE = 0.52;
-const GLYPHS = ".,:;+=x*#";
+const FADE = 0.55;
+/** Claude Code's thinking mark: dot to full star, then back, ends held. */
+export const SPINNER_FRAMES = [
+  "·",
+  "✢",
+  "✳",
+  "✶",
+  "✻",
+  "✽",
+  "✽",
+  "✻",
+  "✶",
+  "✳",
+  "✢",
+  "·",
+];
+const FRAME_SECONDS = 0.12;
+/**
+ * Characters a star cycles through while the decode band is over it, before it
+ * locks on its mark. The trend's reveal has three states: dark, scrambling, and
+ * settled.
+ */
+const SCRAMBLE = "01<>/\\|{}[]()*+-=_:;";
+/** Seconds the decode band takes to cross the field, corner to corner. */
+const DECODE_SECONDS = 1.15;
+/** Half-width of the band, as a fraction of the diagonal it travels. */
+const BAND_HALF = 0.09;
+/** The band re-picks its glyphs at this rate, the characteristic decode flicker. */
+const SCRAMBLE_HZ = 11;
+/** Seconds the constellation stays awake after the pointer stirs it. */
+const WAKE_SECONDS = 1.2;
+/** Seconds the landing's arrival bloom runs before the field settles. */
+export const ARRIVAL_SECONDS = 4.2;
+/** Seconds the constellation takes to bloom in after waking. */
+const BLOOM_SECONDS = 0.42;
+/** Seconds the constellation spends fading out before it sleeps. */
+const SETTLE_SECONDS = 0.6;
+const MAX_WAVES = 3;
+/** Claude's clay, with a brighter shimmer for the full-star frames. */
+const INK = "#d97757";
+const INK_BRIGHT = "#ff8c6b";
+const INK_DIM = "#9c5a45";
+const FIELD_SPACING = 86;
+const FIELD_MIN_SIZE = 12;
+const FIELD_SIZE_RANGE = 7;
+const FIELD_MARGIN = 26;
+
 type Point = { x: number; y: number };
+type Star = {
+  x: number;
+  y: number;
+  size: number;
+  phase: number;
+  alpha: number;
+};
+
+function hash(col: number, row: number, seed: number): number {
+  let h = Math.imul(col + 374761393, 668265263);
+  h = (h ^ Math.imul(row + 1274126177, 2246822519)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = (h ^ Math.imul(seed + 1013904223, 3266489917)) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
 
 export class AsciiField {
   width = 0;
   height = 0;
   press: Point | null = null;
+  private time = 0;
+  private wakeFor = 0;
+  private wakeAge = 0;
+  /** Seconds the decode band has been running; -1 while it is idle. */
+  private decodeAge = -1;
   private last: Point | null = null;
   private cells = new Map<number, Point & { life: number }>();
   private waves: (Point & { age: number })[] = [];
+  private stars: Star[] = [];
+  /** The stars' own range along the decode band's diagonal, so it starts and
+   * finishes on the outermost marks rather than off the corners. */
+  private spanMin = 0;
+  private spanMax = 1;
 
   resize(width: number, height: number) {
     this.width = width;
     this.height = height;
+    this.buildStars();
   }
 
   quiet() {
-    return !this.cells.size && !this.waves.length;
+    return (
+      !this.cells.size &&
+      !this.waves.length &&
+      this.wakeFor <= 0 &&
+      this.decodeAge < 0
+    );
   }
 
+  /** Drops the trail; returns whether the pointer had been inside. */
   left() {
+    const hadTrail = this.last !== null;
     this.last = null;
+    return hadTrail;
   }
 
-  moved(x: number, y: number) {
+  /** Wakes the constellation, e.g. on arrival or when the window returns. */
+  begin(seconds = WAKE_SECONDS) {
+    if (this.wakeFor <= 0) this.wakeAge = 0;
+    this.wakeFor = Math.max(this.wakeFor, seconds);
+  }
+
+  /**
+   * Runs the decode band once across the field: cells ahead of it are dark,
+   * cells under it scramble, cells behind it settle on their mark.
+   */
+  decode(seconds = WAKE_SECONDS) {
+    this.decodeAge = 0;
+    this.begin(seconds);
+  }
+
+  moved(x: number, y: number, _now?: number) {
     const wake = this.quiet();
+    this.begin();
     const from = this.last ?? { x, y };
     this.last = { x, y };
     const steps = Math.min(
@@ -57,12 +153,21 @@ export class AsciiField {
 
   released() {
     if (!this.press) return;
-    if (this.waves.length >= 3) this.waves.shift();
+    this.begin();
+    if (this.waves.length >= MAX_WAVES) this.waves.shift();
     this.waves.push({ ...this.press, age: 0 });
     this.press = null;
   }
 
   step(dt: number) {
+    this.time += dt;
+    this.wakeFor = Math.max(0, this.wakeFor - dt);
+    this.wakeAge += dt;
+    if (this.decodeAge >= 0) {
+      this.decodeAge += dt;
+      // The band has left the far corner; the constellation carries on alone.
+      if (this.decodeAge >= DECODE_SECONDS) this.decodeAge = -1;
+    }
     for (const [key, cell] of this.cells) {
       cell.life -= dt;
       if (cell.life <= 0) this.cells.delete(key);
@@ -74,18 +179,18 @@ export class AsciiField {
   paint(ctx: CanvasRenderingContext2D) {
     ctx.clearRect(0, 0, this.width, this.height);
     ctx.save();
-    ctx.fillStyle = "#d4e5ef";
-    ctx.font = "11px ui-monospace, monospace";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const frame = Math.floor(this.time / FRAME_SECONDS) % SPINNER_FRAMES.length;
+    const glyph = SPINNER_FRAMES[frame];
+    if (this.wakeFor > 0) this.paintConstellation(ctx, frame);
+    ctx.font = "11px ui-monospace, monospace";
     const draw = (col: number, row: number, weight: number) => {
       const seed = (((col * 73) ^ (row * 151) ^ (col * row * 31)) & 255) / 255;
       if (weight < 0.06 + seed * 0.2) return;
+      ctx.fillStyle = weight > 0.55 ? INK_BRIGHT : INK;
       ctx.globalAlpha = weight * (0.38 + seed * 0.38);
-      const glyph = Math.floor(
-        weight * (GLYPHS.length - 1) * (1 - seed * 0.55),
-      );
-      ctx.fillText(GLYPHS[glyph], (col + 0.5) * CELL, (row + 0.5) * CELL);
+      ctx.fillText(glyph, (col + 0.5) * CELL, (row + 0.5) * CELL);
     };
     for (const cell of this.cells.values())
       draw(cell.x, cell.y, cell.life / FADE);
@@ -121,6 +226,88 @@ export class AsciiField {
         }
       }
     }
+    ctx.globalAlpha = 1;
     ctx.restore();
+  }
+
+  private buildStars() {
+    const stars: Star[] = [];
+    const cols = Math.ceil(this.width / FIELD_SPACING);
+    const rows = Math.ceil(this.height / FIELD_SPACING);
+    for (let row = 0; row <= rows; row++) {
+      for (let col = 0; col <= cols; col++) {
+        if (hash(col, row, 19) < 0.22) continue;
+        const x = (col + 0.18 + hash(col, row, 23) * 0.64) * FIELD_SPACING;
+        const y = (row + 0.18 + hash(col, row, 29) * 0.64) * FIELD_SPACING;
+        if (
+          x < FIELD_MARGIN ||
+          y < FIELD_MARGIN ||
+          x > this.width - FIELD_MARGIN ||
+          y > this.height - FIELD_MARGIN
+        )
+          continue;
+        stars.push({
+          x,
+          y,
+          size: FIELD_MIN_SIZE + hash(col, row, 37) * FIELD_SIZE_RANGE,
+          phase: Math.floor(hash(col, row, 31) * SPINNER_FRAMES.length),
+          alpha: 0.16 + hash(col, row, 41) * 0.18,
+        });
+      }
+    }
+    this.stars = stars;
+    // Where the outermost marks sit along the band's diagonal, 0 at the
+    // top-left. The sweep runs edge to edge over this range, so the leading
+    // band has marks under it from the first frame and the last mark settles as
+    // the band arrives rather than after it has already left.
+    const across = (star: Star) =>
+      (star.x * 0.6 + star.y * 0.4) / (this.width * 0.6 + this.height * 0.4 || 1);
+    if (stars.length) {
+      const positions = stars.map(across);
+      this.spanMin = Math.min(...positions);
+      this.spanMax = Math.max(...positions);
+    } else {
+      this.spanMin = 0;
+      this.spanMax = 1;
+    }
+  }
+
+  private paintConstellation(ctx: CanvasRenderingContext2D, frame: number) {
+    // While the decode runs, the band sweeps the diagonal: cells ahead of it stay
+    // dark, the cells under it scramble, and the cells it has passed settle. The
+    // band is the reveal, so it does not also wait on the bloom ramp.
+    const decoding = this.decodeAge >= 0;
+    // Runs from just outside the first mark to just outside the last, so the
+    // band is on screen for the whole of its own sweep.
+    const progress = decoding ? this.decodeAge / DECODE_SECONDS : 1;
+    const span = this.spanMax - this.spanMin;
+    const lead =
+      this.spanMin - BAND_HALF + progress * (span + 2 * BAND_HALF);
+    const scrambleFrame = Math.floor(this.time * SCRAMBLE_HZ);
+    const diagonal = this.width * 0.6 + this.height * 0.4 || 1;
+    // Bloom in on wake, then fade the whole constellation before sleeping.
+    const fade =
+      decoding
+        ? 1
+        : Math.min(1, this.wakeAge / BLOOM_SECONDS) *
+          Math.min(1, this.wakeFor / SETTLE_SECONDS);
+    for (const star of this.stars) {
+      // Where the star sits along the band's diagonal, 0 at the top-left.
+      const across = (star.x * 0.6 + star.y * 0.4) / diagonal;
+      if (decoding && across > lead + BAND_HALF) continue;
+      const scrambling = decoding && across > lead - BAND_HALF;
+      const index = (frame + star.phase) % SPINNER_FRAMES.length;
+      const glyph = scrambling
+        ? SCRAMBLE[
+            Math.floor(hash(star.x, star.y, scrambleFrame) * SCRAMBLE.length)
+          ]
+        : SPINNER_FRAMES[index];
+      const pulse = 0.72 + 0.28 * Math.sin(this.time * 2.2 + star.phase);
+      ctx.font = `${star.size}px ui-monospace, monospace`;
+      ctx.fillStyle = index === 5 || index === 6 ? INK_BRIGHT : INK_DIM;
+      ctx.globalAlpha = star.alpha * pulse * fade * (scrambling ? 0.55 : 1);
+      ctx.fillText(glyph, star.x, star.y);
+    }
+    ctx.globalAlpha = 1;
   }
 }
