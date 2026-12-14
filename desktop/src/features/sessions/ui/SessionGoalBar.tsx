@@ -3,6 +3,7 @@ import { CircleDot, Pause, Pencil, Play, X } from "../../../shared/ui/icons";
 import {
   goalElapsedLabel,
   goalInputError,
+  goalVerificationStatusLabel,
   activeSessionGoal,
 } from "../model/sessionGoal";
 import {
@@ -10,6 +11,7 @@ import {
   saveSessionGoal,
   setSessionGoalPaused,
   useSessionGoal,
+  useSessionGoalVerifying,
 } from "../model/sessionGoalStore";
 
 export function SessionGoalBar({
@@ -21,6 +23,7 @@ export function SessionGoalBar({
   onDropContinuations?: () => void;
 }) {
   const goal = useSessionGoal(sessionId);
+  const verifying = useSessionGoalVerifying(sessionId);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -173,8 +176,27 @@ export function SessionGoalBar({
         >
           {goal.goal}
         </span>
-        {terminal ? (
-          <span className="shrink-0 text-warn-fg">{goal.outcome}</span>
+        {verifying ? (
+          <span
+            role="status"
+            data-goal-verifying
+            className="shrink-0 text-content-muted"
+          >
+            verifying…
+          </span>
+        ) : terminal ? (
+          <>
+            <span className="shrink-0 text-warn-fg">{goal.outcome}</span>
+            {goal.outcome === "achieved" &&
+            goal.verificationStatus === "verified" ? (
+              <span
+                data-goal-verification-status="verified"
+                className="shrink-0 text-content-muted"
+              >
+                verified
+              </span>
+            ) : null}
+          </>
         ) : paused ? (
           <span className="shrink-0 text-warn-fg">paused</span>
         ) : (
@@ -182,6 +204,16 @@ export function SessionGoalBar({
             {goalElapsedLabel(goal, Date.now())}
           </span>
         )}
+        {!verifying &&
+        goal.verificationStatus &&
+        goal.outcome !== "achieved" ? (
+          <span
+            data-goal-verification-status={goal.verificationStatus}
+            className="shrink-0 text-warn-fg"
+          >
+            {goalVerificationStatusLabel(goal.verificationStatus)}
+          </span>
+        ) : null}
         {error ? (
           <span role="alert" className="shrink-0 text-warn-fg">
             {error}
@@ -221,6 +253,20 @@ export function SessionGoalBar({
           <X className="size-3.5" />
         </button>
       </div>
+      {!verifying && goal.verificationNote ? (
+        <p
+          role="status"
+          data-goal-verification-note
+          className={`truncate px-3 pb-1 text-[11px] ${
+            goal.verificationStatus === "verified"
+              ? "text-content-muted"
+              : "text-warn-fg"
+          }`}
+          title={goal.verificationNote}
+        >
+          {goal.verificationNote}
+        </p>
+      ) : null}
     </div>
   );
 }

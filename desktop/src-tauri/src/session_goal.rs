@@ -6,6 +6,9 @@ use crate::session_store::{now_millis, validate_id, SessionStore};
 
 const GOAL_MAX: usize = 4_000;
 const GOAL_BLOCKED_LIMIT: i64 = 3;
+const VERIFICATION_NOTE_MAX: usize = 1_000;
+const VERIFICATION_EVIDENCE_MAX: usize = 20;
+const VERIFICATION_EVIDENCE_ITEM_MAX: usize = 300;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,6 +35,55 @@ pub enum SessionGoalSignal {
     Blocked,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionGoalVerificationStatus {
+    Verified,
+    Rejected,
+    Unverified,
+    Error,
+}
+
+impl SessionGoalVerificationStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Verified => "verified",
+            Self::Rejected => "rejected",
+            Self::Unverified => "unverified",
+            Self::Error => "error",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "verified" => Some(Self::Verified),
+            "rejected" => Some(Self::Rejected),
+            "unverified" => Some(Self::Unverified),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+
+    fn default_note(self) -> &'static str {
+        match self {
+            Self::Verified => "Goal completion verified",
+            Self::Rejected => "Goal completion was not verified",
+            Self::Unverified => "Goal completion could not be verified",
+            Self::Error => "Goal verification failed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionGoalVerification {
+    pub status: SessionGoalVerificationStatus,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub evidence: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionGoal {
@@ -43,6 +95,10 @@ pub struct SessionGoal {
     pub outcome: SessionGoalOutcome,
     pub blocked_turns: i64,
     pub outcome_at: Option<i64>,
+    pub verification_status: Option<SessionGoalVerificationStatus>,
+    pub verification_note: Option<String>,
+    pub verification_evidence: Vec<String>,
+    pub verified_at: Option<i64>,
 }
 
 pub fn ensure_table(conn: &Connection) -> rusqlite::Result<()> {
@@ -55,13 +111,21 @@ pub fn ensure_table(conn: &Connection) -> rusqlite::Result<()> {
            updated_at INTEGER NOT NULL,
            outcome TEXT NOT NULL DEFAULT 'active',
            blocked_turns INTEGER NOT NULL DEFAULT 0,
-           outcome_at INTEGER
+           outcome_at INTEGER,
+           verification_status TEXT,
+           verification_note TEXT,
+           verification_evidence TEXT,
+           verified_at INTEGER
          );",
     )?;
     for (column, declaration) in [
         ("outcome", "TEXT NOT NULL DEFAULT 'active'"),
         ("blocked_turns", "INTEGER NOT NULL DEFAULT 0"),
         ("outcome_at", "INTEGER"),
+        ("verification_status", "TEXT"),
+        ("verification_note", "TEXT"),
+        ("verification_evidence", "TEXT"),
+        ("verified_at", "INTEGER"),
     ] {
         let present: i64 = conn.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('session_goals') WHERE name = ?1",
@@ -82,7 +146,8 @@ fn get(conn: &Connection, session_id: &str) -> Result<Option<SessionGoal>, Strin
     validate_id(session_id, "session")?;
     conn.query_row(
         "SELECT session_id, goal, started_at, paused_at, updated_at,
-                outcome, blocked_turns, outcome_at
+                outcome, blocked_turns, outcome_at,
+                verification_status, verification_note, verification_evidence, verified_at
            FROM session_goals WHERE session_id = ?1",
         params![session_id],
         |row| {
@@ -92,6 +157,13 @@ fn get(conn: &Connection, session_id: &str) -> Result<Option<SessionGoal>, Strin
                 "blocked" => SessionGoalOutcome::Blocked,
                 _ => return Err(rusqlite::Error::InvalidQuery),
             };
+            let verification_status = row
+                .get::<_, Option<String>>(8)?
+                .and_then(|value| SessionGoalVerificationStatus::parse(&value));
+            let verification_evidence = row
+                .get::<_, Option<String>>(10)?
+                .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+                .unwrap_or_default();
             Ok(SessionGoal {
                 session_id: row.get(0)?,
                 goal: row.get(1)?,
@@ -101,6 +173,10 @@ fn get(conn: &Connection, session_id: &str) -> Result<Option<SessionGoal>, Strin
                 outcome,
                 blocked_turns: row.get(6)?,
                 outcome_at: row.get(7)?,
+                verification_status,
+                verification_note: row.get(9)?,
+                verification_evidence,
+                verified_at: row.get(11)?,
             })
         },
     )
@@ -120,8 +196,9 @@ fn set(conn: &Connection, session_id: &str, goal: &str, now: i64) -> Result<Sess
     conn.execute(
         "INSERT INTO session_goals
            (session_id, goal, started_at, paused_at, updated_at,
-            outcome, blocked_turns, outcome_at)
-         VALUES (?1, ?2, ?3, NULL, ?3, 'active', 0, NULL)
+            outcome, blocked_turns, outcome_at,
+            verification_status, verification_note, verification_evidence, verified_at)
+         VALUES (?1, ?2, ?3, NULL, ?3, 'active', 0, NULL, NULL, NULL, NULL, NULL)
          ON CONFLICT(session_id) DO UPDATE
            SET goal = excluded.goal,
                started_at = excluded.started_at,
@@ -129,7 +206,11 @@ fn set(conn: &Connection, session_id: &str, goal: &str, now: i64) -> Result<Sess
                updated_at = excluded.updated_at,
                outcome = 'active',
                blocked_turns = 0,
-               outcome_at = NULL",
+               outcome_at = NULL,
+               verification_status = NULL,
+               verification_note = NULL,
+               verification_evidence = NULL,
+               verified_at = NULL",
         params![session_id, goal, now],
     )
     .map_err(|error| error.to_string())?;
@@ -142,6 +223,10 @@ fn set(conn: &Connection, session_id: &str, goal: &str, now: i64) -> Result<Sess
         outcome: SessionGoalOutcome::Active,
         blocked_turns: 0,
         outcome_at: None,
+        verification_status: None,
+        verification_note: None,
+        verification_evidence: Vec::new(),
+        verified_at: None,
     })
 }
 
@@ -178,6 +263,10 @@ fn set_paused(
             outcome: SessionGoalOutcome::Active,
             blocked_turns: 0,
             outcome_at: None,
+            verification_status: None,
+            verification_note: None,
+            verification_evidence: Vec::new(),
+            verified_at: None,
             ..current
         }
     } else if current.outcome == SessionGoalOutcome::Achieved {
@@ -212,10 +301,29 @@ fn set_paused(
     Ok(Some(next))
 }
 
+fn sanitize_note(note: &str, status: SessionGoalVerificationStatus) -> String {
+    let trimmed = note.trim();
+    if trimmed.is_empty() {
+        return status.default_note().to_string();
+    }
+    trimmed.chars().take(VERIFICATION_NOTE_MAX).collect()
+}
+
+fn sanitize_evidence(evidence: &[String]) -> Vec<String> {
+    evidence
+        .iter()
+        .map(|item| item.trim())
+        .filter(|item| !item.is_empty())
+        .take(VERIFICATION_EVIDENCE_MAX)
+        .map(|item| item.chars().take(VERIFICATION_EVIDENCE_ITEM_MAX).collect())
+        .collect()
+}
+
 fn signal(
     conn: &Connection,
     session_id: &str,
     outcome: SessionGoalSignal,
+    verification: Option<&SessionGoalVerification>,
     now: i64,
 ) -> Result<Option<SessionGoal>, String> {
     validate_id(session_id, "session")?;
@@ -229,11 +337,50 @@ fn signal(
         return Ok(Some(current));
     }
     let next = match outcome {
-        SessionGoalSignal::Achieved => SessionGoal {
-            outcome: SessionGoalOutcome::Achieved,
-            outcome_at: Some(now),
-            updated_at: now,
-            ..current
+        SessionGoalSignal::Achieved => match verification {
+            Some(verification)
+                if verification.status == SessionGoalVerificationStatus::Verified =>
+            {
+                SessionGoal {
+                    outcome: SessionGoalOutcome::Achieved,
+                    outcome_at: Some(now),
+                    updated_at: now,
+                    verification_status: Some(SessionGoalVerificationStatus::Verified),
+                    verification_note: Some(sanitize_note(
+                        &verification.note,
+                        SessionGoalVerificationStatus::Verified,
+                    )),
+                    verification_evidence: sanitize_evidence(&verification.evidence),
+                    verified_at: Some(now),
+                    ..current
+                }
+            }
+            Some(verification) => SessionGoal {
+                outcome: if current.outcome == SessionGoalOutcome::Blocked {
+                    SessionGoalOutcome::Blocked
+                } else {
+                    SessionGoalOutcome::Active
+                },
+                updated_at: now,
+                verification_status: Some(verification.status),
+                verification_note: Some(sanitize_note(&verification.note, verification.status)),
+                verification_evidence: sanitize_evidence(&verification.evidence),
+                verified_at: None,
+                ..current
+            },
+            None => SessionGoal {
+                outcome: if current.outcome == SessionGoalOutcome::Blocked {
+                    SessionGoalOutcome::Blocked
+                } else {
+                    SessionGoalOutcome::Active
+                },
+                updated_at: now,
+                verification_status: Some(SessionGoalVerificationStatus::Unverified),
+                verification_note: Some("Completion claim was not verified".to_string()),
+                verification_evidence: Vec::new(),
+                verified_at: None,
+                ..current
+            },
         },
         SessionGoalSignal::Blocked => {
             let blocked_turns = current.blocked_turns.saturating_add(1);
@@ -250,16 +397,24 @@ fn signal(
             }
         }
     };
+    let evidence = serde_json::to_string(&next.verification_evidence)
+        .map_err(|error| error.to_string())?;
     conn.execute(
         "UPDATE session_goals
-            SET outcome = ?2, blocked_turns = ?3, outcome_at = ?4, updated_at = ?5
+            SET outcome = ?2, blocked_turns = ?3, outcome_at = ?4, updated_at = ?5,
+                verification_status = ?6, verification_note = ?7,
+                verification_evidence = ?8, verified_at = ?9
           WHERE session_id = ?1",
         params![
             session_id,
             next.outcome.as_str(),
             next.blocked_turns,
             next.outcome_at,
-            next.updated_at
+            next.updated_at,
+            next.verification_status.map(|status| status.as_str()),
+            next.verification_note,
+            evidence,
+            next.verified_at
         ],
     )
     .map_err(|error| error.to_string())?;
@@ -310,9 +465,16 @@ pub fn session_goal_signal(
     store: State<'_, SessionStore>,
     session_id: String,
     outcome: SessionGoalSignal,
+    verification: Option<SessionGoalVerification>,
 ) -> Result<Option<SessionGoal>, String> {
     let conn = store.lock_conn()?;
-    signal(&conn, &session_id, outcome, now_millis())
+    signal(
+        &conn,
+        &session_id,
+        outcome,
+        verification.as_ref(),
+        now_millis(),
+    )
 }
 
 #[tauri::command(async)]
@@ -331,6 +493,14 @@ mod tests {
 
     fn store() -> SessionStore {
         SessionStore::open_in_memory().unwrap()
+    }
+
+    fn verified(note: &str) -> SessionGoalVerification {
+        SessionGoalVerification {
+            status: SessionGoalVerificationStatus::Verified,
+            note: note.to_string(),
+            evidence: vec!["npm test".to_string()],
+        }
     }
 
     #[test]
@@ -388,7 +558,11 @@ mod tests {
                 "updatedAt": 200,
                 "outcome": "active",
                 "blockedTurns": 0,
-                "outcomeAt": null
+                "outcomeAt": null,
+                "verificationStatus": null,
+                "verificationNote": null,
+                "verificationEvidence": [],
+                "verifiedAt": null
             })
         );
     }
@@ -525,11 +699,11 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         assert_eq!(
-            signal(&conn, "session-1", SessionGoalSignal::Achieved, 5).unwrap(),
+            signal(&conn, "session-1", SessionGoalSignal::Achieved, Some(&verified("done")), 5).unwrap(),
             None
         );
         assert_eq!(
-            signal(&conn, "session-1", SessionGoalSignal::Blocked, 5).unwrap(),
+            signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 5).unwrap(),
             None
         );
     }
@@ -539,22 +713,29 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         set(&conn, "session-1", "goal", 1).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 5).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 5).unwrap();
 
-        let achieved = signal(&conn, "session-1", SessionGoalSignal::Achieved, 10)
+        let achieved = signal(&conn, "session-1", SessionGoalSignal::Achieved, Some(&verified("done")), 10)
             .unwrap()
             .unwrap();
         assert_eq!(achieved.outcome, SessionGoalOutcome::Achieved);
         assert_eq!(achieved.blocked_turns, 1);
         assert_eq!(achieved.outcome_at, Some(10));
         assert_eq!(achieved.updated_at, 10);
+        assert_eq!(
+            achieved.verification_status,
+            Some(SessionGoalVerificationStatus::Verified)
+        );
+        assert_eq!(achieved.verification_note.as_deref(), Some("done"));
+        assert_eq!(achieved.verification_evidence, vec!["npm test"]);
+        assert_eq!(achieved.verified_at, Some(10));
         assert_eq!(get(&conn, "session-1").unwrap(), Some(achieved.clone()));
 
-        let repeated = signal(&conn, "session-1", SessionGoalSignal::Achieved, 20)
+        let repeated = signal(&conn, "session-1", SessionGoalSignal::Achieved, Some(&verified("different")), 20)
             .unwrap()
             .unwrap();
         assert_eq!(repeated, achieved);
-        let blocked_after_achievement = signal(&conn, "session-1", SessionGoalSignal::Blocked, 30)
+        let blocked_after_achievement = signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 30)
             .unwrap()
             .unwrap();
         assert_eq!(blocked_after_achievement, achieved);
@@ -566,7 +747,7 @@ mod tests {
         let conn = store.lock_conn().unwrap();
         set(&conn, "session-1", "goal", 1).unwrap();
 
-        let first = signal(&conn, "session-1", SessionGoalSignal::Blocked, 10)
+        let first = signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 10)
             .unwrap()
             .unwrap();
         assert_eq!(first.outcome, SessionGoalOutcome::Active);
@@ -574,7 +755,7 @@ mod tests {
         assert_eq!(first.outcome_at, Some(10));
         assert_eq!(first.updated_at, 10);
 
-        let second = signal(&conn, "session-1", SessionGoalSignal::Blocked, 20)
+        let second = signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 20)
             .unwrap()
             .unwrap();
         assert_eq!(second.outcome, SessionGoalOutcome::Active);
@@ -582,7 +763,7 @@ mod tests {
         assert_eq!(second.outcome_at, Some(20));
         assert_eq!(second.updated_at, 20);
 
-        let third = signal(&conn, "session-1", SessionGoalSignal::Blocked, 30)
+        let third = signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 30)
             .unwrap()
             .unwrap();
         assert_eq!(third.outcome, SessionGoalOutcome::Blocked);
@@ -591,7 +772,7 @@ mod tests {
         assert_eq!(third.updated_at, 30);
         assert_eq!(get(&conn, "session-1").unwrap(), Some(third.clone()));
 
-        let repeated = signal(&conn, "session-1", SessionGoalSignal::Blocked, 40)
+        let repeated = signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 40)
             .unwrap()
             .unwrap();
         assert_eq!(repeated, third);
@@ -602,14 +783,15 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         set(&conn, "session-1", "first", 1).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 2).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 3).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 4).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 2).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 3).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 4).unwrap();
 
         let replacement = set(&conn, "session-1", "second", 9).unwrap();
         assert_eq!(replacement.outcome, SessionGoalOutcome::Active);
         assert_eq!(replacement.blocked_turns, 0);
         assert_eq!(replacement.outcome_at, None);
+        assert_eq!(replacement.verification_status, None);
         assert_eq!(get(&conn, "session-1").unwrap(), Some(replacement));
     }
 
@@ -618,9 +800,9 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         set(&conn, "session-1", "goal", 1).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 2).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 3).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 4).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 2).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 3).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 4).unwrap();
 
         let paused = set_paused(&conn, "session-1", true, 5).unwrap().unwrap();
         assert_eq!(paused.outcome, SessionGoalOutcome::Blocked);
@@ -642,9 +824,9 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         set(&conn, "session-1", "goal", 1).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 2).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 3).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 4).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 2).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 3).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 4).unwrap();
 
         let resumed = set_paused(&conn, "session-1", false, 9).unwrap().unwrap();
         assert_eq!(resumed.outcome, SessionGoalOutcome::Active);
@@ -659,7 +841,7 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         set(&conn, "session-1", "goal", 1).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Achieved, 5).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Achieved, Some(&verified("done")), 5).unwrap();
 
         let paused = set_paused(&conn, "session-1", true, 10).unwrap().unwrap();
         assert_eq!(paused.outcome, SessionGoalOutcome::Achieved);
@@ -675,7 +857,7 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         set(&conn, "session-1", "goal", 1).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Blocked, 5).unwrap();
+        signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 5).unwrap();
 
         let paused = set_paused(&conn, "session-1", true, 10).unwrap().unwrap();
         assert_eq!(paused.outcome, SessionGoalOutcome::Active);
@@ -685,6 +867,187 @@ mod tests {
         assert_eq!(resumed.outcome, SessionGoalOutcome::Active);
         assert_eq!(resumed.blocked_turns, 1);
         assert_eq!(resumed.outcome_at, Some(5));
+    }
+
+    #[test]
+    fn verified_achieved_sets_outcome_and_verification_metadata() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        set(&conn, "session-1", "goal", 1).unwrap();
+        let verification = SessionGoalVerification {
+            status: SessionGoalVerificationStatus::Verified,
+            note: "  Tests and build pass  ".into(),
+            evidence: vec!["  npm test  ".into(), "".into(), "build ok".into()],
+        };
+
+        let achieved = signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&verification),
+            10,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(achieved.outcome, SessionGoalOutcome::Achieved);
+        assert_eq!(achieved.outcome_at, Some(10));
+        assert_eq!(
+            achieved.verification_status,
+            Some(SessionGoalVerificationStatus::Verified)
+        );
+        assert_eq!(achieved.verification_note.as_deref(), Some("Tests and build pass"));
+        assert_eq!(achieved.verification_evidence, vec!["npm test", "build ok"]);
+        assert_eq!(achieved.verified_at, Some(10));
+        let serialized = serde_json::to_value(&achieved).unwrap();
+        assert_eq!(serialized["verificationStatus"], "verified");
+        assert_eq!(serialized["verificationNote"], "Tests and build pass");
+        assert_eq!(serialized["verificationEvidence"], serde_json::json!(["npm test", "build ok"]));
+        assert_eq!(serialized["verifiedAt"], 10);
+    }
+
+    #[test]
+    fn rejected_achieved_signal_stays_active_and_records_the_reason() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        set(&conn, "session-1", "goal", 1).unwrap();
+        let verification = SessionGoalVerification {
+            status: SessionGoalVerificationStatus::Rejected,
+            note: "Tests are still failing".into(),
+            evidence: vec!["cargo test failed".into()],
+        };
+
+        let rejected = signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&verification),
+            10,
+        )
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(rejected.outcome, SessionGoalOutcome::Active);
+        assert_eq!(rejected.outcome_at, None);
+        assert_eq!(rejected.updated_at, 10);
+        assert_eq!(
+            rejected.verification_status,
+            Some(SessionGoalVerificationStatus::Rejected)
+        );
+        assert_eq!(rejected.verification_note.as_deref(), Some("Tests are still failing"));
+        assert_eq!(rejected.verification_evidence, vec!["cargo test failed"]);
+        assert_eq!(rejected.verified_at, None);
+        assert_eq!(get(&conn, "session-1").unwrap(), Some(rejected));
+    }
+
+    #[test]
+    fn unverified_achieved_signal_never_persists_achieved() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        set(&conn, "session-1", "goal", 1).unwrap();
+
+        let unverified = signal(&conn, "session-1", SessionGoalSignal::Achieved, None, 10)
+            .unwrap()
+            .unwrap();
+        assert_eq!(unverified.outcome, SessionGoalOutcome::Active);
+        assert_eq!(unverified.outcome_at, None);
+        assert_eq!(
+            unverified.verification_status,
+            Some(SessionGoalVerificationStatus::Unverified)
+        );
+        assert!(unverified.verification_note.is_some());
+        assert_eq!(unverified.verified_at, None);
+        assert_eq!(get(&conn, "session-1").unwrap(), Some(unverified));
+
+        let errored = SessionGoalVerification {
+            status: SessionGoalVerificationStatus::Error,
+            note: "Verifier timed out".into(),
+            evidence: vec![],
+        };
+        let failed = signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&errored),
+            20,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(failed.outcome, SessionGoalOutcome::Active);
+        assert_eq!(
+            failed.verification_status,
+            Some(SessionGoalVerificationStatus::Error)
+        );
+        assert_eq!(failed.verification_note.as_deref(), Some("Verifier timed out"));
+        assert_eq!(failed.verified_at, None);
+    }
+
+    #[test]
+    fn invalid_verification_payloads_are_rejected_by_deserialization() {
+        assert!(serde_json::from_str::<SessionGoalVerification>(
+            r#"{"status":"maybe","note":"x"}"#
+        )
+        .is_err());
+        assert!(serde_json::from_str::<SessionGoalVerification>(
+            r#"{"note":"missing status"}"#
+        )
+        .is_err());
+        assert!(serde_json::from_str::<SessionGoalSignal>(r#""complete""#).is_err());
+        let valid: SessionGoalVerification = serde_json::from_str(
+            r#"{"status":"verified","note":"ok","evidence":["test"]}"#,
+        )
+        .unwrap();
+        assert_eq!(valid.status, SessionGoalVerificationStatus::Verified);
+    }
+
+    #[test]
+    fn blank_verification_notes_fall_back_to_status_defaults() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        set(&conn, "session-1", "goal", 1).unwrap();
+        let blank = SessionGoalVerification {
+            status: SessionGoalVerificationStatus::Verified,
+            note: "   ".into(),
+            evidence: vec![],
+        };
+        let achieved = signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&blank),
+            10,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            achieved.verification_note.as_deref(),
+            Some("Goal completion verified")
+        );
+    }
+
+    #[test]
+    fn replacing_or_resuming_resets_verification_metadata() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        set(&conn, "session-1", "first", 1).unwrap();
+        let rejected = SessionGoalVerification {
+            status: SessionGoalVerificationStatus::Rejected,
+            note: "missing evidence".into(),
+            evidence: vec![],
+        };
+        signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&rejected),
+            5,
+        )
+        .unwrap();
+        let replaced = set(&conn, "session-1", "second", 9).unwrap();
+        assert_eq!(replaced.verification_status, None);
+        assert_eq!(replaced.verification_note, None);
+        assert!(replaced.verification_evidence.is_empty());
+        assert_eq!(replaced.verified_at, None);
     }
 
     #[test]

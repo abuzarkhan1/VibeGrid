@@ -19,6 +19,16 @@ import { useHubSummaries, type HubSummary } from "./useHubSummaries";
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
+vi.mock("../../../integrations/harness", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../integrations/harness")>();
+  return {
+    ...actual,
+    pickTextHarness: vi.fn(() => "codex"),
+    canRunHarnessTextPrompt: vi.fn(() => true),
+    runHarnessTextPrompt: vi.fn(async () => '{"verified":true,"reason":"ok"}'),
+  };
+});
 
 type Props = Parameters<typeof useHubSummaries>[0];
 

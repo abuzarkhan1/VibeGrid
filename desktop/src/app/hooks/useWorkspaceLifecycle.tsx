@@ -51,6 +51,7 @@ import { getSession, listSessionsByProject, shouldPersistSession, upsertSession,
 import { syncDockBadge } from "../../features/notifications/model/dockBadge";
 import { deferUnhandledEscape, focusedBusyAgentSessionId, shouldStopFocusedTurnOnEscape } from "../../features/workspace/model/tabKeys";
 import { loadSessionGoal, setSessionGoalPaused, signalSessionGoal } from "../../features/sessions/model/sessionGoalStore";
+import { goalConversationSummary } from "../../features/sessions/model/sessionGoal";
 import { operatorEnabledInThread } from "../../features/sessions/model/operatorCommand";
 import { findVibe, isVibeSession, listVibes, vibeForSession, vibeLook } from "../../features/vibes/model/vibe";
 import { loadVibeFiles, readAgentFile, writeAgentFile } from "../../features/vibes/model/vibeFiles";
@@ -1679,8 +1680,24 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
               return saved;
             },
             readGoal: (sessionId) => loadSessionGoal(sessionId),
-            signalGoal: (sessionId, outcome, _requestId) =>
-              signalSessionGoal(sessionId, outcome),
+            signalGoal: (sessionId, outcome, _requestId) => {
+              const session = sessionsRef.current.find(
+                (entry) => entry.id === sessionId,
+              );
+              return signalSessionGoal(
+                sessionId,
+                outcome,
+                session
+                  ? {
+                      cwd: session.cwd,
+                      harness: session.harness,
+                      conversationSummary: goalConversationSummary(
+                        session.blocks,
+                      ),
+                    }
+                  : undefined,
+              );
+            },
             listTodos: async () => [...(await loadTodos())],
             createTodo,
             updateTodo: (patch, _requestId) => updateTodo(patch),

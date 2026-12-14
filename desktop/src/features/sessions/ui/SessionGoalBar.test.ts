@@ -5,6 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionGoal } from "../model/sessionGoal";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../../integrations/harness", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../integrations/harness")>();
+  return {
+    ...actual,
+    pickTextHarness: vi.fn(() => "codex"),
+    canRunHarnessTextPrompt: vi.fn(() => true),
+    runHarnessTextPrompt: vi.fn(),
+  };
+});
 
 function goal(overrides: Partial<SessionGoal> = {}): SessionGoal {
   return {
@@ -160,5 +170,74 @@ describe("a running goal", () => {
     });
     expect(hasButton("Set goal")).toBe(true);
     expect(container.textContent).not.toContain("Ship the goal bar");
+  });
+});
+
+describe("goal verification states", () => {
+  it("shows verifying while completion is checked, then verified status", async () => {
+    await mount(goal());
+    const store = await import("../model/sessionGoalStore");
+    const harness = await import("../../../integrations/harness");
+    vi.mocked(harness.pickTextHarness).mockReturnValue("codex");
+    vi.mocked(harness.canRunHarnessTextPrompt).mockReturnValue(true);
+    let resolvePrompt!: (value: string) => void;
+    vi.mocked(harness.runHarnessTextPrompt).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolvePrompt = resolve;
+        }),
+    );
+    const achieved = goal({
+      outcome: "achieved",
+      outcomeAt: Date.now(),
+      verificationStatus: "verified",
+      verificationNote: "Tests pass",
+      verificationEvidence: ["npm test"],
+      verifiedAt: Date.now(),
+    });
+    invoke.mockResolvedValueOnce(achieved);
+
+    let pending!: Promise<unknown>;
+    await act(async () => {
+      pending = store.signalSessionGoal("session-1", "achieved");
+    });
+    expect(container.textContent).toContain("verifying…");
+
+    await act(async () => {
+      resolvePrompt('{"verified":true,"reason":"Tests pass","evidence":["npm test"]}');
+      await pending;
+    });
+    expect(container.textContent).toContain("achieved");
+    expect(container.textContent).toContain("verified");
+    expect(container.textContent).toContain("Tests pass");
+    expect(container.textContent).not.toContain("verifying…");
+  });
+
+  it.each([
+    ["rejected", "Tests are still failing"],
+    ["unverified", "No isolated text runner is available"],
+    ["error", "Goal verification timed out"],
+  ] as const)(
+    "shows the %s verification reason on an active goal",
+    async (status, note) => {
+      await mount(
+        goal({
+          outcome: "active",
+          verificationStatus: status,
+          verificationNote: note,
+          verificationEvidence: [],
+          verifiedAt: null,
+        }),
+      );
+      expect(container.textContent).toContain(status);
+      expect(container.textContent).toContain(note);
+      expect(hasButton("Pause goal")).toBe(true);
+    },
+  );
+
+  it("keeps blocked status visible", async () => {
+    await mount(goal({ outcome: "blocked", blockedTurns: 3 }));
+    expect(container.textContent).toContain("blocked");
+    expect(hasButton("Pause goal")).toBe(false);
   });
 });

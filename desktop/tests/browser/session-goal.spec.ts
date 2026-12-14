@@ -34,3 +34,41 @@ test("goal bar pauses, resumes, clears and takes a new objective", async ({
   await expect(page.getByText("Ship the new objective")).toBeVisible();
   await expect(page.getByRole("button", { name: "Pause goal" })).toBeVisible();
 });
+
+test("goal bar surfaces verifying, verified, rejected, error, and blocked states", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/session-goal.html");
+
+  await page.getByRole("button", { name: "Simulate completion" }).click();
+  await expect(page.getByText("verifying…")).toBeVisible();
+  await expect(page.getByText("unverified", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("No isolated text runner is available to verify goal completion"),
+  ).toBeVisible();
+
+  const replaceGoal = async (text: string) => {
+    await page.getByRole("button", { name: "Clear goal" }).click();
+    await page.getByRole("button", { name: "Set goal" }).click();
+    await page.getByRole("textbox", { name: "Session goal" }).fill(text);
+    await page.getByRole("button", { name: "Save goal" }).click();
+  };
+
+  await replaceGoal("rejected goal");
+  await expect(page.getByText("rejected", { exact: true })).toBeVisible();
+  await expect(page.getByText("Tests are still failing")).toBeVisible();
+
+  await replaceGoal("error goal");
+  await expect(page.getByText("error", { exact: true })).toBeVisible();
+  await expect(page.getByText("Goal verification timed out")).toBeVisible();
+
+  await replaceGoal("blocked goal");
+  await expect(page.getByText("blocked", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pause goal" })).toHaveCount(0);
+
+  await replaceGoal("verified goal");
+  await expect(page.getByText("achieved", { exact: true })).toBeVisible();
+  await expect(page.getByText("verified", { exact: true })).toBeVisible();
+  await expect(page.getByText("All checks passed")).toBeVisible();
+});

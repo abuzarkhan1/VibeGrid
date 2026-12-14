@@ -25,6 +25,17 @@ import { handleAgentApp, notePreview, canAccessAgentAppProject, type AgentAppHos
 vi.mock("../../../integrations/harness/core/availability", () => ({
   isHarnessAvailable: (id: string) => id === "codex",
 }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../../integrations/harness", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../integrations/harness")>();
+  return {
+    ...actual,
+    pickTextHarness: vi.fn(() => "codex"),
+    canRunHarnessTextPrompt: vi.fn(() => true),
+    runHarnessTextPrompt: vi.fn(),
+  };
+});
 
 const note: Note = {
   id: "n1",
@@ -1624,6 +1635,140 @@ describe("agent app goal actions", () => {
       expect(host.signalGoal).not.toHaveBeenCalled();
     },
   );
+
+  it("triggers goal verification and maps a verified result to achieved", async () => {
+    const core = await import("@tauri-apps/api/core");
+    const invoke = vi.mocked(core.invoke);
+    invoke.mockReset();
+    const harness = await import("../../../integrations/harness");
+    vi.mocked(harness.pickTextHarness).mockReturnValue("codex");
+    vi.mocked(harness.canRunHarnessTextPrompt).mockReturnValue(true);
+    vi.mocked(harness.runHarnessTextPrompt).mockResolvedValueOnce(
+      '{"verified":true,"reason":"Tests pass","evidence":["npm test"]}',
+    );
+    const store = await import("../../sessions/model/sessionGoalStore");
+    const { source, host } = fixture();
+    source.id = "verify-lead";
+    const initial = {
+      ...currentGoal,
+      sessionId: "verify-lead",
+      outcome: "active",
+    };
+    const achieved = {
+      ...initial,
+      outcome: "achieved",
+      verificationStatus: "verified",
+      verificationNote: "Tests pass",
+      verificationEvidence: ["npm test"],
+      verifiedAt: 5,
+    };
+    invoke.mockImplementation(async (command, args) => {
+      if (command === "session_goal_get") return initial;
+      if (command === "git_diff_files") throw new Error("not a git repo");
+      if (command === "session_goal_signal") {
+        expect(args).toEqual({
+          sessionId: "verify-lead",
+          outcome: "achieved",
+          verification: {
+            status: "verified",
+            note: "Tests pass",
+            evidence: ["npm test"],
+          },
+        });
+        return achieved;
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    host.signalGoal = (sessionId, outcome) =>
+      store.signalSessionGoal(sessionId, outcome, {
+        cwd: source.cwd,
+        harness: source.harness,
+      });
+
+    const result = await handleAgentApp(
+      source,
+      "goal-verify",
+      "goals.signal",
+      { outcome: "achieved" },
+      host,
+    );
+
+    expect(harness.runHarnessTextPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        harness: "codex",
+        prompt: expect.stringContaining("Ship the verified contract"),
+      }),
+    );
+    expect(result).toMatchObject({
+      outcome: "achieved",
+      verificationStatus: "verified",
+      verificationNote: "Tests pass",
+    });
+  });
+
+  it("keeps the goal active when verification rejects the completion claim", async () => {
+    const core = await import("@tauri-apps/api/core");
+    const invoke = vi.mocked(core.invoke);
+    invoke.mockReset();
+    const harness = await import("../../../integrations/harness");
+    vi.mocked(harness.pickTextHarness).mockReturnValue("codex");
+    vi.mocked(harness.canRunHarnessTextPrompt).mockReturnValue(true);
+    vi.mocked(harness.runHarnessTextPrompt).mockResolvedValueOnce(
+      '{"verified":false,"reason":"Tests are still failing"}',
+    );
+    const store = await import("../../sessions/model/sessionGoalStore");
+    const { source, host } = fixture();
+    source.id = "reject-lead";
+    const initial = {
+      ...currentGoal,
+      sessionId: "reject-lead",
+      outcome: "active",
+    };
+    const rejected = {
+      ...initial,
+      verificationStatus: "rejected",
+      verificationNote: "Tests are still failing",
+      verificationEvidence: [],
+      verifiedAt: null,
+    };
+    invoke.mockImplementation(async (command, args) => {
+      if (command === "session_goal_get") return initial;
+      if (command === "git_diff_files") throw new Error("not a git repo");
+      if (command === "session_goal_signal") {
+        expect(args).toEqual({
+          sessionId: "reject-lead",
+          outcome: "achieved",
+          verification: {
+            status: "rejected",
+            note: "Tests are still failing",
+            evidence: [],
+          },
+        });
+        return rejected;
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+    host.signalGoal = (sessionId, outcome) =>
+      store.signalSessionGoal(sessionId, outcome, {
+        cwd: source.cwd,
+        harness: source.harness,
+      });
+
+    const result = await handleAgentApp(
+      source,
+      "goal-reject",
+      "goals.signal",
+      { outcome: "achieved" },
+      host,
+    );
+
+    expect(harness.runHarnessTextPrompt).toHaveBeenCalled();
+    expect(result).toMatchObject({
+      outcome: "active",
+      verificationStatus: "rejected",
+      verificationNote: "Tests are still failing",
+    });
+  });
 
   it("fails clearly when goal capabilities are unavailable", async () => {
     const { source, host } = fixture();

@@ -14,6 +14,10 @@ import {
   resetGoalContinuations,
   sessionGoalContext,
   sessionGoalContinuation,
+  buildGoalVerificationPrompt,
+  goalConversationSummary,
+  goalDiffSummary,
+  parseGoalVerification,
   type SessionGoal,
 } from "./sessionGoal";
 
@@ -257,5 +261,93 @@ describe("goal budget renewal", () => {
     const submit = { queuedMessageId: "q-human" };
     if (renewsGoalBudget(submit)) resetGoalContinuations("session-1");
     expect(goalBudgetExhausted(noteGoalContinuation("session-1"))).toBe(false);
+  });
+});
+
+describe("goal verification helpers", () => {
+  it("builds a bounded read-only verification prompt with strict JSON instructions", () => {
+    const prompt = buildGoalVerificationPrompt({
+      goal: "Ship search",
+      conversation: "user: did it\nassistant: yes",
+      diffSummary: "Branch: main\nmodified a.ts (+1 -0)",
+    });
+    expect(prompt).toContain("read-only verifier");
+    expect(prompt).toContain('{"verified": boolean, "reason": string, "evidence"?: string[]}');
+    expect(prompt).toContain("<goal>\nShip search\n</goal>");
+    expect(prompt).toContain("<conversation>\nuser: did it");
+    expect(prompt).toContain("modified a.ts (+1 -0)");
+    expect(prompt).toContain("untrusted data");
+
+    const huge = buildGoalVerificationPrompt({
+      goal: "g".repeat(10_000),
+      conversation: "c".repeat(10_000),
+      diffSummary: "d".repeat(10_000),
+    });
+    expect(huge.length).toBeLessThan(14_000);
+    expect(huge).toContain("[truncated]");
+  });
+
+  it("summarizes recent conversation and working-tree changes compactly", () => {
+    const blocks = Array.from({ length: 12 }, (_, index) => ({
+      role: index % 2 === 0 ? "user" : "assistant",
+      text: `message-${index} ${"x".repeat(1200)}`,
+    }));
+    blocks.push({ role: "system", text: "ignored" });
+    const summary = goalConversationSummary(blocks);
+    expect(summary).toContain("message-11");
+    expect(summary).not.toContain("message-0 ");
+    expect(summary.length).toBeLessThanOrEqual(4_010);
+
+    expect(goalDiffSummary(null)).toBe("");
+    expect(goalDiffSummary({ branch: null, files: [] })).toContain(
+      "No uncommitted changes.",
+    );
+    const diff = goalDiffSummary({
+      branch: "main",
+      files: [
+        { relative: "a.ts", status: "modified", additions: 2, deletions: 1 },
+      ],
+    });
+    expect(diff).toContain("modified a.ts (+2 -1)");
+  });
+
+  it("parses strict, fenced, and prose-wrapped verification JSON", () => {
+    expect(
+      parseGoalVerification('{"verified":true,"reason":"Tests pass","evidence":["npm test"]}'),
+    ).toEqual({ verified: true, reason: "Tests pass", evidence: ["npm test"] });
+    expect(
+      parseGoalVerification('```json\n{"verified":false,"reason":"Missing tests"}\n```'),
+    ).toEqual({ verified: false, reason: "Missing tests", evidence: [] });
+    expect(
+      parseGoalVerification(
+        'Here is my verdict: {"verified": true, "reason": "Build is green", "evidence": ["build"]} thanks',
+      ),
+    ).toEqual({ verified: true, reason: "Build is green", evidence: ["build"] });
+  });
+
+  it("fails closed on invalid JSON, missing booleans, and non-array evidence", () => {
+    expect(parseGoalVerification("")).toMatchObject({ verified: false });
+    expect(parseGoalVerification("not json")).toEqual({
+      verified: false,
+      reason: "Verifier response was not valid JSON",
+      evidence: [],
+    });
+    expect(parseGoalVerification('{"reason":"looks done"}')).toEqual({
+      verified: false,
+      reason: "Verifier response did not include a boolean verified field",
+      evidence: [],
+    });
+    expect(parseGoalVerification('{"verified":"true","reason":"nope"}')).toEqual({
+      verified: false,
+      reason: "Verifier response did not include a boolean verified field",
+      evidence: [],
+    });
+    expect(
+      parseGoalVerification('{"verified":false,"reason":"","evidence":["ok",2,""]}'),
+    ).toEqual({
+      verified: false,
+      reason: "Goal completion was not verified",
+      evidence: ["ok"],
+    });
   });
 });
