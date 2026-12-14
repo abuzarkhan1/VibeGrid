@@ -5,16 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionGoal } from "../model/sessionGoal";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("../../../integrations/harness", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../../integrations/harness")>();
-  return {
-    ...actual,
-    pickTextHarness: vi.fn(() => "codex"),
-    canRunHarnessTextPrompt: vi.fn(() => true),
-    runHarnessTextPrompt: vi.fn(),
-  };
-});
+vi.mock("../../../integrations/harness", () => ({
+  pickTextHarness: vi.fn(() => "codex"),
+  canRunHarnessTextPrompt: vi.fn(() => true),
+  runHarnessTextPrompt: vi.fn(),
+}));
 
 function goal(overrides: Partial<SessionGoal> = {}): SessionGoal {
   return {
