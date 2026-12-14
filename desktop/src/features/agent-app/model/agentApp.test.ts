@@ -1669,6 +1669,8 @@ describe("agent app goal actions", () => {
         expect(args).toEqual({
           sessionId: "verify-lead",
           outcome: "achieved",
+          expectedGoal: "Ship the verified contract",
+          expectedStartedAt: 1,
           verification: {
             status: "verified",
             note: "Tests pass",
@@ -1738,6 +1740,8 @@ describe("agent app goal actions", () => {
         expect(args).toEqual({
           sessionId: "reject-lead",
           outcome: "achieved",
+          expectedGoal: "Ship the verified contract",
+          expectedStartedAt: 1,
           verification: {
             status: "rejected",
             note: "Tests are still failing",
