@@ -91,6 +91,12 @@ const HooksPage = lazySurface(async () => {
   const module = await import("../../hooks/ui/HooksPage");
   return { default: module.HooksPage };
 });
+const HeadlessOrchestrationSettings = lazySurface(async () => {
+  const module = await import(
+    "../../orchestration/ui/HeadlessOrchestrationSettings"
+  );
+  return { default: module.HeadlessOrchestrationSettings };
+});
 
 import { type RecentProject } from "../../projects/model/recents";
 import { SessionSummary } from "../../sessions/data/sessionStore";
@@ -126,6 +132,7 @@ export function preloadSettingsPages(): Promise<unknown> {
     AccountsPage.preload(),
     ArchivePage.preload(),
     HooksPage.preload(),
+    HeadlessOrchestrationSettings.preload(),
     UsagePage.preload(),
     SkillsPage.preload(),
     WorktreesPage.preload(),
@@ -357,6 +364,7 @@ export function SettingsView({
       />
     ),
     hooks: <HooksPage cwd={cwd} />,
+    headless: <HeadlessOrchestrationSettings cwd={cwd} />,
     browser: <BrowserVaultPage />,
     archive: (
       <ArchivePage

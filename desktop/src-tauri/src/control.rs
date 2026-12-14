@@ -21,6 +21,10 @@ const APP_TURN_INACTIVE: &str = "VibeGrid app access is inactive. Use /operator 
 const DEFAULT_HEADLESS_TIMEOUT_SECS: u64 = 3600;
 const MAX_HEADLESS_TIMEOUT_SECS: u64 = 86_400;
 const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(35);
+/// Upper bound on concurrent loopback handlers. Requests beyond this wait for
+/// a slot (backpressure) instead of being dropped; each request gets its own
+/// thread so long `wait` calls cannot starve new callers.
+const MAX_CONTROL_CONNECTIONS: usize = 64;
 
 #[derive(Clone)]
 struct Grant {
@@ -45,9 +49,13 @@ struct HeadlessGrant {
     extra_roots: Vec<PathBuf>,
     actions: Vec<String>,
     token: String,
-    /// Window hosting the run when attached to an existing window-bound lead.
-    /// `None` delivers to the headless host (broadcast control-request event).
+    /// Window hosting the run: the creating window for a new grant or the
+    /// lead's window for an attached grant. Required so requests are never
+    /// broadcast to unrelated windows and replies come from a known host.
     host: Option<String>,
+    /// True when this credential was attached to an existing window-bound
+    /// lead run (as opposed to created as its own run).
+    attached: bool,
     created_at: Instant,
     expires_at: Instant,
 }
@@ -121,13 +129,13 @@ impl ControlError {
         }
     }
     fn unauthorized(message: impl Into<String>) -> Self {
-        Self::new(CODE_UNAUTHORIZED, message)
+        Self::new(CODE_UNAUTHORIZED, message).with_retryable(false)
     }
     fn forbidden(message: impl Into<String>) -> Self {
-        Self::new(CODE_FORBIDDEN, message)
+        Self::new(CODE_FORBIDDEN, message).with_retryable(false)
     }
     fn validation(message: impl Into<String>) -> Self {
-        Self::new(CODE_VALIDATION, message)
+        Self::new(CODE_VALIDATION, message).with_retryable(false)
     }
     fn timeout(message: impl Into<String>) -> Self {
         Self::new(CODE_TIMEOUT, message)
@@ -185,7 +193,11 @@ fn headless_boundaries(grant: &HeadlessGrant) -> Vec<String> {
 }
 
 struct Pending {
+    /// Owner key: the window label for window grants, or `headless:<run_id>`
+    /// for headless grants (so revocation can release the run's requests).
     window: String,
+    /// The window allowed to answer this request. Always a real window label.
+    reply_window: String,
     reply: mpsc::Sender<Value>,
 }
 struct ActiveTurn {
@@ -472,6 +484,24 @@ fn resolve_additional_roots(values: Option<Vec<String>>) -> Result<Vec<PathBuf>,
         .collect()
 }
 
+/// A caller may repeat folders the grant already allows, but can never widen
+/// the workspace by naming a new folder while attaching a worker.
+fn ensure_requested_roots_allowed(
+    workspace: &Path,
+    allowed_extra: &[PathBuf],
+    requested: Option<Vec<String>>,
+) -> Result<(), String> {
+    for root in resolve_additional_roots(requested)? {
+        validate_worker_workspace(workspace, &root, allowed_extra).map_err(|_| {
+            format!(
+                "Requested additional folder {} is outside the orchestration workspace.",
+                root.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
 fn validate_worker_workspace(
     lead_root: &Path,
     candidate: &Path,
@@ -711,10 +741,31 @@ struct Delivery {
     pending_key: String,
 }
 
+/// Compare fixed-length credentials without short-circuiting on the first
+/// mismatched byte. The length check only reveals the token length.
+fn tokens_equal(left: &str, right: &str) -> bool {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (a, b) in left.iter().zip(right.iter()) {
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
 fn request_grant(host: &Inner, namespace: &str, token: &str) -> Result<Grant, String> {
     let grant = match namespace {
-        "control" => host.grants.values().find(|grant| grant.token == token),
-        "app" => host.app_grants.values().find(|grant| grant.token == token),
+        "control" => host
+            .grants
+            .values()
+            .find(|grant| tokens_equal(&grant.token, token)),
+        "app" => host
+            .app_grants
+            .values()
+            .find(|grant| tokens_equal(&grant.token, token)),
         _ => return Err("Unknown control namespace".into()),
     }
     .cloned()
@@ -733,12 +784,15 @@ fn request_grant(host: &Inner, namespace: &str, token: &str) -> Result<Grant, St
 }
 
 fn find_headless(host: &Inner, token: &str) -> Option<HeadlessGrant> {
-    host.headless.values().find(|grant| grant.token == token).cloned()
+    host.headless
+        .values()
+        .find(|grant| tokens_equal(&grant.token, token))
+        .cloned()
 }
 
 fn map_grant_error(error: String) -> ControlError {
     if error == APP_TURN_INACTIVE {
-        ControlError::forbidden(error).with_retryable(false)
+        ControlError::forbidden(error)
     } else if error == "Connection revoked or unauthorized" {
         ControlError::unauthorized(error)
     } else {
@@ -781,6 +835,9 @@ fn headless_delivery(
             grant.actions.join(", ")
         )));
     }
+    let host = grant.host.clone().ok_or_else(|| {
+        ControlError::run_error("Headless run has no host window. Revoke it and create another.")
+    })?;
     Ok(Delivery {
         routed: RoutedEvent {
             event: Event {
@@ -793,7 +850,7 @@ fn headless_delivery(
                 action: request.action.clone(),
                 input: request.input.clone(),
             },
-            window: grant.host.clone(),
+            window: Some(host),
             headless_run_id: Some(grant.run_id.clone()),
         },
         pending_key: headless_window(&grant.run_id),
@@ -843,13 +900,11 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
     let dispatch: DispatchFn = {
         let app = app.clone();
         Arc::new(move |routed: RoutedEvent| {
-            let delivered = match routed.window {
-                Some(label) => {
-                    app.emit_to(label.as_str(), "vibegrid-control-request", routed.event)
-                }
-                None => app.emit("vibegrid-control-request", routed.event),
+            let Some(label) = routed.window else {
+                return Err("VibeGrid executor is unavailable".to_string());
             };
-            delivered.map_err(|_| "VibeGrid executor is unavailable".to_string())
+            app.emit_to(label.as_str(), "vibegrid-control-request", routed.event)
+                .map_err(|_| "VibeGrid executor is unavailable".to_string())
         })
     };
     let release: ReleaseFn = {
@@ -864,31 +919,50 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
     let sweep_app = app.clone();
     let sweep_inner = inner.clone();
     std::thread::spawn(move || {
-        // Limit concurrent readers, including unauthenticated sockets.
-        let (tx, rx) = mpsc::sync_channel::<TcpStream>(32);
-        let rx = Arc::new(Mutex::new(rx));
-        for _ in 0..8 {
-            let rx = rx.clone();
+        // One thread per connection up to a bounded limit. Long `wait`
+        // requests must not starve new callers, and when the limit is reached
+        // the accept loop waits for a slot instead of dropping connections.
+        let slots: Arc<(Mutex<usize>, std::sync::Condvar)> =
+            Arc::new((Mutex::new(0), std::sync::Condvar::new()));
+        for stream in listener.incoming().flatten() {
+            {
+                let mut active = match slots.0.lock() {
+                    Ok(active) => active,
+                    Err(_) => return,
+                };
+                while *active >= MAX_CONTROL_CONNECTIONS {
+                    active = match slots.1.wait(active) {
+                        Ok(active) => active,
+                        Err(_) => return,
+                    };
+                }
+                *active += 1;
+            }
             let inner = loop_inner.clone();
             let dispatch = dispatch.clone();
             let release = release.clone();
-            std::thread::spawn(move || loop {
-                let stream = match rx.lock() {
-                    Ok(rx) => rx.recv(),
-                    Err(_) => return,
-                };
-                let Ok(stream) = stream else { return };
-                serve_with(
-                    stream,
-                    &inner,
-                    &dispatch,
-                    &release,
-                    CONTROL_REPLY_TIMEOUT,
-                );
-            });
-        }
-        for stream in listener.incoming().flatten() {
-            let _ = tx.try_send(stream);
+            let thread_slots = slots.clone();
+            let spawned = std::thread::Builder::new()
+                .name("control-connection".into())
+                .spawn(move || {
+                    serve_with(
+                        stream,
+                        &inner,
+                        &dispatch,
+                        &release,
+                        CONTROL_REPLY_TIMEOUT,
+                    );
+                    if let Ok(mut active) = thread_slots.0.lock() {
+                        *active = active.saturating_sub(1);
+                        thread_slots.1.notify_one();
+                    }
+                });
+            if spawned.is_err() {
+                if let Ok(mut active) = slots.0.lock() {
+                    *active = active.saturating_sub(1);
+                    slots.1.notify_one();
+                }
+            }
         }
     });
     // Expire headless credentials even when no requests arrive.
@@ -948,20 +1022,25 @@ fn serve_with(
             pruned = host.prune_expired_headless(Instant::now());
             let resolved = resolve_delivery(&host, &request, &id);
             match resolved {
-                Ok(delivery) => {
-                    if host.pending.len() >= 24 {
+                Ok(delivery) => match delivery.routed.window.clone() {
+                    None => Err(ControlError::run_error(
+                        "VibeGrid executor is unavailable",
+                    )),
+                    Some(_) if host.pending.len() >= 24 => {
                         Err(ControlError::run_error("Too many pending control requests"))
-                    } else {
+                    }
+                    Some(reply_window) => {
                         host.pending.insert(
                             id.clone(),
                             Pending {
                                 window: delivery.pending_key.clone(),
+                                reply_window,
                                 reply: tx,
                             },
                         );
                         Ok(delivery)
                     }
-                }
+                },
                 Err(error) => Err(error),
             }
         };
@@ -1088,6 +1167,29 @@ fn create_headless_grant(
     timeout: Duration,
     now: Instant,
 ) -> Result<HeadlessGrant, String> {
+    create_headless_grant_for(
+        inner,
+        run_id,
+        cwd,
+        additional_roots,
+        actions,
+        timeout,
+        None,
+        now,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_headless_grant_for(
+    inner: &mut Inner,
+    run_id: Option<String>,
+    cwd: &str,
+    additional_roots: Option<Vec<String>>,
+    actions: Option<Vec<String>>,
+    timeout: Duration,
+    host: Option<String>,
+    now: Instant,
+) -> Result<HeadlessGrant, String> {
     let run_id = validate_run_id(run_id)?;
     if inner.headless.contains_key(&run_id) {
         return Err(format!(
@@ -1107,7 +1209,8 @@ fn create_headless_grant(
         extra_roots,
         actions,
         token: new_headless_token(),
-        host: None,
+        host,
+        attached: false,
         created_at: now,
         expires_at: now + timeout,
     };
@@ -1140,6 +1243,7 @@ fn attach_headless_grant(
         actions,
         token: new_headless_token(),
         host: Some(lead.window),
+        attached: true,
         created_at: now,
         expires_at: now + timeout,
     };
@@ -1171,9 +1275,8 @@ fn attach_headless_worker_inner(
             return Err("This session is already attached to another orchestration run".into());
         }
     }
-    let extra_roots = resolve_additional_roots(additional_roots)?;
-    let mut allowed_extra = grant.extra_roots.clone();
-    allowed_extra.extend(extra_roots);
+    ensure_requested_roots_allowed(&grant.workspace, &grant.extra_roots, additional_roots)?;
+    let allowed_extra = grant.extra_roots.clone();
     let worker_root = match cwd {
         Some(value) => {
             let expanded = crate::fs::expand_home(value);
@@ -1216,7 +1319,7 @@ fn headless_info(endpoint: &str, grant: &HeadlessGrant, now: Instant) -> Headles
             .saturating_duration_since(grant.created_at)
             .as_secs(),
         expires_in_seconds: grant.remaining_seconds(now),
-        attached: grant.host.is_some(),
+        attached: grant.attached,
     }
 }
 
@@ -1244,6 +1347,7 @@ fn child_environment(inner: &Inner, endpoint: &str, session_id: &str) -> Vec<(St
 
 #[tauri::command]
 pub fn control_headless_create(
+    window: Window,
     host: State<'_, ControlHost>,
     cwd: String,
     run_id: Option<String>,
@@ -1257,13 +1361,14 @@ pub fn control_headless_create(
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
-    let grant = create_headless_grant(
+    let grant = create_headless_grant_for(
         &mut inner,
         run_id,
         &cwd,
         additional_roots,
         actions,
         timeout,
+        Some(window.label().to_string()),
         now,
     )?;
     Ok(headless_info(&host.endpoint, &grant, now))
@@ -1296,6 +1401,7 @@ pub fn control_headless_attach(
 
 #[tauri::command]
 pub fn control_headless_attach_worker(
+    window: Window,
     host: State<'_, ControlHost>,
     run_id: String,
     session_id: String,
@@ -1306,6 +1412,13 @@ pub fn control_headless_attach_worker(
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
+    let hosted_here = inner
+        .headless
+        .get(&run_id)
+        .map_or(true, |grant| grant.host.as_deref() == Some(window.label()));
+    if !hosted_here {
+        return Err("This window does not host this headless run".into());
+    }
     let scratch = attach_headless_worker_inner(
         &mut inner,
         &run_id,
@@ -1319,6 +1432,7 @@ pub fn control_headless_attach_worker(
 
 #[tauri::command]
 pub fn control_headless_revoke(
+    window: Window,
     app: AppHandle,
     host: State<'_, ControlHost>,
     run_id: String,
@@ -1328,6 +1442,11 @@ pub fn control_headless_revoke(
             .inner
             .lock()
             .map_err(|_| "Control service unavailable")?;
+        if let Some(grant) = inner.headless.get(&run_id) {
+            if grant.host.as_deref() != Some(window.label()) {
+                return Err("This window does not host this headless run".into());
+            }
+        }
         let revoked = inner.headless.contains_key(&run_id);
         let released = inner.close_headless(&run_id);
         (revoked, released)
@@ -1372,7 +1491,7 @@ pub fn control_headless_status(
                     .map(|path| path.to_string_lossy().replace('\\', "/"))
                     .collect(),
                 actions: grant.actions.clone(),
-                attached: grant.host.is_some(),
+                attached: grant.attached,
                 workers: inner.headless_workers(&grant.run_id),
                 remaining_seconds: grant.remaining_seconds(now),
             })
@@ -1492,7 +1611,8 @@ pub fn control_attach_worker(
             return Err("This session is already attached to another orchestration run".into());
         }
     }
-    let extra_roots = resolve_additional_roots(additional_roots)?;
+    ensure_requested_roots_allowed(&lead.root, &lead.extra_roots, additional_roots)?;
+    let extra_roots = lead.extra_roots.clone();
     let worker_root = match cwd {
         Some(value) => {
             let expanded = crate::fs::expand_home(&value);
@@ -1589,10 +1709,7 @@ pub fn window_closed(app: &AppHandle, label: &str) {
 }
 
 pub fn configure_child(app: &AppHandle, session_id: &str, cmd: &mut Command) {
-    cmd.env_remove("VIBEGRID_CONTROL_ENDPOINT")
-        .env_remove("VIBEGRID_CONTROL_TOKEN")
-        .env_remove("VIBEGRID_APP_ENDPOINT")
-        .env_remove("VIBEGRID_APP_TOKEN");
+    scrub_inherited_credentials(cmd);
     let Some(host) = app.try_state::<ControlHost>() else {
         return;
     };
@@ -1601,6 +1718,28 @@ pub fn configure_child(app: &AppHandle, session_id: &str, cmd: &mut Command) {
             cmd.env(key, value);
         }
     };
+}
+
+/// Remove inherited VibeGrid credentials (including a CI headless token from
+/// the app's own environment) before installing the child's scoped ones.
+fn scrub_inherited_credentials(cmd: &mut Command) {
+    for (key, _) in std::env::vars_os() {
+        if let Some(name) = key.to_str() {
+            if name.starts_with("VIBEGRID_HEADLESS_") {
+                cmd.env_remove(&key);
+            }
+        }
+    }
+    for key in [
+        "VIBEGRID_CONTROL_ENDPOINT",
+        "VIBEGRID_CONTROL_TOKEN",
+        "VIBEGRID_APP_ENDPOINT",
+        "VIBEGRID_APP_TOKEN",
+        "VIBEGRID_HEADLESS_ENDPOINT",
+        "VIBEGRID_HEADLESS_TOKEN",
+    ] {
+        cmd.env_remove(key);
+    }
 }
 
 #[tauri::command]
@@ -1624,7 +1763,7 @@ pub fn control_reply(
     if inner
         .pending
         .get(&id)
-        .is_some_and(|p| p.window == window.label())
+        .is_some_and(|p| p.reply_window == window.label())
     {
         if let Some(pending) = inner.pending.remove(&id) {
             let _ = pending.reply.send(response);
@@ -1746,13 +1885,14 @@ pub(crate) mod test_support {
     ) -> Result<HeadlessGrantInfo, String> {
         let now = Instant::now();
         let mut host = inner.lock().unwrap();
-        let grant = create_headless_grant(
+        let grant = create_headless_grant_for(
             &mut host,
             run_id.map(str::to_string),
             cwd,
             None,
             actions.map(|actions| actions.into_iter().map(str::to_string).collect()),
             timeout,
+            Some("main".to_string()),
             now,
         )?;
         Ok(headless_info("127.0.0.1:1", &grant, now))
@@ -2058,6 +2198,7 @@ mod tests {
             "pending".into(),
             Pending {
                 window: "closing".into(),
+                reply_window: "closing".into(),
                 reply,
             },
         );
@@ -2066,6 +2207,7 @@ mod tests {
             "other-pending".into(),
             Pending {
                 window: "open".into(),
+                reply_window: "open".into(),
                 reply,
             },
         );
@@ -2516,16 +2658,19 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let mut inner = Inner::default();
         let now = Instant::now();
-        let grant = create_headless_grant(
+        let grant = create_headless_grant_for(
             &mut inner,
             Some("run-scoped".into()),
             &root.to_string_lossy(),
             None,
             Some(vec!["list".into(), "get".into()]),
             Duration::from_secs(60),
+            Some("main".into()),
             now,
         )
         .unwrap();
+        assert!(!grant.attached);
+        assert_eq!(grant.host.as_deref(), Some("main"));
         let token = grant.token.clone();
         inner.grants.insert(
             "lead".into(),
@@ -2550,12 +2695,34 @@ mod tests {
             .unwrap();
         assert_eq!(delivery.routed.event.namespace, "control");
         assert_eq!(delivery.routed.event.session_id, "run-scoped");
-        assert_eq!(delivery.routed.window, None);
+        assert_eq!(delivery.routed.window.as_deref(), Some("main"));
         assert_eq!(
             delivery.routed.headless_run_id.as_deref(),
             Some("run-scoped")
         );
         assert_eq!(delivery.pending_key, "headless:run-scoped");
+
+        // A grant without a host window can never fall back to broadcast.
+        let unhosted = create_headless_grant(
+            &mut inner,
+            Some("run-unhosted".into()),
+            &root.to_string_lossy(),
+            None,
+            Some(vec!["list".into()]),
+            Duration::from_secs(60),
+            now,
+        )
+        .unwrap();
+        let unhosted_error =
+            resolve_delivery(&inner, &request("headless", &unhosted.token, "list"), "id-u")
+                .unwrap_err();
+        assert_eq!(unhosted_error.code, CODE_RUN_ERROR);
+        assert!(
+            unhosted_error.message.contains("no host window"),
+            "{}",
+            unhosted_error.message
+        );
+        assert!(inner.close_headless("run-unhosted").is_empty());
 
         // The run's own harness can use the headless token on control too.
         let via_control =
@@ -2564,7 +2731,7 @@ mod tests {
             via_control.routed.headless_run_id.as_deref(),
             Some("run-scoped")
         );
-        assert_eq!(via_control.routed.window, None);
+        assert_eq!(via_control.routed.window.as_deref(), Some("main"));
 
         // Action allowlist is enforced.
         let forbidden = resolve_delivery(&inner, &request("headless", &token, "delegate"), "id-3")
@@ -2716,6 +2883,35 @@ mod tests {
             now,
         )
         .unwrap();
+        // Repeating a configured additional folder is allowed, but a caller
+        // cannot widen the worker workspace with a new folder.
+        let repeated_extra = attach_headless_worker_inner(
+            &mut inner,
+            "run-1",
+            "worker-extra-repeat",
+            None,
+            Some(vec![extra.to_string_lossy().into_owned()]),
+            now,
+        )
+        .unwrap();
+        assert_eq!(
+            inner.worker_roots["worker-extra-repeat"],
+            vec![root_canonical.clone(), extra_canonical.clone()]
+        );
+        let widened_error = attach_headless_worker_inner(
+            &mut inner,
+            "run-1",
+            "worker-widened",
+            None,
+            Some(vec![external_str.clone()]),
+            now,
+        )
+        .unwrap_err();
+        assert!(
+            widened_error.contains("outside the orchestration workspace"),
+            "{widened_error}"
+        );
+        assert!(!inner.workers.contains_key("worker-widened"));
         let external_error = attach_headless_worker_inner(
             &mut inner,
             "run-1",
@@ -2756,6 +2952,7 @@ mod tests {
             "pending-headless".into(),
             Pending {
                 window: headless_window("run-1"),
+                reply_window: "main".into(),
                 reply,
             },
         );
@@ -2764,11 +2961,15 @@ mod tests {
             "pending-window".into(),
             Pending {
                 window: "main".into(),
+                reply_window: "main".into(),
                 reply: other_reply,
             },
         );
         let released = inner.close_headless("run-1");
-        assert_eq!(released, vec!["worker-1", "worker-2", "worker-extra"]);
+        assert_eq!(
+            released,
+            vec!["worker-1", "worker-2", "worker-extra", "worker-extra-repeat"]
+        );
         assert!(!inner.headless.contains_key("run-1"));
         assert!(inner.headless.contains_key("run-2"));
         assert!(inner.workers.is_empty());
@@ -2834,8 +3035,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&scratch_one);
         let _ = std::fs::remove_dir_all(&scratch_two);
         let _ = std::fs::remove_dir_all(&in_extra);
+        let _ = std::fs::remove_dir_all(&repeated_extra);
         let _ = std::fs::remove_dir_all(&scratch_short);
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn child_environment_scrubs_inherited_credentials_and_tokens_compare_safely() {
+        let mut cmd = Command::new("unused");
+        scrub_inherited_credentials(&mut cmd);
+        for key in [
+            "VIBEGRID_CONTROL_ENDPOINT",
+            "VIBEGRID_CONTROL_TOKEN",
+            "VIBEGRID_APP_ENDPOINT",
+            "VIBEGRID_APP_TOKEN",
+            "VIBEGRID_HEADLESS_ENDPOINT",
+            "VIBEGRID_HEADLESS_TOKEN",
+        ] {
+            assert!(
+                cmd.get_envs()
+                    .any(|(name, value)| name == key && value.is_none()),
+                "{key} was not removed"
+            );
+        }
+        assert!(tokens_equal("a".repeat(64).as_str(), &"a".repeat(64)));
+        assert!(!tokens_equal(&"a".repeat(64), &"b".repeat(64)));
+        assert!(!tokens_equal("short", &"a".repeat(64)));
     }
 
     #[test]
@@ -2855,12 +3080,23 @@ mod tests {
             Duration::from_secs(60),
         )
         .unwrap();
+        assert!(!info.attached);
         let token = info.token.clone();
         test_support::attach_worker(&inner, "run-transport", "worker-x", None, None).unwrap();
         let events = Arc::new(Mutex::new(Vec::new()));
         let events_for_host = events.clone();
+        let pending_seen = Arc::new(Mutex::new(Vec::new()));
+        let pending_for_host = pending_seen.clone();
         let host = test_support::spawn(inner.clone(), Duration::from_secs(2), move |routed, state| {
             events_for_host.lock().unwrap().push(routed.clone());
+            if let Ok(host) = state.lock() {
+                for pending in host.pending.values() {
+                    pending_for_host
+                        .lock()
+                        .unwrap()
+                        .push((pending.window.clone(), pending.reply_window.clone()));
+                }
+            }
             let response = if routed.event.action == "finish" {
                 json!({"ok": true, "result": {"finished": true}})
             } else {
@@ -2925,9 +3161,18 @@ mod tests {
             assert_eq!(routed.event.namespace, "control");
             assert_eq!(routed.event.session_id, "run-transport");
             assert_eq!(routed.event.action, "list");
-            assert_eq!(routed.window, None);
+            assert_eq!(routed.window.as_deref(), Some("main"));
             assert_eq!(routed.headless_run_id.as_deref(), Some("run-transport"));
         }
+        assert!(
+            pending_seen
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(owner, reply)| owner == "headless:run-transport" && reply == "main"),
+            "{:?}",
+            pending_seen.lock().unwrap()
+        );
         assert_eq!(test_support::counts(&inner).4, 0);
 
         // A narrower action allowlist rejects other orchestration actions.

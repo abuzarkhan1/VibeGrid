@@ -31,6 +31,7 @@ export type SettingsSectionId =
   | "inbox"
   | "worktrees"
   | "hooks"
+  | "headless"
   | "archive"
   | "browser";
 
@@ -198,6 +199,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
       "Run user-configured shell commands on session, turn, and tool lifecycle events.",
     keywords:
       "hook lifecycle shell command automation session turn tool gate veto observe",
+  },
+  {
+    id: "headless",
+    group: "workspace",
+    label: "Headless",
+    description:
+      "Scoped CLI credentials for running VibeGrid orchestration from CI or automation.",
+    keywords: "headless ci automation cli orchestration token run credential",
   },
   {
     id: "browser",

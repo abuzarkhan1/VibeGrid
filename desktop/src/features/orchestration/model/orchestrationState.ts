@@ -97,6 +97,11 @@ export type OrchestrationRun = {
   /** Version 1 remains readable; every committed snapshot is migrated to 2. */
   version: 1 | 2;
   leadId: string;
+  /**
+   * True for a run driven by a scoped headless credential instead of a lead
+   * session inside the app. Its `leadId` is the headless run ID.
+   */
+  headless?: boolean;
   /** Legacy project identity. Use workspace.checkoutCwd for filesystem work. */
   cwd: string;
   workspace?: OrchestrationWorkspace;

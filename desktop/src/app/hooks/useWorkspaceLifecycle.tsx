@@ -43,7 +43,7 @@ import { pathKey } from "../../shared/lib/paths";
 import { loadRecents, loadPinnedProjects, sameProjectPath } from "../../features/projects/model/recents";
 import { planWorkspaceTabClose, workspaceTabCwd } from "../../features/workspace/model/workspaceTabGroups";
 import { selectedProviderAccountId, supportsProviderAccounts } from "../../features/providers/model/providerAccounts";
-import { HARNESSES, HARNESS_LABEL, hasPendingApproval, newDefaultSession, newSession, sessionDraftBlock, sessionWorkCwd, type MonoSpawnedSession } from "../../features/sessions/model/session";
+import { DEFAULT_RUNTIME_MODE, HARNESSES, HARNESS_LABEL, hasPendingApproval, newDefaultSession, newSession, sessionDraftBlock, sessionWorkCwd, type MonoSpawnedSession } from "../../features/sessions/model/session";
 import { createTodo, loadTodos, updateTodo } from "../../features/todos/model/todoStore";
 import { applyVibeGridCompaction } from "../../features/sessions/model/contextCompaction";
 import { runVibeCompaction } from "../../features/sessions/model/vibeCompaction";
@@ -910,7 +910,9 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         const lead = sessionsRef.current.find(
           (session) => session.id === run.leadId,
         );
-        if (!lead) throw new Error("Lead session is unavailable");
+        if (!lead && !run.headless)
+          throw new Error("Lead session is unavailable");
+        const runtimeMode = lead?.runtimeMode ?? DEFAULT_RUNTIME_MODE;
         const workspace =
           task.workspacePolicy === "shared"
             ? workspaceIdentity(projectCwd, leadCheckoutCwd)
@@ -942,11 +944,17 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
                   ),
                 );
         const checkoutCwd = workspace.checkoutCwd;
-        const scratchDir = await invoke<string>("control_attach_worker", {
-          leadId: run.leadId,
-          sessionId: task.sessionId,
-          cwd: checkoutCwd,
-        });
+        const scratchDir = run.headless
+          ? await invoke<string>("control_headless_attach_worker", {
+              runId: run.leadId,
+              sessionId: task.sessionId,
+              cwd: checkoutCwd,
+            })
+          : await invoke<string>("control_attach_worker", {
+              leadId: run.leadId,
+              sessionId: task.sessionId,
+              cwd: checkoutCwd,
+            });
         const existing = sessionsRef.current.find(
           (session) => session.id === task.sessionId,
         );
@@ -971,7 +979,7 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
               : checkoutCwd,
             branch: workspace.branch,
             worktreeRemoved: false,
-            runtimeMode: lead.runtimeMode,
+            runtimeMode,
             orchestrationLeadId: run.leadId,
           };
           await upsertSession(synced);
@@ -991,7 +999,7 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
             "The saved worker no longer matches its approved model. Create a new assignment.",
           );
         const fresh = {
-          ...newSession(task.harness, projectCwd, task.model, lead.runtimeMode),
+          ...newSession(task.harness, projectCwd, task.model, runtimeMode),
           ...(sameProjectPath(projectCwd, checkoutCwd)
             ? {}
             : { worktreeCwd: checkoutCwd, branch: workspace.branch }),
@@ -1016,7 +1024,7 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
                 ? undefined
                 : workspace.branch,
               worktreeRemoved: false,
-              runtimeMode: lead.runtimeMode,
+              runtimeMode,
             }
           : {
               ...fresh,

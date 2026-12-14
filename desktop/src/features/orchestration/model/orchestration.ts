@@ -110,6 +110,10 @@ type Storage = {
   load(id: string): Promise<OrchestrationRun | null>;
   enable(id: string, cwd: string): Promise<string>;
   disable(id: string): Promise<void>;
+  /** Executable path used as the CLI entry point for orchestration runs. */
+  cliPath(): Promise<string>;
+  /** Revoke a headless run credential and release its workers. */
+  revokeHeadless(runId: string): Promise<{ revoked: boolean; releasedSessions: string[] }>;
   scopes(cwd: string, files: string[]): Promise<string[]>;
   resolvePath(
     path: string,
@@ -134,6 +138,12 @@ const storage: Storage = {
   },
   enable: (sessionId, cwd) => invoke("control_enable", { sessionId, cwd }),
   disable: (sessionId) => invoke("control_disable", { sessionId }),
+  cliPath: () => invoke<string>("app_cli_path"),
+  revokeHeadless: (runId) =>
+    invoke<{ revoked: boolean; releasedSessions: string[] }>(
+      "control_headless_revoke",
+      { runId },
+    ),
   scopes: (cwd, files) => invoke("control_scopes", { cwd, files }),
   resolvePath: (path, root, additionalRoots) =>
     invoke("control_write_path", {
@@ -561,11 +571,12 @@ export class Orchestrator {
       if (run.status === "active" || run.tasks.some(activeTask)) {
         await Promise.all(
           [
-            id,
+            ...(run.headless ? [] : [id]),
             ...run.tasks.filter(activeTask).map((task) => task.sessionId),
           ].map((sessionId) => this.host?.stop(sessionId)),
         );
-        await this.store.disable(id);
+        if (run.headless) await this.store.revokeHeadless(id).catch(() => undefined);
+        else await this.store.disable(id);
       }
       const interrupted = new Set(
         run.tasks
@@ -638,6 +649,83 @@ export class Orchestrator {
     } finally {
       this.starting.delete(leadId);
     }
+  }
+  /**
+   * Start a run driven by a scoped headless credential created by the Rust
+   * control host. There is no lead session in the app; the external caller
+   * supervises workers through the control CLI.
+   */
+  async startHeadless(
+    runId: string,
+    cwd: string,
+    allowedHarnesses: HarnessId[],
+    maxWorkers: number,
+  ) {
+    if (this.starting.has(runId))
+      throw new Error("The run is already starting");
+    this.starting.add(runId);
+    try {
+      await this.startHeadlessRun(runId, cwd, allowedHarnesses, maxWorkers);
+    } finally {
+      this.starting.delete(runId);
+    }
+  }
+  private async startHeadlessRun(
+    runId: string,
+    cwd: string,
+    allowedHarnesses: HarnessId[],
+    maxWorkers: number,
+  ) {
+    if (!Number.isInteger(maxWorkers) || maxWorkers < 1 || maxWorkers > 4)
+      throw new Error("Choose 1 to 4 workers");
+    const available = this.host!.choices().map((choice) => choice.harness);
+    if (
+      !allowedHarnesses.length ||
+      allowedHarnesses.some((id) => !available.includes(id))
+    )
+      throw new Error("Choose installed worker harnesses");
+    const previous = this.run(runId);
+    if (previous?.status === "active")
+      throw new Error("Stop the current run before starting another proposal");
+    if (previous?.tasks.some(activeTask))
+      throw new Error("Stop active workers before changing the run");
+    if (previous?.status === "paused")
+      throw new Error("Stop the paused run before starting another");
+    const blocker = this.host!
+      .sessions()
+      .find(
+        (session) =>
+          session.busy && sameCheckout(session.worktreeCwd ?? session.cwd, cwd),
+      );
+    if (blocker) {
+      const label = blocker.title.trim() || blocker.id;
+      throw new Error(
+        `"${label}" is still running in this checkout. Stop it before starting orchestration.`,
+      );
+    }
+    const workspace = workspaceIdentity(cwd, cwd);
+    const [canonicalRoot] = await this.store.scopes(workspace.checkoutCwd, [
+      ".",
+    ]);
+    const cli = await this.store.cliPath();
+    await this.commit({
+      version: 2,
+      leadId: runId,
+      headless: true,
+      cwd,
+      workspace,
+      canonicalRoot,
+      cli,
+      status: "active",
+      allowedHarnesses: [...new Set(allowedHarnesses)],
+      maxWorkers,
+      tasks: [],
+      dispatches: [],
+      continuations: 0,
+      requests: {},
+    });
+    void this.pump();
+    this.sync();
   }
   async startApproved(
     leadId: string,
@@ -1468,7 +1556,10 @@ export class Orchestrator {
             ...(cleanupPending.length ? { cleanupPending } : {}),
           },
         );
-        await this.store.disable(run.leadId);
+        // A headless credential is revoked by the Rust transport as soon as
+        // this finish response succeeds; revoking it here would fail the
+        // in-flight request before it is answered.
+        if (!run.headless) await this.store.disable(run.leadId);
         return result;
       }
       default:
@@ -1481,11 +1572,11 @@ export class Orchestrator {
     const seconds = input.timeoutSeconds ?? 20;
     if (
       typeof seconds !== "number" ||
-      !Number.isFinite(seconds) ||
+      !Number.isInteger(seconds) ||
       seconds < 0 ||
       seconds > 25
     )
-      throw new Error("timeoutSeconds must be 0 to 25");
+      throw new Error("timeoutSeconds must be an integer from 0 to 25");
     // A worker blocking on the lead changes no run state, so watch for that
     // separately; otherwise the lead sleeps while an agent waits on it.
     const blocked = this.blocked.get(leadId);
@@ -1547,7 +1638,7 @@ export class Orchestrator {
             )
           )
             continue;
-          if (!this.host.session(run.leadId)) {
+          if (!run.headless && !this.host.session(run.leadId)) {
             await this.stopRun(run.leadId);
             break;
           }
@@ -1905,7 +1996,7 @@ export class Orchestrator {
     });
     await Promise.all(
       [
-        leadId,
+        ...(run.headless ? [] : [leadId]),
         ...run.tasks.filter(activeTask).map((task) => task.sessionId),
       ].map((id) => this.host?.stop(id)),
     );
@@ -1962,7 +2053,8 @@ export class Orchestrator {
         : entry,
     );
     this.emit();
-    await this.store.disable(leadId);
+    if (run.headless) await this.store.revokeHeadless(leadId).catch(() => undefined);
+    else await this.store.disable(leadId);
   }
   stopForSession(id: string): Promise<void> | null {
     const run = this.forSession(id);

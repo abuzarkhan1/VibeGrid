@@ -14,6 +14,7 @@ import {
   Palette,
   SlidersHorizontal,
   Sparkles,
+  Terminal,
   type IconComponent,
 } from "../../shared/ui/icons";
 import { useLockOverscroll } from "../../shared/hooks/useLockOverscroll";
@@ -36,6 +37,7 @@ const SECTION_ICONS: Record<SettingsSectionId, IconComponent> = {
   inbox: Inbox,
   worktrees: FolderTree,
   hooks: Code,
+  headless: Terminal,
   archive: Archive,
   browser: AppWindow,
 };

@@ -31,6 +31,13 @@ function setup() {
       files.map((file) => (file === "." ? cwd : `${cwd}/${file}`)),
     ),
     resolvePath: vi.fn(async (path: string) => path),
+    cliPath: vi.fn(
+      async () => "/Applications/VibeGrid.app/Contents/MacOS/vibegrid",
+    ),
+    revokeHeadless: vi.fn(async () => ({
+      revoked: true,
+      releasedSessions: [] as string[],
+    })),
   };
   const manager = new Orchestrator(store);
   const lead = { ...newSession("claude", "/repo"), id: "lead", busy: true };
@@ -1661,5 +1668,108 @@ describe("orchestration workspace boundaries", () => {
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("blocked"));
     expect(f.tasks()[0].error).toContain("outside its assignment");
     expect(f.manager.run("lead")!.status).toBe("active");
+  });
+});
+
+describe("headless orchestration runs", () => {
+  it("starts without a lead session and drives workers through the run ID", async () => {
+    const f = setup();
+    await f.manager.startHeadless(
+      "headless-run",
+      "/headless-repo",
+      ["codex"],
+      2,
+    );
+    const run = f.manager.run("headless-run")!;
+    expect(run.headless).toBe(true);
+    expect(run.status).toBe("active");
+    expect(run.cwd).toBe("/headless-repo");
+    expect(f.store.cliPath).toHaveBeenCalledOnce();
+    expect(f.saved.get("headless-run")?.headless).toBe(true);
+
+    await f.manager.handle("headless-run", "req-1", "delegate", {
+      title: "Task",
+      prompt: "Implement the bounded change",
+      harness: "codex",
+      files: ["src/a.ts"],
+    });
+    await vi.waitFor(() => expect(f.host.createWorker).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(f.manager.run("headless-run")!.tasks[0].status).toBe("running"),
+    );
+    const task = f.manager.run("headless-run")!.tasks[0];
+    f.completions.get(task.sessionId)!({
+      status: "completed",
+      text: "Done",
+    });
+    await vi.waitFor(() =>
+      expect(f.manager.run("headless-run")!.tasks[0].status).toBe("completed"),
+    );
+    await f.manager.handle("headless-run", "req-2", "review", {
+      taskId: task.id,
+    });
+    await f.manager.handle("headless-run", "req-3", "finish", {});
+    expect(f.manager.run("headless-run")!.status).toBe("finished");
+    expect(f.store.disable).not.toHaveBeenCalledWith("headless-run");
+    expect(f.host.stop).not.toHaveBeenCalledWith("headless-run");
+  });
+
+  it("rejects invalid headless settings before persisting a run", async () => {
+    const f = setup();
+    await expect(
+      f.manager.startHeadless("headless-run", "/headless-repo", ["codex"], 9),
+    ).rejects.toThrow("Choose 1 to 4 workers");
+    await expect(
+      f.manager.startHeadless("headless-run", "/headless-repo", ["claude"], 2),
+    ).rejects.toThrow("Choose installed worker harnesses");
+    expect(f.saved.has("headless-run")).toBe(false);
+  });
+
+  it("revokes the headless credential instead of disabling a lead on stop", async () => {
+    const f = setup();
+    await f.manager.startHeadless(
+      "headless-run",
+      "/headless-repo",
+      ["codex"],
+      2,
+    );
+    await f.manager.stopRun("headless-run");
+    expect(f.store.revokeHeadless).toHaveBeenCalledWith("headless-run");
+    expect(f.store.disable).not.toHaveBeenCalledWith("headless-run");
+    expect(f.host.stop).not.toHaveBeenCalledWith("headless-run");
+  });
+
+  it("revokes an active headless run found during hydration", async () => {
+    const f = setup();
+    await f.manager.startHeadless(
+      "headless-run",
+      "/headless-repo",
+      ["codex"],
+      2,
+    );
+    const restarted = new Orchestrator(f.store);
+    restarted.bind(f.host);
+    f.store.revokeHeadless.mockClear();
+    await restarted.hydrate("headless-run");
+    expect(f.store.revokeHeadless).toHaveBeenCalledWith("headless-run");
+    expect(f.store.disable).not.toHaveBeenCalledWith("headless-run");
+    expect(f.host.stop).not.toHaveBeenCalledWith("headless-run");
+    expect(restarted.run("headless-run")!.status).toBe("paused");
+    expect(restarted.run("headless-run")!.headless).toBe(true);
+  });
+
+  it("rejects non-integer wait timeouts before long-polling", async () => {
+    const f = setup();
+    await f.manager.startHeadless(
+      "headless-run",
+      "/headless-repo",
+      ["codex"],
+      2,
+    );
+    await expect(
+      f.manager.handle("headless-run", "req-1", "wait", {
+        timeoutSeconds: 1.5,
+      }),
+    ).rejects.toThrow("timeoutSeconds must be an integer from 0 to 25");
   });
 });

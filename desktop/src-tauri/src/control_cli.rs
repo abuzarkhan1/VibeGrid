@@ -136,7 +136,9 @@ Options:
                       prints a timeout error (code "timeout") and exits 3.
   --endpoint HOST:PORT Override the control endpoint. Must be loopback:
                       127.0.0.1:PORT, [::1]:PORT or localhost:PORT.
-  --token TOKEN       Override the session credential. Never printed.
+  --token TOKEN       Override the session credential. Never printed. Prefer
+                      the environment variable; argv is visible in process
+                      listings.
   --headless          Use the headless-run namespace and credentials from
                       VIBEGRID_HEADLESS_ENDPOINT / VIBEGRID_HEADLESS_TOKEN.
                       Headless credentials are scoped to one run, its validated
@@ -636,6 +638,23 @@ fn with_retry_hint(mut value: Value, request_id: &str) -> Value {
     if value.get("retryable").and_then(Value::as_bool) == Some(false) {
         return value;
     }
+    // Legacy hosts omit `retryable`: only timeout/remote failures have an
+    // unknown outcome. Deterministic validation/auth failures must not be
+    // presented as retryable.
+    if value.get("retryable").and_then(Value::as_bool).is_none() {
+        let code = value.get("code").and_then(Value::as_str);
+        let exit_code = value.get("exitCode").and_then(Value::as_i64);
+        let uncertain = match code {
+            Some(code) => matches!(code, CODE_TIMEOUT | CODE_RUN_ERROR),
+            None => match exit_code {
+                Some(code) => matches!(code as i32, EXIT_TIMEOUT | EXIT_REMOTE),
+                None => true,
+            },
+        };
+        if !uncertain {
+            return value;
+        }
+    }
     if let Some(object) = value.as_object_mut() {
         object
             .entry("requestId")
@@ -694,7 +713,9 @@ fn write_failure(out: &mut dyn Write, failure: &Failure, request_id: &str) {
         "code": failure.code,
         "exitCode": failure.exit_code,
     });
-    if failure.sent {
+    // Only failures with an unknown outcome (timeout/transport) are safe to
+    // retry with the same request ID; validation/auth failures are final.
+    if failure.sent && matches!(failure.code, CODE_TIMEOUT | CODE_RUN_ERROR) {
         response["requestId"] = json!(request_id);
         response["retryWith"] = json!(format!("--request-id {request_id}"));
     }
@@ -728,6 +749,7 @@ pub(crate) fn classify_remote_error(error: &str) -> i32 {
         || has("outside this orchestration workspace")
         || has("outside this worker")
         || has("controlled by an orchestrator")
+        || has("does not host")
         || has("credential")
         || has("only connects to localhost")
         || has("permission denied")
@@ -772,6 +794,21 @@ fn response_exit_code(value: &Value) -> i32 {
     classify_remote_error(error)
 }
 
+fn code_for_response(exit_code: i32, error: &str) -> &'static str {
+    if exit_code == EXIT_AUTH {
+        let lower = error.to_ascii_lowercase();
+        if lower.contains("forbidden")
+            || lower.contains("not allowed")
+            || lower.contains("only connects to localhost")
+            || lower.contains("permission denied")
+        {
+            return CODE_FORBIDDEN;
+        }
+        return CODE_UNAUTHORIZED;
+    }
+    code_for_exit_code(exit_code)
+}
+
 fn finish_response(out: &mut dyn Write, value: Value, request_id: &str) -> i32 {
     match value.get("ok").and_then(Value::as_bool) {
         Some(true) => {
@@ -781,10 +818,15 @@ fn finish_response(out: &mut dyn Write, value: Value, request_id: &str) -> i32 {
         Some(false) => {
             let mut value = with_retry_hint(value, request_id);
             let exit_code = response_exit_code(&value);
+            let error = value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             if let Some(object) = value.as_object_mut() {
                 object.entry("exitCode").or_insert_with(|| json!(exit_code));
                 if !object.contains_key("code") {
-                    object.insert("code".into(), json!(code_for_exit_code(exit_code)));
+                    object.insert("code".into(), json!(code_for_response(exit_code, &error)));
                 }
             }
             let _ = writeln!(out, "{value}");
@@ -1256,11 +1298,11 @@ fn validate_action_input(action: &str, input: &Value) -> Result<(), String> {
         }
         "wait" => {
             if let Some(value) = object.get("timeoutSeconds") {
-                let Some(seconds) = value.as_f64() else {
-                    return Err("Invalid timeoutSeconds: provide a number from 0 to 25".into());
+                let Some(seconds) = value.as_i64() else {
+                    return Err("Invalid timeoutSeconds: provide an integer from 0 to 25".into());
                 };
-                if !seconds.is_finite() || !(0.0..=25.0).contains(&seconds) {
-                    return Err("Invalid timeoutSeconds: provide a number from 0 to 25".into());
+                if !(0..=25).contains(&seconds) {
+                    return Err("Invalid timeoutSeconds: provide an integer from 0 to 25".into());
                 }
             }
             Ok(())
@@ -1556,6 +1598,29 @@ mod tests {
         assert!(denied.get("requestId").is_none());
         let uncertain = with_retry_hint(json!({"ok":false,"error":"timeout"}), "id-1");
         assert_eq!(uncertain["retryWith"], "--request-id id-1");
+        for value in [
+            json!({"ok":false,"error":"bad input","code":"validation","exitCode":2}),
+            json!({"ok":false,"error":"revoked","code":"unauthorized","exitCode":4}),
+            json!({"ok":false,"error":"forbidden","exitCode":4}),
+        ] {
+            let response = with_retry_hint(value, "id-1");
+            assert!(response.get("retryWith").is_none(), "{response}");
+            assert!(response.get("requestId").is_none(), "{response}");
+        }
+        let forbidden = with_retry_hint(
+            json!({"ok":false,"error":"not allowed","code":"forbidden","exitCode":4}),
+            "id-1",
+        );
+        assert!(forbidden.get("retryWith").is_none());
+        assert_eq!(code_for_response(EXIT_AUTH, "Action is not allowed"), CODE_FORBIDDEN);
+        assert_eq!(code_for_response(EXIT_AUTH, "Connection revoked or unauthorized"), CODE_UNAUTHORIZED);
+        assert_eq!(code_for_response(EXIT_USAGE, "Invalid input"), CODE_VALIDATION);
+        let mut out = Vec::new();
+        let failure = Failure::sent(CODE_VALIDATION, "Invalid input");
+        write_failure(&mut out, &failure, "id-2");
+        let response: Value = serde_json::from_slice(&out).unwrap();
+        assert!(response.get("retryWith").is_none(), "{response}");
+        assert!(response.get("requestId").is_none(), "{response}");
     }
 
     #[test]
@@ -1806,7 +1871,7 @@ mod tests {
                 "{input}: {error}"
             );
         }
-        for bad in ["26", "-1", "\"20\"", "null"] {
+        for bad in ["26", "-1", "\"20\"", "null", "1.5"] {
             let input = format!(r#"{{"timeoutSeconds":{bad}}}"#);
             assert!(
                 call(&["wait", "--json", &input]).is_err(),
@@ -2040,7 +2105,7 @@ mod tests {
             let recorded = &mock.events[0];
             assert_eq!(recorded.0, "control");
             assert_eq!(recorded.1, "run-cli");
-            assert_eq!(recorded.2, None);
+            assert_eq!(recorded.2.as_deref(), Some("main"));
             assert_eq!(recorded.3, "list");
         }
         let delegate_input = r#"{"title":"Fix tests","harness":"codex","prompt":"Run the suite","files":["src"]}"#;
