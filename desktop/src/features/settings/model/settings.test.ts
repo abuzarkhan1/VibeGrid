@@ -600,6 +600,7 @@ describe("settings navigation", () => {
       "archive",
       "worktrees",
       "hooks",
+      "headless",
       "browser",
     ]);
   });
