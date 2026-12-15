@@ -1682,9 +1682,15 @@ mod tests {
         let external_str = path_to_js(&external);
         git_checked(&root, &["worktree", "add", "--", &external_str, "external"]).unwrap();
         let error = check_removal(&root, &external, true, false).unwrap_err();
-        assert!(error.contains("outside the managed worktree root"), "{error}");
+        assert!(
+            error.contains("outside the managed worktree root"),
+            "{error}"
+        );
         let error = remove(&root, &external, true).unwrap_err();
-        assert!(error.contains("outside the managed worktree root"), "{error}");
+        assert!(
+            error.contains("outside the managed worktree root"),
+            "{error}"
+        );
         assert!(external.is_dir());
         assert!(!is_managed_worktree(&root, &external));
         assert!(remove(&root, &external.join("..").join("external"), true)
@@ -1697,11 +1703,21 @@ mod tests {
         let outside_str = path_to_js(&outside);
         git_checked(
             &root,
-            &["worktree", "add", "-b", "mc/orch-outside", "--", &outside_str],
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "mc/orch-outside",
+                "--",
+                &outside_str,
+            ],
         )
         .unwrap();
         let error = create_seeded(&root, "mc/orch-outside").unwrap_err();
-        assert!(error.contains("outside the managed worktree root"), "{error}");
+        assert!(
+            error.contains("outside the managed worktree root"),
+            "{error}"
+        );
     }
 
     #[cfg(unix)]
@@ -1713,7 +1729,10 @@ mod tests {
         std::fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, repo.0.join("repo-worktrees")).unwrap();
         let error = create(&root, "feature/escape", "main", false).unwrap_err();
-        assert!(error.contains("resolves outside") || error.contains("symbolic link"), "{error}");
+        assert!(
+            error.contains("resolves outside") || error.contains("symbolic link"),
+            "{error}"
+        );
         assert!(!outside.join("feature-escape").exists());
         assert!(remove(&root, &root.join("..").join("repo"), true).is_err());
     }

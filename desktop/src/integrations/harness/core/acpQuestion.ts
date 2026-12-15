@@ -27,8 +27,7 @@ export function acpChoiceQuestion(params: unknown): { question: UserQuestion; ca
   const minimaxPrefix = minimaxCancel?.id.slice(0, -":cancel".length);
   const minimax = minimaxCancel !== undefined && minimaxPrefix !== undefined
     && options.every(({ id }) =>
-      id === minimaxCancel.id
-      || (id !== minimaxCancel.id && id.startsWith(`${minimaxPrefix}:`)));
+      id === minimaxCancel.id || id.startsWith(`${minimaxPrefix}:`));
   if (!kimi && !command && !minimax) return undefined;
   const choices = minimax
     ? options.filter(({ id }) => id !== minimaxCancel!.id)

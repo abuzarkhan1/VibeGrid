@@ -298,10 +298,7 @@ mod tests {
             let description = tool["description"].as_str().unwrap();
             assert!(description.chars().count() <= DEFERRED_DESCRIPTION_CHARS + 1);
         }
-        assert_eq!(
-            large["_meta"]["vibegrid/disclosure"]["total"],
-            100
-        );
+        assert_eq!(large["_meta"]["vibegrid/disclosure"]["total"], 100);
         assert_eq!(
             large["_meta"]["vibegrid/disclosure"]["loaded"],
             INITIAL_WINDOW
@@ -314,7 +311,10 @@ mod tests {
             search_request("tools/call", &json!({"name": "tool_000", "arguments": {}})),
             None
         );
-        assert_eq!(search_request("tools/list", &json!({"name": SEARCH_TOOL_NAME})), None);
+        assert_eq!(
+            search_request("tools/list", &json!({"name": SEARCH_TOOL_NAME})),
+            None
+        );
         let request = search_request(
             "tools/call",
             &json!({"name": SEARCH_TOOL_NAME, "arguments": {"query": "  issue  ", "limit": 500}}),

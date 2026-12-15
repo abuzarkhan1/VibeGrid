@@ -1835,9 +1835,10 @@ pub async fn harness_exec(
     if !exec_args_allowed(binary_provider.as_deref(), &args) {
         return Err("harness_exec: unsupported arguments".into());
     }
-    let account_profile = match account.as_ref().filter(|account| {
-        account.id != DEFAULT_PROVIDER_ACCOUNT_ID
-    }) {
+    let account_profile = match account
+        .as_ref()
+        .filter(|account| account.id != DEFAULT_PROVIDER_ACCOUNT_ID)
+    {
         Some(account) => {
             let kind = vibegrid_app::provider::Kind::parse(&account.provider)
                 .filter(|kind| vibegrid_app::accounts::supports_profiles(*kind))
@@ -1846,7 +1847,10 @@ pub async fn harness_exec(
                 .path()
                 .app_data_dir()
                 .map_err(|error| error.to_string())?;
-            Some((kind, vibegrid_app::accounts::Profile::new(&account.id, &root)))
+            Some((
+                kind,
+                vibegrid_app::accounts::Profile::new(&account.id, &root),
+            ))
         }
         None => None,
     };
@@ -1868,7 +1872,10 @@ fn exec_capture(
     command: &str,
     args: &[String],
     cwd: Option<&str>,
-    account: Option<(vibegrid_app::provider::Kind, &vibegrid_app::accounts::Profile)>,
+    account: Option<(
+        vibegrid_app::provider::Kind,
+        &vibegrid_app::accounts::Profile,
+    )>,
 ) -> Result<String, String> {
     let output = exec_output_with_account(command, args, cwd, EXEC_TIMEOUT, account)?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1895,7 +1902,10 @@ pub(crate) fn exec_output_with_account(
     args: &[String],
     cwd: Option<&str>,
     timeout: Duration,
-    account: Option<(vibegrid_app::provider::Kind, &vibegrid_app::accounts::Profile)>,
+    account: Option<(
+        vibegrid_app::provider::Kind,
+        &vibegrid_app::accounts::Profile,
+    )>,
 ) -> Result<std::process::Output, String> {
     let mut cmd = Command::new(command);
     cmd.args(args)

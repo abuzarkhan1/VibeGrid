@@ -2,8 +2,8 @@
 //! the OAuth-backed proxy shared by the Tauri and GPUI hosts.
 
 pub mod catalog;
-pub mod discovery;
 pub mod disclosure;
+pub mod discovery;
 pub mod endpoint;
 pub mod host;
 pub mod naming;

@@ -139,8 +139,7 @@ pub fn save_config(cwd: &str, raw: &str) -> Result<(), String> {
         .map_err(|error| format!("Could not serialize hook config: {error}"))?;
     std::fs::write(&temp, format!("{body}\n"))
         .map_err(|error| format!("Could not write hook config: {error}"))?;
-    std::fs::rename(&temp, &path)
-        .map_err(|error| format!("Could not replace hook config: {error}"))
+    std::fs::rename(&temp, &path).map_err(|error| format!("Could not replace hook config: {error}"))
 }
 
 /// Schema check shared by the config writer and the settings tests.

@@ -175,8 +175,7 @@ pub fn percent_encode_path(path: &Path) -> String {
     let bytes: Vec<u8> = path.to_string_lossy().as_bytes().to_vec();
     let mut encoded = String::with_capacity(bytes.len());
     for byte in bytes {
-        let keep = byte.is_ascii_alphanumeric()
-            || matches!(byte, b'-' | b'_' | b'.' | b'~' | b'/');
+        let keep = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b'/');
         if keep {
             encoded.push(byte as char);
         } else {
@@ -225,8 +224,8 @@ fn move_into_trash(path: &Path, dest: &Path, meta: &Metadata) -> Result<(), Stri
 fn copy_entry(source: &Path, dest: &Path, meta: &Metadata) -> Result<(), String> {
     let file_type = meta.file_type();
     if file_type.is_symlink() {
-        let target = std::fs::read_link(source)
-            .map_err(|error| format!("{}: {error}", source.display()))?;
+        let target =
+            std::fs::read_link(source).map_err(|error| format!("{}: {error}", source.display()))?;
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&target, dest)
@@ -247,7 +246,10 @@ fn copy_entry(source: &Path, dest: &Path, meta: &Metadata) -> Result<(), String>
         #[cfg(not(any(unix, windows)))]
         {
             let _ = target;
-            Err(format!("{}: Symlinks are not supported here", source.display()))
+            Err(format!(
+                "{}: Symlinks are not supported here",
+                source.display()
+            ))
         }
     } else if file_type.is_dir() {
         std::fs::create_dir(dest).map_err(|error| format!("{}: {error}", dest.display()))?;
@@ -305,8 +307,8 @@ fn remove_entry(path: &Path, meta: &Metadata) {
 fn trash_path_windows(path: &Path) -> Result<PathBuf, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::{
-        SHFileOperationW, SHFILEOPSTRUCTW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI,
-        FOF_SILENT, FO_DELETE,
+        SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
+        SHFILEOPSTRUCTW,
     };
     entry_metadata(path)?;
     let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
@@ -315,8 +317,7 @@ fn trash_path_windows(path: &Path) -> Result<PathBuf, String> {
     let mut operation: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
     operation.wFunc = FO_DELETE;
     operation.pFrom = wide.as_ptr();
-    operation.fFlags =
-        (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16;
+    operation.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI) as u16;
     let result = unsafe { SHFileOperationW(&mut operation) };
     if result != 0 || operation.fAnyOperationsAborted != 0 {
         return Err(format!(
@@ -379,7 +380,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "safe\n");
         let moved_link = trash.path().join("link.txt");
         assert_eq!(trashed, moved_link);
-        assert!(std::fs::symlink_metadata(&moved_link).unwrap().file_type().is_symlink());
+        assert!(std::fs::symlink_metadata(&moved_link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
         assert_eq!(std::fs::read_link(&moved_link).unwrap(), target);
     }
 
@@ -392,7 +396,10 @@ mod tests {
         std::fs::write(&file, "new").unwrap();
         let trashed = trash_path_into(&file, trash.path()).unwrap();
         assert_eq!(trashed, trash.path().join("report 2.txt"));
-        assert_eq!(std::fs::read_to_string(trash.path().join("report.txt")).unwrap(), "old");
+        assert_eq!(
+            std::fs::read_to_string(trash.path().join("report.txt")).unwrap(),
+            "old"
+        );
         assert_eq!(std::fs::read_to_string(&trashed).unwrap(), "new");
 
         std::fs::write(&file, "newest").unwrap();
@@ -437,12 +444,14 @@ mod tests {
         assert_eq!(trashed, trash.path().join("files").join("my file #1.txt"));
         assert!(!file.exists());
         assert_eq!(std::fs::read_to_string(&trashed).unwrap(), "payload");
-        let info = std::fs::read_to_string(
-            trash.path().join("info").join("my file #1.txt.trashinfo"),
-        )
-        .unwrap();
+        let info =
+            std::fs::read_to_string(trash.path().join("info").join("my file #1.txt.trashinfo"))
+                .unwrap();
         let expected_path = percent_encode_path(&file);
-        assert!(expected_path.contains("my%20file%20%231.txt"), "{expected_path}");
+        assert!(
+            expected_path.contains("my%20file%20%231.txt"),
+            "{expected_path}"
+        );
         assert!(info.starts_with("[Trash Info]\n"));
         assert!(info.contains(&format!("Path={expected_path}\n")));
         let date = info
@@ -525,7 +534,10 @@ mod tests {
         copy_entry(&folder, &dest, &meta).unwrap();
         remove_original(&folder, &meta).unwrap();
         assert!(!folder.exists());
-        assert_eq!(std::fs::read_to_string(dest.join("real.txt")).unwrap(), "real");
+        assert_eq!(
+            std::fs::read_to_string(dest.join("real.txt")).unwrap(),
+            "real"
+        );
         assert!(std::fs::symlink_metadata(dest.join("alias.txt"))
             .unwrap()
             .file_type()

@@ -70,7 +70,7 @@ impl HeadlessGrant {
         if millis == 0 {
             0
         } else {
-            ((millis + 999) / 1000) as u64
+            millis.div_ceil(1000) as u64
         }
     }
 }
@@ -174,10 +174,7 @@ fn grant_boundaries(grant: &Grant) -> Vec<String> {
         roots.push(managed);
     }
     roots.extend(grant.extra_roots.iter().cloned());
-    roots
-        .iter()
-        .map(|path| comparison_path(path))
-        .collect()
+    roots.iter().map(|path| comparison_path(path)).collect()
 }
 
 fn headless_boundaries(grant: &HeadlessGrant) -> Vec<String> {
@@ -186,10 +183,7 @@ fn headless_boundaries(grant: &HeadlessGrant) -> Vec<String> {
         roots.push(managed);
     }
     roots.extend(grant.extra_roots.iter().cloned());
-    roots
-        .iter()
-        .map(|path| comparison_path(path))
-        .collect()
+    roots.iter().map(|path| comparison_path(path)).collect()
 }
 
 struct Pending {
@@ -417,7 +411,10 @@ fn canonical_directory(value: &Path, label: &str) -> Result<PathBuf, String> {
     let canonical = std::fs::canonicalize(value)
         .map_err(|error| format!("{label} {}: {error}", value.display()))?;
     if !canonical.is_dir() {
-        return Err(format!("{label} {} is not a directory", canonical.display()));
+        return Err(format!(
+            "{label} {} is not a directory",
+            canonical.display()
+        ));
     }
     Ok(canonical)
 }
@@ -651,8 +648,8 @@ fn authorize_turn_inner(
             .any(|root| key_within(root, &cwd_key))
     });
     if let Some(lead) = controlled {
-        let allowed = (lead.session == session_id && lead.window == window)
-            || (inner.workers.get(session_id) == Some(&lead.session) && lead.window == window);
+        let allowed = lead.window == window
+            && (lead.session == session_id || inner.workers.get(session_id) == Some(&lead.session));
         if !allowed {
             return Err(
                 "This checkout is controlled by an orchestrator. Stop that run before starting independent work."
@@ -945,13 +942,7 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
             let spawned = std::thread::Builder::new()
                 .name("control-connection".into())
                 .spawn(move || {
-                    serve_with(
-                        stream,
-                        &inner,
-                        &dispatch,
-                        &release,
-                        CONTROL_REPLY_TIMEOUT,
-                    );
+                    serve_with(stream, &inner, &dispatch, &release, CONTROL_REPLY_TIMEOUT);
                     if let Ok(mut active) = thread_slots.0.lock() {
                         *active = active.saturating_sub(1);
                         thread_slots.1.notify_one();
@@ -1004,8 +995,8 @@ fn serve_with(
         if raw.len() > 262_144 {
             return Err(ControlError::validation("Request exceeds 256 KiB"));
         }
-        let request: Request =
-            serde_json::from_str(&raw).map_err(|_| ControlError::validation("Invalid control request"))?;
+        let request: Request = serde_json::from_str(&raw)
+            .map_err(|_| ControlError::validation("Invalid control request"))?;
         if !request.input.is_object()
             || request.request_id.is_empty()
             || request.request_id.len() > 128
@@ -1023,9 +1014,7 @@ fn serve_with(
             let resolved = resolve_delivery(&host, &request, &id);
             match resolved {
                 Ok(delivery) => match delivery.routed.window.clone() {
-                    None => Err(ControlError::run_error(
-                        "VibeGrid executor is unavailable",
-                    )),
+                    None => Err(ControlError::run_error("VibeGrid executor is unavailable")),
                     Some(_) if host.pending.len() >= 24 => {
                         Err(ControlError::run_error("Too many pending control requests"))
                     }
@@ -1052,12 +1041,9 @@ fn serve_with(
         let result = if let Err(error) = delivered {
             Err(ControlError::run_error(error))
         } else {
-            rx.recv_timeout(reply_timeout)
-                .map_err(|_| {
-                    ControlError::timeout(
-                        "Control request timed out. Retry with the same request ID.",
-                    )
-                })
+            rx.recv_timeout(reply_timeout).map_err(|_| {
+                ControlError::timeout("Control request timed out. Retry with the same request ID.")
+            })
         };
         if let Ok(mut host) = inner.lock() {
             host.pending.remove(&id);
@@ -1158,6 +1144,7 @@ fn new_headless_token() -> String {
     )
 }
 
+#[cfg(test)]
 fn create_headless_grant(
     inner: &mut Inner,
     run_id: Option<String>,
@@ -1297,7 +1284,9 @@ fn attach_headless_worker_inner(
         .worker_roots
         .insert(session_id.to_string(), allowed_roots);
     inner.app_grants.remove(session_id);
-    inner.scratch.insert(session_id.to_string(), scratch.clone());
+    inner
+        .scratch
+        .insert(session_id.to_string(), scratch.clone());
     Ok(scratch)
 }
 
@@ -1388,14 +1377,7 @@ pub fn control_headless_attach(
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
-    let grant = attach_headless_grant(
-        &mut inner,
-        &lead_id,
-        window.label(),
-        actions,
-        timeout,
-        now,
-    )?;
+    let grant = attach_headless_grant(&mut inner, &lead_id, window.label(), actions, timeout, now)?;
     Ok(headless_info(&host.endpoint, &grant, now))
 }
 
@@ -1415,7 +1397,7 @@ pub fn control_headless_attach_worker(
     let hosted_here = inner
         .headless
         .get(&run_id)
-        .map_or(true, |grant| grant.host.as_deref() == Some(window.label()));
+        .is_none_or(|grant| grant.host.as_deref() == Some(window.label()));
     if !hosted_here {
         return Err("This window does not host this headless run".into());
     }
@@ -1480,7 +1462,7 @@ pub fn control_headless_status(
             .filter(|grant| {
                 run_id
                     .as_deref()
-                    .map_or(true, |requested| requested == grant.run_id)
+                    .is_none_or(|requested| requested == grant.run_id)
             })
             .map(|grant| HeadlessStatus {
                 run_id: grant.run_id.clone(),
@@ -1627,9 +1609,7 @@ pub fn control_attach_worker(
         _ => create_worker_scratch()?,
     };
     inner.workers.insert(session_id.clone(), lead_id);
-    inner
-        .worker_roots
-        .insert(session_id.clone(), allowed_roots);
+    inner.worker_roots.insert(session_id.clone(), allowed_roots);
     inner.app_grants.remove(&session_id);
     inner.scratch.insert(session_id, scratch.clone());
     Ok(scratch.to_string_lossy().into_owned())
@@ -2005,7 +1985,6 @@ pub(crate) mod test_support {
         )
     }
 
-
     pub(crate) fn send_raw(endpoint: &str, request: Value) -> Value {
         let address: SocketAddr = endpoint.parse().unwrap();
         let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2)).unwrap();
@@ -2275,7 +2254,8 @@ mod tests {
     }
 
     fn git_fixture() -> (PathBuf, PathBuf) {
-        let base = std::env::temp_dir().join(format!("vibegrid-control-test-{}", uuid::Uuid::new_v4()));
+        let base =
+            std::env::temp_dir().join(format!("vibegrid-control-test-{}", uuid::Uuid::new_v4()));
         let root = base.join("repo");
         std::fs::create_dir_all(&root).unwrap();
         git_ok(&root, &["init", "-b", "main"]);
@@ -2297,7 +2277,8 @@ mod tests {
 
     #[test]
     fn write_paths_and_scopes_stay_inside_the_allowed_root() {
-        let base = std::env::temp_dir().join(format!("vibegrid-control-paths-{}", uuid::Uuid::new_v4()));
+        let base =
+            std::env::temp_dir().join(format!("vibegrid-control-paths-{}", uuid::Uuid::new_v4()));
         let root = base.join("repo");
         let outside = base.join("outside");
         let scratch = base.join("scratch");
@@ -2314,22 +2295,28 @@ mod tests {
         );
         // Traversal is rejected even when it would resolve back inside.
         let traversal = format!("{root_str}/../outside/secret.txt");
-        assert!(resolve_write_path_in_roots(&traversal, Some(&root_str), None)
-            .unwrap_err()
-            .contains(".."));
+        assert!(
+            resolve_write_path_in_roots(&traversal, Some(&root_str), None)
+                .unwrap_err()
+                .contains("..")
+        );
         // Absolute paths outside the root are rejected.
         let outside_file = outside.join("secret.txt");
-        assert!(
-            resolve_write_path_in_roots(&outside_file.to_string_lossy(), Some(&root_str), None)
-                .unwrap_err()
-                .contains("outside the allowed workspace root")
-        );
+        assert!(resolve_write_path_in_roots(
+            &outside_file.to_string_lossy(),
+            Some(&root_str),
+            None
+        )
+        .unwrap_err()
+        .contains("outside the allowed workspace root"));
         // Explicitly configured additional folders are allowed, others are not.
         let scratch_file = scratch.join("helper.py");
-        assert!(
-            resolve_write_path_in_roots(&scratch_file.to_string_lossy(), Some(&root_str), None)
-                .is_err()
-        );
+        assert!(resolve_write_path_in_roots(
+            &scratch_file.to_string_lossy(),
+            Some(&root_str),
+            None
+        )
+        .is_err());
         let extras = vec![scratch.to_string_lossy().into_owned()];
         assert!(resolve_write_path_in_roots(
             &scratch_file.to_string_lossy(),
@@ -2342,13 +2329,11 @@ mod tests {
         {
             std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
             let escaped = root.join("link/secret.txt");
-            assert!(resolve_write_path_in_roots(
-                &escaped.to_string_lossy(),
-                Some(&root_str),
-                None
-            )
-            .unwrap_err()
-            .contains("outside the allowed workspace root"));
+            assert!(
+                resolve_write_path_in_roots(&escaped.to_string_lossy(), Some(&root_str), None)
+                    .unwrap_err()
+                    .contains("outside the allowed workspace root")
+            );
             assert!(resolve_scope(&root, "link/secret.txt").is_err());
         }
         // Workspace roots reject traversal and non-root paths.
@@ -2379,11 +2364,21 @@ mod tests {
         );
         git_ok(
             &root,
-            &["worktree", "add", "-b", "feature/external", "--", &external_str],
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feature/external",
+                "--",
+                &external_str,
+            ],
         );
 
         // Only the project root or a registered worktree may be an orchestration root.
-        assert_eq!(validate_workspace_root(&root).unwrap(), root.canonicalize().unwrap());
+        assert_eq!(
+            validate_workspace_root(&root).unwrap(),
+            root.canonicalize().unwrap()
+        );
         assert_eq!(
             validate_workspace_root(&tree_a).unwrap(),
             tree_a.canonicalize().unwrap()
@@ -2459,27 +2454,38 @@ mod tests {
         let lead_escape =
             authorize_turn_inner(&mut inner, "main", "lead", &external_canonical, false)
                 .unwrap_err();
-        assert!(lead_escape.contains("outside this orchestration workspace"), "{lead_escape}");
+        assert!(
+            lead_escape.contains("outside this orchestration workspace"),
+            "{lead_escape}"
+        );
 
         // Ordinary sessions cannot start inside the controlled checkout or
         // any managed worktree of that project.
         let controlled_root =
             authorize_turn_inner(&mut inner, "main", "ordinary", &root_canonical, false)
                 .unwrap_err();
-        assert!(controlled_root.contains("controlled by an orchestrator"), "{controlled_root}");
+        assert!(
+            controlled_root.contains("controlled by an orchestrator"),
+            "{controlled_root}"
+        );
         let controlled_tree =
             authorize_turn_inner(&mut inner, "main", "ordinary", &tree_b_canonical, false)
                 .unwrap_err();
-        assert!(controlled_tree.contains("controlled by an orchestrator"), "{controlled_tree}");
+        assert!(
+            controlled_tree.contains("controlled by an orchestrator"),
+            "{controlled_tree}"
+        );
         authorize_turn_inner(&mut inner, "main", "ordinary", &external_canonical, false).unwrap();
         assert!(inner.active.contains_key("ordinary"));
         assert!(!inner.active["worker-a"].app_allowed);
 
         // Other windows cannot drive this run's lead or workers.
         let other_window =
-            authorize_turn_inner(&mut inner, "other", "lead", &root_canonical, false)
-                .unwrap_err();
-        assert!(other_window.contains("controlled by an orchestrator"), "{other_window}");
+            authorize_turn_inner(&mut inner, "other", "lead", &root_canonical, false).unwrap_err();
+        assert!(
+            other_window.contains("controlled by an orchestrator"),
+            "{other_window}"
+        );
 
         std::fs::remove_dir_all(&base).unwrap();
     }
@@ -2494,8 +2500,14 @@ mod tests {
         let external = base.join("external");
         let tree_a_str = tree_a.to_string_lossy().into_owned();
         let external_str = external.to_string_lossy().into_owned();
-        git_ok(&root, &["worktree", "add", "-b", "feature/a", "--", &tree_a_str]);
-        git_ok(&root, &["worktree", "add", "-b", "feature/ext", "--", &external_str]);
+        git_ok(
+            &root,
+            &["worktree", "add", "-b", "feature/a", "--", &tree_a_str],
+        );
+        git_ok(
+            &root,
+            &["worktree", "add", "-b", "feature/ext", "--", &external_str],
+        );
         let extra = base.join("extra");
         std::fs::create_dir_all(&extra).unwrap();
         let missing = base.join("missing");
@@ -2571,7 +2583,10 @@ mod tests {
             now,
         )
         .unwrap_err();
-        assert!(subdir.contains("project root or a registered worktree"), "{subdir}");
+        assert!(
+            subdir.contains("project root or a registered worktree"),
+            "{subdir}"
+        );
         let outside = create_headless_grant(
             &mut inner,
             Some("run-ext".into()),
@@ -2582,7 +2597,10 @@ mod tests {
             now,
         )
         .unwrap_err();
-        assert!(outside.contains("project root or a registered worktree"), "{outside}");
+        assert!(
+            outside.contains("project root or a registered worktree"),
+            "{outside}"
+        );
         let missing_err = create_headless_grant(
             &mut inner,
             Some("run-missing".into()),
@@ -2650,10 +2668,8 @@ mod tests {
 
     #[test]
     fn headless_tokens_are_scoped_to_run_workspace_and_actions() {
-        let base = std::env::temp_dir().join(format!(
-            "vibegrid-headless-scope-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("vibegrid-headless-scope-{}", uuid::Uuid::new_v4()));
         let root = base.join("repo");
         std::fs::create_dir_all(&root).unwrap();
         let mut inner = Inner::default();
@@ -2691,8 +2707,8 @@ mod tests {
             request_id: "r-1".into(),
         };
 
-        let delivery = resolve_delivery(&inner, &request("headless", &token, "list"), "id-1")
-            .unwrap();
+        let delivery =
+            resolve_delivery(&inner, &request("headless", &token, "list"), "id-1").unwrap();
         assert_eq!(delivery.routed.event.namespace, "control");
         assert_eq!(delivery.routed.event.session_id, "run-scoped");
         assert_eq!(delivery.routed.window.as_deref(), Some("main"));
@@ -2713,9 +2729,12 @@ mod tests {
             now,
         )
         .unwrap();
-        let unhosted_error =
-            resolve_delivery(&inner, &request("headless", &unhosted.token, "list"), "id-u")
-                .unwrap_err();
+        let unhosted_error = resolve_delivery(
+            &inner,
+            &request("headless", &unhosted.token, "list"),
+            "id-u",
+        )
+        .unwrap_err();
         assert_eq!(unhosted_error.code, CODE_RUN_ERROR);
         assert!(
             unhosted_error.message.contains("no host window"),
@@ -2734,11 +2753,15 @@ mod tests {
         assert_eq!(via_control.routed.window.as_deref(), Some("main"));
 
         // Action allowlist is enforced.
-        let forbidden = resolve_delivery(&inner, &request("headless", &token, "delegate"), "id-3")
-            .unwrap_err();
+        let forbidden =
+            resolve_delivery(&inner, &request("headless", &token, "delegate"), "id-3").unwrap_err();
         assert_eq!(forbidden.code, CODE_FORBIDDEN);
         assert_eq!(forbidden.exit_code(), 4);
-        assert!(forbidden.message.contains("not allowed"), "{}", forbidden.message);
+        assert!(
+            forbidden.message.contains("not allowed"),
+            "{}",
+            forbidden.message
+        );
         assert!(forbidden.into_response().get("exitCode").is_some());
 
         // Arbitrary commands and app actions are rejected.
@@ -2757,23 +2780,20 @@ mod tests {
         // window control tokens cannot reach the headless namespace.
         let app = resolve_delivery(&inner, &request("app", &token, "list"), "id-5").unwrap_err();
         assert_eq!(app.code, CODE_UNAUTHORIZED);
-        let window_token = resolve_delivery(
-            &inner,
-            &request("headless", "lead-token", "list"),
-            "id-6",
-        )
-        .unwrap_err();
+        let window_token =
+            resolve_delivery(&inner, &request("headless", "lead-token", "list"), "id-6")
+                .unwrap_err();
         assert_eq!(window_token.code, CODE_UNAUTHORIZED);
-        let unknown = resolve_delivery(&inner, &request("control", "nope", "list"), "id-7")
-            .unwrap_err();
+        let unknown =
+            resolve_delivery(&inner, &request("control", "nope", "list"), "id-7").unwrap_err();
         assert_eq!(unknown.code, CODE_UNAUTHORIZED);
         let unknown_namespace =
             resolve_delivery(&inner, &request("headless2", &token, "list"), "id-8").unwrap_err();
         assert_eq!(unknown_namespace.code, CODE_VALIDATION);
 
         // Window control behavior is unchanged.
-        let lead = resolve_delivery(&inner, &request("control", "lead-token", "list"), "id-9")
-            .unwrap();
+        let lead =
+            resolve_delivery(&inner, &request("control", "lead-token", "list"), "id-9").unwrap();
         assert_eq!(lead.routed.event.namespace, "control");
         assert_eq!(lead.routed.event.session_id, "lead");
         assert_eq!(lead.routed.window.as_deref(), Some("main"));
@@ -2799,8 +2819,14 @@ mod tests {
         let external = base.join("external");
         let tree_a_str = tree_a.to_string_lossy().into_owned();
         let external_str = external.to_string_lossy().into_owned();
-        git_ok(&root, &["worktree", "add", "-b", "feature/a", "--", &tree_a_str]);
-        git_ok(&root, &["worktree", "add", "-b", "feature/ext", "--", &external_str]);
+        git_ok(
+            &root,
+            &["worktree", "add", "-b", "feature/a", "--", &tree_a_str],
+        );
+        git_ok(
+            &root,
+            &["worktree", "add", "-b", "feature/ext", "--", &external_str],
+        );
         let extra = base.join("extra");
         std::fs::create_dir_all(&extra).unwrap();
         let root_canonical = root.canonicalize().unwrap();
@@ -2844,14 +2870,17 @@ mod tests {
         // Workers stay inside the project, its managed worktrees or the
         // grant's explicitly configured additional folders.
         let scratch_one =
-            attach_headless_worker_inner(&mut inner, "run-1", "worker-1", None, None, now)
-                .unwrap();
+            attach_headless_worker_inner(&mut inner, "run-1", "worker-1", None, None, now).unwrap();
         assert!(scratch_one.is_absolute());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
-                std::fs::metadata(&scratch_one).unwrap().permissions().mode() & 0o777,
+                std::fs::metadata(&scratch_one)
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
                 0o700
             );
         }
@@ -2870,10 +2899,7 @@ mod tests {
             inner.worker_roots["worker-1"],
             vec![root_canonical.clone(), extra_canonical.clone()]
         );
-        assert_eq!(
-            inner.worker_roots["worker-2"][0],
-            tree_a_canonical
-        );
+        assert_eq!(inner.worker_roots["worker-2"][0], tree_a_canonical);
         let in_extra = attach_headless_worker_inner(
             &mut inner,
             "run-1",
@@ -2926,8 +2952,7 @@ mod tests {
             "{external_error}"
         );
         let lead_error =
-            attach_headless_worker_inner(&mut inner, "run-1", "lead", None, None, now)
-                .unwrap_err();
+            attach_headless_worker_inner(&mut inner, "run-1", "lead", None, None, now).unwrap_err();
         assert!(lead_error.contains("lead session"), "{lead_error}");
         let other_run_error =
             attach_headless_worker_inner(&mut inner, "run-2", "worker-1", None, None, now)
@@ -2968,7 +2993,12 @@ mod tests {
         let released = inner.close_headless("run-1");
         assert_eq!(
             released,
-            vec!["worker-1", "worker-2", "worker-extra", "worker-extra-repeat"]
+            vec![
+                "worker-1",
+                "worker-2",
+                "worker-extra",
+                "worker-extra-repeat"
+            ]
         );
         assert!(!inner.headless.contains_key("run-1"));
         assert!(inner.headless.contains_key("run-2"));
@@ -2996,15 +3026,9 @@ mod tests {
             now,
         )
         .unwrap();
-        let scratch_short = attach_headless_worker_inner(
-            &mut inner,
-            "run-short",
-            "worker-short",
-            None,
-            None,
-            now,
-        )
-        .unwrap();
+        let scratch_short =
+            attach_headless_worker_inner(&mut inner, "run-short", "worker-short", None, None, now)
+                .unwrap();
         let pruned = inner.prune_expired_headless(now + Duration::from_millis(30));
         assert_eq!(pruned, vec!["worker-short"]);
         assert!(!inner.headless.contains_key("run-short"));
@@ -3087,23 +3111,27 @@ mod tests {
         let events_for_host = events.clone();
         let pending_seen = Arc::new(Mutex::new(Vec::new()));
         let pending_for_host = pending_seen.clone();
-        let host = test_support::spawn(inner.clone(), Duration::from_secs(2), move |routed, state| {
-            events_for_host.lock().unwrap().push(routed.clone());
-            if let Ok(host) = state.lock() {
-                for pending in host.pending.values() {
-                    pending_for_host
-                        .lock()
-                        .unwrap()
-                        .push((pending.window.clone(), pending.reply_window.clone()));
+        let host = test_support::spawn(
+            inner.clone(),
+            Duration::from_secs(2),
+            move |routed, state| {
+                events_for_host.lock().unwrap().push(routed.clone());
+                if let Ok(host) = state.lock() {
+                    for pending in host.pending.values() {
+                        pending_for_host
+                            .lock()
+                            .unwrap()
+                            .push((pending.window.clone(), pending.reply_window.clone()));
+                    }
                 }
-            }
-            let response = if routed.event.action == "finish" {
-                json!({"ok": true, "result": {"finished": true}})
-            } else {
-                json!({"ok": true, "result": {"action": routed.event.action}})
-            };
-            state.lock().unwrap().reply(&routed.event.id, response);
-        });
+                let response = if routed.event.action == "finish" {
+                    json!({"ok": true, "result": {"finished": true}})
+                } else {
+                    json!({"ok": true, "result": {"action": routed.event.action}})
+                };
+                state.lock().unwrap().reply(&routed.event.id, response);
+            },
+        );
         let request = |token: &str, namespace: &str, action: &str, input: Value| {
             json!({
                 "token": token,
@@ -3205,7 +3233,10 @@ mod tests {
             ["worker-x".to_string()]
         );
         let (headless, workers, roots, scratch, pending) = test_support::counts(&inner);
-        assert_eq!((headless, workers, roots, scratch, pending), (1, 0, 0, 0, 0));
+        assert_eq!(
+            (headless, workers, roots, scratch, pending),
+            (1, 0, 0, 0, 0)
+        );
         let after_finish = test_support::send_raw(
             &host.endpoint,
             request(&token, "headless", "list", json!({})),
@@ -3235,7 +3266,10 @@ mod tests {
             .unwrap()
             .contains(&"worker-short".to_string()));
         let (headless, workers, roots, scratch, pending) = test_support::counts(&inner);
-        assert_eq!((headless, workers, roots, scratch, pending), (1, 0, 0, 0, 0));
+        assert_eq!(
+            (headless, workers, roots, scratch, pending),
+            (1, 0, 0, 0, 0)
+        );
 
         // A host that never replies times out and leaves no pending request.
         let silent_inner = test_support::new_inner();
@@ -3326,19 +3360,27 @@ mod tests {
         test_support::attach_worker(&lead_inner, "lead-run", "worker-attached", None, None)
             .unwrap();
         let closed = lead_inner.lock().unwrap().close_window("main");
-        assert!(closed.contains(&"worker-attached".to_string()), "{closed:?}");
+        assert!(
+            closed.contains(&"worker-attached".to_string()),
+            "{closed:?}"
+        );
         assert!(closed.contains(&"lead-run".to_string()));
         assert!(lead_inner.lock().unwrap().headless.is_empty());
         assert!(!lead_inner.lock().unwrap().grants.contains_key("lead-run"));
-        assert!(test_support::send_raw(
-            &attached_host.endpoint,
-            request(&attached_again.token, "headless", "list", json!({})),
-        )["ok"] == false);
+        assert!(
+            test_support::send_raw(
+                &attached_host.endpoint,
+                request(&attached_again.token, "headless", "list", json!({})),
+            )["ok"]
+                == false
+        );
 
         // Loopback peer check accepts only 127.0.0.1 / ::1.
         assert!(peer_is_loopback(Some("127.0.0.1:1234".parse().unwrap())));
         assert!(peer_is_loopback(Some("[::1]:1234".parse().unwrap())));
-        assert!(!peer_is_loopback(Some("192.168.1.20:1234".parse().unwrap())));
+        assert!(!peer_is_loopback(Some(
+            "192.168.1.20:1234".parse().unwrap()
+        )));
         assert!(!peer_is_loopback(Some("0.0.0.0:1234".parse().unwrap())));
         assert!(!peer_is_loopback(None));
 
@@ -3353,11 +3395,21 @@ mod tests {
         )
         .unwrap();
         let mut reserve = reserve_inner.lock().unwrap();
-        let ordinary = authorize_turn_inner(&mut reserve, "main", "ordinary", &root_canonical, false)
-            .unwrap_err();
-        assert!(ordinary.contains("controlled by an orchestrator"), "{ordinary}");
-        authorize_turn_inner(&mut reserve, "headless", "run-reserve", &root_canonical, false)
-            .unwrap();
+        let ordinary =
+            authorize_turn_inner(&mut reserve, "main", "ordinary", &root_canonical, false)
+                .unwrap_err();
+        assert!(
+            ordinary.contains("controlled by an orchestrator"),
+            "{ordinary}"
+        );
+        authorize_turn_inner(
+            &mut reserve,
+            "headless",
+            "run-reserve",
+            &root_canonical,
+            false,
+        )
+        .unwrap();
         assert!(reserve.active.contains_key("run-reserve"));
 
         std::fs::remove_dir_all(&base).unwrap();

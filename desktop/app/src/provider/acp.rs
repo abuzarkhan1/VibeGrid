@@ -684,7 +684,10 @@ impl Protocol {
                     )?;
                 } else if method == "session/request_permission" {
                     let request = &v["params"];
-                    if matches!(self.request.kind, Kind::Kimi | Kind::Commandcode | Kind::Minimax) {
+                    if matches!(
+                        self.request.kind,
+                        Kind::Kimi | Kind::Commandcode | Kind::Minimax
+                    ) {
                         let tool = request
                             .get("toolCall")
                             .or_else(|| request.get("tool_call"))
@@ -725,9 +728,9 @@ impl Protocol {
                                 };
                                 let scope = format!("{prefix}:");
                                 options.iter().all(|o| {
-                                    o["optionId"].as_str().is_some_and(|id| {
-                                        id == cancel || (id != cancel && id.starts_with(&scope))
-                                    })
+                                    o["optionId"]
+                                        .as_str()
+                                        .is_some_and(|id| id == cancel || id.starts_with(&scope))
                                 })
                             });
                         if is_kimi || is_command || is_minimax {
@@ -821,7 +824,10 @@ impl Protocol {
                         || (access == AccessMode::Auto
                             && self.request.kind != Kind::Antigravity
                             && self.request.kind != Kind::Devin
-                            && !matches!(self.request.kind, Kind::Kimi | Kind::Commandcode | Kind::Minimax))
+                            && !matches!(
+                                self.request.kind,
+                                Kind::Kimi | Kind::Commandcode | Kind::Minimax
+                            ))
                         || (access == AccessMode::AutoAcceptEdits
                             && if matches!(
                                 self.request.kind,
@@ -1726,9 +1732,15 @@ mod tests {
             p.acp.stage = Stage::Prompt;
             p.request.settings.access = AccessMode::FullAccess;
             let options = match kind {
-                Kind::Kimi => json!([{"optionId":"q0_opt_0","name":"One","kind":"allow_once"},{"optionId":"q0_opt_1","name":"Two","kind":"allow_once"},{"optionId":"q0_skip","name":"Skip","kind":"reject_once"}]),
-                Kind::Minimax => json!([{"optionId":"questionnaire:req:one","name":"One","kind":"allow_once"},{"optionId":"questionnaire:req:two","name":"Two","kind":"allow_once"},{"optionId":"questionnaire:req:cancel","name":"Cancel","kind":"reject_once"}]),
-                _ => json!([{"optionId":"option_0","name":"One","kind":"allow_once"},{"optionId":"option_1","name":"Two","kind":"allow_once"}]),
+                Kind::Kimi => {
+                    json!([{"optionId":"q0_opt_0","name":"One","kind":"allow_once"},{"optionId":"q0_opt_1","name":"Two","kind":"allow_once"},{"optionId":"q0_skip","name":"Skip","kind":"reject_once"}])
+                }
+                Kind::Minimax => {
+                    json!([{"optionId":"questionnaire:req:one","name":"One","kind":"allow_once"},{"optionId":"questionnaire:req:two","name":"Two","kind":"allow_once"},{"optionId":"questionnaire:req:cancel","name":"Cancel","kind":"reject_once"}])
+                }
+                _ => {
+                    json!([{"optionId":"option_0","name":"One","kind":"allow_once"},{"optionId":"option_1","name":"Two","kind":"allow_once"}])
+                }
             };
             let params = if kind == Kind::Minimax {
                 json!({"toolCall":{"toolCallId":"req","title":"Choose","kind":"other"},"options":options})
@@ -1736,7 +1748,12 @@ mod tests {
                 json!({"toolCall":{"title":"Choose","kind":"other","rawInput":{"question":"Choose","options":["One","Two"]}},"options":options})
             };
             let mut out = Vec::new();
-            let events = p.frame(json!({"id":99,"method":"session/request_permission","params":params}), &mut out).unwrap();
+            let events = p
+                .frame(
+                    json!({"id":99,"method":"session/request_permission","params":params}),
+                    &mut out,
+                )
+                .unwrap();
             assert!(events
                 .iter()
                 .any(|event| matches!(event, Event::Question(_))));

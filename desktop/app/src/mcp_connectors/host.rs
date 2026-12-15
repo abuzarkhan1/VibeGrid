@@ -13,9 +13,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::{
-    catalog,
+    catalog, disclosure,
     discovery::{self, Discovery, SignInDiscovery},
-    disclosure,
     naming, now_ms,
     proxy::{
         self, ForwardError, HttpTransport, OutgoingRequest, ProxyBody, ProxyMethod, ProxyRequest,

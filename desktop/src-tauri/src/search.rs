@@ -239,27 +239,11 @@ fn search_project_sync(
     cancel: &AtomicBool,
 ) -> Result<SearchResult, String> {
     let rg = resolve_rg_binary();
-    search_project_sync_with_ceiling(
-        root,
-        options,
-        cancel,
-        rg.as_deref(),
-        search_item_ceiling(),
-    )
+    search_project_sync_with_ceiling(root, options, cancel, rg.as_deref(), search_item_ceiling())
 }
 
 /// Testable entry point with an explicit ripgrep binary (or `None` to force
 /// the git grep / filesystem fallback).
-#[cfg_attr(not(test), allow(dead_code))]
-fn search_project_sync_with(
-    root: &Path,
-    options: &SearchOptions,
-    cancel: &AtomicBool,
-    rg: Option<&Path>,
-) -> Result<SearchResult, String> {
-    search_project_sync_with_ceiling(root, options, cancel, rg, search_item_ceiling())
-}
-
 fn search_project_sync_with_ceiling(
     root: &Path,
     options: &SearchOptions,
@@ -318,9 +302,8 @@ fn search_project_sync_with_ceiling(
         return Ok(empty_result());
     }
 
-    let collected = scan_files_collect(
-        root, options, &matcher, &include, &exclude, ceiling, cancel,
-    )?;
+    let collected =
+        scan_files_collect(root, options, &matcher, &include, &exclude, ceiling, cancel)?;
     if cancel.load(Ordering::Acquire) {
         return Ok(empty_result());
     }
@@ -749,9 +732,7 @@ fn git_grep_capped(
         options.mode,
         collected,
         options.offset.unwrap_or(0),
-        options
-            .limit
-            .unwrap_or_else(|| default_limit(options.mode)),
+        options.limit.unwrap_or_else(|| default_limit(options.mode)),
     ))
 }
 
@@ -787,11 +768,7 @@ fn git_grep_collect(
     // every engine applies identical include/exclude semantics.
 
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (mut raw, truncated) =
-        match crate::fs::git_output_capped(root, &args, max_bytes, Some(cancel)) {
-            Some(output) => output,
-            None => return None,
-        };
+    let (mut raw, truncated) = crate::fs::git_output_capped(root, &args, max_bytes, Some(cancel))?;
     if truncated {
         // The cap can land inside a record. Keep only complete records so the
         // parser never invents a match from a partial path, number, or preview.
@@ -958,9 +935,7 @@ fn scan_files(
         options.mode,
         collected,
         options.offset.unwrap_or(0),
-        options
-            .limit
-            .unwrap_or_else(|| default_limit(options.mode)),
+        options.limit.unwrap_or_else(|| default_limit(options.mode)),
     ))
 }
 
@@ -1027,10 +1002,7 @@ fn scan_files_collect(
                 }
             }
             SearchMode::FilesWithMatches => {
-                if content
-                    .lines()
-                    .any(|line| matcher.find(line).is_some())
-                {
+                if content.lines().any(|line| matcher.find(line).is_some()) {
                     if collected.files.len() >= ceiling {
                         collected.truncated = true;
                         break 'files;
@@ -1201,7 +1173,10 @@ fn expand_braces(pattern: &str, depth: usize) -> Vec<String> {
     if alternatives.len() < 2 {
         let mut out = Vec::new();
         for expanded in expand_braces(suffix, depth + 1) {
-            out.push(format!("{prefix}{{{}}}{expanded}", &pattern[open + 1..close]));
+            out.push(format!(
+                "{prefix}{{{}}}{expanded}",
+                &pattern[open + 1..close]
+            ));
             if out.len() >= MAX_BRACE_EXPANSIONS {
                 break;
             }
@@ -1299,7 +1274,7 @@ fn glob_pattern_to_regex(pattern: &str) -> Option<String> {
                 let mut closed = false;
                 let mut negate = false;
                 let mut first = true;
-                while let Some(c) = chars.next() {
+                for c in chars.by_ref() {
                     if c == ']' && !first {
                         closed = true;
                         break;

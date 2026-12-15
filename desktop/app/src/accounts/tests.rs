@@ -288,12 +288,7 @@ fn additional_providers_list_accounts_and_isolate_named_profiles() {
             Kind::Minimax,
         ]
     );
-    for kind in [
-        Kind::Grok,
-        Kind::OpenCode,
-        Kind::Kimi,
-        Kind::Minimax,
-    ] {
+    for kind in [Kind::Grok, Kind::OpenCode, Kind::Kimi, Kind::Minimax] {
         assert!(supports_accounts(kind));
         assert!(supports_profiles(kind));
         assert!(profile_env(kind).is_some());

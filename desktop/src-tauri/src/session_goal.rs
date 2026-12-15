@@ -282,8 +282,8 @@ fn set_paused(
             ..current
         }
     };
-    let evidence = serde_json::to_string(&next.verification_evidence)
-        .map_err(|error| error.to_string())?;
+    let evidence =
+        serde_json::to_string(&next.verification_evidence).map_err(|error| error.to_string())?;
     conn.execute(
         "UPDATE session_goals
             SET started_at = ?2, paused_at = ?3, updated_at = ?4,
@@ -425,8 +425,8 @@ fn signal_with_expected(
             }
         }
     };
-    let evidence = serde_json::to_string(&next.verification_evidence)
-        .map_err(|error| error.to_string())?;
+    let evidence =
+        serde_json::to_string(&next.verification_evidence).map_err(|error| error.to_string())?;
     conn.execute(
         "UPDATE session_goals
             SET outcome = ?2, blocked_turns = ?3, outcome_at = ?4, updated_at = ?5,
@@ -734,7 +734,14 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         assert_eq!(
-            signal(&conn, "session-1", SessionGoalSignal::Achieved, Some(&verified("done")), 5).unwrap(),
+            signal(
+                &conn,
+                "session-1",
+                SessionGoalSignal::Achieved,
+                Some(&verified("done")),
+                5
+            )
+            .unwrap(),
             None
         );
         assert_eq!(
@@ -750,9 +757,15 @@ mod tests {
         set(&conn, "session-1", "goal", 1).unwrap();
         signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 5).unwrap();
 
-        let achieved = signal(&conn, "session-1", SessionGoalSignal::Achieved, Some(&verified("done")), 10)
-            .unwrap()
-            .unwrap();
+        let achieved = signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&verified("done")),
+            10,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(achieved.outcome, SessionGoalOutcome::Achieved);
         assert_eq!(achieved.blocked_turns, 1);
         assert_eq!(achieved.outcome_at, Some(10));
@@ -766,13 +779,20 @@ mod tests {
         assert_eq!(achieved.verified_at, Some(10));
         assert_eq!(get(&conn, "session-1").unwrap(), Some(achieved.clone()));
 
-        let repeated = signal(&conn, "session-1", SessionGoalSignal::Achieved, Some(&verified("different")), 20)
-            .unwrap()
-            .unwrap();
+        let repeated = signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&verified("different")),
+            20,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(repeated, achieved);
-        let blocked_after_achievement = signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 30)
-            .unwrap()
-            .unwrap();
+        let blocked_after_achievement =
+            signal(&conn, "session-1", SessionGoalSignal::Blocked, None, 30)
+                .unwrap()
+                .unwrap();
         assert_eq!(blocked_after_achievement, achieved);
     }
 
@@ -876,7 +896,14 @@ mod tests {
         let store = store();
         let conn = store.lock_conn().unwrap();
         set(&conn, "session-1", "goal", 1).unwrap();
-        signal(&conn, "session-1", SessionGoalSignal::Achieved, Some(&verified("done")), 5).unwrap();
+        signal(
+            &conn,
+            "session-1",
+            SessionGoalSignal::Achieved,
+            Some(&verified("done")),
+            5,
+        )
+        .unwrap();
 
         let paused = set_paused(&conn, "session-1", true, 10).unwrap().unwrap();
         assert_eq!(paused.outcome, SessionGoalOutcome::Achieved);
@@ -931,13 +958,19 @@ mod tests {
             achieved.verification_status,
             Some(SessionGoalVerificationStatus::Verified)
         );
-        assert_eq!(achieved.verification_note.as_deref(), Some("Tests and build pass"));
+        assert_eq!(
+            achieved.verification_note.as_deref(),
+            Some("Tests and build pass")
+        );
         assert_eq!(achieved.verification_evidence, vec!["npm test", "build ok"]);
         assert_eq!(achieved.verified_at, Some(10));
         let serialized = serde_json::to_value(&achieved).unwrap();
         assert_eq!(serialized["verificationStatus"], "verified");
         assert_eq!(serialized["verificationNote"], "Tests and build pass");
-        assert_eq!(serialized["verificationEvidence"], serde_json::json!(["npm test", "build ok"]));
+        assert_eq!(
+            serialized["verificationEvidence"],
+            serde_json::json!(["npm test", "build ok"])
+        );
         assert_eq!(serialized["verifiedAt"], 10);
     }
 
@@ -969,7 +1002,10 @@ mod tests {
             rejected.verification_status,
             Some(SessionGoalVerificationStatus::Rejected)
         );
-        assert_eq!(rejected.verification_note.as_deref(), Some("Tests are still failing"));
+        assert_eq!(
+            rejected.verification_note.as_deref(),
+            Some("Tests are still failing")
+        );
         assert_eq!(rejected.verification_evidence, vec!["cargo test failed"]);
         assert_eq!(rejected.verified_at, None);
         assert_eq!(get(&conn, "session-1").unwrap(), Some(rejected));
@@ -1013,7 +1049,10 @@ mod tests {
             failed.verification_status,
             Some(SessionGoalVerificationStatus::Error)
         );
-        assert_eq!(failed.verification_note.as_deref(), Some("Verifier timed out"));
+        assert_eq!(
+            failed.verification_note.as_deref(),
+            Some("Verifier timed out")
+        );
         assert_eq!(failed.verified_at, None);
     }
 
@@ -1023,15 +1062,14 @@ mod tests {
             r#"{"status":"maybe","note":"x"}"#
         )
         .is_err());
-        assert!(serde_json::from_str::<SessionGoalVerification>(
-            r#"{"note":"missing status"}"#
-        )
-        .is_err());
+        assert!(
+            serde_json::from_str::<SessionGoalVerification>(r#"{"note":"missing status"}"#)
+                .is_err()
+        );
         assert!(serde_json::from_str::<SessionGoalSignal>(r#""complete""#).is_err());
-        let valid: SessionGoalVerification = serde_json::from_str(
-            r#"{"status":"verified","note":"ok","evidence":["test"]}"#,
-        )
-        .unwrap();
+        let valid: SessionGoalVerification =
+            serde_json::from_str(r#"{"status":"verified","note":"ok","evidence":["test"]}"#)
+                .unwrap();
         assert_eq!(valid.status, SessionGoalVerificationStatus::Verified);
     }
 

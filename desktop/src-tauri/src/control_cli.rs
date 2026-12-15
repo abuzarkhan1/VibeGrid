@@ -889,11 +889,7 @@ fn follow_wait(
                 let status = value
                     .pointer("/result/status")
                     .and_then(Value::as_str)
-                    .or_else(|| {
-                        value
-                            .pointer("/result/run/status")
-                            .and_then(Value::as_str)
-                    });
+                    .or_else(|| value.pointer("/result/run/status").and_then(Value::as_str));
                 if status == Some("active") {
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if !remaining.is_zero() {
@@ -969,8 +965,12 @@ fn send(
         "requestId": request_id,
         "namespace": namespace,
     });
-    writeln!(stream, "{payload}")
-        .map_err(|error| Failure::sent(CODE_RUN_ERROR, format!("Could not send request to VibeGrid: {error}")))?;
+    writeln!(stream, "{payload}").map_err(|error| {
+        Failure::sent(
+            CODE_RUN_ERROR,
+            format!("Could not send request to VibeGrid: {error}"),
+        )
+    })?;
     let mut line = String::new();
     let max_response: u64 = if app_mode { 4_000_000 } else { 2_000_000 };
     let read = BufReader::new(stream)
@@ -1003,9 +1003,8 @@ fn send(
             "VibeGrid response is too large",
         ));
     }
-    serde_json::from_str(&line).map_err(|_| {
-        Failure::sent(CODE_RUN_ERROR, "VibeGrid returned an invalid response")
-    })
+    serde_json::from_str(&line)
+        .map_err(|_| Failure::sent(CODE_RUN_ERROR, "VibeGrid returned an invalid response"))
 }
 
 #[derive(Debug)]
@@ -1018,7 +1017,8 @@ fn parse_loopback_endpoint(raw: &str) -> Result<SocketAddr, EndpointError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(EndpointError::Malformed(
-            "Invalid VibeGrid endpoint: provide 127.0.0.1:PORT, [::1]:PORT or localhost:PORT".into(),
+            "Invalid VibeGrid endpoint: provide 127.0.0.1:PORT, [::1]:PORT or localhost:PORT"
+                .into(),
         ));
     }
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
@@ -1175,9 +1175,7 @@ fn parse_args_for(args: &[String], app_mode: bool) -> Result<Parsed, String> {
             }
             "--timeout" => {
                 let parsed: u64 = value.parse().map_err(|_| {
-                    format!(
-                        "Invalid --timeout \"{value}\": provide whole seconds from 1 to 86400"
-                    )
+                    format!("Invalid --timeout \"{value}\": provide whole seconds from 1 to 86400")
                 })?;
                 if parsed == 0 || parsed > 86_400 {
                     return Err(format!(
@@ -1372,9 +1370,9 @@ fn validate_action_input(action: &str, input: &Value) -> Result<(), String> {
                         }
                         Ok(())
                     }
-                    Some(_) => Err(
-                        "Invalid answers: provide an object of questionId -> [optionId]".into(),
-                    ),
+                    Some(_) => {
+                        Err("Invalid answers: provide an object of questionId -> [optionId]".into())
+                    }
                     None => Err(
                         "Answer at least one question with answers, or pass {\"skip\":true}".into(),
                     ),
@@ -1433,9 +1431,7 @@ fn require_string_array(
         return Err(format!("Invalid {field}: provide at least one entry"));
     }
     if items.len() > max_items {
-        return Err(format!(
-            "Invalid {field}: at most {max_items} entries"
-        ));
+        return Err(format!("Invalid {field}: at most {max_items} entries"));
     }
     for item in items {
         match item.as_str() {
@@ -1612,9 +1608,18 @@ mod tests {
             "id-1",
         );
         assert!(forbidden.get("retryWith").is_none());
-        assert_eq!(code_for_response(EXIT_AUTH, "Action is not allowed"), CODE_FORBIDDEN);
-        assert_eq!(code_for_response(EXIT_AUTH, "Connection revoked or unauthorized"), CODE_UNAUTHORIZED);
-        assert_eq!(code_for_response(EXIT_USAGE, "Invalid input"), CODE_VALIDATION);
+        assert_eq!(
+            code_for_response(EXIT_AUTH, "Action is not allowed"),
+            CODE_FORBIDDEN
+        );
+        assert_eq!(
+            code_for_response(EXIT_AUTH, "Connection revoked or unauthorized"),
+            CODE_UNAUTHORIZED
+        );
+        assert_eq!(
+            code_for_response(EXIT_USAGE, "Invalid input"),
+            CODE_VALIDATION
+        );
         let mut out = Vec::new();
         let failure = Failure::sent(CODE_VALIDATION, "Invalid input");
         write_failure(&mut out, &failure, "id-2");
@@ -1767,7 +1772,9 @@ mod tests {
         .unwrap();
         assert_eq!(list.0, "list");
 
-        assert!(call(&["list", "--follow"]).unwrap_err().contains("--follow"));
+        assert!(call(&["list", "--follow"])
+            .unwrap_err()
+            .contains("--follow"));
         assert!(call(&["wait", "--follow=1"])
             .unwrap_err()
             .contains("--follow takes no value"));
@@ -1778,9 +1785,7 @@ mod tests {
             let error = call(&["wait", "--timeout", bad]).unwrap_err();
             assert!(error.contains("Invalid --timeout"), "{bad}: {error}");
         }
-        assert!(call(&["wait", "--timeout"])
-            .unwrap_err()
-            .contains("--help"));
+        assert!(call(&["wait", "--timeout"]).unwrap_err().contains("--help"));
         assert!(call(&["wait", "--endpoint", " "])
             .unwrap_err()
             .contains("Invalid --endpoint"));
@@ -1827,12 +1832,21 @@ mod tests {
             ),
             ("get", r#"{"taskId":"task-1"}"#),
             ("wait", r#"{"timeoutSeconds":20}"#),
-            ("respond", r#"{"taskId":"task-1","requestId":7,"decision":"allow"}"#),
-            ("answer", r#"{"taskId":"task-1","requestId":7,"answers":{"q1":["a"]}}"#),
+            (
+                "respond",
+                r#"{"taskId":"task-1","requestId":7,"decision":"allow"}"#,
+            ),
+            (
+                "answer",
+                r#"{"taskId":"task-1","requestId":7,"answers":{"q1":["a"]}}"#,
+            ),
             ("answer", r#"{"taskId":"task-1","requestId":7,"skip":true}"#),
             ("steer", r#"{"taskId":"task-1","text":"Focus"}"#),
             ("message", r#"{"taskId":"task-1","text":"Fix tests"}"#),
-            ("retry", r#"{"taskId":"task-1","text":"Retry","files":["src"]}"#),
+            (
+                "retry",
+                r#"{"taskId":"task-1","text":"Retry","files":["src"]}"#,
+            ),
             ("cancel", r#"{"taskId":"task-1"}"#),
             ("review", r#"{"taskId":"task-1"}"#),
             ("finish", "{}"),
@@ -1844,10 +1858,19 @@ mod tests {
             );
         }
         let unknown_list = call(&["list", "--json", r#"{"taskId":"x"}"#]).unwrap_err();
-        assert!(unknown_list.contains("Unknown list field: taskId"), "{unknown_list}");
-        assert!(unknown_list.contains("list takes no input"), "{unknown_list}");
+        assert!(
+            unknown_list.contains("Unknown list field: taskId"),
+            "{unknown_list}"
+        );
+        assert!(
+            unknown_list.contains("list takes no input"),
+            "{unknown_list}"
+        );
         let unknown_get = call(&["get", "--json", r#"{"taskId":"x","extra":1}"#]).unwrap_err();
-        assert!(unknown_get.contains("Unknown get field: extra"), "{unknown_get}");
+        assert!(
+            unknown_get.contains("Unknown get field: extra"),
+            "{unknown_get}"
+        );
         assert!(unknown_get.contains("get accepts: taskId"), "{unknown_get}");
 
         for input in [
@@ -1880,15 +1903,55 @@ mod tests {
         }
         assert!(call(&["get", "--json", "{}"]).is_err());
         assert!(call(&["get", "--json", r#"{"taskId":"  "}"#]).is_err());
-        assert!(call(&["respond", "--json", r#"{"taskId":"t","requestId":7,"decision":"maybe"}"#]).is_err());
-        assert!(call(&["respond", "--json", r#"{"taskId":"t","requestId":-1,"decision":"allow"}"#]).is_err());
-        assert!(call(&["respond", "--json", r#"{"taskId":"t","requestId":1.5,"decision":"allow"}"#]).is_err());
+        assert!(call(&[
+            "respond",
+            "--json",
+            r#"{"taskId":"t","requestId":7,"decision":"maybe"}"#
+        ])
+        .is_err());
+        assert!(call(&[
+            "respond",
+            "--json",
+            r#"{"taskId":"t","requestId":-1,"decision":"allow"}"#
+        ])
+        .is_err());
+        assert!(call(&[
+            "respond",
+            "--json",
+            r#"{"taskId":"t","requestId":1.5,"decision":"allow"}"#
+        ])
+        .is_err());
         assert!(call(&["answer", "--json", r#"{"taskId":"t","requestId":7}"#]).is_err());
-        assert!(call(&["answer", "--json", r#"{"taskId":"t","requestId":7,"skip":false}"#]).is_err());
-        assert!(call(&["answer", "--json", r#"{"taskId":"t","requestId":7,"answers":{}}"#]).is_err());
-        assert!(call(&["answer", "--json", r#"{"taskId":"t","requestId":7,"answers":{"q":[]}}"#]).is_err());
-        assert!(call(&["answer", "--json", r#"{"taskId":"t","requestId":7,"answers":{"q":[""]}}"#]).is_err());
-        assert!(call(&["answer", "--json", r#"{"taskId":"t","requestId":7,"answers":{"q":"a"}}"#]).is_err());
+        assert!(call(&[
+            "answer",
+            "--json",
+            r#"{"taskId":"t","requestId":7,"skip":false}"#
+        ])
+        .is_err());
+        assert!(call(&[
+            "answer",
+            "--json",
+            r#"{"taskId":"t","requestId":7,"answers":{}}"#
+        ])
+        .is_err());
+        assert!(call(&[
+            "answer",
+            "--json",
+            r#"{"taskId":"t","requestId":7,"answers":{"q":[]}}"#
+        ])
+        .is_err());
+        assert!(call(&[
+            "answer",
+            "--json",
+            r#"{"taskId":"t","requestId":7,"answers":{"q":[""]}}"#
+        ])
+        .is_err());
+        assert!(call(&[
+            "answer",
+            "--json",
+            r#"{"taskId":"t","requestId":7,"answers":{"q":"a"}}"#
+        ])
+        .is_err());
         assert!(call(&["retry", "--json", r#"{"taskId":"t","text":"Retry"}"#]).is_err());
         assert!(call(&["steer", "--json", r#"{"taskId":"t"}"#]).is_err());
         assert!(call(&["message", "--json", r#"{"taskId":"t","text":" "}"#]).is_err());
@@ -1923,7 +1986,9 @@ mod tests {
             EXIT_AUTH
         );
         assert_eq!(
-            response_exit_code(&json!({"ok": false, "error": "No orchestration run was found for this lead"})),
+            response_exit_code(
+                &json!({"ok": false, "error": "No orchestration run was found for this lead"})
+            ),
             EXIT_NOT_FOUND
         );
         assert_eq!(
@@ -1931,15 +1996,21 @@ mod tests {
             EXIT_NOT_FOUND
         );
         assert_eq!(
-            response_exit_code(&json!({"ok": false, "error": "Control request timed out. Retry with the same request ID."})),
+            response_exit_code(
+                &json!({"ok": false, "error": "Control request timed out. Retry with the same request ID."})
+            ),
             EXIT_TIMEOUT
         );
         assert_eq!(
-            response_exit_code(&json!({"ok": false, "error": "Connection revoked or unauthorized"})),
+            response_exit_code(
+                &json!({"ok": false, "error": "Connection revoked or unauthorized"})
+            ),
             EXIT_AUTH
         );
         assert_eq!(
-            response_exit_code(&json!({"ok": false, "error": "Invalid taskId: provide a non-empty string"})),
+            response_exit_code(
+                &json!({"ok": false, "error": "Invalid taskId: provide a non-empty string"})
+            ),
             EXIT_USAGE
         );
         assert_eq!(
@@ -1948,7 +2019,9 @@ mod tests {
         );
 
         assert_eq!(
-            parse_loopback_endpoint("127.0.0.1:49321").unwrap().to_string(),
+            parse_loopback_endpoint("127.0.0.1:49321")
+                .unwrap()
+                .to_string(),
             "127.0.0.1:49321"
         );
         assert_eq!(
@@ -1956,7 +2029,9 @@ mod tests {
             "[::1]:49321"
         );
         assert_eq!(
-            parse_loopback_endpoint("localhost:49321").unwrap().to_string(),
+            parse_loopback_endpoint("localhost:49321")
+                .unwrap()
+                .to_string(),
             "127.0.0.1:49321"
         );
         for non_loopback in ["192.168.1.5:49321", "10.0.0.1:80", "0.0.0.0:9", "[::]:9"] {
@@ -2020,10 +2095,8 @@ mod tests {
         use crate::control::test_support;
         use std::sync::{Arc, Mutex};
 
-        let base = std::env::temp_dir().join(format!(
-            "vibegrid-cli-headless-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("vibegrid-cli-headless-{}", uuid::Uuid::new_v4()));
         let root = base.join("repo");
         std::fs::create_dir_all(&root).unwrap();
         let inner = test_support::new_inner();
@@ -2053,45 +2126,69 @@ mod tests {
         }
         let state = Arc::new(Mutex::new(MockState::default()));
         let state_for_host = state.clone();
-        let host = test_support::spawn(inner.clone(), Duration::from_secs(2), move |routed, inner| {
-            let action = routed.event.action.clone();
-            let response = {
-                let mut mock = state_for_host.lock().unwrap();
-                mock.events.push((
-                    routed.event.namespace.clone(),
-                    routed.event.session_id.clone(),
-                    routed.window.clone(),
-                    action.clone(),
-                ));
-                match action.as_str() {
-                    "list" => json!({"ok": true, "result": {"run": {"status": if mock.finished {"finished"} else {"active"}}, "harnesses": []}}),
-                    "delegate" => json!({"ok": true, "result": {"taskId": "task-1", "status": "queued"}}),
-                    "get" if routed.event.input["taskId"] == "missing" => json!({"ok": false, "error": "No orchestration run was found for this lead"}),
-                    "get" => json!({"ok": true, "result": {"taskId": routed.event.input["taskId"], "status": "completed"}}),
-                    "wait" => {
-                        mock.wait_calls += 1;
-                        if mock.wait_calls >= 2 {
-                            mock.finished = true;
+        let host = test_support::spawn(
+            inner.clone(),
+            Duration::from_secs(2),
+            move |routed, inner| {
+                let action = routed.event.action.clone();
+                let response = {
+                    let mut mock = state_for_host.lock().unwrap();
+                    mock.events.push((
+                        routed.event.namespace.clone(),
+                        routed.event.session_id.clone(),
+                        routed.window.clone(),
+                        action.clone(),
+                    ));
+                    match action.as_str() {
+                        "list" => {
+                            json!({"ok": true, "result": {"run": {"status": if mock.finished {"finished"} else {"active"}}, "harnesses": []}})
                         }
-                        json!({"ok": true, "result": {"status": if mock.finished {"finished"} else {"active"}}})
+                        "delegate" => {
+                            json!({"ok": true, "result": {"taskId": "task-1", "status": "queued"}})
+                        }
+                        "get" if routed.event.input["taskId"] == "missing" => {
+                            json!({"ok": false, "error": "No orchestration run was found for this lead"})
+                        }
+                        "get" => {
+                            json!({"ok": true, "result": {"taskId": routed.event.input["taskId"], "status": "completed"}})
+                        }
+                        "wait" => {
+                            mock.wait_calls += 1;
+                            if mock.wait_calls >= 2 {
+                                mock.finished = true;
+                            }
+                            json!({"ok": true, "result": {"status": if mock.finished {"finished"} else {"active"}}})
+                        }
+                        "finish" => json!({"ok": true, "result": {"finished": true}}),
+                        other => json!({"ok": true, "result": {"action": other}}),
                     }
-                    "finish" => json!({"ok": true, "result": {"finished": true}}),
-                    other => json!({"ok": true, "result": {"action": other}}),
-                }
-            };
-            inner.lock().unwrap().reply(&routed.event.id, response);
-        });
+                };
+                inner.lock().unwrap().reply(&routed.event.id, response);
+            },
+        );
 
         let env_values = std::collections::HashMap::from([
-            ("VIBEGRID_HEADLESS_ENDPOINT".to_string(), host.endpoint.clone()),
+            (
+                "VIBEGRID_HEADLESS_ENDPOINT".to_string(),
+                host.endpoint.clone(),
+            ),
             ("VIBEGRID_HEADLESS_TOKEN".to_string(), token.clone()),
         ]);
         let env = |key: &str| env_values.get(key).cloned();
         let run = |args: &[&str]| -> (i32, String, Value) {
             let mut out = Vec::new();
-            let code = run_with(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>(), false, &env, &mut out);
+            let code = run_with(
+                &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                false,
+                &env,
+                &mut out,
+            );
             let text = String::from_utf8(out).unwrap();
-            let last = text.lines().last().and_then(|line| serde_json::from_str(line).ok()).unwrap_or(Value::Null);
+            let last = text
+                .lines()
+                .last()
+                .and_then(|line| serde_json::from_str(line).ok())
+                .unwrap_or(Value::Null);
             (code, text, last)
         };
 
@@ -2108,17 +2205,34 @@ mod tests {
             assert_eq!(recorded.2.as_deref(), Some("main"));
             assert_eq!(recorded.3, "list");
         }
-        let delegate_input = r#"{"title":"Fix tests","harness":"codex","prompt":"Run the suite","files":["src"]}"#;
-        let (code, text, value) = run(&["delegate", "--headless", "--request-id", "ci-1", "--json", delegate_input]);
+        let delegate_input =
+            r#"{"title":"Fix tests","harness":"codex","prompt":"Run the suite","files":["src"]}"#;
+        let (code, text, value) = run(&[
+            "delegate",
+            "--headless",
+            "--request-id",
+            "ci-1",
+            "--json",
+            delegate_input,
+        ]);
         assert_eq!(code, 0, "{text}");
         assert_eq!(value["result"]["taskId"], "task-1");
         for (action, input) in [
             ("get", r#"{"taskId":"task-1"}"#),
-            ("respond", r#"{"taskId":"task-1","requestId":7,"decision":"allow"}"#),
+            (
+                "respond",
+                r#"{"taskId":"task-1","requestId":7,"decision":"allow"}"#,
+            ),
             ("answer", r#"{"taskId":"task-1","requestId":8,"skip":true}"#),
             ("steer", r#"{"taskId":"task-1","text":"Stay focused"}"#),
-            ("message", r#"{"taskId":"task-1","text":"Fix the failing test"}"#),
-            ("retry", r#"{"taskId":"task-1","text":"Retry with the right files","files":["src"]}"#),
+            (
+                "message",
+                r#"{"taskId":"task-1","text":"Fix the failing test"}"#,
+            ),
+            (
+                "retry",
+                r#"{"taskId":"task-1","text":"Retry with the right files","files":["src"]}"#,
+            ),
             ("cancel", r#"{"taskId":"task-1"}"#),
             ("review", r#"{"taskId":"task-1"}"#),
         ] {
@@ -2207,7 +2321,9 @@ mod tests {
         let mut out = Vec::new();
         let code = run_with(&args(&["list", "--headless"]), false, &no_env, &mut out);
         assert_eq!(code, 4);
-        assert!(String::from_utf8(out).unwrap().contains("headless connection"));
+        assert!(String::from_utf8(out)
+            .unwrap()
+            .contains("headless connection"));
         let mut out = Vec::new();
         let code = run_with(
             &args(&["list", "--endpoint", "127.0.0.1:9"]),
@@ -2255,7 +2371,10 @@ mod tests {
         ]);
         assert_eq!(code, 2, "{text}");
         assert_eq!(value["code"], "validation");
-        assert!(value["error"].as_str().unwrap().contains("Invalid file scope"));
+        assert!(value["error"]
+            .as_str()
+            .unwrap()
+            .contains("Invalid file scope"));
 
         // Unknown run/task maps to exit 6.
         let errors_grant = test_support::create_headless(

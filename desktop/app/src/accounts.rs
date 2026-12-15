@@ -60,9 +60,7 @@ pub const PROVIDERS: [Kind; 7] = [
 /// - MiniMax Code: `MINIMAX_DATA_DIR` (legacy `MAVIS_DATA_DIR`), auth under `<data>/auth`.
 ///   `mcode acp` also reads a BYOK key from `MCODE_PROVIDER_API_KEY`; the older
 ///   `MINIMAX_API_KEY` stays cleared for compatibility with existing wrappers.
-pub fn profile_env(
-    kind: Kind,
-) -> Option<(&'static [&'static str], &'static [&'static str])> {
+pub fn profile_env(kind: Kind) -> Option<(&'static [&'static str], &'static [&'static str])> {
     match kind {
         Kind::Claude => Some((
             &["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"],
@@ -76,10 +74,7 @@ pub fn profile_env(
             &["CODEX_HOME"],
             &["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
         )),
-        Kind::Grok => Some((
-            &["GROK_HOME"],
-            &["XAI_API_KEY", "GROK_CODE_XAI_API_KEY"],
-        )),
+        Kind::Grok => Some((&["GROK_HOME"], &["XAI_API_KEY", "GROK_CODE_XAI_API_KEY"])),
         Kind::OpenCode => Some((
             &[
                 "XDG_DATA_HOME",
