@@ -1,5 +1,24 @@
 # VibeGrid Desktop changelog
 
+## [0.17.8] - 2026-12-15
+
+### Desktop
+
+- Workspace lifecycle hooks let you define commands in Settings and run them around workspace actions and gates.
+- The workspace safety guard moves deletions to the OS trash and enforces worktree and sandbox boundaries.
+- Headless orchestration drives runs from the CLI with scoped grants.
+- Session goals verify completion with evidence before they are marked achieved.
+- Search adds content, files, and count modes, paging, glob and regex filters, and ripgrep acceleration.
+- Multiple accounts are supported across more providers, with isolated profiles, per-account sign-in, and usage views.
+- MiniMax Code is supported end to end, including sign-in profiles, model discovery, steering, questionnaires, titles, and fleet terminals.
+
+### Fixes
+
+- Git stage, unstage, and discard work in repositories that do not have a commit yet.
+- Saving a file detects changes made on disk and asks before overwriting.
+- Browser pane geometry errors no longer appear after a tab closes.
+- Linux window discovery uses the XQueryTree success convention correctly.
+
 ## [0.17.7] - 2026-12-13
 
 ### Desktop
