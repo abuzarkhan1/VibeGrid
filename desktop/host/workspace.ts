@@ -72,6 +72,18 @@ async function git(root: string, args: string[], maxBuffer = 4 * 1024 * 1024) {
   ).stdout;
 }
 
+async function hasHead(root: string): Promise<boolean> {
+  await git(root, ["rev-parse", "--git-dir"]);
+  try {
+    await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+    return true;
+  } catch (reason) {
+    const code = (reason as { code?: number | string }).code;
+    if (code === 1 || code === "1") return false;
+    throw reason;
+  }
+}
+
 function gitWithInput(
   root: string,
   args: string[],
@@ -1196,7 +1208,14 @@ export async function hostGitAction(
   const discard = async (file: GitChangedFile) => {
     const path = relative(root, workspacePath(root, file.relative));
     if (file.status === "untracked") await rm(resolve(root, path));
-    else await git(root, ["restore", "--worktree", "--", path]);
+    else
+      await git(root, [
+        "--literal-pathspecs",
+        "restore",
+        "--worktree",
+        "--",
+        path,
+      ]);
   };
   switch (action) {
     case "stageContents": {
@@ -1228,19 +1247,53 @@ export async function hostGitAction(
     case "stage":
     case "unstage": {
       const path = relative(root, workspacePath(root, input));
-      await git(
-        root,
-        action === "stage"
-          ? ["--literal-pathspecs", "add", "--", path]
-          : ["--literal-pathspecs", "restore", "--staged", "--", path],
-      );
+      if (action === "stage") {
+        await git(root, ["--literal-pathspecs", "add", "--", path]);
+      } else if (await hasHead(root)) {
+        await git(root, [
+          "--literal-pathspecs",
+          "restore",
+          "--staged",
+          "--",
+          path,
+        ]);
+      } else {
+        await git(root, [
+          "--literal-pathspecs",
+          "rm",
+          "--cached",
+          "-r",
+          "-f",
+          "--ignore-unmatch",
+          "--",
+          path,
+        ]);
+      }
       return;
     }
     case "stageAll":
       await git(root, ["add", "-A", "--", "."]);
       return;
     case "unstageAll":
-      await git(root, ["reset", "-q", "--", "."]);
+      if (await hasHead(root))
+        await git(root, [
+          "--literal-pathspecs",
+          "restore",
+          "--staged",
+          "--",
+          ".",
+        ]);
+      else
+        await git(root, [
+          "--literal-pathspecs",
+          "rm",
+          "--cached",
+          "-r",
+          "-f",
+          "--ignore-unmatch",
+          "--",
+          ".",
+        ]);
       return;
     case "discard": {
       const path = relative(root, workspacePath(root, input)).split(sep).join("/");

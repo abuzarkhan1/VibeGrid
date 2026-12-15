@@ -691,8 +691,16 @@ export function deleteGeneratedImages(paths: string[]): Promise<void> {
   return invoke<void>("delete_generated_images", { paths });
 }
 
-export function writeTextFile(path: string, content: string): Promise<void> {
-  return invoke<void>("write_text_file", { path, content });
+export function writeTextFile(
+  path: string,
+  content: string,
+  expectedContent?: string,
+): Promise<void> {
+  return invoke<void>("write_text_file", {
+    path,
+    content,
+    ...(expectedContent === undefined ? {} : { expectedContent }),
+  });
 }
 
 /** Asks where to save, then writes. Returns null when the dialog is cancelled. */

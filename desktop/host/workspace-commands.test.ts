@@ -130,6 +130,37 @@ it("generates context for selected added and deleted files without reading exclu
   expect(git("show", ":other.txt")).toBe("EXCLUDED_SECRET");
 });
 
+it("serializes same-file writes so only one editor can save a shared baseline", async () => {
+  const { commands, repo } = fixture();
+  const { cwd } = repo("a");
+  const path = join(cwd, "shared.txt");
+  writeFileSync(path, "baseline\n");
+  const first = "first editor\n".repeat(20_000);
+  const second = "second editor\n".repeat(20_000);
+
+  const results = await Promise.allSettled([
+    commands.run("write_text_file", {
+      path,
+      content: first,
+      expectedContent: "baseline\n",
+    }),
+    commands.run("write_text_file", {
+      path,
+      content: second,
+      expectedContent: "baseline\n",
+    }),
+  ]);
+
+  expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(
+    1,
+  );
+  const rejected = results.find((result) => result.status === "rejected");
+  expect(rejected?.status).toBe("rejected");
+  if (rejected?.status === "rejected")
+    expect(String(rejected.reason)).toContain("File changed on disk");
+  expect(readFileSync(path, "utf8")).toMatch(/^(first|second) editor\n/);
+});
+
 it("supports the first commit while leaving other staged new files out", async () => {
   const { commands, repo } = fixture();
   const { cwd, git, write } = repo("new", false);

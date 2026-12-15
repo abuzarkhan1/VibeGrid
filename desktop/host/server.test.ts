@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -1189,6 +1190,27 @@ describe("remote host API", () => {
     expect(
       (await run("read_text_file", { path: `${root}/src/app.ts` })).result,
     ).toBe("after\n");
+    writeFileSync(join(checkout, "src", "app.ts"), "external\n");
+    expect(
+      (
+        await run("write_text_file", {
+          path: `${root}/src/app.ts`,
+          content: "stale draft\n",
+          expectedContent: "after\n",
+        })
+      ).error,
+    ).toContain("File changed on disk");
+    expect(readFileSync(join(checkout, "src", "app.ts"), "utf8")).toBe(
+      "external\n",
+    );
+    await run("write_text_file", {
+      path: `${root}/src/app.ts`,
+      content: "saved after conflict\n",
+      expectedContent: "external\n",
+    });
+    expect(readFileSync(join(checkout, "src", "app.ts"), "utf8")).toBe(
+      "saved after conflict\n",
+    );
     const [stat] = (
       await run("stat_files", { paths: [`${root}/src/app.ts`, `${root}/nope`] })
     ).result;
@@ -1242,7 +1264,7 @@ describe("remote host API", () => {
       path: "src/app.ts", relative: "src/app.ts", unstaged: true,
     }));
     expect((await run("git_file_diff", { cwd: root, relative: "src/app.ts", staged: false })).result)
-      .toMatchObject({ original: "after\n", current: "changed\n" });
+      .toMatchObject({ original: "saved after conflict\n", current: "changed\n" });
     await run("git_stage_file", { cwd: root, relative: "src/app.ts" });
     expect((await run("git_diff_index", { cwd: root })).result.files)
       .toContainEqual(expect.objectContaining({ relative: "src/app.ts", staged: true }));
@@ -1254,7 +1276,7 @@ describe("remote host API", () => {
       .toContainEqual(expect.objectContaining({ relative: "src/app.ts", additions: 1 }));
     expect((await run("git_commit_file_diff", {
       cwd: root, sha: history.head, relative: "src/app.ts",
-    })).result).toMatchObject({ original: "", current: "after\n", status: "added" });
+    })).result).toMatchObject({ original: "", current: "saved after conflict\n", status: "added" });
     expect((await run("git_worktrees", { cwd: root })).result.worktrees)
       .toContainEqual(expect.objectContaining({ path: project.cwd, isMain: true }));
 

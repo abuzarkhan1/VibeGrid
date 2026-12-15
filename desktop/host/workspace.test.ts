@@ -206,6 +206,40 @@ it("reports tracked and untracked changes and commits staged files", async () =>
   expect((await hostGitIndex(root)).files).toEqual([]);
 });
 
+it("uses literal paths and supports unstage before the first commit", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "vibegrid-host-pathspec-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  git("init", "-q");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+  writeFileSync(join(root, "route[1].txt"), "base\n");
+  writeFileSync(join(root, "route1.txt"), "base\n");
+  git("add", "--", ".");
+
+  await hostGitAction(root, "unstage", "route[1].txt");
+  expect(git("diff", "--cached", "--name-only").toString().trim()).toBe(
+    "route1.txt",
+  );
+  expect(await readHostFile(root, "route[1].txt")).toBe("base\n");
+  expect(await readHostFile(root, "route1.txt")).toBe("base\n");
+
+  await hostGitAction(root, "unstageAll");
+  expect(git("diff", "--cached", "--name-only").toString().trim()).toBe("");
+  expect(await readHostFile(root, "route[1].txt")).toBe("base\n");
+  expect(await readHostFile(root, "route1.txt")).toBe("base\n");
+
+  git("add", "--", ".");
+  git("commit", "-qm", "initial");
+  writeFileSync(join(root, "route[1].txt"), "selected edit\n");
+  writeFileSync(join(root, "route1.txt"), "sibling edit\n");
+  await hostGitAction(root, "discard", "route[1].txt");
+  expect(await readHostFile(root, "route[1].txt")).toBe("base\n");
+  expect(await readHostFile(root, "route1.txt")).toBe("sibling edit\n");
+});
+
 it("stages and unstages a folder subtree without affecting other changes", async () => {
   const root = realpathSync.native(
     mkdtempSync(join(tmpdir(), "vibegrid-host-folder-")),

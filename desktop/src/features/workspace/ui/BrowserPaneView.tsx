@@ -214,12 +214,15 @@ function BrowserTabSurface({
     if (!ready || !shown || !settled) return;
     const element = contentRef.current;
     if (!element) return;
+    let cancelled = false;
     let frame = 0;
     const report = () => {
       frame = 0;
       const target = contentRef.current;
       if (!target) return;
-      void setBrowserBounds(tab.id, rectOf(target)).catch(() => {});
+      void setBrowserBounds(tab.id, rectOf(target)).catch((reason) =>
+        cancelled ? undefined : onError(String(reason)),
+      );
     };
     const schedule = () => {
       if (frame) return;
@@ -233,12 +236,13 @@ function BrowserTabSurface({
     // than waiting for an observer tick that a settled pane never produces.
     report();
     return () => {
+      cancelled = true;
       observer.disconnect();
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [tab.id, shown, ready, settled]);
+  }, [tab.id, shown, ready, settled, onError]);
 
   // A native view cannot be z-ordered by CSS, so anything React must draw above
   // the page hides the view first and restores it as soon as the overlay

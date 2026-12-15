@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -20,6 +20,20 @@ const MAX_DOCUMENT_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_GENERATED_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
 const MAX_GENERATED_IMAGE_DATA_BYTES: u64 = MAX_GENERATED_IMAGE_BYTES * 4 / 3 + 4;
 const GENERATED_IMAGE_DIR: &str = "generated-images";
+
+static TEXT_FILE_WRITE_LOCKS: OnceLock<Mutex<HashMap<PathBuf, Weak<Mutex<()>>>>> = OnceLock::new();
+
+fn text_file_write_lock(path: &Path) -> Result<Arc<Mutex<()>>, String> {
+    let locks = TEXT_FILE_WRITE_LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut locks = locks.lock().map_err(|_| "File write locks unavailable")?;
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    if let Some(lock) = locks.get(path).and_then(Weak::upgrade) {
+        return Ok(lock);
+    }
+    let lock = Arc::new(Mutex::new(()));
+    locks.insert(path.to_path_buf(), Arc::downgrade(&lock));
+    Ok(lock)
+}
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -1064,11 +1078,9 @@ pub async fn git_stage_all(cwd: String) -> Result<(), String> {
 /// Unstage every staged file.
 #[tauri::command]
 pub async fn git_unstage_all(cwd: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        git_checked(&expand_home(&cwd), &["restore", "--staged", "--", "."])
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || git_unstage_all_for(&expand_home(&cwd)))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -2913,30 +2925,92 @@ fn git_hash_object(root: &Path, relative: &str, contents: &[u8]) -> Result<Strin
 
 fn git_unstage_file_for(root: &Path, relative: &str) -> Result<(), String> {
     let relative = resolve_repo_path(root, relative)?;
-    git_checked(
-        root,
-        &[
-            "--literal-pathspecs",
-            "restore",
-            "--staged",
-            "--",
-            &relative,
-        ],
-    )
+    if git_run(root, &["rev-parse", "--verify", "HEAD"]).is_some() {
+        git_checked(
+            root,
+            &[
+                "--literal-pathspecs",
+                "restore",
+                "--staged",
+                "--",
+                &relative,
+            ],
+        )
+    } else {
+        git_checked(
+            root,
+            &[
+                "--literal-pathspecs",
+                "rm",
+                "--cached",
+                "-r",
+                "-f",
+                "--ignore-unmatch",
+                "--",
+                &relative,
+            ],
+        )
+    }
+}
+
+fn git_unstage_all_for(root: &Path) -> Result<(), String> {
+    if git_run(root, &["rev-parse", "--verify", "HEAD"]).is_some() {
+        git_checked(
+            root,
+            &["--literal-pathspecs", "restore", "--staged", "--", "."],
+        )
+    } else {
+        git_checked(
+            root,
+            &[
+                "--literal-pathspecs",
+                "rm",
+                "--cached",
+                "-r",
+                "-f",
+                "--ignore-unmatch",
+                "--",
+                ".",
+            ],
+        )
+    }
 }
 
 fn git_discard_file_for(root: &Path, relative: &str) -> Result<(), String> {
     let relative = resolve_repo_path(root, relative)?;
     let abs = root.join(&relative);
-    if git_checked(root, &["ls-files", "--error-unmatch", "--", &relative]).is_err() {
+    if git_checked(
+        root,
+        &[
+            "--literal-pathspecs",
+            "ls-files",
+            "--error-unmatch",
+            "--",
+            &relative,
+        ],
+    )
+    .is_err()
+    {
         if abs.is_file() {
             std::fs::remove_file(&abs).map_err(|e| e.to_string())?;
         } else if abs.exists() {
-            git_checked(root, &["clean", "-fd", "--", &relative])?;
+            git_checked(
+                root,
+                &["--literal-pathspecs", "clean", "-fd", "--", &relative],
+            )?;
         }
         return Ok(());
     }
-    git_checked(root, &["restore", "--worktree", "--", &relative])
+    git_checked(
+        root,
+        &[
+            "--literal-pathspecs",
+            "restore",
+            "--worktree",
+            "--",
+            &relative,
+        ],
+    )
 }
 
 fn git_discard_all_for(root: &Path) -> Result<(), String> {
@@ -6358,13 +6432,23 @@ pub async fn mobile_read_text_file(root: String, relative: String) -> Result<Str
 
 /// Atomically replace a text file from a temporary file in the same directory.
 #[tauri::command]
-pub async fn write_text_file(path: String, content: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || write_text_file_sync(&path, &content))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn write_text_file(
+    path: String,
+    content: String,
+    expected_content: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        write_text_file_sync(&path, &content, expected_content.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-fn write_text_file_sync(path: &str, content: &str) -> Result<(), String> {
+fn write_text_file_sync(
+    path: &str,
+    content: &str,
+    expected_content: Option<&str>,
+) -> Result<(), String> {
     if content.len() as u64 > MAX_TEXT_FILE_BYTES {
         return Err(format!(
             "File is too large to save (maximum {} MB).",
@@ -6380,6 +6464,13 @@ fn write_text_file_sync(path: &str, content: &str) -> Result<(), String> {
     };
     if destination.is_dir() {
         return Err("Cannot save text to a directory.".into());
+    }
+    let path_lock = text_file_write_lock(&destination)?;
+    let _write_guard = path_lock
+        .lock()
+        .map_err(|_| "File write lock is poisoned")?;
+    if let Some(expected) = expected_content {
+        verify_file_content(&destination, expected)?;
     }
 
     let parent = destination
@@ -6425,6 +6516,9 @@ fn write_text_file_sync(path: &str, content: &str) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
         }
         drop(file);
+        if let Some(expected) = expected_content {
+            verify_file_content(&destination, expected)?;
+        }
         std::fs::rename(&temporary_path, &destination).map_err(|e| e.to_string())?;
         if let Ok(dir) = std::fs::File::open(parent) {
             let _ = dir.sync_all();
@@ -6436,6 +6530,13 @@ fn write_text_file_sync(path: &str, content: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&temporary_path);
     }
     write_result
+}
+
+fn verify_file_content(path: &Path, expected: &str) -> Result<(), String> {
+    match std::fs::read(path) {
+        Ok(actual) if actual == expected.as_bytes() => Ok(()),
+        _ => Err("File changed on disk; reload before saving".into()),
+    }
 }
 
 fn same_entry(a: &Path, b: &Path) -> bool {
@@ -7096,7 +7197,7 @@ mod tests {
         let path_string = path.to_string_lossy().into_owned();
 
         assert_eq!(read_text_file_sync(&path_string).unwrap(), "fn old() {}\n");
-        write_text_file_sync(&path_string, "fn new() {}\n").unwrap();
+        write_text_file_sync(&path_string, "fn new() {}\n", None).unwrap();
         assert_eq!(read_text_file_sync(&path_string).unwrap(), "fn new() {}\n");
 
         let names: Vec<_> = std::fs::read_dir(&dir)
@@ -7105,6 +7206,71 @@ mod tests {
             .collect();
         assert_eq!(names, vec![std::ffi::OsString::from("example.rs")]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn editor_save_refuses_to_replace_a_changed_file() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "vibegrid-editor-conflict-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("example.rs");
+        std::fs::write(&path, "external edit\n").unwrap();
+        let path_string = path.to_string_lossy().into_owned();
+
+        let error = write_text_file_sync(&path_string, "local draft\n", Some("original content\n"))
+            .unwrap_err();
+
+        assert_eq!(error, "File changed on disk; reload before saving");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "external edit\n");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "the rejected save leaves no temporary file"
+        );
+
+        write_text_file_sync(&path_string, "local draft\n", Some("external edit\n")).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "local draft\n");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn text_file_write_locks_serialize_writers_for_the_same_path() {
+        use std::sync::Barrier;
+
+        let dir = tmp("text-file-write-lock");
+        let path = dir.0.join("shared.txt");
+        std::fs::write(&path, "baseline\n").unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let start = Arc::new(Barrier::new(3));
+        let writers: Vec<_> = ["first editor\n", "second editor\n"]
+            .into_iter()
+            .map(|content| {
+                let path = path.clone();
+                let content = content.to_string();
+                let start = Arc::clone(&start);
+                thread::spawn(move || {
+                    start.wait();
+                    write_text_file_sync(&path, &content, Some("baseline\n"))
+                })
+            })
+            .collect();
+
+        start.wait();
+        let results: Vec<_> = writers
+            .into_iter()
+            .map(|writer| writer.join().unwrap())
+            .collect();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(results.iter().filter(|result| result.is_err()).count(), 1);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved == "first editor\n" || saved == "second editor\n");
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
     }
 
     #[test]
@@ -8824,6 +8990,56 @@ mod tests {
         );
         assert!(!dir.0.join("new.txt").exists());
         assert!(git_diff_index_for(&dir.0).files.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_discard_uses_literal_pathspec_for_bracket_names() {
+        let dir = tmp("git-discard-literal");
+        if !init_git_commit(
+            &dir.0,
+            &[("route[1].txt", "base\n"), ("route1.txt", "base\n")],
+        ) {
+            return;
+        }
+        std::fs::write(dir.0.join("route[1].txt"), "selected edit\n").unwrap();
+        std::fs::write(dir.0.join("route1.txt"), "sibling edit\n").unwrap();
+
+        git_discard_file_for(&dir.0, "route[1].txt").unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("route[1].txt")).unwrap(),
+            "base\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("route1.txt")).unwrap(),
+            "sibling edit\n"
+        );
+    }
+
+    #[test]
+    fn git_unstage_works_before_first_commit_and_keeps_worktree_files() {
+        let dir = tmp("git-unstage-unborn");
+        if !git(&dir.0, &["init", "-q"]) {
+            return;
+        }
+        std::fs::write(dir.0.join("a.txt"), "A\n").unwrap();
+        std::fs::write(dir.0.join("b.txt"), "B\n").unwrap();
+        assert!(git(&dir.0, &["add", "--", "."]));
+
+        git_unstage_file_for(&dir.0, "a.txt").unwrap();
+        let staged = git_run(&dir.0, &["diff", "--cached", "--name-only"]).unwrap_or_default();
+        assert_eq!(staged.trim(), "b.txt");
+        assert_eq!(std::fs::read_to_string(dir.0.join("a.txt")).unwrap(), "A\n");
+        assert_eq!(std::fs::read_to_string(dir.0.join("b.txt")).unwrap(), "B\n");
+
+        git_unstage_all_for(&dir.0).unwrap();
+        assert!(git_run(&dir.0, &["diff", "--cached", "--name-only"])
+            .unwrap_or_default()
+            .trim()
+            .is_empty());
+        assert_eq!(std::fs::read_to_string(dir.0.join("a.txt")).unwrap(), "A\n");
+        assert_eq!(std::fs::read_to_string(dir.0.join("b.txt")).unwrap(), "B\n");
     }
 
     #[test]

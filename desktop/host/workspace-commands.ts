@@ -88,6 +88,27 @@ const MAX_TEXT_FILE = 1024 * 1024;
 const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
 const ROOTS_TTL_MS = 5_000;
+const textFileWriteTails = new Map<string, Promise<void>>();
+
+async function withTextFileWriteLock<T>(
+  path: string,
+  write: () => Promise<T>,
+): Promise<T> {
+  const key = resolve(path);
+  const previous = textFileWriteTails.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolveCurrent) => {
+    release = resolveCurrent;
+  });
+  textFileWriteTails.set(key, current);
+  await previous;
+  try {
+    return await write();
+  } finally {
+    release();
+    if (textFileWriteTails.get(key) === current) textFileWriteTails.delete(key);
+  }
+}
 
 const slashed = (path: string) => path.replace(/\\/g, "/");
 const joined = (parent: string, name: string) =>
@@ -130,7 +151,7 @@ export class WorkspaceCommands {
       case "read_file_preview":
         return this.preview(input.path, input.maxLines, input.startLine);
       case "write_text_file":
-        return this.writeText(input.path, input.content);
+        return this.writeText(input.path, input.content, input.expectedContent);
       case "stat_files":
         return this.statFiles(input.paths);
       case "create_path":
@@ -335,8 +356,15 @@ export class WorkspaceCommands {
       .map((line) => (line.length > 200 ? `${line.slice(0, 199)}…` : line));
   }
 
-  private async writeText(input: unknown, content: unknown): Promise<void> {
-    if (typeof content !== "string")
+  private async writeText(
+    input: unknown,
+    content: unknown,
+    expectedContent: unknown,
+  ): Promise<void> {
+    if (
+      typeof content !== "string" ||
+      (expectedContent !== undefined && typeof expectedContent !== "string")
+    )
       throw new Error("Invalid file content");
     if (Buffer.byteLength(content, "utf8") > MAX_TEXT_FILE)
       throw new Error(
@@ -346,12 +374,23 @@ export class WorkspaceCommands {
     const path = workspacePath(root, rel);
     if (await stat(path).then((info) => info.isDirectory(), () => false))
       throw new Error("Cannot save text to a directory.");
-    // Replace atomically, as the local command does.
-    const temporary = `${path}.vibegrid-${process.pid}-${Date.now()}`;
-    await writeFile(temporary, content, "utf8");
-    await rename(temporary, path).catch(async (reason) => {
-      await rm(temporary, { force: true });
-      throw reason;
+    const checkExpected = async () => {
+      if (expectedContent === undefined) return;
+      const current = await readFile(path, "utf8").catch(() => null);
+      if (current !== expectedContent)
+        throw new Error("File changed on disk; reload before saving");
+    };
+    await withTextFileWriteLock(path, async () => {
+      await checkExpected();
+      const temporary = `${path}.vibegrid-${process.pid}-${Date.now()}`;
+      try {
+        await writeFile(temporary, content, "utf8");
+        await checkExpected();
+        await rename(temporary, path);
+      } catch (reason) {
+        await rm(temporary, { force: true });
+        throw reason;
+      }
     });
   }
 

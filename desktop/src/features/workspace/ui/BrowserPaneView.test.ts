@@ -61,6 +61,13 @@ const pageTools = vi.hoisted(() => ({
 const browserSnapshots = vi.hoisted(
   () => ({}) as Record<string, string | Promise<string>>,
 );
+const pendingBounds = vi.hoisted(
+  () =>
+    ({ paneId: null, promise: null }) as {
+      paneId: string | null;
+      promise: Promise<unknown> | null;
+    },
+);
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn((cmd: string, args?: Record<string, unknown>) => {
@@ -85,6 +92,8 @@ vi.mock("@tauri-apps/api/core", () => ({
         ? snapshot
         : Promise.resolve(snapshot ?? `https://${paneId}.example/current`);
     }
+    if (cmd === "browser_set_bounds" && args?.paneId === pendingBounds.paneId)
+      return pendingBounds.promise ?? Promise.resolve(undefined);
     return Promise.resolve(undefined);
   }),
 }));
@@ -332,6 +341,8 @@ beforeEach(() => {
   vault.fillReport = undefined;
   pageTools.state = undefined;
   pageTools.next = undefined;
+  pendingBounds.paneId = null;
+  pendingBounds.promise = null;
   for (const key of Object.keys(browserSnapshots)) delete browserSnapshots[key];
   for (const spy of Object.values(actions)) spy.mockClear();
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -409,6 +420,29 @@ describe("browser pane chrome", () => {
       width: expect.any(Number),
       height: expect.any(Number),
     });
+  });
+
+  it("ignores a bounds rejection that arrives after its tab closes", async () => {
+    let rejectBounds!: (reason: Error) => void;
+    pendingBounds.paneId = "tab-2";
+    pendingBounds.promise = new Promise((_, reject) => {
+      rejectBounds = reject;
+    });
+    await mount(twoTabs, true);
+
+    await rerender(
+      { ...twoTabs, tabs: [twoTabs.tabs[0]], activeTabId: "tab-1" },
+      true,
+    );
+    await act(async () => {
+      rejectBounds(new Error("That browser pane is not open"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(host.querySelector('[role="alert"]')?.textContent ?? "").not.toContain(
+      "That browser pane is not open",
+    );
   });
 
   it("places the page in the settled frame after the entry slide ends", async () => {

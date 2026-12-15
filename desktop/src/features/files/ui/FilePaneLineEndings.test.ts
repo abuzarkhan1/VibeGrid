@@ -15,7 +15,13 @@ const invoke = vi.hoisted(() =>
   vi.fn(async (command: string, args?: Record<string, unknown>) => {
     if (command === "read_text_file") return disk.content;
     if (command === "write_text_file") {
+      if (
+        args?.expectedContent !== undefined &&
+        args.expectedContent !== disk.content
+      )
+        throw new Error("File changed on disk; reload before saving");
       written.content = args?.content as string;
+      disk.content = written.content;
       return null;
     }
     if (command === "stat_files") return [];
@@ -101,6 +107,42 @@ describe("file editor line endings", () => {
     expect(invoke).toHaveBeenCalledWith("write_text_file", {
       path: "/repo/notes.txt",
       content: "intro\r\nalpha\r\nbeta\r\n",
+      expectedContent: "alpha\r\nbeta\r\n",
+    });
+  });
+
+  it("keeps the draft when the disk changed and offers reload or overwrite", async () => {
+    disk.content = "original\n";
+    const view = await renderEditor("/repo/notes.txt");
+    await act(async () => {
+      view.dispatch({ changes: { from: 0, insert: "draft " } });
+      disk.content = "external edit\n";
+      view.contentDOM.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "s", ctrlKey: true }),
+      );
+    });
+
+    const alert = await vi.waitFor(() => {
+      const element = container.querySelector('[role="alert"]');
+      expect(element?.textContent).toContain("Your draft is still here");
+      return element as HTMLElement;
+    });
+    expect(disk.content).toBe("external edit\n");
+    expect(written.content).toBeNull();
+    expect(alert.textContent).toContain("Reload from disk");
+    expect(alert.textContent).toContain("Overwrite disk version");
+
+    await act(async () => {
+      (Array.from(alert.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("Overwrite disk version"),
+      ) as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(written.content).toBe("draft original\n"));
+    });
+    expect(disk.content).toBe("draft original\n");
+    expect(invoke).toHaveBeenCalledWith("write_text_file", {
+      path: "/repo/notes.txt",
+      content: "draft original\n",
+      expectedContent: "external edit\n",
     });
   });
 
@@ -232,10 +274,24 @@ describe("file editor line endings", () => {
       releaseFirstWrite = resolve;
     });
     const writes: Record<string, unknown>[] = [];
+    const diskFiles = new Map([
+      ["/repo/crlf.txt", "alpha\r\nbeta\r\n"],
+    ]);
     invoke.mockImplementation(async (command, args) => {
       if (command === "write_text_file") {
         writes.push(args!);
         if (writes.length === 1) await firstWrite;
+        const path = args!.path as string;
+        const current = diskFiles.get(path) ?? disk.content;
+        if (
+          args!.expectedContent !== undefined &&
+          args!.expectedContent !== current
+        )
+          throw new Error("File changed on disk; reload before saving");
+        const content = args!.content as string;
+        diskFiles.set(path, content);
+        written.content = content;
+        return null;
       }
       return defaultInvoke(command, args);
     });
@@ -250,7 +306,11 @@ describe("file editor line endings", () => {
         );
       });
       expect(writes).toEqual([
-        { path: "/repo/crlf.txt", content: "first\r\nalpha\r\nbeta\r\n" },
+        {
+          path: "/repo/crlf.txt",
+          content: "first\r\nalpha\r\nbeta\r\n",
+          expectedContent: "alpha\r\nbeta\r\n",
+        },
       ]);
 
       await act(async () => {
@@ -266,11 +326,20 @@ describe("file editor line endings", () => {
       expect(nextView.state.doc.toString()).toBe(disk.content);
 
       await act(async () => releaseFirstWrite());
+      expect(writes.map((write) => write.expectedContent)).toEqual([
+        "alpha\r\nbeta\r\n",
+        "first\r\nalpha\r\nbeta\r\n",
+      ]);
       expect(writes).toEqual([
-        { path: "/repo/crlf.txt", content: "first\r\nalpha\r\nbeta\r\n" },
+        {
+          path: "/repo/crlf.txt",
+          content: "first\r\nalpha\r\nbeta\r\n",
+          expectedContent: "alpha\r\nbeta\r\n",
+        },
         {
           path: "/repo/crlf.txt",
           content: "second\r\nfirst\r\nalpha\r\nbeta\r\n",
+          expectedContent: "first\r\nalpha\r\nbeta\r\n",
         },
       ]);
     } finally {

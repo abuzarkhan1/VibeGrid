@@ -80,8 +80,9 @@ describe("LinkedWorkItemPanel tab persistence", () => {
   it("keeps fetched data mounted while hidden and reuses it when shown again", async () => {
     await act(async () => render(true));
     // The detail view is a lazy chunk, so wait for it to mount.
-    await vi.waitFor(() =>
-      expect(container.textContent).toContain("Keep the linked panel warm"),
+    await vi.waitFor(
+      () => expect(container.textContent).toContain("Keep the linked panel warm"),
+      { timeout: 5000 },
     );
     expect(invoke).toHaveBeenCalledTimes(3);
     expect(invoke).toHaveBeenCalledWith("git_github_work_item_details", {

@@ -538,6 +538,60 @@ fn stage_all_and_unstage_all() {
 }
 
 #[test]
+fn unstage_file_and_all_work_before_first_commit() {
+    let dir = tmp();
+    let dir = dir.path();
+    assert!(git(dir, &["init", "-q"]));
+    std::fs::write(dir.join("a.txt"), "A\n").unwrap();
+    std::fs::write(dir.join("b.txt"), "B\n").unwrap();
+    assert!(git(dir, &["add", "--", "."]));
+
+    unstage_file(dir, "a.txt").unwrap();
+    let staged = Command::new("git")
+        .args(["diff", "--cached", "--name-only"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&staged.stdout).trim(), "b.txt");
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "A\n");
+    assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "B\n");
+
+    unstage_all(dir).unwrap();
+    let staged = Command::new("git")
+        .args(["diff", "--cached", "--name-only"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&staged.stdout).trim().is_empty());
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "A\n");
+    assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "B\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn discard_uses_literal_pathspec_for_bracket_names() {
+    let dir = tmp();
+    let dir = dir.path();
+    assert!(init_git_commit(
+        dir,
+        &[("route[1].txt", "base\n"), ("route1.txt", "base\n")],
+    ));
+    std::fs::write(dir.join("route[1].txt"), "selected edit\n").unwrap();
+    std::fs::write(dir.join("route1.txt"), "sibling edit\n").unwrap();
+
+    discard_file(dir, "route[1].txt").unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(dir.join("route[1].txt")).unwrap(),
+        "base\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("route1.txt")).unwrap(),
+        "sibling edit\n"
+    );
+}
+
+#[test]
 fn discard_restores_tracked_and_deletes_untracked() {
     let dir = tmp();
     let dir = dir.path();

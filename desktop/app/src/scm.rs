@@ -175,16 +175,32 @@ pub fn unstage_file(cwd: &Path, relative: &str) -> Result<(), String> {
     }
     let root = expand_home(cwd);
     let relative = resolve_repo_path(&root, relative)?;
-    git_checked(
-        &root,
-        &[
-            "--literal-pathspecs",
-            "restore",
-            "--staged",
-            "--",
-            &relative,
-        ],
-    )
+    if git_run(&root, &["rev-parse", "--verify", "HEAD"]).is_some() {
+        git_checked(
+            &root,
+            &[
+                "--literal-pathspecs",
+                "restore",
+                "--staged",
+                "--",
+                &relative,
+            ],
+        )
+    } else {
+        git_checked(
+            &root,
+            &[
+                "--literal-pathspecs",
+                "rm",
+                "--cached",
+                "-r",
+                "-f",
+                "--ignore-unmatch",
+                "--",
+                &relative,
+            ],
+        )
+    }
 }
 
 /// Discard unstaged changes so the file matches the index (or delete if untracked).
@@ -211,7 +227,27 @@ pub fn unstage_all(cwd: &Path) -> Result<(), String> {
     if remote_workspace::is_remote(cwd) {
         return remote_workspace::command("git_unstage_all", json!({"cwd":cwd}));
     }
-    git_checked(&expand_home(cwd), &["restore", "--staged", "--", "."])
+    let root = expand_home(cwd);
+    if git_run(&root, &["rev-parse", "--verify", "HEAD"]).is_some() {
+        git_checked(
+            &root,
+            &["--literal-pathspecs", "restore", "--staged", "--", "."],
+        )
+    } else {
+        git_checked(
+            &root,
+            &[
+                "--literal-pathspecs",
+                "rm",
+                "--cached",
+                "-r",
+                "-f",
+                "--ignore-unmatch",
+                "--",
+                ".",
+            ],
+        )
+    }
 }
 
 /// Discard every unstaged change (restore tracked files; delete untracked).
@@ -963,15 +999,38 @@ fn git_remote_names(root: &Path) -> Vec<String> {
 fn discard_file_for(root: &Path, relative: &str) -> Result<(), String> {
     let relative = resolve_repo_path(root, relative)?;
     let abs = root.join(&relative);
-    if git_checked(root, &["ls-files", "--error-unmatch", "--", &relative]).is_err() {
+    if git_checked(
+        root,
+        &[
+            "--literal-pathspecs",
+            "ls-files",
+            "--error-unmatch",
+            "--",
+            &relative,
+        ],
+    )
+    .is_err()
+    {
         if abs.is_file() {
             std::fs::remove_file(&abs).map_err(|e| e.to_string())?;
         } else if abs.exists() {
-            git_checked(root, &["clean", "-fd", "--", &relative])?;
+            git_checked(
+                root,
+                &["--literal-pathspecs", "clean", "-fd", "--", &relative],
+            )?;
         }
         return Ok(());
     }
-    git_checked(root, &["restore", "--worktree", "--", &relative])
+    git_checked(
+        root,
+        &[
+            "--literal-pathspecs",
+            "restore",
+            "--worktree",
+            "--",
+            &relative,
+        ],
+    )
 }
 
 fn commit_args(root: &Path, message: &str, extra: &[&str]) -> Result<(), String> {

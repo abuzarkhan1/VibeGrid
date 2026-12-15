@@ -279,8 +279,10 @@ impl BrowserWebviews {
         let webview = panes.get(pane).ok_or("That browser pane is not open")?;
         let bounds = Self::fit(app, rect);
         webview
-            .set_position(LogicalPosition::new(bounds.x, bounds.y))
-            .and_then(|_| webview.set_size(LogicalSize::new(bounds.width, bounds.height)))
+            .set_bounds(tauri::Rect {
+                position: LogicalPosition::new(bounds.x, bounds.y).into(),
+                size: LogicalSize::new(bounds.width, bounds.height).into(),
+            })
             .map_err(|error| error.to_string())
     }
 

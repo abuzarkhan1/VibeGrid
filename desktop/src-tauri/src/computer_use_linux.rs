@@ -626,6 +626,10 @@ fn discover_x_windows(
     Ok(discovered)
 }
 
+fn xquery_tree_succeeded(status: c_int) -> bool {
+    status != 0
+}
+
 fn query_tree(
     connection: &Connection,
     xlib: &Xlib,
@@ -647,8 +651,11 @@ fn query_tree(
             &mut count,
         )
     };
+    // XQueryTree follows the Xlib convention for this function: nonzero is
+    // success. XGetWindowProperty and several other Xlib calls instead use
+    // the `Success == 0` status code, so do not reuse that constant here.
     let count = usize::try_from(count).map_err(|_| ComputerUseError::ObservationFailed)?;
-    let ids = if status == SUCCESS && count <= MAX_X_WINDOWS {
+    let ids = if xquery_tree_succeeded(status) && count <= MAX_X_WINDOWS {
         if count == 0 {
             Vec::new()
         } else if !children.is_null() {
@@ -664,7 +671,8 @@ fn query_tree(
         // SAFETY: the array came from Xlib and is freed exactly once.
         unsafe { (xlib.free)(children.cast()) };
     }
-    if status != SUCCESS || count > MAX_X_WINDOWS || (count != 0 && children.is_null()) {
+    if !xquery_tree_succeeded(status) || count > MAX_X_WINDOWS || (count != 0 && children.is_null())
+    {
         return Err(ComputerUseError::ObservationFailed);
     }
     Ok((root, parent, ids))
@@ -1779,6 +1787,12 @@ mod tests {
             validate_focus_requests(1, 1, 0),
             Err(ComputerUseError::ObservationFailed)
         );
+    }
+
+    #[test]
+    fn xquery_tree_accepts_nonzero_success_and_rejects_zero_failure() {
+        assert!(xquery_tree_succeeded(1));
+        assert!(!xquery_tree_succeeded(0));
     }
 
     #[test]

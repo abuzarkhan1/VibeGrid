@@ -143,7 +143,8 @@ type LoadState =
 
 type SaveState =
   | { status: "idle" | "saving" | "saved" }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string }
+  | { status: "conflict"; message: string; diskContent: string };
 
 export function FileEditor({
   path,
@@ -190,23 +191,28 @@ export function FileEditor({
   const dirtyRef = useRef(false);
   const pendingDiskRef = useRef(false);
   const eolRef = useRef<LineEnding>("\n");
+  const diskContentByPathRef = useRef(new Map<string, string>());
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
 
-  const applyDiskContent = useCallback((raw: string) => {
-    // CodeMirror documents are LF-only; keep the editor in that convention
-    // and restore the file's own line endings on save. Feeding CRLF text
-    // into the LF document doubles every line (see editorDoc.ts).
-    eolRef.current = detectLineEnding(raw);
-    const content = normalizeLineBreaks(raw);
-    setLoadState((current) => {
-      if (current.status === "ready" && current.content === content) {
-        return current;
-      }
-      return { status: "ready", content };
-    });
-    setDraft(content);
-  }, []);
+  const applyDiskContent = useCallback(
+    (raw: string) => {
+      // CodeMirror documents are LF-only; keep the editor in that convention
+      // and restore the file's own line endings on save. Feeding CRLF text
+      // into the LF document doubles every line (see editorDoc.ts).
+      eolRef.current = detectLineEnding(raw);
+      diskContentByPathRef.current.set(path, raw);
+      const content = normalizeLineBreaks(raw);
+      setLoadState((current) => {
+        if (current.status === "ready" && current.content === content) {
+          return current;
+        }
+        return { status: "ready", content };
+      });
+      setDraft(content);
+    },
+    [path],
+  );
 
   const reloadFromDisk = useCallback(
     async (force = false) => {
@@ -358,13 +364,16 @@ export function FileEditor({
   }, [loadState.status, path, reloadFromDisk]);
 
   const save = useCallback(
-    async (content: string) => {
+    async (content: string, expectedOverride?: string) => {
       const generation = ++saveGeneration.current;
       setSaveState({ status: "saving" });
       const serializedContent = restoreLineEnding(content, eolRef.current);
-      const operation = saveQueue.current.then(() =>
-        writeTextFile(path, serializedContent),
-      );
+      const operation = saveQueue.current.then(async () => {
+        const expectedContent =
+          expectedOverride ?? diskContentByPathRef.current.get(path);
+        await writeTextFile(path, serializedContent, expectedContent);
+        diskContentByPathRef.current.set(path, serializedContent);
+      });
       saveQueue.current = operation.catch(() => {});
       try {
         await operation;
@@ -376,7 +385,19 @@ export function FileEditor({
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (generation === saveGeneration.current) {
-          setSaveState({ status: "error", message });
+          if (message.includes("File changed on disk")) {
+            pendingDiskRef.current = true;
+            try {
+              const diskContent = await readTextFile(path);
+              if (generation === saveGeneration.current)
+                setSaveState({ status: "conflict", message, diskContent });
+            } catch {
+              if (generation === saveGeneration.current)
+                setSaveState({ status: "error", message });
+            }
+          } else {
+            setSaveState({ status: "error", message });
+          }
         }
         throw error;
       }
@@ -517,6 +538,36 @@ export function FileEditor({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
+      {saveState.status === "conflict" ? (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-state-danger/30 bg-state-danger/5 px-3 py-2 text-[12px] text-content"
+        >
+          <span className="min-w-0 flex-1">
+            Your draft is still here. The file changed on disk.
+          </span>
+          <button
+            type="button"
+            className="rounded px-2 py-1 hover:bg-content/8"
+            onClick={() => {
+              void reloadFromDisk(true).then(() =>
+                setReloadKey((value) => value + 1),
+              );
+            }}
+          >
+            Reload from disk
+          </button>
+          <button
+            type="button"
+            className="rounded bg-content/10 px-2 py-1 hover:bg-content/15"
+            onClick={() => {
+              void save(draft, saveState.diskContent).catch(() => {});
+            }}
+          >
+            Overwrite disk version
+          </button>
+        </div>
+      ) : null}
       {showDiff && gitDiff?.eolOnly && (
         <p
           role="status"
@@ -596,6 +647,7 @@ export function FileEditor({
           onStageGit={
             showDiff && gitDiff?.kind === "unstaged" ? stageGit : undefined
           }
+          onDocChange={setDraft}
           debug={debugForEditor}
           cwd={cwd}
           onNavigateFile={navigateToLocation}
