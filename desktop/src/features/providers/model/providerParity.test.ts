@@ -123,7 +123,7 @@ const EXPECTED_PARITY = {
   },
   minimax: {
     forkMode: "seeded",
-    steering: false,
+    steering: true,
     additionalFolders: false,
     accounts: true,
     accountProfiles: true,

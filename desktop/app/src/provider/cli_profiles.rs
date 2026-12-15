@@ -403,6 +403,7 @@ mod tests {
         let minimax = shim_script(Kind::Minimax, Path::new("/data/minimax"), "mcode").unwrap();
         assert!(minimax.contains("export MINIMAX_DATA_DIR='/data/minimax'"));
         assert!(minimax.contains("export MAVIS_DATA_DIR='/data/minimax'"));
+        assert!(minimax.contains("unset MINIMAX_API_KEY MCODE_PROVIDER_API_KEY"));
     }
 
     #[test]

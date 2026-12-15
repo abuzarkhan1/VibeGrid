@@ -10,6 +10,7 @@ const child = vi.hoisted(() => ({
   resolveCursorBinary: vi.fn(async () => ({ path: "/bin/agent" })),
   resolveGrokBinary: vi.fn(async () => ({ path: "/bin/grok" })),
   resolveFxBinary: vi.fn(async () => ({ path: "/bin/fx" })),
+  resolveMinimaxBinary: vi.fn(async () => ({ path: "/bin/mcode", args: ["acp"] })),
 }));
 
 vi.mock("./child", () => child);
@@ -40,6 +41,8 @@ describe("harness login", () => {
     expect(harnessLoginArgs("cursor")).toEqual(["login"]);
     expect(harnessLoginArgs("grok")).toEqual(["login", "--oauth"]);
     expect(harnessLoginArgs("fx")).toEqual(["login", "vercel"]);
+    expect(harnessLoginArgs("minimax")).toEqual(["login"]);
+    expect(supportsHarnessLogin("minimax")).toBe(true);
     expect(supportsHarnessLogin("opencode")).toBe(false);
     expect(supportsHarnessLogin("pi")).toBe(false);
     expect(supportsHarnessLogin("omp")).toBe(false);
@@ -99,6 +102,25 @@ describe("harness login", () => {
 
     const onExit = child.watchChild.mock.calls[0]?.[2] as
       ((code: number | null) => void) | undefined;
+    onExit?.(0);
+    await expect(login).resolves.toBeUndefined();
+  });
+
+  it("launches MiniMax Code's browser sign-in command", async () => {
+    const login = loginHarness("minimax");
+    await vi.waitFor(() => expect(child.watchChild).toHaveBeenCalledOnce());
+    expect(child.spawnChild).toHaveBeenCalledWith(
+      "vibegrid-provider-login-test-window-minimax",
+      "/bin/mcode",
+      ["login"],
+      "/home/alice",
+      undefined,
+      "minimax",
+    );
+
+    const onExit = child.watchChild.mock.calls[0]?.[2] as
+      | ((code: number | null) => void)
+      | undefined;
     onExit?.(0);
     await expect(login).resolves.toBeUndefined();
   });

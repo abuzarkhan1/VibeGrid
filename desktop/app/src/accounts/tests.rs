@@ -71,6 +71,7 @@ fn isolated_profiles_override_environment_and_cannot_escape_their_root() {
         (Kind::OpenCode, "XDG_DATA_HOME", "OPENCODE_AUTH_CONTENT"),
         (Kind::Kimi, "KIMI_CODE_HOME", "KIMI_API_KEY"),
         (Kind::Minimax, "MINIMAX_DATA_DIR", "MINIMAX_API_KEY"),
+        (Kind::Minimax, "MINIMAX_DATA_DIR", "MCODE_PROVIDER_API_KEY"),
     ] {
         let mut command = Command::new("provider");
         command.env(secret, "fixture");

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HarnessEvent, SendTurnInput } from "../core/types";
+import { TurnNotReadyError } from "../core/types";
 import { modelsFor, resetHarnessModelOverlays } from "../../../features/sessions/model/models";
 
 const mock = vi.hoisted(() => {
@@ -26,6 +27,7 @@ const mock = vi.hoisted(() => {
     resolveGates: null as Array<() => void> | null,
     setupConfigOptions: null as unknown[] | null,
     setConfigResult: null as unknown,
+    steerError: null as string | null,
   };
 });
 vi.mock("../../../platform/tauri/fs", () => ({ homeDir: async () => "/home/test" }));
@@ -63,6 +65,10 @@ vi.mock("../core/child", () => ({
       const method = message.method;
       if (method === "session/prompt" && mock.busy) {
         mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32603, message: "Agent busy", data: { code: "turn.agent_busy" } } }));
+        return;
+      }
+      if (method === "mcode/session/steer" && mock.steerError) {
+        mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32602, message: mock.steerError } }));
         return;
       }
       if (mock.fail.has(method)) {
@@ -113,13 +119,13 @@ const kimi = await import("./kimi/kimi");
 const commandcode = await import("./commandcode/commandcode");
 const minimax = await import("./minimax/minimax");
 const providers = [
-  { id: "kimi", send: kimi.sendKimiTurn, forget: kimi.forgetKimiSession, stop: kimi.stopKimiSession, answer: kimi.respondKimiQuestion, approve: kimi.respondKimiApproval },
-  { id: "commandcode", send: commandcode.sendCommandcodeTurn, forget: commandcode.forgetCommandcodeSession, stop: commandcode.stopCommandcodeSession, answer: commandcode.respondCommandcodeQuestion, approve: commandcode.respondCommandcodeApproval },
-  { id: "minimax", send: minimax.sendMinimaxTurn, forget: minimax.forgetMinimaxSession, stop: minimax.stopMinimaxSession, answer: minimax.respondMinimaxQuestion, approve: minimax.respondMinimaxApproval },
+  { id: "kimi", send: kimi.sendKimiTurn, steer: kimi.steerKimiTurn, forget: kimi.forgetKimiSession, stop: kimi.stopKimiSession, answer: kimi.respondKimiQuestion, approve: kimi.respondKimiApproval },
+  { id: "commandcode", send: commandcode.sendCommandcodeTurn, steer: commandcode.steerCommandcodeTurn, forget: commandcode.forgetCommandcodeSession, stop: commandcode.stopCommandcodeSession, answer: commandcode.respondCommandcodeQuestion, approve: commandcode.respondCommandcodeApproval },
+  { id: "minimax", send: minimax.sendMinimaxTurn, steer: minimax.steerMinimaxTurn, forget: minimax.forgetMinimaxSession, stop: minimax.stopMinimaxSession, answer: minimax.respondMinimaxQuestion, approve: minimax.respondMinimaxApproval },
 ] as const;
 
 describe.each(providers)("$id lifecycle", (provider) => {
-  beforeEach(() => { mock.sent.length = 0; mock.spawn.mockClear(); mock.fail.clear(); mock.silent.clear(); mock.autoPrompt = false; mock.busy = false; mock.setupModes = null; mock.promptStop = "end_turn"; mock.blockWrites = false; mock.setupConfigOptions = null; mock.setConfigResult = null; });
+  beforeEach(() => { mock.sent.length = 0; mock.spawn.mockClear(); mock.fail.clear(); mock.silent.clear(); mock.autoPrompt = false; mock.busy = false; mock.setupModes = null; mock.promptStop = "end_turn"; mock.blockWrites = false; mock.setupConfigOptions = null; mock.setConfigResult = null; mock.steerError = null; });
   afterEach(async () => { await provider.forget("thread"); resetHarnessModelOverlays(); });
   it("releases an outstanding question when the session stops", async () => {
     const events: HarnessEvent[] = [];
@@ -178,8 +184,13 @@ describe.each(providers)("$id lifecycle", (provider) => {
     const key = [...mock.listeners.keys()].find((key) => key.startsWith("thread#"))!;
     const options = provider.id === "kimi"
       ? [{ optionId: "q0_opt_0", name: "One", kind: "allow_once" }, { optionId: "q0_opt_1", name: "Two", kind: "allow_once" }, { optionId: "q0_skip", name: "Skip", kind: "reject_once" }]
-      : [{ optionId: "option_0", name: "One", kind: "allow_once" }, { optionId: "option_1", name: "Two", kind: "allow_once" }];
-    mock.listeners.get(key)!(JSON.stringify({jsonrpc:"2.0",id:100,method:"session/request_permission",params:{toolCall:{toolCallId:"question_1",kind:"other",title:"Choose",rawInput:{question:"Choose",options:["One","Two"]}},options}}));
+      : provider.id === "minimax"
+        ? [{ optionId: "questionnaire:req-1:opt-one", name: "One", kind: "allow_once" }, { optionId: "questionnaire:req-1:opt-two", name: "Two", kind: "allow_once" }, { optionId: "questionnaire:req-1:cancel", name: "Cancel", kind: "reject_once" }]
+        : [{ optionId: "option_0", name: "One", kind: "allow_once" }, { optionId: "option_1", name: "Two", kind: "allow_once" }];
+    const params = provider.id === "minimax"
+      ? { toolCall: { toolCallId: "req-1", kind: "other", title: "Choose" }, options }
+      : { toolCall: { toolCallId: "question_1", kind: "other", title: "Choose", rawInput: { question: "Choose", options: ["One", "Two"] } }, options };
+    mock.listeners.get(key)!(JSON.stringify({jsonrpc:"2.0",id:100,method:"session/request_permission",params}));
     await vi.waitFor(() => expect(events.some((e) => e.type === "question.asked")).toBe(true));
     expect(mock.sent.some((m) => m.id === 100 && m.result)).toBe(false);
     provider.answer("thread", 100, {kind:"answered", answers:{"acp-choice":[options[1].optionId]}});
@@ -189,6 +200,186 @@ describe.each(providers)("$id lifecycle", (provider) => {
     await turn;
     expect(events.some((e) => e.type === "question.resolved")).toBe(true);
   });
+  it.runIf(provider.id === "minimax")(
+    "maps a dismissed MiniMax questionnaire to its cancel option",
+    async () => {
+      const events: HarnessEvent[] = [];
+      const turn = provider.send({ sessionId: "thread", cwd: "/repo", model: "minimax:m1", text: "hello", runtimeMode: "supervised", onEvent: (event) => events.push(event) });
+      await vi.waitFor(() => expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true));
+      const key = [...mock.listeners.keys()].find((entry) => entry.startsWith("thread#"))!;
+      mock.listeners.get(key)!(JSON.stringify({
+        jsonrpc: "2.0",
+        id: 120,
+        method: "session/request_permission",
+        params: {
+          toolCall: { toolCallId: "req-2:step-a", kind: "other", title: "Pick a target" },
+          options: [
+            { optionId: "questionnaire:req-2:step-a:staging", name: "Staging", kind: "allow_once" },
+            { optionId: "questionnaire:req-2:step-a:prod", name: "Prod", kind: "allow_once" },
+            { optionId: "questionnaire:req-2:step-a:cancel", name: "Reply in chat instead", kind: "reject_once" },
+          ],
+        },
+      }));
+      await vi.waitFor(() => expect(events.some((event) => event.type === "question.asked")).toBe(true));
+      provider.answer("thread", 120, { kind: "skipped" });
+      await vi.waitFor(() => expect(mock.sent.find((m) => m.id === 120 && m.result)?.result).toEqual({
+        outcome: { outcome: "selected", optionId: "questionnaire:req-2:step-a:cancel" },
+      }));
+      const prompt = mock.sent.findLast((m) => m.method === "session/prompt")!;
+      mock.listeners.get(key)!(JSON.stringify({ jsonrpc: "2.0", id: prompt.id, result: { stopReason: "end_turn" } }));
+      await turn;
+    },
+  );
+  it("signals acceptance once the prompt request is sent", async () => {
+    mock.autoPrompt = true;
+    const onAccepted = vi.fn();
+    await provider.send({
+      sessionId: "thread",
+      cwd: "/repo",
+      model: `${provider.id}:m1`,
+      text: "hello",
+      runtimeMode: "supervised",
+      onEvent: () => {},
+      onAccepted,
+    });
+    expect(onAccepted).toHaveBeenCalledOnce();
+  });
+  it.runIf(provider.id === "minimax")(
+    "steers an in-flight prompt through MiniMax's extension",
+    async () => {
+      const turn = provider.send({
+        sessionId: "thread",
+        cwd: "/repo",
+        model: "minimax:m1",
+        text: "hello",
+        runtimeMode: "supervised",
+        onEvent: () => {},
+      });
+      await vi.waitFor(() =>
+        expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true),
+      );
+      await provider.steer({
+        sessionId: "thread",
+        cwd: "/repo",
+        model: "minimax:m1",
+        text: "  focus on tests  ",
+      });
+      const steer = mock.sent.find((m) => m.method === "mcode/session/steer");
+      expect(steer?.params).toMatchObject({
+        sessionId: "provider-session",
+        text: "focus on tests",
+      });
+      expect(steer?.params?.clientRequestId).toEqual(expect.any(String));
+      const prompt = mock.sent.findLast((m) => m.method === "session/prompt")!;
+      const key = [...mock.listeners.keys()].find((entry) =>
+        entry.startsWith("thread#"),
+      )!;
+      mock.listeners.get(key)?.(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: prompt.id,
+          result: { stopReason: "end_turn" },
+        }),
+      );
+      await turn;
+    },
+  );
+  it.runIf(provider.id === "minimax")(
+    "defers steering when no prompt turn is active",
+    async () => {
+      await expect(
+        provider.steer({
+          sessionId: "thread",
+          cwd: "/repo",
+          model: "minimax:m1",
+          text: "focus",
+        }),
+      ).rejects.toBeInstanceOf(TurnNotReadyError);
+    },
+  );
+  it.runIf(provider.id === "minimax")(
+    "maps MiniMax's non-steerable rejection to a deferred steer",
+    async () => {
+      const turn = provider.send({
+        sessionId: "thread",
+        cwd: "/repo",
+        model: "minimax:m1",
+        text: "hello",
+        runtimeMode: "supervised",
+        onEvent: () => {},
+      });
+      await vi.waitFor(() =>
+        expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true),
+      );
+      mock.steerError =
+        "Steering requires an admitted, active ACP prompt Turn for this Session.";
+      await expect(
+        provider.steer({
+          sessionId: "thread",
+          cwd: "/repo",
+          model: "minimax:m1",
+          text: "focus",
+        }),
+      ).rejects.toBeInstanceOf(TurnNotReadyError);
+      const prompt = mock.sent.findLast((m) => m.method === "session/prompt")!;
+      const key = [...mock.listeners.keys()].find((entry) =>
+        entry.startsWith("thread#"),
+      )!;
+      mock.listeners.get(key)?.(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: prompt.id,
+          result: { stopReason: "end_turn" },
+        }),
+      );
+      await turn;
+    },
+  );
+  it.runIf(provider.id === "minimax")(
+    "rejects steering with attachments instead of dropping them",
+    async () => {
+      const turn = provider.send({
+        sessionId: "thread",
+        cwd: "/repo",
+        model: "minimax:m1",
+        text: "hello",
+        runtimeMode: "supervised",
+        onEvent: () => {},
+      });
+      await vi.waitFor(() =>
+        expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true),
+      );
+      await expect(
+        provider.steer({
+          sessionId: "thread",
+          cwd: "/repo",
+          model: "minimax:m1",
+          text: "focus",
+          attachments: [
+            {
+              id: "a1",
+              name: "shot.png",
+              mimeType: "image/png",
+              kind: "image",
+              size: 1,
+            },
+          ],
+        }),
+      ).rejects.toThrow("cannot attach files to a mid-turn steer");
+      const prompt = mock.sent.findLast((m) => m.method === "session/prompt")!;
+      const key = [...mock.listeners.keys()].find((entry) =>
+        entry.startsWith("thread#"),
+      )!;
+      mock.listeners.get(key)?.(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: prompt.id,
+          result: { stopReason: "end_turn" },
+        }),
+      );
+      await turn;
+    },
+  );
 });
 
 describe.each([

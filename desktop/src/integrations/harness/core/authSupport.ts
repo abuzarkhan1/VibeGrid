@@ -14,6 +14,9 @@ const LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
   // leaving `fx login` waiting on a TTY-only provider picker.
   fx: ["login", "vercel"],
   devin: ["auth", "login"],
+  // `mcode login` prints the verification URL/code and opens the browser on
+  // its own; it does not require a TTY.
+  minimax: ["login"],
 };
 
 export function supportsHarnessLogin(harness: HarnessId): boolean {

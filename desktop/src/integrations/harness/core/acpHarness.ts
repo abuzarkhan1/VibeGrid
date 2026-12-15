@@ -34,6 +34,7 @@ import type {
   SendTurnInput,
   SteerTurnInput,
 } from "./types";
+import { TurnNotReadyError } from "./types";
 
 type SessionSetupResult = {
   sessionId?: string;
@@ -133,6 +134,15 @@ export type AcpHarnessProfile = {
   }) => string | null;
   /** Approve/deny requests that arrive after the prompt settles (Kimi does). */
   autoApproveOutsidePrompt?: boolean;
+  /**
+   * Provider extension that injects a follow-up into the admitted, in-flight
+   * prompt turn. Only called while `session/prompt` is pending; providers
+   * without such an extension omit it and steering stays unsupported.
+   */
+  steer?: (
+    input: SteerTurnInput,
+    session: { acp: AcpClient; acpSessionId: string },
+  ) => Promise<void>;
 };
 
 export type AcpHarness = {
@@ -294,8 +304,29 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     }
   }
 
-  async function steerTurn(_input: SteerTurnInput): Promise<void> {
-    throw new Error(`${profile.label} does not support steering an in-flight turn`);
+  async function steerTurn(input: SteerTurnInput): Promise<void> {
+    if (!profile.steer) {
+      throw new Error(`${profile.label} does not support steering an in-flight turn`);
+    }
+    const live = liveByThread.get(input.sessionId);
+    if (!live) throw new TurnNotReadyError(`No active ${profile.label} session`);
+    if (!live.promptInFlight || live.cancelled) {
+      throw new TurnNotReadyError("No active turn to steer");
+    }
+    if (input.signal?.aborted) return;
+    try {
+      await profile.steer(input, {
+        acp: live.acp,
+        acpSessionId: live.acpSessionId,
+      });
+    } catch (error) {
+      if (!live.promptInFlight || live.cancelled) {
+        throw new TurnNotReadyError(
+          "The turn ended before the follow-up arrived",
+        );
+      }
+      throw error;
+    }
   }
 
   function respondApproval(
@@ -897,7 +928,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       if (input.signal?.aborted) return;
       live.promptInFlight = true;
       noteActivity(live);
-      const result = await live.acp.request(
+      const pending = live.acp.request(
         "session/prompt",
         {
           sessionId: live.acpSessionId,
@@ -905,6 +936,12 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         },
         PROMPT_TIMEOUT_MS,
       );
+      // ACP acknowledges a prompt only when its turn ends, so acceptance is
+      // the request leaving the client. Keep the promise handled if the UI
+      // callback throws before the await below.
+      void pending.catch(() => undefined);
+      input.onAccepted?.();
+      const result = await pending;
       const stopReason = asRecord(result)?.stopReason;
       if (live.cancelled || stopReason === "cancelled") return;
       // A fulfilled request is not necessarily a normal end: refusals,

@@ -94,6 +94,7 @@ pub fn supports(kind: Kind) -> bool {
             | Kind::Pi
             | Kind::Omp
             | Kind::Devin
+            | Kind::Minimax
     )
 }
 pub fn prompt(message: &str) -> String {

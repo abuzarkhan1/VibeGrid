@@ -4,8 +4,9 @@ import { resolveHarnessBinaryFor } from "../../integrations/harness/core/child";
 import { fleetTerminalInput } from "../../features/fleet/model/fleetCommand";
 import { createTerminalFleet, terminalFileIds } from "../../features/fleet/model/fleetGrid";
 import { beginFleetLaunch, fleetGroupForPanes, fleetVersion, getFleet, setFleetTerminalStatus, subscribeFleet, syncFleetSessions } from "../../features/fleet/model/fleetLaunch";
-import { isAntigravityConversationId, saveTerminalAgentSessions, type TerminalAgentSession, useTerminalAgentSessions } from "../../features/fleet/model/terminalAgentSessions";
+import { isTerminalConversationId, saveTerminalAgentSessions, type TerminalAgentSession, useTerminalAgentSessions } from "../../features/fleet/model/terminalAgentSessions";
 import { createAntigravityTerminalConversations } from "../../integrations/harness/providers/antigravity/antigravityCatalog";
+import { createMinimaxTerminalConversations } from "../../integrations/harness/providers/minimax/minimaxCatalog";
 import { saveFleetLastLaunch, useFleetLastLaunch } from "../../features/fleet/model/fleetPrefs";
 import { ask, message } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -627,7 +628,8 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
           return;
         }
         beginFleetLaunch(config);
-        const provisionConversations = config.harnessId === "antigravity";
+        const provisionConversations =
+          config.harnessId === "antigravity" || config.harnessId === "minimax";
         if (provisionConversations) {
           setPreparingTerminalFleets((current) =>
             new Set(current).add(config.launchGroupId),
@@ -659,7 +661,11 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
           try {
             let conversationIds: Array<string | undefined> = [];
             try {
-              conversationIds = await createAntigravityTerminalConversations(
+              const allocate =
+                config.harnessId === "minimax"
+                  ? createMinimaxTerminalConversations
+                  : createAntigravityTerminalConversations;
+              conversationIds = await allocate(
                 binaryPath,
                 workdir,
                 config.panes.length,
@@ -667,7 +673,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
               );
             } catch (error) {
               console.warn(
-                "Unable to allocate Antigravity conversations",
+                `Unable to allocate ${config.harnessId === "minimax" ? "MiniMax" : "Antigravity"} conversations`,
                 error,
               );
             }
@@ -679,7 +685,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
             for (const [index, pane] of config.panes.entries()) {
               if (!registered.panes[pane.paneId]) continue;
               const id = conversationIds[index];
-              if (isAntigravityConversationId(id) && !allocated.has(id)) {
+              if (isTerminalConversationId(config.harnessId, id) && !allocated.has(id)) {
                 allocated.add(id);
                 records.push({
                   id: pane.paneId,
@@ -708,7 +714,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
               saveTerminalAgentSessions(records);
             } catch (error) {
               console.warn(
-                "Unable to save Antigravity conversation IDs",
+                `Unable to save ${config.harnessId === "minimax" ? "MiniMax" : "Antigravity"} conversation IDs`,
                 error,
               );
             }

@@ -9,12 +9,17 @@ import {
   stopMinimaxSession,
 } from "./minimax";
 import { refreshMinimaxCatalog } from "./minimaxCatalog";
+import { generateMinimaxSessionTitle } from "./minimaxTitle";
+import {
+  runMinimaxTextPrompt,
+  stopMinimaxTextPrompt,
+} from "./minimaxText";
 import { registerHarness, type HarnessAdapter } from "../../core/registry";
 
 export const minimaxAdapter: HarnessAdapter = {
   id: "minimax",
   live: true,
-  canSteer: false,
+  canSteer: true,
   sendTurn: sendMinimaxTurn,
   steerTurn: steerMinimaxTurn,
   cancelTurn: cancelMinimaxTurn,
@@ -24,6 +29,9 @@ export const minimaxAdapter: HarnessAdapter = {
   forgetSession: forgetMinimaxSession,
   bindSession: bindMinimaxSession,
   refreshCatalog: refreshMinimaxCatalog,
+  generateTitle: generateMinimaxSessionTitle,
+  runTextPrompt: runMinimaxTextPrompt,
+  stopTextPrompt: stopMinimaxTextPrompt,
 };
 
 let registered = false;

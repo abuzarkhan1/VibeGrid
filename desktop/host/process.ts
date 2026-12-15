@@ -24,6 +24,7 @@ const binaryNames: Record<RemoteProvider, string[]> = {
   devin: ["devin"],
   kimi: ["kimi"],
   commandcode: ["commandcode"],
+  minimax: ["mcode"],
 };
 
 const providerDirectories = (provider: RemoteProvider): string[] => {
@@ -51,6 +52,9 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
           )
         : join(home, ".local", "bin"),
     ],
+    // MiniMax Code's installer drops `mcode` in ~/.minimax-code/bin (Unix) or
+    // ~/.minimax-code/mcode.cmd (Windows); npm installs land on PATH.
+    minimax: [join(home, ".minimax-code", "bin"), join(home, ".minimax-code")],
   };
   return [
     ...new Set([
@@ -202,6 +206,71 @@ export async function resolveProvider(
   );
 }
 
+/** Lines written by MiniMax Code's official Windows installer and self-update. */
+const MINIMAX_VERSIONED_POINTER = 'SET /P MCODE_RELEASE=<"%~dp0current"';
+const MINIMAX_VERSIONED_CALL =
+  'CALL "%~dp0releases\\%MCODE_RELEASE%\\.mcode-launcher.cmd"';
+/** Same release-key rule the root launcher enforces before following the pointer. */
+const MINIMAX_RELEASE_KEY = /^[0-9A-Za-z][0-9A-Za-z._-]*$/;
+
+/** Extracts the JS entry from an npm/pnpm `.cmd` shim or a release launcher. */
+async function minimaxCmdEntry(
+  content: string,
+  shimPath: string,
+): Promise<string | undefined> {
+  const match = /"%~?dp0%?\\?([^"%]+\.(?:c|m)?js)"/iu.exec(content);
+  if (!match?.[1]) return undefined;
+  const entry = join(
+    dirname(shimPath),
+    ...match[1].split(/[\\/]/u).filter(Boolean),
+  );
+  try {
+    return (await stat(entry)).isFile() ? entry : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * MiniMax's Windows launcher is either an npm shim or the installer's versioned
+ * `mcode.cmd`, which reads `current` and calls `releases/<release>/.mcode-launcher.cmd`.
+ * Follow both to the JS entry so it runs with the bundled Node, without a shell.
+ */
+async function minimaxWindowsEntry(
+  launcher: string,
+): Promise<string | undefined> {
+  let content: string;
+  try {
+    content = await readFile(launcher, "utf8");
+  } catch {
+    return undefined;
+  }
+  const shim = await minimaxCmdEntry(content, launcher);
+  if (shim) return shim;
+  if (
+    !content.includes(MINIMAX_VERSIONED_POINTER) ||
+    !content.includes(MINIMAX_VERSIONED_CALL)
+  )
+    return undefined;
+  const prefix = dirname(launcher);
+  try {
+    const release = (await readFile(join(prefix, "current"), "utf8")).trim();
+    if (!MINIMAX_RELEASE_KEY.test(release)) return undefined;
+    const releaseLauncher = join(
+      prefix,
+      "releases",
+      release,
+      ".mcode-launcher.cmd",
+    );
+    return await minimaxCmdEntry(
+      await readFile(releaseLauncher, "utf8"),
+      releaseLauncher,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 /** npm's Windows .cmd wrappers cannot be spawned directly. Run their known
  * package entry point with the bundled Node, preserving argv without a shell.
  * Custom .cmd/.bat wrappers are deliberately not interpreted as shell text. */
@@ -211,8 +280,13 @@ export async function providerLaunch(
   platform = process.platform,
 ): Promise<{ command: string; args: string[] }> {
   if (platform === "win32" && /\.(cmd|bat)$/i.test(command)) {
-    const provider = basename(command, extname(command)).toLowerCase();
-    const relative = npmEntries[provider];
+    const name = basename(command, extname(command)).toLowerCase();
+    if (name === "mcode") {
+      const entry = await minimaxWindowsEntry(command);
+      if (!entry) throw new Error("Unsupported Windows provider launcher");
+      return { command: process.execPath, args: [entry, ...args] };
+    }
+    const relative = npmEntries[name];
     if (!relative) throw new Error("Unsupported Windows provider launcher");
     const entry = join(dirname(command), relative);
     if (!(await stat(entry)).isFile())

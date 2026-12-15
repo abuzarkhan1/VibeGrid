@@ -14,7 +14,7 @@ export function fleetTerminalInput(
 ): string {
   const validId = isTerminalConversationId(harnessId, conversationId);
   const resume = !validId ? "" : harnessId === "antigravity" ? `--conversation ${conversationId}`
-    : harnessId === "kimi" ? `--session ${conversationId}`
+    : harnessId === "kimi" || harnessId === "minimax" ? `--session ${conversationId}`
     : harnessId === "commandcode" ? `${creating ? "--name" : "--resume"} ${conversationId}` : "";
   const args = [autonomyArgs(harnessId, autonomous), resume]
     .filter(Boolean)

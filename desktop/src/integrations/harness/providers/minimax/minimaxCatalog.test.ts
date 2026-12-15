@@ -111,7 +111,7 @@ describe("minimax catalog and adapter", () => {
     expect(getHarness("minimax")).toBe(minimaxAdapter);
     expect(minimaxAdapter.id).toBe("minimax");
     expect(minimaxAdapter.live).toBe(true);
-    expect(minimaxAdapter.canSteer).toBe(false);
+    expect(minimaxAdapter.canSteer).toBe(true);
     expect(minimaxAdapter.refreshCatalog).toBe(refreshMinimaxCatalog);
   });
 

@@ -962,7 +962,7 @@ pub fn harness_resolve_commandcode() -> Result<CursorBinary, String> {
 
 #[tauri::command(async)]
 pub fn harness_resolve_minimax() -> Result<CursorBinary, String> {
-    resolve_named_acp("mcode")
+    resolve_minimax()
         .map(|path| CursorBinary {
             path: path.to_string_lossy().into_owned(),
         })
@@ -971,9 +971,19 @@ pub fn harness_resolve_minimax() -> Result<CursorBinary, String> {
         })
 }
 
-/// MiniMax Code installs its ACP server as `mcode`.
+/// MiniMax Code installs its ACP server as `mcode`, either on PATH (npm) or
+/// under `~/.minimax-code/bin` (official installer).
 fn resolve_minimax() -> Option<PathBuf> {
-    resolve_named_acp("mcode")
+    if let Some(from_path) = resolve_named_acp("mcode") {
+        return Some(from_path);
+    }
+    dirs_home().and_then(|home| {
+        first_binary(vec![
+            PathBuf::from(&home).join(".minimax-code/bin/mcode"),
+            // Windows installer layout: `%USERPROFILE%\.minimax-code\mcode.cmd`.
+            PathBuf::from(&home).join(".minimax-code/mcode"),
+        ])
+    })
 }
 
 fn resolve_named_acp(name: &str) -> Option<PathBuf> {

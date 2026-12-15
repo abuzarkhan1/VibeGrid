@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveProvider } from "./process";
+import { resolveProvider, providerLaunch } from "./process";
 
 it.each(["cursor", "pi", "fx"] as const)(
   "does not execute an unrelated ambiguous %s binary while resolving providers",
@@ -125,3 +125,72 @@ it.runIf(process.platform !== "win32")(
     }
   },
 );
+
+it("launches MiniMax's npm Windows shim through its JS entry", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "vibegrid-minimax-npm-"));
+  const entry = join(
+    directory,
+    "node_modules",
+    "@minimax-ai",
+    "code",
+    "bin",
+    "mcode.js",
+  );
+  mkdirSync(join(directory, "node_modules", "@minimax-ai", "code", "bin"), {
+    recursive: true,
+  });
+  writeFileSync(entry, "#!/usr/bin/env node\n");
+  const launcher = join(directory, "mcode.cmd");
+  writeFileSync(
+    launcher,
+    '@ECHO off\r\n"%~dp0\\node_modules\\@minimax-ai\\code\\bin\\mcode.js" %*\r\n',
+  );
+  try {
+    expect(await providerLaunch(launcher, ["acp"], "win32")).toEqual({
+      command: process.execPath,
+      args: [entry, "acp"],
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("follows MiniMax's versioned Windows installer launcher", async () => {
+  const prefix = mkdtempSync(join(tmpdir(), "vibegrid-minimax-installer-"));
+  const releaseDirectory = join(prefix, "releases", "0.8.5");
+  const entry = join(
+    releaseDirectory,
+    "node_modules",
+    "@minimax-ai",
+    "code",
+    "bin",
+    "mcode.js",
+  );
+  mkdirSync(join(releaseDirectory, "node_modules", "@minimax-ai", "code", "bin"), {
+    recursive: true,
+  });
+  writeFileSync(entry, "#!/usr/bin/env node\n");
+  writeFileSync(join(prefix, "current"), "0.8.5\r\n");
+  writeFileSync(
+    join(releaseDirectory, ".mcode-launcher.cmd"),
+    '@ECHO off\r\n"%~dp0\\node_modules\\@minimax-ai\\code\\bin\\mcode.js" %*\r\n',
+  );
+  const launcher = join(prefix, "mcode.cmd");
+  writeFileSync(
+    launcher,
+    '@ECHO off\r\nSET /P MCODE_RELEASE=<"%~dp0current"\r\nCALL "%~dp0releases\\%MCODE_RELEASE%\\.mcode-launcher.cmd" %*\r\n',
+  );
+  try {
+    expect(await providerLaunch(launcher, ["acp"], "win32")).toEqual({
+      command: process.execPath,
+      args: [entry, "acp"],
+    });
+    // A corrupted release pointer must never escape the install prefix.
+    writeFileSync(join(prefix, "current"), "..\\..\\outside\r\n");
+    await expect(providerLaunch(launcher, [], "win32")).rejects.toThrow(
+      "Unsupported Windows provider launcher",
+    );
+  } finally {
+    rmSync(prefix, { recursive: true, force: true });
+  }
+});

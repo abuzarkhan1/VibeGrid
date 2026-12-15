@@ -4,7 +4,7 @@ type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : undefined;
 
-/** Kimi and Command Code send actual choices over the ACP permission channel. */
+/** Kimi, Command Code, and MiniMax Code send actual choices over the ACP permission channel. */
 export function acpChoiceQuestion(params: unknown): { question: UserQuestion; callId?: string; skipId?: string } | undefined {
   const input = record(params);
   const tool = record(input?.toolCall) ?? record(input?.tool_call);
@@ -18,13 +18,27 @@ export function acpChoiceQuestion(params: unknown): { question: UserQuestion; ca
   const kimi = options.some(({ id }) => /^q\d+_opt_\d+$/.test(id));
   const command = typeof raw?.question === "string" && Array.isArray(raw?.options)
     && options.some(({ id }) => /^option_\d+$/.test(id));
-  if (!kimi && !command) return undefined;
-  const choices = options.filter(({ id }) => kimi ? /^q\d+_opt_\d+$/.test(id) : /^option_\d+$/.test(id));
+  // MiniMax Code's questionnaire uses the permission channel with option IDs
+  // prefixed by `questionnaire:<requestId>:` (or `:<stepId>:` for multi-step
+  // forms) and a `...:cancel` rejection option.
+  const minimaxCancel = !kimi && !command
+    ? options.find(({ id }) => /^questionnaire:.+:cancel$/.test(id))
+    : undefined;
+  const minimaxPrefix = minimaxCancel?.id.slice(0, -":cancel".length);
+  const minimax = minimaxCancel !== undefined && minimaxPrefix !== undefined
+    && options.every(({ id }) =>
+      id === minimaxCancel.id
+      || (id !== minimaxCancel.id && id.startsWith(`${minimaxPrefix}:`)));
+  if (!kimi && !command && !minimax) return undefined;
+  const choices = minimax
+    ? options.filter(({ id }) => id !== minimaxCancel!.id)
+    : options.filter(({ id }) => kimi ? /^q\d+_opt_\d+$/.test(id) : /^option_\d+$/.test(id));
   if (!choices.length) return undefined;
   const prompt = typeof raw?.question === "string" ? raw.question : typeof tool?.title === "string" ? tool.title : "Choose an answer";
   const callId = typeof tool?.toolCallId === "string" ? tool.toolCallId : undefined;
   return { question: { id: "acp-choice", prompt, multiSelect: false, allowCustom: false, options: choices },
-    ...(callId ? { callId } : {}), skipId: options.find(({ id }) => /^q\d+_skip$/.test(id))?.id };
+    ...(callId ? { callId } : {}),
+    skipId: minimax ? minimaxCancel!.id : options.find(({ id }) => /^q\d+_skip$/.test(id))?.id };
 }
 
 export function acpChoiceResponse(question: UserQuestion, reply: UserQuestionReply, skipId?: string) {

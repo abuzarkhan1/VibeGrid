@@ -41,6 +41,7 @@ const LOGIN_RESOLVERS: Partial<
   grok: () => child.resolveGrokBinary(),
   fx: () => child.resolveFxBinary(),
   devin: () => child.resolveDevinBinary(),
+  minimax: () => child.resolveMinimaxBinary(),
 };
 
 const inflight = new Map<string, Promise<void>>();

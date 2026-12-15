@@ -27,6 +27,7 @@ export function isAntigravityConversationId(value: unknown): value is string {
 export function isTerminalConversationId(harness: HarnessId, value: unknown): value is string {
   if (typeof value !== "string") return false;
   if (harness === "antigravity" || harness === "kimi") return isAntigravityConversationId(value);
+  if (harness === "minimax") return /^mvs_[0-9a-f]{32}$/.test(value);
   if (harness === "commandcode") return /^vibegrid-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
   return false;
 }

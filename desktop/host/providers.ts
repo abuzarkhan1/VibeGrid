@@ -11,6 +11,7 @@ import * as antigravity from "../src/integrations/harness/providers/antigravity/
 import * as kimi from "../src/integrations/harness/providers/kimi/kimi";
 import * as commandcode from "../src/integrations/harness/providers/commandcode/commandcode";
 import * as devin from "../src/integrations/harness/providers/devin/devin";
+import * as minimax from "../src/integrations/harness/providers/minimax/minimax";
 import type {
   SendTurnInput,
   CompactContextInput,
@@ -25,6 +26,7 @@ import { generateCodexBranchName } from "../src/integrations/harness/providers/c
 import { generateClaudeBranchName } from "../src/integrations/harness/providers/claude/claudeGit";
 import { generateCursorSessionTitle } from "../src/integrations/harness/providers/cursor/cursorTitle";
 import { generateGrokSessionTitle } from "../src/integrations/harness/providers/grok/grokTitle";
+import { generateMinimaxSessionTitle } from "../src/integrations/harness/providers/minimax/minimaxTitle";
 import { generateOpenCodeSessionTitle } from "../src/integrations/harness/providers/opencode/opencodeTitle";
 import {
   generatePiSessionTitle,
@@ -177,6 +179,15 @@ export const hostProviders: Record<RemoteProvider, HostProvider> = {
       devin
         .waitForDevinSessionTitle(sessionId)
         .then((title) => (title ? { title, workItem: null } : null)),
+  },
+  minimax: {
+    send: minimax.sendMinimaxTurn,
+    cancel: minimax.cancelMinimaxTurn,
+    stop: minimax.forgetMinimaxSession,
+    bind: minimax.bindMinimaxSession,
+    approve: minimax.respondMinimaxApproval,
+    answer: minimax.respondMinimaxQuestion,
+    generateTitle: generateMinimaxSessionTitle,
   },
 };
 

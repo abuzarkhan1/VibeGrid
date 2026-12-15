@@ -58,6 +58,8 @@ pub const PROVIDERS: [Kind; 7] = [
 ///   data, config, cache and state cannot collide.
 /// - Kimi Code: `KIMI_CODE_HOME` relocates the data root including OAuth credentials.
 /// - MiniMax Code: `MINIMAX_DATA_DIR` (legacy `MAVIS_DATA_DIR`), auth under `<data>/auth`.
+///   `mcode acp` also reads a BYOK key from `MCODE_PROVIDER_API_KEY`; the older
+///   `MINIMAX_API_KEY` stays cleared for compatibility with existing wrappers.
 pub fn profile_env(
     kind: Kind,
 ) -> Option<(&'static [&'static str], &'static [&'static str])> {
@@ -90,7 +92,7 @@ pub fn profile_env(
         Kind::Kimi => Some((&["KIMI_CODE_HOME"], &["KIMI_API_KEY"])),
         Kind::Minimax => Some((
             &["MINIMAX_DATA_DIR", "MAVIS_DATA_DIR"],
-            &["MINIMAX_API_KEY"],
+            &["MINIMAX_API_KEY", "MCODE_PROVIDER_API_KEY"],
         )),
         _ => None,
     }

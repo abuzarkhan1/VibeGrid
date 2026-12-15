@@ -706,36 +706,70 @@ impl Protocol {
                                     .as_str()
                                     .is_some_and(|id| id.starts_with("option_"))
                             });
-                        if is_kimi || is_command {
+                        // MiniMax Code asks questionnaire steps over the permission
+                        // channel with option IDs prefixed by `questionnaire:<requestId>:`
+                        // (or `:<stepId>:`) and a trailing `...:cancel` rejection option.
+                        let minimax_cancel: Option<String> = options.iter().find_map(|o| {
+                            o["optionId"]
+                                .as_str()
+                                .filter(|id| {
+                                    id.starts_with("questionnaire:") && id.ends_with(":cancel")
+                                })
+                                .map(str::to_owned)
+                        });
+                        let is_minimax = !is_kimi
+                            && !is_command
+                            && minimax_cancel.as_deref().is_some_and(|cancel| {
+                                let Some(prefix) = cancel.strip_suffix(":cancel") else {
+                                    return false;
+                                };
+                                let scope = format!("{prefix}:");
+                                options.iter().all(|o| {
+                                    o["optionId"].as_str().is_some_and(|id| {
+                                        id == cancel || (id != cancel && id.starts_with(&scope))
+                                    })
+                                })
+                            });
+                        if is_kimi || is_command || is_minimax {
                             let choices: Vec<Value> = options
                                 .iter()
                                 .filter_map(|o| {
                                     let id = o["optionId"].as_str()?;
-                                    if (is_kimi && id.contains("_opt_"))
-                                        || (is_command && id.starts_with("option_"))
-                                    {
-                                        Some(json!({"id":id,"label":o["name"]}))
+                                    let keep = if is_minimax {
+                                        minimax_cancel.as_deref() != Some(id)
+                                    } else if is_kimi {
+                                        id.contains("_opt_")
                                     } else {
-                                        None
-                                    }
+                                        id.starts_with("option_")
+                                    };
+                                    keep.then(|| json!({"id":id,"label":o["name"]}))
                                 })
                                 .collect();
-                            let prompt = raw["question"]
-                                .as_str()
-                                .or_else(|| tool["title"].as_str())
-                                .unwrap_or("Choose an answer");
-                            let skip = options.iter().find_map(|o| {
-                                o["optionId"].as_str().filter(|id| id.ends_with("_skip"))
-                            });
-                            let payload = json!({"questions":[{"id":"acp-choice","question":prompt,"options":choices,"allowCustom":false}],"skipId":skip});
-                            self.question(
-                                v["id"].clone(),
-                                "acp-choice",
-                                payload,
-                                &mut events,
-                                stdin,
-                            )?;
-                            return Ok(events);
+                            if !choices.is_empty() {
+                                let prompt = raw["question"]
+                                    .as_str()
+                                    .or_else(|| tool["title"].as_str())
+                                    .unwrap_or("Choose an answer");
+                                let skip = if is_minimax {
+                                    minimax_cancel.clone()
+                                } else {
+                                    options.iter().find_map(|o| {
+                                        o["optionId"]
+                                            .as_str()
+                                            .filter(|id| id.ends_with("_skip"))
+                                            .map(str::to_owned)
+                                    })
+                                };
+                                let payload = json!({"questions":[{"id":"acp-choice","question":prompt,"options":choices,"allowCustom":false}],"skipId":skip});
+                                self.question(
+                                    v["id"].clone(),
+                                    "acp-choice",
+                                    payload,
+                                    &mut events,
+                                    stdin,
+                                )?;
+                                return Ok(events);
+                            }
                         }
                     }
                     let subject = request.get("subject").unwrap_or(request);
@@ -1691,13 +1725,18 @@ mod tests {
             let mut p = protocol(kind);
             p.acp.stage = Stage::Prompt;
             p.request.settings.access = AccessMode::FullAccess;
-            let options = if kind == Kind::Kimi {
-                json!([{"optionId":"q0_opt_0","name":"One","kind":"allow_once"},{"optionId":"q0_opt_1","name":"Two","kind":"allow_once"},{"optionId":"q0_skip","name":"Skip","kind":"reject_once"}])
+            let options = match kind {
+                Kind::Kimi => json!([{"optionId":"q0_opt_0","name":"One","kind":"allow_once"},{"optionId":"q0_opt_1","name":"Two","kind":"allow_once"},{"optionId":"q0_skip","name":"Skip","kind":"reject_once"}]),
+                Kind::Minimax => json!([{"optionId":"questionnaire:req:one","name":"One","kind":"allow_once"},{"optionId":"questionnaire:req:two","name":"Two","kind":"allow_once"},{"optionId":"questionnaire:req:cancel","name":"Cancel","kind":"reject_once"}]),
+                _ => json!([{"optionId":"option_0","name":"One","kind":"allow_once"},{"optionId":"option_1","name":"Two","kind":"allow_once"}]),
+            };
+            let params = if kind == Kind::Minimax {
+                json!({"toolCall":{"toolCallId":"req","title":"Choose","kind":"other"},"options":options})
             } else {
-                json!([{"optionId":"option_0","name":"One","kind":"allow_once"},{"optionId":"option_1","name":"Two","kind":"allow_once"}])
+                json!({"toolCall":{"title":"Choose","kind":"other","rawInput":{"question":"Choose","options":["One","Two"]}},"options":options})
             };
             let mut out = Vec::new();
-            let events = p.frame(json!({"id":99,"method":"session/request_permission","params":{"toolCall":{"title":"Choose","kind":"other","rawInput":{"question":"Choose","options":["One","Two"]}},"options":options}}), &mut out).unwrap();
+            let events = p.frame(json!({"id":99,"method":"session/request_permission","params":params}), &mut out).unwrap();
             assert!(events
                 .iter()
                 .any(|event| matches!(event, Event::Question(_))));
@@ -1712,13 +1751,48 @@ mod tests {
             .unwrap();
             assert_eq!(
                 last(&mut out)["result"]["outcome"]["optionId"],
-                if kind == Kind::Kimi {
-                    "q0_opt_1"
-                } else {
-                    "option_1"
+                match kind {
+                    Kind::Kimi => "q0_opt_1",
+                    Kind::Minimax => "questionnaire:req:two",
+                    _ => "option_1",
                 }
             );
         }
+    }
+    #[test]
+    fn minimax_questionnaire_skip_uses_cancel_option() {
+        let mut p = protocol(Kind::Minimax);
+        p.acp.stage = Stage::Prompt;
+        p.request.settings.access = AccessMode::FullAccess;
+        let mut out = Vec::new();
+        let events = p
+            .frame(
+                json!({"id":99,"method":"session/request_permission","params":{
+                    "toolCall":{"toolCallId":"req:step","title":"Pick a target","kind":"other"},
+                    "options":[
+                        {"optionId":"questionnaire:req:step:staging","name":"Staging","kind":"allow_once"},
+                        {"optionId":"questionnaire:req:step:prod","name":"Prod","kind":"allow_once"},
+                        {"optionId":"questionnaire:req:step:cancel","name":"Reply in chat instead","kind":"reject_once"}
+                    ]
+                }}),
+                &mut out,
+            )
+            .unwrap();
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::Question(_))));
+        p.respond(
+            Control {
+                id: "99".into(),
+                decision: Decision::Answer(vec![vec![]]),
+            },
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            last(&mut out)["result"]["outcome"]["optionId"],
+            "questionnaire:req:step:cancel"
+        );
     }
     #[test]
     fn new_acp_providers_refuse_unverified_safe_mode() {

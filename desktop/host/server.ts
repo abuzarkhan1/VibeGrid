@@ -69,6 +69,7 @@ import { discoverAntigravityModels } from "../src/integrations/harness/providers
 import { discoverKimiModels } from "../src/integrations/harness/providers/kimi/kimiCatalog";
 import { discoverCommandcodeModels } from "../src/integrations/harness/providers/commandcode/commandcodeCatalog";
 import { discoverDevinModels } from "../src/integrations/harness/providers/devin/devinCatalog";
+import { discoverMinimaxModels } from "../src/integrations/harness/providers/minimax/minimaxCatalog";
 import { setHarnessModels, type AgentModel } from "../src/features/sessions/model/models";
 import {
   resolveAntigravityBinary,
@@ -84,6 +85,7 @@ import {
   resolveOmpBinary,
   resolveOpenCodeBinary,
   resolvePiBinary,
+  resolveMinimaxBinary,
 } from "../src/integrations/harness/core/child";
 
 const exec = promisify(execFile);
@@ -103,6 +105,7 @@ const resolveBinary: Record<RemoteProvider, () => Promise<{ path: string }>> = {
   devin: () => resolveDevinBinary(),
   kimi: () => resolveKimiBinary(),
   commandcode: () => resolveCommandcodeBinary(),
+  minimax: () => resolveMinimaxBinary(),
 };
 // A 1 MiB text file can expand to 6 MiB when JSON escapes control characters.
 // Existing files.write sends both the original and replacement contents.
@@ -121,6 +124,7 @@ const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel
   devin: discoverDevinModels,
   kimi: discoverKimiModels,
   commandcode: discoverCommandcodeModels,
+  minimax: discoverMinimaxModels,
 };
 
 async function body(

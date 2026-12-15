@@ -19,6 +19,7 @@ const TEXT_HARNESSES: HarnessId[] = [
   "pi",
   "omp",
   "devin",
+  "minimax",
 ];
 
 /**
