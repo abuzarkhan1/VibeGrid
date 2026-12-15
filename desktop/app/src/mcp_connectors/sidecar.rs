@@ -633,6 +633,10 @@ mod tests {
                 while !serving.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
+                            // macOS inherits O_NONBLOCK from the listening socket,
+                            // so a fresh connection could read before the request
+                            // bytes arrive.
+                            let _ = stream.set_nonblocking(false);
                             let Some((headers, body)) = read_request(&stream) else {
                                 continue;
                             };
