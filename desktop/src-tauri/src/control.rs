@@ -16,6 +16,7 @@ use crate::control_cli::{
     exit_code_for_code, CODE_FORBIDDEN, CODE_RUN_ERROR, CODE_TIMEOUT, CODE_UNAUTHORIZED,
     CODE_VALIDATION,
 };
+use crate::fs::canonical_path;
 
 const APP_TURN_INACTIVE: &str = "VibeGrid app access is inactive. Use /operator once in this thread to enable it, then call the CLI during an active agent turn. Retrying this request now will not enable access.";
 const DEFAULT_HEADLESS_TIMEOUT_SECS: u64 = 3600;
@@ -389,6 +390,17 @@ fn paths_overlap(a: &str, b: &str) -> bool {
 /** Windows paths compare case-insensitively; POSIX paths must retain case. */
 fn comparison_path(path: &Path) -> String {
     let value = path.to_string_lossy().replace('\\', "/");
+    let value = if cfg!(windows) {
+        if let Some(rest) = value.strip_prefix("//?/UNC/") {
+            format!("//{rest}")
+        } else if let Some(rest) = value.strip_prefix("//?/") {
+            rest.to_string()
+        } else {
+            value
+        }
+    } else {
+        value
+    };
     if cfg!(windows) {
         value.to_lowercase()
     } else {
@@ -408,8 +420,8 @@ fn reject_parent_dir(path: &Path, label: &str) -> Result<(), String> {
 
 fn canonical_directory(value: &Path, label: &str) -> Result<PathBuf, String> {
     reject_parent_dir(value, label)?;
-    let canonical = std::fs::canonicalize(value)
-        .map_err(|error| format!("{label} {}: {error}", value.display()))?;
+    let canonical =
+        canonical_path(value).map_err(|error| format!("{label} {}: {error}", value.display()))?;
     if !canonical.is_dir() {
         return Err(format!(
             "{label} {} is not a directory",
@@ -441,9 +453,8 @@ fn validate_workspace_root(value: &Path) -> Result<PathBuf, String> {
     let canonical = canonical_directory(value, "Workspace path")?;
     if let Ok(trees) = crate::worktrees::list(&canonical) {
         if let Some(main) = trees.first().filter(|tree| tree.is_main) {
-            let main_path = Path::new(&main.path)
-                .canonicalize()
-                .unwrap_or_else(|_| PathBuf::from(&main.path));
+            let main_path =
+                canonical_path(Path::new(&main.path)).unwrap_or_else(|_| PathBuf::from(&main.path));
             let managed = crate::worktrees::managed_root_for_checkout(&canonical);
             let is_checkout_root = same_path_key(&main_path, &canonical)
                 || trees.iter().any(|tree| {
@@ -547,7 +558,7 @@ fn resolve_write_path(value: &str) -> Result<PathBuf, String> {
         );
         existing = existing.parent().ok_or("Invalid write path")?;
     }
-    let mut resolved = std::fs::canonicalize(existing).map_err(|e| e.to_string())?;
+    let mut resolved = canonical_path(existing).map_err(|e| e.to_string())?;
     for part in missing.into_iter().rev() {
         resolved.push(part);
     }
@@ -1626,7 +1637,7 @@ fn create_worker_scratch() -> Result<PathBuf, String> {
         builder
     };
     builder.create(&path).map_err(|e| e.to_string())?;
-    std::fs::canonicalize(path).map_err(|e| e.to_string())
+    canonical_path(&path).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -1646,7 +1657,7 @@ pub fn control_authorize_turn(
 ) -> Result<(), String> {
     let workdir = crate::fs::expand_home(&cwd);
     reject_parent_dir(&workdir, "Working directory")?;
-    let cwd_path = std::fs::canonicalize(&workdir)
+    let cwd_path = canonical_path(&workdir)
         .map_err(|e| format!("Working directory {}: {e}", workdir.display()))?;
     if !cwd_path.is_dir() {
         return Err(format!(
@@ -1794,7 +1805,7 @@ fn resolve_scope(root: &Path, value: &str) -> Result<String, String> {
     {
         return Err("Write scopes must be project-relative paths without '..'".into());
     }
-    let root = std::fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let root = canonical_path(root).map_err(|e| e.to_string())?;
     let mut existing = root.join(path);
     let mut missing = Vec::new();
     while !existing.exists() {
@@ -1803,7 +1814,7 @@ fn resolve_scope(root: &Path, value: &str) -> Result<String, String> {
             return Err("Invalid scope".into());
         }
     }
-    existing = std::fs::canonicalize(existing).map_err(|e| e.to_string())?;
+    existing = canonical_path(&existing).map_err(|e| e.to_string())?;
     if !existing.starts_with(&root) {
         return Err("Write scope points outside the project".into());
     }
@@ -2291,7 +2302,7 @@ mod tests {
         let inside = root.join("src/new.ts");
         assert_eq!(
             resolve_write_path_in_roots(&inside.to_string_lossy(), Some(&root_str), None).unwrap(),
-            root.canonicalize().unwrap().join("src/new.ts")
+            canonical_path(&root).unwrap().join("src/new.ts")
         );
         // Traversal is rejected even when it would resolve back inside.
         let traversal = format!("{root_str}/../outside/secret.txt");
@@ -2377,11 +2388,11 @@ mod tests {
         // Only the project root or a registered worktree may be an orchestration root.
         assert_eq!(
             validate_workspace_root(&root).unwrap(),
-            root.canonicalize().unwrap()
+            canonical_path(&root).unwrap()
         );
         assert_eq!(
             validate_workspace_root(&tree_a).unwrap(),
-            tree_a.canonicalize().unwrap()
+            canonical_path(&tree_a).unwrap()
         );
         assert!(validate_workspace_root(&root.join("src"))
             .unwrap_err()
@@ -2392,8 +2403,8 @@ mod tests {
 
         // Workers may use the lead checkout or a managed worktree, never an
         // external worktree, another repo, or a symlink escape.
-        let tree_a_canonical = tree_a.canonicalize().unwrap();
-        let tree_b_canonical = tree_b.canonicalize().unwrap();
+        let tree_a_canonical = canonical_path(&tree_a).unwrap();
+        let tree_b_canonical = canonical_path(&tree_b).unwrap();
         assert_eq!(
             validate_worker_workspace(&root, &tree_a, &[]).unwrap(),
             tree_a_canonical
@@ -2417,8 +2428,8 @@ mod tests {
             );
         }
 
-        let root_canonical = root.canonicalize().unwrap();
-        let external_canonical = external.canonicalize().unwrap();
+        let root_canonical = canonical_path(&root).unwrap();
+        let external_canonical = canonical_path(&external).unwrap();
         let mut inner = Inner::default();
         let root_key = comparison_path(&root_canonical);
         inner.grants.insert(
@@ -2525,8 +2536,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(grant.run_id, "run-1");
-        assert_eq!(grant.workspace, root.canonicalize().unwrap());
-        assert_eq!(grant.extra_roots, vec![extra.canonicalize().unwrap()]);
+        assert_eq!(grant.workspace, canonical_path(&root).unwrap());
+        assert_eq!(grant.extra_roots, vec![canonical_path(&extra).unwrap()]);
         assert_eq!(grant.actions.len(), 12);
         assert_eq!(grant.token.len(), 64);
         assert_eq!(grant.host, None);
@@ -2632,7 +2643,7 @@ mod tests {
             now,
         )
         .unwrap();
-        assert_eq!(managed_tree.workspace, tree_a.canonicalize().unwrap());
+        assert_eq!(managed_tree.workspace, canonical_path(&tree_a).unwrap());
 
         // Only orchestration actions may be granted; empty sets are rejected.
         for actions in [
@@ -2693,8 +2704,8 @@ mod tests {
             Grant {
                 window: "main".into(),
                 session: "lead".into(),
-                cwd: comparison_path(&root.canonicalize().unwrap()),
-                root: root.canonicalize().unwrap(),
+                cwd: comparison_path(&canonical_path(&root).unwrap()),
+                root: canonical_path(&root).unwrap(),
                 extra_roots: Vec::new(),
                 token: "lead-token".into(),
             },
@@ -2829,9 +2840,9 @@ mod tests {
         );
         let extra = base.join("extra");
         std::fs::create_dir_all(&extra).unwrap();
-        let root_canonical = root.canonicalize().unwrap();
-        let extra_canonical = extra.canonicalize().unwrap();
-        let tree_a_canonical = tree_a.canonicalize().unwrap();
+        let root_canonical = canonical_path(&root).unwrap();
+        let extra_canonical = canonical_path(&extra).unwrap();
+        let tree_a_canonical = canonical_path(&tree_a).unwrap();
 
         let mut inner = Inner::default();
         let now = Instant::now();
@@ -3250,11 +3261,11 @@ mod tests {
             Some("run-short"),
             &root.to_string_lossy(),
             None,
-            Duration::from_millis(30),
+            Duration::from_millis(500),
         )
         .unwrap();
         test_support::attach_worker(&inner, "run-short", "worker-short", None, None).unwrap();
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(700));
         let expired = test_support::send_raw(
             &host.endpoint,
             request(&short.token, "headless", "list", json!({})),
@@ -3298,7 +3309,7 @@ mod tests {
         // Attached grants route to the lead's window; revoking them keeps the
         // lead grant, while closing the window revokes attached headless runs.
         let lead_inner = test_support::new_inner();
-        let root_canonical = root.canonicalize().unwrap();
+        let root_canonical = canonical_path(&root).unwrap();
         test_support::insert_lead(
             &lead_inner,
             "lead-run",

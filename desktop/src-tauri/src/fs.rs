@@ -3067,7 +3067,7 @@ fn git_locate_file(path: &Path) -> Result<Option<GitFileLocation>, String> {
     }
     // Canonicalize parents rather than the file: deleted files still have a
     // location, and a tracked symlink belongs to the checkout holding the link.
-    let directory = std::fs::canonicalize(parent).map_err(|e| e.to_string())?;
+    let directory = canonical_path(parent).map_err(|e| e.to_string())?;
     let actual = directory.join(path.strip_prefix(parent).map_err(|e| e.to_string())?);
     let output = git_cmd()
         .args(["-C"])
@@ -3085,7 +3085,7 @@ fn git_locate_file(path: &Path) -> Result<Option<GitFileLocation>, String> {
     }
     let top = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
     let top = Path::new(top.trim_end_matches(['\r', '\n']));
-    let repo = std::fs::canonicalize(top).map_err(|e| e.to_string())?;
+    let repo = canonical_path(top).map_err(|e| e.to_string())?;
     let relative = actual.strip_prefix(&repo).map_err(|e| e.to_string())?;
     Ok(Some(GitFileLocation {
         // Git supplies a usable Windows path without canonicalize's verbatim prefix.
@@ -3100,7 +3100,7 @@ fn git_selected_paths(root: &Path, paths: &[String]) -> Result<Vec<String>, Stri
     if paths.is_empty() {
         return Err("Select at least one file".into());
     }
-    let canonical_root = std::fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let canonical_root = canonical_path(root).map_err(|e| e.to_string())?;
     let mut selected = Vec::new();
     for path in paths {
         let relative = path_to_js(Path::new(path));
@@ -3126,7 +3126,7 @@ fn git_selected_paths(root: &Path, paths: &[String]) -> Result<Vec<String>, Stri
         };
         let location = git_locate_file(&canonical_root.join(&relative))?
             .ok_or("Selected file is outside Git")?;
-        if std::fs::canonicalize(&location.root).map_err(|e| e.to_string())? != canonical_root {
+        if canonical_path(Path::new(&location.root)).map_err(|e| e.to_string())? != canonical_root {
             return Err("Selected files must belong to this repository".into());
         }
         let tracked = git_output(
@@ -5813,6 +5813,26 @@ pub(crate) fn expand_home(path: &str) -> PathBuf {
         }
     }
     PathBuf::from(path)
+}
+
+/// Canonicalize a path without the Windows verbatim prefix (`\\?\`) that
+/// Git and other command-line tools reject.
+pub(crate) fn canonical_path(path: &Path) -> std::io::Result<PathBuf> {
+    let canonical = std::fs::canonicalize(path)?;
+    Ok(strip_windows_verbatim(canonical))
+}
+
+fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(text) = path.to_str() {
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path
 }
 
 pub(crate) fn path_to_js(path: &Path) -> String {

@@ -4,7 +4,9 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::fs::{expand_home, git_checked, git_diff_files_for, path_to_js, resolve_repo_path};
+use crate::fs::{
+    canonical_path, expand_home, git_checked, git_diff_files_for, path_to_js, resolve_repo_path,
+};
 use crate::session_store::SessionStore;
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -80,8 +82,8 @@ pub(crate) fn list(root: &Path) -> Result<Vec<Worktree>, String> {
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    let a = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
-    let b = b.canonicalize().unwrap_or_else(|_| b.to_path_buf());
+    let a = canonical_path(a).unwrap_or_else(|_| a.to_path_buf());
+    let b = canonical_path(b).unwrap_or_else(|_| b.to_path_buf());
     if cfg!(windows) {
         a.to_string_lossy()
             .eq_ignore_ascii_case(&b.to_string_lossy())
@@ -91,8 +93,8 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 pub(crate) fn contains_working_dir(root: &Path, cwd: &Path) -> bool {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let root = canonical_path(root).unwrap_or_else(|_| root.to_path_buf());
+    let cwd = canonical_path(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     if cfg!(windows) {
         let root = path_to_js(&root).to_lowercase();
         let cwd = path_to_js(&cwd).to_lowercase();
@@ -146,8 +148,7 @@ fn managed_root(root: &Path) -> Result<PathBuf, String> {
         .first()
         .filter(|tree| tree.is_main)
         .ok_or("No main working copy found")?;
-    let main_path = Path::new(&main.path)
-        .canonicalize()
+    let main_path = canonical_path(Path::new(&main.path))
         .map_err(|error| format!("Main working copy {}: {error}", main.path))?;
     let managed = default_root(&main_path);
     if let Ok(meta) = std::fs::symlink_metadata(&managed) {
@@ -164,16 +165,16 @@ fn managed_root(root: &Path) -> Result<PathBuf, String> {
 /// Canonical managed worktree root for `checkout`, or `None` when the folder
 /// is not a Git checkout or the managed root does not exist yet.
 pub(crate) fn managed_root_for_checkout(checkout: &Path) -> Option<PathBuf> {
-    let checkout = checkout.canonicalize().ok()?;
+    let checkout = canonical_path(checkout).ok()?;
     let managed = managed_root(&checkout).ok()?;
-    let canonical = managed.canonicalize().ok()?;
+    let canonical = canonical_path(&managed).ok()?;
     canonical.is_dir().then_some(canonical)
 }
 
 /// True when `candidate` is a registered linked worktree root inside this
 /// repository's managed worktree root.
 pub(crate) fn is_managed_worktree(checkout: &Path, candidate: &Path) -> bool {
-    let Ok(candidate) = candidate.canonicalize() else {
+    let Ok(candidate) = canonical_path(candidate) else {
         return false;
     };
     let Some(managed) = managed_root_for_checkout(checkout) else {
@@ -383,8 +384,7 @@ fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Workt
         return Err("This branch already has a working copy. Select it from the picker.".into());
     }
     let main = trees.first().ok_or("No working copies found")?;
-    let main_path = Path::new(&main.path)
-        .canonicalize()
+    let main_path = canonical_path(Path::new(&main.path))
         .map_err(|error| format!("Main working copy {}: {error}", main.path))?;
     let parent = default_root(&main_path);
     let slug: String = branch
@@ -427,7 +427,7 @@ fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Workt
         ],
     )?;
     std::fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
-    let parent = parent.canonicalize().map_err(|e| e.to_string())?;
+    let parent = canonical_path(&parent).map_err(|e| e.to_string())?;
     if parent != default_root(&main_path) {
         return Err(format!(
             "Managed worktree root {} resolves outside the expected location.",
@@ -462,8 +462,7 @@ fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Workt
         .ok_or_else(|| {
             "Worktree created, but could not be found. Refresh the working copies.".to_string()
         })?;
-    let created = Path::new(&tree.path)
-        .canonicalize()
+    let created = canonical_path(Path::new(&tree.path))
         .map_err(|error| format!("Created worktree {}: {error}", tree.path))?;
     if !strictly_inside(&parent, &created) {
         return Err(format!(
@@ -602,8 +601,7 @@ fn create_seeded(root: &Path, branch: &str) -> Result<Worktree, String> {
         .into_iter()
         .find(|tree| tree.branch.as_deref() == Some(branch))
     {
-        let tree_path = Path::new(&tree.path)
-            .canonicalize()
+        let tree_path = canonical_path(Path::new(&tree.path))
             .map_err(|error| format!("Worktree {}: {error}", tree.path))?;
         if !strictly_inside(&managed, &tree_path) {
             return Err(format!(
@@ -711,9 +709,8 @@ fn removal_target(root: &Path, path: &Path) -> Result<Worktree, String> {
         return Err("Create a branch for this detached worktree before deleting it.".into());
     }
     let managed = managed_root(root)?;
-    let tree_path = Path::new(&tree.path)
-        .canonicalize()
-        .unwrap_or_else(|_| PathBuf::from(&tree.path));
+    let tree_path =
+        canonical_path(Path::new(&tree.path)).unwrap_or_else(|_| PathBuf::from(&tree.path));
     if !strictly_inside(&managed, &tree_path) {
         return Err(format!(
             "This worktree is outside the managed worktree root {}. Only worktrees under that folder can be removed here; remove external worktrees with Git.",
@@ -1293,7 +1290,7 @@ mod tests {
     #[test]
     fn removal_preserves_shared_archived_and_direct_sessions() {
         let repo = repo();
-        let root = repo.0.join("repo").canonicalize().unwrap();
+        let root = canonical_path(&repo.0.join("repo")).unwrap();
         let tree = create(&root, "feature", "main", false).unwrap();
         let path = Path::new(&tree.path);
         let store = SessionStore::open_in_memory().unwrap();
@@ -1669,7 +1666,7 @@ mod tests {
         let root = repo.0.join("repo");
         let tree = create(&root, "feature/confined", "main", false).unwrap();
         let managed = managed_root(&root).unwrap();
-        let tree_path = Path::new(&tree.path).canonicalize().unwrap();
+        let tree_path = canonical_path(Path::new(&tree.path)).unwrap();
         assert!(strictly_inside(&managed, &tree_path));
         assert!(is_managed_worktree(&root, &tree_path));
         assert!(!is_managed_worktree(&root, &root));
