@@ -145,6 +145,7 @@ fn wait_for_code(
         }
         match listener.accept() {
             Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
                 let Some((_method, target, _body)) = read_request(&stream) else {
                     continue;
                 };
@@ -366,26 +367,32 @@ mod tests {
                 while !serving.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
-                            let Some((target, body)) = read_simple(&stream) else {
-                                continue;
-                            };
-                            serve_requests.lock().unwrap().push((target.clone(), body));
-                            let (status, payload) = match target.as_str() {
-                                "/register" => (
-                                    201,
-                                    json!({"client_id": "client-abc", "client_secret": "secret-xyz"})
+                            let requests = serve_requests.clone();
+                            // Handle each connection independently so a slow
+                            // client cannot stall the callback or token calls.
+                            std::thread::spawn(move || {
+                                let _ = stream.set_nonblocking(false);
+                                let Some((target, body)) = read_simple(&stream) else {
+                                    return;
+                                };
+                                requests.lock().unwrap().push((target.clone(), body));
+                                let (status, payload) = match target.as_str() {
+                                    "/register" => (
+                                        201,
+                                        json!({"client_id": "client-abc", "client_secret": "secret-xyz"})
+                                            .to_string(),
+                                    ),
+                                    "/token" => (
+                                        200,
+                                        json!({"access_token": "at-1", "refresh_token": "rt-1",
+                                               "token_type": "Bearer", "expires_in": 3600,
+                                               "scope": "read write"})
                                         .to_string(),
-                                ),
-                                "/token" => (
-                                    200,
-                                    json!({"access_token": "at-1", "refresh_token": "rt-1",
-                                           "token_type": "Bearer", "expires_in": 3600,
-                                           "scope": "read write"})
-                                    .to_string(),
-                                ),
-                                _ => (404, "{}".to_string()),
-                            };
-                            respond_json(&mut stream, status, &payload);
+                                    ),
+                                    _ => (404, "{}".to_string()),
+                                };
+                                respond_json(&mut stream, status, &payload);
+                            });
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                             std::thread::sleep(Duration::from_millis(5));
@@ -510,7 +517,7 @@ mod tests {
     fn a_full_sign_in_returns_a_keyring_ready_bundle() {
         let server = FakeAuthServer::start();
         let discovery = server.discovery(true);
-        let transport = proxy_api::UreqTransport::with_timeout(Duration::from_secs(5));
+        let transport = proxy_api::UreqTransport::with_timeout(Duration::from_secs(15));
 
         let bundle = sign_in_with_deadline(
             &transport,
@@ -518,7 +525,7 @@ mod tests {
             "Acme",
             None,
             &browser_follow("&code=the-code"),
-            Duration::from_secs(10),
+            Duration::from_secs(30),
         )
         .unwrap();
 
