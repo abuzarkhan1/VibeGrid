@@ -282,6 +282,20 @@ fn handle(stream: &mut TcpStream, inner: &Arc<Mutex<Inner>>) -> Result<Reply, Fa
     if !streaming && path != "/v1/tool" && path != "/v1/connector" {
         return Err((404, "Unknown endpoint".into()));
     }
+    // Consume the body before any rejection so closing the socket cannot reset
+    // the connection before the client reads the error response (Windows).
+    let mut body = Vec::new();
+    if !streaming {
+        if content_length > MAX_BODY_BYTES {
+            return Err((413, "Request body is too large".into()));
+        }
+        body.resize(content_length, 0);
+        if content_length > 0 {
+            reader
+                .read_exact(&mut body)
+                .map_err(|_| (400, "Could not read the body".to_string()))?;
+        }
+    }
 
     let token = header("authorization")
         .and_then(|value| value.strip_prefix("Bearer "))
@@ -333,15 +347,6 @@ fn handle(stream: &mut TcpStream, inner: &Arc<Mutex<Inner>>) -> Result<Reply, Fa
         }));
     }
 
-    if content_length > MAX_BODY_BYTES {
-        return Err((413, "Request body is too large".into()));
-    }
-    let mut body = vec![0u8; content_length];
-    if content_length > 0 {
-        reader
-            .read_exact(&mut body)
-            .map_err(|_| (400, "Could not read the body".to_string()))?;
-    }
     let request: Value =
         serde_json::from_slice(&body).map_err(|_| (400, "Invalid JSON body".to_string()))?;
 
