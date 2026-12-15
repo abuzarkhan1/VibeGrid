@@ -18,6 +18,7 @@
 - Saving a file detects changes made on disk and asks before overwriting.
 - Browser pane geometry errors no longer appear after a tab closes.
 - Linux window discovery uses the XQueryTree success convention correctly.
+- In-app update downloads show a floating progress popup with a circular ring in the rail, replacing the inline sidebar row.
 
 ## [0.17.7] - 2026-12-13
 

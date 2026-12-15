@@ -99,7 +99,7 @@ import { ProjectDot } from "../../features/projects/ui/ProjectDot";
 import { RailAction } from "./RailAction";
 import { useRailTooltip } from "./RailTooltip";
 import { DevModeSlot, TabVisitNav } from "./TitleBar";
-import { SidebarUpdateFooter } from "./SidebarUpdate";
+import { SidebarUpdateFooter, UpdateRailProgress } from "./SidebarUpdate";
 import type { InstalledUpdate } from "../model/updateNotice";
 import { SettingsNav } from "./SettingsRail";
 import { Shimmer } from "../../shared/ui/Shimmer";
@@ -783,6 +783,7 @@ export function ProjectRail({
           {...railTooltip.handlers}
           className="flex w-12 shrink-0 flex-col items-center border-r border-stroke"
         >
+          <UpdateRailProgress className="mt-2 shrink-0" />
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="flex flex-col items-center gap-1.5 px-1.5 py-2">
               <RailAction

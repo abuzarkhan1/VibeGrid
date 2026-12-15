@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { runUpdateFlow } from "../model/updater";
 import { AppUpdateDialog } from "./AppUpdateDialog";
-import { SidebarUpdateFooter } from "./SidebarUpdate";
+import { SidebarUpdateFooter, UpdateRailProgress } from "./SidebarUpdate";
 
 const { download, events } = vi.hoisted(() => ({
   download: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock("../../features/telemetry/telemetry", () => ({ trackFeatureAction: vi.fn
 vi.mock("../../features/settings/model/sounds", () => ({ announceUpdateAvailable: vi.fn() }));
 vi.mock("../../platform/tauri/diagnostics", () => ({ recordDiagnostic: vi.fn() }));
 
-it("shows the themed manual prompt and continues the same update in the sidebar", async () => {
+it("shows the themed manual prompt and hands the download to the floating rail popup", async () => {
   let finish!: () => void;
   download.mockImplementation(() => {
     events.emit({ payload: { currentVersion: "0.17.2", version: "0.17.3", revision: 1, phase: "downloading", progress: 42 } });
@@ -47,7 +47,7 @@ it("shows the themed manual prompt and continues the same update in the sidebar"
   document.body.append(host);
   const root = createRoot(host);
   try {
-    await act(async () => { root.render(createElement(Fragment, null, createElement(SidebarUpdateFooter), createElement(AppUpdateDialog))); });
+    await act(async () => { root.render(createElement(Fragment, null, createElement(SidebarUpdateFooter), createElement(UpdateRailProgress), createElement(AppUpdateDialog))); });
     await act(async () => { await runUpdateFlow(true); });
     let dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain("VibeGrid 0.17.3 is available");
@@ -70,9 +70,9 @@ it("shows the themed manual prompt and continues the same update in the sidebar"
     expect(install).toBeDefined();
 
     await act(async () => { install?.click(); });
-    expect(document.querySelector('[role="dialog"] [role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("42");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("42");
-    expect(host.textContent).toContain("42%");
+    expect(host.textContent).toContain("Downloading 42%");
 
     await act(async () => { finish(); });
     expect(host.textContent).toContain("Restarting VibeGrid");

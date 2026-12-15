@@ -13,7 +13,7 @@ vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
 vi.mock("../../features/source-control/hooks/useGitFileStatuses", () => ({
   useGitFileStatuses: () => ({ files: new Map(), dirs: new Map() }),
 }));
-vi.mock("./SidebarUpdate", () => ({ SidebarUpdateFooter: () => null }));
+vi.mock("./SidebarUpdate", () => ({ SidebarUpdateFooter: () => null, UpdateRailProgress: () => null }));
 vi.mock("../../features/files/ui/FileTree", () => ({
   FileTree: () => createElement("div"),
 }));

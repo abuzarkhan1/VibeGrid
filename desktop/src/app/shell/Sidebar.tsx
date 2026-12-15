@@ -204,7 +204,7 @@ import {
   upcomingReminderSessionIds,
   type SessionReminder,
 } from "../../features/sessions/model/sessionReminders";
-import { SidebarUpdateFooter } from "./SidebarUpdate";
+import { SidebarUpdateFooter, UpdateRailProgress } from "./SidebarUpdate";
 import { SourceControl } from "../../features/source-control/ui/SourceControl";
 import { WorkingTreeDiffSurface } from "../../features/source-control/ui/workingTreeDiffSurface";
 import { DockTerminalPane } from "../../features/terminal/ui/DockTerminalPane";
@@ -3108,6 +3108,7 @@ function CompactProjectRail({
         data-compact-rail-actions
         className="flex w-full shrink-0 flex-col items-center gap-1.5 py-1.5"
       >
+        <UpdateRailProgress />
         <CompactRailAction
           label="New session"
           icon={Plus}

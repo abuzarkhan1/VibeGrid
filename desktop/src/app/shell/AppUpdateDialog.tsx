@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useDialogFocusScope } from "../../shared/hooks/useDialogFocusScope";
 import { LAYER } from "../../shared/lib/layers";
-import { UpdateProgress } from "./SidebarUpdate";
+import { updateProgressLabel } from "./SidebarUpdate";
 import { SecondaryButton } from "../../shared/ui/SecondaryButton";
 import {
   dismissUpdateDialog,
@@ -49,6 +49,7 @@ function UpdatePanel({ snapshot }: { snapshot: UpdaterSnapshot }) {
     description = packageManaged ? packageManagerHint(packageManaged) : unavailable;
   } else if (inProgress) {
     title = "Update in progress";
+    description = updateProgressLabel(snapshot);
   }
 
   return createPortal(
@@ -78,7 +79,6 @@ function UpdatePanel({ snapshot }: { snapshot: UpdaterSnapshot }) {
             </p>
           )}
         </div>
-        {inProgress && <UpdateProgress snapshot={snapshot} />}
         {phase === "available" && notes && (
           <p className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-stroke p-2 text-[12px] text-content/80">
             {notes}
@@ -98,7 +98,16 @@ function UpdatePanel({ snapshot }: { snapshot: UpdaterSnapshot }) {
             <button
               type="button"
               className="rounded-md bg-accent/15 px-3 py-1.5 text-[12px] font-medium text-content hover:bg-accent/25"
-              onClick={() => void (canInstall ? installPendingUpdate() : runUpdateFlow(true))}
+              onClick={() => {
+                if (canInstall) {
+                  // Hand progress over to the floating rail popup so the
+                  // download continues behind the app instead of a modal.
+                  dismissUpdateDialog();
+                  void installPendingUpdate();
+                } else {
+                  void runUpdateFlow(true);
+                }
+              }}
             >
               {restartRequired ? "Restart" : failed ? "Try again" : "Download and restart"}
             </button>
