@@ -1,8 +1,7 @@
 name: Desktop builds
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read
