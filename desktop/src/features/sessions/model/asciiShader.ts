@@ -5,6 +5,19 @@
 // stepping between neighbours instead of crossfading, and the fragment shader
 // only samples that glyph from an atlas rasterised at the cell's device size.
 
+import {
+  ASCII_RIPPLE_BAND_PX,
+  ASCII_RIPPLE_LIFETIME_MS,
+  ASCII_RIPPLE_REACH_PX,
+  ASCII_RIPPLE_SPEED_PX_PER_MS,
+  ASCII_RIPPLE_STRENGTH,
+  ASCII_RIPPLE_TROUGH_LAG_PX,
+  ASCII_RIPPLE_TROUGH_STRENGTH,
+  ASCII_RIPPLE_WOBBLE_PX,
+  MAX_ASCII_RIPPLES,
+  type AsciiRipple,
+} from "./asciiRipple";
+
 /**
  * Glyph ramp ordered from least ink to most; a leading space leaves dim cells
  * empty. Punctuation, digits and brackets carry the shading, so the field reads
@@ -35,9 +48,9 @@ export const UNIFORM_NAMES = [
   "uAtlas",
   "uTile",
   "uTilePad",
-  "uPointer",
-  "uPointerAmount",
-  "uGlowRadius",
+  "uPixelRatio",
+  "uRipples",
+  "uRipplePhaseB",
   "uClearCenter",
   "uClearRadii",
   "uClearing",
@@ -53,7 +66,7 @@ export const UNIFORM_NAMES = [
   "uFaint",
   "uBright",
   "uAccent",
-  "uGlowTint",
+  "uHighlight",
   "uGlyphs",
 ] as const;
 
@@ -69,9 +82,9 @@ uniform float uGlyphCount;
 uniform vec2 uAtlas;
 uniform vec2 uTile;
 uniform float uTilePad;
-uniform vec2 uPointer;
-uniform float uPointerAmount;
-uniform float uGlowRadius;
+uniform float uPixelRatio;
+uniform vec4 uRipples[${MAX_ASCII_RIPPLES}];
+uniform float uRipplePhaseB[${MAX_ASCII_RIPPLES}];
 uniform vec2 uClearCenter;
 uniform vec2 uClearRadii;
 uniform float uClearing;
@@ -87,7 +100,7 @@ uniform float uEdgeFade;
 uniform vec3 uFaint;
 uniform vec3 uBright;
 uniform vec3 uAccent;
-uniform vec3 uGlowTint;
+uniform vec3 uHighlight;
 
 flat out vec3 vColor;
 flat out float vAlpha;
@@ -201,11 +214,36 @@ void main() {
 
   vec2 p = (cellCenter - 0.5 * uRes) / uRes.y * uScale;
 
-  // The pointer bends the bands around itself and lights up nearby glyphs.
-  vec2 rel = cellCenter - uPointer;
-  float pdist = length(rel);
-  float rippleReach = exp(-(pdist * pdist) / (9.68 * uGlowRadius * uGlowRadius)) * uPointerAmount;
-  p += (rel / max(pdist, 1.0)) * sin(pdist * 0.05 - uTime * 3.0) * rippleReach * 0.1;
+  // Click ripples match Synara's EmptyChatBackdrop: a wobbling crest brightens
+  // nearby glyphs and a trailing trough dims them.
+  float rippleCrest = 0.0;
+  float rippleTrough = 0.0;
+  vec2 cellCss = vec2(cellCenter.x, uRes.y - cellCenter.y) / uPixelRatio;
+  for (int i = 0; i < ${MAX_ASCII_RIPPLES}; i++) {
+    vec4 ripple = uRipples[i];
+    float age = ripple.z;
+    if (age < 0.0 || age >= ${ASCII_RIPPLE_LIFETIME_MS}.0) continue;
+    vec2 rel = cellCss - ripple.xy;
+    float distance = length(rel);
+    float radius = age * ${ASCII_RIPPLE_SPEED_PX_PER_MS};
+    if (abs(distance - radius) > ${ASCII_RIPPLE_REACH_PX}.0) continue;
+    float angle = atan(rel.y, rel.x);
+    float wobble =
+      ${ASCII_RIPPLE_WOBBLE_PX}.0 *
+      (0.6 * sin(angle * 3.0 + ripple.w + age / 400.0) +
+        0.4 * sin(angle * 5.0 + uRipplePhaseB[i]));
+    float offset = (distance + wobble - radius) / ${ASCII_RIPPLE_BAND_PX}.0;
+    float troughOffset =
+      offset + ${ASCII_RIPPLE_TROUGH_LAG_PX}.0 / ${ASCII_RIPPLE_BAND_PX}.0;
+    float life = 1.0 - age / ${ASCII_RIPPLE_LIFETIME_MS}.0;
+    float fade = life * life;
+    rippleCrest += exp(-offset * offset) * fade;
+    rippleTrough += exp(-troughOffset * troughOffset) * fade;
+  }
+  float rippleDelta =
+    ${ASCII_RIPPLE_STRENGTH} * rippleCrest -
+    ${ASCII_RIPPLE_TROUGH_STRENGTH} * rippleTrough;
+  float rippleLit = min(1.0, rippleCrest * 1.4);
 
   float n = field(p, uTime);
   // Lift the field so mid-tones carry ink, then stretch its range.
@@ -218,9 +256,8 @@ void main() {
   calm = 0.5 + (calm - 0.5) * 0.8;
   n *= smoothstep(mix(0.50, 0.26, uDensity), mix(0.70, 0.46, uDensity), calm);
 
-  // The pointer brightens the characters near it.
-  float glow = exp(-(pdist * pdist) / (2.0 * uGlowRadius * uGlowRadius)) * uPointerAmount;
-  n = clamp(n + glow * 0.34, 0.0, 1.0);
+  // A click ripple adds density on its crest and removes it in its trough.
+  n = clamp(n + rippleDelta, 0.0, 1.0);
 
   // Empty ellipse behind the landing copy; the field returns gradually around it.
   vec2 q = (cellCenter - uClearCenter) / max(uClearRadii, vec2(1.0));
@@ -272,7 +309,7 @@ void main() {
 
   vec3 color = mix(uFaint, uBright, smoothstep(0.35, 0.95, colorN));
   color = mix(color, uAccent, smoothstep(0.70, 1.0, colorN) * 0.55);
-  color = mix(color, uGlowTint, clamp(glow, 0.0, 1.0) * 0.5);
+  color = mix(color, uHighlight, rippleLit);
   vColor = color;
   vAlpha = (0.30 + 0.70 * colorN) * uIntensity * mix(0.6, 1.35, uDensity) * alphaMul;
 
@@ -305,11 +342,8 @@ export type AsciiShaderFrame = {
   time: number;
   /** Arrival progress, 0 to 1. */
   reveal: number;
-  /** Pointer position in device pixels, bottom-left origin. */
-  pointerX: number;
-  pointerY: number;
-  /** Pointer glow strength, 0 to 1 (plus a press boost). */
-  pointerAmount: number;
+  /** Active click ripples, in CSS pixels from the top-left; extras are ignored. */
+  ripples: readonly AsciiRipple[];
   /** Field density, 0 (sparse) to 1 (lush). */
   density: number;
   /** Faintest glyph colour, 0 to 1 per channel. */
@@ -318,8 +352,8 @@ export type AsciiShaderFrame = {
   bright: Rgb;
   /** Tint for the brightest ridges, 0 to 1 per channel. */
   accent: Rgb;
-  /** Tint for the pointer glow, 0 to 1 per channel. */
-  glowTint: Rgb;
+  /** Tint for a ripple's lit crest, 0 to 1 per channel. */
+  highlight: Rgb;
 };
 
 /** Elliptical clearing behind the landing copy, in device pixels. */
@@ -442,7 +476,9 @@ export class AsciiShaderRenderer {
   private atlasTileHeight = 0;
   private clearCenter: [number, number] = [0, 0];
   private clearRadii: [number, number] = [1, 1];
-  private glowRadius = 130;
+  private pixelRatio = 1;
+  private readonly rippleData = new Float32Array(MAX_ASCII_RIPPLES * 4);
+  private readonly ripplePhaseB = new Float32Array(MAX_ASCII_RIPPLES);
   private footer = 0;
   private edgeFade = 0;
 
@@ -537,7 +573,11 @@ export class AsciiShaderRenderer {
       resolved,
     );
     for (const name of UNIFORM_NAMES) {
-      renderer.uniforms.set(name, gl.getUniformLocation(program, name));
+      const location =
+        name === "uRipples" || name === "uRipplePhaseB"
+          ? gl.getUniformLocation(program, `${name}[0]`)
+          : gl.getUniformLocation(program, name);
+      renderer.uniforms.set(name, location);
     }
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -583,7 +623,7 @@ export class AsciiShaderRenderer {
     ];
     const tileHeight = Math.max(1, Math.round(cellHeight));
     if (tileHeight !== this.atlasTileHeight) this.uploadAtlas(tileHeight);
-    this.glowRadius = 130 * ratio;
+    this.pixelRatio = ratio;
     this.footer = Math.min(250, Math.max(110, cssHeight * 0.26)) * ratio;
     this.edgeFade = 110 * ratio;
     if (clear) {
@@ -619,9 +659,26 @@ export class AsciiShaderRenderer {
     gl.uniform2f(u("uAtlas"), this.atlasSize[0], this.atlasSize[1]);
     gl.uniform2f(u("uTile"), this.tileSize[0], this.tileSize[1]);
     gl.uniform1f(u("uTilePad"), this.tilePad);
-    gl.uniform2f(u("uPointer"), frame.pointerX, frame.pointerY);
-    gl.uniform1f(u("uPointerAmount"), frame.pointerAmount);
-    gl.uniform1f(u("uGlowRadius"), this.glowRadius);
+    const rippleData = this.rippleData;
+    const ripplePhaseB = this.ripplePhaseB;
+    rippleData.fill(0);
+    ripplePhaseB.fill(0);
+    for (let i = 0; i < MAX_ASCII_RIPPLES; i += 1) {
+      const ripple = frame.ripples[i];
+      const base = i * 4;
+      if (ripple) {
+        rippleData[base] = ripple.x;
+        rippleData[base + 1] = ripple.y;
+        rippleData[base + 2] = ripple.ageMs;
+        rippleData[base + 3] = ripple.phaseA;
+        ripplePhaseB[i] = ripple.phaseB;
+      } else {
+        rippleData[base + 2] = -1;
+      }
+    }
+    gl.uniform1f(u("uPixelRatio"), this.pixelRatio);
+    gl.uniform4fv(u("uRipples"), rippleData);
+    gl.uniform1fv(u("uRipplePhaseB"), ripplePhaseB);
     gl.uniform2f(u("uClearCenter"), this.clearCenter[0], this.clearCenter[1]);
     gl.uniform2f(u("uClearRadii"), this.clearRadii[0], this.clearRadii[1]);
     gl.uniform1f(u("uClearing"), this.options.clearing);
@@ -638,10 +695,10 @@ export class AsciiShaderRenderer {
     gl.uniform3f(u("uBright"), frame.bright[0], frame.bright[1], frame.bright[2]);
     gl.uniform3f(u("uAccent"), frame.accent[0], frame.accent[1], frame.accent[2]);
     gl.uniform3f(
-      u("uGlowTint"),
-      frame.glowTint[0],
-      frame.glowTint[1],
-      frame.glowTint[2],
+      u("uHighlight"),
+      frame.highlight[0],
+      frame.highlight[1],
+      frame.highlight[2],
     );
     gl.uniform1i(u("uGlyphs"), 0);
     gl.drawArraysInstanced(

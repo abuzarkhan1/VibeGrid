@@ -4,17 +4,22 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const textPrompt = vi.hoisted(() => vi.fn());
+const canRunTextPrompt = vi.hoisted(() => vi.fn((_harness: string) => true));
+const pickTextHarness = vi.hoisted(() => vi.fn((harness: string) => harness));
 
 vi.mock("../../../integrations/harness", () => ({
-  canRunHarnessTextPrompt: () => true,
+  canRunHarnessTextPrompt: canRunTextPrompt,
+  pickTextHarness,
   runHarnessTextPrompt: textPrompt,
 }));
 
 import {
+  composerPredictionStore,
   resetComposerPredictionStore,
   type ComposerPredictionTarget,
 } from "../model/composerPrediction";
 import {
+  resolveComposerPredictionHarness,
   useComposerPrediction,
   type ComposerPredictionRequest,
   type UseComposerPredictionResult,
@@ -52,6 +57,8 @@ describe("useComposerPrediction", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     resetComposerPredictionStore();
     textPrompt.mockReset();
+    canRunTextPrompt.mockReset().mockImplementation(() => true);
+    pickTextHarness.mockReset().mockImplementation((harness: string) => harness);
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -147,6 +154,24 @@ describe("useComposerPrediction", () => {
     expect(latest?.readEntry(target.key)?.status).toBe("done");
   });
 
+  it("dismissing settles the turn like accepting and never asks again", async () => {
+    textPrompt.mockResolvedValue('{"suggestion":"Commit it."}');
+    await render({ target, canShow: true, request });
+    await advance(1_000);
+    expect(latest?.suggestion).toBe("Commit it.");
+
+    await act(async () => {
+      latest?.dismiss({ key: target.key, suggestion: "Commit it." });
+    });
+    expect(latest?.suggestion).toBeNull();
+    expect(latest?.readEntry(target.key)?.status).toBe("done");
+    expect(composerPredictionStore.getSnapshot().settledKeys.has(target.key)).toBe(true);
+
+    await render({ target, canShow: true, request });
+    await advance(60_000);
+    expect(textPrompt).toHaveBeenCalledTimes(1);
+  });
+
   it("drops an answer that arrives after the turn moved on", async () => {
     const resolvers: Array<(value: string) => void> = [];
     textPrompt.mockImplementation(
@@ -185,5 +210,60 @@ describe("useComposerPrediction", () => {
     await render({ target: null, canShow: true, request });
     await advance(10_000);
     expect(textPrompt).not.toHaveBeenCalled();
+  });
+
+  it("runs on another live text provider when the chat harness has no text runner", async () => {
+    canRunTextPrompt.mockImplementation((harness: string) => harness === "codex");
+    pickTextHarness.mockReturnValue("codex");
+    textPrompt.mockResolvedValue('{"suggestion":"Run the tests."}');
+    const fallbackRequest: ComposerPredictionRequest = {
+      harness: "fx",
+      cwd: "/repo",
+      providerAccountId: "acct-fx",
+      model: "fx:model-x",
+      modelSettings: { effort: "high" },
+    };
+
+    await render({ target, canShow: true, request: fallbackRequest });
+    await advance(1_000);
+
+    expect(textPrompt).toHaveBeenCalledTimes(1);
+    const call = textPrompt.mock.calls[0]![0] as {
+      harness: string;
+      providerAccountId?: string;
+      model?: string;
+      modelSettings?: Record<string, string>;
+    };
+    expect(call.harness).toBe("codex");
+    // The fallback uses its own login, catalog model, and low-effort settings.
+    expect(call.providerAccountId).toBeUndefined();
+    expect(call.model).not.toBe("fx:model-x");
+    expect(call.modelSettings).not.toEqual({ effort: "high" });
+    expect(latest?.suggestion).toBe("Run the tests.");
+  });
+
+  it("starts no request when no provider can run a text prompt", async () => {
+    canRunTextPrompt.mockReturnValue(false);
+    pickTextHarness.mockReturnValue("claude");
+    await render({ target, canShow: true, request });
+
+    await advance(10_000);
+    expect(textPrompt).not.toHaveBeenCalled();
+    expect(latest?.suggestion).toBeNull();
+  });
+
+  it("resolves the chat provider first, then any live text-capable fallback", () => {
+    canRunTextPrompt.mockImplementation((harness: string) => harness === "claude");
+    pickTextHarness.mockReturnValue("codex");
+    expect(resolveComposerPredictionHarness("claude")).toBe("claude");
+    expect(pickTextHarness).not.toHaveBeenCalled();
+
+    canRunTextPrompt.mockImplementation((harness: string) => harness === "codex");
+    pickTextHarness.mockReturnValue("codex");
+    expect(resolveComposerPredictionHarness("fx")).toBe("codex");
+
+    canRunTextPrompt.mockReturnValue(false);
+    pickTextHarness.mockReturnValue("claude");
+    expect(resolveComposerPredictionHarness("fx")).toBeNull();
   });
 });

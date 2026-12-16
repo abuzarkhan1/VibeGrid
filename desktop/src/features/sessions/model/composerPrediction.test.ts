@@ -21,6 +21,7 @@ import {
   resetComposerPredictionStore,
   resolveComposerPredictionTarget,
   shouldAcceptComposerPrediction,
+  shouldDismissComposerPrediction,
   canShowComposerPrediction,
   type ComposerPredictionEntry,
   type ComposerPredictionMessage,
@@ -362,6 +363,51 @@ describe("shouldAcceptComposerPrediction", () => {
     ["the suggestion changed", { prediction: { key: "k1", suggestion: "Other." } }],
   ])("refuses when %s", (_label, overrides) => {
     expect(accept(overrides as Record<string, unknown>)).toBe(false);
+  });
+});
+
+describe("shouldDismissComposerPrediction", () => {
+  const entry: ComposerPredictionEntry = { status: "ready", suggestion: "Commit it." };
+  const prediction = { key: "k1", suggestion: "Commit it." };
+  const escape = {
+    key: "Escape",
+    shiftKey: false,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    isComposing: false,
+    keyCode: 27,
+  };
+
+  function dismiss(overrides: Record<string, unknown> = {}) {
+    return shouldDismissComposerPrediction({
+      event: escape,
+      editorFocused: true,
+      value: "",
+      attachmentCount: 0,
+      prediction,
+      entry,
+      ...overrides,
+    });
+  }
+
+  it("dismisses a ready suggestion with plain Escape in a focused empty composer", () => {
+    expect(dismiss()).toBe(true);
+  });
+
+  it.each([
+    ["the key is not Escape", { event: { ...escape, key: "Tab" } }],
+    ["a modifier is held", { event: { ...escape, metaKey: true } }],
+    ["the IME is composing", { event: { ...escape, isComposing: true } }],
+    ["the editor is not focused", { editorFocused: false }],
+    ["the composer has text", { value: "hi" }],
+    ["the composer has attachments", { attachmentCount: 1 }],
+    ["there is no prediction", { prediction: null }],
+    ["the suggestion is empty", { prediction: { key: "k1", suggestion: "" } }],
+    ["the entry is not ready", { entry: { status: "done" } }],
+    ["the suggestion changed", { prediction: { key: "k1", suggestion: "Other." } }],
+  ])("refuses when %s", (_label, overrides) => {
+    expect(dismiss(overrides as Record<string, unknown>)).toBe(false);
   });
 });
 

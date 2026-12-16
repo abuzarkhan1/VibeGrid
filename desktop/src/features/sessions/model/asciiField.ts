@@ -1,5 +1,16 @@
-// CSS pixels. The trail, the click wave and the Claude mark constellation
-// share one fixed character grid.
+import {
+  ASCII_RIPPLE_HIGHLIGHT_MIX,
+  ASCII_RIPPLE_LIFETIME_MS,
+  ASCII_RIPPLE_REACH_PX,
+  ASCII_RIPPLE_SPEED_PX_PER_MS,
+  ASCII_RIPPLE_STRENGTH,
+  MAX_ASCII_RIPPLES,
+  sampleAsciiRipple,
+  type AsciiRipple,
+} from "./asciiRipple";
+
+// CSS pixels. The click ripple and the Claude mark constellation share one
+// fixed character grid.
 const CELL = 12;
 const FADE = 0.55;
 /** Claude Code's thinking mark: dot to full star, then back, ends held. */
@@ -38,10 +49,9 @@ export const ARRIVAL_SECONDS = 4.2;
 const BLOOM_SECONDS = 0.42;
 /** Seconds the constellation spends fading out before it sleeps. */
 const SETTLE_SECONDS = 0.6;
-const MAX_WAVES = 3;
 /** Claude's clay, the default until the shell's accent colour is applied. */
 const INK = "#d97757";
-/** Classic ASCII ramp the pointer trail and click waves step through. */
+/** Classic ASCII ramp the pointer trail and click ripples step through. */
 const TRAIL_RAMP = " .,:;-~=+*!?/#%&@";
 const FIELD_SPACING = 86;
 const FIELD_MIN_SIZE = 12;
@@ -49,6 +59,7 @@ const FIELD_SIZE_RANGE = 7;
 const FIELD_MARGIN = 26;
 
 type Point = { x: number; y: number };
+type RgbChannels = [number, number, number];
 type Star = {
   x: number;
   y: number;
@@ -56,6 +67,28 @@ type Star = {
   phase: number;
   alpha: number;
 };
+
+function parseCssColor(value: string): RgbChannels {
+  const trimmed = value.trim();
+  const hex = /^#([0-9a-f]{6})$/i.exec(trimmed);
+  if (hex) {
+    const parsed = Number.parseInt(hex[1], 16);
+    return [(parsed >> 16) & 255, (parsed >> 8) & 255, parsed & 255];
+  }
+  const rgb = /^rgba?\(([^)]+)\)$/i.exec(trimmed);
+  if (rgb) {
+    const parts = rgb[1].split(/[,\s/]+/).map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite))
+      return [parts[0], parts[1], parts[2]];
+  }
+  return [217, 119, 87];
+}
+
+function highlightRgbOf(rgb: RgbChannels): RgbChannels {
+  const mix = (channel: number) =>
+    Math.round(channel + (255 - channel) * ASCII_RIPPLE_HIGHLIGHT_MIX);
+  return [mix(rgb[0]), mix(rgb[1]), mix(rgb[2])];
+}
 
 function hash(col: number, row: number, seed: number): number {
   let h = Math.imul(col + 374761393, 668265263);
@@ -69,8 +102,10 @@ export class AsciiField {
   width = 0;
   height = 0;
   press: Point | null = null;
-  /** Accent colour the trail, waves and constellation are painted in. */
+  /** Accent colour the ripples and constellation are painted in. */
   private accent = INK;
+  private accentRgb: RgbChannels = parseCssColor(INK);
+  private highlightRgb: RgbChannels = highlightRgbOf(this.accentRgb);
   private time = 0;
   private wakeFor = 0;
   private wakeAge = 0;
@@ -78,7 +113,7 @@ export class AsciiField {
   private decodeAge = -1;
   private last: Point | null = null;
   private cells = new Map<number, Point & { life: number }>();
-  private waves: (Point & { age: number })[] = [];
+  private ripples: AsciiRipple[] = [];
   private stars: Star[] = [];
   /** The stars' own range along the decode band's diagonal, so it starts and
    * finishes on the outermost marks rather than off the corners. */
@@ -86,12 +121,14 @@ export class AsciiField {
   private spanMax = 1;
 
   constructor(accent = INK) {
-    this.accent = accent;
+    this.setAccent(accent);
   }
 
   /** Repoints the field at the user's selected accent colour. */
   setAccent(accent: string) {
     this.accent = accent;
+    this.accentRgb = parseCssColor(accent);
+    this.highlightRgb = highlightRgbOf(this.accentRgb);
   }
 
   resize(width: number, height: number) {
@@ -103,7 +140,7 @@ export class AsciiField {
   quiet() {
     return (
       !this.cells.size &&
-      !this.waves.length &&
+      !this.ripples.length &&
       this.wakeFor <= 0 &&
       this.decodeAge < 0
     );
@@ -165,8 +202,14 @@ export class AsciiField {
   released() {
     if (!this.press) return;
     this.begin();
-    if (this.waves.length >= MAX_WAVES) this.waves.shift();
-    this.waves.push({ ...this.press, age: 0 });
+    if (this.ripples.length >= MAX_ASCII_RIPPLES) this.ripples.shift();
+    this.ripples.push({
+      x: this.press.x,
+      y: this.press.y,
+      ageMs: 0,
+      phaseA: Math.random() * Math.PI * 2,
+      phaseB: Math.random() * Math.PI * 2,
+    });
     this.press = null;
   }
 
@@ -183,8 +226,10 @@ export class AsciiField {
       cell.life -= dt;
       if (cell.life <= 0) this.cells.delete(key);
     }
-    for (const wave of this.waves) wave.age += dt;
-    this.waves = this.waves.filter((wave) => wave.age < 1.25);
+    for (const ripple of this.ripples) ripple.ageMs += dt * 1000;
+    this.ripples = this.ripples.filter(
+      (ripple) => ripple.ageMs < ASCII_RIPPLE_LIFETIME_MS,
+    );
   }
 
   paint(ctx: CanvasRenderingContext2D) {
@@ -195,7 +240,7 @@ export class AsciiField {
     const frame = Math.floor(this.time / FRAME_SECONDS) % SPINNER_FRAMES.length;
     if (this.wakeFor > 0) this.paintConstellation(ctx, frame);
     ctx.font = "600 11px ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
-    const draw = (col: number, row: number, weight: number) => {
+    const draw = (col: number, row: number, weight: number, lit = 0) => {
       const seed = (((col * 73) ^ (row * 151) ^ (col * row * 31)) & 255) / 255;
       if (weight < 0.06 + seed * 0.2) return;
       const step = Math.min(
@@ -204,42 +249,42 @@ export class AsciiField {
       );
       const glyph = TRAIL_RAMP[step];
       if (glyph === " ") return;
-      ctx.fillStyle = this.accent;
+      if (lit > 0) {
+        const amount = Math.min(1, lit);
+        const mix = (from: number, to: number) =>
+          Math.round(from + (to - from) * amount);
+        ctx.fillStyle = `rgb(${mix(this.accentRgb[0], this.highlightRgb[0])},${mix(this.accentRgb[1], this.highlightRgb[1])},${mix(this.accentRgb[2], this.highlightRgb[2])})`;
+      } else {
+        ctx.fillStyle = this.accent;
+      }
       ctx.globalAlpha =
         weight * (0.38 + seed * 0.38) * (weight > 0.55 ? 1 : 0.72);
       ctx.fillText(glyph, (col + 0.5) * CELL, (row + 0.5) * CELL);
     };
     for (const cell of this.cells.values())
       draw(cell.x, cell.y, cell.life / FADE);
-    for (const { x, y, age } of this.waves) {
-      const t = age / 1.25;
-      const reach = Math.hypot(
-        Math.max(x, this.width - x),
-        Math.max(y, this.height - y),
+    for (const ripple of this.ripples) {
+      const reach =
+        ripple.ageMs * ASCII_RIPPLE_SPEED_PX_PER_MS + ASCII_RIPPLE_REACH_PX;
+      const x0 = Math.max(0, Math.floor((ripple.x - reach) / CELL));
+      const x1 = Math.min(
+        Math.ceil(this.width / CELL),
+        Math.ceil((ripple.x + reach) / CELL),
       );
-      const radius = (reach + 55) * (1 - (1 - t) ** 1.6);
-      const band = 44 + 24 * t;
-      // Only sample the annulus, even on a large external monitor.
-      for (let row = 0; row * CELL < this.height; row++) {
-        const dy = (row + 0.5) * CELL - y;
-        if (Math.abs(dy) > radius + band) continue;
-        const outer = Math.sqrt((radius + band) ** 2 - dy * dy);
-        const inner = Math.sqrt(
-          Math.max(0, Math.max(0, radius - band) ** 2 - dy * dy),
-        );
-        for (
-          let col = Math.max(0, Math.floor((x - outer) / CELL));
-          col * CELL < Math.min(this.width, x + outer);
-          col++
-        ) {
-          const dx = (col + 0.5) * CELL - x;
-          if (Math.abs(dx) < inner) {
-            col = Math.max(col, Math.ceil((x + inner) / CELL - 0.5) - 1);
-            continue;
-          }
-          const offset = Math.hypot(dx, dy) - radius;
-          const crest = Math.max(0, 1 - Math.abs(offset) / band);
-          draw(col, row, crest ** 1.5 * (1 - t * t));
+      const y0 = Math.max(0, Math.floor((ripple.y - reach) / CELL));
+      const y1 = Math.min(
+        Math.ceil(this.height / CELL),
+        Math.ceil((ripple.y + reach) / CELL),
+      );
+      for (let row = y0; row < y1; row++) {
+        for (let col = x0; col < x1; col++) {
+          const sample = sampleAsciiRipple(
+            (col + 0.5) * CELL,
+            (row + 0.5) * CELL,
+            ripple,
+          );
+          if (!sample || sample.delta <= 0) continue;
+          draw(col, row, sample.delta / ASCII_RIPPLE_STRENGTH, sample.lit);
         }
       }
     }

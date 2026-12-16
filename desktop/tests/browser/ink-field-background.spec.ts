@@ -372,7 +372,7 @@ test("Dark ASCII renders the drifting shader field and follows theme changes", a
   }
 });
 
-test("Dark ASCII brightens around the pointer and holds still under reduced motion", async ({
+test("Dark ASCII ripples on click instead of hovering and holds still under reduced motion", async ({
   page,
 }) => {
   const canvas = await openLanding(page, false, true);
@@ -382,27 +382,66 @@ test("Dark ASCII brightens around the pointer and holds still under reduced moti
   const box = await paneBox(page);
   // Let the arrival decode band finish before sampling steady-state ink.
   await page.waitForTimeout(1_500);
-  const hover = { x: box.x + 100, y: box.y + 100 };
-  // Ink in a block centred on the hover point, in device pixels (bottom-left origin).
-  const near = () =>
-    canvas.evaluate((el: HTMLCanvasElement, point) => {
+  const point = { x: box.x + box.width - 150, y: box.y + 150 };
+  const ripple = () =>
+    canvas.evaluate((el: HTMLCanvasElement) => {
       const gl = el.getContext("webgl2")!;
-      const rect = el.getBoundingClientRect();
-      const ratio = el.width / Math.max(rect.width, 1);
-      const size = Math.max(8, Math.round(120 * ratio));
-      const cx = (point.x - rect.left) * ratio;
-      const cy = el.height - (point.y - rect.top) * ratio;
-      const x = Math.min(Math.max(Math.round(cx - size / 2), 0), el.width - size);
-      const y = Math.min(Math.max(Math.round(cy - size / 2), 0), el.height - size);
-      const raw = new Uint8Array(4 * size * size);
-      gl.readPixels(x, y, size, size, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+      const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
+      if (!program) return null;
+      const location = gl.getUniformLocation(program, "uRipples[0]");
+      if (!location) return null;
+      return Array.from(gl.getUniform(program, location) as Float32Array);
+    });
+  // Hovering alone never creates a ripple or stirs the field.
+  await page.mouse.move(point.x, point.y, { steps: 4 });
+  await page.waitForTimeout(300);
+  expect((await ripple())?.[2]).toBe(-1);
+  // A plain click starts a ripple at the pointer, in CSS pixels from the top-left.
+  await page.mouse.click(point.x, point.y);
+  await expect
+    .poll(async () => (await ripple())?.[2] ?? -1, { timeout: 2_000 })
+    .toBeGreaterThanOrEqual(0);
+  const active = await ripple();
+  expect(active?.[0]).toBeCloseTo(point.x - box.x, 0);
+  expect(active?.[1]).toBeCloseTo(point.y - box.y, 0);
+  // The ripple visibly brightens the field: draw the same still frame with and
+  // without one and compare its ink.
+  const ink = await page.evaluate(async () => {
+    const path = "/src/features/sessions/model/asciiShader.ts";
+    const { AsciiShaderRenderer } = await import(path);
+    const probe = document.createElement("canvas");
+    const renderer = AsciiShaderRenderer.create(probe);
+    if (!renderer) return null;
+    renderer.resize(400, 300, 1, 400, 300);
+    const gl = probe.getContext("webgl2")!;
+    const frame = {
+      time: 1,
+      reveal: 1,
+      density: 0.5,
+      faint: [0.2, 0.2, 0.2],
+      bright: [0.7, 0.7, 0.7],
+      accent: [0.8, 0.4, 0.3],
+      highlight: [0.9, 0.75, 0.65],
+    } as const;
+    const inkSum = () => {
+      const raw = new Uint8Array(probe.width * probe.height * 4);
+      gl.readPixels(0, 0, probe.width, probe.height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
       let sum = 0;
       for (let i = 3; i < raw.length; i += 4) sum += raw[i];
       return sum;
-    }, hover);
-  const before = await near();
-  await page.mouse.move(hover.x, hover.y, { steps: 4 });
-  await expect.poll(near, { timeout: 3_000 }).toBeGreaterThan(before);
+    };
+    renderer.draw({ ...frame, ripples: [] });
+    const still = inkSum();
+    renderer.draw({
+      ...frame,
+      ripples: [{ x: 200, y: 150, ageMs: 100, phaseA: 0, phaseB: 0 }],
+    });
+    const rippled = inkSum();
+    renderer.dispose();
+    return { still, rippled };
+  });
+  expect(ink).not.toBeNull();
+  expect(ink!.rippled).toBeGreaterThan(ink!.still);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect
     .poll(async () => {
@@ -411,6 +450,10 @@ test("Dark ASCII brightens around the pointer and holds still under reduced moti
       return a === (await frame(canvas));
     })
     .toBe(true);
+  const still = await frame(canvas);
+  await page.mouse.click(point.x, point.y);
+  await page.waitForTimeout(250);
+  expect(await frame(canvas)).toBe(still);
 });
 
 test("Dark ASCII keeps drifting slowly when a blur never gets its focus back", async ({

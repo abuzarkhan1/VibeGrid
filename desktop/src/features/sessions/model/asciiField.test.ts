@@ -90,13 +90,23 @@ describe("ascii field transitions", () => {
     expect(value.left()).toBe(false);
   });
 
-  it("keeps a click wave independent of the constellation", () => {
+  it("keeps a click ripple independent of the constellation", () => {
     const value = field();
     value.pressed(300, 200);
     value.released();
     expect(value.quiet()).toBe(false);
-    value.step(2);
+    value.step(2.5);
     expect(value.quiet()).toBe(true);
+  });
+
+  it("paints a click ripple before it fades out", () => {
+    const value = field();
+    value.pressed(300, 200);
+    value.released();
+    value.step(0.3);
+    const frame = stubContext();
+    value.paint(frame.ctx);
+    expect(frame.calls.glyphs.length).toBeGreaterThan(0);
   });
 
   it("reveals the field through a decode band: dark, scrambling, then settled", () => {

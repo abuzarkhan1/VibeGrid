@@ -33,7 +33,9 @@ function renderComposer(
   props: {
     prediction?: string | null;
     initialDraft?: string;
+    busy?: boolean;
     onPredictionAccepted?: () => void;
+    onPredictionDismissed?: () => void;
     onPredictionVisibilityChange?: (visible: boolean) => void;
   } = {},
 ) {
@@ -139,6 +141,165 @@ describe("Composer predictions", () => {
     });
     expect(textarea().value).toBe("Commit it.");
     expect(accepted).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape dismisses the suggestion and a rapid Tab cannot take the stale ghost", async () => {
+    const accepted = vi.fn();
+    const dismissed = vi.fn();
+    await act(async () =>
+      renderComposer(root, {
+        prediction: "Commit it.",
+        onPredictionAccepted: accepted,
+        onPredictionDismissed: dismissed,
+      }),
+    );
+
+    await act(async () => {
+      const field = textarea();
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      field.dispatchEvent(escape);
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+      );
+      expect(escape.defaultPrevented).toBe(true);
+    });
+
+    expect(ghost()).toBeNull();
+    expect(textarea().value).toBe("");
+    expect(accepted).not.toHaveBeenCalled();
+    expect(dismissed).toHaveBeenCalledTimes(1);
+  });
+
+  it("Escape without a suggestion leaves the key to the rest of the app", async () => {
+    const dismissed = vi.fn();
+    await act(async () => renderComposer(root, { onPredictionDismissed: dismissed }));
+
+    let escape: KeyboardEvent | null = null;
+    await act(async () => {
+      escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea().dispatchEvent(escape);
+    });
+    expect(escape!.defaultPrevented).toBe(false);
+    expect(dismissed).not.toHaveBeenCalled();
+  });
+
+  it("typing over the ghost dismisses it, and clearing the draft does not bring it back", async () => {
+    const accepted = vi.fn();
+    const dismissed = vi.fn();
+    await act(async () =>
+      renderComposer(root, {
+        prediction: "Commit it.",
+        onPredictionAccepted: accepted,
+        onPredictionDismissed: dismissed,
+      }),
+    );
+
+    await act(async () => {
+      const field = textarea();
+      field.value = "A different draft";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(dismissed).toHaveBeenCalledTimes(1);
+    expect(ghost()).toBeNull();
+
+    await act(async () => {
+      const field = textarea();
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(dismissed).toHaveBeenCalledTimes(1);
+    expect(accepted).not.toHaveBeenCalled();
+    expect(ghost()).toBeNull();
+    expect(textarea().value).toBe("");
+  });
+
+  it("rapid accept keys take the suggestion once without duplicating it", async () => {
+    const accepted = vi.fn();
+    await act(async () =>
+      renderComposer(root, { prediction: "Commit it.", onPredictionAccepted: accepted }),
+    );
+
+    await act(async () => {
+      const field = textarea();
+      for (const key of ["Tab", "Tab", "ArrowRight"]) {
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        );
+      }
+    });
+
+    expect(textarea().value).toBe("Commit it.");
+    expect(textarea().selectionStart).toBe("Commit it.".length);
+    expect(accepted).toHaveBeenCalledTimes(1);
+    expect(ghost()).toBeNull();
+  });
+
+  it("does not take an accepted suggestion again after the draft is cleared", async () => {
+    const accepted = vi.fn();
+    await act(async () =>
+      renderComposer(root, { prediction: "Commit it.", onPredictionAccepted: accepted }),
+    );
+
+    await act(async () => {
+      textarea().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(textarea().value).toBe("Commit it.");
+
+    await act(async () => {
+      const field = textarea();
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(ghost()).toBeNull();
+    expect(accepted).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the next suggestion after the previous one was dismissed", async () => {
+    await act(async () =>
+      renderComposer(root, { prediction: "Commit it.", onPredictionDismissed: () => {} }),
+    );
+    await act(async () => {
+      textarea().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(ghost()).toBeNull();
+
+    await act(async () => renderComposer(root, { prediction: "Run the tests." }));
+    expect(ghost()?.textContent).toContain("Run the tests.");
+  });
+
+  it("never takes a ghost that is hidden by a live turn", async () => {
+    const accepted = vi.fn();
+    await act(async () =>
+      renderComposer(root, {
+        prediction: "Commit it.",
+        busy: true,
+        onPredictionAccepted: accepted,
+      }),
+    );
+    expect(ghost()).toBeNull();
+
+    await act(async () => {
+      textarea().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(textarea().value).toBe("");
+    expect(accepted).not.toHaveBeenCalled();
   });
 
   it("leaves accept keys with a modifier to their own meaning", async () => {

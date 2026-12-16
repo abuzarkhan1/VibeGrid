@@ -89,9 +89,16 @@ import type {
 import {
   canShowComposerPrediction,
   shouldAcceptComposerPrediction,
+  shouldDismissComposerPrediction,
   type ComposerPredictionEntry,
   type VisibleComposerPrediction,
 } from "../model/composerPrediction";
+import {
+  COMPOSER_MARKDOWN_CLASSES,
+  composerMarkdownAllowsTokens,
+  composerMarkdownParts,
+  type ComposerMarkdownPart,
+} from "../model/composerMarkdown";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import {
   captureDraft,
@@ -304,6 +311,8 @@ type Props = {
   /** Ghost text the empty composer can take with Tab or Right Arrow. */
   prediction?: string | null;
   onPredictionAccepted?: () => void;
+  /** The suggestion was dismissed (Escape, or typing over it) and must not show again. */
+  onPredictionDismissed?: () => void;
   /** Fires when the ghost could show or stop showing, so the owner can gate requests. */
   onPredictionVisibilityChange?: (visible: boolean) => void;
   /** The live prediction the accept keys check at key time, past any stale render. */
@@ -463,6 +472,7 @@ export function Composer({
   question,
   prediction = null,
   onPredictionAccepted,
+  onPredictionDismissed,
   onPredictionVisibilityChange,
   readPrediction,
   readPredictionEntry,
@@ -765,6 +775,29 @@ export function Composer({
     !inboxCard &&
     !noteCard &&
     !handoffCard;
+  // A suggestion that was accepted or dismissed stays gone for this turn, even when
+  // the owner keeps passing it or the draft is cleared later. A new suggestion resets it.
+  const [settledPrediction, setSettledPrediction] = useState<string | null>(null);
+  const settledPredictionRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (settledPrediction !== null && prediction !== settledPrediction) {
+      settledPredictionRef.current = null;
+      setSettledPrediction(null);
+    }
+  }, [prediction, settledPrediction]);
+  const settlePrediction = useCallback((suggestion: string) => {
+    if (settledPredictionRef.current === suggestion) return false;
+    settledPredictionRef.current = suggestion;
+    setSettledPrediction(suggestion);
+    return true;
+  }, []);
+  const dismissPrediction = useCallback(
+    (suggestion: string) => {
+      if (!settlePrediction(suggestion)) return;
+      onPredictionDismissed?.();
+    },
+    [onPredictionDismissed, settlePrediction],
+  );
   // The ghost belongs to an empty, idle, writable composer with no menu open.
   // This half is reported upstream so the session knows it may ask for a
   // suggestion before one exists; the cards the helper does not model stay here.
@@ -786,7 +819,36 @@ export function Composer({
       isReadOnly: !!disabled || remote,
     });
   const predictionVisible =
-    predictionTargetOpen && prediction !== null && prediction.length > 0;
+    predictionTargetOpen &&
+    prediction !== null &&
+    prediction.length > 0 &&
+    prediction !== settledPrediction;
+  // Read the live ghost and store entry at key time: a commit right before this
+  // keydown has not reached the rendered props yet, and a stale ghost must never
+  // be accepted or dismissed.
+  const readLivePrediction = (): {
+    visible: VisibleComposerPrediction | null;
+    entry: ComposerPredictionEntry | undefined;
+  } => {
+    if (!predictionTargetOpen) return { visible: null, entry: undefined };
+    const visible = readPrediction
+      ? readPrediction()
+      : prediction
+        ? { key: "", suggestion: prediction }
+        : null;
+    if (
+      !visible ||
+      visible.suggestion.length === 0 ||
+      visible.suggestion === settledPredictionRef.current
+    ) {
+      return { visible: null, entry: undefined };
+    }
+    const entry = readPredictionEntry?.(visible.key) ?? {
+      status: "ready" as const,
+      suggestion: visible.suggestion,
+    };
+    return { visible, entry };
+  };
   useEffect(() => {
     onPredictionVisibilityChange?.(predictionTargetOpen);
   }, [predictionTargetOpen, onPredictionVisibilityChange]);
@@ -2058,21 +2120,25 @@ export function Composer({
       setHistorySearchOpen((open) => !open);
       return;
     }
-    if (e.key === "Tab" || e.key === "ArrowRight") {
-      // Read at key time: a commit right before this keydown has not reached
-      // the rendered props yet, and a stale ghost must never be accepted.
-      const visible = readPrediction
-        ? readPrediction()
-        : prediction
-          ? { key: "", suggestion: prediction }
-          : null;
-      const entry = visible
-        ? (readPredictionEntry?.(visible.key) ?? {
-            status: "ready" as const,
-            suggestion: visible.suggestion,
+    if (e.key === "Tab" || e.key === "ArrowRight" || e.key === "Escape") {
+      const { visible, entry } = readLivePrediction();
+      if (visible && e.key === "Escape") {
+        if (
+          shouldDismissComposerPrediction({
+            event: e.nativeEvent,
+            editorFocused: e.target === ref.current,
+            value: ref.current?.value ?? draft,
+            attachmentCount: attachments.length,
+            prediction: visible,
+            entry,
           })
-        : undefined;
-      if (
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          dismissPrediction(visible.suggestion);
+          return;
+        }
+      } else if (
         visible &&
         shouldAcceptComposerPrediction({
           event: e.nativeEvent,
@@ -2081,15 +2147,20 @@ export function Composer({
           attachmentCount: attachments.length,
           prediction: visible,
           entry,
-        })
+        }) &&
+        settlePrediction(visible.suggestion)
       ) {
         e.preventDefault();
         restoreDraft(visible.suggestion, []);
+        const field = ref.current;
+        if (field) {
+          field.setSelectionRange(visible.suggestion.length, visible.suggestion.length);
+        }
         onPredictionAccepted?.();
         return;
       }
-      // A declined accept (modifier, draft, IME) falls through so the key
-      // keeps its own meaning, e.g. Shift+Tab for the runtime mode.
+      // A declined accept or dismiss (modifier, draft, IME) falls through so
+      // the key keeps its own meaning, e.g. Shift+Tab for the runtime mode.
     }
     const defaultCycleAccess =
       e.key === "Tab" &&
@@ -2937,6 +3008,11 @@ export function Composer({
                 onSelect={(e) => syncTokensFromTextarea(e.currentTarget)}
                 onInput={(e) => {
                   const el = e.currentTarget;
+                  // Typing over a visible ghost dismisses it for this turn; clearing
+                  // the draft afterwards must not bring the same suggestion back.
+                  if (predictionVisible && prediction !== null && el.value.length > 0) {
+                    dismissPrediction(prediction);
+                  }
                   promptEnhance.cancel();
                   promptEnhance.clearError();
                   if (enterBtwFromPrefix(el)) {
@@ -3218,10 +3294,63 @@ function ComposerHighlight({
   mcpTags: McpTag[];
 }) {
   const rest = mode ? text.slice(mode.end) : text;
-  const parts = skillTextParts(rest, names);
+  const markdownParts = useMemo(() => composerMarkdownParts(rest), [rest]);
   return (
     <>
       {mode ? <ModeCommandText text={text} mode={mode} /> : null}
+      {markdownParts.map((part, index) => (
+        <ComposerMarkdownRun
+          key={index}
+          part={part}
+          names={names}
+          mentions={mentions}
+          mcpTags={mcpTags}
+        />
+      ))}
+      {text.endsWith("\n") ? "\n" : null}
+    </>
+  );
+}
+
+function ComposerMarkdownRun({
+  part,
+  names,
+  mentions,
+  mcpTags,
+}: {
+  part: ComposerMarkdownPart;
+  names: ReadonlySet<string>;
+  mentions: ReadonlyMap<string, ProjectFile>;
+  mcpTags: McpTag[];
+}) {
+  const content = composerMarkdownAllowsTokens(part.kind) ? (
+    <TokenRuns
+      text={part.text}
+      names={names}
+      mentions={mentions}
+      mcpTags={mcpTags}
+    />
+  ) : (
+    part.text
+  );
+  if (part.kind === "plain") return <>{content}</>;
+  return <span className={COMPOSER_MARKDOWN_CLASSES[part.kind]}>{content}</span>;
+}
+
+function TokenRuns({
+  text,
+  names,
+  mentions,
+  mcpTags,
+}: {
+  text: string;
+  names: ReadonlySet<string>;
+  mentions: ReadonlyMap<string, ProjectFile>;
+  mcpTags: McpTag[];
+}) {
+  const parts = skillTextParts(text, names);
+  return (
+    <>
       {parts.map((part, index) =>
         part.skill ? (
           <span
@@ -3241,7 +3370,6 @@ function ComposerHighlight({
           />
         ),
       )}
-      {text.endsWith("\n") ? "\n" : null}
     </>
   );
 }

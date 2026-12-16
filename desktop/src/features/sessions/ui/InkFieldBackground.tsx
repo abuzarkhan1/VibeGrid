@@ -7,6 +7,12 @@ import {
   type Rgb,
 } from "../model/asciiShader";
 import {
+  ASCII_RIPPLE_HIGHLIGHT_MIX,
+  ASCII_RIPPLE_LIFETIME_MS,
+  MAX_ASCII_RIPPLES,
+  type AsciiRipple,
+} from "../model/asciiRipple";
+import {
   ACCENT_COLOR_CHANGE_EVENT,
   SCHEME_CHANGE_EVENT,
   isGlassTheme,
@@ -39,7 +45,7 @@ const INTERACTIVE_SELECTOR =
 const CLICK_SLOP_PX = 4;
 
 // Idle drift is paced to ~60fps (every tick on 60Hz, every other on 120Hz);
-// pointer work paints every frame. A window that lost focus drops to a slow
+// click ripples paint every frame. A window that lost focus drops to a slow
 // trickle instead of stopping, so the field can never sit parked on its blank
 // first frame if a focus event is missed.
 const IDLE_FRAME_MS = 1000 / 60 - 2;
@@ -91,7 +97,7 @@ function themeInk(): {
   faint: Rgb;
   bright: Rgb;
   accent: Rgb;
-  glowTint: Rgb;
+  highlight: Rgb;
   halftone: { rgb: string; ink: number; lit: number }[];
 } {
   const content = probeColor("--color-content", [0.94, 0.94, 0.94]);
@@ -106,7 +112,9 @@ function themeInk(): {
     // Never full white: the field stays a quiet texture behind the copy.
     bright: mixRgb(background, accent, 0.68),
     accent,
-    glowTint: mixRgb(accent, [1, 1, 1], 0.3),
+    // A click ripple's crest mixes the ink toward white by the same amount as
+    // Synara's backdrop ripple.
+    highlight: mixRgb(accent, [1, 1, 1], ASCII_RIPPLE_HIGHLIGHT_MIX),
     halftone: [
       { rgb: tone(0.34), ink: 0.14, lit: 0.18 },
       { rgb: tone(0.6), ink: 0.18, lit: 0.24 },
@@ -185,38 +193,50 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       ascii ? new AsciiField(rgbCss(ink.accent)) : new InkFieldSim();
     let sim: AsciiField | InkFieldSim | null = null;
 
-    // Shader state: pointer in device pixels (bottom-left origin), eased glow.
-    let pointerInside = false;
-    let pointerTarget = 0;
-    let pointerAmount = 0;
-    let pointerX = 0;
-    let pointerY = 0;
+    // Shader state: click ripples (CSS pixels, top-left origin), drift time and reveal.
+    let ripples: {
+      x: number;
+      y: number;
+      startMs: number;
+      phaseA: number;
+      phaseB: number;
+    }[] = [];
     let shaderTime = 0;
     let reveal = 0;
-    let shaderRatio = 1;
 
-    const drawShader = (revealValue: number, amount: number) => {
+    const drawShader = (revealValue: number) => {
       if (!shader) return;
       const rawDensity = densityRef.current;
+      const nowMs = performance.now();
+      const activeRipples: AsciiRipple[] = [];
+      for (const ripple of ripples) {
+        const ageMs = nowMs - ripple.startMs;
+        if (ageMs < 0 || ageMs >= ASCII_RIPPLE_LIFETIME_MS) continue;
+        activeRipples.push({
+          x: ripple.x,
+          y: ripple.y,
+          ageMs,
+          phaseA: ripple.phaseA,
+          phaseB: ripple.phaseB,
+        });
+      }
       shader.draw({
         time: shaderTime,
         reveal: revealValue,
-        pointerX,
-        pointerY,
-        pointerAmount: amount,
+        ripples: activeRipples,
         density: Number.isFinite(rawDensity)
           ? Math.min(1, Math.max(0, rawDensity))
           : 0.5,
         faint: ink.faint,
         bright: ink.bright,
         accent: ink.accent,
-        glowTint: ink.glowTint,
+        highlight: ink.highlight,
       });
     };
 
     const clear = () => {
       if (shader) {
-        drawShader(0, 0);
+        drawShader(0);
         return;
       }
       if (!ctx) return;
@@ -255,7 +275,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
         canvas.height = height;
       }
       if (shader) {
-        shaderRatio = ratio;
         // Clear an ellipse around the landing copy itself, so the field opens
         // up around whatever the heading and project picker currently occupy.
         const welcome = container.parentElement
@@ -296,7 +315,7 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     };
 
     const paintShader = () => {
-      drawShader(reveal, pointerAmount);
+      drawShader(reveal);
     };
     repaintRef.current = paintShader;
 
@@ -443,7 +462,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     const stepShader = (dt: number) => {
       shaderTime += dt;
       reveal = Math.min(1, reveal + dt / REVEAL_SECONDS);
-      pointerAmount += (pointerTarget - pointerAmount) * Math.min(1, dt * 7);
     };
 
     const tick = (now: number) => {
@@ -472,11 +490,16 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
         stepShader(dt);
         // A missed focus event heals itself as soon as the window is key again.
         if (!windowFocused && document.hasFocus()) windowFocused = true;
-        // Pointer work paints every frame; the drift is paced to ~60fps (one
+        if (ripples.length > 0) {
+          const nowMs = performance.now();
+          ripples = ripples.filter(
+            (ripple) => nowMs - ripple.startMs < ASCII_RIPPLE_LIFETIME_MS,
+          );
+        }
+        // Ripple work paints every frame; the drift is paced to ~60fps (one
         // paint per tick on 60Hz, every other tick on 120Hz), and an
         // unfocused window drops to a slow trickle instead of stopping.
-        const active =
-          pointerAmount > 0.01 || pointerTarget > 0 || press !== null;
+        const active = ripples.length > 0;
         const interval = active
           ? 0
           : windowFocused
@@ -516,21 +539,9 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       if (reduce || !event.isPrimary) return;
       // Pointer activity proves the window is in use, even if focus was missed.
       windowFocused = true;
-      if (shader) {
-        const rect = container.getBoundingClientRect();
-        pointerX = (event.clientX - rect.left) * shaderRatio;
-        pointerY = (rect.bottom - event.clientY) * shaderRatio;
-        if (isInteractive(event.target) || event.buttons !== 0) {
-          pointerTarget = 0;
-          pointerInside = false;
-          return;
-        }
-        pointerInside = true;
-        pointerTarget = 1;
-        wake();
-        return;
-      }
-      if (isInteractive(event.target) || (ascii && event.buttons !== 0)) {
+      // The ASCII field reacts to clicks only; hovering never stirs it.
+      if (shader || ascii) return;
+      if (isInteractive(event.target)) {
         sim?.left();
         return;
       }
@@ -549,13 +560,7 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       if (isInteractive(event.target)) return;
       const rect = container.getBoundingClientRect();
       press = { id: event.pointerId, x: event.clientX, y: event.clientY };
-      if (shader) {
-        pointerX = (event.clientX - rect.left) * shaderRatio;
-        pointerY = (rect.bottom - event.clientY) * shaderRatio;
-        pointerTarget = 1.6;
-        wake();
-        return;
-      }
+      if (shader) return;
       sim?.pressed(event.clientX - rect.left, event.clientY - rect.top);
       wake();
     };
@@ -564,7 +569,23 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       press = null;
       if (!start || start.id !== event.pointerId) return;
       if (shader) {
-        pointerTarget = pointerInside ? 1 : 0;
+        if (
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) >
+          CLICK_SLOP_PX
+        ) {
+          return;
+        }
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed) return;
+        const rect = container.getBoundingClientRect();
+        ripples.push({
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+          startMs: performance.now(),
+          phaseA: Math.random() * Math.PI * 2,
+          phaseB: Math.random() * Math.PI * 2,
+        });
+        if (ripples.length > MAX_ASCII_RIPPLES) ripples.shift();
         wake();
         return;
       }
@@ -589,18 +610,11 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     };
     const cancelPress = () => {
       press = null;
-      if (shader) {
-        pointerTarget = pointerInside ? 1 : 0;
-        return;
-      }
+      if (shader) return;
       if (sim) sim.press = null;
     };
     const onPointerLeave = () => {
-      if (shader) {
-        pointerInside = false;
-        pointerTarget = 0;
-        return;
-      }
+      if (shader) return;
       sim?.left();
     };
     // A backgrounded window drops the drift to a slow trickle until it returns.
@@ -664,11 +678,11 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       greeted = false;
       press = null;
       if (shader) {
+        ripples = [];
         if (reduce) {
           // Reduced motion holds one still frame of the field.
           shaderTime = 0.6;
           reveal = 1;
-          pointerAmount = 0;
           layout();
           paintShader();
         } else {

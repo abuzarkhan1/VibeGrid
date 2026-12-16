@@ -2181,6 +2181,94 @@ html.has-user-accent .primary-action:disabled {
   -webkit-text-fill-color: currentColor;
 }
 
+/* Markdown styling for the composer's highlight layer. These rules only change
+   paint — colour, background, shadows and underline — never glyph width, line
+   height, padding or borders, so the transparent textarea underneath keeps the
+   caret and selection aligned with the styled text. */
+.composer-md-marker {
+  color: color-mix(in srgb, var(--color-content) 32%, transparent);
+}
+
+.composer-md-heading-marker {
+  color: var(--link-color);
+}
+
+.composer-md-heading {
+  color: var(--color-content);
+  text-shadow: 0.028em 0 0 currentColor;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--link-color) 42%, transparent);
+  text-underline-offset: 3px;
+}
+
+.composer-md-bold {
+  color: var(--color-content);
+  text-shadow: 0.03em 0 0 currentColor;
+}
+
+.composer-md-italic {
+  color: color-mix(in srgb, var(--color-content) 78%, var(--link-color));
+}
+
+.composer-md-strike {
+  color: color-mix(in srgb, var(--color-content) 52%, transparent);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(
+    in srgb,
+    var(--color-content) 42%,
+    transparent
+  );
+}
+
+.composer-md-code {
+  color: var(--color-content);
+  background: color-mix(in srgb, var(--color-content) 8%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-content) 8%, transparent);
+}
+
+.composer-md-code-lang {
+  color: color-mix(in srgb, var(--link-color) 82%, var(--color-content));
+}
+
+.composer-md-fence-line {
+  color: color-mix(in srgb, var(--color-content) 88%, transparent);
+  background: color-mix(in srgb, var(--color-content) 5%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-content) 5%, transparent);
+}
+
+.composer-md-quote-marker {
+  color: var(--link-color);
+  text-shadow: 0.03em 0 0 currentColor;
+}
+
+.composer-md-quote {
+  color: color-mix(in srgb, var(--color-content) 70%, transparent);
+}
+
+.composer-md-list-marker {
+  color: var(--link-color);
+  text-shadow: 0.03em 0 0 currentColor;
+}
+
+.composer-md-link-label {
+  color: var(--link-color);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--link-color) 42%, transparent);
+  text-underline-offset: 2px;
+}
+
+.composer-md-link-url {
+  color: color-mix(in srgb, var(--color-content) 42%, transparent);
+}
+
+.composer-md-hr {
+  color: color-mix(in srgb, var(--color-content) 34%, transparent);
+}
+
 .markdown-source-heading {
   color: var(--color-markdown-heading);
 }

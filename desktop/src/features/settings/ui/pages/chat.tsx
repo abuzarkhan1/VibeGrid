@@ -157,7 +157,7 @@ export function ChatPage() {
         <Row
           id="composer-predictions"
           label="Suggested replies"
-          description="Press Tab or Right Arrow to insert a suggestion as a draft. Uses the chat’s provider and account."
+          description="Press Tab or Right Arrow to insert a suggestion as a draft. Uses the chat’s provider and account when it supports text prompts, otherwise another available provider."
         >
           <Toggle
             label="Suggested replies"

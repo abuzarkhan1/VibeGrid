@@ -37,7 +37,6 @@ import { sessionEditPaths } from "../model/checkpointEdits";
 import { PromptOutline } from "./PromptOutline";
 import {
   canCompactHarnessContext,
-  canRunHarnessTextPrompt,
   type ApprovalDecision,
   type UserQuestionReply,
 } from "../../../integrations/harness";
@@ -73,7 +72,10 @@ import {
   resolveComposerPredictionTarget,
 } from "../model/composerPrediction";
 import { useComposerPredictions } from "../../settings/model/displayPrefs";
-import { useComposerPrediction } from "./useComposerPrediction";
+import {
+  resolveComposerPredictionHarness,
+  useComposerPrediction,
+} from "./useComposerPrediction";
 import { touchSessionInteraction } from "../model/screenshotRouting";
 import { BtwSheet, useBtwConversation } from "./BtwSheet";
 import { AgentTranscript } from "./AgentTranscript";
@@ -833,7 +835,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
         harness: session.harness,
         model: session.model,
         providerAccountId: resolvedProviderAccountId,
-        canGenerate: canRunHarnessTextPrompt(session.harness),
+        canGenerate: resolveComposerPredictionHarness(session.harness) !== null,
         busy: !!session.busy,
         hasPendingUserInput: sessionNeedsInput(session),
         messages: predictionMessages,
@@ -868,6 +870,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
     const visible = composerPrediction.readVisible();
     if (visible) composerPrediction.accept(visible);
   }, [composerPrediction.readVisible, composerPrediction.accept]);
+  const dismissVisiblePrediction = useCallback(() => {
+    const visible = composerPrediction.readVisible();
+    if (visible) composerPrediction.dismiss(visible);
+  }, [composerPrediction.readVisible, composerPrediction.dismiss]);
   const composer = (
     <Composer
       key={session.id}
@@ -915,6 +921,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       readPrediction={composerPrediction.readVisible}
       readPredictionEntry={composerPrediction.readEntry}
       onPredictionAccepted={acceptVisiblePrediction}
+      onPredictionDismissed={dismissVisiblePrediction}
       onPredictionVisibilityChange={setPredictionCanShow}
       onQuoteRequestConsumed={acknowledgeQuote}
       onInboxCardDismiss={() => onInboxCardDismiss?.(session.id)}

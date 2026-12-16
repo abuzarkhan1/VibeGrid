@@ -13,6 +13,7 @@ import {
 
 import {
   canRunHarnessTextPrompt,
+  pickTextHarness,
   runHarnessTextPrompt,
 } from "../../../integrations/harness";
 import type { HarnessId } from "../model/session";
@@ -57,6 +58,22 @@ export interface UseComposerPredictionResult {
    * the turn is settled so no request runs for it a second time.
    */
   readonly accept: (prediction: VisibleComposerPrediction) => void;
+  /**
+   * Dismisses the shown prediction without taking it (Escape, or typing over it): the
+   * turn is settled like an accepted one, so it is never requested or shown again.
+   */
+  readonly dismiss: (prediction: VisibleComposerPrediction) => void;
+}
+
+/**
+ * The harness a suggestion runs on: the chat's own provider when it has a live isolated
+ * text runner, otherwise any available text-capable harness. A fallback keeps its own
+ * login, model, and settings; predictions are never tied to one provider or model.
+ */
+export function resolveComposerPredictionHarness(preferred: HarnessId): HarnessId | null {
+  if (canRunHarnessTextPrompt(preferred)) return preferred;
+  const fallback = pickTextHarness(preferred);
+  return fallback !== preferred && canRunHarnessTextPrompt(fallback) ? fallback : null;
 }
 
 async function generateComposerPrediction(
@@ -65,18 +82,25 @@ async function generateComposerPrediction(
     readonly signal: AbortSignal;
   },
 ): Promise<ComposerPredictionResult> {
+  const harness = resolveComposerPredictionHarness(input.harness);
+  if (harness === null) return { outcome: "failed", providersMayHaveRun: false };
+  const usesChatProvider = harness === input.harness;
   const prompt = buildComposerPredictionPrompt({ conversation: input.conversation });
-  const text = composerPredictionTextRequest({
-    harness: input.harness,
-    model: input.model,
-    modelSettings: input.modelSettings,
-    providerAccountId: input.providerAccountId,
-  });
+  // A fallback harness picks its own catalog fast/default model and login instead of
+  // inheriting the chat's model, settings, or provider account.
+  const text = usesChatProvider
+    ? composerPredictionTextRequest({
+        harness,
+        model: input.model,
+        modelSettings: input.modelSettings,
+        providerAccountId: input.providerAccountId,
+      })
+    : composerPredictionTextRequest({ harness });
   try {
     const raw = await runHarnessTextPrompt({
-      harness: input.harness,
+      harness,
       cwd: input.cwd,
-      providerAccountId: input.providerAccountId,
+      providerAccountId: usesChatProvider ? input.providerAccountId : undefined,
       model: text.model,
       modelSettings: text.modelSettings,
       // A prediction is throwaway: it never resumes or creates a saved thread.
@@ -121,7 +145,8 @@ export function useComposerPrediction(input: {
     readKeyEntry,
     readKeyEntry,
   );
-  // Typing only hides a ready suggestion: it shows again once the composer is empty.
+  // While the composer cannot show the ghost (typing, a menu, a live turn) a ready
+  // suggestion stays stored; the composer settles it when the user types over it.
   const suggestion = canShow && entry?.status === "ready" ? entry.suggestion : null;
   const entryStatus = entry?.status ?? null;
   const unansweredAttempts = entry?.status === "unavailable" ? entry.attempts : 0;
@@ -153,7 +178,7 @@ export function useComposerPrediction(input: {
       const currentTarget = targetRef.current;
       const config = requestRef.current;
       if (currentTarget?.key !== key || config === null) return;
-      if (!canRunHarnessTextPrompt(config.harness)) return;
+      if (resolveComposerPredictionHarness(config.harness) === null) return;
       const controller = new AbortController();
       const pending: ComposerPredictionEntry = {
         status: "pending",
@@ -207,9 +232,12 @@ export function useComposerPrediction(input: {
   const accept = useCallback((prediction: VisibleComposerPrediction) => {
     composerPredictionStore.setEntry(prediction.key, { status: "done" });
   }, []);
+  const dismiss = useCallback((prediction: VisibleComposerPrediction) => {
+    composerPredictionStore.setEntry(prediction.key, { status: "done" });
+  }, []);
 
   return useMemo(
-    () => ({ suggestion, readVisible, readEntry, accept }),
-    [suggestion, readVisible, readEntry, accept],
+    () => ({ suggestion, readVisible, readEntry, accept, dismiss }),
+    [suggestion, readVisible, readEntry, accept, dismiss],
   );
 }

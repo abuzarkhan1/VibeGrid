@@ -366,3 +366,56 @@ test("one orb follows thinking, research and writing without moving the final an
   await expect(answer).toBeVisible();
   expect(Math.abs((await answer.boundingBox())!.y - before!.y)).toBeLessThan(2);
 });
+
+test("styles markdown in the composer without changing text metrics", async ({
+  page,
+}) => {
+  await openLanding(page);
+  const field = page.getByRole("textbox", { name: "Message the agent" });
+  const draft = [
+    "# Ship it",
+    "",
+    "Please **review** and `test` the [docs](https://vibegrid.dev/docs)",
+    "> quoted @file",
+    "- [x] done",
+  ].join("\n");
+  await field.fill(draft);
+  await expect(page.locator(".composer-md-heading")).toHaveText("Ship it");
+  await expect(page.locator(".composer-md-bold")).toHaveText("review");
+  await expect(page.locator(".composer-md-code")).toHaveText("test");
+  await expect(page.locator(".composer-md-link-label")).toHaveText("docs");
+  await expect(page.locator(".composer-md-link-url")).toHaveText(
+    "https://vibegrid.dev/docs",
+  );
+  await expect(page.locator(".composer-md-quote")).toHaveText("quoted @file");
+  await expect(page.locator(".composer-md-list-marker")).toHaveCount(2);
+  expect(
+    await page.locator(".composer-highlight").evaluate((el) => el.textContent),
+  ).toBe(draft);
+
+  const metrics = await page.evaluate(() => {
+    const textarea = document.querySelector<HTMLTextAreaElement>(
+      "textarea.composer-field",
+    )!;
+    const spans = [
+      ...document.querySelectorAll<HTMLElement>(
+        ".composer-highlight [class*='composer-md-']",
+      ),
+    ];
+    const pick = (style: CSSStyleDeclaration) => ({
+      fontFamily: style.fontFamily,
+      fontSize: style.fontSize,
+      fontWeight: style.fontWeight,
+      fontStyle: style.fontStyle,
+      lineHeight: style.lineHeight,
+      letterSpacing: style.letterSpacing,
+      wordSpacing: style.wordSpacing,
+    });
+    return {
+      base: pick(getComputedStyle(textarea)),
+      spans: spans.map((span) => pick(getComputedStyle(span))),
+    };
+  });
+  expect(metrics.spans.length).toBeGreaterThan(8);
+  for (const span of metrics.spans) expect(span).toEqual(metrics.base);
+});

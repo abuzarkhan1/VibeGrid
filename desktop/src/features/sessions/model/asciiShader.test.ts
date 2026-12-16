@@ -15,8 +15,19 @@ const SHADER_SOURCE = `${VERTEX_SOURCE}\n${FRAGMENT_SOURCE}`;
 describe("ascii shader field", () => {
   it("declares every uniform the renderer sets", () => {
     for (const name of UNIFORM_NAMES) {
-      expect(SHADER_SOURCE).toMatch(new RegExp(`uniform\\s+\\w+\\s+${name};`));
+      expect(SHADER_SOURCE).toMatch(
+        new RegExp(`uniform\\s+\\w+\\s+${name}(?:\\s*\\[\\d+\\])?;`),
+      );
     }
+  });
+
+  it("replaces pointer hover with click ripples", () => {
+    expect(SHADER_SOURCE).not.toContain("uPointer");
+    expect(SHADER_SOURCE).not.toContain("uGlowRadius");
+    expect(SHADER_SOURCE).not.toContain("rippleReach");
+    expect(VERTEX_SOURCE).toContain("uRipples");
+    expect(VERTEX_SOURCE).toContain("uRipplePhaseB");
+    expect(VERTEX_SOURCE).toContain("2400.0");
   });
 
   it("evaluates the field per cell and samples one glyph per fragment", () => {

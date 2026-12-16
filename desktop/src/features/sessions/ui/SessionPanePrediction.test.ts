@@ -7,6 +7,8 @@ import { clearComposerDraft, setComposerDraft } from "../model/draftCache";
 import { resetComposerPredictionStore } from "../model/composerPrediction";
 
 const textPrompt = vi.hoisted(() => vi.fn());
+const canRunTextPrompt = vi.hoisted(() => vi.fn((_harness: string) => true));
+const pickTextHarness = vi.hoisted(() => vi.fn((harness: string) => harness));
 const mcpInvoke = vi.hoisted(() => vi.fn());
 const stable = vi.hoisted(() => ({
   branches: { branches: { current: "main", detached: false, branches: [] }, settled: true },
@@ -15,7 +17,8 @@ const stable = vi.hoisted(() => ({
 
 vi.mock("../../../integrations/harness", () => ({
   canCompactHarnessContext: () => true,
-  canRunHarnessTextPrompt: () => true,
+  canRunHarnessTextPrompt: canRunTextPrompt,
+  pickTextHarness,
   runHarnessTextPrompt: textPrompt,
 }));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => {
@@ -79,6 +82,8 @@ beforeEach(() => {
   resetComposerPredictionStore();
   clearComposerDraft("chat");
   textPrompt.mockReset();
+  canRunTextPrompt.mockReset().mockImplementation(() => true);
+  pickTextHarness.mockReset().mockImplementation((harness: string) => harness);
   mcpInvoke.mockReset();
   mcpInvoke.mockResolvedValue([]);
   container = document.createElement("div");
@@ -215,4 +220,104 @@ it("a draft in the composer keeps the request from starting", async () => {
   expect(textPrompt).not.toHaveBeenCalled();
   expect(ghost()).toBeNull();
   expect(field().value).toBe("a draft");
+});
+
+it("Escape dismisses the suggestion and settles the turn for good", async () => {
+  textPrompt.mockResolvedValue('{"suggestion":"Commit it."}');
+  act(() => root.render(createElement(SessionPane, props())));
+  await advance(1_000);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(ghost()?.textContent).toContain("Commit it.");
+
+  await act(async () => {
+    field().dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(ghost()).toBeNull();
+  expect(field().value).toBe("");
+
+  await advance(60_000);
+  expect(textPrompt).toHaveBeenCalledTimes(1);
+  expect(ghost()).toBeNull();
+});
+
+it("typing over the suggestion dismisses it, and clearing the draft does not restore it", async () => {
+  textPrompt.mockResolvedValue('{"suggestion":"Commit it."}');
+  act(() => root.render(createElement(SessionPane, props())));
+  await advance(1_000);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(ghost()?.textContent).toContain("Commit it.");
+
+  await act(async () => {
+    const input = field();
+    input.value = "Something else";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(ghost()).toBeNull();
+
+  await act(async () => {
+    const input = field();
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await advance(60_000);
+  expect(ghost()).toBeNull();
+  expect(textPrompt).toHaveBeenCalledTimes(1);
+});
+
+it("shows no ghost and does not retry when the model has no suggestion", async () => {
+  textPrompt.mockResolvedValue('{"suggestion":null}');
+  act(() => root.render(createElement(SessionPane, props())));
+  await advance(1_000);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(ghost()).toBeNull();
+
+  await advance(60_000);
+  expect(textPrompt).toHaveBeenCalledTimes(1);
+  expect(ghost()).toBeNull();
+});
+
+it("falls back to another live text provider for a harness without text prompts", async () => {
+  canRunTextPrompt.mockImplementation((harness: string) => harness === "codex");
+  pickTextHarness.mockReturnValue("codex");
+  textPrompt.mockResolvedValue('{"suggestion":"Run the tests."}');
+  const base = props();
+  act(() =>
+    root.render(
+      createElement(SessionPane, {
+        ...base,
+        session: {
+          ...base.session,
+          harness: "fx",
+          model: "fx:model-x",
+          modelSettings: { effort: "high" },
+        },
+      }),
+    ),
+  );
+
+  await advance(1_000);
+  expect(textPrompt).toHaveBeenCalledTimes(1);
+  const call = textPrompt.mock.calls[0]![0] as {
+    harness: string;
+    providerAccountId?: string;
+    model?: string;
+    modelSettings?: Record<string, string>;
+  };
+  expect(call.harness).toBe("codex");
+  expect(call.providerAccountId).toBeUndefined();
+  expect(call.model).not.toBe("fx:model-x");
+  expect(call.modelSettings).not.toEqual({ effort: "high" });
+
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(ghost()?.textContent).toContain("Run the tests.");
 });

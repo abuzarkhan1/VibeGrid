@@ -19,10 +19,11 @@ export interface ComposerPredictionTarget {
 }
 
 /**
- * `pending` while a request runs; `ready` once a suggestion arrived (typing only hides it);
- * `unavailable` after a request got no answer, retried on {@link COMPOSER_PREDICTION_RETRY_DELAYS_MS};
- * `done` when the turn has nothing to show anymore (the model answered with no suggestion,
- * or it was accepted). A `done` key is never requested or shown again.
+ * `pending` while a request runs; `ready` once a suggestion arrived (the composer hides it
+ * while not empty and settles it on typing, Escape, or acceptance); `unavailable` after a
+ * request got no answer, retried on {@link COMPOSER_PREDICTION_RETRY_DELAYS_MS}; `done`
+ * when the turn has nothing to show anymore (the model answered with no suggestion, or the
+ * suggestion was accepted or dismissed). A `done` key is never requested or shown again.
  */
 export type ComposerPredictionEntry =
   | {
@@ -358,16 +359,17 @@ export function canShowComposerPrediction(input: {
   );
 }
 
+type ComposerPredictionKeyboardEvent = Pick<
+  KeyboardEvent,
+  "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "isComposing" | "keyCode"
+>;
+
 /**
- * The accept key takes the suggestion only on the editor's current state: the composer is
- * focused and empty, the ghost still matches the ready entry, and no modifier or IME
- * composition is running. Enter never accepts.
+ * Whether the ghost belongs to the editor right now: focused and empty, no modifier or IME
+ * composition is running, and the ready entry still matches the suggestion on screen.
  */
-export function shouldAcceptComposerPrediction(input: {
-  readonly event: Pick<
-    KeyboardEvent,
-    "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "isComposing" | "keyCode"
-  >;
+function predictionAppliesToEditor(input: {
+  readonly event: ComposerPredictionKeyboardEvent;
   readonly editorFocused: boolean;
   readonly value: string;
   readonly attachmentCount: number;
@@ -377,9 +379,40 @@ export function shouldAcceptComposerPrediction(input: {
   const { event, prediction } = input;
   if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
   if (event.isComposing || event.keyCode === 229) return false;
-  if (!input.editorFocused || !prediction) return false;
+  if (!input.editorFocused || !prediction || prediction.suggestion.length === 0) return false;
   if (input.value.length > 0 || input.attachmentCount > 0) return false;
   return input.entry?.status === "ready" && input.entry.suggestion === prediction.suggestion;
+}
+
+/**
+ * The accept key takes the suggestion only on the editor's current state: the composer is
+ * focused and empty, the ghost still matches the ready entry, and no modifier or IME
+ * composition is running. Enter never accepts.
+ */
+export function shouldAcceptComposerPrediction(input: {
+  readonly event: ComposerPredictionKeyboardEvent;
+  readonly editorFocused: boolean;
+  readonly value: string;
+  readonly attachmentCount: number;
+  readonly prediction: VisibleComposerPrediction | null;
+  readonly entry: ComposerPredictionEntry | undefined;
+}): boolean {
+  return predictionAppliesToEditor(input);
+}
+
+/**
+ * Escape dismisses the suggestion under the same guard as accepting it, so a stale ghost
+ * or a key pressed in a menu or during composition can never settle a turn.
+ */
+export function shouldDismissComposerPrediction(input: {
+  readonly event: ComposerPredictionKeyboardEvent & Pick<KeyboardEvent, "key">;
+  readonly editorFocused: boolean;
+  readonly value: string;
+  readonly attachmentCount: number;
+  readonly prediction: VisibleComposerPrediction | null;
+  readonly entry: ComposerPredictionEntry | undefined;
+}): boolean {
+  return input.event.key === "Escape" && predictionAppliesToEditor(input);
 }
 
 function readSettledKeys(): ReadonlySet<string> {
