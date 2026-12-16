@@ -5,6 +5,7 @@ const SHOW_REMAINING_USAGE_KEY = "vibegrid.showRemainingUsage";
 const MASK_EMAILS_KEY = "vibegrid.maskEmails";
 const COMPOSER_AUTOCORRECT_KEY = "vibegrid.composerAutocorrect";
 const COMPOSER_PREDICTIONS_KEY = "vibegrid.composerPredictions";
+const PROMPT_ENHANCE_KEY = "vibegrid.promptEnhance";
 const RAIL_MONOS_PINNED_KEY = "vibegrid.railMonosPinned";
 const USAGE_POPOVER_RESET_CREDITS_KEY = "vibegrid.usagePopoverResetCredits";
 const SHOW_RATE_LIMIT_WARNINGS_KEY = "vibegrid.showRateLimitWarnings";
@@ -16,6 +17,7 @@ export const SHOW_REMAINING_USAGE_DEFAULT = false;
 export const MASK_EMAILS_DEFAULT = true;
 export const COMPOSER_AUTOCORRECT_DEFAULT = true;
 export const COMPOSER_PREDICTIONS_DEFAULT = true;
+export const PROMPT_ENHANCE_DEFAULT = true;
 export const RAIL_MONOS_PINNED_DEFAULT = false;
 export const USAGE_POPOVER_RESET_CREDITS_DEFAULT = true;
 export const SHOW_RATE_LIMIT_WARNINGS_DEFAULT = true;
@@ -33,6 +35,8 @@ export const COMPOSER_AUTOCORRECT_CHANGE_EVENT =
 /** Fired on `window` whenever composer predictions flip (detail: boolean). */
 export const COMPOSER_PREDICTIONS_CHANGE_EVENT =
   "vibegrid:composerpredictionschange";
+/** Fired on `window` whenever the composer prompt-enhance button flips (detail: boolean). */
+export const PROMPT_ENHANCE_CHANGE_EVENT = "vibegrid:promptenhancechange";
 /** Fired on `window` whenever Monos are pinned to or unpinned from the icon rail (detail: boolean). */
 export const RAIL_MONOS_PINNED_CHANGE_EVENT = "vibegrid:railmonospinnedchange";
 /** Fired on `window` whenever Codex banked resets leave the usage popover (detail: boolean). */
@@ -95,6 +99,11 @@ const composerPredictions = flagStore(
   COMPOSER_PREDICTIONS_DEFAULT,
   COMPOSER_PREDICTIONS_CHANGE_EVENT,
 );
+const promptEnhance = flagStore(
+  PROMPT_ENHANCE_KEY,
+  PROMPT_ENHANCE_DEFAULT,
+  PROMPT_ENHANCE_CHANGE_EVENT,
+);
 const railMonosPinned = flagStore(
   RAIL_MONOS_PINNED_KEY,
   RAIL_MONOS_PINNED_DEFAULT,
@@ -152,6 +161,12 @@ export const loadComposerPredictions = composerPredictions.load;
 export const saveComposerPredictions = composerPredictions.save;
 export const subscribeComposerPredictions = composerPredictions.subscribe;
 export const useComposerPredictions = composerPredictions.useFlag;
+
+/** The composer offers a sparkle button that rewrites a draft into a clear prompt. */
+export const loadPromptEnhanceEnabled = promptEnhance.load;
+export const savePromptEnhanceEnabled = promptEnhance.save;
+export const subscribePromptEnhanceEnabled = promptEnhance.subscribe;
+export const usePromptEnhanceEnabled = promptEnhance.useFlag;
 
 /** Monos sit at the top of the icon rail instead of inside the project picker. */
 export const loadRailMonosPinned = railMonosPinned.load;

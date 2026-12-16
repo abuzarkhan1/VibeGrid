@@ -1,4 +1,5 @@
 import { modelsFor } from "../../../../features/sessions/model/models";
+import { defaultTextModelId } from "../../../../features/sessions/model/textModelRequest";
 import { advertisedTiers } from "../../../../features/sessions/model/serviceTier";
 import {
   killChild,
@@ -27,7 +28,6 @@ const TEXT_CHILD_ID = "vibegrid-codex-text";
 const INIT_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 45_000;
 const TEXT_RUNTIME_MODE = "supervised" as const;
-const TEXT_MODEL = "gpt-5.6-luna";
 const TEXT_EFFORT = "low";
 
 type LiveText = {
@@ -52,23 +52,25 @@ type LiveText = {
 let live: LiveText | null = null;
 let turns: Promise<void> = Promise.resolve();
 
-function pickTextModel(requested?: string): string {
+function pickTextModel(
+  requested?: string,
+  providerAccountId?: string,
+): string {
   const selected = requested?.trim();
   if (selected) return selected;
-  const models = modelsFor("codex");
-  const luna = models.find((model) =>
-    /5\.6-luna/i.test(`${model.nativeId ?? ""} ${model.name} ${model.id}`),
-  );
-  return luna?.nativeId ?? TEXT_MODEL;
+  return defaultTextModelId("codex", providerAccountId) ?? "";
 }
 
 function pickTextEffort(
   modelId: string,
   modelSettings?: Record<string, string>,
+  providerAccountId?: string,
 ): string {
   const requested =
     modelSettings?.reasoningEffort?.trim() || modelSettings?.effort?.trim();
-  const model = modelsFor("codex").find((entry) => entry.nativeId === modelId);
+  const model = modelsFor("codex", providerAccountId).find(
+    (entry) => entry.nativeId === modelId,
+  );
   const setting = model?.settings?.find(
     (entry) => entry.id === "reasoningEffort",
   );
@@ -85,12 +87,13 @@ function pickTextEffort(
 function pickTextServiceTier(
   modelId: string,
   modelSettings?: Record<string, string>,
+  providerAccountId?: string,
 ): string | undefined {
   const value = modelSettings?.serviceTier?.trim();
   // Ultrafast is account/model-gated: downgrade an unsupported request to
   // Standard instead of handing the CLI a tier it does not advertise.
   if (value === "ultrafast") {
-    const model = modelsFor("codex").find(
+    const model = modelsFor("codex", providerAccountId).find(
       (entry) => (entry.nativeId ?? entry.id) === modelId,
     );
     const tiers = model ? advertisedTiers(model.settings) : undefined;
@@ -219,9 +222,17 @@ async function ensureLive(input: {
   threadId?: string;
   onThreadId?: (threadId: string) => void;
 }): Promise<LiveText> {
-  const model = pickTextModel(input.model);
-  const effort = pickTextEffort(model, input.modelSettings);
-  const serviceTier = pickTextServiceTier(model, input.modelSettings);
+  const model = pickTextModel(input.model, input.providerAccountId);
+  const effort = pickTextEffort(
+    model,
+    input.modelSettings,
+    input.providerAccountId,
+  );
+  const serviceTier = pickTextServiceTier(
+    model,
+    input.modelSettings,
+    input.providerAccountId,
+  );
   // Titles, commit messages, branch names, and PR content must never become
   // saved Codex conversations. Only resumable side questions opt into storage.
   const ephemeral = input.ephemeral ?? true;
@@ -304,8 +315,8 @@ async function ensureLive(input: {
 async function startLive(
   cwd: string,
   providerAccountId?: string,
-  model = pickTextModel(),
-  effort = pickTextEffort(model),
+  model = pickTextModel(undefined, providerAccountId),
+  effort = pickTextEffort(model, undefined, providerAccountId),
   serviceTier?: string,
   requestedThreadId?: string,
   ephemeral = true,

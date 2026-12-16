@@ -1,4 +1,8 @@
 import { modelsFor } from "../../../../features/sessions/model/models";
+import {
+  defaultTextModelId,
+  pickFastModel,
+} from "../../../../features/sessions/model/textModelRequest";
 import type { TurnIntent } from "../../../../features/sessions/model/session";
 import {
   execChild,
@@ -8,6 +12,7 @@ import {
   spawnChild,
   unwatchChild,
   watchChild,
+  type HarnessAccount,
 } from "../../core/child";
 import { OpenCodeClient } from "./opencodeClient";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
@@ -37,6 +42,7 @@ type LiveText = {
   client: OpenCodeClient;
   sessionId: string;
   cwd: string;
+  providerAccountId?: string;
   model: { providerID: string; modelID: string };
   modelSettingsKey: string;
   modelSettings?: Record<string, string>;
@@ -71,6 +77,7 @@ export function warmupOpenCodeText(cwd: string): Promise<void> {
 
 export async function runOpenCodeTextPrompt(input: {
   cwd: string;
+  providerAccountId?: string;
   model?: string;
   modelSettings?: Record<string, string>;
   intent?: TurnIntent;
@@ -89,6 +96,7 @@ export async function runOpenCodeTextPrompt(input: {
 
 async function promptOnLive(input: {
   cwd: string;
+  providerAccountId?: string;
   model?: string;
   modelSettings?: Record<string, string>;
   intent?: TurnIntent;
@@ -98,7 +106,12 @@ async function promptOnLive(input: {
   onEvent?: (event: HarnessEvent) => void;
 }): Promise<string> {
   input.signal?.throwIfAborted();
-  const session = await ensureLive(input.cwd, input.model, input.modelSettings);
+  const session = await ensureLive(
+    input.cwd,
+    input.providerAccountId,
+    input.model,
+    input.modelSettings,
+  );
   input.signal?.throwIfAborted();
   session.onEvent = input.onEvent;
   const abort = abortTextPromptRace(input.signal, () =>
@@ -136,40 +149,46 @@ async function promptOnLive(input: {
 
 async function ensureLive(
   cwd: string,
+  providerAccountId?: string,
   requestedModel?: string,
   modelSettings?: Record<string, string>,
 ): Promise<LiveText> {
-  const model = pickTextModel(requestedModel);
+  const model = pickTextModel(requestedModel, providerAccountId);
   const settingsKey = modelSettingsKey(modelSettings);
   if (
     live &&
     live.cwd === cwd &&
+    live.providerAccountId === providerAccountId &&
     sameModel(live.model, model) &&
     live.modelSettingsKey === settingsKey
   )
     return live;
   if (live) await dropLive();
-  return startLive(cwd, model, modelSettings);
+  return startLive(cwd, providerAccountId, model, modelSettings);
 }
 
 async function startLive(
   cwd: string,
-  model: { providerID: string; modelID: string },
+  providerAccountId?: string,
+  model = pickTextModel(undefined, providerAccountId),
   modelSettings?: Record<string, string>,
 ): Promise<LiveText> {
+  const account = openCodeAccount(providerAccountId);
   const { path } = await resolveOpenCodeBinary();
   const versionOut = await execChild(
     path,
     ["--version"],
     cwd,
     "opencode",
+    undefined,
+    account,
   ).catch(() => "");
   const version = parseOpenCodeVersion(versionOut);
   const generation = assertSupportedOpenCodeVersion(version);
 
   const service =
     generation === "v2"
-      ? await resolveOpenCodeV2Service(path, cwd)
+      ? await resolveOpenCodeV2Service(path, cwd, account)
       : undefined;
   serverUrl = service?.url ?? "";
   if (generation === "v1") {
@@ -194,7 +213,7 @@ async function startLive(
       path,
       ["serve", `--hostname=127.0.0.1`, `--port=${port}`],
       cwd,
-      undefined,
+      account,
       "opencode",
     );
   }
@@ -217,6 +236,7 @@ async function startLive(
       client,
       sessionId: created.id,
       cwd,
+      providerAccountId,
       model,
       modelSettingsKey: modelSettingsKey(modelSettings),
       modelSettings,
@@ -378,7 +398,16 @@ async function dropLive(): Promise<void> {
   await killChild(TEXT_CHILD_ID).catch(() => undefined);
 }
 
-function pickTextModel(requested?: string): {
+function openCodeAccount(providerAccountId?: string): HarnessAccount | undefined {
+  return providerAccountId
+    ? { provider: "opencode", id: providerAccountId }
+    : undefined;
+}
+
+function pickTextModel(
+  requested?: string,
+  providerAccountId?: string,
+): {
   providerID: string;
   modelID: string;
 } {
@@ -391,12 +420,25 @@ function pickTextModel(requested?: string): {
     if (parsedSelected) return parsedSelected;
     if (modelSlug) return { providerID: "opencode", modelID: modelSlug };
   }
-  const models = modelsFor("opencode");
-  for (const model of models) {
+  const models = modelsFor("opencode", providerAccountId);
+  const fast = pickFastModel(models);
+  const ordered = fast ? [fast, ...models] : models;
+  for (const model of ordered) {
     const parsed = parseOpenCodeModelSlug(model.nativeId ?? model.id);
     if (parsed) return parsed;
   }
-  return { providerID: "opencode", modelID: "glm-5" };
+  const fallback = defaultTextModelId("opencode", providerAccountId);
+  if (fallback) {
+    const slug = fallback.startsWith("opencode:")
+      ? fallback.slice("opencode:".length)
+      : fallback;
+    const parsed = parseOpenCodeModelSlug(slug);
+    if (parsed) return parsed;
+    if (slug) return { providerID: "opencode", modelID: slug };
+  }
+  throw new Error(
+    "OpenCode has no available model for text generation. Sign in to an OpenCode provider or refresh its model catalog.",
+  );
 }
 
 function sameModel(

@@ -32,6 +32,10 @@ const {
   stopMinimaxTextPrompt,
 } = await import("./minimaxText");
 const { generateMinimaxSessionTitle } = await import("./minimaxTitle");
+import {
+  resetHarnessModelOverlays,
+  setHarnessModelsForAccount,
+} from "../../../../features/sessions/model/models";
 
 function messages() {
   return sent.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -77,6 +81,7 @@ beforeEach(() => {
   onExit = undefined;
   spawn.mockClear();
   kill.mockClear();
+  resetHarnessModelOverlays();
 });
 
 afterEach(async () => {
@@ -188,6 +193,44 @@ it("cancels the isolated prompt when its signal aborts", async () => {
         (message.params as { sessionId?: string })?.sessionId === "mm_text",
     ),
   ).toBe(true);
+});
+
+it("falls back to the account catalog model when no model is requested", async () => {
+  setHarnessModelsForAccount("minimax", "work", [
+    {
+      id: "minimax:mm-1",
+      harness: "minimax",
+      name: "MiniMax M1",
+      nativeId: "mm-1",
+    },
+  ]);
+  const result = runMinimaxTextPrompt({
+    cwd: "/repo",
+    providerAccountId: "work",
+    prompt: "question",
+  });
+  await waitFor(() => !!outbound("initialize"), "initialize");
+  reply("initialize", {});
+  await waitFor(() => !!outbound("session/new"), "session/new");
+  reply("session/new", {
+    sessionId: "mm_text",
+    configOptions: [{ id: "model", category: "model", type: "select" }],
+  });
+  await waitFor(
+    () => !!outbound("session/set_config_option"),
+    "model selection",
+  );
+  const selection = outbound("session/set_config_option");
+  expect(selection?.params).toEqual({
+    sessionId: "mm_text",
+    configId: "model",
+    value: "mm-1",
+  });
+  reply("session/set_config_option", {});
+  await waitFor(() => !!outbound("session/prompt"), "session/prompt");
+  update("Hello");
+  reply("session/prompt", { stopReason: "end_turn" });
+  await expect(result).resolves.toBe("Hello");
 });
 
 it("generates a MiniMax session title under the session's account", async () => {

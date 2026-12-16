@@ -1,4 +1,4 @@
-import { modelsFor } from "../../../../features/sessions/model/models";
+import { defaultTextModelId } from "../../../../features/sessions/model/textModelRequest";
 import {
   killChild,
   resolveClaudeBinary,
@@ -34,7 +34,6 @@ import { mergeStream } from "../../core/streamText";
 const TEXT_CHILD_ID = "vibegrid-claude-text";
 const INIT_TIMEOUT_MS = 8_000;
 const REQUEST_TIMEOUT_MS = 45_000;
-const TEXT_MODEL = "claude-haiku-4-5";
 
 type TextSettings = {
   key: string;
@@ -98,14 +97,10 @@ function textSettings(
   };
 }
 
-function pickTextModel(requested?: string): string {
+function pickTextModel(requested?: string, providerAccountId?: string): string {
   const selected = requested?.trim();
   if (selected) return selected;
-  const models = modelsFor("claude");
-  const haiku = models.find((model) =>
-    /haiku/i.test(`${model.nativeId ?? ""} ${model.name} ${model.id}`),
-  );
-  return haiku?.nativeId ?? TEXT_MODEL;
+  return defaultTextModelId("claude", providerAccountId) ?? "";
 }
 
 export async function stopClaudeTextPrompt(): Promise<void> {
@@ -157,7 +152,7 @@ async function promptOnLive(input: {
   onEvent?: (event: HarnessEvent) => void;
 }): Promise<string> {
   input.signal?.throwIfAborted();
-  const model = pickTextModel(input.model);
+  const model = pickTextModel(input.model, input.providerAccountId);
   const settings = textSettings(model, input.modelSettings, input.intent);
   const session = await ensureLive(
     input.cwd,
@@ -240,7 +235,7 @@ async function ensureLive(
   requestedModel?: string,
   requestedSettings?: TextSettings,
 ): Promise<LiveText> {
-  const model = pickTextModel(requestedModel);
+  const model = pickTextModel(requestedModel, providerAccountId);
   const settings = requestedSettings ?? textSettings(model);
   if (
     live &&
@@ -259,7 +254,7 @@ async function ensureLive(
 async function startLive(
   cwd: string,
   providerAccountId?: string,
-  model = pickTextModel(),
+  model = pickTextModel(undefined, providerAccountId),
   settings = textSettings(model),
 ): Promise<LiveText> {
   const { path } = await resolveClaudeBinary();

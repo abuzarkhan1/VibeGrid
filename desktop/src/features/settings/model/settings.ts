@@ -653,6 +653,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "prediction predict next message ghost text tab composer",
   },
   {
+    id: "prompt-enhance",
+    section: "chat",
+    label: "Enhance prompt",
+    keywords: "enhance rewrite improve prompt sparkle composer draft",
+  },
+  {
     id: "auto-compact",
     section: "chat",
     label: "Auto-compact full conversations",

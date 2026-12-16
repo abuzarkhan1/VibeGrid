@@ -5,6 +5,10 @@
 
 import type { HarnessId } from "./session";
 import { COMPOSER_PREDICTION_CONTEXT_BUDGET } from "./composerPredictionPrompt";
+import {
+  fastTextModelRequest,
+  type TextModelRequest,
+} from "./textModelRequest";
 
 /** The key a prediction lives under: session, harness, model, account and settled turn. */
 export interface ComposerPredictionTarget {
@@ -134,24 +138,16 @@ export function fitComposerPredictionText(
 
 /**
  * The small model a prediction runs on per provider, at the lowest effort its CLI
- * accepts. Chat-only options (fast mode, thinking, service tier) belong to the
- * chat's own model and are never carried over.
+ * accepts, falling back to the chat's own model. Chat-only options (fast mode,
+ * thinking, service tier) belong to the chat's own model and are never carried over.
  */
-const COMPOSER_PREDICTION_TEXT_MODELS: Partial<
-  Record<HarnessId, { readonly model: string; readonly effort: Record<string, string> }>
-> = {
-  claude: { model: "claude-haiku-4-5", effort: { effort: "low" } },
-  codex: { model: "gpt-5.6-luna", effort: { reasoningEffort: "low" } },
-};
-
 export function composerPredictionTextRequest(input: {
   readonly harness: HarnessId;
   readonly model?: string;
   readonly modelSettings?: Record<string, string>;
-}): { readonly model?: string; readonly modelSettings?: Record<string, string> } {
-  const small = COMPOSER_PREDICTION_TEXT_MODELS[input.harness];
-  if (small) return { model: small.model, modelSettings: { ...small.effort } };
-  return { model: input.model, modelSettings: input.modelSettings };
+  readonly providerAccountId?: string;
+}): TextModelRequest {
+  return fastTextModelRequest(input);
 }
 
 export function composerPredictionKey(input: {

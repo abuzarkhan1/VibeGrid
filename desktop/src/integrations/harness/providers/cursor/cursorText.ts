@@ -1,4 +1,5 @@
 import { AcpClient } from "../../core/acp";
+import { defaultTextModelId } from "../../../../features/sessions/model/textModelRequest";
 import {
   killChild,
   resolveCursorBinary,
@@ -13,7 +14,6 @@ import type { HarnessEvent } from "../../core/types";
 const TEXT_CHILD_ID = "vibegrid-text";
 const INIT_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 20_000;
-const TEXT_MODEL = "composer-2.5";
 
 const CLIENT_CAPABILITIES = {
   fs: { readTextFile: false, writeTextFile: false },
@@ -129,7 +129,7 @@ async function ensureLive(
   requestedModel?: string,
   modelSettings?: Record<string, string>,
 ): Promise<LiveText> {
-  const model = requestedModel?.trim() || TEXT_MODEL;
+  const model = requestedModel?.trim() || defaultTextModelId("cursor") || "";
   const settingsKey = modelSettingsKey(modelSettings);
   if (live && !live.closed) {
     if (
@@ -150,7 +150,7 @@ async function ensureLive(
 
 async function startLive(
   cwd: string,
-  model = TEXT_MODEL,
+  model = defaultTextModelId("cursor") || "",
   modelSettings?: Record<string, string>,
 ): Promise<LiveText> {
   await dropLive();

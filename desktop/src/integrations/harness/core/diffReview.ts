@@ -139,6 +139,7 @@ export async function generateDiffReview(
   harness: HarnessId,
   cwd: string,
   signal?: AbortSignal,
+  providerAccountId?: string,
 ): Promise<DiffReview> {
   signal?.throwIfAborted();
   const { branch, files } = await loadWorkingTreeFileDiffs(cwd, signal);
@@ -153,6 +154,7 @@ export async function generateDiffReview(
   const output = await runHarnessTextPrompt({
     harness,
     cwd,
+    providerAccountId,
     prompt: buildDiffReviewPrompt({
       branch,
       summary: context.summary,

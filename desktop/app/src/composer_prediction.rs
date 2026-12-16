@@ -21,14 +21,14 @@ pub const MAX_CHARS_BUDGET: usize = 12_000;
 /// The latest user request keeps its head and tail past this many characters.
 pub const MAX_LATEST_REQUEST_CHARS: usize = 4_000;
 
-/// The small model a prediction runs on per provider, so a throwaway
-/// suggestion never bills the chat's full model. `None` keeps the chat model.
-pub fn text_model(kind: crate::provider::Kind) -> Option<&'static str> {
-    match kind {
-        crate::provider::Kind::Claude => Some("claude-haiku-4-5"),
-        crate::provider::Kind::Codex => Some("gpt-5.6-luna"),
-        _ => None,
-    }
+/// The small model a prediction runs on per provider, read from the provider's
+/// catalog, so a throwaway suggestion never bills the chat's full model.
+/// `None` keeps the chat model.
+pub fn text_model(
+    _kind: crate::provider::Kind,
+    available: &[crate::catalog::Model],
+) -> Option<String> {
+    crate::catalog::fast_model_id(available)
 }
 
 const USER_LABEL: &str = "User: ";
@@ -573,15 +573,30 @@ mod tests {
 
     #[test]
     fn prediction_uses_the_small_text_model_per_provider() {
+        let m = |id: &str| crate::catalog::Model {
+            id: id.into(),
+            name: id.into(),
+            alias_target: None,
+            efforts: Vec::new(),
+            default_effort: None,
+            fast: false,
+            thinking: false,
+            default: false,
+            tiers: Vec::new(),
+            controls: Vec::new(),
+        };
+        let claude = [m("claude-opus-5"), m("claude-haiku-4-5")];
+        let codex = [m("gpt-5.6-sol"), m("gpt-5.6-luna")];
+        let cursor = [m("composer-2.5"), m("gpt-5.4")];
         assert_eq!(
-            text_model(crate::provider::Kind::Claude),
-            Some("claude-haiku-4-5")
+            text_model(crate::provider::Kind::Claude, &claude),
+            Some("claude-haiku-4-5".into())
         );
         assert_eq!(
-            text_model(crate::provider::Kind::Codex),
-            Some("gpt-5.6-luna")
+            text_model(crate::provider::Kind::Codex, &codex),
+            Some("gpt-5.6-luna".into())
         );
-        assert_eq!(text_model(crate::provider::Kind::Cursor), None);
+        assert_eq!(text_model(crate::provider::Kind::Cursor, &cursor), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { homeDir } from "../../../../platform/tauri/fs";
 import {
-  setHarnessModels,
+  setHarnessModelsForAccount,
   type AgentModel,
 } from "../../../../features/sessions/model/models";
 import { killChild, unwatchChild, watchChild } from "../../core/child";
@@ -21,21 +21,27 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const THOUGHT_PROBE_BUDGET_MS = 20_000;
 const MODEL_PROBE_TIMEOUT_MS = 5_000;
 
-let inflight: Promise<void> | null = null;
+const inflightByAccount = new Map<string, Promise<void>>();
 
-export function refreshDevinCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverDevinModels()
+export function refreshDevinCatalog(accountId?: string): Promise<void> {
+  const key = accountId?.trim() || "default";
+  const existing = inflightByAccount.get(key);
+  if (existing) return existing;
+  const run = discoverDevinModels(
+    undefined,
+    key === "default" ? undefined : key,
+  )
     .then((models) => {
-      if (models.length > 0) setHarnessModels("devin", models);
+      if (models.length > 0) setHarnessModelsForAccount("devin", key, models);
     })
     .catch((error: unknown) => {
       console.debug("[vibegrid] devin catalog", error);
     })
     .finally(() => {
-      inflight = null;
+      inflightByAccount.delete(key);
     });
-  return inflight;
+  inflightByAccount.set(key, run);
+  return run;
 }
 
 /**
@@ -74,6 +80,7 @@ async function probeThoughtLevels(
 
 export async function discoverDevinModels(
   workingDirectory?: string,
+  providerAccountId?: string,
 ): Promise<AgentModel[]> {
   const cwd = workingDirectory ?? (await homeDir());
   const probeId = `${PROBE_ID}-${crypto.randomUUID()}`;
@@ -103,7 +110,10 @@ export async function discoverDevinModels(
   try {
     return await Promise.race([
       (async () => {
-        await startDevinAcp(probeId, cwd, rpc, { allowBrowser: false });
+        await startDevinAcp(probeId, cwd, rpc, {
+          allowBrowser: false,
+          providerAccountId,
+        });
         const created = await rpc.request<unknown>(
           "session/new",
           { cwd, mcpServers: [] },

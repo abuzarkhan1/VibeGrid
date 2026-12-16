@@ -1090,10 +1090,12 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
 
           const branchMessage =
             harnessText || attachments.map((file) => file.name).join(", ");
+          const branchHarness = pickTextHarness(current.harness);
           void generateHarnessBranchName(
-            pickTextHarness(current.harness),
+            branchHarness,
             workCwd,
             branchMessage,
+            branchHarness === current.harness ? providerAccountId : undefined,
           )
             .then(async (fragment) => {
               const branch = fragment ? namedWorktreeBranch(fragment) : null;

@@ -68,13 +68,12 @@ pub struct TextModel {
     pub account: crate::accounts::Profile,
 }
 impl TextModel {
-    /// The harness's own quick model, on the session's account.
+    /// The harness's own quick model, read from its cached catalog, on the
+    /// session's account. Without a fast model in the catalog the session's
+    /// chat model is kept.
     pub fn automatic(kind: Kind, account: crate::accounts::Profile) -> Self {
-        let model = match kind {
-            Kind::Codex => Some("gpt-5.6-luna".into()),
-            Kind::Claude => Some("claude-haiku-4-5".into()),
-            _ => None,
-        };
+        let model = crate::catalog::cached_models_for(kind, &account)
+            .and_then(|models| crate::catalog::fast_model_id(&models));
         Self {
             kind,
             model,
@@ -160,16 +159,12 @@ pub fn parse(raw: &str, message: &str) -> Option<GeneratedTitle> {
 /// Runs on a worker, outside the user's provider thread and native transcript.
 pub fn generate(
     kind: Kind,
+    account: crate::accounts::Profile,
     cwd: &Path,
     message: &str,
     cancel: Arc<AtomicBool>,
 ) -> Option<GeneratedTitle> {
-    generate_for(
-        TextModel::automatic(kind, Default::default()),
-        cwd,
-        message,
-        cancel,
-    )
+    generate_for(TextModel::automatic(kind, account), cwd, message, cancel)
 }
 pub fn generate_for(
     text: TextModel,
@@ -243,6 +238,35 @@ mod tests {
         );
         assert_eq!(sanitize(&"🙂".repeat(70)).chars().count(), 50);
         assert!(prompt(&"🙂".repeat(9_000)).chars().count() < PROMPT.len() + 8_050);
+    }
+    #[test]
+    fn automatic_text_model_reads_the_sessions_account_catalog() {
+        let catalog_model = |id: &str| crate::catalog::Model {
+            id: id.into(),
+            name: id.into(),
+            alias_target: None,
+            efforts: Vec::new(),
+            default_effort: None,
+            fast: false,
+            thinking: false,
+            default: false,
+            tiers: Vec::new(),
+            controls: Vec::new(),
+        };
+        let work = crate::accounts::Profile::new("work", Path::new("/accounts"));
+        let fresh = crate::accounts::Profile::new("fresh", Path::new("/accounts"));
+        crate::catalog::cache_test_entry(
+            Kind::Claude,
+            work.clone(),
+            vec![
+                catalog_model("claude-opus-5"),
+                catalog_model("claude-haiku-4-5"),
+            ],
+        );
+        let selected = TextModel::automatic(Kind::Claude, work.clone());
+        assert_eq!(selected.model.as_deref(), Some("claude-haiku-4-5"));
+        assert_eq!(selected.account, work);
+        assert_eq!(TextModel::automatic(Kind::Claude, fresh).model, None);
     }
     #[test]
     fn saved_manual_names_and_deleted_sessions_reject_late_results() {

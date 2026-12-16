@@ -1,4 +1,5 @@
 import { nativeModelId } from "../../../../features/sessions/model/models";
+import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { DevinSubagents } from "./devinSubagents";
@@ -62,6 +63,7 @@ type Live = {
   rpc: JsonRpcClient;
   acpSessionId: string;
   cwd: string;
+  providerAccountId?: string;
   /** Spawned with the Supervised edit-approval rule. */
   asksBeforeEdits: boolean;
   /** A saved model Devin no longer lists, reported once. */
@@ -82,7 +84,11 @@ type Live = {
   turns: Promise<void>;
 };
 
-type Resume = { acpSessionId: string; cwd: string };
+type Resume = {
+  acpSessionId: string;
+  cwd: string;
+  providerAccountId?: string;
+};
 
 /** A child that is still starting; stop and cancel must reach it before it is live. */
 type Startup = {
@@ -236,10 +242,15 @@ export function bindDevinSession(
   threadId: string,
   acpSessionId: string,
   cwd: string,
+  providerAccountId?: string,
 ): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
-  resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
+  resumeByThread.set(threadId, {
+    acpSessionId: sessionId,
+    cwd,
+    providerAccountId,
+  });
 }
 
 /** The slash commands the live Devin session advertised, if any yet. */
@@ -295,11 +306,12 @@ export async function startDevinAcp(
     allowBrowser?: boolean;
     askBeforeEdits?: boolean;
     signal?: AbortSignal;
+    providerAccountId?: string;
   } = {},
 ): Promise<void> {
   const { path } = await resolveDevinBinary();
   throwIfTurnAborted(options.signal);
-  const apiKey = await readDevinApiKey(path);
+  const apiKey = await readDevinApiKey(path, options.providerAccountId);
   throwIfTurnAborted(options.signal);
   if (!apiKey && options.allowBrowser === false) {
     throw new Error(`Devin is not logged in. ${DEVIN_AUTH_HELP}`);
@@ -312,7 +324,7 @@ export async function startDevinAcp(
     path,
     ["acp"],
     cwd,
-    undefined,
+    { provider: "devin", id: options.providerAccountId ?? "default" },
     "devin",
     undefined,
     options.askBeforeEdits,
@@ -357,6 +369,7 @@ async function ensureLive(
   if (
     existing &&
     sameCwd &&
+    sameProviderAccountId(existing.providerAccountId, input.providerAccountId) &&
     existing.asksBeforeEdits === devinAsksBeforeEdits(input.runtimeMode)
   ) {
     existing.onEvent = input.onEvent;
@@ -365,9 +378,13 @@ async function ensureLive(
     return existing;
   }
   if (existing) {
-    // Toggling Supervised restarts the child; session/load resumes the same
-    // conversation. Another directory is another conversation.
-    if (!sameCwd) resumeByThread.delete(input.sessionId);
+    // Toggling Supervised or switching accounts restarts the child; session/load
+    // resumes the same conversation. Another directory is another conversation.
+    if (
+      !sameCwd ||
+      !sameProviderAccountId(existing.providerAccountId, input.providerAccountId)
+    )
+      resumeByThread.delete(input.sessionId);
     await stopDevinSession(input.sessionId);
     throwIfTurnAborted(input.signal);
   }
@@ -391,7 +408,10 @@ async function startLive(
   startup: Startup,
 ): Promise<Live> {
   const resume = resumeByThread.get(input.sessionId);
-  const canLoad = resume != null && resume.cwd === input.cwd;
+  const canLoad =
+    resume != null &&
+    resume.cwd === input.cwd &&
+    sameProviderAccountId(resume.providerAccountId, input.providerAccountId);
   if (resume && !canLoad) resumeByThread.delete(input.sessionId);
 
   const liveRef: { current: Live | null } = { current: null };
@@ -453,6 +473,7 @@ async function startLive(
     await startDevinAcp(input.sessionId, input.cwd, rpc, {
       askBeforeEdits: asksBeforeEdits,
       signal: input.signal,
+      providerAccountId: input.providerAccountId,
     });
     throwIfTurnAborted(input.signal);
 
@@ -516,6 +537,7 @@ async function startLive(
       rpc,
       acpSessionId,
       cwd: input.cwd,
+      providerAccountId: input.providerAccountId,
       asksBeforeEdits,
       configOptions: readConfigOptions(asRecord(setup)?.configOptions),
       modelFamilies: devinModelFamilies(devinModelChoices(setup)),
@@ -532,7 +554,11 @@ async function startLive(
     };
     liveRef.current = live;
     liveByThread.set(input.sessionId, live);
-    resumeByThread.set(input.sessionId, { acpSessionId, cwd: input.cwd });
+    resumeByThread.set(input.sessionId, {
+      acpSessionId,
+      cwd: input.cwd,
+      providerAccountId: input.providerAccountId,
+    });
     live.onEvent({
       type: "session.providerBound",
       providerSessionId: acpSessionId,

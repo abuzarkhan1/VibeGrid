@@ -18,9 +18,11 @@ import {
   saveComposerAutocorrect,
   saveComposerPredictions,
   savePacedReveal,
+  savePromptEnhanceEnabled,
   usePacedReveal,
   useComposerAutocorrect,
   useComposerPredictions,
+  usePromptEnhanceEnabled,
 } from "../../model/displayPrefs";
 import {
   loadAutoCompactEnabled,
@@ -56,6 +58,7 @@ export function ChatPage() {
   );
   const composerAutocorrect = useComposerAutocorrect();
   const composerPredictions = useComposerPredictions();
+  const promptEnhanceEnabled = usePromptEnhanceEnabled();
 
   useEffect(() => {
     const onAnchor = (event: Event) => {
@@ -160,6 +163,17 @@ export function ChatPage() {
             label="Suggested replies"
             on={composerPredictions}
             onChange={saveComposerPredictions}
+          />
+        </Row>
+        <Row
+          id="prompt-enhance"
+          label="Enhance prompt"
+          description="Adds a sparkle button to the composer that rewrites your draft into a clear, to-the-point prompt before you send it. Uses the chat’s provider and account."
+        >
+          <Toggle
+            label="Enhance prompt"
+            on={promptEnhanceEnabled}
+            onChange={savePromptEnhanceEnabled}
           />
         </Row>
         <Row

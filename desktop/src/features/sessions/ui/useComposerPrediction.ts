@@ -70,6 +70,7 @@ async function generateComposerPrediction(
     harness: input.harness,
     model: input.model,
     modelSettings: input.modelSettings,
+    providerAccountId: input.providerAccountId,
   });
   try {
     const raw = await runHarnessTextPrompt({

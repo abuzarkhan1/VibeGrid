@@ -1,4 +1,5 @@
 import { nativeModelId } from "../../../../features/sessions/model/models";
+import { defaultTextModelId } from "../../../../features/sessions/model/textModelRequest";
 import { AcpClient } from "../../core/acp";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import {
@@ -165,7 +166,11 @@ async function applySelection(
   configOptions: SessionConfigOption[],
   input: MinimaxTextPromptInput,
 ): Promise<void> {
-  const model = nativeModelId(input.model ?? "").trim();
+  const model = nativeModelId(
+    input.model ??
+      defaultTextModelId("minimax", input.providerAccountId) ??
+      "",
+  ).trim();
   if (model && model !== "default") {
     const configId = extractModelConfigId(configOptions);
     const option = configOptions.find((entry) => entry.id === configId);

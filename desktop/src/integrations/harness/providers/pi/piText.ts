@@ -1,4 +1,5 @@
 import { modelsFor } from "../../../../features/sessions/model/models";
+import { isFastHelperModel } from "../../../../features/sessions/model/textModelRequest";
 import {
   killChild,
   spawnChild,
@@ -62,11 +63,7 @@ function pickTextModel(
   const models = modelsFor(flavor.id).filter((model) =>
     Boolean(model.nativeId?.includes("/")),
   );
-  const cheap = models.find((model) =>
-    /haiku|mini|flash|nano|lite|luna/i.test(
-      `${model.nativeId ?? ""} ${model.name} ${model.id}`,
-    ),
-  );
+  const cheap = models.find(isFastHelperModel);
   return (cheap ?? models[0])?.nativeId?.trim() || undefined;
 }
 

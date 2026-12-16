@@ -197,6 +197,27 @@ pub struct ModelControl {
     pub choices: Vec<(String, String)>,
 }
 
+static FAST_MODEL_PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)(?:^|[^a-z0-9])(?:haiku|mini|flash|nano|lite|luna|fast|small|turbo|instant)(?:[^a-z0-9]|$)",
+    )
+    .unwrap()
+});
+
+/// True when a catalog model is a provider's small/fast helper model.
+pub fn is_fast_helper_model(model: &Model) -> bool {
+    let alias = model.alias_target.as_deref().unwrap_or("");
+    FAST_MODEL_PATTERN.is_match(&format!("{} {} {}", model.id, model.name, alias))
+}
+
+/// The provider's dedicated fast model from its catalog, when it has one.
+pub fn fast_model_id(models: &[Model]) -> Option<String> {
+    models
+        .iter()
+        .find(|model| is_fast_helper_model(model))
+        .map(|model| model.id.clone())
+}
+
 /// VibeGrid's speed-tier labels; unknown tiers keep their catalog name/id.
 pub fn tier_label(id: &str) -> &str {
     match id {
@@ -1190,6 +1211,54 @@ mod tests {
             tier_description(&data[0]["serviceTiers"][1]),
             Some("The fastest available responses.".into())
         );
+    }
+
+    #[test]
+    fn fast_helper_models_match_known_fast_families_with_word_boundaries() {
+        let model = |id: &str, name: &str, alias_target: Option<&str>| Model {
+            id: id.into(),
+            name: name.into(),
+            alias_target: alias_target.map(str::to_string),
+            efforts: Vec::new(),
+            default_effort: None,
+            fast: false,
+            thinking: false,
+            default: false,
+            tiers: Vec::new(),
+            controls: Vec::new(),
+        };
+        for id in [
+            "claude-haiku-4-5",
+            "gpt-5.6-luna",
+            "deepseek/deepseek-v4-flash",
+            "zai/glm-5.2-fast",
+            "qwen3-mini",
+            "gemini-nano",
+        ] {
+            assert!(
+                is_fast_helper_model(&model(id, id, None)),
+                "{id} should be a fast helper model"
+            );
+        }
+        for id in ["minimax-m2.5", "gemini-2.5-pro", "grok-4.6", "claude-opus-5"] {
+            assert!(
+                !is_fast_helper_model(&model(id, id, None)),
+                "{id} must not be treated as a fast helper model"
+            );
+        }
+        // A catalog alias pointing at a fast model counts as a fast helper.
+        assert!(is_fast_helper_model(&model(
+            "claude-latest",
+            "Claude Latest",
+            Some("claude-haiku-4-5")
+        )));
+        let rows = [
+            model("claude-opus-5", "Claude Opus 5", None),
+            model("claude-haiku-4-5", "Claude Haiku 4.5", None),
+        ];
+        assert_eq!(fast_model_id(&rows).as_deref(), Some("claude-haiku-4-5"));
+        assert_eq!(fast_model_id(&rows[..1]), None);
+        assert_eq!(fast_model_id(&[]), None);
     }
 
     #[test]

@@ -20,12 +20,14 @@ export async function generateCodexCommitMessage(
   cwd: string,
   signal?: AbortSignal,
   paths?: readonly string[],
+  providerAccountId?: string,
 ): Promise<string> {
   signal?.throwIfAborted();
   const context = await gitStagedContext(cwd, paths);
   signal?.throwIfAborted();
   const output = await runCodexTextPrompt({
     cwd,
+    providerAccountId,
     prompt: buildCommitMessagePrompt({
       branch: context.branch,
       stagedSummary: context.summary,
@@ -46,12 +48,14 @@ export async function generateCodexCommitMessage(
 
 export async function generateCodexPrContent(
   cwd: string,
+  providerAccountId?: string,
 ): Promise<(PrContent & { base: string; head: string }) | null> {
   const range = await gitRangeContext(cwd);
   let parsed: PrContent | null = null;
   try {
     const output = await runCodexTextPrompt({
       cwd,
+      providerAccountId,
       prompt: buildPrContentPrompt({
         baseBranch: range.base,
         headBranch: range.head,
@@ -80,10 +84,12 @@ export async function generateCodexPrContent(
 export async function generateCodexBranchName(
   cwd: string,
   message: string,
+  providerAccountId?: string,
 ): Promise<string | null> {
   try {
     const output = await runCodexTextPrompt({
       cwd,
+      providerAccountId,
       prompt: buildBranchNamePrompt(message),
       timeoutMs: GIT_TIMEOUT_MS,
     });

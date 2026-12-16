@@ -1,4 +1,5 @@
 import { AcpClient } from "../../core/acp";
+import { defaultTextModelId } from "../../../../features/sessions/model/textModelRequest";
 import {
   execChild,
   killChild,
@@ -11,7 +12,6 @@ import {
   grokAuthMethodId,
   grokEffort,
   grokTextSpawnArgs,
-  TEXT_MODEL,
 } from "./grokProtocol";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { mergeStream } from "../../core/streamText";
@@ -30,6 +30,7 @@ type LiveText = {
   acp: AcpClient;
   binaryPath: string;
   cwd: string;
+  providerAccountId?: string;
   model: string;
   settingsKey: string;
   acpSessionId: string;
@@ -66,6 +67,7 @@ export function warmupGrokText(cwd: string): Promise<void> {
 
 export async function runGrokTextPrompt(input: {
   cwd: string;
+  providerAccountId?: string;
   model?: string;
   modelSettings?: Record<string, string>;
   prompt: string;
@@ -83,6 +85,7 @@ export async function runGrokTextPrompt(input: {
 
 async function promptOnLive(input: {
   cwd: string;
+  providerAccountId?: string;
   model?: string;
   modelSettings?: Record<string, string>;
   prompt: string;
@@ -91,7 +94,12 @@ async function promptOnLive(input: {
   onEvent?: (event: HarnessEvent) => void;
 }): Promise<string> {
   input.signal?.throwIfAborted();
-  const session = await ensureLive(input.cwd, input.model, input.modelSettings);
+  const session = await ensureLive(
+    input.cwd,
+    input.providerAccountId,
+    input.model,
+    input.modelSettings,
+  );
   input.signal?.throwIfAborted();
   session.output = "";
   session.collecting = true;
@@ -130,27 +138,31 @@ async function promptOnLive(input: {
 
 async function ensureLive(
   cwd: string,
+  providerAccountId?: string,
   requestedModel?: string,
   modelSettings?: Record<string, string>,
 ): Promise<LiveText> {
-  const model = requestedModel?.trim() || TEXT_MODEL;
+  const model =
+    requestedModel?.trim() || defaultTextModelId("grok", providerAccountId) || "";
   const settingsKey = modelSettingsKey(modelSettings);
   if (
     live &&
     !live.closed &&
     live.cwd === cwd &&
+    live.providerAccountId === providerAccountId &&
     live.model === model &&
     live.settingsKey === settingsKey
   )
     return live;
   // Retire the previous throwaway session before replacing its id, including
   // when a warmed-up process needs a different model or working directory.
-  return startLive(cwd, model, modelSettings);
+  return startLive(cwd, providerAccountId, model, modelSettings);
 }
 
 async function startLive(
   cwd: string,
-  model = TEXT_MODEL,
+  providerAccountId?: string,
+  model = defaultTextModelId("grok", providerAccountId) || "",
   modelSettings?: Record<string, string>,
 ): Promise<LiveText> {
   await dropLive();
@@ -174,6 +186,7 @@ async function startLive(
     acp,
     binaryPath: path,
     cwd,
+    providerAccountId,
     model,
     settingsKey: modelSettingsKey(modelSettings),
     acpSessionId: "",
@@ -198,9 +211,9 @@ async function startLive(
     await spawnChild(
       TEXT_CHILD_ID,
       path,
-      grokTextSpawnArgs(),
+      grokTextSpawnArgs({ model, effort: grokEffort(modelSettings) }),
       cwd,
-      undefined,
+      { provider: "grok", id: providerAccountId ?? "default" },
       "grok",
     );
     const init = await acp.request(
@@ -291,12 +304,25 @@ async function deleteTextSession(session: LiveText): Promise<void> {
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(session.acpSessionId)
   )
     return;
-  await execChild(
-    session.binaryPath,
-    ["--no-auto-update", "sessions", "delete", session.acpSessionId],
-    session.cwd,
-    "grok",
-  ).catch((error) =>
+  const account = session.providerAccountId
+    ? { provider: "grok" as const, id: session.providerAccountId }
+    : undefined;
+  const cleanup = account
+    ? execChild(
+        session.binaryPath,
+        ["--no-auto-update", "sessions", "delete", session.acpSessionId],
+        session.cwd,
+        "grok",
+        undefined,
+        account,
+      )
+    : execChild(
+        session.binaryPath,
+        ["--no-auto-update", "sessions", "delete", session.acpSessionId],
+        session.cwd,
+        "grok",
+      );
+  await cleanup.catch((error) =>
     console.debug("[vibegrid] Grok text session cleanup", error),
   );
 }

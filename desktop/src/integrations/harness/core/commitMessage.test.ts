@@ -1,8 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const { runPrompt, context } = vi.hoisted(() => ({
-  runPrompt: vi.fn(async (_input: { cwd: string; prompt: string }) =>
-    JSON.stringify({ subject: "Update selected files", body: "" }),
+  runPrompt: vi.fn(
+    async (_input: { cwd: string; prompt: string; providerAccountId?: string }) =>
+      JSON.stringify({ subject: "Update selected files", body: "" }),
   ),
   context: vi.fn(async (_cwd: string, paths?: readonly string[]) => ({
     branch: "feature",
@@ -85,6 +86,18 @@ it("retains whole-index context for callers without a selection", async () => {
   await generateCommitMessage("/repo", "codex");
   expect(context).toHaveBeenCalledExactlyOnceWith("/repo", undefined);
   expect(runPrompt.mock.calls[0][0].prompt).toContain("EXCLUDED_SECRET");
+});
+
+it("forwards the provider account to the chosen adapter", async () => {
+  await generateCommitMessage(
+    "/repo",
+    "claude",
+    undefined,
+    undefined,
+    "work",
+  );
+  expect(runPrompt).toHaveBeenCalledOnce();
+  expect(runPrompt.mock.calls[0][0].providerAccountId).toBe("work");
 });
 
 it("does not read Git or call a model for an already cancelled generation", async () => {

@@ -138,6 +138,23 @@ mod tests {
     fn naming_only_resolves_the_selected_provider_and_keeps_its_account() {
         let cwd = Path::new("/project");
         let account = Profile::new("work", Path::new("/accounts"));
+        let catalog_model = |id: &str| crate::catalog::Model {
+            id: id.into(),
+            name: id.into(),
+            alias_target: None,
+            efforts: Vec::new(),
+            default_effort: None,
+            fast: false,
+            thinking: false,
+            default: false,
+            tiers: Vec::new(),
+            controls: Vec::new(),
+        };
+        crate::catalog::cache_test_entry(
+            Kind::Codex,
+            account.clone(),
+            vec![catalog_model("gpt-5.6-sol"), catalog_model("gpt-5.6-luna")],
+        );
         assert!(request(
             TextModel::automatic(Kind::Hermes, account.clone()),
             cwd,
@@ -170,6 +187,8 @@ mod tests {
         assert_eq!(request.model.as_deref(), Some("gpt-5.6-luna"));
         assert_eq!(request.binary, Path::new("selected-provider"));
         assert!(request.prompt.contains("private message"));
+        let fresh = Profile::new("fresh", Path::new("/accounts"));
+        assert_eq!(TextModel::automatic(Kind::Codex, fresh).model, None);
     }
 
     #[test]

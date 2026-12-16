@@ -106,13 +106,19 @@ export type HarnessAdapter = {
     cwd: string,
     signal?: AbortSignal,
     paths?: readonly string[],
+    providerAccountId?: string,
   ): Promise<string>;
   /** Optional LLM pull request title/body from branch diff context. */
   generatePrContent?(
     cwd: string,
+    providerAccountId?: string,
   ): Promise<(PrContent & { base: string; head: string }) | null>;
   /** Optional LLM branch name from a user message. */
-  generateBranchName?(cwd: string, message: string): Promise<string | null>;
+  generateBranchName?(
+    cwd: string,
+    message: string,
+    providerAccountId?: string,
+  ): Promise<string | null>;
   /** Optional warmup for text-generation backends. */
   warmupText?(cwd: string): Promise<void>;
   /** Run an isolated, read-only prompt without mutating the main session. */
@@ -672,34 +678,44 @@ export async function generateHarnessCommitMessage(
   cwd: string,
   signal?: AbortSignal,
   paths?: readonly string[],
+  providerAccountId?: string,
 ): Promise<string> {
   const adapter = requireHarness(harness);
   if (!adapter.generateCommitMessage) {
     throw new Error(`${harness} does not support commit message generation`);
   }
   signal?.throwIfAborted();
-  return paths === undefined
-    ? adapter.generateCommitMessage(cwd, signal)
-    : adapter.generateCommitMessage(cwd, signal, paths);
+  if (providerAccountId === undefined) {
+    return paths === undefined
+      ? adapter.generateCommitMessage(cwd, signal)
+      : adapter.generateCommitMessage(cwd, signal, paths);
+  }
+  return adapter.generateCommitMessage(cwd, signal, paths, providerAccountId);
 }
 
 export async function generateHarnessPrContent(
   harness: HarnessId,
   cwd: string,
+  providerAccountId?: string,
 ): Promise<(PrContent & { base: string; head: string }) | null> {
   const adapter = getHarness(harness);
   if (!adapter?.generatePrContent) return null;
-  return adapter.generatePrContent(cwd);
+  return providerAccountId === undefined
+    ? adapter.generatePrContent(cwd)
+    : adapter.generatePrContent(cwd, providerAccountId);
 }
 
 export async function generateHarnessBranchName(
   harness: HarnessId,
   cwd: string,
   message: string,
+  providerAccountId?: string,
 ): Promise<string | null> {
   const adapter = getHarness(harness);
   if (!adapter?.generateBranchName) return null;
-  return adapter.generateBranchName(cwd, message);
+  return providerAccountId === undefined
+    ? adapter.generateBranchName(cwd, message)
+    : adapter.generateBranchName(cwd, message, providerAccountId);
 }
 
 export async function warmupHarnessText(

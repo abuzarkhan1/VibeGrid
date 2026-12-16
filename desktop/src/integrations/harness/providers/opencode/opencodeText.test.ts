@@ -29,15 +29,44 @@ const harnessHttp = vi.fn(
   },
 );
 
+const childCalls = vi.hoisted(() => ({
+  exec: [] as unknown[][],
+  spawn: [] as unknown[][],
+}));
+const catalogOverride = vi.hoisted(() => ({
+  models: null as unknown[] | null,
+}));
+
+vi.mock("../../../../features/sessions/model/models", async (original) => {
+  const actual =
+    await original<
+      typeof import("../../../../features/sessions/model/models")
+    >();
+  return {
+    ...actual,
+    modelsFor: (
+      harness: Parameters<typeof actual.modelsFor>[0],
+      accountId?: string,
+    ) =>
+      catalogOverride.models === null
+        ? actual.modelsFor(harness, accountId)
+        : (catalogOverride.models as ReturnType<typeof actual.modelsFor>),
+  };
+});
+
 vi.mock("../../core/child", () => ({
   closeHarnessSse: async () => undefined,
-  execChild: async () => "opencode 1.14.19",
+  execChild: async (...args: unknown[]) => {
+    childCalls.exec.push(args);
+    return "opencode 1.14.19";
+  },
   freeHarnessPort: async () => 4096,
   harnessHttp,
   killChild: async () => undefined,
   openHarnessSse: async () => undefined,
   resolveOpenCodeBinary: async () => ({ path: "/fake/opencode" }),
-  spawnChild: async () => {
+  spawnChild: async (...args: unknown[]) => {
+    childCalls.spawn.push(args);
     onStdout?.("opencode server listening on http://127.0.0.1:4096");
   },
   unwatchChild: () => undefined,
@@ -102,6 +131,9 @@ beforeEach(() => {
   finishPrompt = undefined;
   promptStarted = false;
   harnessHttp.mockClear();
+  childCalls.exec.length = 0;
+  childCalls.spawn.length = 0;
+  catalogOverride.models = null;
 });
 
 afterEach(async () => {
@@ -142,6 +174,45 @@ it("forwards only incremental OpenCode assistant text", async () => {
     { type: "message.delta", text: "Hel" },
     { type: "message.delta", text: "lo" },
   ]);
+});
+
+it("starts the server and runs the prompt under a named provider account", async () => {
+  const result = runOpenCodeTextPrompt({
+    cwd: "/repo",
+    providerAccountId: "work",
+    model: "openai/test",
+    prompt: "question",
+  });
+  await waitFor(() => promptStarted, "prompt");
+  message("assistant_message", "assistant");
+  part("assistant_message", "Hello");
+  finishPrompt?.({
+    status: 200,
+    body: JSON.stringify({
+      info: {},
+      parts: [{ type: "text", text: "Hello" }],
+    }),
+  });
+
+  await expect(result).resolves.toBe("Hello");
+  expect(childCalls.spawn[0]?.[4]).toEqual({
+    provider: "opencode",
+    id: "work",
+  });
+  expect(childCalls.exec[0]?.[5]).toEqual({
+    provider: "opencode",
+    id: "work",
+  });
+});
+
+it("reports a descriptive error when the provider catalog is empty", async () => {
+  catalogOverride.models = [];
+  await expect(
+    runOpenCodeTextPrompt({ cwd: "/repo", prompt: "question" }),
+  ).rejects.toThrow(
+    "OpenCode has no available model for text generation. Sign in to an OpenCode provider or refresh its model catalog.",
+  );
+  expect(childCalls.spawn).toEqual([]);
 });
 
 it("does not replay a delta after a stale snapshot", async () => {

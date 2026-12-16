@@ -2,6 +2,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  resetHarnessModelOverlays,
+  setHarnessModels,
+} from "./models";
+
+import {
   COMPOSER_PREDICTION_RETRY_DELAYS_MS,
   COMPOSER_PREDICTION_SETTLED_LIMIT,
   COMPOSER_PREDICTION_STORE_LIMIT,
@@ -35,6 +40,7 @@ function assistant(
 
 beforeEach(() => {
   resetComposerPredictionStore();
+  resetHarnessModelOverlays();
   sessionStorage.clear();
 });
 
@@ -70,7 +76,21 @@ describe("composerPredictionTextRequest", () => {
     });
   });
 
-  it("asks Codex with the git text model and no chat-only options", () => {
+  it("asks Codex with the fast text model when its catalog offers one", () => {
+    setHarnessModels("codex", [
+      {
+        id: "codex:gpt-5.6-sol",
+        harness: "codex",
+        name: "GPT-5.6 Sol",
+        nativeId: "gpt-5.6-sol",
+      },
+      {
+        id: "codex:gpt-5.6-luna",
+        harness: "codex",
+        name: "GPT-5.6 Luna",
+        nativeId: "gpt-5.6-luna",
+      },
+    ]);
     expect(
       composerPredictionTextRequest({
         harness: "codex",
@@ -83,7 +103,7 @@ describe("composerPredictionTextRequest", () => {
     });
   });
 
-  it("leaves providers without a prediction model on their chat selection", () => {
+  it("falls back to the chat model at low effort without a fast model", () => {
     const settings = { effort: "high" };
     expect(
       composerPredictionTextRequest({
@@ -91,7 +111,10 @@ describe("composerPredictionTextRequest", () => {
         model: "cursor:composer-2.5",
         modelSettings: settings,
       }),
-    ).toEqual({ model: "cursor:composer-2.5", modelSettings: settings });
+    ).toEqual({
+      model: "composer-2.5",
+      modelSettings: { effort: "low" },
+    });
   });
 });
 

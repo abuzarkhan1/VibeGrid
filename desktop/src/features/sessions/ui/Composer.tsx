@@ -5,8 +5,10 @@ import {
   Mic,
   Play,
   Plus,
+  Sparkles,
   Square,
   StickyNote,
+  Undo2,
   X,
 } from "../../../shared/ui/icons";
 import {
@@ -256,8 +258,11 @@ import {
 import type { LastTurnRecall } from "../model/editLastTurn";
 import {
   useComposerAutocorrect,
+  usePromptEnhanceEnabled,
   useShowRateLimitWarnings,
 } from "../../settings/model/displayPrefs";
+import { PROMPT_ENHANCE_MAX_INPUT_CHARS } from "../model/promptEnhance";
+import { usePromptEnhance } from "./usePromptEnhance";
 
 type Props = {
   enabled?: boolean;
@@ -387,6 +392,7 @@ function ToolButton({
   active,
   disabled,
   pressed,
+  busy,
   label,
   title,
   onClick,
@@ -395,6 +401,7 @@ function ToolButton({
   active?: boolean;
   disabled?: boolean;
   pressed?: boolean;
+  busy?: boolean;
   label: string;
   title?: string;
   onClick?: () => void;
@@ -406,6 +413,7 @@ function ToolButton({
       title={title ?? label}
       aria-label={label}
       aria-pressed={pressed}
+      aria-busy={busy || undefined}
       disabled={disabled}
       onClick={onClick}
       className={`grid size-7 shrink-0 place-items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
@@ -698,6 +706,35 @@ export function Composer({
   const [resendEdited, setResendEdited] = useState(false);
   const autocorrect = useComposerAutocorrect();
   const showRateLimitWarnings = useShowRateLimitWarnings();
+  const promptEnhanceEnabled = usePromptEnhanceEnabled();
+  // B11 per-account catalog: the pickers, helper requests and predictions read
+  // the session's account, falling back to the project's selection exactly as
+  // the send path resolves it.
+  const pickerAccountId =
+    providerAccountId ??
+    (supportsProviderAccounts(harness)
+      ? selectedProviderAccountId(harness, cwd)
+      : undefined);
+  const promptEnhance = usePromptEnhance({
+    harness,
+    cwd: executionCwd,
+    model,
+    modelSettings,
+    providerAccountId: pickerAccountId,
+  });
+  // The draft the current enhancement replaced, kept until the user edits or
+  // restores it, so "Restore original" can put it back in one click.
+  const [enhancedOriginal, setEnhancedOriginal] = useState<{
+    original: string;
+    enhanced: string;
+  } | null>(null);
+  /** Invalidate any in-flight enhancement before a programmatic draft edit. */
+  const invalidateEnhancement = useCallback(() => {
+    draftRevisionRef.current += 1;
+    promptEnhance.cancel();
+    promptEnhance.clearError();
+    setEnhancedOriginal(null);
+  }, [promptEnhance.cancel, promptEnhance.clearError]);
   // Memory-only: a dismissal lasts until the warning's episode key changes.
   const [dismissedWarningKey, setDismissedWarningKey] = useState<string | null>(
     null,
@@ -905,6 +942,7 @@ export function Composer({
     el.value = next;
     resizeComposer(el);
     el.setSelectionRange(0, 0);
+    invalidateEnhancement();
     setDraft(next);
     onDraftChange?.(next);
     syncHasValue(next, attachmentsRef.current);
@@ -1200,7 +1238,7 @@ export function Composer({
     }
     draftResetTokenRef.current = draftResetToken;
     pasteGenerationRef.current += 1;
-    draftRevisionRef.current += 1;
+    invalidateEnhancement();
     if (ref.current) {
       ref.current.value = "";
       ref.current.style.height = "auto";
@@ -1225,7 +1263,7 @@ export function Composer({
     attachmentsRef.current = [];
     setAttachments([]);
     syncHasValue("", []);
-  }, [draftResetToken, onDraftChange, syncHasValue]);
+  }, [draftResetToken, invalidateEnhancement, onDraftChange, syncHasValue]);
 
   const syncHighlightScroll = useCallback((el: HTMLTextAreaElement) => {
     const highlight = highlightRef.current;
@@ -1274,6 +1312,7 @@ export function Composer({
     if (result.changed) {
       el.value = result.draft;
       resizeComposer(el);
+      invalidateEnhancement();
       setDraft(result.draft);
       syncHasValue(result.draft, attachmentsRef.current);
       setSlash(null);
@@ -1284,7 +1323,7 @@ export function Composer({
       el.focus();
     }
     onQuoteRequestConsumed?.(quoteRequest.id);
-  }, [onQuoteRequestConsumed, quoteRequest, syncHasValue]);
+  }, [invalidateEnhancement, onQuoteRequestConsumed, quoteRequest, syncHasValue]);
 
   // `/btw ` opens the side conversation as soon as it is typed, carrying any
   // text after it over as the unsent side question.
@@ -1298,7 +1337,7 @@ export function Composer({
       }
       el.value = "";
       resizeComposer(el);
-      draftRevisionRef.current += 1;
+      invalidateEnhancement();
       setDraft("");
       onDraftChange?.("");
       syncHasValue("", attachmentsRef.current);
@@ -1309,6 +1348,7 @@ export function Composer({
     [
       handoffCard,
       inboxCard,
+      invalidateEnhancement,
       noteCard,
       onBtwCommand,
       onDraftChange,
@@ -1325,6 +1365,7 @@ export function Composer({
         setCreatingSkill(false);
         return;
       }
+      invalidateEnhancement();
       if (skill.kind === "builtin" && skill.name === MCP_COMMAND.name) {
         const next = `${el.value.slice(0, token.start)}${el.value.slice(token.end).replace(/^\s/, "")}`;
         el.value = next;
@@ -1423,6 +1464,7 @@ export function Composer({
     },
     [
       enterBtwFromPrefix,
+      invalidateEnhancement,
       onDraftChange,
       onExportSession,
       onPlaceInFolder,
@@ -1449,12 +1491,13 @@ export function Composer({
       let cursor = token.start + label.length + 1;
       if (next[cursor] === " ") cursor += 1;
       el.setSelectionRange(cursor, cursor);
+      invalidateEnhancement();
       setDraft(next);
       syncHasValue(next, attachmentsRef.current);
       setMention(null);
       el.focus();
     },
-    [syncHasValue],
+    [invalidateEnhancement, syncHasValue],
   );
 
   useEffect(() => {
@@ -1505,6 +1548,7 @@ export function Composer({
       nextAttachments: Attachment[],
       borrowedIds: ReadonlySet<string> = borrowedAttachmentIdsRef.current,
     ) => {
+      invalidateEnhancement();
       setDraft(text);
       onDraftChange?.(text);
       if (ref.current) {
@@ -1532,11 +1576,73 @@ export function Composer({
       syncHasValue(text, nextAttachments);
       ref.current?.focus();
     },
+    [invalidateEnhancement, onDraftChange, syncHasValue],
+  );
+
+  const applyEnhancedDraft = useCallback(
+    (next: string) => {
+      const el = ref.current;
+      if (!el) return;
+      el.value = next;
+      resizeComposer(el);
+      draftRevisionRef.current += 1;
+      setDraft(next);
+      onDraftChange?.(next);
+      syncHasValue(next, attachmentsRef.current);
+      setSlash(null);
+      setMention(null);
+      el.setSelectionRange(next.length, next.length);
+      el.focus();
+    },
     [onDraftChange, syncHasValue],
   );
 
+  /** Splits a leading mode command off the text the enhancer rewrites. */
+  const splitEnhanceDraft = useCallback(
+    (value: string) => {
+      const mode = leadingModeCommand(value, skillNames);
+      if (!mode) return { command: "", body: value };
+      return {
+        command: value.slice(0, mode.end),
+        body: value.slice(mode.end).replace(/^\s+/, ""),
+      };
+    },
+    [skillNames],
+  );
+
+  const enhancePrompt = () => {
+    const el = ref.current;
+    if (!el || promptEnhance.status === "enhancing") return;
+    const original = el.value;
+    const { command, body } = splitEnhanceDraft(original);
+    if (body.trim().length === 0) return;
+    const revision = draftRevisionRef.current;
+    void promptEnhance.enhance(body).then((outcome) => {
+      if (outcome.kind !== "enhanced") return;
+      // The user typed or cleared the draft while the model ran: keep their text.
+      if (draftRevisionRef.current !== revision) return;
+      if (!ref.current) return;
+      const next = command ? `${command} ${outcome.text}` : outcome.text;
+      setEnhancedOriginal((current) =>
+        current && current.enhanced === original
+          ? { original: current.original, enhanced: next }
+          : { original, enhanced: next },
+      );
+      applyEnhancedDraft(next);
+    });
+  };
+
+  const restoreEnhancedOriginal = () => {
+    if (!enhancedOriginal) return;
+    const original = enhancedOriginal.original;
+    promptEnhance.cancel();
+    promptEnhance.clearError();
+    setEnhancedOriginal(null);
+    applyEnhancedDraft(original);
+  };
+
   const exitEditMode = useCallback(() => {
-    draftRevisionRef.current += 1;
+    invalidateEnhancement();
     pasteGenerationRef.current += 1;
     if (ref.current) {
       ref.current.value = "";
@@ -1560,7 +1666,7 @@ export function Composer({
     setSelectedMcp([]);
     syncHasValue("", []);
     ref.current?.focus();
-  }, [onDraftChange, onEditingLastTurnChange, syncHasValue]);
+  }, [invalidateEnhancement, onDraftChange, onEditingLastTurnChange, syncHasValue]);
 
   const recallLastTurn = useCallback(() => {
     if (!editLastTurnSupported || !lastTurnRecall) return;
@@ -1585,10 +1691,10 @@ export function Composer({
   ]);
 
   useEffect(() => {
-    draftRevisionRef.current += 1;
+    invalidateEnhancement();
     setResendEdited(false);
     onEditingLastTurnChange?.(false);
-  }, [sessionId, onEditingLastTurnChange]);
+  }, [sessionId, invalidateEnhancement, onEditingLastTurnChange]);
 
   useEffect(() => {
     if (editLastTurnSupported) return;
@@ -1603,6 +1709,7 @@ export function Composer({
 
   const submit = (value: string) => {
     if (disabled || worktreeRemoved || submitLockRef.current) return;
+    invalidateEnhancement();
     submitLockRef.current = true;
     void completeSubmit(value).finally(() => {
       submitLockRef.current = false;
@@ -2274,6 +2381,33 @@ export function Composer({
 
   // Compact pill padding keeps a balanced two-row silhouette.
   const fieldPadding = "pt-3.5 pb-1.5";
+  const enhanceSplit = splitEnhanceDraft(draft);
+  const enhanceCards = !!inboxCard || !!noteCard || !!handoffCard;
+  const enhanceBusy = promptEnhance.status === "enhancing";
+  const enhanceShown =
+    promptEnhanceEnabled &&
+    !remoteSession &&
+    !disabled &&
+    promptEnhance.canEnhance;
+  const enhanceTooLong =
+    enhanceSplit.body.trim().length > PROMPT_ENHANCE_MAX_INPUT_CHARS;
+  const enhanceDisabled =
+    enhanceBusy ||
+    enhanceTooLong ||
+    enhanceCards ||
+    worktreeRemoved ||
+    enhanceSplit.body.trim().length === 0;
+  const enhanceTitle = enhanceBusy
+    ? "Enhancing prompt…"
+    : enhanceCards
+      ? "Enhance prompt is unavailable while a card is attached"
+      : enhanceTooLong
+        ? "Prompt is too long to enhance"
+        : enhanceSplit.body.trim().length === 0
+          ? "Type a prompt to enhance"
+          : "Rewrite the draft into a clear, to-the-point prompt";
+  const restoreOriginalVisible =
+    enhancedOriginal !== null && draft === enhancedOriginal.enhanced;
   const workspaceBar = hideTopBar ? null : (
     <div
       data-composer-workspace
@@ -2344,13 +2478,6 @@ export function Composer({
       )}
     </div>
   );
-  // B11 per-account catalog: the pickers read the session's account, falling
-  // back to the project's selection exactly as the send path resolves it.
-  const pickerAccountId =
-    providerAccountId ??
-    (supportsProviderAccounts(harness)
-      ? selectedProviderAccountId(harness, cwd)
-      : undefined);
   const questionPill =
     Boolean(question && onQuestionReply) &&
     !questionExpanded &&
@@ -2521,7 +2648,7 @@ export function Composer({
                     at + insertion.length,
                     at + insertion.length,
                   );
-                  draftRevisionRef.current += 1;
+                  invalidateEnhancement();
                   setDraft(next);
                   syncHasValue(next, attachmentsRef.current);
                   setMention(null);
@@ -2556,6 +2683,7 @@ export function Composer({
                 if (/^\s*\/add-to-folder$/i.test(el.value)) {
                   el.value = `${el.value} `;
                   resizeComposer(el);
+                  invalidateEnhancement();
                   setDraft(el.value);
                   syncHasValue(el.value, attachmentsRef.current);
                   el.setSelectionRange(el.value.length, el.value.length);
@@ -2606,6 +2734,7 @@ export function Composer({
                       el.value = next;
                       resizeComposer(el);
                       el.setSelectionRange(token.start, token.start);
+                      invalidateEnhancement();
                       setDraft(next);
                       syncHasValue(next, attachments);
                     }
@@ -2727,6 +2856,21 @@ export function Composer({
               />
             ) : null}
 
+            {restoreOriginalVisible ? (
+              <div className="flex items-center gap-1.5 px-3 pt-1.5">
+                <button
+                  type="button"
+                  data-composer-restore-original
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={restoreEnhancedOriginal}
+                  className="inline-flex items-center gap-1 rounded-full border border-stroke bg-content/5 px-2 py-0.5 text-ui-xs text-content/70 transition-colors hover:bg-content/10 hover:text-content focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <Undo2 className="size-3" strokeWidth={1.7} />
+                  Restore original
+                </button>
+              </div>
+            ) : null}
+
             <div className="relative">
               <div
                 ref={highlightRef}
@@ -2793,7 +2937,15 @@ export function Composer({
                 onSelect={(e) => syncTokensFromTextarea(e.currentTarget)}
                 onInput={(e) => {
                   const el = e.currentTarget;
-                  if (enterBtwFromPrefix(el)) return;
+                  promptEnhance.cancel();
+                  promptEnhance.clearError();
+                  if (enterBtwFromPrefix(el)) {
+                    setEnhancedOriginal(null);
+                    return;
+                  }
+                  setEnhancedOriginal((current) =>
+                    current && el.value !== current.enhanced ? null : current,
+                  );
                   resizeComposer(el);
                   draftRevisionRef.current += 1;
                   setDraft(el.value);
@@ -2821,6 +2973,23 @@ export function Composer({
             {artifactsHint ? (
               <p className="px-3 pt-1.5 text-ui-xs leading-4 text-content-muted">
                 {artifactsHint}
+              </p>
+            ) : null}
+
+            {promptEnhance.error ? (
+              <p
+                role="alert"
+                className="flex items-center gap-1 px-3 pb-1 text-ui-xs text-state-danger"
+              >
+                <span className="min-w-0 flex-1">{promptEnhance.error}</span>
+                <button
+                  type="button"
+                  onClick={promptEnhance.clearError}
+                  aria-label="Dismiss prompt enhancement error"
+                  className="grid size-4 place-items-center rounded text-state-danger/70 hover:text-state-danger"
+                >
+                  <X className="size-3" />
+                </button>
               </p>
             ) : null}
 
@@ -2966,6 +3135,24 @@ export function Composer({
                 </button>
               ) : null}
               <div className="flex shrink-0 items-center gap-1.5">
+                {enhanceShown ? (
+                  <ToolButton
+                    label="Enhance prompt"
+                    title={enhanceTitle}
+                    busy={enhanceBusy}
+                    disabled={enhanceDisabled}
+                    onClick={enhancePrompt}
+                  >
+                    {enhanceBusy ? (
+                      <span
+                        aria-hidden
+                        className="size-3.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent"
+                      />
+                    ) : (
+                      <Sparkles className="size-3.5" strokeWidth={1.6} />
+                    )}
+                  </ToolButton>
+                ) : null}
                 {!compact ? (
                   <ToolButton
                     label={dictationLabel}

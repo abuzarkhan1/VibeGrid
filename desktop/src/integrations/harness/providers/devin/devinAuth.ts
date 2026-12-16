@@ -1,5 +1,9 @@
 import { homeDir } from "../../../../platform/tauri/fs";
-import { execChild, readHarnessTextFile } from "../../core/child";
+import {
+  execChild,
+  readHarnessTextFile,
+  type HarnessAccount,
+} from "../../core/child";
 import {
   devinApiKeyFromCredentials,
   devinCredentialsCandidates,
@@ -14,8 +18,11 @@ let credentialsPath: string | null = null;
  * runs the child, so remote hosts read their own login — instead of asking
  * for a second sign-in. Returns null when the CLI has never been logged in.
  */
-export async function readDevinApiKey(binaryPath: string): Promise<string | null> {
-  for (const path of await credentialPaths(binaryPath)) {
+export async function readDevinApiKey(
+  binaryPath: string,
+  providerAccountId?: string,
+): Promise<string | null> {
+  for (const path of await credentialPaths(binaryPath, providerAccountId)) {
     try {
       const key = devinApiKeyFromCredentials(await readHarnessTextFile(path));
       if (key) {
@@ -29,11 +36,24 @@ export async function readDevinApiKey(binaryPath: string): Promise<string | null
   return null;
 }
 
-async function credentialPaths(binaryPath: string): Promise<string[]> {
+async function credentialPaths(
+  binaryPath: string,
+  providerAccountId?: string,
+): Promise<string[]> {
   const paths: string[] = [];
   if (credentialsPath) paths.push(credentialsPath);
+  const account: HarnessAccount | undefined = providerAccountId
+    ? { provider: "devin", id: providerAccountId }
+    : undefined;
   try {
-    const status = await execChild(binaryPath, ["auth", "status"], undefined, "devin");
+    const status = await execChild(
+      binaryPath,
+      ["auth", "status"],
+      undefined,
+      "devin",
+      undefined,
+      account,
+    );
     const reported = devinCredentialsPathFromStatus(status);
     if (reported) paths.push(reported);
   } catch {

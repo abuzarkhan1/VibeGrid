@@ -14,6 +14,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { isOwnChatWorkspace } from "../model/chatWorkspace";
+import {
+  selectedProviderAccountId,
+  supportsProviderAccounts,
+} from "../../providers/model/providerAccounts";
 import { Composer } from "./Composer";
 const EnvironmentPanel = lazySurface(async () => {
   const module = await import("../../environment/ui/EnvironmentPanel");
@@ -806,6 +810,12 @@ const LocalSessionPane = memo(function LocalSessionPane({
   };
   const selectProject = (path: string) => void changeProject(() => onCwdChange(session.id, path));
   const composerPredictionsEnabled = useComposerPredictions();
+  // Mirror the send path: an existing session keeps its account, a draft falls
+  // back to the project's selected account for the session's provider.
+  const resolvedProviderAccountId = supportsProviderAccounts(session.harness)
+    ? (session.providerAccountId ??
+      selectedProviderAccountId(session.harness, session.cwd))
+    : undefined;
   const predictionMessages = useMemo(
     () => composerPredictionMessages(session.blocks),
     [session.blocks],
@@ -822,25 +832,25 @@ const LocalSessionPane = memo(function LocalSessionPane({
         sessionId: session.id,
         harness: session.harness,
         model: session.model,
-        providerAccountId: session.providerAccountId,
+        providerAccountId: resolvedProviderAccountId,
         canGenerate: canRunHarnessTextPrompt(session.harness),
         busy: !!session.busy,
         hasPendingUserInput: sessionNeedsInput(session),
         messages: predictionMessages,
       }),
-    [composerPredictionsEnabled, remoteSession, session, predictionMessages],
+    [composerPredictionsEnabled, remoteSession, session, predictionMessages, resolvedProviderAccountId],
   );
   const predictionRequest = useMemo(
     () => ({
       harness: session.harness,
       cwd: workCwd,
-      providerAccountId: session.providerAccountId,
+      providerAccountId: resolvedProviderAccountId,
       model: session.model,
       modelSettings: session.modelSettings,
     }),
     [
       session.harness,
-      session.providerAccountId,
+      resolvedProviderAccountId,
       session.model,
       session.modelSettings,
       workCwd,
@@ -1007,7 +1017,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
         onUsageLimitResumeAtReset(session.id, enabled)
       }
       onUsageLimitDismiss={() => onUsageLimitDismiss(session.id)}
-      providerAccountId={session.providerAccountId}
+      providerAccountId={resolvedProviderAccountId}
       onUsageLimitAccountChange={
         onUsageLimitAccountChange
           ? (accountId) => onUsageLimitAccountChange(session.id, accountId)

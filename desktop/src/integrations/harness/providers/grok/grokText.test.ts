@@ -5,12 +5,13 @@ const sent: string[] = [];
 let onLine: ((line: string) => void) | undefined;
 let onExit: (() => void) | undefined;
 const execChild = vi.fn(async () => "");
+const spawnChild = vi.fn(async () => undefined);
 const killChild = vi.fn(async () => undefined);
 
 vi.mock("../../core/child", () => ({
   resolveGrokBinary: async () => ({ path: "/fake/grok" }),
   execChild,
-  spawnChild: async () => undefined,
+  spawnChild,
   killChild,
   unwatchChild: () => undefined,
   watchChild: (
@@ -56,6 +57,7 @@ beforeEach(() => {
   onExit = undefined;
   execChild.mockReset();
   execChild.mockResolvedValue("");
+  spawnChild.mockClear();
   killChild.mockClear();
 });
 
@@ -187,6 +189,39 @@ it("deletes the temporary session when generation is cancelled", async () => {
     ],
     "/repo",
     "grok",
+  );
+});
+
+it("runs the text child and its session cleanup under a named provider account", async () => {
+  const result = runGrokTextPrompt({
+    cwd: "/repo",
+    providerAccountId: "work",
+    prompt: "question",
+  });
+  await openTextSession();
+  await waitFor(() => !!outbound("session/prompt"), "session/prompt");
+  reply("session/prompt", {});
+  await expect(result).resolves.toBe("");
+  expect(spawnChild).toHaveBeenCalledWith(
+    "vibegrid-grok-text",
+    "/fake/grok",
+    expect.any(Array),
+    "/repo",
+    { provider: "grok", id: "work" },
+    "grok",
+  );
+  expect(execChild).toHaveBeenCalledWith(
+    "/fake/grok",
+    [
+      "--no-auto-update",
+      "sessions",
+      "delete",
+      "550e8400-e29b-41d4-a716-446655440000",
+    ],
+    "/repo",
+    "grok",
+    undefined,
+    { provider: "grok", id: "work" },
   );
 });
 

@@ -3,13 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const sent: string[] = [];
 let onLine: ((line: string) => void) | undefined;
 const textFiles = new Map<string, string>();
-const children = { spawned: 0, killed: 0, askEdits: [] as boolean[] };
+const children = {
+  spawned: 0,
+  killed: 0,
+  askEdits: [] as boolean[],
+  accounts: [] as unknown[],
+};
 
 vi.mock("../../core/child", () => ({
   resolveDevinBinary: async () => ({ path: "/fake/devin" }),
   spawnChild: async (...args: unknown[]) => {
     children.spawned += 1;
     children.askEdits.push(args[7] === true);
+    children.accounts.push(args[4]);
   },
   killChild: async () => {
     children.killed += 1;
@@ -132,6 +138,24 @@ describe("Devin live ACP sequence", () => {
     children.spawned = 0;
     children.killed = 0;
     children.askEdits.length = 0;
+    children.accounts.length = 0;
+  });
+
+  it("spawns the ACP child under the session's provider account", async () => {
+    const turn = sendDevinTurn({
+      sessionId: "devin-account-thread",
+      cwd: "/repo",
+      model: "devin:glm-5-2",
+      runtimeMode: "auto",
+      providerAccountId: "work",
+      text: "hello",
+      onEvent: () => undefined,
+    });
+    await startSession();
+    await answer("session/set_mode", {});
+    await answer("session/prompt", { stopReason: "end_turn" });
+    await turn;
+    expect(children.accounts).toEqual([{ provider: "devin", id: "work" }]);
   });
 
   it("makes a Supervised child ask before edits and restarts it to leave", async () => {

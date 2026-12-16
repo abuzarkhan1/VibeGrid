@@ -30,8 +30,6 @@ export { asRecord, sessionIdFromResult, stringField };
 export const AUTH_HELP =
   "Grok Build is not signed in. Run `grok login` in a terminal, or set XAI_API_KEY.";
 
-export const TEXT_MODEL = "grok-4.6";
-
 const VARIANT_KIND: Record<string, string> = {
   readfile: "read",
   read: "read",
@@ -111,19 +109,20 @@ export function grokSpawnArgs(input: {
   return args;
 }
 
-export function grokTextSpawnArgs(): string[] {
-  return [
+export function grokTextSpawnArgs(
+  input: { model?: string; effort?: string } = {},
+): string[] {
+  const args = [
     "--no-auto-update",
     "--permission-mode",
     "dontAsk",
     "agent",
     "--no-leader",
-    "--model",
-    TEXT_MODEL,
-    "--reasoning-effort",
-    "low",
-    "stdio",
   ];
+  const model = input.model?.trim();
+  if (model) args.push("--model", model);
+  args.push("--reasoning-effort", input.effort?.trim() || "low", "stdio");
+  return args;
 }
 
 export function grokSessionNewParams(
