@@ -6,7 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { ChevronDown } from "../../../shared/ui/icons";
-import { Popover } from "../../../shared/ui/Popover";
+import { CompactPopover } from "../../../shared/ui/CompactPopover";
 import type { HarnessId } from "../model/session";
 import { HarnessIcon } from "./HarnessIcon";
 import {
@@ -110,10 +110,9 @@ export function UsageLimitAccountPicker({
         />
       </button>
       {open ? (
-        <Popover
+        <CompactPopover
           anchor={button}
           side="top"
-          width={250}
           maxHeight={260}
           autoFocus
           onDismiss={(reason) => dismiss(reason === "escape")}
@@ -123,7 +122,6 @@ export function UsageLimitAccountPicker({
           aria-activedescendant={`${menuId}-${active}`}
           tabIndex={-1}
           onKeyDown={onKeyDown}
-          className="overflow-y-auto p-1 font-sans text-content"
         >
           {accounts.map((account, index) => (
             <button
@@ -136,7 +134,8 @@ export function UsageLimitAccountPicker({
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setActive(index)}
               onClick={() => pick(account)}
-              className={`flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] ${index === active ? "bg-selection" : "hover:bg-content/5"}`}
+              data-active={index === active}
+              className="compact-popover__item"
             >
               <HarnessIcon
                 harness={harness}
@@ -145,7 +144,7 @@ export function UsageLimitAccountPicker({
               <span className="min-w-0 flex-1 truncate">{account.label}</span>
             </button>
           ))}
-        </Popover>
+        </CompactPopover>
       ) : null}
     </>
   );

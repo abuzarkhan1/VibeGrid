@@ -72,6 +72,8 @@ type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
   ref?: Ref<HTMLDivElement>;
 };
 
+export type PopoverProps = Props;
+
 /**
  * Set by a modal dialog, so popovers opened from its controls float above it
  * and Escape closes them rather than the dialog.

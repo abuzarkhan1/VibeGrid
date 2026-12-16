@@ -1178,7 +1178,7 @@ export function ModelPicker({
             tabIndex={-1}
             onKeyDown={onMenuKey}
             data-model-picker
-            className="p-1.5 font-sans"
+            rounded="rounded-2xl" className="compact-popover__content"
           >
             {entries.map((entry, index) => {
               const highlighted = index === active;
@@ -1339,7 +1339,7 @@ export function ModelPicker({
               onKeyDown={onMenuKey}
               onMouseEnter={() => setSubmenu(submenu)}
               data-model-picker
-              className="p-1.5 font-sans"
+              rounded="rounded-2xl" className="compact-popover__content"
             >
               {settingOptions.map((option, index) => {
                 const selected =
@@ -1438,7 +1438,7 @@ export function ModelPicker({
           tabIndex={-1}
           onContextMenu={(event) => event.preventDefault()}
           data-model-picker
-          className="p-1.5 font-sans"
+          rounded="rounded-2xl" className="compact-popover__content"
         >
           {recentMenu.models.map((item, index) => {
             const selected = item.id === current.id;
@@ -1889,7 +1889,7 @@ function SelectPill({
             if (item) pick(item.setting, item.option.value);
           }}
           data-model-control
-          className="p-1.5 font-sans"
+          rounded="rounded-2xl" className="compact-popover__content"
         >
           {menuSettings.map((menuSetting, groupIndex) => (
             <Fragment key={menuSetting.id}>
@@ -2021,7 +2021,7 @@ function ModeFlyout({
       }}
       data-model-picker
       data-picker-modes
-      className="p-1.5 font-sans"
+      rounded="rounded-2xl" className="compact-popover__content"
     >
       {choices.map((choice, index) => {
         const { Icon, label, description } = COMPOSER_MODES[choice];

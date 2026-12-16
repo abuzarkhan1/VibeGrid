@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { SCHEME_CHANGE_EVENT } from "../../settings/model/appearance";
+import { ACCENT_COLOR_CHANGE_EVENT, SCHEME_CHANGE_EVENT } from "../../settings/model/appearance";
 
 const MAX_DPR = 2;
 const SNOW_HEIGHT = 148;
@@ -44,11 +44,60 @@ function isLightTheme() {
   );
 }
 
+type RgbChannels = [number, number, number];
+
+function parseRgbChannels(value: string): RgbChannels | null {
+  const legacy = value.match(/rgba?\(([^)]+)\)/);
+  if (legacy) {
+    const parts = legacy[1].split(/[,\s/]+/).map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every((n) => Number.isFinite(n))) {
+      return [parts[0], parts[1], parts[2]];
+    }
+  }
+  const srgb = value.match(/color\(srgb\s+([^)]+)\)/);
+  if (srgb) {
+    const parts = srgb[1].split(/[\s/]+/).map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every((n) => Number.isFinite(n))) {
+      return [parts[0] * 255, parts[1] * 255, parts[2] * 255];
+    }
+  }
+  return null;
+}
+
+/** Active accent as 0..255 channels; null when no accent can be resolved. */
+function accentChannels(): RgbChannels | null {
+  if (typeof document === "undefined" || !document.body) return null;
+  const probe = document.createElement("span");
+  probe.style.cssText =
+    "position:absolute;visibility:hidden;pointer-events:none;color:var(--color-accent)";
+  document.body.appendChild(probe);
+  const computed = getComputedStyle(probe).color;
+  probe.remove();
+  return parseRgbChannels(computed);
+}
+
+/** Blends an "r,g,b" ice tone toward the accent while keeping it recognisably icy. */
+function tintIce(base: string, accent: RgbChannels | null, amount: number): string {
+  const baseParts = base.split(",").map(Number);
+  if (
+    !accent ||
+    baseParts.length < 3 ||
+    baseParts.slice(0, 3).some((n) => !Number.isFinite(n))
+  ) {
+    return base;
+  }
+  return baseParts
+    .slice(0, 3)
+    .map((channel, i) => Math.round(channel + (accent[i] - channel) * amount))
+    .join(",");
+}
+
 function subscribeThemeAndMotion(onChange: () => void) {
   if (typeof window === "undefined") return () => {};
 
   const handleScheme = () => onChange();
   window.addEventListener(SCHEME_CHANGE_EVENT, handleScheme);
+  window.addEventListener(ACCENT_COLOR_CHANGE_EVENT, handleScheme);
 
   const observer =
     typeof MutationObserver !== "undefined"
@@ -67,6 +116,7 @@ function subscribeThemeAndMotion(onChange: () => void) {
 
   return () => {
     window.removeEventListener(SCHEME_CHANGE_EVENT, handleScheme);
+    window.removeEventListener(ACCENT_COLOR_CHANGE_EVENT, handleScheme);
     observer?.disconnect();
     motionQuery?.removeEventListener?.("change", handleScheme);
   };
@@ -137,9 +187,12 @@ function paintSnowRidge(
     fill.addColorStop(0.55, "#d8e6f8");
     fill.addColorStop(1, "#bfd3ec");
   }
-  ctx.shadowColor = light
-    ? "rgba(115, 152, 205, 0.28)"
-    : "rgba(190, 216, 255, 0.16)";
+  const accent = accentChannels();
+  ctx.shadowColor = `rgba(${tintIce(
+    light ? "115,152,205" : "190,216,255",
+    accent,
+    0.32,
+  )},${light ? 0.28 : 0.16})`;
   ctx.shadowBlur = 3;
   ctx.shadowOffsetY = -0.5;
   ctx.fillStyle = fill;
@@ -163,9 +216,11 @@ function paintSnowRidge(
   ctx.beginPath();
   ctx.moveTo(4, baseline);
   ctx.lineTo(width - 4, baseline);
-  ctx.strokeStyle = light
-    ? "rgba(110, 148, 200, 0.28)"
-    : "rgba(128, 162, 210, 0.38)";
+  ctx.strokeStyle = `rgba(${tintIce(
+    light ? "110,148,200" : "128,162,210",
+    accent,
+    0.32,
+  )},${light ? 0.28 : 0.38})`;
   ctx.lineWidth = 1.1;
   ctx.stroke();
 }
@@ -238,8 +293,11 @@ function paintCornerFrost(
 
   const cornerR = Math.min(Math.max(0, radius), width / 2, height / 2);
   const rand = mulberry32(20261210);
-  const rgb = light ? "118,166,228" : "216,233,255";
-  const mistRgb = light ? "135,180,238" : "196,220,252";
+  const accent = accentChannels();
+  // Icy base tones lean subtly toward the active accent so the frost sits in
+  // the same colour family as the rest of the themed UI.
+  const rgb = tintIce(light ? "118,166,228" : "216,233,255", accent, 0.34);
+  const mistRgb = tintIce(light ? "135,180,238" : "196,220,252", accent, 0.4);
 
   const rightReach = Math.min(width * 0.31, 250);
   const leftReach = Math.min(width * 0.16, 130);

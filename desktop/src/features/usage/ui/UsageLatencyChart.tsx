@@ -226,19 +226,19 @@ export function UsageLatencyChart({
       action={
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-content/60">
           <span className="flex items-center gap-1">
-            <span className="inline-block size-2 rounded-full bg-amber-500" />
+            <span className="inline-block size-2 rounded-full bg-[var(--color-chart-1)]" />
             p95
           </span>
           <span className="flex items-center gap-1">
-            <span className="inline-block size-2 rounded-full bg-blue-500" />
+            <span className="inline-block size-2 rounded-full bg-[var(--color-chart-2)]" />
             p50
           </span>
           <span className="flex items-center gap-1">
-            <span className="inline-block size-2 rounded-full bg-cyan-400" />
+            <span className="inline-block size-2 rounded-full bg-[var(--color-chart-3)]" />
             TTFT
           </span>
           <span className="flex items-center gap-1">
-            <span className="inline-block h-0.5 w-2.5 bg-indigo-400" />
+            <span className="inline-block h-0.5 w-2.5 bg-[var(--color-chart-4)]" />
             Tools
           </span>
           <span className="flex items-center gap-1">
@@ -297,7 +297,7 @@ export function UsageLatencyChart({
                       x={PAD_LEFT + plotWidth + 6}
                       y={y + 3}
                       textAnchor="start"
-                      className="fill-emerald-500/60 text-[9px] tabular-nums font-mono"
+                      className="fill-state-done/60 text-[9px] tabular-nums font-mono"
                     >
                       {tpsVal} tok/s
                     </text>
@@ -319,7 +319,7 @@ export function UsageLatencyChart({
                     width={barWidth}
                     height={barHeight}
                     rx="1"
-                    className="fill-emerald-400/20 hover:fill-emerald-400/40 transition-colors"
+                    className="fill-state-done/20 hover:fill-state-done/40 transition-colors"
                   />
                 );
               })}
@@ -329,7 +329,7 @@ export function UsageLatencyChart({
                 <path
                   d={toolPath}
                   fill="none"
-                  stroke="#818cf8"
+                  stroke="var(--color-chart-4)"
                   strokeWidth="1.5"
                   strokeDasharray="4 2"
                 />
@@ -340,7 +340,7 @@ export function UsageLatencyChart({
                 <path
                   d={ttftPath}
                   fill="none"
-                  stroke="#06b6d4"
+                  stroke="var(--color-chart-3)"
                   strokeWidth="1.5"
                 />
               ) : null}
@@ -350,7 +350,7 @@ export function UsageLatencyChart({
                 <path
                   d={p50Path}
                   fill="none"
-                  stroke="#3b82f6"
+                  stroke="var(--color-chart-2)"
                   strokeWidth="1.75"
                 />
               ) : null}
@@ -360,7 +360,7 @@ export function UsageLatencyChart({
                 <path
                   d={p95Path}
                   fill="none"
-                  stroke="#f59e0b"
+                  stroke="var(--color-chart-1)"
                   strokeWidth="2.25"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -384,8 +384,8 @@ export function UsageLatencyChart({
                       cx={xFor(inspected)}
                       cy={yLatency(inspectedBucket.p95Ms)}
                       r="4"
-                      fill="#f59e0b"
-                      stroke="var(--color-bg-base, #111111)"
+                      fill="var(--color-chart-1)"
+                      stroke="var(--color-background-base)"
                       strokeWidth="2"
                     />
                   ) : null}
@@ -394,8 +394,8 @@ export function UsageLatencyChart({
                       cx={xFor(inspected)}
                       cy={yLatency(inspectedBucket.p50Ms)}
                       r="3.5"
-                      fill="#3b82f6"
-                      stroke="var(--color-bg-base, #111111)"
+                      fill="var(--color-chart-2)"
+                      stroke="var(--color-background-base)"
                       strokeWidth="1.5"
                     />
                   ) : null}
@@ -432,22 +432,22 @@ export function UsageLatencyChart({
                     {
                       label: "p95 Turn Latency",
                       value: formatDurationMs(inspectedBucket.p95Ms),
-                      swatch: "bg-amber-500",
+                      swatch: "bg-[var(--color-chart-1)]",
                     },
                     {
                       label: "p50 Median",
                       value: formatDurationMs(inspectedBucket.p50Ms),
-                      swatch: "bg-blue-500",
+                      swatch: "bg-[var(--color-chart-2)]",
                     },
                     {
                       label: "Time to First Token",
                       value: formatDurationMs(inspectedBucket.ttftMs),
-                      swatch: "bg-cyan-400",
+                      swatch: "bg-[var(--color-chart-3)]",
                     },
                     {
                       label: "Tool Execution",
                       value: formatDurationMs(inspectedBucket.toolMs),
-                      swatch: "bg-indigo-400",
+                      swatch: "bg-[var(--color-chart-4)]",
                     },
                     {
                       label: "Generation Speed",

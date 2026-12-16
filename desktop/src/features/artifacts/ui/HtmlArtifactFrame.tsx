@@ -23,11 +23,11 @@ const THEME_COLORS: Record<string, string> = {
 };
 const CHART_COLORS = [
   "var(--color-accent)",
-  "#10b981",
-  "#f59e0b",
-  "#f43f5e",
-  "#a78bfa",
-  "#22d3ee",
+  "color-mix(in srgb, var(--color-accent) 68%, var(--color-content-muted))",
+  "color-mix(in srgb, var(--color-accent) 42%, var(--color-content-muted))",
+  "var(--color-state-done)",
+  "var(--color-warn-fg)",
+  "var(--color-state-danger)",
 ];
 
 function readTheme(): FrameTheme {

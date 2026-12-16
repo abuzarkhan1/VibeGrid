@@ -7,7 +7,7 @@ import {
 } from "./notificationMuteActions";
 import { NotificationMuteDatePicker } from "./NotificationMuteDatePicker";
 import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
-import { Popover } from "../../../shared/ui/Popover";
+import { CompactPopover } from "../../../shared/ui/CompactPopover";
 import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { BellOff, ChevronDown } from "../../../shared/ui/icons";
 import {
@@ -90,10 +90,11 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
       ) : null}
       {open === "menu" && trigger.current ? (
         <ExplorerMenu
-          x={trigger.current.getBoundingClientRect().right - 244}
+          x={trigger.current.getBoundingClientRect().right - 272}
           y={trigger.current.getBoundingClientRect().bottom + 4}
           ariaLabel="Mute notifications"
-          width={244}
+          width={272}
+          compact
           header={
             <p className="px-2 py-1.5 text-[11px] text-content-muted">
               Mute all notifications for
@@ -114,14 +115,12 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
         />
       ) : null}
       {open === "custom" ? (
-        <Popover
+        <CompactPopover
           anchor={trigger}
           align="end"
-          width={280}
           role="dialog"
           aria-label="Mute project notifications"
           onDismiss={(reason) => close(reason === "escape")}
-          className="overflow-y-auto p-3"
         >
           <NotificationMuteDatePicker
             projectIds={projectIds}
@@ -131,7 +130,7 @@ export function NotificationMuteControl({ projectIds, onChanged }: Props) {
               onChanged?.();
             }}
           />
-        </Popover>
+        </CompactPopover>
       ) : null}
     </div>
   );

@@ -1533,7 +1533,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
                         {/* A Mono is one long conversation; this is how full
                             its current thread is. It rotates threads itself,
                             so there is nothing to compact here. */}
-                        <ContextMeter usage={session.context} />
+                        <ContextMeter
+                          usage={session.context}
+                          blocks={session.blocks}
+                        />
                       </>
                     }
                   />

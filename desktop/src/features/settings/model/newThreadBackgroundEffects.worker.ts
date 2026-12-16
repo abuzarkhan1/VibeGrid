@@ -22,6 +22,7 @@ type RenderRequest = {
   sourceKey: string;
   effect: NewThreadBackgroundEffect;
   light: boolean;
+  accent?: string;
 };
 
 type WorkerRequest = LoadRequest | RenderRequest;
@@ -114,21 +115,59 @@ function ditherPixels(source: Source) {
   return output;
 }
 
-function asciiPixels(source: Source, light: boolean) {
-  const glyphs = [
-    [0, 0, 0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0, 4, 0],
-    [0, 4, 0, 0, 4, 0, 0],
-    [0, 0, 0, 14, 0, 0, 0],
-    [0, 0, 14, 0, 14, 0, 0],
-    [0, 4, 4, 31, 4, 4, 0],
-    [0, 21, 14, 31, 14, 21, 0],
-    [10, 10, 31, 10, 31, 10, 10],
-    [17, 2, 4, 4, 8, 16, 17],
-    [14, 17, 23, 21, 23, 16, 14],
-  ];
+// Classic ASCII ramp, least ink to most, rendered as 5x7 bitmaps so the
+// uploaded-image ASCII effect shares the home field's character language.
+const ASCII_GLYPHS: readonly (readonly number[])[] = [
+  [0, 0, 0, 0, 0, 0, 0],
+  [0, 0, 0, 0, 0, 4, 0],
+  [0, 0, 0, 0, 0, 4, 8],
+  [0, 4, 0, 0, 4, 0, 0],
+  [0, 4, 0, 0, 4, 8, 0],
+  [0, 0, 0, 14, 0, 0, 0],
+  [0, 0, 8, 21, 2, 0, 0],
+  [0, 0, 14, 0, 14, 0, 0],
+  [0, 4, 4, 31, 4, 4, 0],
+  [0, 0, 10, 4, 10, 0, 0],
+  [4, 4, 4, 4, 4, 0, 4],
+  [14, 17, 1, 2, 4, 0, 4],
+  [1, 2, 2, 4, 8, 8, 16],
+  [16, 8, 8, 4, 2, 2, 1],
+  [4, 4, 4, 4, 4, 4, 4],
+  [2, 4, 8, 16, 8, 4, 2],
+  [8, 4, 2, 1, 2, 4, 8],
+  [2, 4, 8, 8, 8, 4, 2],
+  [8, 4, 2, 2, 2, 4, 8],
+  [14, 8, 8, 8, 8, 8, 14],
+  [14, 2, 2, 2, 2, 2, 14],
+  [2, 4, 4, 8, 4, 4, 2],
+  [8, 4, 4, 2, 4, 4, 8],
+  [4, 10, 17, 0, 0, 0, 0],
+  [4, 12, 4, 4, 4, 4, 14],
+  [14, 17, 19, 21, 25, 17, 14],
+  [10, 10, 31, 10, 31, 10, 10],
+  [24, 25, 2, 4, 8, 19, 3],
+  [12, 18, 20, 8, 21, 18, 13],
+  [4, 15, 20, 14, 5, 30, 4],
+  [14, 17, 23, 21, 23, 16, 14],
+];
+
+function parseAccent(
+  value: string | undefined,
+  light: boolean,
+): [number, number, number] {
+  const hex = value?.trim();
+  if (hex && /^#[0-9a-fA-F]{6}$/.test(hex)) {
+    const parsed = Number.parseInt(hex.slice(1), 16);
+    return [(parsed >> 16) & 255, (parsed >> 8) & 255, parsed & 255];
+  }
+  return light ? [13, 13, 13] : [252, 252, 252];
+}
+
+function asciiPixels(source: Source, light: boolean, accent?: string) {
+  const inkRgb = parseAccent(accent, light);
   const output = new Uint8ClampedArray(source.pixels.length);
   const paper = light ? 255 : 0;
+  const glyphCount = ASCII_GLYPHS.length - 1;
   for (let y = 0; y < source.height; y += 1) {
     for (let x = 0; x < source.width; x += 1) {
       const sx = Math.min(Math.floor(x / 6) * 6 + 3, source.width - 1);
@@ -137,15 +176,18 @@ function asciiPixels(source: Source, light: boolean) {
       const inkDensity = light
         ? 255 - source.luma[sample]
         : source.luma[sample];
-      const glyph = glyphs[Math.floor(Math.sqrt(inkDensity / 255) * 9)];
+      const glyphIndex = Math.min(
+        glyphCount,
+        Math.floor(Math.sqrt(inkDensity / 255) * glyphCount),
+      );
+      const glyph = ASCII_GLYPHS[glyphIndex];
       const ink =
         x % 6 < 5 && y % 8 < 7 && (glyph[y % 8] & (1 << (4 - (x % 6)))) !== 0;
       const pixel = (y * source.width + x) * 4;
-      const sampled = sample * 4;
       for (let color = 0; color < 3; color += 1) {
-        const texture = ink ? source.pixels[sampled + color] : paper;
+        const texture = ink ? inkRgb[color] : paper;
         output[pixel + color] =
-          source.pixels[pixel + color] * 0.6 + texture * 0.4;
+          source.pixels[pixel + color] * 0.28 + texture * 0.72;
       }
       output[pixel + 3] = source.pixels[pixel + 3];
     }
@@ -231,11 +273,13 @@ async function render(
   sourceKey: string,
   effect: NewThreadBackgroundEffect,
   light: boolean,
+  accent?: string,
 ) {
   const source = sources.get(sourceKey);
   if (!source) throw new Error("Background source is not loaded.");
   const themeKey = effect === "none" || effect === "dither" ? false : light;
-  const cacheKey = `${sourceKey}:${effect}:${themeKey}`;
+  const accentKey = effect === "ascii" ? (accent ?? "") : "";
+  const cacheKey = `${sourceKey}:${effect}:${themeKey}${accentKey ? `:${accentKey}` : ""}`;
   const cached = rendered.get(cacheKey);
   if (cached) return cached;
   const pixels =
@@ -244,7 +288,7 @@ async function render(
       : effect === "dither"
         ? ditherPixels(source)
         : effect === "ascii"
-          ? asciiPixels(source, light)
+          ? asciiPixels(source, light, accent)
           : effect === "halftone"
             ? halftonePixels(source, light)
             : scanlinePixels(source, light);
@@ -270,7 +314,12 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     } else {
       post(
         event.data.id,
-        await render(event.data.sourceKey, event.data.effect, event.data.light),
+        await render(
+          event.data.sourceKey,
+          event.data.effect,
+          event.data.light,
+          event.data.accent,
+        ),
       );
     }
   } catch (error) {

@@ -35,6 +35,8 @@ type Props = (
   ariaLabel?: string;
   header?: ReactNode;
   width?: number;
+  /** Use the shared compact card density (used by composer-adjacent menus). */
+  compact?: boolean;
   onPick: (id: string) => void;
   onClose: () => void;
   onMouseEnter?: () => void;
@@ -67,6 +69,7 @@ export function ExplorerMenu({
   ariaLabel = "File actions",
   header,
   width = MENU_WIDTH,
+  compact = false,
   onPick,
   onClose,
   onMouseEnter,
@@ -231,17 +234,30 @@ export function ExplorerMenu({
             onPick(item.id);
           }
         }}
-        className={`flex ${item.description ? "py-1.5" : "h-7"} w-full items-center gap-3 rounded-lg px-2 text-left text-[13px] leading-none ${
-          item.disabled
-            ? "text-content-muted"
-            : item.danger
-              ? highlighted
-                ? "bg-state-danger/20 text-state-danger"
-                : "text-state-danger/90 hover:bg-state-danger/15"
-              : highlighted
-                ? "bg-selection text-content"
-                : "text-content hover:bg-content/5"
-        }`}
+        data-active={compact && highlighted && !item.danger ? true : undefined}
+        className={
+          compact
+            ? `compact-popover__item ${item.description ? "py-1.5" : ""} ${
+                item.disabled
+                  ? "text-content-muted"
+                  : item.danger
+                    ? highlighted
+                      ? "bg-state-danger/20 text-state-danger"
+                      : "text-state-danger/90 hover:bg-state-danger/15"
+                    : ""
+              }`
+            : `flex ${item.description ? "py-1.5" : "h-7"} w-full items-center gap-3 rounded-lg px-2 text-left text-[13px] leading-none ${
+                item.disabled
+                  ? "text-content-muted"
+                  : item.danger
+                    ? highlighted
+                      ? "bg-state-danger/20 text-state-danger"
+                      : "text-state-danger/90 hover:bg-state-danger/15"
+                    : highlighted
+                      ? "bg-selection text-content"
+                      : "text-content hover:bg-content/5"
+              }`
+        }
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate">{item.label}</span>
@@ -277,6 +293,7 @@ export function ExplorerMenu({
         layer={anchor ? LAYER.submenu : undefined}
         data-menu-owner={ownerId}
         width={width}
+        rounded={compact ? "rounded-2xl" : "rounded-xl"}
         autoFocus
         onDismiss={(reason) => {
           if (reason === "escape" && submenu) closeSubmenu();
@@ -298,7 +315,11 @@ export function ExplorerMenu({
           if (submenu) scheduleClose();
           onMouseLeave?.();
         }}
-        className="overflow-y-auto overscroll-none p-1"
+        className={
+          compact
+            ? "compact-popover__content overscroll-none"
+            : "overflow-y-auto overscroll-none p-1"
+        }
       >
         {header ? (
           <>
@@ -327,6 +348,7 @@ export function ExplorerMenu({
           side="right"
           gap={4}
           width={MENU_WIDTH}
+          rounded={compact ? "rounded-2xl" : "rounded-xl"}
           layer={LAYER.submenu}
           autoFocus
           role="menu"
@@ -347,7 +369,11 @@ export function ExplorerMenu({
             scheduleClose();
             onMouseLeave?.();
           }}
-          className="overflow-y-auto overscroll-none p-1"
+          className={
+            compact
+              ? "compact-popover__content overscroll-none"
+              : "overflow-y-auto overscroll-none p-1"
+          }
         >
           {submenuItems.map((item, index) => renderItem(item, index, true))}
         </Popover>

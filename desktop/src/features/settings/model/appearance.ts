@@ -86,6 +86,9 @@ export const ACCENT_COLOR_DEFAULT = null;
 /** Fired on `window` whenever the color scheme flips (detail: ColorScheme). */
 export const SCHEME_CHANGE_EVENT = "vibegrid:schemechange";
 
+/** Fired on `window` whenever the user's accent color changes (detail: string | null). */
+export const ACCENT_COLOR_CHANGE_EVENT = "vibegrid:accentcolorchange";
+
 export const TRANSCRIPT_LAYOUT_DEFAULT: TranscriptLayout = "chat";
 
 export const CHANGES_VIEW_DEFAULT: ChangesView = "list";
@@ -198,6 +201,11 @@ function accentForeground(color: string): "#000000" | "#ffffff" {
   return luminance > 0.179 ? "#000000" : "#ffffff";
 }
 
+/** The accent colour currently in effect, including the default scheme accent. */
+export function resolveAccentColor(): string {
+  return loadAccentColor() ?? (isLightScheme() ? "#0d0d0d" : "#fcfcfc");
+}
+
 export function loadAccentColor(): string | null {
   try {
     return normalizeAccentColor(localStorage.getItem(ACCENT_COLOR_KEY));
@@ -218,16 +226,19 @@ export function saveAccentColor(value: string | null) {
 
 export function applyAccentColor(value: string | null) {
   const next = normalizeAccentColor(value);
-  document.documentElement.classList.toggle("has-user-accent", next != null);
+  const root = document.documentElement;
+  root.classList.toggle("has-user-accent", next != null);
   if (next == null) {
-    document.documentElement.style.removeProperty("--user-accent-color");
-    document.documentElement.style.removeProperty("--user-accent-foreground");
-    return next;
+    root.style.removeProperty("--user-accent-color");
+    root.style.removeProperty("--user-accent-foreground");
+  } else {
+    root.style.setProperty("--user-accent-color", next);
+    root.style.setProperty("--user-accent-foreground", accentForeground(next));
   }
-  document.documentElement.style.setProperty("--user-accent-color", next);
-  document.documentElement.style.setProperty(
-    "--user-accent-foreground",
-    accentForeground(next),
+  window.dispatchEvent(
+    new CustomEvent<string | null>(ACCENT_COLOR_CHANGE_EVENT, {
+      detail: next,
+    }),
   );
   return next;
 }
@@ -506,6 +517,7 @@ function renderChatBackground(
     src,
     effect,
     isLightScheme(),
+    effect === "ascii" ? resolveAccentColor() : undefined,
   );
 }
 

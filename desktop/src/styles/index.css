@@ -116,6 +116,44 @@
   /* Focus rings are VibeGrid's neutral; orange stays on usage, mention and link marks. */
   --color-ring: #737373;
   --color-usage-accent: #f2612d;
+  /* Chart series anchored to the active accent; secondary series step down
+     through the accent/content mix so charts follow accent changes. */
+  --color-chart-1: var(--color-accent);
+  --color-chart-2: color-mix(
+    in srgb,
+    var(--color-accent) 68%,
+    var(--color-content-muted)
+  );
+  --color-chart-3: color-mix(
+    in srgb,
+    var(--color-accent) 42%,
+    var(--color-content-muted)
+  );
+  --color-chart-4: var(--color-warn-fg);
+  --color-chart-5: var(--color-state-done);
+  /* Terminal find highlights: muted match tint and accent active match. */
+  --color-terminal-search-match: color-mix(
+    in srgb,
+    var(--color-content-muted) 30%,
+    transparent
+  );
+  --color-terminal-search-match-border: color-mix(
+    in srgb,
+    var(--color-content-muted) 50%,
+    transparent
+  );
+  --color-terminal-search-match-ruler: color-mix(
+    in srgb,
+    var(--color-content-muted) 80%,
+    transparent
+  );
+  --color-terminal-search-active: color-mix(
+    in srgb,
+    var(--color-accent) 38%,
+    transparent
+  );
+  --color-terminal-search-active-border: var(--color-accent);
+  --color-terminal-search-active-ruler: var(--color-accent);
   --color-state-working: #f5b44a;
   --color-state-waiting: #fc9a57;
   --color-state-waiting-fg: #fdba74;

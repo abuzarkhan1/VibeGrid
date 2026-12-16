@@ -192,6 +192,422 @@ html:is([data-density="compact"], [data-density="roomy"]) {
     display: none;
   }
 }
+
+/* Context window card -----------------------------------------------------
+   The compact reading in the composer: a 272px card with a 16px inset, the
+   open gauge mark, the used count, a four-part bar, a 2x2 legend and the
+   remaining-turns line. Accent roles read --color-accent, which the appearance
+   settings repoint when the user picks an accent, so the card follows it. */
+.context-window {
+  --cw-bg: #292929;
+  --cw-border: #494949;
+  --cw-text: #ededed;
+  --cw-muted: #aaaab0;
+  --cw-track: #3b3b3b;
+  --cw-warn: #e7b54e;
+  --cw-danger: #f58686;
+  --cw-accent: var(--color-accent, #fcfcfc);
+  --cw-accent-ink: var(--cw-accent);
+  --cw-system: #8d8d8d;
+  --cw-tools: #a9a9a9;
+  --cw-files: #c9c9c9;
+  --cw-dot-system: #838383;
+  --cw-dot-tools: #a3a3a3;
+  --cw-dot-files: #c6c6c6;
+  --cw-divider: rgb(255 255 255 / 8%);
+  --cw-hover: rgb(255 255 255 / 8%);
+  --cw-ring: rgb(255 255 255 / 38%);
+
+  width: 100%;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--cw-border);
+  border-radius: 16px;
+  background: var(--cw-bg);
+  box-shadow:
+    0 14px 34px rgb(0 0 0 / 32%),
+    0 2px 8px rgb(0 0 0 / 20%);
+  color: var(--cw-text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+
+html.theme-light .context-window {
+  --cw-bg: #fafafa;
+  --cw-border: #d6d6da;
+  --cw-text: #18181b;
+  --cw-muted: #68686f;
+  --cw-track: #e3e3e7;
+  --cw-warn: #b45309;
+  --cw-danger: #dc2626;
+  --cw-accent-ink: color-mix(in srgb, var(--cw-accent) 72%, var(--cw-text));
+  --cw-system: #c4c4c8;
+  --cw-tools: #a8a8ae;
+  --cw-files: #7d7d85;
+  --cw-dot-system: #b8b8bd;
+  --cw-dot-tools: #98989f;
+  --cw-dot-files: #6f6f77;
+  --cw-divider: rgb(0 0 0 / 9%);
+  --cw-hover: rgb(0 0 0 / 7%);
+  --cw-ring: rgb(0 0 0 / 35%);
+
+  box-shadow:
+    0 14px 34px rgb(0 0 0 / 12%),
+    0 2px 8px rgb(0 0 0 / 8%);
+}
+
+.context-window__header {
+  display: flex;
+  min-height: 18px;
+  align-items: center;
+  gap: 6px;
+}
+
+.context-window__icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--cw-accent-ink);
+}
+
+.context-window__title {
+  margin: 0;
+  color: var(--cw-text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 18px;
+}
+
+.context-window__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.context-window__percent {
+  color: var(--cw-warn);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.008em;
+  line-height: 18px;
+}
+
+.context-window__percent[data-level="normal"] {
+  color: var(--cw-accent-ink);
+}
+
+.context-window__percent[data-level="danger"] {
+  color: var(--cw-danger);
+}
+
+/* The compact action sits beside the percentage, revealed on hover or
+   keyboard focus so the resting card stays a pure reading. */
+.context-window__compact {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cw-muted);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.context-window:hover .context-window__compact,
+.context-window__compact:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.context-window__compact:hover {
+  background: var(--cw-hover);
+  color: var(--cw-accent-ink);
+}
+
+.context-window__compact:focus-visible {
+  outline: 2px solid var(--cw-ring);
+  outline-offset: 1px;
+}
+
+.context-window__compact:disabled {
+  cursor: not-allowed;
+}
+
+.context-window:hover .context-window__compact:disabled {
+  opacity: 0.35;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .context-window__compact {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .context-window__compact:disabled {
+    opacity: 0.35;
+  }
+}
+
+.context-window__reading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 10px;
+  white-space: nowrap;
+}
+
+.context-window__used {
+  color: var(--cw-accent-ink);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 22px;
+}
+
+.context-window__window {
+  color: var(--cw-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: -0.004em;
+  line-height: 18px;
+}
+
+.context-window__bar {
+  display: flex;
+  height: 6px;
+  align-items: stretch;
+  gap: 2px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--cw-track);
+}
+
+.context-window__seg {
+  display: block;
+  height: 100%;
+  flex: 0 0 auto;
+}
+
+.context-window__seg[data-kind="system"] {
+  background: var(--cw-system);
+}
+
+.context-window__seg[data-kind="tools"] {
+  background: var(--cw-tools);
+}
+
+.context-window__seg[data-kind="files"] {
+  background: var(--cw-files);
+}
+
+.context-window__seg[data-kind="chat"] {
+  background: var(--cw-accent);
+}
+
+.context-window__legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 14px;
+  row-gap: 6px;
+  margin-top: 9px;
+}
+
+.context-window__legend-item {
+  display: flex;
+  min-width: 0;
+  height: 18px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.context-window__dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+
+.context-window__dot[data-kind="system"] {
+  background: var(--cw-dot-system);
+}
+
+.context-window__dot[data-kind="tools"] {
+  background: var(--cw-dot-tools);
+}
+
+.context-window__dot[data-kind="files"] {
+  background: var(--cw-dot-files);
+}
+
+.context-window__dot[data-kind="chat"] {
+  background: var(--cw-accent);
+}
+
+.context-window__legend-label {
+  overflow: hidden;
+  color: var(--cw-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-window__legend-value {
+  margin-left: auto;
+  padding-left: 6px;
+  color: var(--cw-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.context-window__footer {
+  margin: 11px 0 0;
+  color: var(--cw-muted);
+  font-size: 12px;
+  letter-spacing: -0.003em;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.context-window__empty {
+  margin: 10px 0 0;
+  color: var(--cw-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.context-window__cache {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cw-divider);
+  color: var(--cw-muted);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.context-window__cache-state {
+  color: var(--cw-accent-ink);
+  font-weight: 500;
+}
+
+.context-window__cache-note {
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+/* Compact popover card -----------------------------------------------------
+   Shared 272px card, 8px inset and 32px rows for composer-adjacent menus.
+   Tokens mirror the context-window card so nearby surfaces share a rhythm;
+   the selected row follows --color-accent like the card's accent roles. */
+.compact-popover {
+  --cp-radius: 16px;
+  --cp-padding: 8px;
+  --cp-gap: 2px;
+  --cp-item-height: 32px;
+  --cp-item-radius: 8px;
+  --cp-font-size: 12px;
+  --cp-line-height: 18px;
+  --cp-border: color-mix(in srgb, var(--color-content) 18%, transparent);
+  --cp-shadow:
+    0 14px 34px rgb(0 0 0 / 32%),
+    0 2px 8px rgb(0 0 0 / 20%);
+  --cp-hover: color-mix(in srgb, var(--color-content) 8%, transparent);
+  --cp-selected: color-mix(in srgb, var(--color-accent) 16%, transparent);
+
+  position: relative;
+  display: flex;
+  max-width: calc(100vw - 16px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--cp-border);
+  border-radius: var(--cp-radius);
+  box-shadow: var(--cp-shadow);
+  color: var(--color-content);
+  font-family: var(--font-sans);
+  font-size: var(--cp-font-size);
+  line-height: var(--cp-line-height);
+}
+
+html.theme-light .compact-popover {
+  --cp-shadow:
+    0 14px 34px rgb(0 0 0 / 12%),
+    0 2px 8px rgb(0 0 0 / 8%);
+}
+
+.compact-popover__content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--cp-gap);
+  padding: var(--cp-padding);
+  overflow-y: auto;
+}
+
+.compact-popover__item {
+  display: flex;
+  width: 100%;
+  min-height: var(--cp-item-height);
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--cp-item-radius);
+  background: transparent;
+  color: var(--color-content);
+  font-family: inherit;
+  font-size: var(--cp-font-size);
+  line-height: var(--cp-line-height);
+  text-align: left;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.compact-popover__item:hover,
+.compact-popover__item:focus-visible {
+  background: var(--cp-hover);
+  outline: none;
+}
+
+.compact-popover__item[data-active="true"] {
+  background: var(--cp-selected);
+}
+
+.compact-popover__content > button[role="menuitem"],
+.compact-popover__content > button[role="menuitemcheckbox"],
+.compact-popover__content > button[role="menuitemradio"] {
+  min-height: var(--cp-item-height);
+  height: auto;
+  border-radius: var(--cp-item-radius);
+  font-size: var(--cp-font-size);
+  line-height: var(--cp-line-height);
+}
+
 [data-session-review-shell] {
   container: review / inline-size;
 }

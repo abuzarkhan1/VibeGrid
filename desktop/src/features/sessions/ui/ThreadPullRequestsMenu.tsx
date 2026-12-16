@@ -5,7 +5,8 @@
 // Exports: ThreadPullRequestsMenu
 
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Popover, type PopoverAnchor } from "../../../shared/ui/Popover";
+import { CompactPopover } from "../../../shared/ui/CompactPopover";
+import type { PopoverAnchor } from "../../../shared/ui/Popover";
 import {
   dismissThreadPullRequest,
   type PullRequestBadge,
@@ -18,26 +19,24 @@ type Props = {
   onDismiss: () => void;
 };
 
-const ITEM =
-  "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] text-content hover:bg-content/10";
+const ITEM = "compact-popover__item min-w-0 flex-1";
 
 /** A thread's pull requests, newest mention first. */
 export function ThreadPullRequestsMenu({ sessionId, badge, anchor, onDismiss }: Props) {
   const items = [...badge.items].reverse();
   return (
-    <Popover
+    <CompactPopover
       anchor={anchor}
       side="bottom"
       align="start"
-      width={260}
-      bare
+      maxHeight={280}
       onDismiss={onDismiss}
     >
       <div
         role="menu"
         aria-label="Pull requests in this thread"
         data-thread-pull-requests
-        className="flex max-h-[280px] flex-col gap-0.5 overflow-y-auto rounded-xl border border-stroke/70 bg-surface p-1.5 shadow-lg"
+        className="flex min-h-0 flex-col gap-0.5 overflow-y-auto"
       >
         {items.length === 0 ? (
           <p className="px-2.5 py-1.5 text-[12px] text-content-muted">
@@ -73,6 +72,6 @@ export function ThreadPullRequestsMenu({ sessionId, badge, anchor, onDismiss }: 
           </div>
         ))}
       </div>
-    </Popover>
+    </CompactPopover>
   );
 }

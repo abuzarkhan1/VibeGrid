@@ -1,4 +1,17 @@
+import type { Block } from "./session";
 import type { CacheObservation } from "./claudeCache";
+
+/**
+ * How the tokens currently in the context window divide up. Every provider
+ * bills the window as a whole; the split is the app's best reading of what
+ * occupies it, so the four parts always add up to `used`.
+ */
+export type ContextBreakdown = {
+  system: number;
+  tools: number;
+  files: number;
+  chat: number;
+};
 
 /**
  * How much of the model context window the session is currently occupying.
@@ -15,6 +28,8 @@ export type ContextUsage = {
   window?: number;
   /** Prompt-cache accounting of the last request, when the provider reports it. */
   cache?: CacheObservation;
+  /** Provider-reported split of the window, when one is available. */
+  breakdown?: Partial<ContextBreakdown>;
 };
 
 /** Fraction of the window in use, or null when the window is unknown. */
@@ -41,6 +56,148 @@ export function formatTokens(count: number): string {
   }
   const millions = count / 1_000_000;
   return `${millions < 10 ? millions.toFixed(1).replace(/\.0$/, "") : Math.round(millions)}M`;
+}
+
+/** Lower-case chrome count: 172k, 8k, 1.2m. Matches the context card's voice. */
+export function formatTokensShort(count: number): string {
+  return formatTokens(count).replace(/K$/, "k").replace(/M$/, "m");
+}
+
+/** The fixed prompt overhead, as a share of the window, that most harnesses send. */
+const SYSTEM_WINDOW_SHARE = 0.04;
+const TOOLS_WINDOW_SHARE = 0.07;
+
+/** Tool kinds whose payload lands in the context as file content. */
+const FILE_TOOL_KINDS = new Set([
+  "read",
+  "read_file",
+  "write",
+  "write_file",
+  "edit",
+  "edit_file",
+  "multiedit",
+  "apply_patch",
+  "patch",
+  "search",
+  "grep",
+  "glob",
+  "list",
+  "ls",
+  "view",
+]);
+
+function wholeTokens(value: number | undefined): number {
+  if (value == null || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value);
+}
+
+/** User turns that actually entered the transcript; drafts and hidden prompts do not count. */
+export function countContextTurns(blocks: readonly Block[] | undefined): number {
+  if (!blocks) return 0;
+  let turns = 0;
+  for (const block of blocks) {
+    if (block.internal || block.draft) continue;
+    if (block.role === "user") turns += 1;
+  }
+  return turns;
+}
+
+/** File-content tokens visible in the transcript, at the usual four characters per token. */
+function fileTokensFromBlocks(blocks: readonly Block[] | undefined): number {
+  if (!blocks) return 0;
+  let characters = 0;
+  for (const block of blocks) {
+    if (block.internal || block.draft || block.role !== "tool") continue;
+    const kind = (block.tool?.kind ?? "").toLowerCase();
+    const touchesFiles =
+      FILE_TOOL_KINDS.has(kind) || (block.tool?.paths?.length ?? 0) > 0;
+    if (!touchesFiles) continue;
+    characters += (block.text?.length ?? 0) + (block.tool?.detail?.length ?? 0);
+  }
+  return Math.ceil(characters / 4);
+}
+
+/**
+ * Split the used window into the four buckets the context card shows.
+ *
+ * A provider-reported breakdown wins. Otherwise the fixed system/tool prompt
+ * overhead is estimated from the window, file content is measured from file
+ * tool payloads, and the conversation takes whatever remains. The parts always
+ * add up to `used`, so the bar and the legend never disagree.
+ */
+export function contextBreakdown(
+  usage: ContextUsage | undefined,
+  blocks?: readonly Block[],
+): ContextBreakdown | null {
+  if (
+    !usage ||
+    !usage.window ||
+    usage.window <= 0 ||
+    !Number.isFinite(usage.used) ||
+    usage.used < 0
+  ) {
+    return null;
+  }
+  const used = Math.round(usage.used);
+  if (used === 0) return { system: 0, tools: 0, files: 0, chat: 0 };
+
+  if (usage.breakdown) {
+    let system = wholeTokens(usage.breakdown.system);
+    let tools = wholeTokens(usage.breakdown.tools);
+    let files = wholeTokens(usage.breakdown.files);
+    const fixed = system + tools + files;
+    if (fixed > used) {
+      const scale = used / fixed;
+      system = Math.floor(system * scale);
+      tools = Math.floor(tools * scale);
+      files = Math.max(0, used - system - tools);
+    }
+    return {
+      system,
+      tools,
+      files,
+      chat: Math.max(0, used - system - tools - files),
+    };
+  }
+
+  const system = Math.min(Math.round(usage.window * SYSTEM_WINDOW_SHARE), used);
+  const tools = Math.min(
+    Math.round(usage.window * TOOLS_WINDOW_SHARE),
+    Math.max(0, used - system),
+  );
+  const afterOverhead = Math.max(0, used - system - tools);
+  const files = Math.min(fileTokensFromBlocks(blocks), afterOverhead);
+  return {
+    system,
+    tools,
+    files,
+    chat: afterOverhead - files,
+  };
+}
+
+/**
+ * How many full turns the remaining window buys at the session's average
+ * burn per user turn. Null until at least one turn has been recorded.
+ */
+export function estimateTurnsLeft(
+  used: number,
+  window: number | undefined,
+  turns: number,
+): number | null {
+  if (
+    !window ||
+    window <= 0 ||
+    !Number.isFinite(used) ||
+    used <= 0 ||
+    !Number.isFinite(turns) ||
+    turns <= 0
+  ) {
+    return null;
+  }
+  const remaining = Math.max(0, window - used);
+  if (remaining <= 0) return 0;
+  const perTurn = used / turns;
+  return Math.max(0, Math.round(remaining / perTurn));
 }
 
 /** Two-line hover text: "69% context used" over "176K / 256K tokens". */

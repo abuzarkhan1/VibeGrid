@@ -5,11 +5,15 @@
 // stepping between neighbours instead of crossfading, and the fragment shader
 // only samples that glyph from an atlas rasterised at the cell's device size.
 
-/** Glyph ramp ordered from least ink to most; a leading space leaves dim cells empty. */
-export const GLYPHS = " .:-=+*#%@";
+/**
+ * Glyph ramp ordered from least ink to most; a leading space leaves dim cells
+ * empty. Punctuation, digits and brackets carry the shading, so the field reads
+ * as classic ASCII art instead of soft noise.
+ */
+export const GLYPHS = " .,:;-~=+*!?/|\\<>^()[]{}10#%&$@";
 
 /** Height of one character cell in CSS pixels. */
-export const CELL_HEIGHT = 14;
+export const CELL_HEIGHT = 16;
 /** Monospace cell width as a fraction of its height. */
 export const CELL_ASPECT = 0.6;
 
@@ -267,10 +271,10 @@ void main() {
   );
 
   vec3 color = mix(uFaint, uBright, smoothstep(0.35, 0.95, colorN));
-  color = mix(color, uAccent, smoothstep(0.78, 1.0, colorN) * 0.45);
+  color = mix(color, uAccent, smoothstep(0.70, 1.0, colorN) * 0.55);
   color = mix(color, uGlowTint, clamp(glow, 0.0, 1.0) * 0.5);
   vColor = color;
-  vAlpha = (0.26 + 0.74 * colorN) * uIntensity * mix(0.6, 1.35, uDensity) * alphaMul;
+  vAlpha = (0.30 + 0.70 * colorN) * uIntensity * mix(0.6, 1.35, uDensity) * alphaMul;
 
   gl_Position = vec4((cellIdx + aCorner) * uCell / uRes * 2.0 - 1.0, 0.0, 1.0);
 }
@@ -391,8 +395,8 @@ export function buildGlyphAtlas(
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const fontPx = Math.max(1, Math.round(layout.tileHeight * 0.82));
-  ctx.font = `${fontPx}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+  const fontPx = Math.max(1, Math.round(layout.tileHeight * 0.86));
+  ctx.font = `600 ${fontPx}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
   for (let i = 0; i < glyphs.length; i += 1) {
     if (glyphs[i] === " ") continue;
     ctx.fillText(

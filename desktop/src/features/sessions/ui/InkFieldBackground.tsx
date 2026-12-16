@@ -7,6 +7,7 @@ import {
   type Rgb,
 } from "../model/asciiShader";
 import {
+  ACCENT_COLOR_CHANGE_EVENT,
   SCHEME_CHANGE_EVENT,
   isGlassTheme,
   isLightScheme,
@@ -21,7 +22,6 @@ import {
   FIELD,
   InkFieldSim,
   LIGHT_ALPHA_BOOST,
-  SPINNER_INK,
   inked,
   rippleBand,
   rippleFront,
@@ -38,7 +38,6 @@ const INTERACTIVE_SELECTOR =
 // A press that travels farther than this is a drag (e.g. selecting text), not a click.
 const CLICK_SLOP_PX = 4;
 
-const PINK = "228,127,166";
 // Idle drift is paced to ~60fps (every tick on 60Hz, every other on 120Hz);
 // pointer work paints every frame. A window that lost focus drops to a slow
 // trickle instead of stopping, so the field can never sit parked on its blank
@@ -50,30 +49,9 @@ const UNFOCUSED_FRAME_MS = 250;
 // hidden landing stops painting within a couple of frames.
 const VISIBILITY_CHECK_MS = 120;
 
-function hexRgb(hex: string): string {
-  const value = Number.parseInt(hex.slice(1), 16);
-  return `${(value >> 16) & 0xff},${(value >> 8) & 0xff},${value & 0xff}`;
+function rgbChannels(color: Rgb): string {
+  return `${Math.round(color[0] * 255)},${Math.round(color[1] * 255)},${Math.round(color[2] * 255)}`;
 }
-
-function hexToRgb(hex: string): Rgb {
-  const value = Number.parseInt(hex.slice(1), 16);
-  return [
-    ((value >> 16) & 0xff) / 255,
-    ((value >> 8) & 0xff) / 255,
-    (value & 0xff) / 255,
-  ];
-}
-
-const INK_COLORS = SPINNER_INK.map((color) => ({
-  rgb: hexRgb(color.hex),
-  ink: color.ink,
-  lit: color.lit,
-}));
-
-// The working spinner's peach and pink accent the shader's brightest ridges and
-// the pointer glow, so the field shares a palette with the rest of the shell.
-const ACCENT = hexToRgb(SPINNER_INK[1].hex);
-const GLOW_TINT = hexToRgb(SPINNER_INK[2].hex);
 
 const isInteractive = (target: EventTarget | null) =>
   target instanceof Element && !!target.closest(INTERACTIVE_SELECTOR);
@@ -108,15 +86,37 @@ function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
   ];
 }
 
-/** Faint and bright glyph colours that follow the active dark theme. */
-function themeInk(): { faint: Rgb; bright: Rgb } {
+/** Faint, bright and halftone colours that follow the active accent and theme. */
+function themeInk(): {
+  faint: Rgb;
+  bright: Rgb;
+  accent: Rgb;
+  glowTint: Rgb;
+  halftone: { rgb: string; ink: number; lit: number }[];
+} {
   const content = probeColor("--color-content", [0.94, 0.94, 0.94]);
   const background = probeColor("--color-background-base", [0.09, 0.1, 0.11]);
+  // --color-accent is remapped to --user-accent-color when the user picks an
+  // accent in Settings, so the field always follows the chosen colour.
+  const accent = probeColor("--color-accent", content);
+  const tone = (amount: number) =>
+    rgbChannels(mixRgb(background, accent, amount));
   return {
-    faint: mixRgb(background, content, 0.26),
+    faint: mixRgb(background, accent, 0.28),
     // Never full white: the field stays a quiet texture behind the copy.
-    bright: mixRgb(background, content, 0.62),
+    bright: mixRgb(background, accent, 0.68),
+    accent,
+    glowTint: mixRgb(accent, [1, 1, 1], 0.3),
+    halftone: [
+      { rgb: tone(0.34), ink: 0.14, lit: 0.18 },
+      { rgb: tone(0.6), ink: 0.18, lit: 0.24 },
+      { rgb: rgbChannels(accent), ink: 0.24, lit: 0.3 },
+    ],
   };
+}
+
+function rgbCss(color: Rgb): string {
+  return `rgb(${Math.round(color[0] * 255)}, ${Math.round(color[1] * 255)}, ${Math.round(color[2] * 255)})`;
 }
 
 export function InkFieldBackground() {
@@ -180,7 +180,9 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     // shader compilation and the first draw never stall startup.
     let shader: AsciiShaderRenderer | null = null;
     let ctx: CanvasRenderingContext2D | null = null;
-    const createField = () => (ascii ? new AsciiField() : new InkFieldSim());
+    let ink = themeInk();
+    const createField = () =>
+      ascii ? new AsciiField(rgbCss(ink.accent)) : new InkFieldSim();
     let sim: AsciiField | InkFieldSim | null = null;
 
     // Shader state: pointer in device pixels (bottom-left origin), eased glow.
@@ -191,7 +193,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     let pointerY = 0;
     let shaderTime = 0;
     let reveal = 0;
-    let ink = themeInk();
     let shaderRatio = 1;
 
     const drawShader = (revealValue: number, amount: number) => {
@@ -208,8 +209,8 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
           : 0.5,
         faint: ink.faint,
         bright: ink.bright,
-        accent: ACCENT,
-        glowTint: GLOW_TINT,
+        accent: ink.accent,
+        glowTint: ink.glowTint,
       });
     };
 
@@ -308,10 +309,11 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       if (sim instanceof AsciiField) return sim.paint(ctx);
       const light = document.documentElement.classList.contains("theme-light");
       const boost = light ? LIGHT_ALPHA_BOOST : 1;
-      const inkFill = INK_COLORS.map(
+      const glowRgb = rgbChannels(ink.accent);
+      const inkFill = ink.halftone.map(
         (color) => `rgba(${color.rgb},${color.ink * boost})`,
       );
-      const litFill = INK_COLORS.map(
+      const litFill = ink.halftone.map(
         (color) => `rgba(${color.rgb},${color.lit * boost})`,
       );
       ctx.clearRect(0, 0, sim.width, sim.height);
@@ -351,9 +353,9 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
           outer,
         );
         const alpha = ring.amp * (light ? 0.025 : 0.045);
-        glow.addColorStop(0, `rgba(${PINK},0)`);
-        glow.addColorStop(0.5, `rgba(${PINK},${alpha})`);
-        glow.addColorStop(1, `rgba(${PINK},0)`);
+        glow.addColorStop(0, `rgba(${glowRgb},0)`);
+        glow.addColorStop(0.5, `rgba(${glowRgb},${alpha})`);
+        glow.addColorStop(1, `rgba(${glowRgb},0)`);
         ctx.fillStyle = glow;
         ctx.fillRect(ring.x - outer, ring.y - outer, outer * 2, outer * 2);
       }
@@ -374,9 +376,9 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
         const r = orb.radius * 1.4;
         const alpha = 0.08 * orb.amp * (light ? 0.4 : 1);
         const glow = ctx.createRadialGradient(orb.x, orb.y, 0, orb.x, orb.y, r);
-        glow.addColorStop(0, `rgba(${PINK},${alpha})`);
-        glow.addColorStop(0.55, `rgba(${PINK},${alpha * 0.45})`);
-        glow.addColorStop(1, `rgba(${PINK},0)`);
+        glow.addColorStop(0, `rgba(${glowRgb},${alpha})`);
+        glow.addColorStop(0.55, `rgba(${glowRgb},${alpha * 0.45})`);
+        glow.addColorStop(1, `rgba(${glowRgb},0)`);
         ctx.fillStyle = glow;
         ctx.fillRect(orb.x - r, orb.y - r, r * 2, r * 2);
       }
@@ -638,11 +640,17 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     document.addEventListener("visibilitychange", onVisibility);
 
     const onSchemeChange = () => {
-      if (!shader) return;
       ink = themeInk();
-      wake();
+      if (shader) {
+        if (reduce) paintShader();
+        else wake();
+        return;
+      }
+      if (sim instanceof AsciiField) sim.setAccent(rgbCss(ink.accent));
+      if (!reduce) wake();
     };
     window.addEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
+    window.addEventListener(ACCENT_COLOR_CHANGE_EVENT, onSchemeChange);
 
     const onMotionChange = () => {
       reduce = motionQuery.matches;
@@ -721,6 +729,7 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       window.removeEventListener("pointerup", onPointerUp);
       host.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
+      window.removeEventListener(ACCENT_COLOR_CHANGE_EVENT, onSchemeChange);
       resizeObserver.disconnect();
       motionQuery.removeEventListener("change", onMotionChange);
       document.removeEventListener("visibilitychange", onVisibility);

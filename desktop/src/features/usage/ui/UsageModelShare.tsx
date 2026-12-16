@@ -4,6 +4,15 @@ import { providerLabel, type UsageProviderId } from "../model/providerCapabiliti
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { BusyNote } from "./UsagePrimitives";
 
+const MODEL_FILLS = [
+  "bg-usage-accent",
+  "bg-usage-accent/80",
+  "bg-usage-accent/65",
+  "bg-usage-accent/50",
+  "bg-usage-accent/40",
+  "bg-usage-accent/30",
+];
+
 export function UsageModelShare({ rows, loading = false }: { rows: ModelRow[]; loading?: boolean }) {
   const totals = sumTotals(rows.map((row) => row.totals));
   const ranked = [...rows].filter((row) => row.totals.total > 0).sort((a, b) => b.totals.total - a.totals.total);
@@ -18,7 +27,7 @@ export function UsageModelShare({ rows, loading = false }: { rows: ModelRow[]; l
         <p className="py-4 text-[12px] text-content/45">{totals.usageNotReported > 0 ? "Token counts were not reported for these turns." : "No model usage in this range."}</p>
       ) : (
         <div className="divide-y divide-content/8 overflow-hidden rounded-xl border border-content/10">
-          {shown.map((row) => {
+          {shown.map((row, index) => {
             const percent = row.totals.total / totals.total * 100;
             const label = `${providerLabel(row.provider)} · ${row.modelId}`;
             return (
@@ -31,7 +40,7 @@ export function UsageModelShare({ rows, loading = false }: { rows: ModelRow[]; l
                   <span className="flex shrink-0 items-center gap-4 tabular-nums text-content-muted"><span>{formatTokenCount(row.totals.total)} tokens</span><span className="w-10 text-right">{percent < 1 ? "<1" : Math.round(percent)}%</span></span>
                 </div>
                 <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={`${formatExactTokens(row.totals.total)} tokens, ${percent.toFixed(1)}%`} className="h-1 overflow-hidden rounded-full bg-content/[0.06]">
-                  <div className="h-full rounded-full bg-usage-accent" style={{ width: `${percent}%` }} />
+                  <div className={`h-full rounded-full ${MODEL_FILLS[index % MODEL_FILLS.length]}`} style={{ width: `${percent}%` }} />
                 </div>
               </div>
             );

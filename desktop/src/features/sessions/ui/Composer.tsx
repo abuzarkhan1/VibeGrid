@@ -2931,6 +2931,7 @@ export function Composer({
                       <div className="composer-meter flex">
                       <ContextMeter
                         usage={context}
+                        blocks={sessionBlocks}
                         onCompact={
                           compactSupported && !worktreeRemoved
                             ? onCompactContext

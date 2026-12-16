@@ -88,9 +88,11 @@ export async function prepareNewThreadBackgroundEffect(
   src: string,
   effect: NewThreadBackgroundEffect,
   light: boolean,
+  accent?: string,
 ) {
   const themeKey = effect === "none" || effect === "dither" ? false : light;
-  const cacheKey = `${sourceKey}:${effect}:${themeKey}`;
+  const accentKey = effect === "ascii" ? (accent ?? "") : "";
+  const cacheKey = `${sourceKey}:${effect}:${themeKey}${accentKey ? `:${accentKey}` : ""}`;
   let prepared = effectCache.get(cacheKey);
   if (!prepared) {
     prepared = ensureSource(sourceKey, src).then(async () => {
@@ -99,6 +101,7 @@ export async function prepareNewThreadBackgroundEffect(
         sourceKey,
         effect,
         light: themeKey,
+        accent: accentKey || undefined,
       });
       if (!result) throw new Error("The background effect returned no image.");
       return result;
@@ -124,6 +127,7 @@ export async function applyPreparedNewThreadBackground(
   src: string,
   effect: NewThreadBackgroundEffect,
   light: boolean,
+  accent?: string,
 ) {
   const revision = ++appliedRevision;
   const root = document.documentElement;
@@ -153,6 +157,7 @@ export async function applyPreparedNewThreadBackground(
       src,
       effect,
       light,
+      effect === "ascii" ? accent : undefined,
     );
   } catch {
     if (revision !== appliedRevision) return;

@@ -221,11 +221,11 @@ export function UsageSpendTrajectoryChart({
             </span>
           )}
           <span className="flex items-center gap-1.5">
-            <span className="inline-block size-2 rounded-full bg-cyan-500" />
+            <span className="inline-block size-2 rounded-full bg-[var(--color-chart-1)]" />
             Actual spend
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="inline-block size-2 rounded-full border border-dashed border-slate-400" />
+            <span className="inline-block size-2 rounded-full border border-dashed border-content-muted" />
             Baseline (no cache)
           </span>
           {budgetLimit ? (
@@ -258,16 +258,16 @@ export function UsageSpendTrajectoryChart({
             >
               <defs>
                 <linearGradient id="spend-grad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.25" />
-                  <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.0" />
+                  <stop offset="0%" stopColor="var(--color-chart-1)" stopOpacity="0.25" />
+                  <stop offset="100%" stopColor="var(--color-chart-1)" stopOpacity="0.0" />
                 </linearGradient>
                 <linearGradient id="savings-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.18" />
-                  <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.08" />
+                  <stop offset="0%" stopColor="var(--color-state-done)" stopOpacity="0.18" />
+                  <stop offset="100%" stopColor="var(--color-chart-1)" stopOpacity="0.08" />
                 </linearGradient>
                 <linearGradient id="surcharge-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#f43f5e" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.08" />
+                  <stop offset="0%" stopColor="var(--color-state-danger)" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="var(--color-warn-fg)" stopOpacity="0.08" />
                 </linearGradient>
               </defs>
 
@@ -305,7 +305,7 @@ export function UsageSpendTrajectoryChart({
                     y1={yFor(budgetLimit)}
                     x2={PAD_LEFT + plotWidth}
                     y2={yFor(budgetLimit)}
-                    stroke="#f43f5e"
+                    stroke="var(--color-state-danger)"
                     strokeWidth="1.5"
                     strokeDasharray="4 3"
                   />
@@ -313,7 +313,7 @@ export function UsageSpendTrajectoryChart({
                     x={PAD_LEFT + plotWidth - 4}
                     y={yFor(budgetLimit) - 4}
                     textAnchor="end"
-                    className="fill-rose-400 text-[9px] font-medium"
+                    className="fill-state-danger text-[9px] font-medium"
                   >
                     Budget Cap (${budgetLimit})
                   </text>
@@ -338,7 +338,7 @@ export function UsageSpendTrajectoryChart({
                 <path
                   d={baselinePath}
                   fill="none"
-                  stroke="#94a3b8"
+                  stroke="var(--color-content-muted)"
                   strokeWidth="1.5"
                   strokeDasharray="3 3"
                 />
@@ -349,7 +349,7 @@ export function UsageSpendTrajectoryChart({
                 <path
                   d={actualPath}
                   fill="none"
-                  stroke="#06b6d4"
+                  stroke="var(--color-chart-1)"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -372,16 +372,16 @@ export function UsageSpendTrajectoryChart({
                     cx={xFor(inspected)}
                     cy={yFor(inspectedPoint.actualUsd)}
                     r="4"
-                    fill="#06b6d4"
-                    stroke="var(--color-bg-base, #111111)"
+                    fill="var(--color-chart-1)"
+                    stroke="var(--color-background-base)"
                     strokeWidth="2"
                   />
                   <circle
                     cx={xFor(inspected)}
                     cy={yFor(inspectedPoint.baselineUsd)}
                     r="3.5"
-                    fill="#94a3b8"
-                    stroke="var(--color-bg-base, #111111)"
+                    fill="var(--color-content-muted)"
+                    stroke="var(--color-background-base)"
                     strokeWidth="1.5"
                   />
                 </g>
@@ -410,12 +410,12 @@ export function UsageSpendTrajectoryChart({
                     {
                       label: "Actual Spend",
                       value: formatUsd(inspectedPoint.actualUsd),
-                      swatch: "bg-cyan-500",
+                      swatch: "bg-[var(--color-chart-1)]",
                     },
                     {
                       label: "Baseline Cost (no cache)",
                       value: formatUsd(inspectedPoint.baselineUsd),
-                      swatch: "bg-slate-400",
+                      swatch: "bg-content-muted",
                     },
                     {
                       label:

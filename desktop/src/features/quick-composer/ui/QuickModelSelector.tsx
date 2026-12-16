@@ -391,7 +391,7 @@ export function QuickModelSelector({
                 {effort.options.map((option, index) => (
                   <span
                     key={option.value}
-                    className={`absolute size-1 -translate-x-1/2 -translate-y-1/2 rounded-full ${index <= effortIndex ? "bg-white/45" : "bg-content/25"}`}
+                    className={`absolute size-1 -translate-x-1/2 -translate-y-1/2 rounded-full ${index <= effortIndex ? "bg-accent-foreground/45" : "bg-content/25"}`}
                     style={{
                       left: `${(index / Math.max(1, effort.options.length - 1)) * 100}%`,
                     }}

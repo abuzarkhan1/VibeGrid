@@ -181,6 +181,13 @@ export function useAppearanceSettings(
     const next = applyAccentColor(value);
     saveAccentColor(next);
     setAccentColor(next);
+    const backgroundPath = loadChatBackgroundPath();
+    if (
+      backgroundPath &&
+      document.documentElement.classList.contains("has-chat-background")
+    ) {
+      applyChatBackground(backgroundPath);
+    }
   }, []);
 
   const onTint = useCallback((hue: number, saturation: number) => {

@@ -39,10 +39,10 @@ const BLOOM_SECONDS = 0.42;
 /** Seconds the constellation spends fading out before it sleeps. */
 const SETTLE_SECONDS = 0.6;
 const MAX_WAVES = 3;
-/** Claude's clay, with a brighter shimmer for the full-star frames. */
+/** Claude's clay, the default until the shell's accent colour is applied. */
 const INK = "#d97757";
-const INK_BRIGHT = "#ff8c6b";
-const INK_DIM = "#9c5a45";
+/** Classic ASCII ramp the pointer trail and click waves step through. */
+const TRAIL_RAMP = " .,:;-~=+*!?/#%&@";
 const FIELD_SPACING = 86;
 const FIELD_MIN_SIZE = 12;
 const FIELD_SIZE_RANGE = 7;
@@ -69,6 +69,8 @@ export class AsciiField {
   width = 0;
   height = 0;
   press: Point | null = null;
+  /** Accent colour the trail, waves and constellation are painted in. */
+  private accent = INK;
   private time = 0;
   private wakeFor = 0;
   private wakeAge = 0;
@@ -82,6 +84,15 @@ export class AsciiField {
    * finishes on the outermost marks rather than off the corners. */
   private spanMin = 0;
   private spanMax = 1;
+
+  constructor(accent = INK) {
+    this.accent = accent;
+  }
+
+  /** Repoints the field at the user's selected accent colour. */
+  setAccent(accent: string) {
+    this.accent = accent;
+  }
 
   resize(width: number, height: number) {
     this.width = width;
@@ -182,14 +193,20 @@ export class AsciiField {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const frame = Math.floor(this.time / FRAME_SECONDS) % SPINNER_FRAMES.length;
-    const glyph = SPINNER_FRAMES[frame];
     if (this.wakeFor > 0) this.paintConstellation(ctx, frame);
-    ctx.font = "11px ui-monospace, monospace";
+    ctx.font = "600 11px ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
     const draw = (col: number, row: number, weight: number) => {
       const seed = (((col * 73) ^ (row * 151) ^ (col * row * 31)) & 255) / 255;
       if (weight < 0.06 + seed * 0.2) return;
-      ctx.fillStyle = weight > 0.55 ? INK_BRIGHT : INK;
-      ctx.globalAlpha = weight * (0.38 + seed * 0.38);
+      const step = Math.min(
+        TRAIL_RAMP.length - 1,
+        Math.floor((0.18 + weight * 0.82 + seed * 0.12) * TRAIL_RAMP.length),
+      );
+      const glyph = TRAIL_RAMP[step];
+      if (glyph === " ") return;
+      ctx.fillStyle = this.accent;
+      ctx.globalAlpha =
+        weight * (0.38 + seed * 0.38) * (weight > 0.55 ? 1 : 0.72);
       ctx.fillText(glyph, (col + 0.5) * CELL, (row + 0.5) * CELL);
     };
     for (const cell of this.cells.values())
@@ -304,8 +321,13 @@ export class AsciiField {
         : SPINNER_FRAMES[index];
       const pulse = 0.72 + 0.28 * Math.sin(this.time * 2.2 + star.phase);
       ctx.font = `${star.size}px ui-monospace, monospace`;
-      ctx.fillStyle = index === 5 || index === 6 ? INK_BRIGHT : INK_DIM;
-      ctx.globalAlpha = star.alpha * pulse * fade * (scrambling ? 0.55 : 1);
+      ctx.fillStyle = this.accent;
+      ctx.globalAlpha =
+        star.alpha *
+        pulse *
+        fade *
+        (scrambling ? 0.55 : 1) *
+        (index === 5 || index === 6 ? 1 : 0.72);
       ctx.fillText(glyph, star.x, star.y);
     }
     ctx.globalAlpha = 1;
