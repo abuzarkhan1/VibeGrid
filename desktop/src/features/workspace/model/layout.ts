@@ -142,6 +142,17 @@ export type BrowserPane = {
   activeTabId: string;
 };
 
+/**
+ * A Design Canvas pane: its own leaf in the split tree, like a browser pane,
+ * holding one canvas work (and optionally a page + linked chat thread).
+ */
+export type CanvasPane = {
+  id: string;
+  workId: string;
+  pageId?: string;
+  activeThreadId?: string;
+};
+
 export type SurfaceKind = "editor" | "terminal";
 
 export type WorkspaceTab = {
@@ -152,6 +163,7 @@ export type WorkspaceTab = {
   editorPanes: EditorPane[];
   terminalPanes: EditorPane[];
   browserPanes: BrowserPane[];
+  canvasPanes?: CanvasPane[];
   diffOpen?: boolean;
   diffFocused?: boolean;
   /** Explicit tab group; absent means ungrouped. */
@@ -1262,6 +1274,83 @@ export function closeBrowserPane(
         ? (siblingLeafId(tab.layout, paneId) ?? firstLeafId(layout))
         : tab.focusedId,
     browserPanes: (tab.browserPanes ?? []).filter((pane) => pane.id !== paneId),
+  };
+}
+
+export function newCanvasPane(
+  workId: string,
+  pageId?: string,
+  activeThreadId?: string,
+): CanvasPane {
+  return {
+    id: crypto.randomUUID(),
+    workId,
+    ...(pageId ? { pageId } : {}),
+    ...(activeThreadId ? { activeThreadId } : {}),
+  };
+}
+
+export function findCanvasPane(
+  tab: WorkspaceTab,
+  paneId: string,
+): CanvasPane | undefined {
+  return (tab.canvasPanes ?? []).find((pane) => pane.id === paneId);
+}
+
+export function canvasPaneLabel(pane: CanvasPane): string {
+  return pane.pageId ? "Canvas · Page" : "Canvas";
+}
+
+/**
+ * Open a canvas pane as its own leaf. `occupyPaneId` replaces an empty leaf
+ * (one that holds no pane and no session); otherwise it splits right of the
+ * focused leaf.
+ */
+export function openCanvasPane(
+  tab: WorkspaceTab,
+  pane: CanvasPane,
+  occupyPaneId?: string,
+  sessions: readonly Pick<Session, "id">[] = [],
+): WorkspaceTab {
+  const occupies =
+    !!occupyPaneId &&
+    leafIds(tab.layout).includes(occupyPaneId) &&
+    !tab.editorPanes.some((entry) => entry.id === occupyPaneId) &&
+    !(tab.terminalPanes ?? []).some((entry) => entry.id === occupyPaneId) &&
+    !(tab.browserPanes ?? []).some((entry) => entry.id === occupyPaneId) &&
+    !(tab.canvasPanes ?? []).some((entry) => entry.id === occupyPaneId) &&
+    !sessions.some((session) => session.id === occupyPaneId);
+  if (occupies && occupyPaneId) {
+    return {
+      ...tab,
+      layout: replaceLeafId(tab.layout, occupyPaneId, pane.id),
+      focusedId: pane.id,
+      canvasPanes: [...(tab.canvasPanes ?? []), pane],
+    };
+  }
+  return {
+    ...tab,
+    layout: splitPane(tab.layout, tab.focusedId, "right", pane.id),
+    focusedId: pane.id,
+    canvasPanes: [...(tab.canvasPanes ?? []), pane],
+  };
+}
+
+/** Close one canvas pane. Null means it was the tab's last leaf. */
+export function closeCanvasPane(
+  tab: WorkspaceTab,
+  paneId: string,
+): WorkspaceTab | null {
+  const layout = removePane(tab.layout, paneId);
+  if (!layout) return null;
+  return {
+    ...tab,
+    layout,
+    focusedId:
+      tab.focusedId === paneId
+        ? (siblingLeafId(tab.layout, paneId) ?? firstLeafId(layout))
+        : tab.focusedId,
+    canvasPanes: (tab.canvasPanes ?? []).filter((pane) => pane.id !== paneId),
   };
 }
 

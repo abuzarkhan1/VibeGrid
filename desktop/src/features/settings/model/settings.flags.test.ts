@@ -53,6 +53,20 @@ describe.each([
     "vibegrid:notes-enabled-change",
   ],
   [
+    "vibegrid.canvasEnabled",
+    settings.loadCanvasEnabled,
+    settings.saveCanvasEnabled,
+    true,
+    "vibegrid:canvas-enabled-change",
+  ],
+  [
+    "vibegrid.canvasQaStrict",
+    settings.loadCanvasQaStrict,
+    settings.saveCanvasQaStrict,
+    false,
+    "vibegrid:canvas-qa-strict-change",
+  ],
+  [
     "vibegrid.liveAgentsEnabled",
     settings.loadLiveAgentsEnabled,
     settings.saveLiveAgentsEnabled,

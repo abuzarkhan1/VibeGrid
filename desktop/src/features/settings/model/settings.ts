@@ -362,6 +362,20 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     label: "Notes",
     keywords: "notebook markdown rail scratchpad",
   },
+  {
+    id: "canvas-enabled",
+    section: "general",
+    label: "Design Canvas",
+    keywords:
+      "canvas design editor frames layers library agent visual workspace",
+  },
+  {
+    id: "canvas-qa-strict",
+    section: "general",
+    label: "Strict design QA",
+    keywords:
+      "canvas design qa accessibility contrast overflow tap target focus lint strict agent",
+  },
   ...(IS_MAC
     ? [
         {
@@ -1075,7 +1089,6 @@ export function subscribeModelControls(onStoreChange: () => void) {
 }
 
 const NOTES_ENABLED_KEY = "vibegrid.notesEnabled";
-
 export const NOTES_ENABLED_DEFAULT = true;
 
 /** Fired on `window` when the Notes UI setting flips. */
@@ -1098,6 +1111,67 @@ export function subscribeNotesEnabled(onStoreChange: () => void) {
   window.addEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
   return () =>
     window.removeEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
+}
+
+const CANVAS_ENABLED_KEY = "vibegrid.canvasEnabled";
+
+export const CANVAS_ENABLED_DEFAULT = true;
+
+/** Fired on `window` when the Design Canvas feature flag flips. */
+export const CANVAS_ENABLED_CHANGE_EVENT = "vibegrid:canvas-enabled-change";
+
+/**
+ * Design Canvas feature flag. On by default; when off the Canvas entry
+ * points, workspace panes and agent tools are hidden.
+ */
+export function loadCanvasEnabled(): boolean {
+  return readFlag(CANVAS_ENABLED_KEY) ?? CANVAS_ENABLED_DEFAULT;
+}
+
+export function saveCanvasEnabled(value: boolean) {
+  writeFlag(CANVAS_ENABLED_KEY, value);
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<boolean>(CANVAS_ENABLED_CHANGE_EVENT, { detail: value }),
+  );
+}
+
+export function subscribeCanvasEnabled(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(CANVAS_ENABLED_CHANGE_EVENT, onStoreChange);
+  return () =>
+    window.removeEventListener(CANVAS_ENABLED_CHANGE_EVENT, onStoreChange);
+}
+
+const CANVAS_QA_STRICT_KEY = "vibegrid.canvasQaStrict";
+
+export const CANVAS_QA_STRICT_DEFAULT = false;
+
+/** Fired on `window` when strict Design Canvas QA mode flips. */
+export const CANVAS_QA_STRICT_CHANGE_EVENT = "vibegrid:canvas-qa-strict-change";
+
+/**
+ * Strict design QA: write results with error-level contrast, overflow,
+ * tap-target or focus issues carry a notice telling the agent to fix them
+ * before moving on. Off by default so ordinary edits stay quiet.
+ */
+export function loadCanvasQaStrict(): boolean {
+  return readFlag(CANVAS_QA_STRICT_KEY) ?? CANVAS_QA_STRICT_DEFAULT;
+}
+
+export function saveCanvasQaStrict(value: boolean) {
+  writeFlag(CANVAS_QA_STRICT_KEY, value);
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<boolean>(CANVAS_QA_STRICT_CHANGE_EVENT, { detail: value }),
+  );
+}
+
+export function subscribeCanvasQaStrict(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(CANVAS_QA_STRICT_CHANGE_EVENT, onStoreChange);
+  return () =>
+    window.removeEventListener(CANVAS_QA_STRICT_CHANGE_EVENT, onStoreChange);
 }
 
 const AUTO_COMPACT_ENABLED_KEY = "vibegrid.autoCompactEnabled";
@@ -1522,6 +1596,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
   { command: "App: Open Project", keys: `${MOD}O`, when: "Always" },
   { command: "App: Inbox", keys: `${MOD}${SHIFT}I`, when: "Always" },
   { command: "App: Notes", keys: `${MOD}${SHIFT}O`, when: "Always" },
+  { command: "App: Canvas", keys: `${MOD}${SHIFT}E`, when: "Always" },
   { command: "App: New Window", keys: `${MOD}${SHIFT}N`, when: "Always" },
   ...(IS_MAC
     ? [

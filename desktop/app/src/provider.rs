@@ -617,10 +617,19 @@ impl Protocol {
                         let (policy, sandbox, sandbox_policy, reviewer) = self.codex_access();
                         let mut params = json!({"cwd":self.request.cwd,"approvalPolicy":policy,"sandbox":sandbox,"sandboxPolicy":sandbox_policy,"approvalsReviewer":reviewer,
                             "developerInstructions":format!("You are the coding agent in VibeGrid. Use the available tools to inspect and work in the supplied cwd. Do not ask the user to paste files or git output you can inspect yourself. Respect the selected access policy and request approval when required. {}", if self.request.settings.plan { "This is a planning turn: inspect and propose a plan without changing files." } else { "" })});
-                        if let Some(instructions) = crate::visual_bridge::instructions(
-                            &self.request.settings.environment,
-                            false,
-                        ) {
+                        for instructions in [
+                            crate::visual_bridge::instructions(
+                                &self.request.settings.environment,
+                                false,
+                            ),
+                            crate::canvas::bridge::instructions(
+                                &self.request.settings.environment,
+                                false,
+                            ),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
                             params["developerInstructions"] = format!(
                                 "{}\n\n{instructions}",
                                 params["developerInstructions"].as_str().unwrap_or_default()
@@ -1563,6 +1572,7 @@ fn run_operation(
         Kind::Codex => {
             command.arg("app-server");
             crate::visual_bridge::configure_codex(&mut command, &request.settings.environment);
+            crate::canvas::bridge::configure_codex(&mut command, &request.settings.environment);
             if let Some(mono) = &request.settings.mono {
                 if let Some(home) =
                     crate::vibe::codex_home(&mono.root, &request.settings.account.id)?
@@ -1614,6 +1624,9 @@ fn run_operation(
             let visual_server = (!settings.text_only)
                 .then(|| crate::visual_bridge::mcp_server(&settings.environment))
                 .flatten();
+            let canvas_server = (!settings.text_only)
+                .then(|| crate::canvas::bridge::mcp_server(&settings.environment))
+                .flatten();
             let mut allowed = Vec::new();
             if !settings.text_only && settings.access == AccessMode::ReadOnly {
                 command.args(["--tools", "Read,Glob,Grep,Bash"]);
@@ -1627,6 +1640,18 @@ fn run_operation(
                 allowed.push(crate::visual_bridge::CLAUDE_ALLOWED_TOOLS);
                 if let Some(instructions) =
                     crate::visual_bridge::instructions(&settings.environment, true)
+                {
+                    command.args(["--append-system-prompt", &instructions]);
+                }
+            }
+            if let Some(server) = canvas_server {
+                command.args([
+                    "--mcp-config",
+                    &json!({"mcpServers":{"vibegrid_canvas":server}}).to_string(),
+                ]);
+                allowed.push(crate::canvas::bridge::CLAUDE_ALLOWED_TOOLS);
+                if let Some(instructions) =
+                    crate::canvas::bridge::instructions(&settings.environment, true)
                 {
                     command.args(["--append-system-prompt", &instructions]);
                 }
@@ -1974,7 +1999,9 @@ fn run_operation(
             }
             // A visual publication may arrive while the provider is waiting
             // for its tool result and therefore emits no stream events.
-            if crate::visual_bridge::configured(&protocol.request.settings.environment) {
+            if crate::visual_bridge::configured(&protocol.request.settings.environment)
+                || crate::canvas::bridge::configured(&protocol.request.settings.environment)
+            {
                 emit(Vec::new())?;
             }
             if protocol.done {

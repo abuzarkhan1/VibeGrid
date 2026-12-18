@@ -40,7 +40,7 @@ import type { WorkspacePropsInput } from "../model/workspaceTypes";
 import type { useWorkspaceCoreOutput } from "./useWorkspaceCore";
 
 export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOutput) {
-  const { setTabs, insertBeside, activeTabIdRef, tabsRef, sessionsRef, setActiveTabId, setComposerFocused, setWhatsNewVersion, setFeedbackContext, activeSessionRecord, sessionDefaults, setSessions, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, sidebarCwd, closeMonoView, setSettingsOpen, activateTab, active, projectCwd, activeTab, setProjectTerminalFocused, projectCwdRef, setProjectTerminals, lastDockSideRef, terminalCwd, lastPersisted, tabs, sessions, workspaceNavigation, setFilePickerOpen, setProjectCwd, setRecents, leaveCoveringMono, projectTerminalsRef, setLastDockSide, tabCloseScope, tabWorktreeOf, dirtyFilesRef, persistSession, setDirtyFiles, refreshHistory, activeTabId, tabWorkspace, monoViewIdRef, projectTerminalFocusedRef, setImportDialogOpen, projectWorktree, tabVisitRef, tabVisitFromHistoryRef, commitTabVisit } = input;
+  const { setTabs, insertBeside, activeTabIdRef, tabsRef, sessionsRef, setActiveTabId, setComposerFocused, setWhatsNewVersion, setFeedbackContext, activeSessionRecord, sessionDefaults, setSessions, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, sidebarCwd, closeMonoView, setSettingsOpen, activateTab, active, projectCwd, activeTab, setProjectTerminalFocused, projectCwdRef, setProjectTerminals, lastDockSideRef, terminalCwd, lastPersisted, tabs, sessions, workspaceNavigation, setFilePickerOpen, setProjectCwd, setRecents, leaveCoveringMono, projectTerminalsRef, setLastDockSide, tabCloseScope, tabWorktreeOf, dirtyFilesRef, persistSession, setDirtyFiles, refreshHistory, activeTabId, tabWorkspace, monoViewIdRef, projectTerminalFocusedRef, setImportDialogOpen, projectWorktree, tabVisitRef, tabVisitFromHistoryRef, commitTabVisit } = input;
 
 
   const appendTab = useCallback(
@@ -112,6 +112,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     setSearchViewOpen(false);
     setInboxViewOpen(false);
     setNotesViewOpen(false);
+    setCanvasViewOpen(false);
     setAutomationsViewOpen(false);
     setAgentsViewOpen(false);
     setTasksViewOpen(false);
@@ -138,6 +139,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     setSettingsOpen(false);
     setInboxViewOpen(false);
     setNotesViewOpen(false);
+    setCanvasViewOpen(false);
     setAutomationsViewOpen(false);
     setAgentsViewOpen(false);
     setTasksViewOpen(false);
@@ -159,6 +161,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -193,6 +196,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
         setHubsViewOpen(false);
         setInboxViewOpen(false);
         setNotesViewOpen(false);
+        setCanvasViewOpen(false);
         setAutomationsViewOpen(false);
         setAgentsViewOpen(false);
         setTasksViewOpen(false);
@@ -237,6 +241,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -775,6 +780,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
         setSearchViewOpen(false);
         setInboxViewOpen(false);
         setNotesViewOpen(false);
+        setCanvasViewOpen(false);
         setAutomationsViewOpen(false);
         setAgentsViewOpen(false);
         setTasksViewOpen(false);

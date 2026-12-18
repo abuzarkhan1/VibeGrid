@@ -70,7 +70,9 @@ fn run_windows_text(program: &str, args: &[&str]) -> Result<String, String> {
     use std::time::Instant;
 
     const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
-    const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
+    // PowerShell and the CIM service can take well over five seconds to answer
+    // on a cold or busy machine, so leave room before treating the scan as hung.
+    const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
     let deadline = Instant::now() + COMMAND_TIMEOUT;
 
     let mut command = Command::new(program);

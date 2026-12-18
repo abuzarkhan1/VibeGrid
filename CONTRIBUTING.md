@@ -37,7 +37,27 @@ cargo test -p vibegrid-app
 
 For broader coverage, `npm run check` runs the project's web and Rust checks. `npm run test:host` covers the local host. Browser tests use `npm run test:browser` and require Playwright's browser dependencies. Native and platform-specific changes should also be tested on the affected operating system when possible.
 
-The CI workflow defines Windows and Linux package builds. These builds are unsigned and their presence alone does not establish release readiness. Do not commit build outputs, credentials, certificates, private keys, or local environment files.
+The Design Canvas agent end-to-end check is env-gated and lives outside the default browser suite. It builds and starts the loopback canvas bridge fixture (`app/examples/canvas_bridge_fixture.rs`), speaks MCP JSON-RPC through the real stdio server and drives the real editor in Chromium, so it needs no signed-in provider, credentials, or paid requests. Run it from `desktop/`:
+
+```bash
+VIBEGRID_CANVAS_E2E=1 npm run test:e2e
+```
+
+The fixture binds its own loopback ports (Vite on 1436 and an ephemeral bridge port) and terminates its child process when the test finishes; it never connects to a running app instance. Set `VIBEGRID_CANVAS_FIXTURE_BIN` to reuse a prebuilt `canvas_bridge_fixture` binary instead of building it on first run. Without `VIBEGRID_CANVAS_E2E=1` the spec is skipped.
+
+Design Canvas has its own browser suites and budgets, all run from `desktop/`:
+
+```bash
+npx playwright test tests/browser/canvas-*.spec.ts      # editor, inspector, comments, export, tokens, turn cards, feature flag
+npx playwright test tests/browser/accessibility.spec.ts -g "Design Canvas"
+npx playwright test tests/browser/canvas-performance.spec.ts
+cargo test -p vibegrid-app canvas
+cargo test -p vibegrid --lib canvas
+```
+
+Canvas browser fixtures share the mock backend in `tests/browser/canvas-editor-mock.ts`; the performance spec asserts budgets for a 1000-layer frame, a 100-work library and an 8 MiB work payload. The user and developer guide lives in `docs/design-canvas.md`.
+
+The CI workflow runs on version tags (`v*`) and manual dispatch. It runs Rust tests on Linux, macOS and Windows and runs the canvas browser specs and canvas accessibility checks on all three operating systems. Stable tags run the full check suite and build unsigned Windows and Linux packages; beta tags (`vX.Y.Z-beta.N`) run the same checks and build signed updater packages for macOS, Windows, and Linux. The workflow attaches built assets to a draft release; review and publish the draft manually. Unsigned stable packages alone do not establish release readiness. Do not commit build outputs, credentials, certificates, private keys, or local environment files.
 
 ## Open a pull request
 

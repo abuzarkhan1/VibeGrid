@@ -57,7 +57,9 @@ import { useWorkspaceAutomation } from "./hooks/useWorkspaceAutomation";
 import { useWorkspaceLifecycle } from "./hooks/useWorkspaceLifecycle";
 import { useWorkspaceActions } from "./hooks/useWorkspaceActions";
 import { useWorkspaceChrome } from "./hooks/useWorkspaceChrome";
-import { SearchView, SettingsView, InboxView, LinkedWorkItemPanel, NotesView, AutomationsView, AgentsView, TasksView, BoardView, UsageView } from "./workspaceSurfaces";
+import { SearchView, SettingsView, InboxView, LinkedWorkItemPanel, NotesView, CanvasView, AutomationsView, AgentsView, TasksView, BoardView, UsageView } from "./workspaceSurfaces";
+import { CanvasEventBridge } from "../features/canvas/model/canvasEvents";
+import { CanvasRenderResponder } from "../features/canvas/export/canvasRenderChannel";
 import type { WorkspacePropsInput } from "./model/workspaceTypes";
 
 // Register capabilities before composer hooks choose their discovery strategy.
@@ -123,6 +125,7 @@ function Workspace({
     settingsOpen,
     inboxViewOpen,
     notesViewOpen,
+    canvasViewOpen,
     tasksViewOpen,
     boardViewOpen,
     automationsViewOpen,
@@ -180,6 +183,7 @@ function Workspace({
     browserOverlayVisible,
     sessions,
     onCloseBrowserPane,
+    onCloseCanvasPane,
     onBrowserTabChange,
     onAddBrowserTab,
     onCloseBrowserTab,
@@ -234,6 +238,7 @@ function Workspace({
     setSettingsOpen,
     setInboxViewOpen,
     setNotesViewOpen,
+    setCanvasViewOpen,
     setAutomationsViewOpen,
     setAgentsViewOpen,
     setTasksViewOpen,
@@ -254,6 +259,7 @@ function Workspace({
     inboxRelatedSessions,
     onOpenInboxIntegrations,
     onLeaveNotes,
+    onLeaveCanvas,
     onLeaveAutomations,
     launchAutomation,
     onOpenAutomationSession,
@@ -340,6 +346,8 @@ function Workspace({
         <OrchestrationWorkers.Provider value={orchestrationWorkers}>
           <div className="workspace-background relative isolate flex h-full flex-col bg-background-base text-content">
             <LiquidGlassWallpaper />
+            <CanvasEventBridge />
+            <CanvasRenderResponder />
             {titleBarSpansWindow ? workspaceTitleBar : null}
             <RemoteNotice />
             <div className="relative z-[1] flex min-h-0 min-w-0 flex-1">
@@ -364,6 +372,7 @@ function Workspace({
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
+                        canvasViewOpen ||
                         tasksViewOpen ||
                         boardViewOpen ||
                         automationsViewOpen ||
@@ -379,6 +388,7 @@ function Workspace({
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
+                        canvasViewOpen ||
                         tasksViewOpen ||
                         boardViewOpen ||
                         automationsViewOpen ||
@@ -392,6 +402,7 @@ function Workspace({
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
+                        canvasViewOpen ||
                         tasksViewOpen ||
                         boardViewOpen ||
                         automationsViewOpen ||
@@ -563,6 +574,10 @@ function Workspace({
                                               onCloseBrowserPane={
                                                 onCloseBrowserPane
                                               }
+                                              canvasPanes={tab.canvasPanes}
+                                              onCloseCanvasPane={
+                                                onCloseCanvasPane
+                                              }
                                               onBrowserTabChange={
                                                 onBrowserTabChange
                                               }
@@ -733,6 +748,7 @@ function Workspace({
                                   !settingsOpen &&
                                   !inboxViewOpen &&
                                   !notesViewOpen &&
+                                  !canvasViewOpen &&
                                   !tasksViewOpen &&
                                   !boardViewOpen &&
                                   !automationsViewOpen &&
@@ -780,6 +796,7 @@ function Workspace({
                           setSettingsOpen(false);
                           setInboxViewOpen(false);
                           setNotesViewOpen(false);
+                          setCanvasViewOpen(false);
                           setAutomationsViewOpen(false);
                           setAgentsViewOpen(false);
                           setTasksViewOpen(false);
@@ -854,6 +871,19 @@ function Workspace({
                           cwd={projectCwd}
                           recents={recents}
                           onClose={onLeaveNotes}
+                          onToggleSidebar={onToggleSidebar}
+                        />
+                      </AppViewSurface>
+                    ) : null}
+                    {canvasViewOpen ? (
+                      <AppViewSurface active={canvasViewOpen}>
+                        <CanvasView
+                          tabbed={false}
+                          active={canvasViewOpen}
+                          besideRail={projectRailOpen || compactProjectRail}
+                          compactRail={compactRailActive}
+                          cwd={projectCwd}
+                          onClose={onLeaveCanvas}
                           onToggleSidebar={onToggleSidebar}
                         />
                       </AppViewSurface>

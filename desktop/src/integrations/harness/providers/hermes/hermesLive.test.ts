@@ -29,6 +29,11 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
+const canvasMcp = vi.hoisted(() => ({ descriptor: vi.fn() }));
+vi.mock("../../../../features/canvas/model/canvasApi", () => ({
+  canvasMcpServer: canvasMcp.descriptor,
+}));
+
 const {
   bindHermesSession,
   respondHermesApproval,
@@ -80,6 +85,70 @@ describe("Hermes live ACP sequence", () => {
     onLine = undefined;
     onStderr = undefined;
     textFiles.clear();
+    canvasMcp.descriptor.mockReset();
+  });
+
+  it("creates the session with the Design Canvas MCP server", async () => {
+    canvasMcp.descriptor.mockResolvedValue({
+      name: "vibegrid_canvas",
+      command: "/opt/VibeGrid",
+      args: ["canvas-mcp"],
+      env: { VIBEGRID_CANVAS_SESSION: "hermes-canvas" },
+    });
+    const turn = sendHermesTurn({
+      sessionId: "hermes-canvas",
+      cwd: "/repo",
+      model: "hermes:openrouter:gpt-5",
+      runtimeMode: "auto-accept-edits",
+      text: "design a pricing page",
+      attachments: [],
+      onEvent: () => undefined,
+    });
+    await initialize();
+    await waitFor(
+      () => parse().some((message) => message.method === "session/new"),
+      "session/new",
+    );
+    const newSession = parse().find(
+      (message) => message.method === "session/new",
+    )!;
+    expect(newSession.params.mcpServers).toEqual([
+      {
+        name: "vibegrid_canvas",
+        command: "/opt/VibeGrid",
+        args: ["canvas-mcp"],
+        env: [{ name: "VIBEGRID_CANVAS_SESSION", value: "hermes-canvas" }],
+      },
+    ]);
+    reply(newSession.id, {
+      sessionId: "hermes-session-canvas",
+      models: { currentModelId: "nous:hermes-4" },
+    });
+    await waitFor(
+      () => parse().some((message) => message.method === "session/set_model"),
+      "session/set_model",
+    );
+    reply(
+      parse().find((message) => message.method === "session/set_model")!.id,
+      {},
+    );
+    await waitFor(
+      () => parse().some((message) => message.method === "session/set_mode"),
+      "session/set_mode",
+    );
+    reply(
+      parse().find((message) => message.method === "session/set_mode")!.id,
+      {},
+    );
+    await waitFor(
+      () => parse().some((message) => message.method === "session/prompt"),
+      "session/prompt",
+    );
+    reply(parse().find((message) => message.method === "session/prompt")!.id, {
+      stopReason: "end_turn",
+    });
+    await turn;
+    await stopHermesSession("hermes-canvas");
   });
 
   it("starts Hermes ACP, selects model and mode, and sends attachments", async () => {

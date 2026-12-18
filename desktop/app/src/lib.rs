@@ -9,6 +9,7 @@ pub mod automations;
 pub mod background_tasks;
 pub mod board;
 pub mod browser_vault;
+pub mod canvas;
 pub mod catalog;
 pub mod chat_workspace;
 pub mod checkpoint;

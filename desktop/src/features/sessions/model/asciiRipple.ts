@@ -1,5 +1,5 @@
 // Click ripple shared by the dark ASCII landing field. The constants and math
-// match Synara's EmptyChatBackdrop ripple exactly: a plain click expands a
+// match the reference empty-chat backdrop ripple: a plain click expands a
 // wobbling ring with a trailing trough, up to four rings at once.
 
 /** How fast a ripple front travels outward, in CSS pixels per millisecond. */

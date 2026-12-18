@@ -435,6 +435,13 @@ describe("workspace navigation keybindings", () => {
       },
     ]);
   });
+  it("documents the Canvas view toggle shortcut", () => {
+    expect(KEYBINDINGS.find((row) => row.command === "App: Canvas")).toEqual({
+      command: "App: Canvas",
+      keys: `${MOD}${SHIFT}E`,
+      when: "Always",
+    });
+  });
   it("documents new session and composer access cycling shortcuts", () => {
     expect(KEYBINDINGS.find((row) => row.command === "Session: New")).toEqual({
       command: "Session: New",

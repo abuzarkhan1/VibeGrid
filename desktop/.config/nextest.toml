@@ -1,0 +1,11 @@
+[profile.ci]
+fail-fast = false
+
+[profile.ci.junit]
+path = "junit.xml"
+
+# The Windows listener scan starts PowerShell and queries CIM. Run it alone so
+# the scan is not starved by the rest of the workspace tests on CI runners.
+[[profile.ci.overrides]]
+filter = 'test(discovers_live_child_listener)'
+threads-required = "num-test-threads"

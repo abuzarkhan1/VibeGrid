@@ -113,7 +113,7 @@ function themeInk(): {
     bright: mixRgb(background, accent, 0.68),
     accent,
     // A click ripple's crest mixes the ink toward white by the same amount as
-    // Synara's backdrop ripple.
+    // the reference backdrop ripple.
     highlight: mixRgb(accent, [1, 1, 1], ASCII_RIPPLE_HIGHLIGHT_MIX),
     halftone: [
       { rgb: tone(0.34), ink: 0.14, lit: 0.18 },

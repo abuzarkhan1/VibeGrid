@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   execChild: vi.fn(),
   registerBrowserSession: vi.fn(),
+  canvasRegisterSession: vi.fn(),
+  loadCanvasEnabled: vi.fn(() => true),
 }));
 
 vi.mock("../../core/child", () => ({
@@ -11,6 +13,14 @@ vi.mock("../../core/child", () => ({
 
 vi.mock("../../../../platform/tauri/browser", () => ({
   registerBrowserSession: mocks.registerBrowserSession,
+}));
+
+vi.mock("../../../../features/canvas/model/canvasApi", () => ({
+  canvasRegisterSession: mocks.canvasRegisterSession,
+}));
+
+vi.mock("../../../../features/settings/model/settings", () => ({
+  loadCanvasEnabled: mocks.loadCanvasEnabled,
 }));
 
 import {
@@ -88,9 +98,12 @@ describe("OpenCode browser registration", () => {
   beforeEach(() => {
     mocks.execChild.mockReset();
     mocks.registerBrowserSession.mockReset();
+    mocks.canvasRegisterSession.mockReset();
+    mocks.canvasRegisterSession.mockResolvedValue(undefined);
+    mocks.loadCanvasEnabled.mockReturnValue(true);
   });
 
-  it("registers the pane for the session, then reloads the project config", async () => {
+  it("registers the pane and the canvas for the session, then reloads the project config", async () => {
     mocks.registerBrowserSession.mockResolvedValue(undefined);
     mocks.execChild.mockResolvedValue("");
 
@@ -101,6 +114,44 @@ describe("OpenCode browser registration", () => {
       "opencode",
       "/repo",
     );
+    expect(mocks.canvasRegisterSession).toHaveBeenCalledWith(
+      "session-a",
+      "opencode",
+      "/repo",
+    );
+    expect(mocks.execChild).toHaveBeenCalledWith(
+      "/opencode",
+      ["reload"],
+      "/repo",
+      "opencode",
+    );
+  });
+
+  it("skips the canvas entry when Design Canvas is disabled", async () => {
+    mocks.registerBrowserSession.mockResolvedValue(undefined);
+    mocks.execChild.mockResolvedValue("");
+    mocks.loadCanvasEnabled.mockReturnValue(false);
+
+    await registerOpenCodeBrowser("/opencode", "/repo", "session-a");
+
+    expect(mocks.canvasRegisterSession).not.toHaveBeenCalled();
+    expect(mocks.execChild).toHaveBeenCalledWith(
+      "/opencode",
+      ["reload"],
+      "/repo",
+      "opencode",
+    );
+  });
+
+  it("still reloads when only the canvas registration fails", async () => {
+    mocks.registerBrowserSession.mockResolvedValue(undefined);
+    mocks.canvasRegisterSession.mockRejectedValue(
+      new Error("Canvas bridge host is not available"),
+    );
+    mocks.execChild.mockResolvedValue("");
+
+    await registerOpenCodeBrowser("/opencode", "/repo", "session-a");
+
     expect(mocks.execChild).toHaveBeenCalledWith(
       "/opencode",
       ["reload"],

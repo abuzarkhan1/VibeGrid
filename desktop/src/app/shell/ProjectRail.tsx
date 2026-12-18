@@ -17,6 +17,7 @@ import {
   ListEnd,
   MessageSquare,
   MoreHorizontal,
+  Palette,
   Pin,
   PinOff,
   PenLine,
@@ -178,6 +179,8 @@ type Props = {
   onOpenInbox?: () => void;
   inboxActive?: boolean;
   notesActive?: boolean;
+  canvasActive?: boolean;
+  onOpenCanvas?: () => void;
   onOpenTasks?: () => void;
   onOpenBoard?: () => void;
   tasksActive?: boolean;
@@ -263,6 +266,8 @@ export function ProjectRail({
   onOpenInbox,
   inboxActive = false,
   notesActive = false,
+  canvasActive = false,
+  onOpenCanvas,
   onOpenTasks,
   onOpenBoard,
   tasksActive = false,
@@ -695,6 +700,7 @@ export function ProjectRail({
     hubsActive ||
     inboxActive ||
     notesActive ||
+    canvasActive ||
     tasksActive ||
     boardActive ||
     usageActive ||
@@ -838,6 +844,16 @@ export function ProjectRail({
                 active={automationsActive}
                 ariaLabel="Automations"
               />
+              {onOpenCanvas ? (
+                <RailAction
+                  compact
+                  label="Canvas"
+                  icon={Palette}
+                  onClick={onOpenCanvas}
+                  active={canvasActive}
+                  ariaLabel="Canvas"
+                />
+              ) : null}
               {showMoreNavigation || agentsActive ? (
                 <RailAction
                   compact

@@ -238,6 +238,93 @@ pub fn copy_file_to_clipboard(path: String) -> Result<(), String> {
     }
 }
 
+/// Write plain text onto the native clipboard.
+///
+/// Canvas copy actions (copy layers, Copy React, Copy Tailwind) use this in
+/// the desktop app because the webview can reject `navigator.clipboard`
+/// writes, leaving the toast claiming success with an unchanged clipboard.
+#[tauri::command]
+pub fn copy_text_to_clipboard(text: String) -> Result<(), String> {
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.set_text(text))
+        .map_err(|_| "The text could not be copied to the clipboard.".to_string())
+}
+
+/// Write PNG bytes onto the native clipboard as an image.
+///
+/// The webview's async clipboard API rejects `image/png` writes ("not allowed
+/// by the user agent"), so Canvas "Copy PNG" hands the encoded bytes to the
+/// native pasteboard instead of `navigator.clipboard.write`.
+#[tauri::command]
+pub async fn copy_image_to_clipboard(png_base64: String) -> Result<(), String> {
+    let encoded: String = png_base64
+        .chars()
+        .filter(|ch| !ch.is_ascii_whitespace())
+        .collect();
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)
+        .map_err(|_| "Image data is not valid base64.".to_string())?;
+    if bytes.is_empty() {
+        return Err("There is no image to copy.".into());
+    }
+    if bytes.len() as u64 > crate::fs::MAX_ATTACHMENT_EMBED_BYTES {
+        return Err(format!(
+            "Image is too large to copy (maximum {} MB).",
+            crate::fs::MAX_ATTACHMENT_EMBED_BYTES / 1024 / 1024
+        ));
+    }
+    tauri::async_runtime::spawn_blocking(move || write_clipboard_png(&bytes))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[cfg(target_os = "macos")]
+fn write_clipboard_png(png: &[u8]) -> Result<(), String> {
+    use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
+    use objc2_foundation::NSData;
+
+    let data = NSData::with_bytes(png);
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    let written = unsafe { pasteboard.setData_forType(Some(&data), NSPasteboardTypePNG) };
+    if written {
+        Ok(())
+    } else {
+        Err("macOS refused to copy the image to the clipboard".into())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn write_clipboard_png(png: &[u8]) -> Result<(), String> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .map_err(|error| error.to_string())?;
+    let mut buffer = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .ok_or("Image is too large to copy.")?
+    ];
+    let frame = reader
+        .next_frame(&mut buffer)
+        .map_err(|error| error.to_string())?;
+    let rgba: Vec<u8> = match frame.color_type {
+        png::ColorType::Rgba => buffer[..frame.buffer_size()].to_vec(),
+        png::ColorType::Rgb => buffer[..frame.buffer_size()]
+            .chunks_exact(3)
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255])
+            .collect(),
+        _ => return Err("Unsupported image format.".into()),
+    };
+    let image = arboard::ImageData {
+        width: frame.width as usize,
+        height: frame.height as usize,
+        bytes: std::borrow::Cow::Owned(rgba),
+    };
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.set_image(image))
+        .map_err(|_| "The image could not be copied to the clipboard.".to_string())
+}
+
 /// Read an image off the native clipboard as PNG bytes.
 ///
 /// Screenshot tools put `image/png` on the system clipboard, which the

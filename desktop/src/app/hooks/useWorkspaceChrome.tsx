@@ -14,7 +14,7 @@ import { IS_MAC } from "../../platform/tauri/platform";
 import { unlistenQuietly } from "../../platform/tauri/events";
 import { applyUiScale, loadUiScale, saveUiScale, UI_SCALE_DEFAULT, zoomInUiScale, zoomOutUiScale } from "../../features/settings/model/uiScale";
 import { resolveZoomKeybinding } from "../../features/settings/model/zoomKeybinding";
-import { resolveAppShortcut } from "../../features/settings/model/appShortcuts";
+import { isCanvasEditorFocused, resolveAppShortcut } from "../../features/settings/model/appShortcuts";
 import { runUpdateFlow } from "../model/updater";
 import { homeDir } from "../../platform/tauri/fs";
 import { applyBrowserShortcut } from "../../features/workspace/model/browserShortcut";
@@ -35,7 +35,7 @@ import { SessionPane } from "../../features/sessions/ui/SessionPane";
 import { remoteSessionState } from "../../features/connections/model/remoteSessionState";
 import { remoteProjectFor } from "../../features/connections/model/remoteProjects";
 import type { HostSession } from "../../features/connections/model/protocol";
-import { keybindingPressed, matchCustomKeybinding, saveAutosave } from "../../features/settings/model/settings";
+import { keybindingPressed, loadCanvasEnabled, matchCustomKeybinding, saveAutosave } from "../../features/settings/model/settings";
 import { handleEditorFindKey, openFindInActiveEditor } from "../../features/files/editor/editorSearch";
 import { selectedChangePath, selectedChangeKind, selectedCommitSha } from "../workspaceHelpers";
 import type { WorkspacePropsInput } from "../model/workspaceTypes";
@@ -50,7 +50,7 @@ import type { useWorkspaceLifecycleOutput } from "./useWorkspaceLifecycle";
 import type { useWorkspaceActionsOutput } from "./useWorkspaceActions";
 
 export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput & useWorkspaceSessionsOutput & useWorkspaceTurnsOutput & useWorkspaceAutomationOutput & useWorkspaceLifecycleOutput & useWorkspaceActionsOutput) {
-  const { actions, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, filePickerOpenRef, whatsNewVersionRef, run, sessionsRef, projectTerminalsRef, projectCwdRef, monoViewIdRef, onProjectTerminalSize, monoCovers, currentProjectDock, dockVisible, projectCwd, setSessions, openSettings, sessions, monosSnap, monosEnabled, ensureOpenSession, onSubmit, onStop, onApproval, onQuestionReply, onQuestionInteraction, onOpenMono, onOpenMonoArtifact, onOpenFile, onUsageLimitResume, workspaceNavigation, active, composerDraftResetTokens, recents, environmentOpen, onRunProjectAction, onFocusPane, onClosePane, onCwdChange, pickProject, onNewGeneralSession, onBranchChange, onComposerWorktreeChange, onWorkspaceModeChange, onWorktreeBaseChange, onModelChange, onModelSettingsChange, onRuntimeModeChange, onSaveDraft, onRemoveDraft, onCompactContext, onExportHistorySession, onPlaceSessionInFolder, onDeleteQueuedMessage, onEditQueuedMessage, onQueuedMessageEditingChange, onSteerQueuedMessage, onResumeQueue, onMoveQueuedMessage, onResumeTurn, onUsageLimitResumeAtReset, onUsageLimitDismiss, onUsageLimitAccountChange, onInboxCardDismiss, onLinkedWorkItemUpdateCardDismiss, onNoteCardDismiss, onHandoffCardDismiss, onOpenLinkedWorkItem, onArchiveHistorySession, onDeleteHistorySession, onOpenDiff, onOpenPlan, onBuildPlan, onSecondOpinion, onHandoff, onForkFromTurn, onBtwSubmit, onBtwRetry, onBtwDelete, onBtwStop, onBtwModelChange, onNewTerminalInSession, getTerminalInitialInput, onTerminalInputSent, onFleetTerminalExit, monoViewId, monoActivity, monoViewSession, monoOverviewOpen, monoOverviewTab, shownMonoSessionId, monoShownSessionFocused, onOpenMonoDiff, projectTerminalFocused, composerFocused, composerFocusToken, history, monoChangesRequest, setMonoOverviewTab, showMonoLaunchedSession, setMonoShownSession, setMonoShownSessionFocused, onOpenMonoLaunchedSession, setMonoOverviewDocument, monoOverviewDocument, setMonoOverviewOpen, monoSettingsFor, onResetMono, setMonoSettingsFor, monoReplies, promptableSessions, onDeleteMono, onCreateMono, setUpdateNotice, hubsViewOpen, settingsOpen, inboxViewOpen, notesViewOpen, tasksViewOpen, boardViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, collapsedProjectRailMode, projectRailOpen, titleTabs, activeTabId, sidebarCwd, settingsSection, sessionSidebarOpen, sessionSidebarMaximized, onToggleEnvironment, tabVisitNav, onRailBack, onRailForward, onToggleSidebar, onToggleSessionSidebar, onSelectTitleTab, onNewTerminal, onOpenSettings, onOpenInbox, notesEnabled, onOpenNotes, onCloseTitleTab, onCloseTabs, onCloseEveryTab, onArchiveTitleTab, onDeleteTitleTab, onKillFleet, onReorderTabs, onPlaceTabOnPane, onPinFile, onSelectProject, activeAppView, onSplit, gitCwd, worktreeTabStats, onSelectWorkspace, explorerRootLabel, sidebarTab, setSidebarTab, filesSearchOpen, setFilesSearchOpen, onFindInProject, searchFocusToken, sidebarHistory, loadedProjects, historyErrors, loadProjectHistory, busySessionIds, approvalSessionIds, needsYou, onOpenNeedsYouItem, activeSessionId, activeSessionRecord, terminalAgentSessions, activeTerminalAgentSessionId, selectTerminalAgentSession, onEndTerminalAgentSession, historyFailed, historyPending, onSelectHistorySession, onSelectRemoteSession, onRemoteSessionDeleted, onPrefetchHistorySession, onSessionNavigationOrder, onPlaceSessionOnPane, onRenameHistorySession, onArchiveHistorySessions, onPinHistorySession, onPinHistorySessions, onSetHistorySessionLinkedWorkItem, sessionReminders, onDeleteHistorySessions, onOpenTerminal, onFileMoved, onFileDeleted, searchViewOpen, onOpenWorkingTreeDiff, onOpenAllChanges, onOpenCommit, activeTab, liveAgents, onSelectLiveAgent, onRemoveProject, onProjectRelocated, onNew, generalSessionRows, recentSessionRows, generalHistoryError, setGeneralHistoryAttempt, openProjectSessions, onOpenHubs, onOpenSearch, onOpenTasks, onOpenBoard, onOpenAutomations, onOpenAgents, onOpenPlugins, onOpenUsage, onGoToFile, sessionPanelHost, onToggleSessionSidebarMaximized, onToggleProjectRail, unseenFinishedIds, inboxUnseen, linkedSessionUpdateIds, onOpenNotificationSettings, onSelectSettingsSection, onCloseSettings, updateNotice, onOpenWhatsNew } = input;
+  const { actions, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, filePickerOpenRef, whatsNewVersionRef, run, sessionsRef, projectTerminalsRef, projectCwdRef, monoViewIdRef, onProjectTerminalSize, monoCovers, currentProjectDock, dockVisible, projectCwd, setSessions, openSettings, sessions, monosSnap, monosEnabled, ensureOpenSession, onSubmit, onStop, onApproval, onQuestionReply, onQuestionInteraction, onOpenMono, onOpenMonoArtifact, onOpenFile, onUsageLimitResume, workspaceNavigation, active, composerDraftResetTokens, recents, environmentOpen, onRunProjectAction, onFocusPane, onClosePane, onCwdChange, pickProject, onNewGeneralSession, onBranchChange, onComposerWorktreeChange, onWorkspaceModeChange, onWorktreeBaseChange, onModelChange, onModelSettingsChange, onRuntimeModeChange, onSaveDraft, onRemoveDraft, onCompactContext, onExportHistorySession, onPlaceSessionInFolder, onDeleteQueuedMessage, onEditQueuedMessage, onQueuedMessageEditingChange, onSteerQueuedMessage, onResumeQueue, onMoveQueuedMessage, onResumeTurn, onUsageLimitResumeAtReset, onUsageLimitDismiss, onUsageLimitAccountChange, onInboxCardDismiss, onLinkedWorkItemUpdateCardDismiss, onNoteCardDismiss, onHandoffCardDismiss, onOpenLinkedWorkItem, onArchiveHistorySession, onDeleteHistorySession, onOpenDiff, onOpenPlan, onBuildPlan, onSecondOpinion, onHandoff, onForkFromTurn, onBtwSubmit, onBtwRetry, onBtwDelete, onBtwStop, onBtwModelChange, onNewTerminalInSession, getTerminalInitialInput, onTerminalInputSent, onFleetTerminalExit, monoViewId, monoActivity, monoViewSession, monoOverviewOpen, monoOverviewTab, shownMonoSessionId, monoShownSessionFocused, onOpenMonoDiff, projectTerminalFocused, composerFocused, composerFocusToken, history, monoChangesRequest, setMonoOverviewTab, showMonoLaunchedSession, setMonoShownSession, setMonoShownSessionFocused, onOpenMonoLaunchedSession, setMonoOverviewDocument, monoOverviewDocument, setMonoOverviewOpen, monoSettingsFor, onResetMono, setMonoSettingsFor, monoReplies, promptableSessions, onDeleteMono, onCreateMono, setUpdateNotice, hubsViewOpen, settingsOpen, inboxViewOpen, notesViewOpen, canvasViewOpen, tasksViewOpen, boardViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, collapsedProjectRailMode, projectRailOpen, titleTabs, activeTabId, sidebarCwd, settingsSection, sessionSidebarOpen, sessionSidebarMaximized, onToggleEnvironment, tabVisitNav, onRailBack, onRailForward, onToggleSidebar, onToggleSessionSidebar, onSelectTitleTab, onNewTerminal, onOpenSettings, onOpenInbox, notesEnabled, canvasEnabled, onOpenNotes, onOpenCanvas, onCloseTitleTab, onCloseTabs, onCloseEveryTab, onArchiveTitleTab, onDeleteTitleTab, onKillFleet, onReorderTabs, onPlaceTabOnPane, onPinFile, onSelectProject, activeAppView, onSplit, gitCwd, worktreeTabStats, onSelectWorkspace, explorerRootLabel, sidebarTab, setSidebarTab, filesSearchOpen, setFilesSearchOpen, onFindInProject, searchFocusToken, sidebarHistory, loadedProjects, historyErrors, loadProjectHistory, busySessionIds, approvalSessionIds, needsYou, onOpenNeedsYouItem, activeSessionId, activeSessionRecord, terminalAgentSessions, activeTerminalAgentSessionId, selectTerminalAgentSession, onEndTerminalAgentSession, historyFailed, historyPending, onSelectHistorySession, onSelectRemoteSession, onRemoteSessionDeleted, onPrefetchHistorySession, onSessionNavigationOrder, onPlaceSessionOnPane, onRenameHistorySession, onArchiveHistorySessions, onPinHistorySession, onPinHistorySessions, onSetHistorySessionLinkedWorkItem, sessionReminders, onDeleteHistorySessions, onOpenTerminal, onFileMoved, onFileDeleted, searchViewOpen, onOpenWorkingTreeDiff, onOpenAllChanges, onOpenCommit, activeTab, liveAgents, onSelectLiveAgent, onRemoveProject, onProjectRelocated, onNew, generalSessionRows, recentSessionRows, generalHistoryError, setGeneralHistoryAttempt, openProjectSessions, onOpenHubs, onOpenSearch, onOpenTasks, onOpenBoard, onOpenAutomations, onOpenAgents, onOpenPlugins, onOpenUsage, onGoToFile, sessionPanelHost, onToggleSessionSidebarMaximized, onToggleProjectRail, unseenFinishedIds, inboxUnseen, linkedSessionUpdateIds, onOpenNotificationSettings, onSelectSettingsSection, onCloseSettings, updateNotice, onOpenWhatsNew } = input;
 
 
   useEffect(() => {
@@ -69,6 +69,9 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
       // editor guards already do, and the app shortcut resolver does too, so
       // this keeps the whole handler consistent for whatever is added next.
       if (e.isComposing) return;
+      // A focused Design Canvas editor owns its chords (export, bold, zoom,
+      // etc.); workspace tab chords and app shortcuts must not fire first.
+      if (isCanvasEditorFocused(e.target, document.activeElement)) return;
       // Capture a screenshot and route it, before the custom-keybinding
       // resolver gets a chance to swallow the chord.
       if (
@@ -159,6 +162,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
             searchViewOpenRef.current ||
             inboxViewOpenRef.current ||
             notesViewOpenRef.current ||
+            canvasViewOpenRef.current ||
             tasksViewOpenRef.current ||
             boardViewOpenRef.current ||
             automationsViewOpenRef.current ||
@@ -249,6 +253,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
         !searchViewOpenRef.current &&
         !inboxViewOpenRef.current &&
         !notesViewOpenRef.current &&
+        !canvasViewOpenRef.current &&
         !automationsViewOpenRef.current &&
         !agentsViewOpenRef.current &&
         !pluginsViewOpenRef.current &&
@@ -298,6 +303,11 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
           run("find_in_project", a.onFindInProject);
         else if (shortcut === "App: Inbox") run("open_inbox", a.onOpenInbox);
         else if (shortcut === "App: Notes") run("open_notes", a.onOpenNotes);
+        else if (shortcut === "App: Canvas")
+          run("toggle_canvas", () => {
+            if (canvasViewOpenRef.current) a.onLeaveCanvas();
+            else if (loadCanvasEnabled()) a.onOpenCanvas();
+          });
         return;
       }
     };
@@ -889,6 +899,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
     settingsOpen ||
     inboxViewOpen ||
     notesViewOpen ||
+    canvasViewOpen ||
     tasksViewOpen ||
     boardViewOpen ||
     automationsViewOpen ||
@@ -1023,6 +1034,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
         settingsOpen ||
         inboxViewOpen ||
         notesViewOpen ||
+        canvasViewOpen ||
         tasksViewOpen ||
         boardViewOpen ||
         automationsViewOpen ||
@@ -1066,6 +1078,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
       onOpenInbox={onOpenInbox}
       onOpenInboxItem={onOpenLinkedWorkItem}
       onOpenNotes={notesEnabled ? onOpenNotes : undefined}
+      onOpenCanvas={canvasEnabled ? onOpenCanvas : undefined}
       onOpenTasks={onOpenTasks}
       onOpenBoard={onOpenBoard}
       onOpenAutomations={onOpenAutomations}
@@ -1079,6 +1092,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
       searchActive={searchViewOpen}
       inboxActive={inboxViewOpen}
       notesActive={notesViewOpen}
+      canvasActive={canvasViewOpen}
       tasksActive={tasksViewOpen}
       boardActive={boardViewOpen}
       automationsActive={automationsViewOpen}

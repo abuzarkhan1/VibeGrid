@@ -48,7 +48,7 @@ import type { useWorkspaceSessionsOutput } from "./useWorkspaceSessions";
 import type { useWorkspaceTurnsOutput } from "./useWorkspaceTurns";
 
 export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput & useWorkspaceSessionsOutput & useWorkspaceTurnsOutput) {
-  const { automationSessionReservations, sessionsRef, setSessions, appendTab, setActiveTabId, setComposerFocused, focusOpenSession, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, submitSession, removingSessionIds, ensureOpenSession, turnGen, sessions, tabsRef, setTabs, setProjectCwd, setRecents, onSaveDraft, automationRecoveryRef, onSubmit, queueDispatchingRef, setQueueDispatchVersion, queueDispatchVersion, enqueueHarnessEvent, flushHarnessEvents, usageLimitAccountChangeRef, accountHandoffRef, usageResumingRef, usageResetLookups, activeTabIdRef, setProjectTerminalFocused, persistSession, btwRequestsRef, windowTransfer, resumed } = input;
+  const { automationSessionReservations, sessionsRef, setSessions, appendTab, setActiveTabId, setComposerFocused, focusOpenSession, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, submitSession, removingSessionIds, ensureOpenSession, turnGen, sessions, tabsRef, setTabs, setProjectCwd, setRecents, onSaveDraft, automationRecoveryRef, onSubmit, queueDispatchingRef, setQueueDispatchVersion, queueDispatchVersion, enqueueHarnessEvent, flushHarnessEvents, usageLimitAccountChangeRef, accountHandoffRef, usageResumingRef, usageResetLookups, activeTabIdRef, setProjectTerminalFocused, persistSession, btwRequestsRef, windowTransfer, resumed } = input;
 
   const automationRecoveryCutoffRef = useRef(Date.now());
 
@@ -160,6 +160,7 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
           setSearchViewOpen(false);
           setInboxViewOpen(false);
           setNotesViewOpen(false);
+          setCanvasViewOpen(false);
           setAutomationsViewOpen(false);
           setAgentsViewOpen(false);
           setTasksViewOpen(false);
@@ -331,6 +332,7 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
             setSearchViewOpen(false);
             setInboxViewOpen(false);
             setNotesViewOpen(false);
+            setCanvasViewOpen(false);
             setAutomationsViewOpen(false);
             setAgentsViewOpen(false);
             setTasksViewOpen(false);

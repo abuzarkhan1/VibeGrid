@@ -38,6 +38,7 @@ export default defineConfig(async ({ mode }) => {
           main: "index.html",
           quickComposer: "quick-composer.html",
           vibeChat: "vibe-chat.html",
+          canvasRenderWorker: "canvas-render-worker.html",
           ...(mode.startsWith("benchmark")
             ? { workspaceBenchmark: "tests/browser/workspace-performance.html" }
             : {}),

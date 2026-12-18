@@ -30,6 +30,12 @@ import { synchronizeProjectLocation } from "../../features/projects/model/projec
 import { isLocalProject, looksLikeProject } from "../../features/projects/model/recents";
 import { projectInstructionsContext } from "../../features/projects/model/projectInstructions";
 import { buildProjectFoldersPreamble, loadProjectFolders, projectFoldersSessionIssue } from "../../features/projects/model/projectFolders";
+import { canvasBridgeStart, canvasBridgeStop, canvasMcpServer, canvasTurnActivity } from "../../features/canvas/model/canvasApi";
+import { consumeDesignCommand, DESIGN_TURN_DIRECTIVE } from "../../features/canvas/model/designCommand";
+import {
+  buildCanvasToolsNotice,
+  buildCanvasTurnContext,
+} from "../../features/canvas/model/canvasTurnContext";
 import { shouldGenerateSessionTitle } from "../../features/sessions/model/sessionTitle";
 import { providerAccountExists, selectedProviderAccountId, supportsProviderAccounts } from "../../features/providers/model/providerAccounts";
 import { HARNESS_LABEL, canReplaceSessionTitle, formatSessionTitle, sessionWorkCwd, titleFromPrompt, type Attachment, type Block, type Session } from "../../features/sessions/model/session";
@@ -59,7 +65,7 @@ import { remoteSessionActions } from "../../features/connections/model/remoteSes
 import { remoteProjectFor } from "../../features/connections/model/remoteProjects";
 import { inboxAskPrompt } from "../../features/inbox/model/inboxAsk";
 import { resolveLinkedWorkItem } from "../../features/sessions/model/sessionWorkItem";
-import { loadColdResumeEnabled, loadFollowUpBehavior } from "../../features/settings/model/settings";
+import { loadCanvasEnabled, loadColdResumeEnabled, loadFollowUpBehavior } from "../../features/settings/model/settings";
 import { CONTINUE_PROMPT } from "../../features/sessions/model/inFlight";
 import { withPlanStatus, lastAssistantTextInTurn, userTurnCards, withPlanBuildTarget, currentWorkspace, trackSessionEdits, nudgeWorkspace, nudgeOpenEditors } from "../workspaceHelpers";
 import type { useWorkspaceCoreOutput } from "./useWorkspaceCore";
@@ -323,10 +329,19 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
       const monoFirstTurn =
         mono &&
         !current.blocks.some((block) => block.role === "user" && !block.draft);
-      const promptText = operatorCommand.matched
+      const operatorPrompt = operatorCommand.matched
         ? operatorCommand.text.trim() ||
           "Explain what you can do in VibeGrid with the app CLI."
         : submittedText;
+      // `/design` starts a Design Canvas turn: the command is stripped from
+      // the prompt and the canvas directive below tells the agent to build in
+      // the canvas and open the pane for the user.
+      const designCommand = consumeDesignCommand(operatorPrompt);
+      const designTurn = designCommand.matched && loadCanvasEnabled();
+      const promptText = designCommand.matched
+        ? designCommand.text.trim() ||
+          "Create a polished design for this project in the canvas."
+        : operatorPrompt;
       const rawCommand =
         !operatorCommand.matched &&
         isNativeCommandPrompt(submittedText, current.harness);
@@ -748,7 +763,9 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         !current.noteCard &&
         placeholderTitle
           ? titleFromPrompt(
-              operatorCommand.matched ? promptText : submittedText,
+              operatorCommand.matched || designCommand.matched
+                ? promptText
+                : submittedText,
               current.harness,
               attachments,
             )
@@ -757,7 +774,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
       const card =
         options?.secondOpinion ??
         (handoffCard ? handoffTurnCard(handoffCard) : undefined);
-      const visibleText = operatorCommand.matched
+      const visibleText = operatorCommand.matched || designCommand.matched
         ? promptText
         : card?.kind === "handoff"
           ? submittedText
@@ -1055,6 +1072,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
       };
       // Preflight rejections never reach the provider and must not pause a goal.
       let turnStarted = false;
+      let canvasTurnId = "";
       let telemetryTurnStart: number | null = null;
       let monoRunId: string | undefined;
       let completedProposal: OrchestrationProposal | undefined;
@@ -1480,6 +1498,47 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               `<vibegrid_app>\n${handAgent ? "App access is always enabled in this thread." : "The user's Operator command enables app access in this thread, including later turns without the command."} You can start sessions, list and create project worktrees, choose a new session's checkout, read, continue, stop, archive or delete other project sessions, save unsent drafts, organize session folders, and read or write saved notes through its local CLI. Run \`${cli} --help\` when you need the exact commands and JSON fields. When reading another session, start with its latest two or three user/assistant exchanges. Request older exchanges with nextBefore or a larger excerpt only if needed. The CLI uses a session credential already in your environment; never print it. New sessions inherit this session's permission mode unless runtimeMode is set explicitly. For a new session with a draft, call sessions.start with its prompt and draft:true; do not submit a seed prompt. Sessions you start appear in the user's sidebar under this session without opening; the user opens them when they want. Only set placement right or down, or reveal:true, when the user asks to see a session open or side by side. The returned ID can be used as besideSessionId to split its pane again or moved into a folder immediately. A normal sessions.start submits its prompt but returns after acceptance, so do not wait for that agent to finish before organizing it.\n</vibegrid_app>`,
             );
           }
+          // Design Canvas: attach this turn's bridge and tell the agent which
+          // work and selection the chat is linked to (trusted ids only).
+          if (!mono && loadCanvasEnabled()) {
+            const turnId = crypto.randomUUID();
+            try {
+              await canvasBridgeStart({
+                sessionId,
+                threadId: sessionId,
+                turnId,
+              });
+              canvasTurnId = turnId;
+            } catch {
+              // A turn that ended without a clean stop leaves its bridge
+              // attached; drop it once and retry so the agent still gets tools.
+              try {
+                await canvasBridgeStop(sessionId);
+                await canvasBridgeStart({
+                  sessionId,
+                  threadId: sessionId,
+                  turnId,
+                });
+                canvasTurnId = turnId;
+              } catch {
+                canvasTurnId = "";
+              }
+            }
+            if (canvasTurnId) {
+              // Tool availability + CLI fallback applies to every provider.
+              // The executable path rides along so the CLI fallback works even
+              // for providers whose shell never saw VIBEGRID_CANVAS_*.
+              const canvasCli = await canvasMcpServer(sessionId)
+                .then((server) => server.command)
+                .catch(() => undefined);
+              appContext.push(buildCanvasToolsNotice(canvasCli));
+              if (designTurn) appContext.push(DESIGN_TURN_DIRECTIVE);
+              const canvasContext = await buildCanvasTurnContext(
+                sessionId,
+              ).catch(() => null);
+              if (canvasContext) appContext.push(canvasContext);
+            }
+          }
           // A Mono reads who it is ahead of the message, so it never takes it
           // for something the user pasted. A command must stay first.
           if (mono && !rawCommand) sendText = vibeTurn(sendText, appContext);
@@ -1796,6 +1855,39 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
             .catch(() => undefined);
           options?.onSettled?.(settled);
           if (turnStarted) void settleSessionGoal(sessionId, settled.status);
+          if (canvasTurnId) {
+            const turnId = canvasTurnId;
+            void (async () => {
+              await canvasBridgeStop(sessionId).catch(() => undefined);
+              const cards = await canvasTurnActivity({
+                threadId: sessionId,
+                limit: 20,
+              }).catch(() => []);
+              const mine = cards.filter((card) => card.turnId === turnId);
+              if (!mine.length) return;
+              const attach = (session: Session): Session => {
+                let index = -1;
+                for (let i = session.blocks.length - 1; i >= 0; i -= 1) {
+                  const block = session.blocks[i];
+                  if (block.role === "user" && !block.draft) {
+                    index = i;
+                    break;
+                  }
+                }
+                if (index < 0) return session;
+                return {
+                  ...session,
+                  blocks: session.blocks.map((block, i) =>
+                    i === index ? { ...block, canvasCards: mine } : block,
+                  ),
+                };
+              };
+              sessionsRef.current = sessionsRef.current.map((session) =>
+                session.id === sessionId ? attach(session) : session,
+              );
+              setSessions(sessionsRef.current);
+            })().catch(() => undefined);
+          }
         });
       return true;
     },

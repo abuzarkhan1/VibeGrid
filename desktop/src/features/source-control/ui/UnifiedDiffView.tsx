@@ -453,7 +453,7 @@ export function UnifiedDiffView({
       }}
     >
       <PaneHeader compact role="toolbar" aria-label="Diff tools">
-        <span className="shrink-0 text-content/65">
+        <span className="shrink-0 text-content-muted">
           {count === 1 ? "1 file" : `${count} files`}
         </span>
         <DiffCounts additions={additions} deletions={deletions} />
@@ -467,7 +467,7 @@ export function UnifiedDiffView({
             <ChevronUp className="size-3.5" />
           </IconButton>
           <span
-            className="min-w-9 select-none text-center text-[10px] font-normal tabular-nums text-content/40"
+            className="min-w-9 select-none text-center text-[10px] font-normal tabular-nums text-content-muted"
             aria-label="Hunk position"
           >
             {document.hunks.length
@@ -577,6 +577,9 @@ export function UnifiedDiffView({
                       <div
                         ref={bindCodeScroller}
                         className="diff-review-code-scroll"
+                        role="group"
+                        aria-label="Diff code"
+                        tabIndex={0}
                         onScroll={(event) =>
                           syncHorizontal(event.currentTarget)
                         }

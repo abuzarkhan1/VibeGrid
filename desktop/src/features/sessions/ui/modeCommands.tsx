@@ -3,10 +3,12 @@ import {
   CircleDashed,
   CursorMagicSelection,
   MessageSquare,
+  Palette,
   Share,
 } from "../../../shared/ui/icons";
 import { BTW_COMMAND } from "../model/btw";
 import { DRAFT_COMMAND } from "../model/draftCommand";
+import { DESIGN_COMMAND } from "../../canvas/model/designCommand";
 import { OPERATOR_COMMAND } from "../model/operatorCommand";
 import { ORCHESTRATOR_COMMAND } from "../model/orchestratorCommand";
 import { PLAN_COMMAND } from "../model/plan";
@@ -45,6 +47,15 @@ export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
       label: "Orchestrator",
       description: "Plan and coordinate agent work",
       iconClassName: "text-content/60",
+    },
+  },
+  [DESIGN_COMMAND.name]: {
+    Icon: Palette,
+    className: "text-accent",
+    menu: {
+      label: "Design",
+      description: "Build a design in the Canvas",
+      iconClassName: "text-accent",
     },
   },
   [DRAFT_COMMAND.name]: {

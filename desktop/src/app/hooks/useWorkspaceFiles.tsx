@@ -54,7 +54,7 @@ import type { useWorkspaceCoreOutput } from "./useWorkspaceCore";
 import type { useWorkspaceTabsOutput } from "./useWorkspaceTabs";
 
 export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput) {
-  const { monoViewIdRef, activateTab, activeTabIdRef, tabsRef, tabVisitRef, tabVisitFromHistoryRef, commitTabVisit, deckProjectTabs, sessionNavigationEpoch, setMonoShownSessionFocused, setProjectTerminalFocused, setComposerFocused, shownMonoSessionIdRef, closeMonoView, workspaceNavigation, inboxAskPortal, setTabs, sessionsRef, gitCwdRef, sidebarCwdRef, openSurfaceTabFromFleet, setSidebarTab, setMonoShownSession, setMonoOverviewDocument, setMonoChangesRequest, setMonoOverviewTab, setMonoOverviewOpen, activeTabId, projectOfTab, loadedSessionCache, setActiveTabId, lastPersisted, setSessions, openingSessionIds, sessionLoads, sessionLoadEpochs, removingSessionIds, refreshHistory, sidebarCwd, activeSessionPrefetch, linkedWorkItemActivityFetches, setLinkedWorkItemUpdateCard, linkedSessionUpdatesRef, openingInboxSessions, stopSessionForRemoval, setInboxAskPortal, inboxViewOpen, setMonoActivity, monoViewRequest, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, setMonoViewId, setComposerFocusToken, windowTransfer, monosEnabled, setMonoSettingsFor, pendingPersist, lastPersistedUserBlock, lastBoundProvider, setHistory, setStoredLinkedSessions, setInspectedWorkerId, setSettingsOpen, setProjectCwd, appendTab, setFilePickerOpen, setRecents, sessions, activeSessionId, tabCloseScope, projectCwdRef, persistSession, projectTerminalsRef, removingWorktreePaths, switchingWorktrees, removalConfirmationPending, history, setSessionRemovalDialog, dirtyFilesRef, setDirtyFiles } = input;
+  const { monoViewIdRef, activateTab, activeTabIdRef, tabsRef, tabVisitRef, tabVisitFromHistoryRef, commitTabVisit, deckProjectTabs, sessionNavigationEpoch, setMonoShownSessionFocused, setProjectTerminalFocused, setComposerFocused, shownMonoSessionIdRef, closeMonoView, workspaceNavigation, inboxAskPortal, setTabs, sessionsRef, gitCwdRef, sidebarCwdRef, openSurfaceTabFromFleet, setSidebarTab, setMonoShownSession, setMonoOverviewDocument, setMonoChangesRequest, setMonoOverviewTab, setMonoOverviewOpen, activeTabId, projectOfTab, loadedSessionCache, setActiveTabId, lastPersisted, setSessions, openingSessionIds, sessionLoads, sessionLoadEpochs, removingSessionIds, refreshHistory, sidebarCwd, activeSessionPrefetch, linkedWorkItemActivityFetches, setLinkedWorkItemUpdateCard, linkedSessionUpdatesRef, openingInboxSessions, stopSessionForRemoval, setInboxAskPortal, inboxViewOpen, setMonoActivity, monoViewRequest, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, setMonoViewId, setComposerFocusToken, windowTransfer, monosEnabled, setMonoSettingsFor, pendingPersist, lastPersistedUserBlock, lastBoundProvider, setHistory, setStoredLinkedSessions, setInspectedWorkerId, setSettingsOpen, setProjectCwd, appendTab, setFilePickerOpen, setRecents, sessions, activeSessionId, tabCloseScope, projectCwdRef, persistSession, projectTerminalsRef, removingWorktreePaths, switchingWorktrees, removalConfirmationPending, history, setSessionRemovalDialog, dirtyFilesRef, setDirtyFiles } = input;
 
 
   const onVisitForward = useCallback(() => {
@@ -964,6 +964,7 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -1113,6 +1114,7 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
       setSettingsOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -1203,6 +1205,7 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);

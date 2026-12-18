@@ -214,8 +214,8 @@ void main() {
 
   vec2 p = (cellCenter - 0.5 * uRes) / uRes.y * uScale;
 
-  // Click ripples match Synara's EmptyChatBackdrop: a wobbling crest brightens
-  // nearby glyphs and a trailing trough dims them.
+  // Click ripples match the reference empty-chat backdrop: a wobbling crest
+  // brightens nearby glyphs and a trailing trough dims them.
   float rippleCrest = 0.0;
   float rippleTrough = 0.0;
   vec2 cellCss = vec2(cellCenter.x, uRes.y - cellCenter.y) / uPixelRatio;

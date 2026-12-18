@@ -5,6 +5,7 @@ export const APP_VIEW_LABELS = {
   notes: "Notes",
   tasks: "Tasks",
   board: "Board",
+  canvas: "Canvas",
   automations: "Automations",
   agents: "Agents",
   plugins: "Connectors",

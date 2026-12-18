@@ -137,6 +137,7 @@ import { useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import { useBottomChatMotion } from "../hooks/useBottomChatMotion";
 import { useTranscriptSelection } from "../hooks/useTranscriptSelection";
 import type { TranscriptLayout } from "../../settings/model/appearance";
+import { CanvasTurnCards } from "../../canvas/ui/CanvasTurnCards";
 import { AgentMarkdown } from "./AgentMarkdown";
 import { MonoWorkTicker } from "./VibeWorkTicker";
 import { monoWorkStatus } from "../model/vibeWorkStatus";
@@ -2568,24 +2569,29 @@ const TranscriptBlock = memo(function TranscriptBlock({
 }) {
   if (block.role === "user") {
     return (
-      <UserMessageBlock
-        block={block}
-        layout={layout}
-        bubbleTail={bubbleTail}
-        compactFollowUp={compactFollowUp}
-        stackedOnPrevious={stackedOnPrevious}
-        delivery={delivery}
-        onRetryMessage={onRetryMessage}
-        visible={visible ?? true}
-        stickyIndex={stickyIndex}
-        cwd={cwd}
-        onEdit={onEditLastTurn}
-        editing={editing}
-        onFork={onForkFromTurn}
-        onSaveNote={onSaveNote}
-        onSendDraft={onSendDraft}
-        onRemoveDraft={onRemoveDraft}
-      />
+      <>
+        <UserMessageBlock
+          block={block}
+          layout={layout}
+          bubbleTail={bubbleTail}
+          compactFollowUp={compactFollowUp}
+          stackedOnPrevious={stackedOnPrevious}
+          delivery={delivery}
+          onRetryMessage={onRetryMessage}
+          visible={visible ?? true}
+          stickyIndex={stickyIndex}
+          cwd={cwd}
+          onEdit={onEditLastTurn}
+          editing={editing}
+          onFork={onForkFromTurn}
+          onSaveNote={onSaveNote}
+          onSendDraft={onSendDraft}
+          onRemoveDraft={onRemoveDraft}
+        />
+        {block.canvasCards?.length ? (
+          <CanvasTurnCards cards={block.canvasCards} />
+        ) : null}
+      </>
     );
   }
 
@@ -2701,6 +2707,9 @@ const TranscriptBlock = memo(function TranscriptBlock({
         onOpenFile={onOpenFile}
         localMedia={localMedia}
       />
+      {block.canvasCards?.length ? (
+        <CanvasTurnCards cards={block.canvasCards} />
+      ) : null}
     </div>
   );
 });

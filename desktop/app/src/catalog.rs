@@ -1240,7 +1240,12 @@ mod tests {
                 "{id} should be a fast helper model"
             );
         }
-        for id in ["minimax-m2.5", "gemini-2.5-pro", "grok-4.6", "claude-opus-5"] {
+        for id in [
+            "minimax-m2.5",
+            "gemini-2.5-pro",
+            "grok-4.6",
+            "claude-opus-5",
+        ] {
             assert!(
                 !is_fast_helper_model(&model(id, id, None)),
                 "{id} must not be treated as a fast helper model"

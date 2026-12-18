@@ -1102,6 +1102,18 @@ pub fn harness_spawn(
     // The integrated browser's bridge coordinates ride the same child, so an
     // agent that can run a shell can drive a pane this session owns.
     crate::browser::configure_child(&app, &session_id, &mut cmd);
+    // The Design Canvas bridge rides the same child: every harness gets the
+    // session capability environment, and MCP-capable ones get the server.
+    crate::canvas_bridge::configure_child(&app, &session_id, &mut cmd);
+    // Claude and Codex also accept the canvas MCP server on the command line;
+    // this covers sessions with no per-account config directory to register in.
+    crate::canvas_bridge::augment_child(
+        &app,
+        &session_id,
+        binary_provider.as_deref(),
+        &args,
+        &mut cmd,
+    );
     // Discovery happens once, at spawn, against the environment this child was
     // just given: it is the only point where the session's own config
     // directory and token are both known.
@@ -1116,6 +1128,13 @@ pub fn harness_spawn(
             })
             .collect();
         crate::browser::register_for_harness(&app, &session_id, provider, &workdir, &browser_env);
+        crate::canvas_bridge::register_for_harness(
+            &app,
+            &session_id,
+            provider,
+            &workdir,
+            &browser_env,
+        );
     }
 
     let mut child = spawn_managed(&mut cmd, keep_responsive).map_err(|e| {

@@ -31,6 +31,7 @@ import {
   Maximize2,
   MessageSquare,
   Minimize2,
+  Palette,
   PanelLeft,
   PanelRightToggle,
   Pin,
@@ -412,6 +413,7 @@ type Props = {
   onOpenInbox?: () => void;
   onOpenInboxItem?: (item: LinkedWorkItem, sessionId: string) => void;
   onOpenNotes?: () => void;
+  onOpenCanvas?: () => void;
   onOpenTasks?: () => void;
   onOpenBoard?: () => void;
   onOpenAutomations?: () => void;
@@ -422,6 +424,7 @@ type Props = {
   searchActive?: boolean;
   inboxActive?: boolean;
   notesActive?: boolean;
+  canvasActive?: boolean;
   tasksActive?: boolean;
   boardActive?: boolean;
   automationsActive?: boolean;
@@ -544,6 +547,7 @@ function SidebarComponent({
   onOpenInbox,
   onOpenInboxItem,
   onOpenNotes,
+  onOpenCanvas,
   onOpenTasks,
   onOpenBoard,
   onOpenAutomations,
@@ -556,6 +560,7 @@ function SidebarComponent({
   hubsActive = false,
   inboxActive = false,
   notesActive = false,
+  canvasActive = false,
   tasksActive = false,
   boardActive = false,
   automationsActive = false,
@@ -1012,6 +1017,7 @@ function SidebarComponent({
     hubsActive ||
     inboxActive ||
     notesActive ||
+    canvasActive ||
     tasksActive ||
     boardActive ||
     automationsActive ||
@@ -2041,6 +2047,7 @@ function SidebarComponent({
         <button
           type="button"
           role="tab"
+          id={`workspace-tab-${itemId}`}
           aria-selected={active}
           aria-label={isChangesTab ? changesLabel : undefined}
           data-tauri-drag-region="false"
@@ -2085,11 +2092,16 @@ function SidebarComponent({
   }));
 
   const workspaceTabRow = (
-    <div
-      role="tablist"
-      aria-label="Workspace"
-      className="flex h-9 shrink-0 items-center gap-px overflow-visible border-b border-stroke px-2"
-    >
+    <div className="flex h-9 shrink-0 items-center gap-px overflow-visible border-b border-stroke px-2">
+      {/* The tablist owns the tab buttons through aria-owns so the close and
+          panel-action buttons can sit beside them without becoming children
+          of the tablist (which ARIA does not allow). */}
+      <div
+        role="tablist"
+        aria-label="Workspace"
+        aria-owns={visibleTabs.map((itemId) => `workspace-tab-${itemId}`).join(" ")}
+        className="contents"
+      />
       {workspaceTabItems}
       <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-1">
         <span ref={addPanelRef} className="flex">
@@ -2413,6 +2425,7 @@ function SidebarComponent({
               onOpenInbox={onOpenInbox}
               onOpenNotificationSettings={onOpenNotificationSettings}
               onOpenNotes={notesEnabled ? onOpenNotes : undefined}
+              onOpenCanvas={onOpenCanvas}
               onOpenTasks={onOpenTasks}
               onOpenBoard={onOpenBoard}
               onOpenAutomations={onOpenAutomations}
@@ -2422,6 +2435,7 @@ function SidebarComponent({
               searchActive={searchActive}
               inboxActive={inboxActive}
               notesActive={notesActive}
+              canvasActive={canvasActive}
               tasksActive={tasksActive}
               boardActive={boardActive}
               automationsActive={automationsActive}
@@ -2586,6 +2600,8 @@ function SidebarComponent({
           onOpenNotificationSettings={onOpenNotificationSettings}
           onOpenNotes={notesEnabled ? onOpenNotes : undefined}
           notesActive={notesActive}
+          onOpenCanvas={onOpenCanvas}
+          canvasActive={canvasActive}
           onOpenTasks={onOpenTasks}
           onOpenBoard={onOpenBoard}
           tasksActive={tasksActive}
@@ -2639,6 +2655,8 @@ function SidebarComponent({
           onOpenInbox={onOpenInbox}
           inboxActive={inboxActive}
           notesActive={notesActive}
+          canvasActive={canvasActive}
+          onOpenCanvas={onOpenCanvas}
           onOpenTasks={onOpenTasks}
           onOpenBoard={onOpenBoard}
           tasksActive={tasksActive}
@@ -2771,6 +2789,7 @@ function SidebarProjectPicker({
   onOpenInbox,
   onOpenNotificationSettings,
   onOpenNotes,
+  onOpenCanvas,
   onOpenTasks,
   onOpenBoard,
   onOpenAutomations,
@@ -2780,6 +2799,7 @@ function SidebarProjectPicker({
   searchActive = false,
   inboxActive = false,
   notesActive = false,
+  canvasActive = false,
   tasksActive = false,
   boardActive = false,
   automationsActive = false,
@@ -2802,6 +2822,7 @@ function SidebarProjectPicker({
   onOpenInbox?: () => void;
   onOpenNotificationSettings?: (projectPath?: string) => void;
   onOpenNotes?: () => void;
+  onOpenCanvas?: () => void;
   onOpenTasks?: () => void;
   onOpenBoard?: () => void;
   onOpenAutomations?: () => void;
@@ -2811,6 +2832,7 @@ function SidebarProjectPicker({
   searchActive?: boolean;
   inboxActive?: boolean;
   notesActive?: boolean;
+  canvasActive?: boolean;
   tasksActive?: boolean;
   boardActive?: boolean;
   automationsActive?: boolean;
@@ -2886,6 +2908,15 @@ function SidebarProjectPicker({
         {onOpenNotes ? (
           <IconButton label="Notes" active={notesActive} onClick={onOpenNotes}>
             <StickyNote className="size-3.5" strokeWidth={1.75} />
+          </IconButton>
+        ) : null}
+        {onOpenCanvas ? (
+          <IconButton
+            label="Canvas"
+            active={canvasActive}
+            onClick={onOpenCanvas}
+          >
+            <Palette className="size-3.5" strokeWidth={1.75} />
           </IconButton>
         ) : null}
         {onOpenTasks ? (
@@ -2976,6 +3007,8 @@ function CompactProjectRail({
   onOpenNotificationSettings,
   onOpenNotes,
   notesActive,
+  onOpenCanvas,
+  canvasActive,
   onOpenTasks,
   onOpenBoard,
   tasksActive,
@@ -3021,6 +3054,8 @@ function CompactProjectRail({
   onOpenNotificationSettings?: (projectPath?: string) => void;
   onOpenNotes?: () => void;
   notesActive: boolean;
+  onOpenCanvas?: () => void;
+  canvasActive?: boolean;
   onOpenTasks?: () => void;
   onOpenBoard?: () => void;
   tasksActive?: boolean;
@@ -3075,6 +3110,7 @@ function CompactProjectRail({
     !hubsActive &&
     !inboxActive &&
     !notesActive &&
+    !canvasActive &&
     !automationsActive &&
     !pluginsActive &&
     !monoViewActive;
@@ -3224,6 +3260,14 @@ function CompactProjectRail({
             icon={StickyNote}
             active={notesActive}
             onClick={action(notesActive, onOpenNotes)}
+          />
+        ) : null}
+        {onOpenCanvas ? (
+          <CompactRailAction
+            label="Canvas"
+            icon={Palette}
+            active={!!canvasActive}
+            onClick={action(!!canvasActive, onOpenCanvas)}
           />
         ) : null}
         {onOpenTasks ? (

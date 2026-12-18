@@ -2,7 +2,7 @@
 import { EditorView } from "@codemirror/view";
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { newEditorPane, newFileTab } from "../../workspace/model/layout";
 import { invalidateWatchedFiles } from "../model/fileWatch";
 import { FilePane } from "./FilePane";
@@ -32,6 +32,12 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
 }));
 
 describe("file pane source navigation", () => {
+  // Warm the lazy editor module once so the per-test wait is not sensitive to
+  // CodeMirror's first-import transform time on a busy machine.
+  beforeAll(async () => {
+    await import("./FileEditor");
+  }, 30_000);
+
   let root: Root;
   let container: HTMLDivElement;
   let paneProps: ComponentProps<typeof FilePane>;
@@ -85,7 +91,7 @@ describe("file pane source navigation", () => {
         await vi.dynamicImportSettled();
       });
       expect(container.querySelector(".cm-editor")).not.toBeNull();
-    });
+    }, 10_000);
     return EditorView.findFromDOM(
       container.querySelector<HTMLElement>(".cm-editor")!,
     )!;

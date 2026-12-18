@@ -40,7 +40,7 @@ import { OPEN_CONNECTIONS_EVENT, OPEN_REMOTE_PROJECT_EVENT, rememberRemoteSessio
 import type { ConnectableInboxSource } from "../../features/inbox/model/inboxFilters";
 import type { InboxItem } from "../../features/inbox/model/githubTasks";
 import { linkedWorkItemFromInboxItem } from "../../features/sessions/model/sessionWorkItem";
-import { loadAutosave, loadNotesEnabled, loadKeybindingOverrides, saveSettingsSection, type SettingsSectionId } from "../../features/settings/model/settings";
+import { loadAutosave, loadCanvasEnabled, loadNotesEnabled, loadKeybindingOverrides, saveSettingsSection, type SettingsSectionId } from "../../features/settings/model/settings";
 import { historyWithLiveSessions, sameSessionSummaries, summaryFromSession } from "../../features/sessions/data/sessionHistory";
 import { confirmReload } from "../model/appLifecycle";
 import { titleTabsEqual, toTitleTab } from "../workspaceHelpers";
@@ -54,7 +54,7 @@ import type { useWorkspaceAutomationOutput } from "./useWorkspaceAutomation";
 import type { useWorkspaceLifecycleOutput } from "./useWorkspaceLifecycle";
 
 export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput & useWorkspaceSessionsOutput & useWorkspaceTurnsOutput & useWorkspaceAutomationOutput & useWorkspaceLifecycleOutput) {
-  const { subagentBesideRequest, sessionsRef, tabs, openSurfaceTabFromFleet, focusOpenSession, onSelectHistorySession, setTabs, setActiveTabId, setComposerFocused, tabsRef, inspectedWorkerId, setInspectedWorkerId, onOpenWorkerDetails, setSessions, onOpenApprovalSession, queueWorkerPanes, confirmingOrchestration, onSubmit, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, deckProjectTabs, sessions, dirtyFiles, unseenFinishedIds, tabProjectsRef, history, promptableSessions, sidebarCwd, projectBranches, orchestrationRuns, tasksViewOpen, boardViewOpen, projectCwd, todos, activeSessionId, recents, onInboxAppeared, linkedSessionUpdatesRef, storedLinkedSessions, setSessionSidebarMaximized, setSessionSidebarOpen, setProjectRailOpen, setEnvironmentOpen, setFilePickerInitialQuery, setFilePickerResetToken, setFilePickerOpen, dirtyFilesRef, setSidebarTab, setFilesSearchOpen, setSearchFocusToken, workspaceNavigation, closeMonoView, setSettingsOpen, searchViewOpenRef, searchReturnFocus, setSearchViewFocusToken, linkedWorkItemPanelRequest, setLinkedWorkItemPanels, ensureOpenSession, sessionDefaults, setLibraryOpen, appendTab, submitSession, setProjectCwd, setRecents, settingsOpenRef, settingsReturnViewRef, hubsViewOpenRef, inboxViewOpenRef, notesViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, setSettingsSection, setSettingsAnchor, setNotificationProjectPath, setNotificationSettingsRequest, settingsOpen, hubsViewOpen, searchViewOpen, inboxViewOpen, notesViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, monoViewIdRef, onVisitBack, onVisitForward, dockVisible, setProjectTerminalFocused, sessionNavigationIdsRef, activeTabIdRef, sessionNavigationEpoch, onSelectRemoteSession, onPrefetchHistorySession, revealLinkedSessionUpdate, projectCwdRef, onSelectProject, activateTab, onNewFocused, onNewSession, onArchiveFocusedSession, onAddBrowserTab, onBrowserCloseActiveTab, onBrowserActivateTabIndex, onCloseOtherTabs, onCloseAllTabs, onCloseFocused, onNext, onPrev, onActivate, onSplit, onFocusDir, onToggleMono, pickProject, onNewTerminal, onNewTerminalTab, onToggleProjectTerminal, onCaptureScreenshot } = input;
+  const { subagentBesideRequest, sessionsRef, tabs, openSurfaceTabFromFleet, focusOpenSession, onSelectHistorySession, setTabs, setActiveTabId, setComposerFocused, tabsRef, inspectedWorkerId, setInspectedWorkerId, onOpenWorkerDetails, setSessions, onOpenApprovalSession, queueWorkerPanes, confirmingOrchestration, onSubmit, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, deckProjectTabs, sessions, dirtyFiles, unseenFinishedIds, tabProjectsRef, history, promptableSessions, sidebarCwd, projectBranches, orchestrationRuns, tasksViewOpen, boardViewOpen, projectCwd, todos, activeSessionId, recents, onInboxAppeared, linkedSessionUpdatesRef, storedLinkedSessions, setSessionSidebarMaximized, setSessionSidebarOpen, setProjectRailOpen, setEnvironmentOpen, setFilePickerInitialQuery, setFilePickerResetToken, setFilePickerOpen, dirtyFilesRef, setSidebarTab, setFilesSearchOpen, setSearchFocusToken, workspaceNavigation, closeMonoView, setSettingsOpen, searchViewOpenRef, searchReturnFocus, setSearchViewFocusToken, linkedWorkItemPanelRequest, setLinkedWorkItemPanels, ensureOpenSession, sessionDefaults, setLibraryOpen, appendTab, submitSession, setProjectCwd, setRecents, settingsOpenRef, settingsReturnViewRef, hubsViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, setSettingsSection, setSettingsAnchor, setNotificationProjectPath, setNotificationSettingsRequest, settingsOpen, hubsViewOpen, searchViewOpen, inboxViewOpen, notesViewOpen, canvasViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, monoViewIdRef, onVisitBack, onVisitForward, dockVisible, setProjectTerminalFocused, sessionNavigationIdsRef, activeTabIdRef, sessionNavigationEpoch, onSelectRemoteSession, onPrefetchHistorySession, revealLinkedSessionUpdate, projectCwdRef, onSelectProject, activateTab, onNewFocused, onNewSession, onArchiveFocusedSession, onAddBrowserTab, onBrowserCloseActiveTab, onBrowserActivateTabIndex, onCloseOtherTabs, onCloseAllTabs, onCloseFocused, onNext, onPrev, onActivate, onSplit, onFocusDir, onToggleMono, pickProject, onNewTerminal, onNewTerminalTab, onToggleProjectTerminal, onCaptureScreenshot, onOpenWorkingTreeDiff, onOpenFile } = input;
 
   // A subagent opens beside the surface that launched it (A4, Option 2): the
   // pure planner picks focus / swap / split / create, and the executor lands
@@ -222,6 +222,9 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
                 (entryPane) => entryPane.id !== plan.paneId,
               ),
               browserPanes: (entry.browserPanes ?? []).filter(
+                (entryPane) => entryPane.id !== plan.paneId,
+              ),
+              canvasPanes: (entry.canvasPanes ?? []).filter(
                 (entryPane) => entryPane.id !== plan.paneId,
               ),
             };
@@ -492,6 +495,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -745,6 +749,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     setSearchViewOpen(false);
     setInboxViewOpen(false);
     setNotesViewOpen(false);
+    setCanvasViewOpen(false);
     setAutomationsViewOpen(false);
     setAgentsViewOpen(false);
     setTasksViewOpen(false);
@@ -760,6 +765,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     setSearchViewOpen(false);
     setInboxViewOpen(false);
     setNotesViewOpen(false);
+    setCanvasViewOpen(false);
     setAutomationsViewOpen(false);
     setAgentsViewOpen(false);
     setTasksViewOpen(false);
@@ -782,6 +788,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     setSearchViewOpen(false);
     setInboxViewOpen(false);
     setNotesViewOpen(false);
+    setCanvasViewOpen(false);
     setAutomationsViewOpen(false);
     setAgentsViewOpen(false);
     setTasksViewOpen(false);
@@ -802,6 +809,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -848,6 +856,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setHubsViewOpen(false);
       setSearchViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -867,6 +876,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setHubsViewOpen(false);
       setSearchViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -979,6 +989,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       );
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setHubsViewOpen(false);
       setSearchViewOpen(false);
       await onSelectHistorySession(session);
@@ -1145,6 +1156,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setHubsViewOpen(false);
       setSearchViewOpen(false);
       setInboxViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -1157,6 +1169,31 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
 
   const onLeaveNotes = useCallback(() => {
     setNotesViewOpen(false);
+  }, []);
+
+  const onOpenCanvas = useCallback(() => {
+    workspaceNavigation.cancel();
+    if (!loadCanvasEnabled()) return;
+    startTransition(() => {
+      closeMonoView();
+      setFilePickerOpen(false);
+      setSettingsOpen(false);
+      setHubsViewOpen(false);
+      setSearchViewOpen(false);
+      setInboxViewOpen(false);
+      setNotesViewOpen(false);
+      setAutomationsViewOpen(false);
+      setAgentsViewOpen(false);
+      setTasksViewOpen(false);
+      setBoardViewOpen(false);
+      setPluginsViewOpen(false);
+      setUsageViewOpen(false);
+      setCanvasViewOpen(true);
+    });
+  }, []);
+
+  const onLeaveCanvas = useCallback(() => {
+    setCanvasViewOpen(false);
   }, []);
 
   const onOpenLibrary = useCallback(() => {
@@ -1173,6 +1210,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
       setBoardViewOpen(false);
@@ -1201,6 +1239,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setPluginsViewOpen(false);
       setUsageViewOpen(false);
@@ -1226,6 +1265,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -1249,6 +1289,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -1272,6 +1313,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setPluginsViewOpen(false);
@@ -1306,6 +1348,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setTasksViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
@@ -1408,6 +1451,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setSettingsOpen(false);
       setFilePickerOpen(false);
       setProjectCwd(session.cwd);
@@ -1426,6 +1470,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
           search: searchViewOpenRef.current,
           inbox: inboxViewOpenRef.current,
           notes: notesViewOpenRef.current,
+          canvas: canvasViewOpenRef.current,
           tasks: tasksViewOpenRef.current,
           board: boardViewOpenRef.current,
           automations: automationsViewOpenRef.current,
@@ -1440,6 +1485,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
         setSearchViewOpen(false);
         setInboxViewOpen(false);
         setNotesViewOpen(false);
+        setCanvasViewOpen(false);
         setAutomationsViewOpen(false);
         setAgentsViewOpen(false);
         setTasksViewOpen(false);
@@ -1479,6 +1525,27 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       window.removeEventListener("vibegrid:open-mcp-settings", onOpenMcp);
   }, [openSettings]);
 
+  // Design Canvas "Show diff" after a workspace export: open the working-tree
+  // diff when the file lives inside the active project, otherwise open the
+  // file itself in the editor pane.
+  useEffect(() => {
+    const onCanvasOpenDiff = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ path?: string; cwd?: string } | undefined>
+      ).detail;
+      const path = detail?.path;
+      if (!path) return;
+      const insideProject =
+        Boolean(projectCwd) &&
+        (path === projectCwd || path.startsWith(`${projectCwd}/`));
+      if (insideProject) onOpenWorkingTreeDiff(path);
+      else onOpenFile(path);
+    };
+    window.addEventListener("vibegrid:canvas-open-diff", onCanvasOpenDiff);
+    return () =>
+      window.removeEventListener("vibegrid:canvas-open-diff", onCanvasOpenDiff);
+  }, [onOpenFile, onOpenWorkingTreeDiff, projectCwd]);
+
   const onOpenNotificationSettings = useCallback(
     (path?: string) => {
       openSettings("inbox", "project-notifications");
@@ -1499,6 +1566,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     setSearchViewOpen(returnView.search);
     setInboxViewOpen(returnView.inbox);
     setNotesViewOpen(returnView.notes && loadNotesEnabled());
+    setCanvasViewOpen(returnView.canvas && loadCanvasEnabled());
     setTasksViewOpen(returnView.tasks);
     setBoardViewOpen(returnView.board);
     setAutomationsViewOpen(returnView.automations);
@@ -1540,6 +1608,10 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     }
     if (notesViewOpen) {
       setNotesViewOpen(false);
+      return;
+    }
+    if (canvasViewOpen) {
+      setCanvasViewOpen(false);
       return;
     }
     if (tasksViewOpen) {
@@ -1589,6 +1661,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     settingsOpen,
     inboxViewOpen,
     notesViewOpen,
+    canvasViewOpen,
     tasksViewOpen,
     boardViewOpen,
     automationsViewOpen,
@@ -1603,6 +1676,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     setSettingsOpen(false);
     setInboxViewOpen(false);
     setNotesViewOpen(false);
+    setCanvasViewOpen(false);
     setAutomationsViewOpen(false);
     setAgentsViewOpen(false);
     setTasksViewOpen(false);
@@ -1742,6 +1816,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setSettingsOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -1780,6 +1855,8 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     onOpenSearch,
     onOpenInbox,
     onOpenNotes,
+    onOpenCanvas,
+    onLeaveCanvas,
     pickProject,
     onNewTerminal,
     onNewTerminalTab,
@@ -1817,6 +1894,8 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     onOpenSearch,
     onOpenInbox,
     onOpenNotes,
+    onOpenCanvas,
+    onLeaveCanvas,
     pickProject,
     onNewTerminal,
     onNewTerminalTab,
@@ -1846,7 +1925,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       overrides: loadKeybindingOverrides(),
     }).catch(console.error);
   }, []);
-  return { orchestrationWorkers, orchestrationActions, onSelectLiveAgent, titleTabs, sidebarHistory, taskThreadStates, taskSessionOptions, boardCards, needsYou, onOpenNeedsYouItem, inboxUnseen, linkedSessionUpdateIds, inboxRelatedSessions, repairSessions, openProjectSessions, recentSessionRows, generalSessionRows, onToggleSessionSidebarMaximized, onToggleSessionSidebar, onToggleSidebar, onToggleEnvironment, onToggleSessionSidebarShortcut, onToggleProjectRail, onGoToFile, onFindInProject, onOpenHubs, onOpenSearch, onLeaveSearch, onOpenInbox, onOpenLinkedWorkItem, onLeaveInbox, onOpenInboxSession, onRepairChecks, onOpenNotes, onLeaveNotes, onOpenLibrary, onOpenAutomations, onLeaveAutomations, onOpenAgents, onLeaveAgents, onOpenPlugins, onLeavePlugins, onOpenUsage, onLeaveUsage, onOpenTasks, onLeaveTasks, onOpenTaskSession, onOpenBoard, onLeaveBoard, onOpenBoardSession, onOpenBoardTodo, onDelegateTask, onOpenAutomationSession, openSettings, onOpenSettings, remoteProjectDialogOpen, setRemoteProjectDialogOpen, onOpenNotificationSettings, onOpenInboxIntegrations, onCloseSettings, onSelectSettingsSection, onOpenArchivedSession, onRailBack, onRailForward, openFilePaths, onSessionNavigationOrder, onSelectTitleTab, actions, run };
+  return { orchestrationWorkers, orchestrationActions, onSelectLiveAgent, titleTabs, sidebarHistory, taskThreadStates, taskSessionOptions, boardCards, needsYou, onOpenNeedsYouItem, inboxUnseen, linkedSessionUpdateIds, inboxRelatedSessions, repairSessions, openProjectSessions, recentSessionRows, generalSessionRows, onToggleSessionSidebarMaximized, onToggleSessionSidebar, onToggleSidebar, onToggleEnvironment, onToggleSessionSidebarShortcut, onToggleProjectRail, onGoToFile, onFindInProject, onOpenHubs, onOpenSearch, onLeaveSearch, onOpenInbox, onOpenLinkedWorkItem, onLeaveInbox, onOpenInboxSession, onRepairChecks, onOpenNotes, onLeaveNotes, onOpenCanvas, onLeaveCanvas, onOpenLibrary, onOpenAutomations, onLeaveAutomations, onOpenAgents, onLeaveAgents, onOpenPlugins, onLeavePlugins, onOpenUsage, onLeaveUsage, onOpenTasks, onLeaveTasks, onOpenTaskSession, onOpenBoard, onLeaveBoard, onOpenBoardSession, onOpenBoardTodo, onDelegateTask, onOpenAutomationSession, openSettings, onOpenSettings, remoteProjectDialogOpen, setRemoteProjectDialogOpen, onOpenNotificationSettings, onOpenInboxIntegrations, onCloseSettings, onSelectSettingsSection, onOpenArchivedSession, onRailBack, onRailForward, openFilePaths, onSessionNavigationOrder, onSelectTitleTab, actions, run };
 }
 
 export type useWorkspaceActionsOutput = ReturnType<typeof useWorkspaceActions>;

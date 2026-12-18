@@ -153,6 +153,7 @@ import { consumeQuoteRequest, type QuoteRequest } from "../model/quoteDraft";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
 import { useProjectBranchesState } from "../../source-control/hooks/useProjectBranches";
 import {
+  loadCanvasEnabled,
   loadModelControls,
   loadNotesEnabled,
   subscribeModelControls,
@@ -194,6 +195,7 @@ import {
   ORCHESTRATOR_COMMAND,
 } from "../model/orchestratorCommand";
 import { consumeDraftCommand, DRAFT_COMMAND } from "../model/draftCommand";
+import { DESIGN_COMMAND } from "../../canvas/model/designCommand";
 import {
   leadingModeCommand,
   MODE_COMMAND_INDENT,
@@ -880,6 +882,7 @@ export function Composer({
             SESSION_FOLDER_COMMAND,
             MCP_COMMAND,
             OPERATOR_COMMAND,
+            ...(loadCanvasEnabled() ? [DESIGN_COMMAND] : []),
             ...(hideTopBar ? [] : [ORCHESTRATOR_COMMAND]),
             PLAN_COMMAND,
             ...(canSaveDraft && onSaveDraft ? [DRAFT_COMMAND] : []),
@@ -903,6 +906,7 @@ export function Composer({
                     skill.name !== MCP_COMMAND.name &&
                     skill.name !== ORCHESTRATOR_COMMAND.name &&
                     skill.name !== DRAFT_COMMAND.name &&
+                    skill.name !== DESIGN_COMMAND.name &&
                     skill.name !== BTW_COMMAND.name)),
             ),
           ],

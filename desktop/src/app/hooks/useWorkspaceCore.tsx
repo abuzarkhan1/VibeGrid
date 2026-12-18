@@ -35,7 +35,7 @@ import { IS_MAC } from "../../platform/tauri/platform";
 import { unlistenQuietly } from "../../platform/tauri/events";
 import { readAppVersion } from "../model/updater";
 import { prefetchProjectFiles } from "../../features/files/model/fileIndex";
-import { focusedFileTab, isolateTerminalPanes, leafIds, newTab, closeBrowserPanesForSession, type WorkspaceTab } from "../../features/workspace/model/layout";
+import { focusedFileTab, isolateTerminalPanes, leafIds, newTab, closeBrowserPanesForSession, closeCanvasPane, type WorkspaceTab } from "../../features/workspace/model/layout";
 import { peekSubagentBeside, subscribeSubagentBeside } from "../../features/workspace/model/openSubagentBeside.logic";
 import { closeBrowserSession } from "../../platform/tauri/browser";
 import { useBrowserOverlayOpen } from "../../shared/lib/browserOverlay";
@@ -84,7 +84,7 @@ import { REMOTE_HISTORY_UPDATED, remoteTabCwd } from "../../features/connections
 import { remotePath, remoteProjectFor, remoteSessionGitCwd } from "../../features/connections/model/remoteProjects";
 import type { InboxSessionPortal } from "../../features/inbox/ui/InboxDiscussionPanel";
 import type { LinkedSessionUpdate } from "../../features/inbox/model/linkedSessionUpdates";
-import { loadCloseToTray, loadCollapsedProjectRailMode, loadLiveAgentsEnabled, loadNotesEnabled, loadMonosEnabled, subscribeMonosEnabled, loadIdleAgentLimit, loadSettingsSection, subscribeLiveAgentsEnabled, subscribeNotesEnabled, type CollapsedProjectRailMode, type SettingsSectionId } from "../../features/settings/model/settings";
+import { loadCanvasEnabled, loadCloseToTray, loadCollapsedProjectRailMode, loadLiveAgentsEnabled, loadNotesEnabled, loadMonosEnabled, subscribeCanvasEnabled, subscribeMonosEnabled, loadIdleAgentLimit, loadSettingsSection, subscribeLiveAgentsEnabled, subscribeNotesEnabled, type CollapsedProjectRailMode, type SettingsSectionId } from "../../features/settings/model/settings";
 import { mergeProjectHistorySummary, replaceProjectHistory } from "../../features/sessions/data/sessionHistory";
 import { inFlightRefs, inFlightSnapshotKey, shouldWriteInFlightSnapshot } from "../../features/sessions/model/inFlight";
 import { foldTurnLifecycle } from "../../features/sessions/model/turnResume";
@@ -92,7 +92,7 @@ import { reconcileProjectReturn, type ProjectReturnMemory } from "../../features
 import { collectWorkspaceSnapshot, workspaceSnapshotKey } from "../../features/workspace/model/workspaceSnapshot";
 import { bindResumedSessions, closeBusyWindow, closeCurrentWindow, hasInFlightSessions, hideCurrentWindow, isAppQuitting, persistLiveTranscripts, persistQuitState, reapWindowRuntime, setQuitWorkspace } from "../model/appLifecycle";
 import { setsEqual, openSessionIds, lastUserBlockId, providerSignInRequestKey, sameSettings } from "../workspaceHelpers";
-import { InboxView, LinkedWorkItemPanel, NotesView, AutomationsView, AgentsView, TasksView, BoardView, UsageView } from "../workspaceSurfaces";
+import { InboxView, LinkedWorkItemPanel, NotesView, CanvasView, AutomationsView, AgentsView, TasksView, BoardView, UsageView } from "../workspaceSurfaces";
 
 export function useWorkspaceCore(input: WorkspacePropsInput) {
   const { windowTransfer, resumed, installedUpdate, bootHistory, bootHistoryCwd } = input;
@@ -340,6 +340,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     useState<InboxSessionPortal | null>(null);
   const openingInboxSessions = useRef(new Map<string, Promise<string>>());
   const [notesViewOpen, setNotesViewOpen] = useState(false);
+  const [canvasViewOpen, setCanvasViewOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [tasksViewOpen, setTasksViewOpen] = useState(false);
   const [boardViewOpen, setBoardViewOpen] = useState(false);
@@ -358,6 +359,9 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   useEffect(() => {
     if (notesViewOpen) trackFeature("notes");
   }, [notesViewOpen]);
+  useEffect(() => {
+    if (canvasViewOpen) trackFeature("canvas");
+  }, [canvasViewOpen]);
   useEffect(() => {
     if (searchViewOpen) trackFeature("search");
   }, [searchViewOpen]);
@@ -379,19 +383,21 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       ? "inbox"
       : notesViewOpen
         ? "notes"
-        : tasksViewOpen
-          ? "tasks"
-          : boardViewOpen
-            ? "board"
-            : automationsViewOpen
-              ? "automations"
-              : agentsViewOpen
-                ? "agents"
-                : pluginsViewOpen
-                  ? "plugins"
-                  : usageViewOpen
-                    ? "usage"
-                    : undefined;
+        : canvasViewOpen
+          ? "canvas"
+          : tasksViewOpen
+            ? "tasks"
+            : boardViewOpen
+              ? "board"
+              : automationsViewOpen
+                ? "automations"
+                : agentsViewOpen
+                  ? "agents"
+                  : pluginsViewOpen
+                    ? "plugins"
+                    : usageViewOpen
+                      ? "usage"
+                      : undefined;
   const [inspectedWorkerId, setInspectedWorkerId] = useState<string | null>(
     null,
   );
@@ -415,6 +421,11 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const notesEnabled = useSyncExternalStore(
     subscribeNotesEnabled,
     loadNotesEnabled,
+    () => true,
+  );
+  const canvasEnabled = useSyncExternalStore(
+    subscribeCanvasEnabled,
+    loadCanvasEnabled,
     () => true,
   );
   const liveAgentsEnabled = useSyncExternalStore(
@@ -451,6 +462,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     search: false,
     inbox: false,
     notes: false,
+    canvas: false,
     tasks: false,
     board: false,
     automations: false,
@@ -698,6 +710,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       !hubsViewOpen &&
       !inboxViewOpen &&
       !notesViewOpen &&
+      !canvasViewOpen &&
       !tasksViewOpen &&
       !boardViewOpen &&
       !automationsViewOpen &&
@@ -710,6 +723,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       ? inboxAskPortal?.sessionId
       : !hubsViewOpen &&
           !notesViewOpen &&
+          !canvasViewOpen &&
           !tasksViewOpen &&
           !boardViewOpen &&
           !automationsViewOpen &&
@@ -723,6 +737,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       !inboxViewOpen &&
       !hubsViewOpen &&
       !notesViewOpen &&
+      !canvasViewOpen &&
       !tasksViewOpen &&
       !boardViewOpen &&
       !automationsViewOpen &&
@@ -735,6 +750,8 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   };
   const notesViewOpenRef = useRef(notesViewOpen);
   notesViewOpenRef.current = notesViewOpen;
+  const canvasViewOpenRef = useRef(canvasViewOpen);
+  canvasViewOpenRef.current = canvasViewOpen;
   const tasksViewOpenRef = useRef(tasksViewOpen);
   tasksViewOpenRef.current = tasksViewOpen;
   const boardViewOpenRef = useRef(boardViewOpen);
@@ -778,11 +795,28 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     if (!notesEnabled) setNotesViewOpen(false);
   }, [notesEnabled]);
 
+  useEffect(() => {
+    if (canvasEnabled) return;
+    setCanvasViewOpen(false);
+    setTabs((prev) => {
+      if (!prev.some((tab) => (tab.canvasPanes ?? []).length > 0)) return prev;
+      return prev.flatMap((tab) => {
+        let next: WorkspaceTab | null = tab;
+        for (const pane of tab.canvasPanes ?? []) {
+          if (!next) break;
+          next = closeCanvasPane(next, pane.id);
+        }
+        return next ? [next] : [];
+      });
+    });
+  }, [canvasEnabled]);
+
   useEffect(
     () =>
       preloadNavigationWhenIdle([
         InboxView.preload,
         LinkedWorkItemPanel.preload,
+        ...(canvasEnabled ? [CanvasView.preload] : []),
         AutomationsView.preload,
         AgentsView.preload,
         TasksView.preload,
@@ -791,7 +825,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
         listAutomations,
         ...(notesEnabled ? [NotesView.preload, loadNotes] : []),
       ], { waitForInput: true }),
-    [notesEnabled],
+    [notesEnabled, canvasEnabled],
   );
 
   const projectReturnRef = useRef<ProjectReturnMemory>(
@@ -1468,6 +1502,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
             !searchViewOpenRef.current &&
             !inboxViewOpenRef.current &&
             !notesViewOpenRef.current &&
+            !canvasViewOpenRef.current &&
             !tasksViewOpenRef.current &&
             !boardViewOpenRef.current &&
             !automationsViewOpenRef.current &&
@@ -1512,6 +1547,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     shownMonoSessionId,
     searchViewOpen,
     notesViewOpen,
+    canvasViewOpen,
     tasksViewOpen,
     boardViewOpen,
     automationsViewOpen,
@@ -1962,7 +1998,7 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       insertBeside(prev, tab, activeTabIdRef.current, cwd),
     [insertBeside],
   );
-  return { projectCwd, setProjectCwd, recents, setRecents, sessions, setSessions, sessionsRef, sessionState, sessionRemovalDialog, setSessionRemovalDialog, coldResumePrompt, setColdResumePrompt, composerDraftResetTokens, setComposerDraftResetTokens, switchingWorktrees, removingWorktreePaths, removalConfirmationPending, tabs, setTabs, projectTerminals, setProjectTerminals, setLastDockSide, lastDockSideRef, projectTerminalFocused, setProjectTerminalFocused, activeTabId, setActiveTabIdState, monoViewId, setMonoViewId, monoOverviewOpen, setMonoOverviewOpen, monoOverviewTab, setMonoOverviewTab, monoSettingsFor, setMonoSettingsFor, monoOverviewDocument, setMonoOverviewDocument, setMonoShownSession, onOpenMonoArtifact, monoChangesRequest, setMonoChangesRequest, monoActivity, setMonoActivity, monoShownSessionFocused, setMonoShownSessionFocused, shownMonoSessionId, shownMonoSessionIdRef, onShowMonoActivity, monoViewIdRef, monoViewRequest, closeMonoView, composerFocused, setComposerFocused, composerFocusToken, setComposerFocusToken, tabProjectsRef, projectOfTab, projectRailOpen, setProjectRailOpen, tourOpen, setTourOpen, onboardingOpen, finishOnboarding, startTourFromOnboarding, sessionSidebarOpen, setSessionSidebarOpen, sessionSidebarMaximized, setSessionSidebarMaximized, environmentOpen, setEnvironmentOpen, tabCloseScope, currentProjectDock, dockVisible, filesSearchOpen, setFilesSearchOpen, searchFocusToken, setSearchFocusToken, hubsViewOpen, setHubsViewOpen, searchViewOpen, setSearchViewOpen, searchViewFocusToken, setSearchViewFocusToken, searchReturnFocus, inboxViewOpen, setInboxViewOpen, linkedWorkItemPanels, setLinkedWorkItemPanels, linkedWorkItemPanelRequest, closeLinkedWorkItemPanel, inboxAskPortal, setInboxAskPortal, openingInboxSessions, notesViewOpen, setNotesViewOpen, libraryOpen, setLibraryOpen, tasksViewOpen, setTasksViewOpen, boardViewOpen, setBoardViewOpen, todos, automationsViewOpen, setAutomationsViewOpen, agentsViewOpen, setAgentsViewOpen, pluginsViewOpen, setPluginsViewOpen, usageViewOpen, setUsageViewOpen, importDialogOpen, setImportDialogOpen, activeAppView, inspectedWorkerId, setInspectedWorkerId, workerDetailRequest, setWorkerDetailRequest, subagentBesideRequest, orchestrationRuns, notesEnabled, collapsedProjectRailMode, setCollapsedProjectRailMode, sessionPanelHost, setSessionPanelHost, settingsOpen, setSettingsOpen, browserOverlayVisible, settingsReturnViewRef, updateNotice, setUpdateNotice, whatsNewVersion, setWhatsNewVersion, announcementVersion, feedbackContext, setFeedbackContext, monosEnabled, monosSnap, leaveCoveringMono, providerSignInRequest, setProviderSignInRequest, settingsSection, setSettingsSection, settingsAnchor, setSettingsAnchor, notificationProjectPath, setNotificationProjectPath, notificationSettingsRequest, setNotificationSettingsRequest, editorNavigation, setEditorNavigation, editorNavigationToken, filePickerOpen, setFilePickerOpen, filePickerInitialQuery, setFilePickerInitialQuery, filePickerResetToken, setFilePickerResetToken, dirtyFiles, setDirtyFiles, fileErrorCounts, setFileErrorCounts, history, setHistory, storedLinkedSessions, setStoredLinkedSessions, btwRequestsRef, loadedProjects, setLoadedProjects, historyErrors, linkedSessionUpdatesRef, linkedWorkItemActivityFetches, queueDispatchingRef, queueDispatchVersion, setQueueDispatchVersion, usageResumingRef, usageResetLookups, tabsRef, dirtyFilesRef, projectTerminalsRef, projectTerminalFocusedRef, activeTabIdRef, projectWorktree, workspacePins, tabWorkspace, tabWorktreeOf, navigationHandlers, workspaceNavigation, sessionNavigationEpoch, setActiveTabId, projectCwdRef, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, sessionNavigationIdsRef, filePickerOpenRef, whatsNewVersionRef, readProjectReturnMemory, tabVisitRef, tabVisitFromHistoryRef, tabVisitNav, turnGen, editedResends, persistenceQueue, persistence, lastPersisted, lastBoundProvider, lastPersistedUserBlock, sawInFlight, pendingPersist, removingSessionIds, loadedSessionCache, sessionLoads, sessionLoadEpochs, openingSessionIds, activeSessionPrefetch, transcriptPool, projectLocationSyncs, submitAfterProjectSyncRef, flushHarnessEvents, stopSessionForRemoval, sidebarCwdRef, persistSession, enqueueHarnessEvent, activeTab, active, monoViewSession, monoCovers, activeLinkedWorkItemPanel, sessionDefaults, sidebarCwd, setSidebarTabSelection, sidebarTab, setSidebarTab, historyFailed, historyPending, gitCwd, terminalCwd, explorerRootLabel, filesCwd, gitCwdRef, projectBranches, busySessionIds, approvalSessionIds, activeSessionId, activeSessionIdRef, activeSessionRecord, promptableSessions, unseenFinishedIds, hubSummaries, monoReplies, liveAgents, hiddenApprovalToasts, reminderNoticesHeight, setReminderNoticesHeight, harnessUpdateHeight, setHarnessUpdateHeight, loadProjectHistory, generalHistoryError, setGeneralHistoryAttempt, refreshHistory, activateTab, commitTabVisit, insertBeside, insertBesideActive };
+  return { projectCwd, setProjectCwd, recents, setRecents, sessions, setSessions, sessionsRef, sessionState, sessionRemovalDialog, setSessionRemovalDialog, coldResumePrompt, setColdResumePrompt, composerDraftResetTokens, setComposerDraftResetTokens, switchingWorktrees, removingWorktreePaths, removalConfirmationPending, tabs, setTabs, projectTerminals, setProjectTerminals, setLastDockSide, lastDockSideRef, projectTerminalFocused, setProjectTerminalFocused, activeTabId, setActiveTabIdState, monoViewId, setMonoViewId, monoOverviewOpen, setMonoOverviewOpen, monoOverviewTab, setMonoOverviewTab, monoSettingsFor, setMonoSettingsFor, monoOverviewDocument, setMonoOverviewDocument, setMonoShownSession, onOpenMonoArtifact, monoChangesRequest, setMonoChangesRequest, monoActivity, setMonoActivity, monoShownSessionFocused, setMonoShownSessionFocused, shownMonoSessionId, shownMonoSessionIdRef, onShowMonoActivity, monoViewIdRef, monoViewRequest, closeMonoView, composerFocused, setComposerFocused, composerFocusToken, setComposerFocusToken, tabProjectsRef, projectOfTab, projectRailOpen, setProjectRailOpen, tourOpen, setTourOpen, onboardingOpen, finishOnboarding, startTourFromOnboarding, sessionSidebarOpen, setSessionSidebarOpen, sessionSidebarMaximized, setSessionSidebarMaximized, environmentOpen, setEnvironmentOpen, tabCloseScope, currentProjectDock, dockVisible, filesSearchOpen, setFilesSearchOpen, searchFocusToken, setSearchFocusToken, hubsViewOpen, setHubsViewOpen, searchViewOpen, setSearchViewOpen, searchViewFocusToken, setSearchViewFocusToken, searchReturnFocus, inboxViewOpen, setInboxViewOpen, linkedWorkItemPanels, setLinkedWorkItemPanels, linkedWorkItemPanelRequest, closeLinkedWorkItemPanel, inboxAskPortal, setInboxAskPortal, openingInboxSessions, notesViewOpen, setNotesViewOpen, canvasViewOpen, setCanvasViewOpen, libraryOpen, setLibraryOpen, tasksViewOpen, setTasksViewOpen, boardViewOpen, setBoardViewOpen, todos, automationsViewOpen, setAutomationsViewOpen, agentsViewOpen, setAgentsViewOpen, pluginsViewOpen, setPluginsViewOpen, usageViewOpen, setUsageViewOpen, importDialogOpen, setImportDialogOpen, activeAppView, inspectedWorkerId, setInspectedWorkerId, workerDetailRequest, setWorkerDetailRequest, subagentBesideRequest, orchestrationRuns, notesEnabled, canvasEnabled, collapsedProjectRailMode, setCollapsedProjectRailMode, sessionPanelHost, setSessionPanelHost, settingsOpen, setSettingsOpen, browserOverlayVisible, settingsReturnViewRef, updateNotice, setUpdateNotice, whatsNewVersion, setWhatsNewVersion, announcementVersion, feedbackContext, setFeedbackContext, monosEnabled, monosSnap, leaveCoveringMono, providerSignInRequest, setProviderSignInRequest, settingsSection, setSettingsSection, settingsAnchor, setSettingsAnchor, notificationProjectPath, setNotificationProjectPath, notificationSettingsRequest, setNotificationSettingsRequest, editorNavigation, setEditorNavigation, editorNavigationToken, filePickerOpen, setFilePickerOpen, filePickerInitialQuery, setFilePickerInitialQuery, filePickerResetToken, setFilePickerResetToken, dirtyFiles, setDirtyFiles, fileErrorCounts, setFileErrorCounts, history, setHistory, storedLinkedSessions, setStoredLinkedSessions, btwRequestsRef, loadedProjects, setLoadedProjects, historyErrors, linkedSessionUpdatesRef, linkedWorkItemActivityFetches, queueDispatchingRef, queueDispatchVersion, setQueueDispatchVersion, usageResumingRef, usageResetLookups, tabsRef, dirtyFilesRef, projectTerminalsRef, projectTerminalFocusedRef, activeTabIdRef, projectWorktree, workspacePins, tabWorkspace, tabWorktreeOf, navigationHandlers, workspaceNavigation, sessionNavigationEpoch, setActiveTabId, projectCwdRef, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, sessionNavigationIdsRef, filePickerOpenRef, whatsNewVersionRef, readProjectReturnMemory, tabVisitRef, tabVisitFromHistoryRef, tabVisitNav, turnGen, editedResends, persistenceQueue, persistence, lastPersisted, lastBoundProvider, lastPersistedUserBlock, sawInFlight, pendingPersist, removingSessionIds, loadedSessionCache, sessionLoads, sessionLoadEpochs, openingSessionIds, activeSessionPrefetch, transcriptPool, projectLocationSyncs, submitAfterProjectSyncRef, flushHarnessEvents, stopSessionForRemoval, sidebarCwdRef, persistSession, enqueueHarnessEvent, activeTab, active, monoViewSession, monoCovers, activeLinkedWorkItemPanel, sessionDefaults, sidebarCwd, setSidebarTabSelection, sidebarTab, setSidebarTab, historyFailed, historyPending, gitCwd, terminalCwd, explorerRootLabel, filesCwd, gitCwdRef, projectBranches, busySessionIds, approvalSessionIds, activeSessionId, activeSessionIdRef, activeSessionRecord, promptableSessions, unseenFinishedIds, hubSummaries, monoReplies, liveAgents, hiddenApprovalToasts, reminderNoticesHeight, setReminderNoticesHeight, harnessUpdateHeight, setHarnessUpdateHeight, loadProjectHistory, generalHistoryError, setGeneralHistoryAttempt, refreshHistory, activateTab, commitTabVisit, insertBeside, insertBesideActive };
 }
 
 export type useWorkspaceCoreOutput = ReturnType<typeof useWorkspaceCore>;

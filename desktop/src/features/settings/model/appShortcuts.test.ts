@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { resolveAppShortcut } from "./appShortcuts";
+import { isCanvasEditorFocused, resolveAppShortcut } from "./appShortcuts";
 import { saveKeybindingOverride } from "./settings";
 
 function key(partial: Partial<Parameters<typeof resolveAppShortcut>[0]>) {
@@ -46,6 +46,33 @@ describe("resolveAppShortcut", () => {
     expect(
       resolveAppShortcut(key({ key: "o", metaKey: true, shiftKey: true })),
     ).toBe("App: Notes");
+  });
+
+  it("resolves the Canvas toggle with Mod+Shift+E", () => {
+    expect(
+      resolveAppShortcut(key({ key: "e", metaKey: true, shiftKey: true })),
+    ).toBe("App: Canvas");
+    // Plain Mod+E must not toggle the Canvas view.
+    expect(resolveAppShortcut(key({ key: "e", metaKey: true }))).toBeNull();
+  });
+
+  it("yields workspace shortcuts while the Design Canvas editor is focused", () => {
+    const editorNode = {
+      closest: (selector: string) =>
+        selector === "[data-canvas-editor]" ? editorNode : null,
+    };
+    const elsewhere = { closest: () => null };
+    expect(isCanvasEditorFocused(editorNode, null)).toBe(true);
+    expect(isCanvasEditorFocused(elsewhere, editorNode)).toBe(true);
+    expect(isCanvasEditorFocused(elsewhere, elsewhere)).toBe(false);
+    expect(isCanvasEditorFocused(null, null)).toBe(false);
+  });
+
+  it("honours a disabled Canvas shortcut", () => {
+    saveKeybindingOverride("App: Canvas", { disabled: true });
+    expect(
+      resolveAppShortcut(key({ key: "e", metaKey: true, shiftKey: true })),
+    ).toBeNull();
   });
 
   it("resolves the default app chords", () => {

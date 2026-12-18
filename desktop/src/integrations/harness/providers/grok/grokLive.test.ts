@@ -25,6 +25,11 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
+const canvasMcp = vi.hoisted(() => ({ descriptor: vi.fn() }));
+vi.mock("../../../../features/canvas/model/canvasApi", () => ({
+  canvasMcpServer: canvasMcp.descriptor,
+}));
+
 const {
   compactGrokContext,
   sendGrokTurn,
@@ -90,6 +95,44 @@ describe("grok live turn sequence", () => {
   beforeEach(() => {
     sent.length = 0;
     spawnCalls.length = 0;
+    canvasMcp.descriptor.mockReset();
+  });
+
+  it("creates the session with the Design Canvas MCP server", async () => {
+    canvasMcp.descriptor.mockResolvedValue({
+      name: "vibegrid_canvas",
+      command: "/opt/VibeGrid",
+      args: ["canvas-mcp"],
+      env: { VIBEGRID_CANVAS_SESSION: "t-canvas" },
+    });
+    const turn = sendGrokTurn({
+      sessionId: "t-canvas",
+      cwd: "/repo",
+      model: "grok:grok-4.6",
+      runtimeMode: "supervised",
+      text: "design a landing page",
+      attachments: [],
+      onEvent: () => undefined,
+    });
+    await handshake();
+    const newSession = parse().find((m) => m.method === "session/new")!;
+    expect(newSession.params.mcpServers).toEqual([
+      {
+        name: "vibegrid_canvas",
+        command: "/opt/VibeGrid",
+        args: ["canvas-mcp"],
+        env: [{ name: "VIBEGRID_CANVAS_SESSION", value: "t-canvas" }],
+      },
+    ]);
+    await waitFor(
+      () => parse().some((m) => m.method === "session/prompt"),
+      "prompt",
+    );
+    reply(parse().find((m) => m.method === "session/prompt")!.id, {
+      stopReason: "end_turn",
+    });
+    await turn;
+    await stopGrokSession("t-canvas");
   });
 
   it("authenticates, selects the model, and prompts", async () => {

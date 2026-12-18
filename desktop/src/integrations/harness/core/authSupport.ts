@@ -93,7 +93,7 @@ export function latestTurnNeedsHarnessLogin(
 }
 
 /** Servers VibeGrid starts and authenticates itself; their failures stay visible. */
-const MANAGED_CODEX_MCP_SERVERS = new Set(["vibegrid_visual"]);
+const MANAGED_CODEX_MCP_SERVERS = new Set(["vibegrid_visual", "vibegrid_canvas"]);
 
 const USER_MCP_OAUTH_NOTICE =
   /^The (.+) MCP server requires OAuth reauthentication\. Run `codex mcp login (.+)`\.$/;

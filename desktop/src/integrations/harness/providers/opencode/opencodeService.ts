@@ -1,4 +1,6 @@
 import { registerBrowserSession } from "../../../../platform/tauri/browser";
+import { canvasRegisterSession } from "../../../../features/canvas/model/canvasApi";
+import { loadCanvasEnabled } from "../../../../features/settings/model/settings";
 import { execChild, type HarnessAccount } from "../../core/child";
 
 export type OpenCodeV2Service = {
@@ -99,6 +101,14 @@ export async function registerOpenCodeBrowser(
   } catch (error: unknown) {
     console.debug("[vibegrid] opencode browser registration", error);
     return;
+  }
+  if (loadCanvasEnabled()) {
+    try {
+      await canvasRegisterSession(sessionId, "opencode", cwd);
+    } catch (error: unknown) {
+      // The canvas entry is best effort; the turn still runs without it.
+      console.debug("[vibegrid] opencode canvas registration", error);
+    }
   }
   try {
     await runService(path, ["reload"], cwd, account);

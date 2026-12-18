@@ -106,7 +106,7 @@
   padding-left: 3px;
   font-family: var(--font-sans);
   font-size: 9px;
-  color: color-mix(in srgb, var(--color-content) 35%, transparent);
+  color: var(--color-content-muted);
 }
 .diff-review-hunk-columns > span {
   width: var(--diff-number-width);

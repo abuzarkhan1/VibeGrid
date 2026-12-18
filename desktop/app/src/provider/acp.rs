@@ -4,6 +4,21 @@
 use super::*;
 use std::collections::VecDeque;
 
+/// MCP servers handed to an ACP session: the native visual bridge and the
+/// Design Canvas bridge, whichever are configured for this turn.
+fn acp_mcp_servers(environment: &HashMap<String, String>) -> Value {
+    let mut servers = Vec::new();
+    for value in [
+        crate::visual_bridge::acp_servers(environment),
+        crate::canvas::bridge::acp_servers(environment),
+    ] {
+        if let Value::Array(items) = value {
+            servers.extend(items);
+        }
+    }
+    Value::Array(servers)
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Stage {
     #[default]
@@ -241,7 +256,7 @@ impl Protocol {
         self.acp_send(Stage::Initialize, "initialize", params, stdin)
     }
     fn acp_session(&mut self, stdin: &mut impl Write) -> Result<(), String> {
-        let mut params = json!({"cwd":self.request.cwd,"mcpServers":crate::visual_bridge::acp_servers(&self.request.settings.environment)});
+        let mut params = json!({"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(&self.request.settings.environment)});
         if let Some(id) = &self.request.provider_id {
             params["sessionId"] = id.clone().into();
             if matches!(self.request.kind, Kind::Grok | Kind::Fx | Kind::Antigravity) {
@@ -255,7 +270,7 @@ impl Protocol {
         self.acp_new(stdin)
     }
     fn acp_new(&mut self, stdin: &mut impl Write) -> Result<(), String> {
-        let mut params = json!({"cwd":self.request.cwd,"mcpServers":crate::visual_bridge::acp_servers(&self.request.settings.environment)});
+        let mut params = json!({"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(&self.request.settings.environment)});
         if self.request.kind == Kind::Grok {
             if self.request.settings.access == AccessMode::FullAccess {
                 params["_meta"] = json!({"yoloMode":true});
@@ -603,7 +618,7 @@ impl Protocol {
                 return self.acp_session(stdin);
             }
             Stage::Resume if !(kind == Kind::Antigravity && timed_out) => {
-                return self.acp_send(Stage::Load, "session/load", json!({"sessionId":self.request.provider_id,"cwd":self.request.cwd,"mcpServers":crate::visual_bridge::acp_servers(&self.request.settings.environment)}), stdin);
+                return self.acp_send(Stage::Load, "session/load", json!({"sessionId":self.request.provider_id,"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(&self.request.settings.environment)}), stdin);
             }
             Stage::Load => {
                 let lower = detail.to_lowercase();

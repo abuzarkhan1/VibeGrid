@@ -5,6 +5,8 @@ import {
   type JsonRpcMessage,
 } from "./jsonRpc";
 import { browserMcpServer } from "../../../platform/tauri/browser";
+import { canvasMcpServer } from "../../../features/canvas/model/canvasApi";
+import { loadCanvasEnabled } from "../../../features/settings/model/settings";
 
 export type { JsonRpcMessage };
 
@@ -25,10 +27,25 @@ export type AcpMcpServer = {
 export async function acpBrowserServers(
   sessionId: string,
 ): Promise<AcpMcpServer[]> {
+  const servers: AcpMcpServer[] = [];
   try {
     const server = await browserMcpServer(sessionId);
-    return [
-      {
+    servers.push({
+      name: server.name,
+      command: server.command,
+      args: server.args,
+      env: Object.entries(server.env).map(([name, value]) => ({
+        name,
+        value,
+      })),
+    });
+  } catch {
+    // The session starts without the browser when the bridge is down.
+  }
+  if (loadCanvasEnabled()) {
+    try {
+      const server = await canvasMcpServer(sessionId);
+      servers.push({
         name: server.name,
         command: server.command,
         args: server.args,
@@ -36,11 +53,12 @@ export async function acpBrowserServers(
           name,
           value,
         })),
-      },
-    ];
-  } catch {
-    return [];
+      });
+    } catch {
+      // The canvas tools fall back to the session environment CLI when absent.
+    }
   }
+  return servers;
 }
 
 export type AcpHandlers = {

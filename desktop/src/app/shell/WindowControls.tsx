@@ -2,6 +2,14 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "../../shared/ui/icons";
 import { useEffect, useState } from "react";
 
+function currentWindow() {
+  try {
+    return getCurrentWindow();
+  } catch {
+    return null;
+  }
+}
+
 export function WindowControls() {
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -9,7 +17,8 @@ export function WindowControls() {
     let unlisten: (() => void) | undefined;
     let mounted = true;
 
-    const win = getCurrentWindow();
+    const win = currentWindow();
+    if (!win) return;
     void win.isMaximized().then((max) => {
       if (mounted) setIsMaximized(max);
     }).catch(() => {});
@@ -35,19 +44,19 @@ export function WindowControls() {
 
   const handleMinimize = () => {
     try {
-      void getCurrentWindow().minimize();
+      void currentWindow()?.minimize();
     } catch {}
   };
 
   const handleToggleMaximize = () => {
     try {
-      void getCurrentWindow().toggleMaximize();
+      void currentWindow()?.toggleMaximize();
     } catch {}
   };
 
   const handleClose = () => {
     try {
-      void getCurrentWindow().close();
+      void currentWindow()?.close();
     } catch {}
   };
 

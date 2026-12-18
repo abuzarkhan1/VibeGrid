@@ -193,6 +193,45 @@ impl CheckpointStore {
         Ok(())
     }
 
+    /// Captures the pre-export state of `paths` for a canvas workspace export
+    /// under `session_id`. Returns `false` when the folder has no git HEAD
+    /// (nothing is captured and the export still proceeds).
+    pub fn checkpoint_before_export(
+        &self,
+        session_id: &str,
+        cwd: &str,
+        paths: &[String],
+    ) -> Result<bool, String> {
+        validate_id(session_id, "session")?;
+        if paths.is_empty() {
+            return Ok(false);
+        }
+        self.exclusive(|store| {
+            let root = project_root(cwd)?;
+            if git_head(&root).is_err() {
+                return Ok(false);
+            }
+            store.ensure(session_id, cwd)?;
+            store.prepare(session_id, cwd, paths)?;
+            Ok(true)
+        })
+    }
+
+    /// Records the post-export state of `paths` so the session review can show
+    /// and undo the exported files.
+    pub fn checkpoint_after_export(
+        &self,
+        session_id: &str,
+        cwd: &str,
+        paths: &[String],
+    ) -> Result<(), String> {
+        validate_id(session_id, "session")?;
+        if paths.is_empty() {
+            return Ok(());
+        }
+        self.exclusive(|store| store.capture(session_id, cwd, paths))
+    }
+
     fn status(&self, session_id: &str, cwd: &str) -> Result<CheckpointStatus, String> {
         if let Some(status) = self.turn_status(session_id, cwd)? {
             return Ok(status);

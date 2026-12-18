@@ -17,6 +17,12 @@ pub mod browser_lifecycle_runtime_proof;
 #[cfg(all(target_os = "macos", feature = "runtime-proof"))]
 pub mod browser_runtime_proof;
 mod browser_vault;
+mod canvas;
+mod canvas_bridge;
+mod canvas_locks;
+mod canvas_store;
+#[cfg(feature = "runtime-proof")]
+pub mod canvas_worker_runtime_proof;
 mod chat_background;
 mod chat_workspace;
 mod checkpoint;
@@ -322,6 +328,9 @@ pub fn run() {
         .register_uri_scheme_protocol(artifacts::HTML_SCHEME, |ctx, request| {
             artifacts::serve_html(ctx.app_handle(), &request)
         })
+        .register_uri_scheme_protocol(canvas::CANVAS_SCHEME, |ctx, request| {
+            canvas::serve_asset(ctx.app_handle(), &request)
+        })
         .manage(app_update::AppUpdate::default())
         .manage(harness::HarnessHost::new())
         .manage(pty::PtyHost::new())
@@ -329,6 +338,11 @@ pub fn run() {
         .manage(remote::RemoteConnections::default())
         .manage(window_transfer::WindowTransferState::new())
         .manage(keep_awake::KeepAwakeState::default())
+        .manage(canvas::RenderHub::default())
+        .manage(canvas_locks::CanvasWorkLocks::default())
+        .manage(canvas::ChatSelectionStore::default())
+        .manage(canvas_bridge::CanvasBridgeHost::default())
+        .manage(canvas_bridge::CanvasQaSettings::default())
         .setup(|app| {
             #[cfg(any(unix, windows))]
             app.state::<pty::PtyHost>()
@@ -597,6 +611,8 @@ pub fn run() {
             pasteboard::clipboard_file_paths,
             pasteboard::clipboard_image,
             pasteboard::copy_file_to_clipboard,
+            pasteboard::copy_image_to_clipboard,
+            pasteboard::copy_text_to_clipboard,
             fs::clone_repo,
             fs::read_file_preview,
             fs::stat_files,
@@ -768,6 +784,39 @@ pub fn run() {
             artifacts::artifacts_get,
             artifacts::artifacts_upsert,
             artifacts::artifacts_delete,
+            canvas::canvas_list,
+            canvas::canvas_get,
+            canvas::canvas_create,
+            canvas::canvas_create_folder,
+            canvas::canvas_update,
+            canvas::canvas_delete,
+            canvas::canvas_set_variables,
+            canvas::canvas_duplicate,
+            canvas::canvas_change_pages,
+            canvas::canvas_bind_chat,
+            canvas::canvas_layout,
+            canvas::canvas_put_frame,
+            canvas::canvas_edit_layers,
+            canvas::canvas_read_code,
+            canvas::canvas_export_to_workspace,
+            canvas::canvas_restore_frames,
+            canvas::canvas_change_comments,
+            canvas::canvas_import_image,
+            canvas::canvas_font_catalog,
+            canvas::canvas_add_font,
+            canvas::canvas_get_asset,
+            canvas::canvas_copy_assets,
+            canvas::canvas_turn_activity,
+            canvas::canvas_turn_visual,
+            canvas::canvas_restore_turn,
+            canvas::canvas_submit_render,
+            canvas::canvas_render_worker_ready,
+            canvas::canvas_set_chat_selection,
+            canvas_bridge::canvas_bridge_start,
+            canvas_bridge::canvas_bridge_stop,
+            canvas_bridge::canvas_mcp_server,
+            canvas_bridge::canvas_register_session,
+            canvas_bridge::canvas_set_qa_strict,
             notes::notes_delete,
             notes::notes_save_image,
             notes::notes_image_path,
@@ -981,6 +1030,7 @@ pub fn run() {
                 browser::mcp::remove_all_configs(&host);
                 host.clear_rendezvous();
             }
+            canvas_bridge::shutdown(handle);
             reap_harness_children(handle);
             telemetry::mark_process_clean_exit(handle);
         }

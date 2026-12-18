@@ -22,6 +22,11 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
+const canvasMcp = vi.hoisted(() => ({ descriptor: vi.fn() }));
+vi.mock("../../../../features/canvas/model/canvasApi", () => ({
+  canvasMcpServer: canvasMcp.descriptor,
+}));
+
 const { sendFxTurn, stopFxSession } = await import("./fx");
 import type { HarnessEvent } from "../../core/types";
 
@@ -51,6 +56,66 @@ const waitFor = async (pred: () => boolean, label: string) => {
 describe("fx live turn sequence", () => {
   beforeEach(() => {
     sent.length = 0;
+    canvasMcp.descriptor.mockReset();
+  });
+
+  it("creates the session with the Design Canvas MCP server", async () => {
+    canvasMcp.descriptor.mockResolvedValue({
+      name: "vibegrid_canvas",
+      command: "/opt/VibeGrid",
+      args: ["canvas-mcp"],
+      env: { VIBEGRID_CANVAS_SESSION: "t-canvas" },
+    });
+    const turn = sendFxTurn({
+      sessionId: "t-canvas",
+      cwd: "/repo",
+      model: "fx:zai/glm-5.2",
+      modelSettings: {},
+      runtimeMode: "supervised",
+      text: "design a dashboard",
+      attachments: [],
+      onEvent: () => undefined,
+    } as never);
+    await waitFor(
+      () => parse().some((m) => m.method === "initialize"),
+      "initialize",
+    );
+    reply(parse().find((m) => m.method === "initialize")!.id, {
+      protocolVersion: 1,
+    });
+    await waitFor(
+      () => parse().some((m) => m.method === "session/new"),
+      "session/new",
+    );
+    const newSession = parse().find((m) => m.method === "session/new")!;
+    expect(newSession.params.mcpServers).toEqual([
+      {
+        name: "vibegrid_canvas",
+        command: "/opt/VibeGrid",
+        args: ["canvas-mcp"],
+        env: [{ name: "VIBEGRID_CANVAS_SESSION", value: "t-canvas" }],
+      },
+    ]);
+    reply(newSession.id, {
+      sessionId: "S-canvas",
+      configOptions: [
+        { id: "model", category: "model", currentValue: "zai/glm-5.2" },
+      ],
+    });
+    await waitFor(
+      () => parse().some((m) => m.method === "session/set_mode"),
+      "set_mode",
+    );
+    reply(parse().find((m) => m.method === "session/set_mode")!.id, {});
+    await waitFor(
+      () => parse().some((m) => m.method === "session/prompt"),
+      "prompt",
+    );
+    reply(parse().find((m) => m.method === "session/prompt")!.id, {
+      stopReason: "end_turn",
+    });
+    await turn;
+    await stopFxSession("t-canvas");
   });
 
   it("auto-approves a permission request instead of blocking the turn", async () => {

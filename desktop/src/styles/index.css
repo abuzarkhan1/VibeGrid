@@ -375,7 +375,7 @@ html.theme-light {
   --color-state-done: #10b981;
   --color-state-danger: #ef4444;
   --color-state-modified: #d97706;
-  --color-skill: #751ed9;
+  --color-skill: #6a1bc2;
   --color-mention: #c74614;
   --color-border: color-mix(in srgb, var(--color-content) 5%, transparent);
   --color-chrome: #e9e6de;
@@ -394,8 +394,8 @@ html.theme-light {
   --selection-strong-strength: 7%;
   --selection-hover-strength: 9%;
   --selection-emphasis-strength: 12%;
-  --color-diff-add-fg: #00772e;
-  --color-diff-del-fg: #b82622;
+  --color-diff-add-fg: #005f24;
+  --color-diff-del-fg: #9e1b18;
   --color-diff-add-bg: color-mix(
     in srgb,
     var(--color-diff-add) 15%,
@@ -4347,4 +4347,57 @@ html.theme-glass :is(.user-message-bubble, .agent-chat-user-bubble) {
     var(--color-content) 10%,
     var(--color-background-base)
   );
+}
+
+/* Design Canvas surface tokens: a fixed selection blue for selection outlines,
+   handles, the size badge and the marquee (kept the same in both themes and
+   apart from any user accent, because it sits on the user's own frame
+   content), its hover tint for the layer under the pointer, a muted canvas
+   backdrop that keeps white frames legible, the agent presence colour, and
+   the pin scale that keeps comment pins readable at low zoom. */
+:root {
+  --canvas-accent: #1e66f5;
+  --canvas-hover: color-mix(in srgb, var(--canvas-accent) 14%, transparent);
+  --canvas-measure: #525252;
+  --canvas-backdrop: color-mix(
+    in srgb,
+    var(--color-background-base) 96%,
+    var(--color-content)
+  );
+  --canvas-agent: var(--color-usage-accent);
+  --canvas-pin-scale: 1;
+  --canvas-comment-cursor: crosshair;
+}
+/* The floating toolbar fades out while a canvas gesture drags so it never
+   covers the layer under the pointer. */
+[data-canvas-viewport][data-canvas-dragging] [data-canvas-toolbar] {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-canvas-toolbar] {
+    transition: none !important;
+  }
+}
+@keyframes canvas-agent-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes canvas-agent-rain {
+  0% {
+    opacity: 0;
+    transform: translateY(-1px);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(1px);
+  }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRelativeAgo } from "./relativeTime";
+import { formatRelativeAgo, formatRelativeCompact } from "./relativeTime";
 
 const NOW = 1_700_000_000_000;
 const SECOND = 1_000;
@@ -40,5 +40,30 @@ describe("formatRelativeAgo", () => {
       day: "numeric",
     }).format(new Date(value));
     expect(formatRelativeAgo(value, NOW)).toBe(expected);
+  });
+});
+
+describe("formatRelativeCompact", () => {
+  it("returns nothing for missing timestamps", () => {
+    expect(formatRelativeCompact(0, NOW)).toBe("");
+    expect(formatRelativeCompact(Number.NaN, NOW)).toBe("");
+    expect(formatRelativeCompact(-5, NOW)).toBe("");
+  });
+
+  it("collapses the last minute into now", () => {
+    expect(formatRelativeCompact(NOW - 30 * SECOND, NOW)).toBe("now");
+  });
+
+  it("uses single units for minutes, hours and days", () => {
+    expect(formatRelativeCompact(NOW - 5 * MINUTE, NOW)).toBe("5m");
+    expect(formatRelativeCompact(NOW - 3 * HOUR - 15 * MINUTE, NOW)).toBe("3h");
+    expect(formatRelativeCompact(NOW - 2 * DAY, NOW)).toBe("2d");
+  });
+
+  it("counts weeks, months and years", () => {
+    expect(formatRelativeCompact(NOW - 10 * DAY, NOW)).toBe("1w");
+    expect(formatRelativeCompact(NOW - 20 * DAY, NOW)).toBe("2w");
+    expect(formatRelativeCompact(NOW - 75 * DAY, NOW)).toBe("2mo");
+    expect(formatRelativeCompact(NOW - 400 * DAY, NOW)).toBe("1y");
   });
 });

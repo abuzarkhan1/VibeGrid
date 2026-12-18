@@ -40,6 +40,10 @@ required-features = ["runtime-proof"]
 name = "computer_use_runtime_proof"
 required-features = ["runtime-proof"]
 
+[[example]]
+name = "canvas_worker_runtime_proof"
+required-features = ["runtime-proof"]
+
 # The harness-facing half of the integrated browser: MCP over stdio plus the
 # CLI fallback, shipped beside the app by the bundle step.
 [[bin]]

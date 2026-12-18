@@ -56,6 +56,7 @@ impl SessionStore {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
             .map_err(|e| e.to_string())?;
         migrate(&conn).map_err(|e| e.to_string())?;
+        crate::canvas_store::prune_orphan_blobs(&conn).map_err(|error| error.to_string())?;
         crate::worktrees::reconcile_removals(&conn)?;
         let read_conn = Connection::open(&path).map_err(|e| e.to_string())?;
         read_conn
@@ -1415,6 +1416,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     crate::usage::ensure_schema(conn)?;
     ensure_orchestration_history(conn)?;
     crate::vibe_transcript::ensure_tables(conn)?;
+    crate::canvas_store::ensure_canvas_tables(conn)?;
     Ok(())
 }
 

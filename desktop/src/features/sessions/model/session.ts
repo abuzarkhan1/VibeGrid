@@ -406,6 +406,8 @@ export type Block = {
   noteCard?: NoteCardMeta;
   /** Saved artifacts attached to this turn; their bodies live outside chat. */
   artifactCards?: import("../../artifacts/artifacts").ArtifactCard[];
+  /** Design Canvas turn cards: restore points created by agent writes. */
+  canvasCards?: import("../../canvas/model/types").CanvasTurnHistoryCard[];
   /** Exact CI repair instructions and evidence supplied with this user turn. */
   ciContext?: string;
   /** Mid-turn interjection chrome; system blocks only. Body lives in text. */

@@ -291,3 +291,130 @@ test("workspace and Settings meet WCAG A/AA in both themes and restore focus", a
   await expectNoViolations(page, "Settings (light)");
   await closeSettings();
 });
+
+test("Design Canvas editor meets WCAG A/AA in both themes", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/tests/browser/canvas-editor-keys.html");
+  await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toBeVisible();
+  await page.locator('[data-canvas-frame-row="frame-1"]').click();
+  await expect(page.locator('[data-canvas-layer-row="card"]')).toBeVisible();
+  await page.locator('[data-canvas-layer-row="card"]').click();
+  await expect(
+    page.locator('[data-canvas-layer-row="card"]'),
+  ).toHaveAttribute("data-canvas-layer-selected", "");
+  if ((await page.locator("[data-canvas-inspector]").count()) === 0) {
+    await page.locator("[data-canvas-inspector-toggle]").click();
+  }
+  await expect(page.locator("[data-canvas-inspector]")).toBeVisible();
+  await settle(page);
+  await expectNoViolations(page, "Design Canvas editor (dark)");
+
+  await page.locator("[data-canvas-export-open]").click();
+  const dialog = page.getByRole("dialog", { name: "Export" });
+  await expect(dialog).toBeVisible();
+  await settle(page);
+  await expectNoViolations(page, "Design Canvas export dialog (dark)");
+
+  await page.evaluate(() =>
+    document.documentElement.classList.add("theme-light"),
+  );
+  await settle(page);
+  await expectNoViolations(page, "Design Canvas export dialog (light)");
+  await dialog.getByRole("button", { name: "Close export dialog" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expectNoViolations(page, "Design Canvas editor (light)");
+});
+
+test("Design Canvas turn cards meet WCAG A/AA", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/tests/browser/canvas-turn-visual.html");
+  const toggle = page.locator("[data-canvas-turn-visual-toggle]").first();
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await expect(
+    page.locator("[data-canvas-turn-visual-panel]").first(),
+  ).toBeVisible();
+  await settle(page);
+  await expectNoViolations(page, "Design Canvas turn cards (dark)");
+
+  await page.evaluate(() =>
+    document.documentElement.classList.add("theme-light"),
+  );
+  await settle(page);
+  await expectNoViolations(page, "Design Canvas turn cards (light)");
+});
+
+test("Design Canvas editor is operable by keyboard alone", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/canvas-editor-keys.html");
+  await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toBeVisible();
+
+  // Every toolbar button exposes an accessible name.
+  const unnamed = await page.evaluate(() => {
+    const toolbar = document.querySelector("[data-canvas-toolbar]");
+    if (!toolbar) return ["missing toolbar"];
+    const missing: string[] = [];
+    for (const button of toolbar.querySelectorAll("button")) {
+      const name = (
+        button.getAttribute("aria-label") ||
+        button.textContent ||
+        ""
+      ).trim();
+      if (!name) missing.push(button.outerHTML.slice(0, 80));
+    }
+    return missing;
+  });
+  expect(unnamed).toEqual([]);
+
+  // The viewport is focusable and labelled.
+  const viewport = page.locator("[data-canvas-viewport]");
+  await expect(viewport).toHaveAttribute("tabindex", "0");
+  expect(await viewport.getAttribute("aria-label")).toBeTruthy();
+
+  // Tab from the viewport reaches a labelled toolbar control.
+  await viewport.focus();
+  let reachedToolbar = false;
+  for (let index = 0; index < 60; index += 1) {
+    await page.keyboard.press("Tab");
+    const focused = await page.evaluate(() => {
+      const active = document.activeElement;
+      if (!active) return null;
+      return {
+        inToolbar: Boolean(active.closest("[data-canvas-toolbar]")),
+        name: (
+          active.getAttribute("aria-label") ||
+          active.textContent ||
+          ""
+        ).trim(),
+      };
+    });
+    if (focused?.inToolbar) {
+      reachedToolbar = true;
+      expect(focused.name.length).toBeGreaterThan(0);
+      break;
+    }
+  }
+  expect(reachedToolbar).toBe(true);
+
+  // The layers panel is reachable and arrow keys move through the tree.
+  await page.locator('[data-canvas-frame-row="frame-1"]').click();
+  const layersPanel = page.locator("[data-canvas-layers-panel]");
+  const firstRow = layersPanel.locator("[data-canvas-layer-row]").first();
+  await expect(firstRow).toBeVisible();
+  await firstRow.focus();
+  const before = await firstRow.getAttribute("data-canvas-layer-row");
+  await page.keyboard.press("ArrowDown");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        return active?.getAttribute("data-canvas-layer-row") ?? null;
+      }),
+    )
+    .not.toBe(before);
+});

@@ -24,9 +24,30 @@ const APP_SHORTCUTS: [string, string, boolean][] = [
   ["App: Find in Files", "f", true],
   ["App: Inbox", "i", true],
   ["App: Notes", "o", true],
+  ["App: Canvas", "e", true],
 ];
 
 const APP_COMMANDS = new Set(APP_SHORTCUTS.map(([command]) => command));
+
+function insideCanvasEditor(node: unknown): boolean {
+  const closest = (node as { closest?: (selector: string) => unknown } | null)
+    ?.closest;
+  if (typeof closest !== "function") return false;
+  return Boolean(closest.call(node, "[data-canvas-editor]"));
+}
+
+/**
+ * Whether a key press belongs to the focused Design Canvas editor rather than
+ * to workspace tab chords or app shortcuts. The canvas has its own key map and
+ * claims chords such as Mod+Shift+E (export) while it holds focus, so the
+ * workspace handler must step aside instead of firing an app command first.
+ */
+export function isCanvasEditorFocused(
+  target: unknown,
+  activeElement: unknown,
+): boolean {
+  return insideCanvasEditor(target) || insideCanvasEditor(activeElement);
+}
 
 /**
  * Which app command a key press should run, or null. Ignores the event during

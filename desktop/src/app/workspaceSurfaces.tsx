@@ -60,6 +60,13 @@ export const BoardView = lazySurface(
   },
   { suspense: false },
 );
+export const CanvasView = lazySurface(
+  async () => {
+    const module = await import("../features/canvas/ui/CanvasLibraryView");
+    return { default: module.CanvasView };
+  },
+  { suspense: false },
+);
 export const UsageView = lazySurface(
   async () => {
     const module = await import("../features/usage/ui/UsageView");

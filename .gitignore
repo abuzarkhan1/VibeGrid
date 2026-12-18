@@ -61,6 +61,7 @@ Desktop.ini
 
 # Local agent tooling and generated OpenCode MCP config
 /.perch/
+/.workbuddy-ai/
 /desktop/src-tauri/opencode.json
 
 # Generated image scratch (mockups and screenshots, not app assets)

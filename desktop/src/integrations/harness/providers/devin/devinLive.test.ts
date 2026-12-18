@@ -40,6 +40,11 @@ vi.mock("../../../../platform/tauri/fs", () => ({
   homeDir: async () => "/home/me",
 }));
 
+const canvasMcp = vi.hoisted(() => ({ descriptor: vi.fn() }));
+vi.mock("../../../../features/canvas/model/canvasApi", () => ({
+  canvasMcpServer: canvasMcp.descriptor,
+}));
+
 const {
   bindDevinSession,
   cancelDevinTurn,
@@ -139,6 +144,36 @@ describe("Devin live ACP sequence", () => {
     children.killed = 0;
     children.askEdits.length = 0;
     children.accounts.length = 0;
+    canvasMcp.descriptor.mockReset();
+  });
+
+  it("creates the session with the Design Canvas MCP server", async () => {
+    canvasMcp.descriptor.mockResolvedValue({
+      name: "vibegrid_canvas",
+      command: "/opt/VibeGrid",
+      args: ["canvas-mcp"],
+      env: { VIBEGRID_CANVAS_SESSION: "devin-canvas" },
+    });
+    const turn = sendDevinTurn({
+      sessionId: "devin-canvas",
+      cwd: "/repo",
+      model: "devin:glm-5-2",
+      runtimeMode: "auto",
+      text: "design a settings page",
+      onEvent: () => undefined,
+    });
+    await startSession();
+    expect(request("session/new")!.params.mcpServers).toEqual([
+      {
+        name: "vibegrid_canvas",
+        command: "/opt/VibeGrid",
+        args: ["canvas-mcp"],
+        env: [{ name: "VIBEGRID_CANVAS_SESSION", value: "devin-canvas" }],
+      },
+    ]);
+    await answer("session/set_mode", {});
+    await answer("session/prompt", { stopReason: "end_turn" });
+    await turn;
   });
 
   it("spawns the ACP child under the session's provider account", async () => {

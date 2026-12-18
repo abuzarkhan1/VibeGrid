@@ -2,7 +2,7 @@ import { nativeModelId } from "../../../../features/sessions/model/models";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { throwIfTurnAborted } from "../turnCancellation";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
-import { AcpClient, type AcpHandlers } from "../../core/acp";
+import { AcpClient, acpBrowserServers, type AcpHandlers } from "../../core/acp";
 import {
   killChild,
   resolveFxBinary,
@@ -298,6 +298,11 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     }
     throwIfTurnAborted(input.signal);
 
+    // Browser + Design Canvas MCP servers ride in with the session so no
+    // project file or token leaves the app.
+    const mcpServers = await acpBrowserServers(input.sessionId);
+    throwIfTurnAborted(input.signal);
+
     let setup: SessionSetupResult | undefined;
     let acpSessionId: string | undefined;
     let didLoad = false;
@@ -306,7 +311,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
       try {
         setup = await acp.request<SessionSetupResult>(
           "session/resume",
-          { sessionId: resume.acpSessionId },
+          { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers },
           SESSION_TIMEOUT_MS,
         );
         throwIfTurnAborted(input.signal);
@@ -321,7 +326,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
             {
               sessionId: resume.acpSessionId,
               cwd: input.cwd,
-              mcpServers: [],
+              mcpServers,
             },
             SESSION_TIMEOUT_MS,
           );
@@ -342,7 +347,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     if (!acpSessionId) {
       setup = await acp.request<SessionSetupResult>(
         "session/new",
-        { cwd: input.cwd, mcpServers: [] },
+        { cwd: input.cwd, mcpServers },
         SESSION_TIMEOUT_MS,
       );
       throwIfTurnAborted(input.signal);

@@ -1,17 +1,18 @@
 import { trackFeature, trackFeatureAction } from "../../features/telemetry/telemetry";
+import { subscribeCanvasPaneRequest } from "../../features/canvas/model/canvasEvents";
 import { resumeVibeUsageLimit } from "../../features/vibes/model/vibeUsageLimit";
 import { enqueueVibeMessage } from "../../features/vibes/model/vibeMessaging";
 import { rebaseCiRepairs } from "../../features/inbox/model/ciRepairTracking";
 import { orchestrator, type ControlOutcome } from "../../features/orchestration/model/orchestration";
 import { flushSync } from "react-dom";
 import { ask, message } from "@tauri-apps/plugin-dialog";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import type { WorktreeFocus } from "../../features/source-control/model/worktreeFocus";
 import { listWorktrees, sessionInWorktree, type Worktree } from "../../features/source-control/model/worktrees";
 import { loadProjectSidebarTab } from "../../features/settings/model/projectSidebarTab";
 import { notifyGitChanged, pickFolders } from "../../platform/tauri/fs";
 import { invalidateProjectFiles, rememberOpenedFile, resolveFileOpenRequest } from "../../features/files/model/fileIndex";
-import { findSurfacePane, isFilesystemTab, leafIds, neighborLeafId, newEditorWorkspaceTab, newFileTab, newPlanTab, newTab, openEditorTab, pinEditorFile, openWorkspaceFile, setSplitRatio, surfacePanes, addBrowserTab, activateBrowserTab, closeBrowserPane, closeBrowserTab, updateBrowserTab, withSurfacePanes, type BrowserPane, type BrowserTabPatch, type FocusDir } from "../../features/workspace/model/layout";
+import { findSurfacePane, isFilesystemTab, leafIds, neighborLeafId, newEditorWorkspaceTab, newFileTab, newPlanTab, newTab, openEditorTab, pinEditorFile, openWorkspaceFile, setSplitRatio, surfacePanes, addBrowserTab, activateBrowserTab, closeBrowserPane, closeBrowserTab, closeCanvasPane, openCanvasPane, updateBrowserTab, withSurfacePanes, type BrowserPane, type BrowserTabPatch, type FocusDir } from "../../features/workspace/model/layout";
 import { removeTabFromGroup, tabGroupProject } from "../../features/workspace/model/tabGroups";
 import { cancelHarnessTurn, forgetHarnessSession } from "../../integrations/harness";
 import { isPreparingHandoff, planComposerSwitch, sessionChildHarnesses } from "../../features/sessions/model/handoff";
@@ -39,7 +40,7 @@ import { loadSessionFolders, placeSessionInFolder, saveSessionFolders, type Sess
 import { rememberRemotePendingWorktree, rememberRemoteSession, remotePendingWorktree, remoteSessionFor } from "../../features/connections/model/connections";
 import { remoteSessionActions } from "../../features/connections/model/remoteSessionActions";
 import { remoteProjectFor } from "../../features/connections/model/remoteProjects";
-import { loadFileTabMode } from "../../features/settings/model/settings";
+import { loadCanvasEnabled, loadFileTabMode } from "../../features/settings/model/settings";
 import { mergeProjectHistorySummary, summaryFromSession } from "../../features/sessions/data/sessionHistory";
 import { isBlankSession } from "../../features/projects/model/projectReturn";
 import { planProjectOpenRun, type ProjectOpenStep } from "../../features/projects/model/projectOpenRun";
@@ -50,7 +51,7 @@ import type { useWorkspaceTabsOutput } from "./useWorkspaceTabs";
 import type { useWorkspaceFilesOutput } from "./useWorkspaceFiles";
 
 export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput) {
-  const { activeTabIdRef, tabsRef, sessionsRef, projectTerminalFocusedRef, monoViewIdRef, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, filePickerOpenRef, whatsNewVersionRef, onArchiveHistorySession, setHistory, history, invalidateLoadedSession, loadedSessionCache, setSessions, setStoredLinkedSessions, setLinkedWorkItemPanels, refreshHistory, sidebarCwd, onRemoveHistorySession, closeMonoView, lastMonoIdRef, activeTab, onFocusPane, setTabs, setProjectCwd, setRecents, appendTab, setActiveTabId, setComposerFocused, projectOfTab, persistSession, removingSessionIds, switchingWorktrees, removingWorktreePaths, pendingPersist, workspacePins, navigationHandlers, activateTab, setActiveTabIdState, createWorkspaceTab, sidebarCwdRef, workspaceNavigation, readProjectReturnMemory, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, insertBeside, projectCwdRef, setSidebarTabSelection, sessionLoads, turnGen, lastPersisted, activeTabId, setDirtyFiles, setProjectTerminals, setLoadedProjects, projectTerminalsRef, gitCwdRef, openSurfaceTabFromFleet, setProjectTerminalFocused, editorNavigationToken, setEditorNavigation, insertBesideActive, setFileErrorCounts, lastPersistedUserBlock } = input;
+  const { activeTabIdRef, tabsRef, sessionsRef, projectTerminalFocusedRef, monoViewIdRef, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, filePickerOpenRef, whatsNewVersionRef, onArchiveHistorySession, setHistory, history, invalidateLoadedSession, loadedSessionCache, setSessions, setStoredLinkedSessions, setLinkedWorkItemPanels, refreshHistory, sidebarCwd, onRemoveHistorySession, closeMonoView, lastMonoIdRef, activeTab, onFocusPane, setTabs, setProjectCwd, setRecents, appendTab, setActiveTabId, setComposerFocused, projectOfTab, persistSession, removingSessionIds, switchingWorktrees, removingWorktreePaths, pendingPersist, workspacePins, navigationHandlers, activateTab, setActiveTabIdState, createWorkspaceTab, sidebarCwdRef, workspaceNavigation, readProjectReturnMemory, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, insertBeside, projectCwdRef, setSidebarTabSelection, sessionLoads, turnGen, lastPersisted, activeTabId, setDirtyFiles, setProjectTerminals, setLoadedProjects, projectTerminalsRef, gitCwdRef, openSurfaceTabFromFleet, setProjectTerminalFocused, editorNavigationToken, setEditorNavigation, insertBesideActive, setFileErrorCounts, lastPersistedUserBlock } = input;
 
 
   const onArchiveFocusedSession = useCallback(
@@ -68,6 +69,7 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
             searchViewOpenRef.current ||
             inboxViewOpenRef.current ||
             notesViewOpenRef.current ||
+            canvasViewOpenRef.current ||
             tasksViewOpenRef.current ||
             boardViewOpenRef.current ||
             automationsViewOpenRef.current ||
@@ -667,6 +669,7 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
+      setCanvasViewOpen(false);
       setAutomationsViewOpen(false);
       setAgentsViewOpen(false);
       setTasksViewOpen(false);
@@ -1234,6 +1237,68 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     );
   }, []);
 
+  const onCloseCanvasPane = useCallback((paneId: string) => {
+    setTabs((prev) =>
+      prev.flatMap((tab) => {
+        if (!(tab.canvasPanes ?? []).some((pane) => pane.id === paneId)) {
+          return [tab];
+        }
+        const next = closeCanvasPane(tab, paneId);
+        return next ? [next] : [];
+      }),
+    );
+  }, []);
+
+  // Agent writes ask for a canvas pane beside the chat. An existing pane for
+  // the same work is focused (and moved to the requested page) instead of
+  // opening a duplicate.
+  const onOpenCanvasPane = useCallback(
+    (request: { workId: string; pageId?: string; threadId?: string }) => {
+      if (!request.workId || !loadCanvasEnabled()) return;
+      setTabs((prev) => {
+        const tabId = activeTabIdRef.current;
+        const tab = prev.find((entry) => entry.id === tabId) ?? prev[0];
+        if (!tab) return prev;
+        const existing = (tab.canvasPanes ?? []).find(
+          (pane) => pane.workId === request.workId,
+        );
+        let next: typeof tab;
+        if (existing) {
+          next = {
+            ...tab,
+            focusedId: existing.id,
+            canvasPanes: (tab.canvasPanes ?? []).map((pane) =>
+              pane.id === existing.id
+                ? {
+                    ...pane,
+                    pageId: request.pageId ?? pane.pageId,
+                    activeThreadId: request.threadId ?? pane.activeThreadId,
+                  }
+                : pane,
+            ),
+          };
+        } else {
+          const pane = {
+            id: `canvas-${crypto.randomUUID()}`,
+            workId: request.workId,
+            pageId: request.pageId,
+            activeThreadId: request.threadId,
+          };
+          next = openCanvasPane(tab, pane);
+        }
+        return prev.some((entry) => entry.id === tab.id)
+          ? prev.map((entry) => (entry.id === tab.id ? next : entry))
+          : [...prev, next];
+      });
+    },
+    [activeTabIdRef],
+  );
+
+  useEffect(
+    () => subscribeCanvasPaneRequest((request) => onOpenCanvasPane(request)),
+    [onOpenCanvasPane],
+  );
+
   /**
    * Apply one change to a single browser pane, wherever it lives. Null from
    * the updater means the pane has nothing left (its last tab closed), so its
@@ -1582,7 +1647,7 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     },
     [dropGoalContinuations],
   );
-  return { onArchiveFocusedSession, onPinHistorySession, onSetHistorySessionLinkedWorkItem, onArchiveHistorySessions, onPinHistorySessions, onDeleteWorktreeSessions, onDeleteHistorySession, onDeleteMono, onDeleteHistorySessions, onArchiveTitleTab, onDeleteTitleTab, onFocusDir, onRatio, onCwdChange, onBranchChange, onWorkspaceModeChange, onWorktreeBaseChange, onComposerWorktreeChange, onSelectWorkspace, onSelectProject, pickProject, onPlaceSessionInFolder, onRemoveProject, onRestoreProject, onFileMoved, applyProjectLocationChange, onProjectRelocated, onFileDeleted, onOpenFile, onOpenPlan, onPinFile, onFileDirtyChange, onFileErrorCountChange, onCloseBrowserPane, onBrowserTabChange, onAddBrowserTab, onActivateBrowserTab, onCloseBrowserTab, onBrowserCloseActiveTab, onBrowserActivateTabIndex, onSelectFileSurface, onModelChange, onModelSettingsChange, onRuntimeModeChange, onSaveDraft, onRemoveDraft, dropGoalContinuations, settleSessionGoal };
+  return { onArchiveFocusedSession, onPinHistorySession, onSetHistorySessionLinkedWorkItem, onArchiveHistorySessions, onPinHistorySessions, onDeleteWorktreeSessions, onDeleteHistorySession, onDeleteMono, onDeleteHistorySessions, onArchiveTitleTab, onDeleteTitleTab, onFocusDir, onRatio, onCwdChange, onBranchChange, onWorkspaceModeChange, onWorktreeBaseChange, onComposerWorktreeChange, onSelectWorkspace, onSelectProject, pickProject, onPlaceSessionInFolder, onRemoveProject, onRestoreProject, onFileMoved, applyProjectLocationChange, onProjectRelocated, onFileDeleted, onOpenFile, onOpenPlan, onPinFile, onFileDirtyChange, onFileErrorCountChange, onCloseBrowserPane, onCloseCanvasPane, onOpenCanvasPane, onBrowserTabChange, onAddBrowserTab, onActivateBrowserTab, onCloseBrowserTab, onBrowserCloseActiveTab, onBrowserActivateTabIndex, onSelectFileSurface, onModelChange, onModelSettingsChange, onRuntimeModeChange, onSaveDraft, onRemoveDraft, dropGoalContinuations, settleSessionGoal };
 }
 
 export type useWorkspaceSessionsOutput = ReturnType<typeof useWorkspaceSessions>;

@@ -24,12 +24,14 @@ import type {
 } from "../../../integrations/harness";
 import type { EditorNavigationTarget } from "../../search/model/search";
 import { BrowserPaneView } from "./BrowserPaneView";
+import { CanvasPane as CanvasPaneView } from "../../canvas/ui/CanvasPane";
 import {
   layoutLeaves,
   layoutSashes,
   setSplitRatio,
   type BrowserPane,
   type BrowserTabPatch,
+  type CanvasPane,
   type EditorPane,
   type LayoutLeaf,
   type LayoutNode,
@@ -78,6 +80,8 @@ type Shared = {
   editorPanes: EditorPane[];
   browserPanes?: BrowserPane[];
   onCloseBrowserPane?: (paneId: string) => void;
+  canvasPanes?: CanvasPane[];
+  onCloseCanvasPane?: (paneId: string) => void;
   onBrowserTabChange?: (
     paneId: string,
     tabId: string,
@@ -249,6 +253,8 @@ function PaneTreeComponent({
   editorPanes,
   browserPanes,
   onCloseBrowserPane,
+  canvasPanes,
+  onCloseCanvasPane,
   onBrowserTabChange,
   onAddBrowserTab,
   onCloseBrowserTab,
@@ -354,6 +360,7 @@ function PaneTreeComponent({
     editorPanes,
     terminalPanes: [],
     browserPanes: browserPanes ?? [],
+    canvasPanes: canvasPanes ?? [],
   };
   const hostTabRef = useRef(hostTab);
   hostTabRef.current = hostTab;
@@ -799,6 +806,9 @@ function PaneTreeComponent({
         const browserPane = leaving
           ? undefined
           : (browserPanes ?? []).find((pane) => pane.id === leaf.id);
+        const canvasPane = leaving
+          ? undefined
+          : (canvasPanes ?? []).find((pane) => pane.id === leaf.id);
         const dragging = drop?.fromId === leaf.id;
         const onPaneDragStart =
           inSplit && !leaving && canDragPaneRef.current(leaf.id)
@@ -875,6 +885,20 @@ function PaneTreeComponent({
                     }
                   />
                 )
+              ) : canvasPane ? (
+                <div
+                  data-canvas-pane-host={canvasPane.id}
+                  onPointerDownCapture={() => onFocus(canvasPane.id)}
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
+                >
+                  <CanvasPaneView
+                    workId={canvasPane.workId}
+                    pageId={canvasPane.pageId}
+                    askAgentSessionId={addToChatSessionId ?? null}
+                    onClose={() => onCloseCanvasPane?.(canvasPane.id)}
+                    className="min-h-0 flex-1"
+                  />
+                </div>
               ) : editorPane ? (
                 <FilePane
                   pane={editorPane}

@@ -14,6 +14,7 @@ type Feature =
   | "inbox"
   | "library"
   | "board"
+  | "canvas"
   | "plugins"
   | "settings"
   | "terminal"
@@ -62,7 +63,7 @@ type Event = {
   usageDay?: string;
   reportedCostMicros?: number;
   outcome?: "completed" | "failed" | "cancelled";
-  action?: ProviderAuthAction | "debug_start_requested" | "debug_adapter_started" | "debug_start_failed" | "debug_start_cancelled" | "skill_preview_requested" | "skill_preference_saved" | "skill_preference_failed" | "skill_create_requested" | "skill_created" | "skill_create_failed" | "workspace_session_created" | "terminal_open_requested" | "project_action_requested" | "browser_tab_requested" | "diff_open_requested" | "task_created" | "note_created" | "automation_saved" | "automation_run_requested" | "automation_run_failed" | "automation_attempt_started" | "automation_attempt_succeeded" | "automation_attempt_failed" | "automation_attempt_cancelled" | "update_check_started" | "update_available" | "update_current" | "update_check_unsupported" | "update_check_failed" | "update_install_started" | "update_install_completed" | "update_install_failed" | "update_relaunch_failed" | "quick_session_launched" | "appsnap_captured" | "connector_connect_requested" | "connector_connected" | "connector_attention_required" | "connector_connect_failed" | "connector_disconnected" | "mobile_pairing_invite_created" | "mobile_phone_paired" | "mobile_phone_removed" | "remote_ssh_setup_started" | "remote_ssh_setup_completed" | "remote_ssh_setup_failed" | "remote_ssh_status_failed";
+  action?: ProviderAuthAction | "debug_start_requested" | "debug_adapter_started" | "debug_start_failed" | "debug_start_cancelled" | "skill_preview_requested" | "skill_preference_saved" | "skill_preference_failed" | "skill_create_requested" | "skill_created" | "skill_create_failed" | "workspace_session_created" | "terminal_open_requested" | "project_action_requested" | "browser_tab_requested" | "diff_open_requested" | "task_created" | "note_created" | "canvas_created" | "canvas_imported" | "automation_saved" | "automation_run_requested" | "automation_run_failed" | "automation_attempt_started" | "automation_attempt_succeeded" | "automation_attempt_failed" | "automation_attempt_cancelled" | "update_check_started" | "update_available" | "update_current" | "update_check_unsupported" | "update_check_failed" | "update_install_started" | "update_install_completed" | "update_install_failed" | "update_relaunch_failed" | "quick_session_launched" | "appsnap_captured" | "connector_connect_requested" | "connector_connected" | "connector_attention_required" | "connector_connect_failed" | "connector_disconnected" | "mobile_pairing_invite_created" | "mobile_phone_paired" | "mobile_phone_removed" | "remote_ssh_setup_started" | "remote_ssh_setup_completed" | "remote_ssh_setup_failed" | "remote_ssh_status_failed";
 };
 type Store = {
   enabled: boolean;

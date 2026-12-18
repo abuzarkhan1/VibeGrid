@@ -9,6 +9,7 @@ import {
   isTerminalTab,
   leafIds,
   newTab,
+  type CanvasPane,
   type CommitTabSource,
   type EditorPane,
   type FilePaneTab,
@@ -320,7 +321,11 @@ export function hydrateWorkspaceSnapshot(
 
   const paneIds = new Set<string>();
   for (const tab of parsed.tabs) {
-    for (const pane of [...tab.editorPanes, ...(tab.terminalPanes ?? [])]) {
+    for (const pane of [
+      ...tab.editorPanes,
+      ...(tab.terminalPanes ?? []),
+      ...(tab.canvasPanes ?? []),
+    ]) {
       paneIds.add(pane.id);
     }
   }
@@ -579,6 +584,30 @@ function sanitizeStub(raw: unknown): WorkspaceSessionStub | null {
   };
 }
 
+function sanitizeCanvasPanes(raw: unknown): CanvasPane[] {
+  if (!Array.isArray(raw)) return [];
+  const panes: CanvasPane[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const value = entry as Record<string, unknown>;
+    if (typeof value.id !== "string" || !value.id || seen.has(value.id)) continue;
+    if (typeof value.workId !== "string" || !value.workId) continue;
+    seen.add(value.id);
+    panes.push({
+      id: value.id,
+      workId: value.workId,
+      ...(typeof value.pageId === "string" && value.pageId
+        ? { pageId: value.pageId }
+        : {}),
+      ...(typeof value.activeThreadId === "string" && value.activeThreadId
+        ? { activeThreadId: value.activeThreadId }
+        : {}),
+    });
+  }
+  return panes;
+}
+
 function sanitizeTab(raw: unknown): WorkspaceTab | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
@@ -594,6 +623,10 @@ function sanitizeTab(raw: unknown): WorkspaceTab | null {
   if (leafIds(layout).some((id) => invalidPaneIds.has(id))) return null;
   const editorPanes = editorResult.panes;
   const terminalPanes = terminalResult.panes;
+  const layoutLeafIds = new Set(leafIds(layout));
+  const canvasPanes = sanitizeCanvasPanes(value.canvasPanes).filter((pane) =>
+    layoutLeafIds.has(pane.id),
+  );
   const focusedId =
     typeof value.focusedId === "string" && value.focusedId
       ? value.focusedId
@@ -609,6 +642,7 @@ function sanitizeTab(raw: unknown): WorkspaceTab | null {
     // Browser panes are ephemeral: their ids are never restored, so no tab
     // written by this build ever carries one.
     browserPanes: [],
+    ...(canvasPanes.length > 0 ? { canvasPanes } : {}),
     ...(value.diffOpen === true ? { diffOpen: true } : {}),
     ...(value.diffFocused === true ? { diffFocused: true } : {}),
     ...(typeof value.groupId === "string" && value.groupId

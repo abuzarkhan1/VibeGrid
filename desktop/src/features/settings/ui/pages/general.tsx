@@ -39,6 +39,8 @@ import {
 import { diagnosticsStateSnapshot } from "../../model/diagnosticsState";
 import { IS_MAC, IS_WIN } from "../../../../platform/tauri/platform";
 import {
+  loadCanvasEnabled,
+  loadCanvasQaStrict,
   loadCloseToTray,
   loadFileTabMode,
   loadLiveAgentsEnabled,
@@ -46,6 +48,8 @@ import {
   loadQuickComposerEnabled,
   loadQuickComposerShortcut,
   loadTabAnimationsEnabled,
+  saveCanvasEnabled,
+  saveCanvasQaStrict,
   saveCloseToTray,
   saveFileTabMode,
   saveLiveAgentsEnabled,
@@ -54,6 +58,7 @@ import {
   saveTabAnimationsEnabled,
   type FileTabMode,
 } from "../../model/settings";
+import { canvasSetQaStrict } from "../../../canvas/model/canvasApi";
 import { loadSoundsEnabled, saveSoundsEnabled } from "../../model/sounds";
 import { Group, Row, Toggle } from "../settingsPrimitives";
 import { setQuickComposerShortcut } from "../../../quick-composer/model/quickComposer";
@@ -116,6 +121,8 @@ export function GeneralPage({
   const [notificationPermission, setNotificationPermission] =
     useState<NotificationPermission>(cachedNotificationPermission);
   const [notesEnabled, setNotesEnabled] = useState(loadNotesEnabled);
+  const [canvasEnabled, setCanvasEnabled] = useState(loadCanvasEnabled);
+  const [canvasQaStrict, setCanvasQaStrict] = useState(loadCanvasQaStrict);
   const [liveAgentsEnabled, setLiveAgentsEnabled] = useState(
     loadLiveAgentsEnabled,
   );
@@ -181,6 +188,17 @@ export function GeneralPage({
   const onNotesEnabled = (next: boolean) => {
     saveNotesEnabled(next);
     setNotesEnabled(next);
+  };
+
+  const onCanvasEnabled = (next: boolean) => {
+    saveCanvasEnabled(next);
+    setCanvasEnabled(next);
+  };
+
+  const onCanvasQaStrict = (next: boolean) => {
+    saveCanvasQaStrict(next);
+    setCanvasQaStrict(next);
+    void canvasSetQaStrict(next).catch(() => undefined);
   };
 
   const onQuickComposerEnabled = (next: boolean) => {
@@ -275,6 +293,30 @@ export function GeneralPage({
         >
           <Toggle label="Notes" on={notesEnabled} onChange={onNotesEnabled} />
         </Row>
+        <Row
+          id="canvas-enabled"
+          label="Design Canvas"
+          description="Design surfaces the agent can create and edit beside the chat, with a visual editor, comments and code export."
+        >
+          <Toggle
+            label="Design Canvas"
+            on={canvasEnabled}
+            onChange={onCanvasEnabled}
+          />
+        </Row>
+        {canvasEnabled ? (
+          <Row
+            id="canvas-qa-strict"
+            label="Strict design QA"
+            description="Design Canvas write results carry a notice when contrast, overflow, tap-target or focus issues are found, so the agent fixes them before continuing."
+          >
+            <Toggle
+              label="Strict design QA"
+              on={canvasQaStrict}
+              onChange={onCanvasQaStrict}
+            />
+          </Row>
+        ) : null}
         {IS_MAC && (
           <Row
             id="quick-composer"

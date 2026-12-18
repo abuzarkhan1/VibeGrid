@@ -49,7 +49,8 @@ export function isFleetCompatibleTab(
   return (
     tab.editorPanes.length === 0 &&
     (tab.terminalPanes?.length ?? 0) === 0 &&
-    (tab.browserPanes?.length ?? 0) === 0
+    (tab.browserPanes?.length ?? 0) === 0 &&
+    (tab.canvasPanes?.length ?? 0) === 0
   );
 }
 
@@ -362,6 +363,9 @@ export function applyPlaceSessionOnPane({
       browserPanes: replaceTarget
         ? (tab.browserPanes ?? []).filter((pane) => pane.id !== targetId)
         : tab.browserPanes,
+      canvasPanes: replaceTarget
+        ? (tab.canvasPanes ?? []).filter((pane) => pane.id !== targetId)
+        : tab.canvasPanes,
     };
   });
 
@@ -399,6 +403,7 @@ export function applyPlaceSessionOnPane({
       editorPanes: [],
       terminalPanes: [],
       browserPanes: [],
+      canvasPanes: [],
       diffOpen: false,
       diffFocused: false,
     };
@@ -470,6 +475,12 @@ export function applyPlaceTabOnPane({
       ),
       ...(source.browserPanes ?? []),
     ],
+    canvasPanes: [
+      ...(target.canvasPanes ?? []).filter(
+        (pane) => !replaceTarget || pane.id !== targetId,
+      ),
+      ...(source.canvasPanes ?? []),
+    ],
     diffFocused: false,
   };
   const nextSessions = replaceTarget
@@ -530,6 +541,9 @@ export function applyDetachPaneToTab({
   const browserPane = (source.browserPanes ?? []).find(
     (pane) => pane.id === paneId,
   );
+  const canvasPane = (source.canvasPanes ?? []).find(
+    (pane) => pane.id === paneId,
+  );
   const nextSource: WorkspaceTab = {
     ...remaining,
     editorPanes: source.editorPanes.filter((pane) => pane.id !== paneId),
@@ -539,6 +553,7 @@ export function applyDetachPaneToTab({
     browserPanes: (source.browserPanes ?? []).filter(
       (pane) => pane.id !== paneId,
     ),
+    canvasPanes: (source.canvasPanes ?? []).filter((pane) => pane.id !== paneId),
   };
   const withoutDetached = tabs.map((tab, index) =>
     index === sourceIndex ? nextSource : tab,
@@ -561,6 +576,7 @@ export function applyDetachPaneToTab({
     editorPanes: editorPane ? [editorPane] : [],
     terminalPanes: terminalPane ? [terminalPane] : [],
     browserPanes: browserPane ? [browserPane] : [],
+    canvasPanes: canvasPane ? [canvasPane] : [],
     diffOpen: false,
     diffFocused: false,
     ...(keepsSourceGroup ? { groupId: source.groupId } : {}),

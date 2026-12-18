@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Design Canvas renderer fixture</title>
+    <style>
+      body {
+        font-family: monospace;
+      }
+      /* App styles that must never reach design content inside the shadow root. */
+      #host {
+        color: rgb(255, 0, 0);
+        font-size: 44px;
+        line-height: 3;
+      }
+      div {
+        color: rgb(255, 0, 0);
+      }
+      .card {
+        background-color: rgb(1, 2, 3);
+      }
+      .plain {
+        color: rgb(255, 0, 0);
+        letter-spacing: 9px;
+      }
+      * {
+        box-sizing: content-box;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="host"></div>
+    <script type="module" src="./canvas-renderer.tsx"></script>
+  </body>
+</html>
