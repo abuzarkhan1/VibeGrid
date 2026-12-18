@@ -70,7 +70,7 @@ fs2 = "0.4"
 vibegrid-app = { path = "../app" }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 tokio = { version = "1", features = ["sync", "time"] }
-if-addrs = "0.15"
+if-addrs = "0.16"
 hostname = "0.4"
 igd-next = "0.18"
 natpmp = "0.5"
@@ -80,17 +80,17 @@ open = "5.4.1"
 serde.workspace = true
 serde_json.workspace = true
 regex = "1"
-toml = "0.9.12"
-sha2 = "0.10"
+toml = "1.1.4"
+sha2 = "0.11"
 ring = "0.17"
 flate2 = "1"
-zstd = "0.13"
+zstd = "0.14"
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4"] }
-base64 = "0.22"
+base64 = "0.23"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
-rusqlite = { version = "0.40.2", features = ["bundled", "hooks"], default-features = false }
+rusqlite = { version = "0.44.0", features = ["bundled", "hooks"], default-features = false }
 ureq = { version = "2.12.1", default-features = false, features = ["tls", "gzip"] }
 url = "2.5"
 time = { version = "0.3", features = ["parsing"] }
@@ -109,10 +109,10 @@ junction = { version = "2.1", default-features = false }
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Gdi", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_LibraryLoader", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Graphics_Gdi", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_LibraryLoader", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 tauri-winrt-notification = "0.8"
 # WinRT toast settings (Windows.UI.Notifications) to read the per-app block.
-windows = { version = "0.62", features = ["UI_Notifications"] }
+windows = { version = "0.101", features = ["UI_Notifications"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
