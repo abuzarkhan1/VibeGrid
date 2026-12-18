@@ -12,25 +12,25 @@ rusqlite.workspace = true
 async-channel = "2"
 shlex = "2"
 url = "2"
-base64 = "0.22"
+base64 = "0.23"
 # Browser vault at rest: AES-256-GCM, scrypt master wrapping, zeroized keys.
-aes-gcm = "0.10"
-scrypt = { version = "0.11", default-features = false }
+aes-gcm = "0.11"
+scrypt = { version = "0.12", default-features = false }
 zeroize = "1"
 # Cookie import: Chromium's v10 blob is AES-128-CBC under PBKDF2-SHA1.
-aes = "0.8"
-cbc = { version = "0.1", features = ["alloc", "block-padding"] }
-pbkdf2 = "0.12"
-sha1 = "0.10"
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc", "block-padding"] }
+pbkdf2 = "0.13"
+sha1 = "0.11"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
-sha2 = "0.10"
-rand = "0.9"
+sha2 = "0.11"
+rand = "0.10"
 regex = "1"
 zstd = "0.14.3"
-toml = "0.8"
+toml = "1.1"
 ureq = "2.12"
-webpki-roots = "0.26.11"
-similar = "2"
+webpki-roots = "1.0.11"
+similar = "3"
 unicode-width = "0.2"
 unicode-segmentation = "1"
 unicode-normalization = "0.1"
@@ -39,18 +39,18 @@ p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 uuid = { version = "1", features = ["v4"] }
-if-addrs = "0.15"
+if-addrs = "0.16"
 hostname = "0.4"
 igd-next = "0.18"
 natpmp = "0.5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 # Design Canvas HTML/CSS import. Both versions are already in the workspace
 # lockfile through Tauri, so this adds no new dependency tree.
-dom_query = { version = "0.27.0", default-features = false }
-html5ever = "0.38.0"
-rquickjs = "0.14.0"
+dom_query = { version = "0.30.0", default-features = false }
+html5ever = "0.40.1"
+rquickjs = "0.15.0"
 semver = { version = "1", features = ["serde"] }
-minisign-verify = "0.2.5"
+minisign-verify = "0.3.2"
 tempfile = "3"
 flate2 = "1"
 tar = "0.4"
@@ -69,13 +69,13 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = ["std"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
-rusty-leveldb = "1"
+rusty-leveldb = "4"
 tempfile = "3"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_Shell"] }
 
 # Exercise WebView2 storage fixtures on Linux and macOS too.
 [target.'cfg(not(windows))'.dev-dependencies]
-rusty-leveldb = "1"
+rusty-leveldb = "4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
