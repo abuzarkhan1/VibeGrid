@@ -68,7 +68,6 @@ describe("resolveTurnResumeTarget", () => {
     expect(
       resolveTurnResumeTarget(chat({ blocks, turnState: "starting" })),
     ).toEqual({ kind: "resend", messageId: "u1" });
-    // Legacy record without a lifecycle field: same shape, same answer.
     expect(resolveTurnResumeTarget(chat({ blocks }))).toEqual({
       kind: "resend",
       messageId: "u1",
@@ -153,7 +152,6 @@ describe("resolveTurnResumeTarget", () => {
       kind: "continue",
       state: "interrupted",
     });
-    // A steer after an undelivered request is not the resend target either.
     const undelivered: Block[] = [
       { id: "u1", role: "user", text: "never sent", startedAt: NOW },
       { id: "s1", role: "user", text: "steer", sentAt: NOW },
@@ -258,7 +256,6 @@ describe("shouldOfferComposerResume", () => {
         NOW,
       ),
     ).toBe(false);
-    // An unarmed limit notice does not own the resume.
     expect(
       shouldOfferComposerResume(
         interrupted({ usageLimit: { resetsAt: NOW + 60_000 } }),
@@ -284,7 +281,6 @@ describe("shouldOfferComposerResume", () => {
       ],
     });
     expect(shouldOfferComposerResume(cold, NOW)).toBe(false);
-    // Under the token floor the hold does not apply.
     expect(
       shouldOfferComposerResume(
         { ...cold, context: { used: 5_000 } },
@@ -474,7 +470,6 @@ describe("resume helpers", () => {
   });
 });
 
-// Keep the event shapes honest: the fold reads real harness events.
 const _eventShapes: HarnessEvent[] = [
   { type: "turn.ready" },
   { type: "message.delta", text: "x" },

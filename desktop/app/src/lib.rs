@@ -1,4 +1,3 @@
-//! UI-independent services shared by the native migration and Tauri.
 pub mod accounts;
 pub mod agent;
 pub mod announcements;
@@ -9,6 +8,10 @@ pub mod automations;
 pub mod background_tasks;
 pub mod board;
 pub mod browser_vault;
+#[cfg(canvas_feature)]
+pub mod canvas;
+#[cfg(not(canvas_feature))]
+#[path = "canvas_stub.rs"]
 pub mod canvas;
 pub mod catalog;
 pub mod chat_workspace;

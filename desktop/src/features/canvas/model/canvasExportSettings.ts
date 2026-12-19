@@ -1,8 +1,3 @@
-// Export settings for the Design Canvas: export rows stored per frame/layer
-// in `page.exportSettings`. Size expressions (`2x`, `512w`, `512h`, `1080p`),
-// suffixes, default and added rows, file names, the pixel budget, PDF quality
-// levels and combined-PDF page order. All helpers are pure.
-
 import type { CanvasExportRow } from "./types";
 
 export const EXPORT_FORMATS = ["png", "jpg", "webp", "svg", "pdf", "avif"] as const;
@@ -16,14 +11,12 @@ export const EXPORT_MAX_ROWS = 12;
 export type CanvasExportUnit = "x" | "w" | "h" | "p";
 export type CanvasExportQuality = "low" | "medium" | "high";
 
-/** The Size menu, in its three groups. 1.5x has no preset but can be typed. */
 export const EXPORT_SCALE_PRESETS: readonly (readonly string[])[] = [
   ["0.5x", "1x", "2x", "3x", "4x"],
   ["720p", "1080p", "1440p", "2160p"],
   ["512w", "512h"],
 ];
 
-/** The output is capped at 16000 × 16000 px of area, then at 16000 px per side. */
 export const MAX_EXPORT_SIDE = 16_000;
 export const MAX_EXPORT_PIXELS = MAX_EXPORT_SIDE * MAX_EXPORT_SIDE;
 
@@ -76,7 +69,6 @@ export const EXPORT_PRESETS: readonly ExportPreset[] = [
   },
 ];
 
-/** The default row: 2x `@2x` in the preferred format, or 1x for PDF. */
 export function defaultExportEntry(format: ExportFormat): CanvasExportRow {
   return format === "pdf"
     ? { format, size: "1x", suffix: "" }
@@ -86,10 +78,6 @@ export function defaultExportEntry(format: ExportFormat): CanvasExportRow {
 export const DEFAULT_EXPORT_ROWS: readonly CanvasExportRow[] = [
   defaultExportEntry("png"),
 ];
-
-// ---------------------------------------------------------------------------
-// Keys
-// ---------------------------------------------------------------------------
 
 export function exportKeyForFrame(frameId: string): string {
   return `frame:${frameId}`;
@@ -119,10 +107,6 @@ export function parseExportKey(key: string): ParsedExportKey | null {
   }
   return null;
 }
-
-// ---------------------------------------------------------------------------
-// Formats
-// ---------------------------------------------------------------------------
 
 export function normalizeExportFormat(raw: string | null | undefined): ExportFormat | null {
   if (!raw) return null;
@@ -158,25 +142,14 @@ export function formatSupportsQuality(format: ExportFormat): boolean {
   return format === "jpg" || format === "webp" || format === "avif" || format === "pdf";
 }
 
-/** SVG exports are vector serializations of the frame, not raster pixels. */
 export function isSvgExportFormat(format: ExportFormat): boolean {
   return format === "svg";
 }
 
-/** PDF exports write vector pages (with raster fallbacks) or raster pages. */
 export function isPdfExportFormat(format: ExportFormat): boolean {
   return format === "pdf";
 }
 
-// ---------------------------------------------------------------------------
-// Sizes
-// ---------------------------------------------------------------------------
-
-/**
- * Reads what was typed in the Size field: `2`, `2x`, `512w`, `512px` (a width),
- * `512h` or `1080p` (the shorter side). Widths and heights are whole pixels;
- * zero is refused.
- */
 export function parseExportScale(
   text: string,
 ): { scale: string } | { error: "zero" | "invalid" } {
@@ -189,7 +162,6 @@ export function parseExportScale(
   return { scale: `${Number(value.toFixed(4))}${unit}` };
 }
 
-/** A stored size as a number and unit; anything unreadable or not positive exports at 1x. */
 export function readExportScale(scale: string): { value: number; unit: CanvasExportUnit } {
   const parsed = parseExportScale(scale);
   if ("error" in parsed) return { value: 1, unit: "x" };
@@ -197,7 +169,6 @@ export function readExportScale(scale: string): { value: number; unit: CanvasExp
   return { value: Number(parsed.scale.slice(0, -1)), unit };
 }
 
-/** Arrow keys step to the next whole number, or by 0.25 below 1x. */
 export function stepExportScale(scale: string, direction: 1 | -1): string {
   const { value, unit } = readExportScale(scale);
   if (unit !== "x") return `${Math.max(1, Math.trunc(value) + direction)}${unit}`;
@@ -213,7 +184,6 @@ export function stepExportScale(scale: string, direction: 1 | -1): string {
   return `${Math.max(quarter, next)}x`;
 }
 
-/** The factor that turns the node's box into the output size, inside the pixel budget. */
 export function exportScaleFactor(
   box: { width: number; height: number },
   scale: string,
@@ -246,20 +216,14 @@ export function exportOutputSize(
 
 export const defaultExportSuffix = (scale: string) => (scale === "1x" ? "" : `@${scale}`);
 
-/** Spaces are trimmed and collapsed in the suffix field. */
 export const normalizeExportSuffix = (suffix: string) => suffix.trim().replace(/\s+/g, " ");
 
-/**
- * The suffix after a size change: 1x clears it, an empty suffix leaving 1x gets the new
- * size, and the old size inside a suffix is replaced. A custom suffix survives.
- */
 export function suffixAfterScaleChange(previous: string, next: string, suffix: string): string {
   if (next === "1x") return "";
   if (previous === "1x" && suffix === "") return `@${next}`;
   return suffix.includes(previous) ? suffix.replace(previous, next) : suffix;
 }
 
-/** The size expression stored on a row (legacy `scale`/`width`/`height` still read). */
 export function rowExportSize(
   row: Pick<CanvasExportRow, "format" | "size" | "scale" | "width" | "height">,
 ): string {
@@ -279,7 +243,6 @@ export function rowExportSize(
   return "1x";
 }
 
-/** The file suffix for a row: stored when set, else derived from the size. */
 export function rowExportSuffix(row: CanvasExportRow): string {
   if (row.suffix !== undefined && row.suffix !== null) {
     return normalizeExportSuffix(String(row.suffix));
@@ -287,7 +250,6 @@ export function rowExportSuffix(row: CanvasExportRow): string {
   return defaultExportSuffix(rowExportSize(row));
 }
 
-/** Size changes keep the suffix in step unless it was customized. PDF rows stay 1x. */
 export function withExportScale(entry: CanvasExportRow, scale: string): CanvasExportRow {
   if (normalizeExportFormat(entry.format) === "pdf") return entry;
   const { scale: _scale, width: _width, height: _height, ...rest } = entry;
@@ -296,7 +258,6 @@ export function withExportScale(entry: CanvasExportRow, scale: string): CanvasEx
   return { ...rest, size: scale, suffix };
 }
 
-/** PDF rows are always 1x; switching to PDF drops a suffix that only named the size. */
 export function withExportFormat(entry: CanvasExportRow, format: ExportFormat): CanvasExportRow {
   const { scale: _scale, width: _width, height: _height, ...rest } = entry;
   if (format !== "pdf") {
@@ -314,10 +275,6 @@ export function withExportFormat(entry: CanvasExportRow, format: ExportFormat): 
   };
 }
 
-/**
- * Rows after `+`: the first unused of 1x, 2x and 3x (else 3x), in the first row's format,
- * inserted on top, except that 1x under a lone 2x row goes below it.
- */
 export function addExportEntry(
   entries: readonly CanvasExportRow[],
   preferred: ExportFormat,
@@ -348,7 +305,6 @@ export const sameExportEntries = (
   b: readonly CanvasExportRow[],
 ) => a.length === b.length && a.every((entry, index) => sameEntry(entry, b[index]!));
 
-/** What the section shows for several nodes: nothing, their shared rows, or "mixed". */
 export function exportRowsState(
   lists: readonly (readonly CanvasExportRow[] | undefined)[],
 ):
@@ -362,10 +318,6 @@ export function exportRowsState(
     ? { kind: "rows", entries: first }
     : { kind: "mixed", first: rows.find((list) => list.length > 0)! };
 }
-
-// ---------------------------------------------------------------------------
-// Row normalization
-// ---------------------------------------------------------------------------
 
 function parsePositiveInt(raw: unknown): number | null {
   if (typeof raw === "number") {
@@ -405,7 +357,6 @@ export interface ExportRowNormalization {
   error?: string;
 }
 
-/** Validates and normalizes one export row. Legacy numeric scales become size strings. */
 export function normalizeExportRow(raw: CanvasExportRow): ExportRowNormalization {
   const format = normalizeExportFormat(raw.format);
   if (!format) {
@@ -430,7 +381,6 @@ export function normalizeExportRow(raw: CanvasExportRow): ExportRowNormalization
   }
   if (raw.suffix !== undefined && raw.suffix !== null) {
     const suffix = normalizeExportSuffix(String(raw.suffix)).slice(0, 60);
-    // Strip characters that are invalid in file names.
     if (/[\\/:*?"<>|\u0000-\u001f]/.test(suffix)) {
       return { error: "Suffix contains characters that are not allowed in file names" };
     }
@@ -462,7 +412,6 @@ export interface ExportRowsValidation {
   error?: string;
 }
 
-/** Normalizes a list of export rows, reporting the first invalid entry. */
 export function normalizeExportRows(raw: readonly CanvasExportRow[]): ExportRowsValidation {
   if (raw.length > EXPORT_MAX_ROWS) {
     return {
@@ -489,17 +438,12 @@ export function exportRowsEqual(
   return sameExportEntries(a, b);
 }
 
-// ---------------------------------------------------------------------------
-// Resolution
-// ---------------------------------------------------------------------------
-
 export interface ExportDimensions {
   width: number;
   height: number;
   scale: number;
 }
 
-/** PDF quality levels: High is lossless at 2x, Medium/Low are JPEG at 1.5x/1x. */
 export const PDF_QUALITY_SETTINGS: Record<
   CanvasExportQuality,
   { scale: number; jpegQuality: number | null }
@@ -509,18 +453,11 @@ export const PDF_QUALITY_SETTINGS: Record<
   low: { scale: 1, jpegQuality: 0.6 },
 };
 
-/** Normalizes a PDF row's quality to low, medium or high (default high). */
 export function normalizePdfQuality(raw: string | null | undefined): CanvasExportQuality {
   const value = (raw ?? "").trim().toLowerCase();
   return value === "low" || value === "medium" || value === "high" ? value : "high";
 }
 
-/**
- * Resolves output pixel dimensions for a row against a base frame size.
- * Raster rows use their size expression inside the pixel budget; PDF rows
- * ignore the size and use their quality level's scale. Results are clamped
- * to `maxSide` when given.
- */
 export function resolveExportDimensions(
   row: Pick<CanvasExportRow, "format" | "quality" | "size" | "scale" | "width" | "height">,
   base: { width: number; height: number },
@@ -555,7 +492,6 @@ const QUALITY_NAMED: Record<string, number> = {
   high: 0.92,
 };
 
-/** Parses a quality token (`low`/`medium`/`high`, 0–1 or 1–100) to 0..1. */
 export function parseQualityValue(raw: string | null | undefined): number | null {
   if (raw == null) return null;
   const value = raw.trim().toLowerCase();
@@ -568,10 +504,6 @@ export function parseQualityValue(raw: string | null | undefined): number | null
   return Math.round(Math.min(1, Math.max(0.01, normalized)) * 100) / 100;
 }
 
-/**
- * Canvas encoder quality for a raster row; undefined means lossless. PDF rows
- * use `PDF_QUALITY_SETTINGS` instead of a single JPEG quality.
- */
 export function resolveExportQuality(
   row: Pick<CanvasExportRow, "format" | "quality">,
 ): number | undefined {
@@ -582,7 +514,6 @@ export function resolveExportQuality(
   return format === "jpg" ? 0.92 : 0.9;
 }
 
-/** Effective color space for a row given whether the engine supports P3. */
 export function resolveExportColorSpace(
   row: Pick<CanvasExportRow, "colorSpace">,
   supportsDisplayP3: boolean,
@@ -591,13 +522,8 @@ export function resolveExportColorSpace(
   return normalized === "display-p3" && supportsDisplayP3 ? "display-p3" : "srgb";
 }
 
-// ---------------------------------------------------------------------------
-// File names and labels
-// ---------------------------------------------------------------------------
-
 const EXPORT_LABEL_TEXT_LENGTH = 20;
 
-/** A text layer's export label: its first 20 characters, then an ellipsis. */
 export function textExportLabel(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > EXPORT_LABEL_TEXT_LENGTH
@@ -605,7 +531,6 @@ export function textExportLabel(text: string): string {
     : flat;
 }
 
-/** Safe file stem: control characters and path characters removed or replaced. */
 export function exportFileStem(title: string, fallback = "Export"): string {
   const cleaned = [...title]
     .filter((char) => char.charCodeAt(0) > 0x1f && char !== "\u007f")
@@ -617,14 +542,12 @@ export function exportFileStem(title: string, fallback = "Export"): string {
   return cleaned || fallback;
 }
 
-/** `<label><suffix>.<ext>`, with leading dots stripped and path separators replaced. */
 export function exportFileName(label: string, suffix: string, format: string): string {
   const normalized = normalizeExportFormat(format);
   const extension = normalized ? extensionForExportFormat(normalized) : format;
   return `${exportFileStem(`${label}${suffix}`)}.${extension}`;
 }
 
-/** Builds the download file name for one stored row. */
 export function exportFileNameForRow(
   title: string,
   row: CanvasExportRow,
@@ -634,13 +557,8 @@ export function exportFileNameForRow(
   return exportFileName(exportFileStem(title, fallback), rowExportSuffix(row), format);
 }
 
-// ---------------------------------------------------------------------------
-// Combined PDF
-// ---------------------------------------------------------------------------
-
 const QUALITY_RANK: Record<CanvasExportQuality, number> = { low: 0, medium: 1, high: 2 };
 
-/** A combined PDF uses the best quality set on any of the nodes' PDF rows (default High). */
 export function combinedPdfQuality(
   lists: readonly (readonly CanvasExportRow[] | undefined)[],
 ): CanvasExportQuality {
@@ -656,10 +574,6 @@ export function combinedPdfQuality(
 
 type Box = { x: number; y: number; width: number; height: number };
 
-/**
- * Combined-PDF page order: rows top to bottom, then left to right. A node joins a row when
- * it overlaps the row's first node vertically by at least 15% of the smaller height.
- */
 export function combinedPdfOrder<T extends { box: Box }>(nodes: readonly T[]): T[] {
   const sized = nodes
     .filter((node) => node.box.width > 0 && node.box.height > 0)
@@ -682,10 +596,6 @@ export function combinedPdfOrder<T extends { box: Box }>(nodes: readonly T[]): T
   return rows.flatMap((row) => [...row].sort((a, b) => a.box.x - b.box.x));
 }
 
-// ---------------------------------------------------------------------------
-// Stored rows
-// ---------------------------------------------------------------------------
-
 export function rowsForFrame(
   settings: Record<string, CanvasExportRow[]> | undefined,
   frameId: string,
@@ -705,10 +615,6 @@ export function rowsForLayer(
   return rows && rows.length > 0 ? rows : [...DEFAULT_EXPORT_ROWS];
 }
 
-/**
- * Returns a copy of `settings` with `rows` stored for `key`. An empty list
- * removes the key so the frame falls back to defaults.
- */
 export function setExportRowsForKey(
   settings: Record<string, CanvasExportRow[]> | undefined,
   key: string,

@@ -18,7 +18,6 @@ import {
 
 describe("day heatmap", () => {
   it("aligns columns to Monday and fills empty days", () => {
-    // 2026-11-03 is a Tuesday.
     const grid = buildDayHeatmap(
       [dayCell("2026-11-03", 2), dayCell("2026-11-05", 1)],
       "2026-11-02",
@@ -42,7 +41,6 @@ describe("day heatmap", () => {
 
   it("leaves days outside the requested window null", () => {
     const grid = buildDayHeatmap([], "2026-11-03", "2026-11-05");
-    // Monday 2026-11-02 and Sunday 2026-11-08 pad the columns but are outside.
     expect(grid[0][0]).toBeNull();
     expect(grid[0][1]).toMatchObject({ date: "2026-11-03", value: 0 });
     expect(grid[0][6]).toBeNull();
@@ -68,7 +66,6 @@ describe("hour heatmap", () => {
       hourCell("2026-11-10", 9, 4),
       hourCell("2026-11-04", 14, 1),
     ]);
-    // Tuesday is row 1 (Monday 0), 9:00 column.
     expect(grid[1][9]).toBe(7);
     expect(grid[2][14]).toBe(1);
     expect(grid[0][9]).toBe(0);
@@ -119,7 +116,6 @@ describe("date helpers", () => {
     expect(wMtd.fromDate).toBe("2026-11-01");
     expect(wMtd.days).toBe(3);
 
-    // Custom with inverted bounds
     const from = new Date(2026, 10, 1).getTime();
     const to = new Date(2026, 10, 5).getTime();
     const wCustomInverted = rangeWindow("custom", now, to, from);
@@ -129,7 +125,6 @@ describe("date helpers", () => {
     expect(wCustomInverted.toDate).toBe("2026-11-05");
     expect(wCustomInverted.days).toBe(4);
 
-    // Custom fallback when bounds omitted
     const wCustomFallback = rangeWindow("custom", now, null, null);
     expect(wCustomFallback.days).toBe(7);
     expect(Number.isNaN(wCustomFallback.from)).toBe(false);

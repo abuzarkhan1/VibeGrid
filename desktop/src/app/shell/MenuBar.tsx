@@ -87,7 +87,6 @@ export function MenuBar({
   const shortcut = (command: string, keys: string) =>
     keybindingShortcutLabel(command, keys) ?? undefined;
 
-  // Toggle with standalone Alt key tap
   useEffect(() => {
     let altPressedAlone = false;
 

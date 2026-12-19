@@ -9,12 +9,6 @@ export type ReleaseNotesDocument = {
   markdown: string;
 };
 
-/**
- * A release with no patch number (x.y.0) is where new capabilities land, so its
- * announcement opens in the launch presentation; a patch keeps the quiet one.
- * A first major (1.0.0) is a feature release too — it is the biggest launch a
- * project has — so the minor number is deliberately not checked.
- */
 export function isFeatureRelease(version: string): boolean {
   const parts = version.trim().split(".");
   return parts.length === 3 && parts[2] === "0";
@@ -63,7 +57,6 @@ export type ReleaseNotesPresentation = {
   markdown: string;
 };
 
-/** Changelog body for the What's new modal: version heading lives in the chrome. */
 export function presentReleaseNotes(
   version: string,
   changelog: string = bundledChangelog,

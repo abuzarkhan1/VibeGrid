@@ -1,9 +1,3 @@
-// FILE: pages/integrations/githubSettings.tsx
-// Purpose: One integration's settings rows, split out of the Inbox page so each
-//          service keeps its own module.
-// Layer: Settings UI
-// Exports: GithubSettings
-
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   useCallback,

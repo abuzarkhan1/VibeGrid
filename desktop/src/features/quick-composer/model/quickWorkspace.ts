@@ -13,7 +13,6 @@ export type QuickWorkspace = {
   tree?: Worktree;
 };
 
-/** Switching projects must never carry another repository's working copy/base. */
 export function workspaceForProject(
   choice: QuickWorkspace,
   cwd: string | null,
@@ -46,7 +45,6 @@ export async function quickWorkspaceLaunch(
   return {};
 }
 
-/** Feed the same deferred worktree creation path that the main composer uses. */
 export function applyQuickWorkspace(
   session: Session,
   launch: QuickLaunch,

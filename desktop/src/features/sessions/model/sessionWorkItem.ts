@@ -55,7 +55,6 @@ function referencesCurrentPr(message: string): boolean {
   return /\b(?:this|the|current)\s+(?:pr|pull\s+request)\b/i.test(message);
 }
 
-/** Resolve explicit first-message context to one stable GitHub identity. */
 export async function resolveLinkedWorkItem(
   message: string,
   cwd: string,
@@ -115,7 +114,6 @@ export function linkedWorkItemFromInboxItem(
   };
 }
 
-/** Restore the GitHub identity persisted on an event-triggered automation run. */
 export function linkedWorkItemFromAutomationEvent(run: {
   trigger: string;
   eventKind?: string;
@@ -146,12 +144,10 @@ export function inboxItemMatchesLinkedWorkItem(
   );
 }
 
-/** Same key used by Inbox selection, without synthesizing a full Inbox item. */
 export function linkedWorkItemInboxKey(linked: LinkedWorkItem): string {
   return `github:${inboxIdentityKey(linked)}`;
 }
 
-/** Find local sessions whose persisted GitHub identity matches an Inbox row. */
 export function relatedSessionsForInboxItem<
   T extends { linkedWorkItem?: LinkedWorkItem },
 >(item: InboxItem, sessions: readonly T[]): T[] {

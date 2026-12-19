@@ -16,7 +16,6 @@ export type Note = {
   tags: string[];
   sourceSessionId?: string;
   sourceCwd?: string;
-  /** Slug generated for a note created without a title; replaced once from its first real title. */
   slugPending: boolean;
   createdAt: number;
   updatedAt: number;
@@ -28,13 +27,10 @@ export type NoteUpsert = {
   body: string;
   tags: string[];
   sourceSessionId?: string;
-  /** Omit on update to keep the saved project directory. */
   sourceCwd?: string;
-  /** Replace a pending slug from the title. Set once the title is done being typed; ignored unless the slug is pending. */
   finalizeSlug?: boolean;
 };
 
-/** Note chip shown in the composer and on the user turn in the thread. */
 export type NoteCardMeta = {
   id: string;
   slug: string;
@@ -42,7 +38,6 @@ export type NoteCardMeta = {
   sourceCwd?: string;
 };
 
-/** Composer chip: display fields plus the body injected into the harness prompt. */
 export type NoteComposerCard = NoteCardMeta & {
   body: string;
 };
@@ -132,7 +127,6 @@ export async function createNote(input: {
   });
 }
 
-/** Canonical, case-insensitive tags for storage and filtering. */
 export function normalizeNoteTags(tags: readonly string[]): string[] {
   const normalized: string[] = [];
   const seen = new Set<string>();
@@ -214,7 +208,6 @@ export function rankNoteFiles(
   }));
 }
 
-/** First markdown heading, or the first non-empty prose line. */
 export function noteTitle(text: string): string {
   const heading = text.match(/^\s{0,3}#{1,6}\s+(.+)$/m);
   if (heading) {
@@ -236,7 +229,6 @@ export function noteTitle(text: string): string {
   return "Untitled";
 }
 
-/** Folder name for a note saved from a session, or null when there is no project. */
 export function noteSourceProject(cwd?: string): string | null {
   if (!cwd || !looksLikeProject(cwd)) return null;
   const name = projectName(cwd);

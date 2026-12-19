@@ -16,7 +16,6 @@ type Props = {
   x: number;
   y: number;
   harnesses: HarnessId[];
-  /** Offers launches since deleted, which only a Mono's sessions keep. */
   unavailableOption?: boolean;
   filters: SessionSidebarFilters;
   onChange: (filters: SessionSidebarFilters) => void;

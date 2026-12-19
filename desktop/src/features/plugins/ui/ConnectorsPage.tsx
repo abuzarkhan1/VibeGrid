@@ -1,9 +1,3 @@
-// FILE: ConnectorsPage.tsx
-// Purpose: Saved remote MCP connectors and catalog presets for Plugins, each
-//   with its vendor mark, grouped under Popular / Developer / Productivity shelves.
-// Layer: Plugins UI
-// Exports: ConnectorsPage
-
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ExternalLink, LoaderCircle, Plus, RefreshCw } from "../../../shared/ui/icons";
 import {

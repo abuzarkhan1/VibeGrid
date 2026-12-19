@@ -1,5 +1,3 @@
-//! Ephemeral, session-scoped publication of native visuals. No user MCP settings
-//! are changed. Stable provider capabilities can publish only during a live turn.
 use crate::visual::{self, VisualDocument};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,9 +20,6 @@ const ENV_TOKEN: &str = "VIBEGRID_VISUAL_TOKEN";
 const ENV_SESSION: &str = "VIBEGRID_VISUAL_SESSION";
 const ENV_EXECUTABLE: &str = "VIBEGRID_VISUAL_EXECUTABLE";
 
-/// Loaded through visual_docs or the CLI only when authoring a visual. Keep the
-/// SDK out of ordinary prompts, server instructions and tool descriptions; only
-/// the short USAGE trigger is part of the system prompt.
 const DOCUMENTATION: &str = r#"Native session visuals
 Use visual_check to validate a visual, then visual_show to publish it into this
 conversation. They accept {source}; visual_show also accepts {title?,id?}.
@@ -93,12 +88,10 @@ it does not capture a screenshot. Fix errors before publishing. Set a concise
 title for the published visual. Never expose capability environment variables.
 "#;
 
-/// The system-prompt rule for when to reach for a visual. Only the trigger
-/// lives here; the SDK stays behind visual_docs.
 const USAGE: &str = "### Native visuals\n\nAnswer data with a trend, comparison or breakdown with an inline visual, and show any chart, diagram or visualizer the user asks for the same way: read `visual_docs` once, then `visual_check` and `visual_show`. Never start a server, open a browser or write an HTML file to show it. Ordinary coding answers need no visual.";
 
-/// Usage guidance for a provider that received the visual MCP server. Claude
-/// Code may defer MCP tools behind ToolSearch, so it is told how to load them.
+// EXTERNAL(Claude CLI): Claude Code may defer MCP tools behind ToolSearch, requiring explicit
+// prompt instructions telling it how to load the deferred visual tools.
 pub fn instructions(environment: &HashMap<String, String>, deferred: bool) -> Option<String> {
     configured(environment).then(|| {
         if deferred {
@@ -109,8 +102,6 @@ pub fn instructions(environment: &HashMap<String, String>, deferred: bool) -> Op
     })
 }
 
-/// The explicit composer command requires a publication even when the ordinary
-/// automatic trigger would leave the answer in prose. Keep the SDK on demand.
 pub fn requested_prompt(request: &str) -> String {
     let request = if request.trim().is_empty() {
         "Visualize the current topic using the conversation so far."
@@ -125,8 +116,6 @@ pub fn requested_prompt(request: &str) -> String {
     )
 }
 
-/// Claude permission rule that pre-approves every visual tool. Publishing
-/// only affects this conversation, so read-only and plan turns may use it.
 pub const CLAUDE_ALLOWED_TOOLS: &str = "mcp__vibegrid_visual";
 
 #[derive(Serialize, Deserialize)]
@@ -161,8 +150,6 @@ struct Hub {
     sessions: Mutex<HashMap<i64, SessionCapability>>,
 }
 
-/// One process-owned listener serves stable session capabilities. Only the
-/// currently attached turn receiver can accept a publication.
 fn hub() -> Result<Arc<Hub>, String> {
     static HUB: OnceLock<Mutex<Option<Arc<Hub>>>> = OnceLock::new();
     let mut slot = HUB
@@ -344,7 +331,6 @@ fn serve(mut stream: TcpStream, hub: &Hub) -> Result<(), String> {
         return Err("Invalid visual request".into());
     }
     let wire: Wire = serde_json::from_str(&line).map_err(|_| "Invalid visual request")?;
-    // Authenticate and capture the active generation before executing source.
     let generation = {
         let sessions = hub
             .sessions
@@ -408,15 +394,12 @@ fn serve(mut stream: TcpStream, hub: &Hub) -> Result<(), String> {
                 .as_mut()
                 .filter(|active| active.generation == generation)
                 .ok_or("The session turn has ended")?;
-            // A concurrent retry may have reserved this request during validation.
             if capability.receipts.contains_key(&wire.request_id) {
                 return Err("Visual publication is in progress; retry the same request id".into());
             }
             if active.publications >= 64 {
                 return Err("This turn has reached its visual publication limit".into());
             }
-            // Bound remembered receipts across a long-lived session. Pending
-            // requests are never evicted; older settled receipt ids may expire.
             if capability.receipts.len() >= 512 {
                 let expired = capability
                     .receipts
@@ -479,7 +462,6 @@ fn serve(mut stream: TcpStream, hub: &Hub) -> Result<(), String> {
     writeln!(stream, "{response}").map_err(|e| e.to_string())
 }
 
-/// Local validation never requires an active session capability.
 pub fn check(source: &str) -> Result<Value, String> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err("Visual source exceeds 64 KiB".into());
@@ -577,7 +559,6 @@ fn publish_with_environment(
     Ok(response)
 }
 
-/// The Markdown line that places a published visual in an answer's prose.
 fn embed(document: &VisualDocument) -> String {
     let caption: String = document
         .title
@@ -701,7 +682,6 @@ pub fn configured(environment: &HashMap<String, String>) -> bool {
         .all(|key| environment.contains_key(*key))
 }
 
-/// Provider-specific adapters use this ephemeral stdio server definition.
 pub fn mcp_server(environment: &HashMap<String, String>) -> Option<Value> {
     configured(environment).then(|| {
         json!({
@@ -714,7 +694,8 @@ pub fn acp_servers(environment: &HashMap<String, String>) -> Value {
     let Some(mut server) = mcp_server(environment) else {
         return json!([]);
     };
-    // ACP's stdio server shape omits the transport discriminator.
+    // EXTERNAL(ACP): The Agent Client Protocol (ACP) stdio MCP server schema omits the "type"
+    // transport discriminator field.
     server.as_object_mut().unwrap().remove("type");
     server["name"] = "vibegrid_visual".into();
     server["env"] = [ENV_ENDPOINT, ENV_TOKEN, ENV_SESSION, ENV_EXECUTABLE]
@@ -737,7 +718,6 @@ pub fn configure_codex(command: &mut std::process::Command, environment: &HashMa
             json!([ENV_ENDPOINT, ENV_TOKEN, ENV_SESSION, ENV_EXECUTABLE]),
         ),
     ] {
-        // JSON's strings and arrays are valid TOML literals for these values.
         command.args(["-c", &format!("mcp_servers.vibegrid_visual.{key}={value}")]);
     }
 }
@@ -789,7 +769,6 @@ fn mcp_response(request: Value, environment: &HashMap<String, String>) -> Option
     })
 }
 
-/// Runs before GUI initialization. stdout contains MCP JSON-RPC frames only.
 pub fn mcp_stdio() -> Result<(), String> {
     let environment = current_environment();
     let mut input = std::io::stdin().lock();

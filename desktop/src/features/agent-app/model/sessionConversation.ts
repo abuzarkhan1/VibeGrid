@@ -17,7 +17,6 @@ function capped(text: string, maxChars: number) {
   };
 }
 
-/** Show conversation prose only, with a stable cursor for older exchanges. */
 export function sessionConversationPage(
   session: Session,
   options: SessionReadOptions = {},

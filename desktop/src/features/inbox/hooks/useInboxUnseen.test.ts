@@ -223,13 +223,10 @@ describe("Inbox activity polling", () => {
     ]);
     listInboxItems.mockResolvedValue({ items: [remote, team], errors: {} });
     await mount(sessions, "/tmp/other");
-    // The team-level issue belongs to every project.
     expect(activity.unseen).toBe(true);
     act(() => markInboxItemSeen(teamEntry));
-    // The app's item doesn't light another project's dot...
     expect(activity.unseen).toBe(false);
     expect(isInboxEntryUnseen(appEntry)).toBe(true);
-    // ...but does its own, and the unscoped (classic) one.
     await mount(sessions, "/tmp/app");
     expect(activity.unseen).toBe(true);
     await mount(sessions, undefined);

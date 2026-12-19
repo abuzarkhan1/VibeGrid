@@ -103,8 +103,6 @@ function rememberSessionSnapshot(key: string, snapshot: HostSession) {
     cachedSessionSnapshots.delete(cachedSessionSnapshots.keys().next().value!);
 }
 
-/** Fetches a host conversation into the snapshot cache, so its tab opens with
- * the transcript already laid out, as a local session read from disk does. */
 export async function preloadRemoteSession(
   machineId: string,
   sessionId: string,
@@ -114,8 +112,6 @@ export async function preloadRemoteSession(
   rememberSessionSnapshot(key, await loadRemoteSession(machineId, sessionId));
 }
 
-/** A tab in a project on another machine. The host owns the session; this
- * renders the normal session pane with actions routed to the host. */
 export function RemoteSession({
   shell,
   visible,
@@ -125,7 +121,6 @@ export function RemoteSession({
   onOpenPlan,
   render,
 }: {
-  /** The tab's local session, which provides its ID and new-session defaults. */
   shell: Session;
   visible: boolean;
   onSnapshot?: (shellId: string, snapshot?: HostSession) => void;
@@ -265,7 +260,6 @@ function ConnectedRemoteSession({
       sessionId: string;
     }
   >();
-  // A first message waits here while its session is created on the host.
   const [starting, setStarting] = useState<
     OptimisticTurn & { failed?: boolean }
   >();
@@ -278,11 +272,7 @@ function ConnectedRemoteSession({
     settings: shell.modelSettings ?? {},
     mode: shell.runtimeMode,
   }));
-  // Changes to a started session, applied when it is idle.
   const [changes, setChanges] = useState<Configuration>();
-  // A new chat on this computer starts from that computer's defaults unless the
-  // person has already shaped it — the tab inherits a model from the last chat,
-  // which is not a choice about this one.
   const defaultsApplied = useRef(false);
   const draftTouched = useRef(false);
   useEffect(() => {
@@ -347,14 +337,10 @@ function ConnectedRemoteSession({
     !hasHostBlock(pending.commandId);
   const busy =
     !!hostSession?.busy || unseenActive || (startingActive && !starting?.draft) || pendingSendActive;
-  // An accepted turn stays on screen until a sync shows the host's copy, so
-  // the transcript never drops it for a moment in between.
   useEffect(() => {
     if (starting && !starting.failed && hasHostBlock(starting.commandId))
       setStarting(undefined);
   }, [hostSession, starting]);
-  // A draft being removed leaves the transcript at once, as it does locally,
-  // and returns if the host turns the removal down.
   const [removingDraft, setRemovingDraft] = useState<string>();
   useEffect(() => {
     if (
@@ -381,8 +367,6 @@ function ConnectedRemoteSession({
     const version = bindingVersion.current;
     const stale = () => disposed || version !== bindingVersion.current ||
       (!!sessionId && deletingSession.current === sessionId);
-    // Every request carries the expected host identity; describe again only
-    // after a failure, when the host may have been replaced.
     let described = false;
     const poll = async () => {
       let active = false;
@@ -416,7 +400,6 @@ function ConnectedRemoteSession({
           throw new Error("This session belongs to a different host project");
         setOnline(true);
         reportRemoteMachineStatus(machine.id, true);
-        // A catalog request that failed while offline is retried on recovery.
         if (failed) setCatalogRefresh((value) => value + 1);
         failed = 0;
         if (next && sessionId)
@@ -487,10 +470,6 @@ function ConnectedRemoteSession({
     () => (descriptor?.providers ?? []).filter(isRemoteProvider),
     [descriptor],
   );
-  // A new session starts with the tab's model when the host offers it, and
-  // otherwise with the host's first model. Settings follow the host's entry:
-  // the same id can differ between machines, such as `claude:opus` offering a
-  // 1M context only on an account that has it.
   useEffect(() => {
     if (!online || sessionId || !catalog || !providers.length) return;
     const harness = providers.includes(draft.harness)
@@ -527,7 +506,6 @@ function ConnectedRemoteSession({
   ) => {
     if (saved) setChanges(update(changes ?? saved));
     else {
-      // A deliberate choice on a new chat outranks that computer's default.
       draftTouched.current = true;
       setDraft(update);
     }
@@ -586,8 +564,6 @@ function ConnectedRemoteSession({
                 command.type === "send" ? command.draftBlockId : undefined,
             },
       );
-    // Keep the original ID across disconnects and app restarts. An ambiguous
-    // response is retried explicitly instead of silently sending a new prompt.
     try {
       savePendingRemoteCommand(project.key, machine.environmentId, command, shell.id, followup);
       setPending(command);
@@ -610,7 +586,6 @@ function ConnectedRemoteSession({
       );
       if (!alive.current || version !== bindingVersion.current) return receipt;
       if (command.type === "draft") {
-        // Accepted drafts are actionable before the next snapshot arrives.
         setSnapshot((current) => ({
           ...(current?.session.id === command.sessionId ? current : {
             projectId: project.projectId, revision: 0, updatedAt: Date.now(),
@@ -672,8 +647,6 @@ function ConnectedRemoteSession({
     }
   };
 
-  // A conversation that was only a draft goes with it, as a local one does,
-  // and the tab starts over as a new conversation.
   const discardSession = async (id: string) => {
     const version = bindingVersion.current;
     deletingSession.current = id;
@@ -702,10 +675,7 @@ function ConnectedRemoteSession({
     setSessionId(id);
   };
 
-  // Model, effort and permission changes apply directly, as locally. A
-  // running turn keeps its settings; the change is sent once it finishes.
   const applying = useRef(false);
-  // The last change the host accepted, until a sync reflects it.
   const applied = useRef<Configuration>(undefined);
   useEffect(() => {
     if (!changes || !saved || !hostSession) return;
@@ -930,7 +900,6 @@ function ConnectedRemoteSession({
     return true;
   };
 
-
   const modelSource = useMemo<ModelSource>(() => {
     const models = (harness: HarnessId) =>
       catalog?.models[harness as RemoteProvider] ?? [];
@@ -941,8 +910,6 @@ function ConnectedRemoteSession({
       modelsFor: models,
       resolve: (harness, id = "") => {
         const provider = harness as RemoteProvider;
-        // Keep the saved model's effort visible even when the host catalog is
-        // loading, failed, or no longer lists it.
         const controls = remoteModelControls(
           catalog,
           provider,
@@ -969,8 +936,6 @@ function ConnectedRemoteSession({
         providers.includes(harness as RemoteProvider) &&
         (!hostSession || hostSession.harness === harness),
       probed: () => !!descriptor,
-      // The host re-probes when a provider CLI changes or its catalog ages,
-      // so each picker opening asks again.
       refresh: () => setCatalogRefresh((value) => value + 1),
     };
   }, [
@@ -984,8 +949,6 @@ function ConnectedRemoteSession({
     hostSession?.modelSettings,
   ]);
 
-  // Show a message the host has not confirmed yet in the transcript.
-  // A draft being sent is replaced by its message at once, as locally.
   const leavingDrafts = new Set(
     [
       removingDraft,
@@ -1242,7 +1205,6 @@ function ConnectedRemoteSession({
       updateConfiguration((current) => ({ ...current, mode })),
     onOpenFile: (path) => onOpenFile(hostFilePath(path)),
     onOpenDiff: (path) => onOpenDiff(path ? hostFilePath(path) : undefined),
-    // This computer's features do not apply to a host session.
     onCwdChange: noop,
     onBranchChange: () => {
       notifyGitChanged();

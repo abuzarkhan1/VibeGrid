@@ -46,7 +46,6 @@ fn default_priority() -> String {
     "none".into()
 }
 
-/// Distinguishes an absent field (None) from an explicit JSON null (Some(None)).
 fn deserialize_nullable<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
 where
     D: Deserializer<'de>,
@@ -200,7 +199,6 @@ fn clean_turn_id(turn_id: &str) -> Result<String, String> {
     Ok(turn_id.to_string())
 }
 
-/// Keeps updated_at strictly increasing so a stale retry can never overwrite a newer edit.
 fn next_updated_at(previous: i64, now: i64) -> i64 {
     if now <= previous {
         previous + 1
@@ -333,7 +331,6 @@ fn update(conn: &Connection, patch: &TodoPatch, now: i64) -> Result<Todo, String
         };
         let links_newly = next.thread_id != current.thread_id;
         let reopens = current.completed_at.is_some() && next.completed_at.is_none();
-        // One chat works on one open task: both would read the same turns as theirs.
         if next.thread_id.is_some() && next.completed_at.is_none() && (links_newly || reopens) {
             let owned_elsewhere = list(conn)?.into_iter().any(|todo| {
                 todo.id != next.id
@@ -343,7 +340,6 @@ fn update(conn: &Connection, patch: &TodoPatch, now: i64) -> Result<Todo, String
             if owned_elsewhere && links_newly {
                 return Err(CHAT_OWNED_ELSEWHERE.into());
             }
-            // Reopening keeps the task but gives up a chat another task now works in.
             if owned_elsewhere {
                 next.thread_id = None;
                 next.delegation_base_turn_id = None;
@@ -377,7 +373,6 @@ fn update(conn: &Connection, patch: &TodoPatch, now: i64) -> Result<Todo, String
             Err(error) => {
                 let message = error.to_string();
                 if is_chat_ownership_conflict(&message) {
-                    // A concurrent claim of the same chat landed after the read.
                     if links_newly {
                         return Err(CHAT_OWNED_ELSEWHERE.into());
                     }
@@ -581,7 +576,6 @@ mod tests {
         update(&conn, &link("todo-1", "session-1"), 20).unwrap();
         let refused = update(&conn, &link("todo-2", "session-1"), 21);
         assert_eq!(refused.unwrap_err(), CHAT_OWNED_ELSEWHERE);
-        // A finished todo no longer owns the chat.
         update(
             &conn,
             &TodoPatch {

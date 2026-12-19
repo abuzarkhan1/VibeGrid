@@ -30,7 +30,6 @@ function saveSeenMap(items: SeenMap) {
   try {
     localStorage.setItem(KEY, JSON.stringify(items));
   } catch {
-    // Private mode / quota. The in-memory notification still clears this run.
   }
   for (const listener of listeners) listener();
 }
@@ -39,7 +38,6 @@ export function linkedSessionSeenAt(sessionId: string): number {
   return loadSeenMap()[sessionId] ?? 0;
 }
 
-/** Remember the exact remote snapshot acknowledged for this session. */
 export function markLinkedSessionUpdateSeen(
   sessionId: string,
   remoteUpdatedAt: number,

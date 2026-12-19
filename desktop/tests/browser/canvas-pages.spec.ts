@@ -85,7 +85,6 @@ test("adds, renames and deletes pages with confirmation", async ({ page }) => {
   await expect(page.locator("[data-canvas-page-row]")).toHaveCount(2);
   const after = await workPages(page);
   expect(after.pages.map((item) => item.id)).toEqual(["page-1", added.id]);
-  // The divider anchored to the deleted page is detached instead of vanishing.
   expect(after.dividers).toEqual([{ id: "divider-1", beforePageId: null }]);
 });
 

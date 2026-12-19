@@ -1,8 +1,3 @@
-//! Native menu presentation. Selectable rows remain ordinary NSMenuItems so
-//! AppKit owns keyboard navigation, accessibility and actions. Each carries a
-//! row view only so hover draws the translucent pill of the system's status
-//! menus instead of the accent-colored selection.
-
 use std::panic::AssertUnwindSafe;
 
 use objc2::rc::Retained;
@@ -19,8 +14,8 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 const WIDTH: f64 = 260.0;
 const PORTRAIT_SIZE: f64 = 28.0;
 const ROW_HEIGHT: f64 = 34.0;
-/// Where AppKit placed the image and title of a plain item, so rows with a
-/// view line up with the header the same way.
+// EXTERNAL(AppKit): Coordinates match AppKit's placement of image and title on plain
+// NSMenuItems so custom row views align with standard items.
 const IMAGE_X: f64 = 15.0;
 const TITLE_X: f64 = 49.0;
 const DOT_PIXELS: usize = 56;
@@ -29,12 +24,9 @@ pub(super) struct Action {
     pub id: &'static str,
     pub title: &'static str,
     symbol: &'static str,
-    /// Tinted red, like other menus' destructive items.
     destructive: bool,
 }
 
-/// The actions below the Monos, each in its own group. Each gets a circle
-/// like a portrait's so every title in the menu shares one column.
 pub(super) const ACTIONS: [Action; 2] = [
     Action {
         id: "mono-chat-composer",
@@ -52,8 +44,8 @@ pub(super) const ACTIONS: [Action; 2] = [
 
 pub(super) fn decorate(tray: &tauri::tray::TrayIcon) -> tauri::Result<()> {
     tray.with_inner_tray_icon(move |tray| {
-        // Tauri dispatches this closure onto the main thread. Keep foreign
-        // exceptions inside this boundary rather than unwinding through Rust.
+        // EXTERNAL(Objective-C / Tauri): Foreign Objective-C exceptions must be caught before
+        // unwinding across Rust/Tauri callbacks, which would abort the process.
         objc2::exception::catch(AssertUnwindSafe(|| {
             let mtm = MainThreadMarker::new().expect("native menu runs on the main thread");
             let Some(menu) = tray.ns_status_item().and_then(|status| status.menu(mtm)) else {
@@ -76,8 +68,9 @@ pub(super) fn decorate(tray: &tauri::tray::TrayIcon) -> tauri::Result<()> {
                     };
                     item.setView(Some(&row(&title, image.as_deref(), &color, mtm)));
                 } else if let Some(image) = item.image() {
-                    // Muda stores the icon in its IconMenuItem model and initially
-                    // sizes it to 18pt. Only adjust its display size.
+                    // EXTERNAL(muda): muda's IconMenuItem initially sets the underlying NSImage
+                    // size to 18pt, requiring a post-creation setSize call to adjust display
+                    // size.
                     image.setSize(NSSize::new(PORTRAIT_SIZE, PORTRAIT_SIZE));
                     item.setImage(Some(&image));
                     show_image(&item);
@@ -92,18 +85,17 @@ pub(super) fn decorate(tray: &tauri::tray::TrayIcon) -> tauri::Result<()> {
     .map_err(|error| std::io::Error::other(error).into())
 }
 
-/// macOS 27 hides menu item images unless the item asks to keep them.
+// EXTERNAL(macOS): macOS 27 hides NSMenuItem images by default unless preferredImageVisibility
+// is explicitly set to visible.
 fn show_image(item: &NSMenuItem) {
-    // NSMenuItemImageVisibilityVisible; objc2-app-kit predates the property.
+    // EXTERNAL(objc2-app-kit): objc2-app-kit predates macOS 27's NSMenuItemImageVisibility
+    // property, requiring the raw constant 1 and a dynamic selector check.
     const VISIBLE: isize = 1;
     if item.respondsToSelector(sel!(setPreferredImageVisibility:)) {
         let () = unsafe { msg_send![item, setPreferredImageVisibility: VISIBLE] };
     }
 }
 
-/// An SF Symbol in a faint circle the size of a Mono portrait. As a template
-/// image it follows the menu's text color, including when highlighted; a
-/// destructive action keeps its red instead.
 fn action_icon(action: &Action) -> Option<Retained<NSImage>> {
     let red = NSColor::systemRedColor();
     let mut config = NSImageSymbolConfiguration::configurationWithPointSize_weight(13.0, unsafe {
@@ -125,7 +117,6 @@ fn action_icon(action: &Action) -> Option<Retained<NSImage>> {
         NSColor::colorWithWhite_alpha(0.0, 0.12)
     };
     let draw = block2::RcBlock::new(move |rect: NSRect| {
-        // Matches the portrait's circle: 1pt inside the image, faint ink.
         ink.setFill();
         NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
             NSPoint::new(rect.origin.x + 1.0, rect.origin.y + 1.0),
@@ -152,8 +143,9 @@ fn action_icon(action: &Action) -> Option<Retained<NSImage>> {
 }
 
 define_class!(
-    /// A selectable row. A menu item with a view draws nothing itself, so the
-    /// row draws the hover pill and forwards clicks to the item's action.
+    // EXTERNAL(AppKit): An NSMenuItem assigned a custom NSView draws no selection highlight and
+    // triggers no action automatically, so the custom view must render hover state and forward
+    // clicks.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "VibeGridMenuRow"]
@@ -183,7 +175,6 @@ define_class!(
             let Some(item) = self.enclosingMenuItem() else {
                 return;
             };
-            // The item is in the menu that is tracking this view.
             let Some(menu) = (unsafe { item.menu() }) else {
                 return;
             };
@@ -230,8 +221,6 @@ fn style_menu(menu: &NSMenu, mtm: MainThreadMarker) {
     let Some(header) = menu.itemAtIndex(0) else {
         return;
     };
-    // A static header view gives the menu the hierarchy of macOS's status
-    // menus. Only this noninteractive item has a custom view.
     let view = NSView::initWithFrame(
         NSView::alloc(mtm),
         NSRect::new(NSPoint::ZERO, NSSize::new(WIDTH, 30.0)),
@@ -254,7 +243,6 @@ pub(super) fn icon_for(fill: &str) -> Option<tauri::image::Image<'static>> {
     color(fill).map(dot)
 }
 
-/// A plain color dot, like the in-app project and Mono marks.
 fn dot(fill: [f64; 4]) -> tauri::image::Image<'static> {
     let mut rgba = vec![0; DOT_PIXELS * DOT_PIXELS * 4];
     let center = DOT_PIXELS as f64 / 2.0;
@@ -287,7 +275,6 @@ fn blend(pixel: &mut [u8], [r, g, b, a]: [f64; 4]) {
     pixel[3] = (alpha * 255.0).round() as u8;
 }
 
-/// The color formats a Mono's saved color may use.
 fn color(fill: &str) -> Option<[f64; 4]> {
     if let Some(hex) = fill.strip_prefix('#').filter(|hex| hex.len() == 6) {
         let rgb = u32::from_str_radix(hex, 16).ok()?;
@@ -360,8 +347,6 @@ mod tests {
         use objc2_foundation::NSData;
 
         let image = dot(color("hsl(211 44% 81%)").unwrap());
-        // Muda's IconMenuItem path encodes RGBA as PNG and loads that PNG into
-        // NSImage. Exercise that path rather than a separate drawing callback.
         let mut png_bytes = Vec::new();
         let mut encoder = png::Encoder::new(&mut png_bytes, image.width(), image.height());
         encoder.set_color(png::ColorType::Rgba);

@@ -4,19 +4,11 @@ import { LAYER } from "../../../shared/lib/layers";
 
 type Props = {
   name: string;
-  /** The machine's own name, so the copy says where the folder stays. */
   machine: string | undefined;
   onCancel: () => void;
-  /** Asks that machine to forget the project. Resolves with its answer. */
   onConfirm: () => Promise<{ removed: boolean; reason?: string }>;
 };
 
-/**
- * Taking a project off this desktop is not deleting it: the folder and
- * everything inside stay on the computer that owns them. Only an empty project
- * can go, because a project with conversations has something to lose and this
- * desktop shows the host's refusal rather than hiding it.
- */
 export function RemoveRemoteProjectDialog({
   name,
   machine,
@@ -92,8 +84,6 @@ export function RemoveRemoteProjectDialog({
               setError(null);
               void onConfirm()
                 .then((outcome) => {
-                  // A refusal leaves the rail alone: the project is still there,
-                  // so pretending it left would be a lie the next list undoes.
                   if (!outcome.removed) {
                     setError(outcome.reason ?? "That computer did not remove it.");
                     setBusy(false);

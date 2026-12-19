@@ -9,7 +9,6 @@ vi.mock("@tauri-apps/api/core", () => ({
 const { getSession, readSession, repairSession, applySessionRepair } =
   await import("./sessionStore");
 
-/** A saved Codex session holding the one row this PR repairs. */
 function codexRecord(): SessionRecord {
   return {
     id: "s1",
@@ -86,8 +85,6 @@ describe("restoring a session whose repair cannot be persisted", () => {
       return Promise.resolve(null);
     });
 
-    // A failed persistence must not cost the reader the session: the repair
-    // stays in memory and the next load retries the write.
     const session = await getSession("s1");
     expect(session).not.toBeNull();
     expect(session?.blocks[1].text).toBe("Find files");

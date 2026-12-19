@@ -43,7 +43,6 @@ function serviceForDocuments(
   });
 }
 
-/** Applies edits back to front so earlier spans keep their offsets. */
 function applyEdits(text: string, file: TsFileEdits | undefined): string {
   const edits = [...(file?.edits ?? [])].sort((a, b) => b.from - a.from);
   return edits.reduce(

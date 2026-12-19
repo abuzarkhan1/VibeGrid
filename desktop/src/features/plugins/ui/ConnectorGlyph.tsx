@@ -1,9 +1,3 @@
-// FILE: ConnectorGlyph.tsx
-// Purpose: A connector's vendor mark in its brand color, framed in the catalog tile; near-black
-//   marks follow the text color instead of vanishing on a dark tile.
-// Layer: Plugins UI components
-// Exports: ConnectorGlyph, CONNECTOR_TILE_CLASS_NAME
-
 import type { CSSProperties } from "react";
 import atlassian from "../../../assets/connectors/atlassian.svg";
 import cloudflare from "../../../assets/connectors/cloudflare.svg";
@@ -26,7 +20,6 @@ import vercel from "../../../assets/connectors/vercel.svg";
 
 type Artwork = { src: string; monochrome?: boolean };
 
-/** Keyed by catalog preset id; vendors without a mark fall back to the MCP mark. */
 const CONNECTOR_ARTWORK: Record<string, Artwork> = {
   atlassian: { src: atlassian },
   cloudflare: { src: cloudflare },
@@ -55,7 +48,8 @@ const MCP_ARTWORK: Artwork = {
 export const CONNECTOR_TILE_CLASS_NAME =
   "inline-flex size-11 shrink-0 items-center justify-center rounded-[14px] border border-content/10 bg-background-base text-content";
 
-// Quoted: Vite inlines small SVGs as data URIs that contain spaces.
+// EXTERNAL(Vite): Vite inlines small SVGs as data URIs containing unescaped spaces, which fail
+// to parse in CSS url(...) unless the URI is quoted.
 function maskStyle(src: string): CSSProperties {
   return {
     maskImage: `url("${src}")`,

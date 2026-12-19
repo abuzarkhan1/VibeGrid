@@ -19,7 +19,6 @@ import {
 
 const childA = subagentTabKey("parent", "block-a");
 const childB = subagentTabKey("parent", "block-b");
-// Launched by child-a: a nested subagent of the same parent.
 const grandchild = subagentTabKey("parent", "block-g");
 
 const links: Record<string, SubagentBesideLink> = {
@@ -30,7 +29,6 @@ const links: Record<string, SubagentBesideLink> = {
     sourceBlockId: "block-g",
     sourceSessionId: childA,
   },
-  // On-screen leaves showing those runs.
   "pane-a": { parentSessionId: "parent", sourceBlockId: "block-a" },
   "pane-b": { parentSessionId: "parent", sourceBlockId: "block-b" },
 };
@@ -135,7 +133,6 @@ describe("resolveSubagentBesidePlan", () => {
         readLink,
       }),
     ).toEqual({ kind: "focus-pane", tabId: "tab", paneId: "pane-a", targetKey: childA });
-    // Sessions on screen focus too, the way VibeGrid focuses any thread leaf.
     expect(
       resolveSubagentBesidePlan({
         targetKey: "parent",
@@ -193,7 +190,6 @@ describe("resolveSubagentBesidePlan", () => {
   });
 
   it("keeps a subagent on screen when it opens a subagent it launched", () => {
-    // Opened full-width, the launcher goes on the left, not its own parent.
     expect(
       resolveSubagentBesidePlan({
         targetKey: grandchild,
@@ -206,7 +202,6 @@ describe("resolveSubagentBesidePlan", () => {
       sourceSessionId: childA,
       targetKey: grandchild,
     });
-    // In the subagent slot, the launcher keeps its pane and shows its child under it.
     expect(
       resolveSubagentBesidePlan({
         targetKey: grandchild,
@@ -223,7 +218,6 @@ describe("resolveSubagentBesidePlan", () => {
       dir: "down",
       targetKey: grandchild,
     });
-    // Beside another subagent pane, that pane takes the child instead.
     expect(
       resolveSubagentBesidePlan({
         targetKey: grandchild,
@@ -284,8 +278,6 @@ describe("resolveSubagentBesidePlan", () => {
   });
 
   it("opens a new split rather than replacing the original parent when no room remains", () => {
-    // The launcher's row is already short: halving it again would drop under
-    // MIN_SIZE, so the pane beside it takes the child instead.
     const tab = tabWith(
       split(
         "down",
@@ -305,9 +297,6 @@ describe("resolveSubagentBesidePlan", () => {
   });
 
   it("refuses a vertical split that would halve a pane under MIN_SIZE", () => {
-    // The adjacent column is split, so the launcher would normally open its
-    // child below — but the row is too short to halve, and with no leaf
-    // neighbor to take the child there is nothing to do but navigate.
     const tab = tabWith(
       split(
         "down",
@@ -365,7 +354,6 @@ describe("subagent beside request bus", () => {
       blockId: "block-a",
     });
     expect(notifications).toBe(1);
-    // A stale token must not clear a newer request.
     clearSubagentBeside((request?.token ?? 0) + 1);
     expect(peekSubagentBeside()).toBe(request);
     clearSubagentBeside(request!.token);

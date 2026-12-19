@@ -1,17 +1,11 @@
-//! Pure helpers over enriched background tasks (A3), independent of any
-//! provider transport. The web mirror lives in
-//! `src/features/sessions/model/backgroundTasks.ts`; both layers publish the
-//! same camelCase shape and gate session finish the same way.
 use crate::provider::{BackgroundTask, BackgroundTaskStatus};
 use crate::turn_lifecycle::TurnState;
 
-/// Settled history kept per live protocol/session, newest first.
 pub const SETTLED_RING_CAP: usize = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BackgroundTaskCounts {
     pub running: usize,
-    /// Everything no longer running (finished + failed + stopped).
     pub settled: usize,
     pub failed: usize,
 }
@@ -33,11 +27,6 @@ pub fn count_background_tasks(tasks: &[BackgroundTask]) -> BackgroundTaskCounts 
     counts
 }
 
-/// Lifecycle-rank ordering: running work first (newest start first), settled
-/// history after it (newest completion first). The rank is the status itself,
-/// so an end always sorts after a patch that shares its sequence/timestamp —
-/// a task that just settled never outranks one still running. Ties keep
-/// insertion order (stable sort).
 pub fn order_background_tasks(tasks: &[BackgroundTask]) -> Vec<BackgroundTask> {
     let mut running: Vec<BackgroundTask> = tasks
         .iter()
@@ -55,9 +44,6 @@ pub fn order_background_tasks(tasks: &[BackgroundTask]) -> Vec<BackgroundTask> {
     running
 }
 
-/// Structural mirror of the web `canSessionFinishBackgroundTasks`: a session
-/// may only finish its background work when a turn actually ran to a yield
-/// (not interrupted, failed or absent) and something is still running.
 pub fn can_session_finish_background_tasks(
     turn_state: Option<TurnState>,
     tasks: &[BackgroundTask],
@@ -102,7 +88,6 @@ mod tests {
         };
         let json = serde_json::to_value(&settled).unwrap();
         assert_eq!(json["outputTail"], "error: 2 of 12 tests failed");
-        // A task the provider said nothing about carries no tail at all.
         let quiet = BackgroundTask {
             output_tail: None,
             ..settled

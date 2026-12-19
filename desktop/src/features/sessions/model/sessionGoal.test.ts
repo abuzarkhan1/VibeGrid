@@ -51,7 +51,6 @@ describe("goal input", () => {
   });
 
   it("counts characters rather than UTF-16 units, matching the Rust cap", () => {
-    // 4000 emoji are 8000 UTF-16 units but 4000 characters.
     expect(goalInputError("😀".repeat(SESSION_GOAL_MAX_LENGTH))).toBeNull();
     expect(goalInputError("😀".repeat(SESSION_GOAL_MAX_LENGTH + 1))).toBe(
       "Goal is too large",
@@ -205,9 +204,7 @@ describe("goal auto-continue budget", () => {
     for (let index = 0; index < GOAL_CONTINUATION_BUDGET; index += 1) {
       expect(goalBudgetExhausted(noteGoalContinuation("session-1"))).toBe(false);
     }
-    // Continuation 21 runs on the spent budget and pauses instead.
     expect(goalBudgetExhausted(noteGoalContinuation("session-1"))).toBe(true);
-    // Another session keeps its own budget.
     expect(goalBudgetExhausted(noteGoalContinuation("session-2"))).toBe(false);
   });
 

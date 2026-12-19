@@ -36,7 +36,6 @@ type Props = {
   enabled: boolean;
   expanded?: boolean;
   selectedSha?: string;
-  /** Omit for the full-height History tab with its own toolbar. */
   onToggleExpanded?: () => void;
   onOpenCommit: (commit: GitHistoryCommit, pin?: boolean) => void;
 };
@@ -598,7 +597,6 @@ export function GraphResizeSash({
       try {
         handle.releasePointerCapture(pointerId);
       } catch {
-        /* already released */
       }
       commitRef.current(clamp(paintedRef.current));
     };

@@ -27,7 +27,6 @@ describe("DocumentImage", () => {
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    // Without an observer the image loads straight away.
     vi.stubGlobal("IntersectionObserver", undefined);
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;

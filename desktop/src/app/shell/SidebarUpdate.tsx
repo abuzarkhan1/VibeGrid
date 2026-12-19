@@ -3,7 +3,6 @@ import { showUpdateDialog, useUpdater, type UpdaterSnapshot } from "../model/upd
 import type { InstalledUpdate } from "../model/updateNotice";
 import { UpdateRailCard } from "./UpdateRailCard";
 
-/** Whether the sidebar footer offers an update the user can act on. */
 export function isSidebarUpdateActionable(snapshot: UpdaterSnapshot): boolean {
   return snapshot.phase === "available" ||
     (snapshot.phase === "error" && !!snapshot.availableVersion);
@@ -14,7 +13,6 @@ export function updateIsInProgress(snapshot: UpdaterSnapshot): boolean {
     snapshot.phase === "restarting";
 }
 
-/** Text shown in the floating rail popup while an update is under way. */
 export function updateProgressLabel(snapshot: UpdaterSnapshot): string {
   if (snapshot.phase === "downloading") {
     return snapshot.progress != null ? `Downloading ${snapshot.progress}%` : "Downloading…";
@@ -74,11 +72,6 @@ function ProgressRing({ progress, spinning }: { progress: number | null; spinnin
   );
 }
 
-/**
- * The in-app download popup: a circular progress ring that sits at the top of
- * the icon rail, with a floating dark pill ("Downloading 41%") anchored to its
- * right. Rendered from the rail itself so it floats over the pane beside it.
- */
 export function UpdateProgressPopup({
   snapshot,
   className = "",
@@ -114,7 +107,6 @@ export function UpdateProgressPopup({
   );
 }
 
-/** Rail-mounted download popup wired to the shared updater store. */
 export function UpdateRailProgress({
   snapshot: provided,
   className,
@@ -154,9 +146,6 @@ export function SidebarUpdateFooter({
 
   if (!card && !actionable) return null;
 
-  // The gap down to the Settings block belongs to that block's own padding, so
-  // the footer can disappear without leaving the sidebar's bottom row flush
-  // against the scrolling list above it.
   return (
     <div className="flex flex-col gap-1.5 p-2 pb-0">
       {card}
@@ -169,7 +158,6 @@ export function SidebarUpdateFooter({
 
 export function SidebarUpdate({ snapshot }: { snapshot: UpdaterSnapshot }) {
   const { phase, availableVersion, restartRequired } = snapshot;
-  // Download progress belongs to the floating rail popup, not this row.
   if (updateIsInProgress(snapshot)) return null;
 
   return (

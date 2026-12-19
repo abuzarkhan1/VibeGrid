@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-// Opt in on a controlled host: MARKDOWN_PERFORMANCE=1 npm run test:browser -- markdown-performance
 const checkFrameTimes = process.env.MARKDOWN_PERFORMANCE === "1";
 
 test("streaming a large Markdown fence keeps animations responsive", async ({
@@ -40,7 +39,6 @@ test("streaming a large Markdown fence keeps animations responsive", async ({
   await expect(code.locator("span span").first()).toBeVisible();
   const firstLine = await code.locator(":scope > span").first().elementHandle();
   await expect(code).toContainText("requirement79", { timeout: 60_000 });
-  // Include the final highlight and the removal of the lingering word fades.
   await expect(page.locator(".word-fading")).toHaveCount(0, {
     timeout: 60_000,
   });
@@ -64,13 +62,6 @@ test("streaming a large Markdown fence keeps animations responsive", async ({
     body: JSON.stringify({ metrics, gaps }),
     contentType: "application/json",
   });
-  // Calibrated against HEAD with this fixture on the same host: Chromium at
-  // 4x CPU throttle had ~100ms p95 / ~267-300ms max; WebKit had ~133-147ms max.
-  // Fixed runs are ~33-50ms p95 in Chromium and ~35ms max in WebKit. These
-  // limits allow scheduling headroom; they are a local regression check,
-  // not a hardware-independent benchmark or a model-streaming simulation.
-  // Shared CI scheduling can exceed these host-specific limits. Keep the
-  // functional assertions below enabled regardless of the performance flag.
   if (checkFrameTimes) {
     if (testInfo.project.name === "chromium") {
       expect(metrics.p95).toBeLessThan(75);
@@ -136,7 +127,6 @@ test("fallback fences preserve blank lines and line numbering in both themes", a
   );
   const codes = page.locator('[data-streamdown="code-block-body"] code');
   await expect(codes).toHaveCount(2);
-  // Wait for the async plaintext highlight, rather than testing its raw fallback.
   await expect(codes.nth(0).locator("span span")).toHaveCount(2);
   await expect(codes.nth(1).locator("span span")).toHaveCount(2);
   for (const light of [false, true]) {

@@ -68,8 +68,6 @@ it("publishes tokens to the visible session without rendering the shell or hidde
   expect(store.ref.current[1].blocks[0].text).toContain("chunk9");
   act(() => select(1));
   expect(shellRenders).toBe(baseline.shell + 1);
-  // Token-only updates do not refresh the parent's fallback. Hiding its
-  // pane must keep the output already shown instead of restoring that draft.
   expect(host.querySelectorAll("p")[0].textContent).toContain("chunk9");
   expect(host.querySelectorAll("p")[1].textContent).toContain("chunk9");
   const afterSwitch = [...renders];

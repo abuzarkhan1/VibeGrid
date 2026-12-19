@@ -137,7 +137,20 @@ import { useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import { useBottomChatMotion } from "../hooks/useBottomChatMotion";
 import { useTranscriptSelection } from "../hooks/useTranscriptSelection";
 import type { TranscriptLayout } from "../../settings/model/appearance";
-import { CanvasTurnCards } from "../../canvas/ui/CanvasTurnCards";
+import { lazySurface } from "../../../shared/ui/lazySurface";
+import { CANVAS_INCLUDED } from "../../canvas/model/canvasFeature";
+
+type CanvasTurnCardsProps = Parameters<
+  (typeof import("../../canvas/ui/CanvasTurnCards"))["CanvasTurnCards"]
+>[0];
+
+const CanvasTurnCards = lazySurface<CanvasTurnCardsProps>(async () => {
+  if (CANVAS_INCLUDED) {
+    const module = await import("../../canvas/ui/CanvasTurnCards");
+    return { default: module.CanvasTurnCards };
+  }
+  return { default: () => null };
+});
 import { AgentMarkdown } from "./AgentMarkdown";
 import { MonoWorkTicker } from "./VibeWorkTicker";
 import { monoWorkStatus } from "../model/vibeWorkStatus";
@@ -202,39 +215,20 @@ import {
 
 const NEAR_BOTTOM_PX = 16;
 const WHEEL_HOLD_MS = 150;
-/*
- * Tool calls often land in a burst. Each arrival waits for the one before it
- * to finish its whole entrance — rail, branch, row — before starting its own.
- * The first few play at STEP_ENTRANCE_MS; a queue running past
- * STEP_QUEUE_CALM_MS plays the rest faster, down to STEP_ENTRANCE_MIN_MS by
- * STEP_QUEUE_MS, so a long burst still catches up.
- */
 const STEP_ENTRANCE_MS = 480;
 const STEP_ENTRANCE_MIN_MS = 160;
 const STEP_QUEUE_CALM_MS = 960;
 const STEP_QUEUE_MS = 2000;
-/** How long after its tab returns a group's arriving steps count as history. */
 const STEP_CATCH_UP_MS = 400;
 const INITIAL_TURNS = 20;
-/**
- * Turns built before a transcript first paints. Every turn in the initial
- * window costs markdown work on open, so paint the latest few (more if they
- * leave the viewport short) and build the rest of the window after.
- */
 const FIRST_PAINT_TURNS = 3;
 const TURN_PAGE_SIZE = 20;
 const LOADING_OUTPUT = "Loading output…";
-/**
- * How long the reader stays back at the end before the history they paged in
- * above unmounts. Each turn retains its DOM, fibers and markdown output.
- */
 const HISTORY_TRIM_DELAY_MS = 2000;
 
 type Props = {
   blocks: Block[];
-  /** Archived messages render immediately, even when first loaded in this visit. */
   historicalBlockIds?: ReadonlySet<string>;
-  /** The task list the composer strip already shows; its card stays out of the chat. */
   currentTaskBlockId?: string;
   initialTurns?: number;
   pageSize?: number;
@@ -244,39 +238,27 @@ type Props = {
   onReturnToLatest?: () => void;
   busy?: boolean;
   cwd?: string;
-  /** Who the turns are by, in place of the model: a Mono's name. */
   agentName?: string;
-  /** A Mono's color, in place of the provider's mark. */
   agentColor?: Pick<VibeLook, "color">;
-  /** Keeps short conversations at the bottom and skips prompt-to-top anchoring. */
   bottomAligned?: boolean;
-  /** Keeps process in the activity trail, with live progress in the header. */
   inlineWork?: boolean;
   messageDeliveries?: ReadonlyMap<string, MessageDelivery>;
   onRetryMessage?: (blockId: string) => void;
-  /** Inspect a Mono turn in the activity sidebar. */
   onShowWork?: (turnId: string, blocks: Block[]) => void;
   activeWorkTurnId?: string;
-  /** Open one of a Mono turn's launched sessions in the sidebar. */
   onOpenSession?: (turnId: string, blocks: Block[], sessionId: string) => void;
-  /** Launched sessions' live status by id, where this window tracks it. */
   launchedSessions?: ReadonlyMap<string, LaunchedSessionView>;
-  /** The launched session open in the sidebar. */
   openSessionId?: string;
-  /** Marks when each message was sent, for one conversation kept over days. */
   daySeparators?: boolean;
-  /** Leaves token and speed details out of each turn's footer. */
   hideTurnMetrics?: boolean;
   harness?: HarnessId;
   model?: string;
   modelSettings?: Record<string, string>;
   pendingQuestion?: boolean;
-  /** Work the agent left running when it yielded; the turn waits on it. */
   backgroundTasks?: string[];
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onAddToChat?: (text: string) => void;
   onSaveNote?: (text: string) => void | Promise<void>;
-  /** Block ids already pinned for this thread, so the reply action can toggle. */
   pinnedMessageIds?: ReadonlySet<string>;
   onTogglePinnedMessage?: (
     blockId: string,
@@ -285,7 +267,6 @@ type Props = {
   ) => void;
   onSendDraft?: (block: Block) => boolean | void | Promise<boolean | void>;
   onRemoveDraft?: (block: Block) => boolean | void;
-  /** Submit a new user turn; backs inline visual choices blocks. */
   onSendMessage?: (text: string) => void;
   onSaveSelectionNote?: (text: string) => void | Promise<void>;
   onOpenFile?: (path: string) => void;
@@ -298,28 +279,20 @@ type Props = {
   onHandoff?: (target: ModelTarget, turn: Block[]) => void;
   onEditLastTurn?: () => void;
   editingLastTurn?: boolean;
-  /** Fork a new conversation from a past user turn, leaving this one intact. */
   onForkFromTurn?: (blockId: string) => void;
-  /** User block ids the provider can fork from right now. */
   forkableUserBlockIds?: ReadonlySet<string>;
   onJumpToBottomChange?: (show: boolean) => void;
 
   onJumpToBottomReady?: (jump: () => void) => void;
-  /** Passes a function that renders the turn that holds a block. The render completes before the function returns. */
   onRevealReady?: (reveal: (blockId: string) => boolean) => void;
   onNavigateReady?: (
     navigate: (blockId: string | null, query?: string) => boolean,
   ) => void;
-  /** Session-level output shown after the latest reply and before its action row. */
   latestTurnAccessory?: ReactNode;
-  /** False while another tab is in front; local transcript state is retained. */
   visible?: boolean;
-  /** Kept mounted after its pane closed. Showing it again counts as a new visit. */
   parked?: boolean;
   onScrollerChange?: (el: HTMLDivElement | null) => void;
-  /** A worker's transcript: show the orchestrator's turns instead of hiding them. */
   managed?: boolean;
-  /** Saved session that omitted tool output is fetched from. */
   sessionId?: string;
 };
 
@@ -386,7 +359,6 @@ function AgentTranscriptComponent({
 }: Props) {
   const isMonoChat = !!agentColor;
   const blocks = useMemo(() => {
-    // A Mono's reaction sits on the message it answers, not in a bubble.
     const chatBlocks = isMonoChat
       ? vibeReactionBlocks(sourceBlocks)
       : sourceBlocks;
@@ -446,7 +418,6 @@ function AgentTranscriptComponent({
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [loadEarlierError, setLoadEarlierError] = useState(false);
   const loadEarlierPending = useRef(false);
-  // Turns whose folded work the reader has opened, by turn id.
   const [openWork, setOpenWork] = useState<Record<string, boolean>>({});
   const [searchCurrent, setSearchCurrent] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -454,10 +425,9 @@ function AgentTranscriptComponent({
   const toggleWork = useCallback((turnId: string, currentlyOpen: boolean) => {
     setOpenWork((open) => ({ ...open, [turnId]: !currentlyOpen }));
   }, []);
-  // Keep prompt spacing for this transcript's lifetime, including while it
-  // is parked in the pool. A cold historical mount uses its natural height.
   const [anchorTurn, setAnchorTurn] = useState(!!busy);
-  // Hidden pooled transcripts are detached, which drops their scroll offset.
+  // EXTERNAL(Browser DOM): Detaching a DOM element drops its scrollTop offset, requiring
+  // explicit scroll restoration when pooled transcripts reattach.
   const restoreScroll = useRef(false);
   if (!visible) restoreScroll.current = true;
   const wasParked = useRef(parked);
@@ -510,9 +480,8 @@ function AgentTranscriptComponent({
 
   const syncPinned = useCallback(
     (el: HTMLElement) => {
-      // Rendering can shrink and regrow the transcript before observers run,
-      // leaving a browser-clamped offset above the new bottom. An offset alone
-      // cannot identify manual scrolling. Input handlers release the pin.
+      // EXTERNAL(Browser DOM): DOM shrink/regrow during rendering can cause the browser to
+      // clamp scrollTop above the new bottom before observers run.
       if (stickToBottom.current && !pointerScrolling.current) {
         lastScrollTop.current = el.scrollTop;
         distanceFromBottom.current = 0;
@@ -521,12 +490,6 @@ function AgentTranscriptComponent({
       }
       const wasFollowing = stickToBottom.current;
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-      // Content growth changes the distance without moving the reader. A
-      // queued event from a previous pin must not unpin (or re-pin) the view.
-      // A taller viewport or shorter transcript can also clamp the previous
-      // offset to the new bottom; that is a layout adjustment, not a scroll up.
-      // A file pane slide can temporarily shrink the scroll range all the
-      // way to the reader. Only a gesture should resume following mid-slide.
       if (!layoutTransitionActive() || pointerScrolling.current || wasFollowing) {
         stickToBottom.current = followsAfterScroll(
           el,
@@ -561,11 +524,12 @@ function AgentTranscriptComponent({
   const followTranscript = useCallback(
     (el: HTMLElement | null) => {
       if (!el) return;
-      // The browser can apply a manual scroll before dispatching its event.
-      // Reconcile that offset before a streaming commit or observer pins it.
+      // EXTERNAL(Browser DOM): Browsers can apply a manual scroll offset before dispatching the
+      // scroll event, requiring offset reconciliation before pinning.
       syncPinned(el);
-      // A gesture whose direction is not known yet may already be scrolling
-      // off the main thread. Pinning now would snap it back to the end.
+      // EXTERNAL(Browser compositor): Off-main-thread compositor scrolling can move the
+      // viewport before a gesture's direction is known, so pinning immediately would snap it
+      // back.
       if (stickToBottom.current && performance.now() >= wheelHold.current)
         pinTranscript(el);
     },
@@ -586,8 +550,8 @@ function AgentTranscriptComponent({
     (el: HTMLDivElement | null) => {
       scroller.current = el;
       setScrollerEl(el);
-      // The Mono already has overscroll-none. Prefer native scrolling where
-      // supported so its first wheel event need not wait on a blocking listener.
+      // EXTERNAL(Browser CSS): Supporting native overscroll-behavior: none avoids attaching a
+      // blocking wheel listener that delays the first wheel event.
       const nativeOverscroll =
         bottomAligned && CSS.supports?.("overscroll-behavior", "none");
       lockOverscroll(nativeOverscroll ? null : el);
@@ -599,7 +563,6 @@ function AgentTranscriptComponent({
     onJumpToBottomReady?.(jumpToBottom);
   }, [jumpToBottom, onJumpToBottomReady]);
 
-  // A pooled transcript outlives its pane; tell each new owner where it stands.
   useEffect(() => {
     onJumpToBottomChange?.(showJumpRef.current);
   }, [onJumpToBottomChange]);
@@ -642,9 +605,8 @@ function AgentTranscriptComponent({
       if (e.deltaY < 0) {
         pauseFollowing();
       } else if (e.deltaY === 0) {
-        // A trackpad gesture can open with an event that carries no
-        // direction, and the rest of it may reach us after the scroll has
-        // moved. Hold the pin until its upward events can release it.
+        // EXTERNAL(Browser / Trackpad): Trackpad gestures can open with a directionless wheel
+        // event before upward scroll events arrive, requiring a brief hold on auto-pinning.
         holdFollowing();
       }
     };
@@ -726,21 +688,12 @@ function AgentTranscriptComponent({
     pinTranscript(el);
   }, [lastUserId, pinTranscript, setShowJump]);
 
-  // In the chat layout a sent prompt rises from the upper screen into its
-  // anchored spot at the top. On mount this only plays for a session's first
-  // send, and only just after it: a transcript remounted mid-reply (its tab
-  // was evicted from the pool) must not replay it and hide the turn again.
-  // Nor does a prompt sent while the tab was hidden: a hidden transcript does
-  // not render, so it only reaches here as the tab comes back.
   const introducePrompt = useRef({ chat: false, anchor: false, visible });
   introducePrompt.current = {
     chat: transcriptLayout === "chat",
     anchor: promptAnchor && anchorTurn,
     visible,
   };
-  // The prompt this has already handled, so the effect running again for the
-  // same one (StrictMode replays effects of a component it places) neither
-  // replays the motion nor cuts it short. Undefined until the first run.
   const introducedPrompt = useRef<{ id?: string; cancel?: () => void }>(
     undefined,
   );
@@ -752,7 +705,6 @@ function AgentTranscriptComponent({
     introducedPrompt.current = { id: lastUserId };
     const { chat, anchor, visible } = introducePrompt.current;
     if (!lastUserId || !chat || !anchor || !visible) return;
-    // Runs before the effect below records this render's visibility.
     if (!mounting && !wasVisible.current) return;
     if (
       mounting &&
@@ -767,7 +719,6 @@ function AgentTranscriptComponent({
       scroller.current,
       lastUserId,
     );
-    // Only a new prompt starts the motion; later renders must not replay it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastUserId]);
 
@@ -781,18 +732,15 @@ function AgentTranscriptComponent({
     syncTranscriptViewport(el);
     const restore = restoreScroll.current;
     restoreScroll.current = false;
-    // Previously opened tabs normally retain their scroll position. Only pin
-    // when the scroller looks empty after being hidden with `display: none`.
     if (el.scrollHeight <= el.clientHeight + NEAR_BOTTOM_PX) {
       stickToBottom.current = true;
       setShowJump(false);
       pinTranscript(el);
     } else if (restore && stickToBottom.current) {
-      // Reattaching reset the offset to the top. Pin before any follow reads
-      // that reset as the reader scrolling up and lets go of the end.
+      // EXTERNAL(Browser DOM): Reattaching a detached scroller resets scrollTop to 0, so
+      // pinning must run before follow logic mistakes the reset for manual upward scrolling.
       pinTranscript(el);
     } else if (restore) {
-      // Parked output grows below the reader; restore the offset, not the bottom gap.
       el.scrollTop = Math.max(
         0,
         Math.min(lastScrollTop.current, el.scrollHeight - el.clientHeight),
@@ -814,7 +762,6 @@ function AgentTranscriptComponent({
     const inner = el?.firstElementChild;
     if (!visible || !el || !inner) return;
     const onResize = () => {
-      // A parked transcript's scroller is detached and measures zero.
       if (!el.isConnected) return;
       syncTranscriptViewport(el);
       followTranscript(el);
@@ -847,7 +794,6 @@ function AgentTranscriptComponent({
     [messageDeliveries],
   );
   const turns = turnCache.group(blocks, managed, inlineWork);
-  // A scheduled update can land while the chat's own turn is still running.
   const activeTurnIndex = turns.reduce(
     (latest, turn, index) =>
       turn[0].monoHabit || turn[0].role === "handoff" ? latest : index,
@@ -865,10 +811,6 @@ function AgentTranscriptComponent({
   const searchingRef = useRef(false);
   searchingRef.current = !!searchQuery;
 
-  // Turns paged in while reading earlier stay mounted only while the reader
-  // is up there. Once following the end again, or hidden while following it,
-  // the window returns to its opening size. Removing turns above a pinned
-  // viewport leaves what the reader sees in place.
   trimHistoryRef.current = () => {
     const el = scroller.current;
     if (
@@ -896,11 +838,6 @@ function AgentTranscriptComponent({
     const el = scroller.current;
     if (!el) return;
     if (previousHeight == null) {
-      // The opening window grows above the screen. Settle the offset in this
-      // commit: a scroll event queued by an earlier pin would otherwise read
-      // the taller transcript first and unpin it partway up. The insert can
-      // also nudge the offset itself, so do not read that as the reader
-      // scrolling; a wheel or touch has already released the pin.
       if (stickToBottom.current) {
         syncTranscriptViewport(el);
         pinTranscript(el);
@@ -924,9 +861,6 @@ function AgentTranscriptComponent({
     rememberScroll(el);
   }, [visibleTurnCount, pinTranscript, rememberScroll]);
 
-  // Short turns can leave the first paint with empty space above them, and
-  // the rest of the window arriving later would then push everything down.
-  // Top up before painting until the viewport is covered.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || el.clientHeight === 0) return;
@@ -939,8 +873,8 @@ function AgentTranscriptComponent({
 
   useEffect(() => {
     if (bottomAligned || !visible || visibleTurnCount >= initialTurns) return;
-    // Paint the opening window first, then warm one historical turn at a time.
-    // Expanding all twenty at once forced a large synchronous WebKit layout.
+    // EXTERNAL(WebKit): Expanding 20 historical turns at once triggers a large synchronous
+    // layout in WebKit, so turns are warmed one at a time.
     let timer = 0;
     const frame = requestAnimationFrame(() => {
       timer = window.setTimeout(() => {
@@ -968,8 +902,6 @@ function AgentTranscriptComponent({
         )) {
           const rect = turn.getBoundingClientRect();
           if (rect.bottom <= viewportTop) continue;
-          // Content coordinates keep subsequent native scrolling independent
-          // of the height added above this exact message.
           prependAnchor.current = {
             element: turn,
             top: rect.top - viewportTop + el.scrollTop,
@@ -994,8 +926,6 @@ function AgentTranscriptComponent({
     loadEarlierPending.current = true;
     setLoadingEarlier(true);
     try {
-      // Snapshot at the arrival of the page, after any scrolling or streamed
-      // output during the request, and before the older DOM is inserted.
       let prepared = false;
       await onLoadEarlier(() => {
         prepareToPrepend();
@@ -1029,8 +959,8 @@ function AgentTranscriptComponent({
       if (scrollingUp && top <= 160 && !stickToBottom.current)
         void loadEarlier();
     };
-    // A short page may fit the viewport, so scrolling upward can reach the
-    // boundary without changing scrollTop or firing a scroll event.
+    // EXTERNAL(Browser DOM): When content fits the viewport, scrolling upward at the top
+    // boundary does not change scrollTop or fire a scroll event, requiring a wheel listener.
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY < 0 && scrollerEl.scrollTop <= 160) void loadEarlier();
     };
@@ -1052,7 +982,6 @@ function AgentTranscriptComponent({
       const needed = all.length - index;
       if (needed > visibleTurnCountRef.current) {
         prepareToPrepend();
-        // Synchronous. The caller finds the turn in the DOM after this call.
         flushSync(() => setVisibleTurnCount(needed));
       }
       const row = scroller.current?.querySelector<HTMLElement>(
@@ -1080,7 +1009,6 @@ function AgentTranscriptComponent({
       );
       if (!turn || !revealBlock(blockId)) return false;
       const turnId = turn[0].id;
-      // A result inside folded work needs its row rendered before measuring it.
       flushSync(() => {
         setOpenWork((current) =>
           current[turnId] ? current : { ...current, [turnId]: true },
@@ -1229,8 +1157,6 @@ function AgentTranscriptComponent({
         ) : null}
         {visibleTurns.map((turn, turnIndex) => {
           const isLastTurn = firstVisibleTurn + turnIndex === turns.length - 1;
-          // A Mono's own follow-up replies join the turn they follow; each
-          // run keeps its prompt, but the turn reads as one message.
           const runs = inlineWork ? monoTurnRuns(turn) : [turn];
           const userBlock = inlineWork
             ? monoTurnUserBlock(runs[0], messageDeliveries)
@@ -1240,8 +1166,6 @@ function AgentTranscriptComponent({
               ? monoTurnUserBlock(runs[runs.length - 1], messageDeliveries)
               : userBlock;
           const habit = turn[0].monoHabit;
-          // Older saved reports may have lost their habit tag. A Mono's
-          // standalone reply still needs its identity and response actions.
           const standaloneReply =
             !userBlock && !!(agentName || habit) && turn.some(isProseBlock);
           const durationMs =
@@ -1260,15 +1184,11 @@ function AgentTranscriptComponent({
           );
           const proposals = turn.filter((block) => block.orchestration);
           const artifacts = artifactCards(turn);
-          // Proposals are turn results, like the changes card. Keep them out
-          // of the live work and append them after all of the lead's output.
           const items = turnCache.turnItems(turn, settled, {
             managed,
             inlineWork,
             undeliveredMessageIds,
           });
-          // Earlier activity groups have already been followed by prose or
-          // more work. Only the last one can still be the live group.
           const foldedAt = lastActivityIndex(items);
           const initialThinkingAt = initialThinkingIndex(items);
           const startedAt =
@@ -1290,9 +1210,6 @@ function AgentTranscriptComponent({
             opensNewStretch(startedAt, previousAt)
               ? startedAt
               : undefined;
-          // The agent starting its answer is the end of the work: fold the
-          // groups then, not when the turn finally settles, so the collapse
-          // never lands under the text you have already started reading.
           const answering =
             foldedAt >= 0 &&
             items
@@ -1301,18 +1218,12 @@ function AgentTranscriptComponent({
                 (item) => item.type === "block" && isProseBlock(item.block),
               );
           const workStillRunning = activityStillRunning(turn);
-          // New turns carry immutable model provenance. Legacy turns do not,
-          // so omit their model instead of rewriting history from the picker.
           const turnModel = userBlock?.turnModel;
           const turnHarness = harness
             ? (turnModel?.harness ?? harnessForTurn(blocks, turn, harness))
             : undefined;
-          // Work the turn has already answered for folds away behind one line,
-          // leaving the prompt and the answer to it.
           const turnId = turn[0].id;
           const pinReply = lastReplyBlock(turn);
-          // The chat opens at its end; style the code on screen before the
-          // turns above it, which highlighting would otherwise take first.
           const distanceFromEnd =
             turns.length - 1 - (firstVisibleTurn + turnIndex);
           const highlightPriority =
@@ -1352,18 +1263,11 @@ function AgentTranscriptComponent({
               )
             : folded;
           const workOpen = openWork[turnId] ?? folded.some(failedTool);
-          // The fold line is the turn's status line from the first token to
-          // the last: the mark, and the clock beside it. It never moves, so a
-          // turn settling does not shuffle the layout around the answer.
           const live = visible && !settled && !preparingHandoff;
-          // A Mono's turns are its own, whichever model ran them.
           const turnModelName =
             agentName ??
             turnModel?.name ??
             (live ? currentModelName : undefined);
-          // The fold line speaks for the main agent only. A delegated run has
-          // its own row, which says who is working and how it went, so saying
-          // it again here would be two lines telling the same story.
           const workingLine = live && !inlineWork && !habit && !standaloneReply;
           const activity = workingLine
             ? liveActivity(
@@ -1387,7 +1291,6 @@ function AgentTranscriptComponent({
                 modelName={turnModelName}
               />
             ) : agentColor && agentName ? (
-              // A Mono signs its settled turns with just its color and name.
               <span className="font-medium text-content/80">{agentName}</span>
             ) : durationMs != null ? (
               formatWorkedDuration(durationMs, turnModelName)
@@ -1396,7 +1299,6 @@ function AgentTranscriptComponent({
             ) : (
               workSummaryLine(summarizedWork)
             );
-          // A Mono that only reacted answered on the message itself.
           const reactedOnly =
             inlineWork &&
             !live &&
@@ -1418,9 +1320,6 @@ function AgentTranscriptComponent({
                       item.type !== "block" || item.block.role !== "user",
                   )
                 : !!fold));
-          // It sits where the work starts, from before there is any: the row
-          // is there from the first token, so nothing shoves the answer down
-          // when the turn folds.
           const firstWork =
             habit || standaloneReply
               ? 0
@@ -1439,8 +1338,6 @@ function AgentTranscriptComponent({
             item.type === "block"
               ? item.block.id === searchCurrent
               : item.blocks.some((block) => block.id === searchCurrent);
-          // A reaction hides the reply between two messages, so the next
-          // turn's message stacks onto this one as if nothing came between.
           const stacksIntoNextTurn =
             reactedOnly &&
             stacksAfterReaction(
@@ -1528,8 +1425,6 @@ function AgentTranscriptComponent({
                 onRetryMessage={onRetryMessage}
                 visible={item.block.role === "user" ? visible : undefined}
                 stickyIndex={firstVisibleTurn + turnIndex + 1}
-                // Prose reads the same wherever it lands: under the fold
-                // line at the top of the turn, or under the work it follows.
                 underLine={
                   isProseBlock(item.block) &&
                   (items[itemIndex - 1]?.type === "activity" ||
@@ -1573,9 +1468,6 @@ function AgentTranscriptComponent({
                 }
               />
             );
-          // The fold reaches across a stack of delegated runs, but those rows
-          // do not collapse with it: they are lifted out and parked under the
-          // work, where they stay put however often it re-folds.
           const foldEntries = fold
             ? items.slice(fold.start, fold.end + 1).map((entry, offset) => ({
                 entry,
@@ -1644,8 +1536,6 @@ function AgentTranscriptComponent({
             <HistoryTurn
               key={turn[0].id}
               id={turnId}
-              // A stacked message sits as close as one in the same turn, so
-              // the gap between turns gives way.
               className={`transcript-turn flex min-w-0 flex-col${inlineWork && !reactedOnly ? " transcript-turn-mono" : ""}${stacksIntoNextTurn ? " -mb-1" : ""}${
                 isLastTurn ? " transcript-turn-live" : ""
               }${
@@ -1658,8 +1548,6 @@ function AgentTranscriptComponent({
               <TranscriptHighlightPriority.Provider value={highlightPriority}>
               {items
                 .flatMap((item, itemIndex) => {
-                  // The header carries the process; approvals and failures need a row
-                  // in the chat. The full turn remains in the activity sidebar.
                   if (
                     inlineWork &&
                     item.type !== "block" &&
@@ -1686,9 +1574,6 @@ function AgentTranscriptComponent({
                                   ? "zen-fold-tail"
                                   : ""
                               }${
-                                // Prose the trail holds is the agent talking
-                                // while it works; the marker lets it read as
-                                // process, not result.
                                 entry.type === "block" &&
                                 isProseBlock(entry.block)
                                   ? " zen-fold-prose"
@@ -1700,10 +1585,6 @@ function AgentTranscriptComponent({
                           ))
                         }
                       </TurnRow>,
-                      // Delegated runs sit under the agent's own work, not
-                      // among it: they are a second thing the turn is doing,
-                      // and reading them as the first steps of the main trail
-                      // is what made them look like its work.
                       ...foldSubagents.map(({ entry, index }) => (
                         <div
                           key={turnItemKey(entry)}
@@ -1730,10 +1611,6 @@ function AgentTranscriptComponent({
                       {renderItem(item, itemIndex)}
                     </div>
                   );
-                  // A launch's cards follow the reply after it once that reply
-                  // has finished streaming (CSS holds them through its fade).
-                  // That never reverts, so a report back reopening the turn
-                  // does not take them away again.
                   const launches = launchCards.afterItem.get(itemIndex);
                   const cards =
                     launches &&
@@ -1764,7 +1641,6 @@ function AgentTranscriptComponent({
                       <OrchestrationPreview block={block} busy={!!busy} />
                     </div>
                   ))}
-              {/* Launches no reply followed wait for the turn to end. */}
               {settled && launchCards.atEnd.length > 0
                 ? renderLaunches(
                     launchCards.atEnd,
@@ -1786,7 +1662,6 @@ function AgentTranscriptComponent({
                   ))}
                 </div>
               ) : null}
-              {/* The accessory keeps the pane's props, which go stale once parked. */}
               {isLastTurn && latestTurnAccessory && !parked
                 ? latestTurnAccessory
                 : null}
@@ -1862,7 +1737,6 @@ function AgentTranscriptComponent({
   );
 }
 
-/** The reply a turn ends on, which is the message a pin action belongs to. */
 function lastReplyBlock(turn: Block[]): Block | undefined {
   for (let index = turn.length - 1; index >= 0; index -= 1) {
     const block = turn[index];
@@ -1880,7 +1754,6 @@ function TranscriptContent({
   bottomAligned: boolean;
   children: ReactNode;
 }) {
-  // The clip keeps the follow motion's in-flight offset out of scrollHeight.
   if (!bottomAligned) {
     return (
       <div className="mx-auto w-full min-w-0 max-w-[min(56rem,var(--chat-column-max-width))] overflow-clip px-2 sm:px-6">
@@ -1905,7 +1778,6 @@ function TranscriptContent({
   );
 }
 
-// Keep hidden panes' local state, and catch up with current props on activation.
 export const AgentTranscript = memo(
   function VisibleTranscript(props: Props) {
     return (
@@ -1937,7 +1809,6 @@ export const AgentTranscript = memo(
   },
 );
 
-/** "Today", "Yesterday" or the date, in bold, with the time beside it. */
 export function dayStamp(at: number, now = Date.now()): [string, string] {
   const date = new Date(at);
   const today = new Date(now);
@@ -1976,7 +1847,6 @@ function DaySeparator({ at }: { at: number }) {
   );
 }
 
-/** Placeholder for private reasoning before the first assistant text arrives. */
 function InitialThinking({ live }: { live: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2 px-4 pt-3 pb-1 font-sans text-sm text-content-muted">
@@ -1986,7 +1856,6 @@ function InitialThinking({ live }: { live: boolean }) {
   );
 }
 
-/** Follow the currently running call, never a past tool from earlier in the turn. */
 function liveActivity(
   turn: Block[],
   waiting: boolean,
@@ -2078,11 +1947,6 @@ function backgroundLabel(tasks: string[]): string {
     : `${tasks.length} tasks running in background`;
 }
 
-/**
- * What a finished turn leaves under the answer: what you can do with it, and
- * when it landed. The clock lives on the fold line above, from the first token
- * to the last, so it is not repeated here.
- */
 function TurnDuration({
   elapsedMs,
   label: completionLabel,
@@ -2108,13 +1972,11 @@ function TurnDuration({
   elapsedMs: number | null;
   label?: string;
   metrics?: TurnMetrics;
-  /** True when the fold line above already keeps the time for this turn. */
   labelHidden?: boolean;
   modelName?: string;
   harness?: HarnessId;
   completedAt?: number;
   copyText?: string;
-  /** The reply this action row can pin; absent for turns without a reply. */
   pinText?: string;
   pinBlockId?: string;
   pinned?: boolean;
@@ -2123,11 +1985,9 @@ function TurnDuration({
   onShowWork?: () => void;
   workExpanded?: boolean;
   fromHarness?: HarnessId;
-  /** The turn's own model, so a same-harness second opinion can hide it. */
   fromModel?: string;
   onSecondOpinion?: (target: ModelTarget) => void;
   onHandoff?: (target: ModelTarget) => void;
-  /** Sit in the gap under the turn and show on hover, as a sent message's do. */
   revealOnHover?: boolean;
 }) {
   const label =
@@ -2319,7 +2179,6 @@ function formatMetricCount(value: number): string {
   }).format(Math.max(0, Math.round(value)));
 }
 
-/** Wall-clock stamp for a finished turn, in the reader's own locale. */
 function formatClockTime(epochMs: number): string {
   return new Date(epochMs).toLocaleTimeString(undefined, {
     hour: "numeric",
@@ -2532,24 +2391,19 @@ const TranscriptBlock = memo(function TranscriptBlock({
   onForkFromTurn,
 }: {
   block: Block;
-  /** The live list the composer strip owns; this block's card would repeat it. */
   currentTaskBlockId?: string;
   layout: TranscriptLayout;
   bubbleTail?: boolean;
   compactFollowUp?: boolean;
-  /** True when this message stacks onto the one above it. */
   stackedOnPrevious?: boolean;
   delivery?: MessageDelivery;
   onRetryMessage?: (blockId: string) => void;
   visible?: boolean;
   revealOnMount?: boolean;
   stickyIndex: number;
-  /** True when something already sits directly above this in the turn. */
   underLine?: boolean;
-  /** True when the parent surface already provides the horizontal gutter. */
   embedded?: boolean;
   cwd?: string;
-  /** Show local images and videos a reply links to, as Mono chats do. */
   localMedia?: boolean;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onSaveNote?: (text: string) => void | Promise<void>;
@@ -2588,7 +2442,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
           onSendDraft={onSendDraft}
           onRemoveDraft={onRemoveDraft}
         />
-        {block.canvasCards?.length ? (
+        {CANVAS_INCLUDED && block.canvasCards?.length ? (
           <CanvasTurnCards cards={block.canvasCards} />
         ) : null}
       </>
@@ -2707,17 +2561,13 @@ const TranscriptBlock = memo(function TranscriptBlock({
         onOpenFile={onOpenFile}
         localMedia={localMedia}
       />
-      {block.canvasCards?.length ? (
+      {CANVAS_INCLUDED && block.canvasCards?.length ? (
         <CanvasTurnCards cards={block.canvasCards} />
       ) : null}
     </div>
   );
 });
 
-/**
- * A Mono's emoji answer, on the corner of the message it answers. The top
- * left keeps it clear of the hover actions below.
- */
 function MonoReactionBadge({ emoji, live }: { emoji: string; live: boolean }) {
   return (
     <span
@@ -2769,7 +2619,6 @@ function UserMessageBlock({
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const [singleLine, setSingleLine] = useState(false);
-  // Only a reaction that arrives while the chat is open pops in.
   const [reactionAtMount] = useState(block.monoReaction);
   const textRef = useRef<HTMLElement>(null);
   const card = block.secondOpinion;
@@ -2790,8 +2639,6 @@ function UserMessageBlock({
     : bubbleTail && (block.sentAt != null || stackedOnPrevious)
       ? "pt-1 pb-5"
       : "pt-1.5 pb-5";
-  // A Mono's chat shows sent images above the bubble, like photos in a
-  // messaging app; only other files stay inside it.
   const photos =
     bubbleTail && chat && !block.draft
       ? (block.attachments ?? []).filter(
@@ -2808,7 +2655,6 @@ function UserMessageBlock({
     !card &&
     !note &&
     !block.ciContext;
-  // Images sent on their own need no bubble beneath them.
   const bubbleEmpty =
     photos.length > 0 &&
     !text &&
@@ -2817,8 +2663,6 @@ function UserMessageBlock({
     !note &&
     !block.ciContext;
 
-  // Only the chat layout rounds a single line; the document layout always uses
-  // the square corners, so it never needs the measurement at all.
   const roundsSingleLine = chat && textOnly;
 
   useLayoutEffect(() => {
@@ -2830,15 +2674,12 @@ function UserMessageBlock({
       return;
     }
 
-    // Every user message carries one of these observers, so the callback runs
-    // once per message whenever the transcript reflows. `getComputedStyle`
-    // forces a style recalculation on each call and the line height only moves
-    // with the font or the UI scale — never with a resize — so it is resolved
-    // once here rather than on every delivery.
+    // EXTERNAL(Browser DOM): Calling getComputedStyle inside a ResizeObserver callback forces
+    // synchronous style recalculation on every reflow, so lineHeight is resolved once upfront.
     let lineHeight = 0;
     const measure = () => {
-      // Reading a descendant's size makes the browser lay out an otherwise
-      // skipped historical turn. Leave it skipped until it comes into view.
+      // EXTERNAL(Browser CSS): Reading a descendant's layout geometry forces the browser to lay
+      // out a content-visibility-skipped historical turn.
       if (
         !el.isConnected ||
         (el.checkVisibility &&
@@ -2852,7 +2693,6 @@ function UserMessageBlock({
         setSingleLine(false);
         return;
       }
-      // Pooled or offscreen turns can measure as zero before they are laid out.
       if (el.clientWidth === 0) {
         setSingleLine(false);
         return;
@@ -2900,8 +2740,6 @@ function UserMessageBlock({
         ) : null}
       </div>
     ) : null;
-  // In a Vibe's chat a few emoji stand alone, like a reaction: no bubble,
-  // time or actions.
   if (
     bubbleTail &&
     chat &&
@@ -2950,7 +2788,6 @@ function UserMessageBlock({
       <div
         className={`user-message-hover-zone min-w-0 overflow-visible ${chat ? "flex w-fit max-w-full flex-col items-end" : "w-full"}`}
       >
-        {/* Photos and their bubble enter as one message. */}
         <div
           data-chat-message={photos.length ? block.id : undefined}
           data-chat-message-role={photos.length ? "user" : undefined}
@@ -3147,11 +2984,6 @@ function UserMessageBlock({
   );
 }
 
-/**
- * Animate one fold, then release its contents. Closed work must not retain
- * a component and DOM tree for every tool; only expansion builds those rows.
- * Visible rows stay out of Grid so they rewrap when their pane changes width.
- */
 function TurnRow({
   folded,
   children,
@@ -3162,9 +2994,6 @@ function TurnRow({
   const [foldState, setFoldState] = useState<
     "open" | "opening" | "closing" | "closed"
   >(folded ? "closed" : "open");
-  // A fold that changes as the tab hides or comes back jumps to where it is
-  // going: nobody watched the change, and opening one on return would push
-  // the whole reply below it down the screen.
   const visible = useContext(TranscriptVisibility);
   const wasVisible = useRef(visible);
 
@@ -3183,7 +3012,8 @@ function TurnRow({
 
   useEffect(() => {
     if (foldState !== "opening" && foldState !== "closing") return;
-    // Hidden tabs and reduced-motion styles may never fire animationend.
+    // EXTERNAL(Browser CSS): Hidden tabs and prefers-reduced-motion styles may never fire CSS
+    // animationend, requiring a fallback timeout.
     const timer = window.setTimeout(() => {
       setFoldState(folded ? "closed" : "open");
     }, 350);
@@ -3193,7 +3023,6 @@ function TurnRow({
   if (folded && foldState === "closed") return null;
 
   return (
-    // `inert` keeps folded work out of tab order and off the screen reader.
     <div
       className="zen-fold-item"
       data-fold-state={foldState}
@@ -3203,8 +3032,7 @@ function TurnRow({
         setFoldState(folded ? "closed" : "open");
       }}
     >
-      {/* Keep padding off the Grid item itself. Otherwise its 4px bottom
-       * padding survives a 0fr track and every folded row leaves a gap. */}
+      {/* EXTERNAL(CSS Grid): Padding on a CSS Grid item survives a 0fr track collapse and leaves a 4px gap per folded row, so padding must sit on an inner element. */}
       <div>
         <div className="pb-1">
           {typeof children === "function" ? children() : children}
@@ -3214,17 +3042,10 @@ function TurnRow({
   );
 }
 
-/** A turn item's identity, stable as the group it names grows. */
 function turnItemKey(item: TurnItem): string {
   return item.type === "block" ? item.block.id : item.blocks[0].id;
 }
 
-/**
- * The line a turn's work folds behind: the agent's mark, and the clock —
- * ticking while the agent works, how long it took once it is done. Everything
- * the fold holds stays one click away, so the settled transcript reads as
- * prompt, answer, and a receipt for the work in between.
- */
 function WorkFoldLine({
   title,
   kind,
@@ -3271,7 +3092,6 @@ function WorkFoldLine({
 
   return (
     <>
-      {/* Announce state changes without reading the clock every second. */}
       <span className="sr-only" role="status">
         {announcement}
       </span>
@@ -3300,19 +3120,11 @@ function MonoSignaturePill({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * The turn's work as phases. Related reasoning and calls stay together while
- * assistant prose remains outside as full-size transcript text. The phase the
- * agent is in stays open, with new steps scrolling inside a short window; the
- * moment it moves on the phase folds back to its header.
- */
 type ActivityPhasesProps = {
   blocks: Block[];
   cwd?: string;
   done?: boolean;
-  /** False inside a nested panel, which supplies its own gutter. */
   padded?: boolean;
-  /** Omit a single headline-less phase header when the turn line already summarizes it. */
   hideSingleHeader?: boolean;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onOpenFile?: (path: string) => void;
@@ -3349,11 +3161,6 @@ const ActivityPhases = memo(function ActivityPhases({
   );
 }, sameActivity);
 
-/**
- * A settled group is the same calls it was on the last token. Comparing the
- * blocks themselves keeps every earlier turn out of the streaming re-render,
- * which is most of what makes a long transcript stutter while the agent works.
- */
 function sameActivity(a: ActivityPhasesProps, b: ActivityPhasesProps): boolean {
   return (
     a.cwd === b.cwd &&
@@ -3368,12 +3175,6 @@ function sameActivity(a: ActivityPhasesProps, b: ActivityPhasesProps): boolean {
   );
 }
 
-/**
- * Hold the reader's place while turns above the viewport change height. The
- * scroller opts out of native scroll anchoring, so late markdown, image or
- * disclosure sizing above the viewport needs an explicit correction. Loaded
- * turns use their real heights; scrolling alone must not cause corrections.
- */
 function useTurnScrollAnchor(
   el: HTMLDivElement | null,
   enabled: boolean,
@@ -3385,14 +3186,11 @@ function useTurnScrollAnchor(
     if (!enabled || !el || !inner) return;
     const heights = new WeakMap<Element, number>();
     const resize = new ResizeObserver((entries) => {
-      // A parked transcript's scroller is detached and measures zero.
       if (!el.isConnected) return;
       const viewportTop = el.getBoundingClientRect().top;
       let shift = 0;
       let precedingDelta = 0;
       const byTurn = new Map(entries.map((entry) => [entry.target, entry]));
-      // Entries can arrive out of order. Later turns already include the
-      // height corrections of earlier turns in their new layout position.
       for (const turn of inner.children) {
         const entry = byTurn.get(turn);
         if (!entry) continue;
@@ -3401,8 +3199,6 @@ function useTurnScrollAnchor(
         const previous = heights.get(entry.target);
         heights.set(entry.target, height);
         if (previous === undefined || stickToBottom.current) continue;
-        // Only turns that sat wholly above the view. A turn the reader is
-        // looking at grows downward from where they are reading.
         const top = entry.target.getBoundingClientRect().top - precedingDelta;
         if (top + previous <= viewportTop) shift += height - previous;
         precedingDelta += height - previous;
@@ -3422,8 +3218,6 @@ function useTurnScrollAnchor(
       }
     };
     const mutations = new MutationObserver((records) => {
-      // Removal is rare (a rewind or edit), so start over rather than hold
-      // detached turns. Re-observed turns report the height already stored.
       if (records.some((record) => record.removedNodes.length > 0)) {
         resize.disconnect();
         observed = new WeakSet();
@@ -3439,11 +3233,6 @@ function useTurnScrollAnchor(
   }, [el, enabled, stickToBottom, onAdjust]);
 }
 
-/**
- * Keep a live phase body on its newest step. Pinning happens in layout
- * before paint so the window follows without a visible hitch; only a real
- * wheel away from the bottom pauses that.
- */
 function useLivePhaseScroll(
   el: HTMLDivElement | null,
   enabled: boolean,
@@ -3510,14 +3299,12 @@ function useLivePhaseScroll(
   }, [el, enabled, pin]);
 }
 
-/** Flags the edges with more to scroll to, so only those fade. */
 function markScrollEdges(el: HTMLElement) {
   const below = el.scrollHeight - el.clientHeight - el.scrollTop;
   el.dataset.fadeTop = String(el.scrollTop > 1);
   el.dataset.fadeBottom = String(below > 1);
 }
 
-/** The live ticker shares the identity line instead of adding a work row. */
 function MonoTurnHeader({
   blocks,
   title,
@@ -3589,8 +3376,6 @@ function MonoTurnHeader({
         {active ? (
           <>
             {agentColor ? (
-              // The pill holds the Mono's signature from the first token on;
-              // the ticker runs beside it.
               <>
                 <span className="max-w-[45%] shrink-0">
                   <MonoSignaturePill>
@@ -3656,7 +3441,6 @@ type MonoWorkApprovalsProps = Pick<
 >;
 
 function failedTool(block: Block) {
-  // Delegated runs have their own activity pane and may carry private details.
   return !!block.tool && !isSubagentBlock(block) && toolCallState(block) === "rejected";
 }
 
@@ -3664,7 +3448,6 @@ function needsAttention(block: Block) {
   return needsApproval(block) || failedTool(block);
 }
 
-/** Keep failures and pending approvals in chat when routine work is folded. */
 const MonoWorkApprovals = memo(function MonoWorkApprovals({
   blocks,
   cwd,
@@ -3689,7 +3472,6 @@ const MonoWorkApprovals = memo(function MonoWorkApprovals({
   );
 }, sameActivity);
 
-/** Full turn activity in transcript order, without the chat's work folding. */
 export function MonoActivityTrail({
   blocks,
   live = false,
@@ -3710,7 +3492,6 @@ export function MonoActivityTrail({
         block.taskList ||
         block.plan),
   );
-  // What it said reads as text; the work between hangs on a short timeline.
   const segments: { prose: boolean; blocks: Block[] }[] = [];
   for (const block of steps) {
     const prose = isProseBlock(block);
@@ -3751,7 +3532,6 @@ export function MonoActivityTrail({
                 data-mono-activity-block={block.id}
                 className="relative min-w-0 pl-4"
               >
-                {/* The rail runs between the steps' dots, not past the ends. */}
                 <span
                   aria-hidden="true"
                   className={`absolute left-[2.5px] w-px bg-content/12 ${
@@ -3793,14 +3573,6 @@ export function MonoActivityTrail({
   );
 }
 
-/**
- * One phase: a header the whole group hangs off, and the steps under it on a
- * rail. Folding is automatic — the group opens while it is the live one and
- * closes when the agent moves on — until you click, after which it stays where
- * you put it. A step still waiting on you keeps the group open regardless.
- * While live, the open body stays a short scrolling window pinned to the
- * newest step; after the turn settles an opened group is full height again.
- */
 function ActivityPhaseGroup({
   phase,
   cwd,
@@ -3822,11 +3594,6 @@ function ActivityPhaseGroup({
   const waiting = phase.steps.some(needsApproval);
   const open = waiting || (override ?? (active || phase.steps.some(failedTool)));
   const [liveScroller, setLiveScroller] = useState<HTMLDivElement | null>(null);
-  // A hidden tab stays as it was, open and live, so coming back neither
-  // unfolds the group again nor plays in the steps that ran meanwhile. Those
-  // land a render or two after the tab shows, once the app delivers what it
-  // held back, so the return is a short window rather than one render. The
-  // detached window lost its offset, so it pins again on return.
   const visible = useContext(TranscriptVisibility);
   const wasVisible = useRef(visible);
   const returnedAt = useRef(-Infinity);
@@ -3839,9 +3606,6 @@ function ActivityPhaseGroup({
     wasVisible.current = visible;
   }, [visible]);
   useLivePhaseScroll(liveScroller, active && open && visible, phase.steps);
-  // Steps already here when the group mounted, that landed while it was
-  // folded, or while its tab was hidden, are history: only a step you watch
-  // arrive gets the entrance.
   const settled = useRef<Set<Block["id"]> | null>(null);
   settled.current ??= new Set(phase.steps.map((step) => step.id));
   useEffect(() => {
@@ -3850,17 +3614,12 @@ function ActivityPhaseGroup({
   const turnFor = useStepQueue();
   const title = activityPhaseTitle(phase, active);
   const vibegridPhase = !!vibegridWorkSummary(phase.steps, active);
-  // Opening a group on purpose is also how you read the line that titled it,
-  // whole. The auto-open while it runs is a live view, not a reading one, and
-  // a one-line note the header already shows in full has nothing to add.
   const headline =
     override === true && phase.headline && headlineHasMore(phase.headline)
       ? phase.headline
       : undefined;
   const inert = phase.steps.length === 0 && !headlineHasMore(phase.headline);
 
-  // When a single headline-less phase sits directly under WorkFoldLine, omit
-  // the redundant phase toggle so the same summary does not appear twice.
   if (omitHeader && !phase.headline && phase.steps.length > 0) {
     return (
       <div
@@ -3893,8 +3652,6 @@ function ActivityPhaseGroup({
     );
   }
 
-  // A lone call the agent never introduced is not a group: a header repeating
-  // the single row under it says nothing twice.
   if (!phase.headline && phase.steps.length === 1) {
     return (
       <div className="flex min-w-0 items-start gap-1.5">
@@ -3920,14 +3677,11 @@ function ActivityPhaseGroup({
       {title}
     </span>
   ) : (
-    // Dimmed to sit with the icons: the work is chrome around the answer, and
-    // only the answer reads at full strength.
     <span className="min-w-0 flex-1 truncate font-sans text-sm text-content-muted transition-colors duration-200 group-hover:text-content">
       {title}
     </span>
   );
 
-  // A line the agent wrote with nothing under it is just that line.
   if (inert) {
     return (
       <div className="flex min-w-0 items-center gap-1.5 py-1">
@@ -4013,11 +3767,6 @@ function ActivityPhaseGroup({
 
 type StepTurn = { wait: number; pace: number };
 
-/**
- * A group's queue of arriving steps: how long each one waits for the step
- * before it to finish, and how long its own entrance then takes. A step keeps
- * the turn it was first given however often the group renders.
- */
 function useStepQueue() {
   const queue = useRef({ next: 0, turns: new Map<Block["id"], StepTurn>() });
 
@@ -4042,20 +3791,12 @@ function useStepQueue() {
   };
 }
 
-/**
- * One step on a phase's rail. A step that lands while you watch makes room
- * first — what is below glides down, the rail runs into the gap and branches
- * off — and only then does the row fade in. One that lands behind others
- * stays out of the layout until its turn. The grid and clipping that does
- * that come off once the row has settled, so nothing inside stays clipped.
- */
 function PhaseStep({
   live,
   turn: arrival,
   children,
 }: {
   live: boolean;
-  /** Set only on the render a step arrives in; later renders drop it. */
   turn?: StepTurn;
   children: ReactNode;
 }) {
@@ -4070,9 +3811,8 @@ function PhaseStep({
     return () => window.clearTimeout(timer);
   }, [stage, turn]);
 
-  // A hidden tab's animations stop where they are and start over when it
-  // shows again, so an entrance cut short by leaving would play again on
-  // return. Leaving finishes it instead.
+  // EXTERNAL(Browser CSS): Hiding a tab cancels/resets CSS animations so they restart on
+  // return; in-flight entrance animations must be finished immediately when hiding.
   const visible = useContext(TranscriptVisibility);
   useLayoutEffect(() => {
     if (!visible && stage !== "settled") setStage("settled");
@@ -4090,7 +3830,6 @@ function PhaseStep({
       data-waiting={stage === "waiting" || undefined}
       data-entering={stage === "entering" || undefined}
       onAnimationEnd={(e) => {
-        // The row's own fade is the last beat; nested rails bubble theirs.
         if (
           e.animationName === "zen-step-in" &&
           (e.target as Element).parentElement === e.currentTarget
@@ -4104,15 +3843,6 @@ function PhaseStep({
   );
 }
 
-/**
- * Every delegated run in the turn, one row each. The main transcript cycles —
- * work folds behind a line, prose replaces prose — and a subagent you are
- * watching must not move while that happens, so these rows are never part of a
- * fold and hold their place from the moment the agents start.
- *
- * A row is a mark, a name, and what that agent is doing right now. Click it
- * and the agent's own trail opens underneath.
- */
 function SubagentStack({
   blocks,
   cwd,
@@ -4144,13 +3874,6 @@ function SubagentStack({
   );
 }
 
-/**
- * One delegated run's row, stateful about being opened. A run that died opens
- * itself, so the provider's reason is not buried behind a face that looks like
- * every other finished one. A click takes the row over from there and it stays
- * where the reader puts it. The same row serves inside a settled turn's trail,
- * where the run sits as one step of the work it was spawned from.
- */
 function SubagentRow({
   block,
   cwd,
@@ -4179,12 +3902,6 @@ function SubagentRow({
   );
 }
 
-/**
- * One delegated run: its name, what it is doing, and — once opened — the trail
- * it left, with the same tool rows, thinking and prose the main transcript
- * shows. While it runs the trail is a short window pinned to the newest step,
- * so a subagent doing hundreds of things cannot push the turn off the screen.
- */
 function SubagentPanel({
   block,
   cwd,
@@ -4208,10 +3925,6 @@ function SubagentPanel({
   const state = toolCallState(block);
   const active = live && state === "pending";
   const steps = block.agentRun?.steps ?? [];
-  // "Open beside" watches the run in a read-only pane next to this transcript.
-  // The owning session comes from the tool-detail context; remote transcripts
-  // (no local session id) keep the inline toggle only, and a run that has not
-  // reported its agentRun yet has nothing to open into.
   const sessionId = useContext(ToolDetailSession);
   const openBeside =
     sessionId && block.agentRun
@@ -4222,9 +3935,6 @@ function SubagentPanel({
             blockId: block.id,
           })
       : null;
-  // The run's trail as transcript blocks, so the panel groups it the way the
-  // main transcript groups the agent's own work: what it said, then the calls
-  // that line introduced, folding behind it once it moves on.
   const stepBlocks = useMemo(
     () => steps.map((step) => agentStepBlock(step, block.id)),
     [steps, block.id],
@@ -4234,8 +3944,6 @@ function SubagentPanel({
   const report = subagentReport(block, output.detail);
   const failed = state === "rejected";
 
-  // The name takes the room it needs and gives the rest back: a provider that
-  // names a run with its whole brief must not push the row off the pane.
   const label = (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
       {active ? (
@@ -4266,8 +3974,6 @@ function SubagentPanel({
     </span>
   );
 
-  // A run that has not reported a step yet has nothing to open into. The row
-  // still holds its place, so the chevron arriving does not move anything.
   if (steps.length === 0 && !report && !output.omitted) {
     return (
       <div
@@ -4289,8 +3995,6 @@ function SubagentPanel({
   return (
     <div className="flex min-w-0 flex-col">
       <div
-        // An open row keeps the wash it lit up under the cursor, so the panel
-        // below reads as hanging off it rather than off the transcript.
         className={`group -mx-1.5 flex min-w-0 items-center gap-1 rounded-md transition-colors duration-200 hover:bg-content/8 ${
           open ? "bg-content/8" : ""
         }`}
@@ -4318,12 +4022,6 @@ function SubagentPanel({
       </div>
       <div className="zen-phase-body" data-open={open}>
         {open ? (
-          /*
-           * No scroll window of its own. Each phase inside already keeps the
-           * group the run is working in to a short pinned window; wrapping a
-           * second window around them nests one 17.5rem scroller inside
-           * another, and the inner one can never reach its own last row.
-           */
           <div className="flex min-w-0 flex-col pb-1">
             <ActivityPhases
               blocks={stepBlocks}
@@ -4355,10 +4053,6 @@ function SubagentPanel({
   );
 }
 
-/**
- * The row's split-open action: watch this run in a read-only pane beside the
- * conversation, instead of (or as well as) expanding it inline.
- */
 function OpenBesideButton({
   name,
   onClick,
@@ -4382,15 +4076,6 @@ function OpenBesideButton({
   );
 }
 
-/**
- * A delegated run watched in its own pane beside the parent that launched it.
- *
- * Read-only on purpose: the run belongs to the parent's harness, which decides
- * what the subagent is asked and when. A composer here would put a second voice
- * into a conversation the parent is holding, so the way to change course is to
- * say so in the parent's own transcript. The pane shows the same AgentRunMeta
- * steps the inline panel shows, and keeps updating while the run is live.
- */
 export function SubagentTabView({
   session,
   blockId,
@@ -4514,10 +4199,6 @@ function SubagentRunSurface({
   );
 }
 
-/**
- * The dot standing in for a subagent, an icon the same weight as the line
- * icons around it and tinted by what the subagent is doing.
- */
 function SubagentDot({ state }: { state: ToolCallState }) {
   return (
     <span className="flex size-3.5 shrink-0 items-center justify-center">
@@ -4534,10 +4215,6 @@ function SubagentDot({ state }: { state: ToolCallState }) {
   );
 }
 
-/**
- * A mirrored step as the transcript block it stands for, so a subagent's trail
- * goes through the same rows — labels, file chips, diffs — as the main agent's.
- */
 function agentStepBlock(step: AgentStep, parentId: string): Block {
   if (step.kind !== "tool") {
     return {
@@ -4563,19 +4240,11 @@ function agentStepBlock(step: AgentStep, parentId: string): Block {
   return ownStepBlock(block, parentId, step.id);
 }
 
-/** What a delegated run is up to: its newest step, or how much it got through. */
-/**
- * A run is counted, never narrated. Echoing the call in flight put a second
- * scrolling command line on every row. The active name already says
- * the agent is working, and the count says how far it has got.
- */
 function subagentStatusLine(block: Block, steps: AgentStep[]): string {
   if (toolCallState(block) === "rejected") return "failed";
   const tools = steps.filter((step) => step.kind === "tool").length;
   if (tools === 0) return "";
   const count = tools === 1 ? "1 step" : `${tools} steps`;
-  // A step that failed inside a run that went on to finish still has to say so
-  // here, or the row reads clean until someone opens the trail.
   const failed = steps.filter(
     (step) => step.kind === "tool" && isFailedStatus(step.status),
   ).length;
@@ -4583,13 +4252,11 @@ function subagentStatusLine(block: Block, steps: AgentStep[]): string {
   return `${count}, ${failed === 1 ? "1 failed" : `${failed} failed`}`;
 }
 
-/** Whether the line that titled a group has more in it than the header shows. */
 function headlineHasMore(block?: Block): boolean {
   if (!block) return false;
   return block.role === "reasoning" || /\n\s*\n/.test(block.text.trim());
 }
 
-/** What the group was for, at a glance: look, change, run, think. */
 function ActivityPhaseIcon({
   kind,
   className = "",
@@ -4610,11 +4277,6 @@ function ActivityPhaseIcon({
   return <Minus {...props} />;
 }
 
-/**
- * One step of the agent's work, whatever that step was: a tool call, a thought,
- * a paragraph. In a phase the rail draws the bullet, so the row drops its own
- * leading icon and leans on the rail instead.
- */
 function ActivityRow({
   block,
   cwd,
@@ -4658,9 +4320,6 @@ function ActivityRow({
       />
     );
   }
-  // Only a settled turn routes a delegated run here; live turns pin the row
-  // outside the trail. Either way it is the same row, so it still opens onto
-  // the agent's own work.
   if (isSubagentBlock(block)) {
     return (
       <SubagentRow
@@ -4685,7 +4344,6 @@ function ActivityRow({
   );
 }
 
-/** A status row folded into the trail: one muted line, nothing to open. */
 function ActivityStatusRow({ block }: { block: Block }) {
   return (
     <div className="flex min-w-0 items-center gap-1.5 py-1">
@@ -4699,11 +4357,6 @@ function ActivityStatusRow({ block }: { block: Block }) {
   );
 }
 
-/**
- * An interjection inside the work trail: one compact line naming where it came
- * from and what it said. It opens on a click, so folding the work never costs
- * you a note you wanted to read.
- */
 function ActivityInterjectionRow({ block }: { block: Block }) {
   const [open, setOpen] = useState(false);
   const meta = block.interjection;
@@ -4761,11 +4414,6 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
   );
 }
 
-/**
- * The line that keeps a long think from reading as a stall. Opening the fold
- * around it does not open the thought itself — reasoning is only ever read on
- * purpose, one line until you ask for it.
- */
 function ActivityThinkingRow({
   block,
   cwd,
@@ -4781,7 +4429,6 @@ function ActivityThinkingRow({
 }) {
   const [open, setOpen] = useState(false);
   const text = proseSummary(block.text) || "Thinking";
-  // Keep streamed summaries readable. Only the standalone marker pulses.
   const pulse = block.streaming && !bare ? "zen-thinking-pulse" : "";
   const icon = bare ? null : (
     <Minus
@@ -4826,7 +4473,6 @@ function ActivityThinkingRow({
             bare ? pulse : ""
           }`}
         >
-          {/* Open, the body starts with the paragraph the summary came from. */}
           {open ? "Thinking" : text}
         </span>
         <ChevronRight aria-hidden="true" className="chat-disclosure-icon" strokeWidth={1.75} />
@@ -4847,10 +4493,6 @@ function ActivityThinkingRow({
   );
 }
 
-/**
- * A line the agent wrote mid-run, kept to one line. It opens on click, so
- * folding the work never costs you a paragraph you wanted to read.
- */
 function ActivityNoteRow({
   block,
   cwd,
@@ -5010,7 +4652,6 @@ function VibeGridMark({ className = "size-4" }: { className?: string }) {
   return <img src="/splash.png" alt="" className={`shrink-0 ${className}`} />;
 }
 
-/** VibeGrid commands read like the other activity rows; failures expose their output. */
 function VibeGridCallRow({
   block,
   call,
@@ -5109,7 +4750,6 @@ function ActivityToolIcon({
   );
 }
 
-/** Failure stays marked. Running and success do not get a trailing icon. */
 function ToolCallStatusIcon({ state }: { state: ToolCallState }) {
   if (state === "rejected") {
     return (
@@ -5329,7 +4969,6 @@ function ToolCallSummary({
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
   interactive?: boolean;
-  /** Sets the file off in a chip, for rows that lean on a rail for structure. */
   chip?: boolean;
   failed?: boolean;
   status?: ToolCallState;
@@ -5551,7 +5190,6 @@ function HandoffDivider({ block }: { block: Block }) {
   );
 }
 
-/** The label and severity chrome an interjection wears, wherever it sits. */
 function interjectionChrome(meta: InterjectionMeta): {
   label: string;
   severityText?: string;
@@ -5580,12 +5218,9 @@ function interjectionChrome(meta: InterjectionMeta): {
   return { label, severityText, severityClass };
 }
 
-/** The advisory body under an interjection, wherever the note is surfaced. */
 const INTERJECTION_BODY =
   "min-w-0 whitespace-pre-wrap break-words font-sans text-[12.5px] leading-5 text-content/70";
 
-/** A mid-turn interjection, e.g. OMP advisor notes: a labeled boundary with
- * a collapsible advisory body below it. */
 function InterjectionDivider({ block }: { block: Block }) {
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -5665,11 +5300,6 @@ function turnUserBlock(blocks: Block[], managed = false): Block | undefined {
   return undefined;
 }
 
-/**
- * Whether a Mono turn that ended in only a reaction stacks into the next
- * one: the next turn opens with a message of the user's own, in the same
- * stretch of time.
- */
 function stacksAfterReaction(
   turn: Block[],
   next: Block[] | undefined,
@@ -5717,7 +5347,6 @@ function userTurnCount(blocks: Block[], managed = false): number {
   ).length;
 }
 
-/** Whether `block` is a prompt sent so recently that its rise has not played. */
 function justSent(block: Block | undefined): boolean {
   const at = block?.sentAt ?? block?.startedAt;
   return at != null && Date.now() - at < PROMPT_JUST_SENT_MS;
@@ -5725,21 +5354,16 @@ function justSent(block: Block | undefined): boolean {
 
 const PROMPT_JUST_SENT_MS = 1500;
 const PROMPT_RISE_MS = 560;
-// Keep in sync with the prompt-turn-reveal animation in index.css.
 const PROMPT_REVEAL_MS = 320;
 const PROMPT_FADE_MS = 480;
-// Where the prompt starts, as a fraction of the viewport height from the top.
 const PROMPT_RISE_FROM = 0.3;
 
-/** Fades the prompt in while sliding it from the upper viewport to its row. */
 function riseIntoAnchor(scroller: HTMLElement | null, blockId: string) {
   if (!scroller) return;
   const row = scroller?.querySelector<HTMLElement>(
     `[data-prompt-anchor="${CSS.escape(blockId)}"]`,
   );
   if (!row) {
-    // Retained turns attach their portal before mounting its children. Wait
-    // for that commit so the prompt keeps its existing entry animation.
     let cancel: (() => void) | undefined;
     const observer = new MutationObserver(() => {
       if (
@@ -5765,13 +5389,10 @@ function riseIntoAnchor(scroller: HTMLElement | null, blockId: string) {
     [{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }],
     { duration: PROMPT_RISE_MS, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
   );
-  // The fade gets its own gentler curve; on the rise's sharp ease-out it
-  // would be over before the eye catches it.
   const fade = row.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: PROMPT_FADE_MS,
     easing: "ease-out",
   });
-  // The rest of the turn waits until the prompt lands, then fades in.
   const turn = row.closest<HTMLElement>(".transcript-turn");
   let revealTimer: ReturnType<typeof setTimeout> | undefined;
   turn?.setAttribute("data-prompt-rise", "rising");
@@ -5798,8 +5419,6 @@ function followsAfterScroll(
   const movement = el.scrollTop - previousTop;
   if (movement === 0 || scrollClampedToBottom(el, previousTop))
     return following;
-  // A small downward reversal while reading inside the bottom margin must
-  // not restart following. Resume only when the reader reaches the end.
   return movement > 0 && el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
 }
 
@@ -5817,11 +5436,6 @@ function pinToBottom(el: HTMLElement | null) {
   el.scrollTop = el.scrollHeight;
 }
 
-/**
- * Keep the live turn's min-height in lockstep with the visible transcript.
- * The content's top padding comes off too, so an anchored prompt rests as far
- * below the top fade as the first message does.
- */
 function syncTranscriptViewport(el: HTMLElement | null) {
   if (!el || el.clientHeight <= 0) return;
   const inner = el.querySelector<HTMLElement>("[data-transcript-content]");
@@ -5834,9 +5448,6 @@ function syncTranscriptViewport(el: HTMLElement | null) {
   const anchors = inner?.querySelectorAll<HTMLElement>(
     ":scope > .transcript-turn-anchor",
   );
-  // Changing the inherited value restyles the whole history. While a pane
-  // slides, only the anchored turn follows; the rest catches up once at
-  // the end.
   if (layoutTransitionActive()) {
     anchors?.forEach((anchor) =>
       anchor.style.setProperty("--transcript-viewport", next),

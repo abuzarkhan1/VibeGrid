@@ -130,12 +130,6 @@ function rectOf(element: HTMLElement): PaneRect {
   };
 }
 
-/**
- * One tab's native child webview. React draws nothing here — the page is a
- * Rust-owned view placed above this box — so each tab keeps its own view, its
- * own history and its own reports. Closing, evicting or unmounting the tab
- * destroys the view; an evicted tab restores from its last authoritative URL.
- */
 function BrowserTabSurface({
   tab,
   ownerSessionId,
@@ -147,14 +141,8 @@ function BrowserTabSurface({
   onError,
 }: SurfaceProps) {
   const contentRef = useRef<HTMLDivElement | null>(null);
-  // Read once, at mount: a tab switch or a navigation must not recreate the
-  // native view — its history, scroll position and form state live there.
   const initialOwnerRef = useRef(ownerSessionId ?? null);
   const initialUrlRef = useRef(tab.url || "about:blank");
-  // Bounds may only be reported once the native view exists. A call that
-  // arrives first is refused by Rust, and when that refusal was swallowed the
-  // view kept whatever rect the pane had on the frame it opened — which is a
-  // mid-animation width, since the pane animates in.
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -170,9 +158,6 @@ function BrowserTabSurface({
           rectOf(element),
         );
         if (cancelled) return;
-        // The native view is created visible, at whatever frame the pane had
-        // at mount — a mid-slide one while the pane is entering, or above the
-        // active tab for a background one. Hold it until the switch resolves.
         await setBrowserVisible(tab.id, false);
         if (cancelled) return;
         setReady(true);
@@ -184,7 +169,6 @@ function BrowserTabSurface({
       cancelled = true;
       void closeBrowserPaneSurface(tab.id).catch(() => {});
     };
-    // `tab.id` identifies the view; the owner and first url are fixed at mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.id]);
 
@@ -208,8 +192,6 @@ function BrowserTabSurface({
     });
   }, [tab.id, onTool]);
 
-  // Bounds follow the frame: split, sash drag, window resize and scroll all
-  // end in a different rect, and a native view cannot be positioned by CSS.
   useEffect(() => {
     if (!ready || !shown || !settled) return;
     const element = contentRef.current;
@@ -232,8 +214,6 @@ function BrowserTabSurface({
     observer.observe(element);
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
-    // Measure now, against the layout the view was actually created in, rather
-    // than waiting for an observer tick that a settled pane never produces.
     report();
     return () => {
       cancelled = true;
@@ -244,10 +224,6 @@ function BrowserTabSurface({
     };
   }, [tab.id, shown, ready, settled, onError]);
 
-  // A native view cannot be z-ordered by CSS, so anything React must draw above
-  // the page hides the view first and restores it as soon as the overlay
-  // closes. This effect is declared after the bounds effect so the settled
-  // rect is sent before the page is revealed.
   useEffect(() => {
     if (!ready) return;
     void setBrowserVisible(tab.id, shown && settled).catch(() => {});
@@ -258,7 +234,6 @@ function BrowserTabSurface({
       className={shown ? "absolute inset-0" : "absolute inset-0 hidden"}
       data-browser-surface={tab.id}
     >
-      {/* The native webview is drawn over this box by Rust. */}
       <div
         ref={contentRef}
         className="relative h-full w-full"
@@ -268,10 +243,6 @@ function BrowserTabSurface({
   );
 }
 
-/**
- * Logins are matched by exact origin, so a page that is not http(s) — about:blank
- * included — has no page whose credentials could apply.
- */
 function pageOrigin(url: string): string | null {
   try {
     const parsed = new URL(url);
@@ -287,12 +258,6 @@ function downloadOrigin(url: string): string {
   return pageOrigin(url) ?? "this page";
 }
 
-/**
- * Chrome around the native child webviews. React owns the tab strip and the
- * toolbar; the pages themselves are drawn by Rust above each tab's content
- * box, so every geometry change has to be reported or a view drifts away
- * from its frame.
- */
 export function BrowserPaneView({
   pane,
   visible,
@@ -336,8 +301,6 @@ export function BrowserPaneView({
   >({});
   const [choosingDownload, setChoosingDownload] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Page state is per tab: the toolbar shows the active tab's, and a
-  // background tab's events must never light up the visible controls.
   const [loadingByTab, setLoadingByTab] = useState<Record<string, boolean>>({});
   const [toolByTab, setToolByTab] = useState<Record<string, string | null>>({});
   const protectedTabIdsRef = useRef(new Set<string>());
@@ -350,10 +313,6 @@ export function BrowserPaneView({
       .filter(([, tool]) => tool !== null)
       .map(([tabId]) => tabId),
   ]);
-  // A pane enters with a slide. For its duration the content box is pinned to
-  // its final size, so nothing the observers below watch ever changes: only
-  // the frame's position moves. The views may be neither revealed nor placed
-  // until that slide ends.
   const [settled, setSettled] = useState(false);
 
   focusedRef.current = focused;
@@ -366,10 +325,6 @@ export function BrowserPaneView({
     };
   }, []);
 
-  // A pane enters with a slide. For its duration the pane's box moves but the
-  // content pinned inside it keeps its final size, so no resize observer fires
-  // and the only bounds a report could take would be a mid-slide one. The
-  // shared layout transition is the signal that the frame is final.
   useEffect(() => {
     if (settled) return;
     if (!layoutTransitionActive()) {
@@ -418,8 +373,6 @@ export function BrowserPaneView({
     }
   }, [activeTab.evicted, activeTab.id, handleTabChange, rememberTab]);
 
-  // Escape and a pointer outside both close the popover, like every other
-  // menu; focus returns to the trigger so the keyboard keeps its place.
   useEffect(() => {
     if (!showAccess) return;
     const closeOnKey = (event: KeyboardEvent) => {
@@ -618,8 +571,6 @@ export function BrowserPaneView({
     });
   };
 
-  // The popover only ever offers credentials whose origin is exactly this
-  // page's; the host re-checks that origin before it fills.
   const refreshVault = useCallback(() => {
     const origin = pageOrigin(activeTab.url);
     if (!origin) {
@@ -647,10 +598,6 @@ export function BrowserPaneView({
     });
   };
 
-  // A captured sign-in raises a save offer. The host names the pane (the tab
-  // that submitted); the banner shows only for this pane's active tab, so a
-  // background tab never lights up the visible chrome. The password stays in
-  // the host — the offer carries origin and username only.
   useEffect(() => {
     return onBrowserVaultOffer((offer) => setVaultOffer(offer));
   }, []);
@@ -668,9 +615,6 @@ export function BrowserPaneView({
     run(() => dismissBrowserVaultCapture());
   };
 
-  // Element annotations: the picker lives in the page; this chrome toggles it
-  // and polls the page's commit buffer. Polling re-installs the picker after a
-  // navigation, so annotate mode survives moving around the site.
   const [annotating, setAnnotating] = useState(false);
   const annotatingRef = useRef(false);
   const [question, setQuestion] = useState("");
@@ -729,9 +673,6 @@ export function BrowserPaneView({
     };
   }, [annotating, sessionId]);
 
-  // Unmount while annotate mode is on must drop the in-page overlay too. A
-  // plain close skips it: the stop command round-trips through the page, and
-  // a close must not wait on the view it is about to destroy.
   useEffect(
     () => () => {
       if (annotatingRef.current && sessionId) {
@@ -1273,7 +1214,6 @@ export function BrowserPaneView({
           </button>
         </div>
       ) : null}
-      {/* The native webview is drawn over this box by Rust. */}
       {annotating ? (
         <div className="shrink-0 border-b border-stroke px-2 py-2" data-browser-annotations={pane.id}>
           <div className="flex min-w-0 items-center gap-2">

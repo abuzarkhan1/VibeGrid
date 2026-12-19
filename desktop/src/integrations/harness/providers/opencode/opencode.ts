@@ -20,6 +20,7 @@ import {
   watchChild,
 } from "../../core/child";
 import {
+  OPENCODE_SUMMARIZE_TIMEOUT_MS,
   OpenCodeClient,
   OpenCodeHttpError,
   type OpenCodeMessage,
@@ -113,10 +114,8 @@ type Live = {
   visibleQuestionId: number | null;
   nextApprovalUiId: number;
   sessionParentById: Map<string, string | undefined>;
-  /** Child session id -> the agent tool row that spawned it. */
   subagentSessions: Map<string, string>;
   subagentModels: Map<string, string>;
-  /** Child parts that arrived before their row was known. */
   pendingSubagent: Map<string, OpenCodePart[]>;
   partById: Map<string, OpenCodePart>;
   emittedTextByPartId: Map<string, string>;
@@ -130,11 +129,6 @@ type Live = {
   turnEndPending: boolean;
   activeTurn: boolean;
   inbox: OpenCodeV2InboxTracker;
-  /**
-   * The v2 prompt or compaction whose completion the current latch waits
-   * for. `id` is unset until the server admits it; `uncorrelated` marks an
-   * admission that returned no id, so the next completion has to count.
-   */
   awaitedInbox: {
     kind: "turn" | "compaction";
     id?: string;
@@ -150,8 +144,7 @@ type Resume = {
 };
 
 const SERVER_TIMEOUT_MS = 30_000;
-// Matches the v1 summarize request timeout.
-const COMPACTION_TIMEOUT_MS = 30 * 60_000;
+const COMPACTION_TIMEOUT_MS = OPENCODE_SUMMARIZE_TIMEOUT_MS;
 const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
@@ -159,7 +152,6 @@ const cancelledThreads = new Set<string>();
 let resolveOpenCodeBinaryImpl: () => Promise<{ path: string }> =
   resolveOpenCodeBinary;
 
-/** Test seam. */
 export function setOpenCodeBinaryResolver(
   fn: () => Promise<{ path: string }>,
 ): void {
@@ -289,12 +281,6 @@ async function latestOpenCodeUserMessageId(live: Live): Promise<string> {
   return latest.id;
 }
 
-/**
- * Fork at a chosen user turn without touching the original. OpenCode forks a
- * full copy, so the copy is reverted to the chosen turn (history up to and
- * including it) and the original session is never mutated. A copy that cannot
- * be matched or reverted is deleted rather than left orphaned.
- */
 export async function forkOpenCodeFromTurn(
   input: ForkFromTurnInput,
 ): Promise<ForkFromTurnResult> {
@@ -421,8 +407,6 @@ export async function stopOpenCodeSession(sessionId: string): Promise<void> {
       .catch(() => undefined);
     await live.client.closeEvents(sessionId).catch(() => undefined);
   } else {
-    // A stream or server that ended on its own already dropped `live`, but
-    // its SSE handlers still hold it until the stream is closed.
     await closeHarnessSse(sessionId).catch(() => undefined);
   }
   unwatchChild(sessionId);
@@ -495,8 +479,6 @@ async function ensureLive(
       : undefined;
   throwIfTurnAborted(input.signal);
   if (generation === "v2") {
-    // The shared service never inherited this child's environment; the host
-    // writes the browser into the project config and reloads it here.
     await registerOpenCodeBrowser(path, input.cwd, input.sessionId, account);
     throwIfTurnAborted(input.signal);
   }
@@ -622,8 +604,6 @@ async function ensureLive(
         const turn = live.turnDone;
         void handleEvent(live, event).catch((error: unknown) => {
           if (live.muteUpdates || live.turnDone !== turn) return;
-          // Failed ancestry lookups or replies must end the turn visibly;
-          // otherwise a child can remain blocked on an unanswered request.
           live.onEvent({
             type: "session.error",
             message: `Could not route OpenCode event: ${error instanceof Error ? error.message : String(error)}`,
@@ -635,9 +615,8 @@ async function ensureLive(
         if (live.muteUpdates || live.cancelled) return;
         const message =
           error?.trim() || "OpenCode event stream ended unexpectedly.";
-        // prompt_async has no response body to await; the SSE stream is its
-        // only completion channel. Reusing a Live after this point accepts the
-        // next prompt but can never observe it, which looks like a dead thread.
+        // EXTERNAL(OpenCode): OpenCode prompt_async returns no response body to await and
+        // relies solely on the SSE stream for turn completion.
         liveByThread.delete(input.sessionId);
         const failed = live.turnFailed;
         live.turnDone = null;
@@ -717,7 +696,8 @@ async function resolveSession(
   return created;
 }
 
-/** v2 refuses to fork a session without history; nothing is lost by starting fresh. */
+// EXTERNAL(OpenCode): OpenCode v2 refuses to fork a session that has no conversation history
+// yet.
 function isEmptySessionFork(error: unknown): boolean {
   return (
     error instanceof OpenCodeHttpError &&
@@ -756,8 +736,6 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
       variant: input.modelSettings?.variant,
       parts,
     });
-    // Stop may have interrupted the session before this request was admitted.
-    // Interrupt again after admission so a late prompt cannot keep retrying.
     if (live.cancelled || live.muteUpdates || input.signal?.aborted) {
       await live.client
         .abortSession(live.openCodeSessionId)
@@ -789,19 +767,17 @@ async function runCompaction(
   model: { providerID: string; modelID: string },
 ): Promise<void> {
   if (live.client.generation !== "v2") {
-    // Unlike prompt_async, summarize responds only after the compaction pass.
-    // Keep this outside the normal turn latch: its eventual session.status=idle
-    // must not become a pending completion for the next user turn.
+    // EXTERNAL(OpenCode): OpenCode v1 summarize responds only after compaction completes and
+    // emits session.status=idle afterward.
     await live.client.summarizeSession(live.openCodeSessionId, model);
     return;
   }
-  // v2 only queues the compaction. Hold the turn chain until it actually
-  // ends so the next prompt is not sent into a context being rewritten.
+  // EXTERNAL(OpenCode): OpenCode v2 summarize only queues compaction asynchronously, so
+  // completion must be awaited on the event stream before sending the next prompt.
   const finished = new Promise<void>((resolve, reject) => {
     live.turnDone = resolve;
     live.turnFailed = reject;
   });
-  // Rejections can land before the admission request returns.
   finished.catch(() => undefined);
   live.awaitedInbox = { kind: "compaction" };
   const timer = setTimeout(
@@ -828,20 +804,12 @@ function admitAwaitedInbox(live: Live, inboxID: string | undefined): void {
   if (!awaited) return;
   awaited.id = inboxID;
   awaited.uncorrelated = !inboxID;
-  // Fast runs can finish before the admission response. Prefer the tracked
-  // result; an early uncorrelated event might belong to a previously stopped
-  // run, so only use it when inbox correlation is unavailable.
   finishAwaitedInbox(
     live,
     !inboxID || !live.inbox.reportsDelivery ? awaited.early : undefined,
   );
 }
 
-/**
- * Routes v2 completion events through the awaited inbox item. Returns true
- * when the event belongs to that gate, settling the waiter only when the
- * event finished the item it waits for; earlier runs' late events are dropped.
- */
 function gateAwaitedInbox(
   live: Live,
   type: string,
@@ -868,8 +836,8 @@ function gateAwaitedInbox(
   if (live.inbox.outcome(awaited.id)) {
     finishAwaitedInbox(live);
   } else if (!live.inbox.reportsDelivery) {
-    // Servers that never report inbox delivery cannot be correlated; keep the
-    // uncorrelated completion so a turn cannot wait forever.
+    // EXTERNAL(OpenCode): Some OpenCode servers never emit session.inbox.delivered events,
+    // requiring an uncorrelated completion fallback to avoid hanging turns.
     finishAwaitedInbox(live, inboxFallbackOutcome(type, properties, awaited));
   }
   return true;
@@ -938,8 +906,6 @@ async function handleEvent(
 ): Promise<void> {
   const type = typeof event.type === "string" ? event.type : "";
   const properties = asRecord(event.properties) ?? {};
-  // Session lifecycle events establish ancestry, including nested subagents.
-  // Record them before applying the parent transcript's session filter.
   if (type === "session.created" || type === "session.updated") {
     const info = asRecord(properties.info);
     const id = stringField(info, "id");
@@ -960,8 +926,6 @@ async function handleEvent(
       handleSubagentEvent(live, payloadSessionId, type, properties);
       return;
     }
-    // Only blocking interactions are forwarded otherwise. In particular, a
-    // child's idle/error event must never finish the parent's active turn.
     if (type !== "permission.asked" && type !== "question.asked") return;
     const turn = live.turnDone;
     if (!(await isDescendantSession(live, payloadSessionId))) return;
@@ -981,9 +945,8 @@ async function handleEvent(
       if (id && (role === "user" || role === "assistant")) {
         live.messageRoleById.set(id, hidden ? "hidden" : role);
       }
-      // A compaction assistant's usage describes the summarization call, not
-      // the rebuilt context. Keep the previous meter value until a real turn
-      // reports the post-compaction window level.
+      // EXTERNAL(OpenCode): OpenCode reports usage on hidden compaction assistant messages for
+      // the summarization call itself rather than the rebuilt context window.
       if (role === "assistant" && !hidden) emitContext(live, info);
       break;
     }
@@ -1139,7 +1102,8 @@ async function handleEvent(
       break;
     }
     case "session.idle": {
-      // v1 also emits this deprecated event; its turns end on session.status.
+      // EXTERNAL(OpenCode): OpenCode v1 still emits this deprecated event while ending its
+      // turns on session.status.
       if (live.client.generation === "v2" && live.activeTurn) {
         finishActiveTurn(live, [
           { type: "message.completed" },
@@ -1151,8 +1115,6 @@ async function handleEvent(
     case "session.error": {
       const message = sessionErrorMessage(properties.error);
       live.onEvent({ type: "session.error", message });
-      // A stale v2 failure with nothing waiting must not be saved as the next
-      // turn's completion. v1 relies on that saved completion.
       if (live.client.generation !== "v2" || live.turnDone) {
         finishActiveTurn(live);
       }
@@ -1173,8 +1135,6 @@ async function isDescendantSession(
     if (current === live.openCodeSessionId) return true;
     visited.add(current);
     if (!live.sessionParentById.has(current)) {
-      // Resumed children may predate the SSE subscription. Resolve their
-      // ancestry from the server instead of relying on session.created alone.
       const session = await live.client.getSession(current);
       live.sessionParentById.set(current, session.parentID);
     }
@@ -1193,10 +1153,8 @@ export function openCodeAgentForTurn(input: {
   return configured && configured !== "plan" ? configured : "build";
 }
 
-/**
- * OpenCode reports tokens per assistant message but not the window, so the
- * window comes from the catalog entry for the model that produced it.
- */
+// EXTERNAL(OpenCode): OpenCode reports token counts per assistant message without the model's
+// context window limit.
 function emitContext(live: Live, info: Record<string, unknown> | null): void {
   const used = contextUsedFromMessageInfo(info);
   const metrics = turnMetricsFromMessageInfo(info);
@@ -1303,17 +1261,11 @@ function emitTool(live: Live, part: OpenCodePart): void {
         : undefined),
     preview,
   });
-  // Bind after creating the parent block: replayed steps need an owner.
   if (kind === "agent") trackSubagentRow(live, callId, part);
 }
 
-/** How many parts an unidentified child may bank before its row is known. */
 const MAX_PENDING_SUBAGENT = 64;
 
-/**
- * Task metadata names the child session. Arrival order is not an identity:
- * concurrent tasks can create their sessions in any order.
- */
 function trackSubagentRow(
   live: Live,
   callId: string,
@@ -1352,7 +1304,8 @@ function handleSubagentEvent(
   type: string,
   properties: Record<string, unknown>,
 ): void {
-  // The server broadcasts other sessions too. Only retain known descendants.
+  // EXTERNAL(OpenCode): OpenCode's SSE stream broadcasts events for all sessions on the server,
+  // not only the active session and its descendants.
   let ancestor: string | undefined = sessionId;
   const visited = new Set<string>();
   while (ancestor && !visited.has(ancestor)) {
@@ -1371,7 +1324,6 @@ function handleSubagentEvent(
     const role = stringField(info, "role");
     const agent = stringField(info, "agent");
     const model = stringField(info, "modelID");
-    // Nested agents share the outer trail, but have their own model.
     if (
       role === "assistant" &&
       model &&
@@ -1393,7 +1345,8 @@ function handleSubagentEvent(
         id,
         agent && KNOWN_HIDDEN_AGENTS.has(agent) ? "hidden" : role,
       );
-      // Message metadata may follow the first part on a resumed stream.
+      // EXTERNAL(OpenCode): On resumed OpenCode streams, message parts can arrive before their
+      // parent message metadata.
       for (const part of live.partById.values()) {
         if (part.messageID === id) mirrorSubagentPart(live, sessionId, part);
       }
@@ -1419,11 +1372,8 @@ function handleSubagentEvent(
   mirrorSubagentPart(live, sessionId, part);
 }
 
-/**
- * One thing a subagent did, mirrored onto its row. Until the child's session
- * is tied to a row the part is kept, because a task's opening moves arrive
- * before OpenCode reports the session it created for them.
- */
+// EXTERNAL(OpenCode): OpenCode can emit opening subagent parts before reporting the child
+// session id on the spawning task tool call.
 function mirrorSubagentPart(
   live: Live,
   sessionId: string,
@@ -1498,7 +1448,6 @@ function emitSubagentStep(
       : status === "completed"
         ? "completed"
         : "in_progress",
-    // Only a failure earns detail; a preview's output is never shown here.
     ...(failed ? { detail: detailFromToolPart(part) } : {}),
     ...(preview ? { preview } : {}),
   });
@@ -1619,12 +1568,8 @@ function isHttpNotFound(error: unknown): boolean {
   return error instanceof OpenCodeHttpError && error.status === 404;
 }
 
-/**
- * A rejected native file remains in OpenCode's durable history and can make
- * every later prompt fail while converting that history for the provider.
- * Revert the original attachment turn before resuming; OpenCode removes the
- * reverted tail when the next prompt starts.
- */
+// EXTERNAL(OpenCode): OpenCode keeps rejected native file attachments in durable history,
+// causing every subsequent prompt to fail during history conversion unless reverted.
 async function repairUnsupportedFileTurn(
   client: OpenCodeClient,
   sessionID: string,
@@ -1725,7 +1670,6 @@ function waitForServerUrl(
   });
 }
 
-/** Exported for tests. */
 export function __openCodeTestReset(): void {
   liveByThread.clear();
   resumeByThread.clear();

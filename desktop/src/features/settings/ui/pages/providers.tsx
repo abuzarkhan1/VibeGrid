@@ -1,9 +1,3 @@
-// FILE: pages/providers.tsx
-// Purpose: One Settings page, split out of SettingsView so the shell owns the
-//          navigation, the header and search, and each page owns its own rows.
-// Layer: Settings UI
-// Exports: ProvidersPage
-
 import { Globe } from "../../../../shared/ui/icons";
 import {
   useEffect,
@@ -144,8 +138,6 @@ export function ProvidersPage({
 
   const project = scope === GLOBAL_PROVIDER_SCOPE ? null : scope;
   const projectSettings = project ? loadProjectProviderSettings(project) : {};
-  // A project without overrides inherits the global default provider, the same
-  // way `defaultSessionChoice` resolves it for new conversations.
   const effectiveDefaultHarness = project
     ? firstEnabledHarness(
         project,
@@ -177,7 +169,6 @@ export function ProvidersPage({
     const limit = Number(next) as IdleAgentLimit;
     saveIdleAgentLimit(limit);
     setIdleAgentLimit(limit);
-    // A lower limit takes effect now, not at the next finished turn.
     enforceHarnessIdleLimit();
   };
 
@@ -260,8 +251,6 @@ export function ProvidersPage({
             ? !(projectSettings.hidden ?? []).includes(harness) &&
               !hiddenGlobally.includes(harness)
             : !hiddenGlobally.includes(harness);
-          // A globally hidden provider stays out of every project's picker, so
-          // the project toggle is shown locked rather than appearing to work.
           const pickerLocked =
             project != null && hiddenGlobally.includes(harness);
           const selectedModel = project
@@ -365,7 +354,6 @@ export function ProvidersPage({
   );
 }
 
-/** The icon the project rail shows: custom logo, else the project color dot. */
 function ProjectScopeIcon({ path }: { path: string }) {
   const logos = useTabGroupLogos();
   const [colors] = useState(loadTabGroupColors);

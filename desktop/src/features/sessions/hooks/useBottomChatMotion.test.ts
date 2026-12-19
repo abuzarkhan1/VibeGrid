@@ -220,7 +220,6 @@ describe("bottom chat motion", () => {
     render(blocks, true, false, undefined, true);
     expect(offset(view.content)).toBe(940);
 
-    // An answer landing in one commit must not be treated as a fast stream.
     for (let frame = 0; frame < 12; frame++) advance(1000 / 60);
     expect(offset(view.content)).toBeGreaterThan(600);
     expect(offset(view.content)).toBeLessThan(940);
@@ -266,7 +265,6 @@ describe("bottom chat motion", () => {
       expect(moving).toBeGreaterThan(0);
       expect(moving).toBeLessThan(60);
 
-      // A new line extends the in-flight movement, rather than restarting it.
       if (length === "short") positions.set("user", 250);
       else scrollHeight += 30;
       view.resize();
@@ -288,14 +286,12 @@ describe("bottom chat motion", () => {
     const moving = offset(view.content);
     expect(moving).toBeGreaterThan(0);
 
-    // The turn ends mid-motion, and its paced reveal is still growing.
     render(blocks, true, false);
     expect(offset(view.content)).toBeCloseTo(moving);
     scrollHeight += 20;
     view.resize();
     expect(offset(view.content)).toBeCloseTo(moving + 20);
 
-    // Later changes outside a reply pin directly.
     now += 2000;
     scrollHeight += 20;
     view.resize();
@@ -339,7 +335,6 @@ describe("bottom chat motion", () => {
     for (const deltaY of [-4, -6, -12]) {
       act(() => {
         view.scroller.dispatchEvent(new WheelEvent("wheel", { deltaY }));
-        // The browser applies the wheel's native scroll after dispatch.
         top += deltaY;
         view.scroller.dispatchEvent(new Event("scroll"));
       });
@@ -432,7 +427,6 @@ describe("bottom chat motion", () => {
 
     top = 600;
     following.current = true;
-    // A render can run before the browser delivers the queued scroll event.
     render([...blocks]);
     act(() => view.scroller.dispatchEvent(new Event("scroll")));
     view.resize();
@@ -547,14 +541,12 @@ describe("follow spring", () => {
     const spring = followSpring();
     let offset = 0;
     const travelled: number[] = [];
-    // 12px every other frame: an update lands, then a frame with none.
     for (let frame = 0; frame < 120; frame++) {
       const grew = frame % 2 === 0 ? 12 : 0;
       const before = offset + grew;
       offset = stepFollowSpring(spring, before, grew, 1, 1);
       if (frame >= 80) travelled.push(before - offset);
     }
-    // Settled into a steady trail behind the end, moving every frame.
     expect(offset).toBeGreaterThan(0);
     expect(offset).toBeLessThanOrEqual(32);
     expect(Math.min(...travelled)).toBeGreaterThan(3);

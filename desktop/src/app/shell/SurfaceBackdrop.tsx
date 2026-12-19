@@ -1,7 +1,5 @@
 import type { Ref } from "react";
 
-/** Opaque plane behind a floating surface, inside a positioned, isolated
- * frame. Clipped to the frame's radius and never interactive. */
 export function SurfaceBackdrop({
   className = "popover-backdrop",
   ref,

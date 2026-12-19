@@ -50,13 +50,8 @@ const FileEditor = lazySurface(async () => {
   return { default: module.FileEditor };
 });
 
-/** What the chat asked the view to show; a new object re-applies it. */
 export type VibeChangesRequest = { path?: string };
 
-/**
- * A Mono's session changes, one tab per project they landed in, each with
- * its commit and push.
- */
 export function VibeChangesView({
   sessionId,
   cwd,
@@ -69,9 +64,7 @@ export function VibeChangesView({
   cwd: string;
   request: VibeChangesRequest;
   textHarness?: HarnessId;
-  /** The Mono, named in the empty state. */
   agentName: string;
-  /** Projects given to the Mono; each has a tab even before it has changes. */
   attachedProjects: readonly string[];
 }) {
   const { projects, outside, loaded, error } = useSessionProjects(
@@ -94,7 +87,6 @@ export function VibeChangesView({
     setIndexes((previous) => previous.get(root) === index ? previous : new Map(previous).set(root, index));
   }, []);
 
-  // A changed file, open with its changes over its checkout's list until Back.
   const [diff, setDiff] = useState<{ root: string; path: string } | null>(null);
 
   useEffect(() => {
@@ -140,7 +132,6 @@ export function VibeChangesView({
       ) : null}
       {project ? (
         <div className="relative min-h-0 flex-1" hidden={!!diff}>
-          {/* Every checkout stays mounted so its draft survives a switch. */}
           {projects.map((entry) => (
             <div
               key={`${sessionId}:${cwd}:${entry.root}`}
@@ -163,7 +154,6 @@ export function VibeChangesView({
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {/* With no repository at all there's nothing to commit to. */}
           {loaded && !error ? (
             <EmptyState icon={FileDiff}>
               {outside.length > 0
@@ -182,7 +172,6 @@ export function VibeChangesView({
   );
 }
 
-/** Each checkout stays mounted so its draft, selection and actions survive a switch. */
 function ProjectCommit({
   onIndex,
   ...props
@@ -194,11 +183,6 @@ function ProjectCommit({
   return <VibeProjectCommit {...props} index={index} reloadIndex={reload} />;
 }
 
-/**
- * Every project the work landed in, as a tab with its logo or color dot. A
- * project whose changes span several checkouts gets a chevron that switches
- * between them.
- */
 function ProjectTabs({
   projects,
   selected,
@@ -213,7 +197,6 @@ function ProjectTabs({
   const { groupLabels, groupColors, groupCustomColors } =
     useProjectAppearance();
   const groupLogos = useTabGroupLogos();
-  // The checkout last opened in each project, so its tab returns there.
   const [lastRoots, setLastRoots] = useState<ReadonlyMap<string, string>>(
     new Map(),
   );
@@ -232,7 +215,6 @@ function ProjectTabs({
     <div
       role="tablist"
       aria-label="Projects"
-      // Sideways only, with the native bounce at either end.
       className="flex h-9 shrink-0 items-center gap-px overflow-x-auto overflow-y-hidden overscroll-x-contain border-b border-stroke px-2"
     >
       {[...groups].map(([main, checkouts]) => {
@@ -307,7 +289,6 @@ function ProjectTabs({
   );
 }
 
-/** The checkouts of one project that hold changes, like the sidebar's working-copy switcher. */
 function CheckoutPicker({
   project,
   checkouts,
@@ -391,11 +372,6 @@ function CheckoutPicker({
   );
 }
 
-/**
- * A checkout with changes, and the project folder it is a worktree of. A
- * project attached to the Mono is listed too, as a placeholder, while the
- * work hasn't touched it.
- */
 type SessionProject = {
   root: string;
   main: string;
@@ -403,13 +379,11 @@ type SessionProject = {
   placeholder?: boolean;
 };
 
-/** A path inside `folder`, so locating it finds the checkout `folder` is in. */
 const folderProbe = (folder: string) =>
   `${folder.replace(/\/+$/, "")}/.vibegrid-probe`;
 
 const mainCheckouts = new Map<string, Promise<string>>();
 
-/** The project folder a checkout belongs to; a worktree resolves to its main checkout. */
 function mainCheckout(root: string): Promise<string> {
   let main = mainCheckouts.get(root);
   if (!main) {
@@ -424,13 +398,8 @@ function mainCheckout(root: string): Promise<string> {
 
 type SessionProjects = { projects: SessionProject[]; outside: string[] };
 
-/** The last grouping per session, so switching back to a Mono opens on it. */
 const sessionProjectsCache = new Map<string, SessionProjects>();
 
-/**
- * Group the session's changed files by the repository that holds them. A
- * project stays listed after its files are committed so it can still be pushed.
- */
 function useSessionProjects(
   sessionId: string,
   cwd: string,
@@ -538,7 +507,6 @@ function useSessionProjects(
     };
   }, [key, sessionId, cwd, attachedKey]);
 
-  // Before the effect catches up with a switch, show the new session's cache.
   const current =
     state.key === key
       ? state

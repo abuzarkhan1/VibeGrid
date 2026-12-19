@@ -1,4 +1,3 @@
-//! Bounded CLI invocations for Settings management. Call only from workers.
 use crate::provider::Kind;
 use std::{
     collections::HashMap,

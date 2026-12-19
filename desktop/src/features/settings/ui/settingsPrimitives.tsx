@@ -3,7 +3,6 @@ import { playCue } from "../model/sounds";
 
 export const settingDomId = (id: string) => `setting-${id}`;
 
-/** The row or group Settings just jumped to, so it can flash where you landed. */
 export const RevealedSetting = createContext<string | null>(null);
 
 export function PageHeader({
@@ -27,10 +26,6 @@ export function PageHeader({
   );
 }
 
-/**
- * A titled section of related settings. Wide settings panes put the topic
- * beside its controls; narrow panes keep the same reading order in one column.
- */
 export function Group({
   id,
   title,
@@ -38,7 +33,6 @@ export function Group({
   action,
   children,
 }: {
-  /** Matches a `SETTINGS_INDEX` id when the whole card is the search target. */
   id?: string;
   title: ReactNode;
   description?: string;
@@ -82,7 +76,6 @@ export function Row({
   description,
   children,
 }: {
-  /** Matches a `SETTINGS_INDEX` id so search can scroll here. */
   id?: string;
   label: ReactNode;
   description?: string;

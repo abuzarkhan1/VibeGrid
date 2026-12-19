@@ -4,12 +4,9 @@ import { htmlArtifactUrl } from "../artifacts";
 
 type FrameTheme = { scheme: "dark" | "light"; vars: Record<string, string> };
 
-// Page-facing names, resolved to concrete colors: a page cannot see the app's
-// own variables, and unresolved `var()` or `color-mix()` would mean nothing there.
 const THEME_COLORS: Record<string, string> = {
   "--background": "var(--color-background-base)",
   "--foreground": "var(--color-content)",
-  // Blend against the page background so these also work as solid text/fill colors.
   "--muted":
     "color-mix(in srgb, var(--color-content) 55%, var(--color-background-base))",
   "--surface":
@@ -56,7 +53,6 @@ function readTheme(): FrameTheme {
   };
 }
 
-/** The app theme as page variables, following theme and appearance changes. */
 function useFrameTheme(): FrameTheme {
   const [theme, setTheme] = useState(readTheme);
   useEffect(() => {
@@ -73,12 +69,6 @@ function useFrameTheme(): FrameTheme {
 const MIN_HEIGHT = 80;
 const PLACEHOLDER_HEIGHT = 240;
 
-/**
- * An `html` artifact in a sandboxed frame. It never gets allow-same-origin,
- * so the page runs in an opaque origin with no reach into the app, and its
- * served CSP stops it fetching anything. The frame fits the page's reported
- * height, so the reader around it does the scrolling.
- */
 export function HtmlArtifactFrame({
   id,
   title,
@@ -86,7 +76,6 @@ export function HtmlArtifactFrame({
 }: {
   id: string;
   title: string;
-  /** Changes when the artifact is saved, reloading the page. */
   version: number;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -105,8 +94,6 @@ export function HtmlArtifactFrame({
     setReady(false);
     setContentHeight(null);
   }, [version]);
-  // Listen from the commit that inserts the frame, so a fast page's first
-  // messages are not missed.
   useLayoutEffect(() => {
     const receive = (event: MessageEvent) => {
       const frame = frameRef.current;
@@ -122,7 +109,6 @@ export function HtmlArtifactFrame({
           setContentHeight(Math.max(MIN_HEIGHT, Math.ceil(height)));
       } else if (data.type === "vibegrid:open-link") {
         const url = (data as { url?: unknown }).url;
-        // Only a link the reader just clicked: the frame holds focus then.
         if (
           typeof url === "string" &&
           /^https?:\/\//i.test(url) &&
@@ -144,12 +130,9 @@ export function HtmlArtifactFrame({
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       onLoad={() => {
-        // Covers a theme change that landed while the page was loading.
         postTheme();
         setReady(true);
       }}
-      // Hidden until the page has the theme, so a dark app never flashes the
-      // blank white document a frame starts with.
       className="block w-full border-0 transition-opacity duration-150"
       style={{
         height,

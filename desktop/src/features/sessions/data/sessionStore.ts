@@ -119,7 +119,6 @@ export type SessionSummary = {
   sourceSessionId?: string;
   creationSource?: SessionCreationSource;
   parentSessionId?: string;
-  /** Durable latest-turn lifecycle; absent on pre-lifecycle records. */
   turnState?: TurnState;
   turnStateAt?: number;
 };
@@ -188,7 +187,6 @@ type SessionUpsertPayload = {
   turnStateAt?: number;
 };
 
-/** Real chats and explicitly managed fleet panes belong in project history. */
 export function shouldPersistSession(session: Session): boolean {
   return (
     !session.ephemeral &&
@@ -202,7 +200,6 @@ export function shouldPersistSession(session: Session): boolean {
   );
 }
 
-/** Matches Rust `validate_id` — a path here fails the whole upsert. */
 export function isPersistableId(value: string): boolean {
   return /^[A-Za-z0-9_-]+$/.test(value);
 }
@@ -297,7 +294,6 @@ function sanitizeMonoSessionCompletion(
   };
 }
 
-/** Pending images need their bytes until delivery; object URLs never survive reloads. */
 function sanitizeQueuedMessages(value: unknown): QueuedMessage[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
@@ -431,12 +427,6 @@ export function sanitizeSessionForPersist(
   };
 }
 
-/**
- * `session_upsert` runs off the main thread, so two writes for the same
- * session could otherwise land in either order and let an older transcript
- * overwrite a newer one. Chain them per session; different sessions still
- * write concurrently.
- */
 const sessionWriteQueues = new Map<string, Promise<unknown>>();
 const sessionWriteLeadById = new Map<string, string>();
 const sessionWriteTails = new Set<Promise<void>>();
@@ -478,7 +468,6 @@ export async function upsertSession(
   const snapshot = mono
     ? session.blocks.filter((block) => monoPersistedBlock(block) !== null)
     : session.blocks;
-  // Mono writes sanitize only the changed suffix inside the serialized queue.
   const payload = mono
     ? persistableMeta(session)
     : sanitizeSessionForPersist(session);
@@ -539,13 +528,6 @@ export async function upsertSession(
   return summary ? normalizeSummary(summary) : null;
 }
 
-/**
- * Blocks are replaced, never mutated in place, so identity stands in for
- * content. Serializing the session here instead meant a full deep copy and a
- * `JSON.stringify` of the whole transcript — megabytes on a long chat — on the
- * main thread every time a save was considered. Header fields go through
- * `persistableMeta` so a new persisted column cannot be forgotten here.
- */
 const blockTokens = new WeakMap<Block, number>();
 const queuedMessageTokens = new WeakMap<QueuedMessage, number>();
 let lastBlockToken = 0;
@@ -560,8 +542,6 @@ function blockToken(block: Block): number {
 }
 
 export function persistFingerprint(session: Session): string {
-  // Pasted image bytes can be megabytes. Like transcript blocks, queue rows
-  // are immutable, so their identity detects edits without serializing bytes.
   const queue = (session.queuedMessages ?? []).map((message) => {
     let token = queuedMessageTokens.get(message);
     if (token === undefined) {
@@ -585,13 +565,11 @@ export async function listSessionsByProject(
   return rows.map(normalizeSummary);
 }
 
-/** Recently saved chats that do not belong to a project. */
 export async function listGeneralSessions(): Promise<SessionSummary[]> {
   const rows = await invoke<SessionSummary[]>("session_list_general");
   return rows.map(normalizeSummary);
 }
 
-/** Moves the chats that ran in a project root; returns how many rows moved. */
 export async function rebaseProjectSessions(
   fromCwd: string,
   toCwd: string,
@@ -601,8 +579,6 @@ export async function rebaseProjectSessions(
   sessionWriteBarrier = new Promise<void>((resolve) => {
     release = resolve;
   });
-  // Writes admitted after the barrier wait; native relocation resolves any
-  // stale cwd they still carry once the transaction commits.
   const pending = [...sessionWriteTails];
   try {
     await previousBarrier;
@@ -716,7 +692,6 @@ export async function getSession(sessionId: string): Promise<Session | null> {
   return session ? repairSession(session) : null;
 }
 
-/** Read the saved conversation without waiting for optional provider-log repairs. */
 export async function readSession(sessionId: string): Promise<Session | null> {
   const record = await invoke<SessionRecord | null>(
     isVibeSession(sessionId) ? "vibe_session_get" : "session_get",
@@ -730,11 +705,6 @@ export async function readSession(sessionId: string): Promise<Session | null> {
   return session;
 }
 
-/**
- * Read several saved chats in one round trip. Boot restores every open tab, and
- * one IPC per chat left the workspace waiting on a serialized round trip.
- * Vibe transcripts keep their own table, so they still read one by one.
- */
 export async function readSessions(sessionIds: string[]): Promise<Session[]> {
   if (!sessionIds.length) return [];
   const plain: string[] = [];
@@ -763,15 +733,10 @@ export async function readSessions(sessionIds: string[]): Promise<Session[]> {
   );
 }
 
-/** Fetched output stays off its block, so saves never ship it back. */
 const TOOL_DETAIL_CACHE_CHARS = 2_000_000;
 const toolDetailCache = new Map<string, string | null>();
 let toolDetailCacheChars = 0;
 
-/**
- * Output a loaded transcript omitted (`detailOmitted`), read when its row is
- * expanded. `stepId` names a step inside the block's subagent run.
- */
 export async function loadToolDetail(
   sessionId: string,
   blockId: string,
@@ -800,7 +765,6 @@ export async function loadToolDetail(
   return detail;
 }
 
-/** A progressive caller publishes the repair against current state before persisting. */
 export async function repairSession(
   source: Session,
   { persist = true }: { persist?: boolean } = {},
@@ -821,19 +785,13 @@ export async function repairSession(
           if (persist) await upsertSession(session);
         }
       } catch {
-        // A missing or unreadable Claude transcript must not block the session.
       }
     }
   }
   if (session.harness === "codex") {
-    // Relabel from the command already saved on the row. Codex sends it with
-    // the item and `shellCommandPreview` stores it as the preview title, so
-    // this needs no disk read at all.
     const blocks = backfillCodexShellCommands(session.blocks);
     if (blocks !== session.blocks) {
       session.blocks = blocks;
-      // A failed write must not cost the reader the session. The repair stays
-      // in memory and the next load retries it.
       if (persist) await upsertSession(session).catch(() => undefined);
     }
   }
@@ -842,26 +800,19 @@ export async function repairSession(
   }
   try {
     const anchors = await ompSessionInterjections(session.providerSessionId);
-    // Missing source order must not prevent the existing anchored repair.
     const source = ompStatusSplitTexts(session.blocks).length
       ? await ompActiveAssistantTexts(session.providerSessionId).catch(() => [])
       : [];
     const blocks = backfillOmpInterjections(session.blocks, anchors, source);
     if (blocks !== session.blocks) {
       session.blocks = blocks;
-      // Persist before exposing the restored session to a new live turn.
-      // Re-reading the source on later loads allows partial repairs to retry;
-      // deterministic IDs ensure already repaired transcripts are not written.
       if (persist) await upsertSession(session);
     }
   } catch {
-    // Source logs may be absent/unreadable. Even a failed write must not stop
-    // restore; the recovered in-memory boundaries can still be displayed.
   }
   return session;
 }
 
-/** Never let a delayed repair replace a newer stream, edit, or provider binding. */
 export function applySessionRepair(
   current: Session,
   source: Session,
@@ -907,7 +858,6 @@ export function backfillClaudeShellCommands(
   return changed ? repaired : blocks;
 }
 
-/** Exec rows that were saved without their command, keyed by their tool call. */
 function shellPlaceholderIds(blocks: Block[]): string[] {
   return blocks.flatMap((block) =>
     block.role === "tool" &&
@@ -919,16 +869,6 @@ function shellPlaceholderIds(blocks: Block[]): string[] {
   );
 }
 
-/**
- * Relabel exec rows that were saved without their command.
- *
- * The command is already on the row: Codex sends it with the item, and
- * `shellCommandPreview` stores it as the preview title. Reading it back from
- * there keeps whatever Codex chose to show the user — including anything it
- * redacted — and never re-reads a secret off disk into the transcript store. A
- * row saved without a usable preview has no command left to recover, so it keeps
- * its placeholder label.
- */
 export function backfillCodexShellCommands(blocks: Block[]): Block[] {
   let changed = false;
   const repaired = blocks.map((block) => {
@@ -962,8 +902,6 @@ export async function deleteSession(
 ): Promise<void> {
   const rollbackTombstone = markSessionDeleted(sessionId);
   try {
-    // A lead with workers still has writes in flight. Finish those before
-    // the deletion transaction strips their ownership metadata.
     const pendingWrites = [...sessionWriteQueues.entries()]
       .filter(
         ([queuedSessionId]) =>
@@ -987,7 +925,6 @@ export async function deleteSession(
   }
 }
 
-/** Delete a draft-only record while allowing its still-open blank session id to be saved later. */
 export async function discardDraftSessionRecord(
   sessionId: string,
 ): Promise<void> {
@@ -1030,15 +967,10 @@ export async function setSessionLinkedWorkItem(
   );
 }
 
-/** Drain pending saves before a worktree removal changes stored session context. */
 export async function flushSessionWrites(): Promise<void> {
   await Promise.all([...sessionWriteQueues.values()]);
 }
 
-/**
- * `session_set_in_flight` runs off the main thread, so two replaces could
- * otherwise land in either order and restore a stale busy snapshot.
- */
 let inFlightWrite: Promise<unknown> = Promise.resolve();
 
 export async function replaceInFlightSessions(
@@ -1058,7 +990,6 @@ export async function replaceInFlightSessions(
   await run;
 }
 
-/** Kept across Vite reloads; boot must not delete the only copy. */
 export async function listInFlightSessions(): Promise<
   { sessionId: string; cwd: string }[]
 > {
@@ -1068,7 +999,6 @@ export async function listInFlightSessions(): Promise<
   return Array.isArray(rows) ? rows : [];
 }
 
-/** Destructive: the first window to boot after a quit owns these chats. */
 export async function takeInFlightSessions(): Promise<
   { sessionId: string; cwd: string }[]
 > {
@@ -1078,10 +1008,6 @@ export async function takeInFlightSessions(): Promise<
   return Array.isArray(rows) ? rows : [];
 }
 
-/**
- * `workspace_set_snapshot` runs off the main thread, so two saves could
- * otherwise finish out of order and keep an older layout.
- */
 let workspaceWrite: Promise<unknown> = Promise.resolve();
 
 export async function saveWorkspaceSnapshot(snapshot: unknown): Promise<void> {
@@ -1158,8 +1084,6 @@ function sanitizeBlock(
     isPersistableId(block.orchestrationLeadId)
   )
     next.orchestrationLeadId = block.orchestrationLeadId;
-  // Without this the transcript would show the app's orchestration turns as
-  // the user's own after a reload.
   if (block.role === "user" && block.internal) next.internal = true;
   const completion = sanitizeMonoSessionCompletion(block.monoSessionCompletion);
   if (block.role === "user" && block.internal && completion)
@@ -1176,7 +1100,6 @@ function sanitizeBlock(
       decided: block.approval.decided,
     };
   } else if (block.approval && !block.approval.decided) {
-    // Drop stale live approval prompts; request ids don't survive restarts.
     if (block.role === "approval") return null;
   }
   const agentRun = sanitizeAgentRun(block.agentRun);
@@ -1236,8 +1159,6 @@ function sanitizeBlock(
   ) {
     next.ciContext = block.ciContext;
   }
-  // Interjection chrome survives restarts only on system blocks; a malformed
-  // payload keeps the ordinary system row rather than losing its body.
   if (block.role === "system") {
     const interjection = sanitizeInterjection(block.interjection);
     if (interjection) next.interjection = interjection;
@@ -1501,7 +1422,6 @@ function sanitizePlan(value: unknown, text: string): PlanBlockMeta | null {
     typeof record.approvedText === "string" ? record.approvedText : "";
   return {
     ...(key ? { key } : {}),
-    // A restarted app cannot still be executing this approval.
     status: status === "streaming" || status === "building" ? "ready" : status,
     ...(originalText ? { originalText } : {}),
     ...(approvedText ? { approvedText } : {}),
@@ -1509,11 +1429,6 @@ function sanitizePlan(value: unknown, text: string): PlanBlockMeta | null {
   };
 }
 
-/**
- * How much of a delegated run's trail a saved session keeps. Reopening a
- * session is for reading what the subagent concluded, not for replaying every
- * call it made, and a long run would otherwise dominate the snapshot.
- */
 const PERSISTED_AGENT_STEPS = 100;
 
 function sanitizeAgentRun(value: unknown): AgentRunMeta | null {
@@ -1663,7 +1578,6 @@ function recordToSession(record: SessionRecord): Session {
     runtimeMode: asRuntimeMode(record.runtimeMode),
     title: record.title,
     blocks,
-    // A restart interrupted the active turn. Let the user resume pending work.
     ...(queuedMessages.length
       ? { queuedMessages, queueStatus: "paused" as const }
       : {}),
@@ -1719,10 +1633,6 @@ function recordToSession(record: SessionRecord): Session {
   };
 }
 
-/**
- * Last known reading from a stored session. The harness re-reports on the next
- * turn, so this only has to survive until then.
- */
 function contextFromRecord(
   record: SessionRecord,
 ): { context: ContextUsage } | undefined {

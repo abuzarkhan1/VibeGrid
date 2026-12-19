@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { archiveFocusedSession } from "./archiveShortcut";
 
-// Only the DOM operations used by the handler are needed in the Node suite.
 class ElementStub {
   constructor(readonly ancestors: string[] = []) {}
   closest(selector: string) {

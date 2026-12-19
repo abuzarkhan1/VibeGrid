@@ -1,10 +1,3 @@
-//! Design Canvas documents, limits and validation.
-//!
-//! Mirrors `desktop/src/features/canvas/model/types.ts`. Persisted work documents
-//! and command inputs cross these types, so validation here is the single source
-//! of truth for shape and limits. Unknown fields are tolerated on read so newer
-//! documents keep loading in older builds.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -41,7 +34,6 @@ pub const MAX_TITLE_CHARS: usize = 120;
 pub const MAX_LAYER_TAG_LEN: usize = 32;
 pub const MAX_ATTRIBUTE_NAME_LEN: usize = 64;
 
-/// `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$`
 pub const MAX_ID_LEN: usize = 80;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,7 +114,6 @@ pub struct DesignLayerDuplicate {
     pub id_map: BTreeMap<String, String>,
 }
 
-/// The last layer edit a frame applied, so a retried mutation ID returns the same result.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesignLayerEditReceipt {
@@ -201,9 +192,7 @@ pub struct CanvasCommentThread {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasExportRow {
-    /// `png`, `jpg`, `webp`, `avif`, `svg` or `pdf`.
     pub format: String,
-    /// Size expression: `2x`, `0.5x`, `512w`, `512h`, `1080p` (`px` means width).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -231,7 +220,6 @@ pub struct CanvasPage {
     pub frames: Vec<DesignFrame>,
     #[serde(default)]
     pub comments: Vec<CanvasCommentThread>,
-    /// Export rows keyed `frame:<id>` or `layer:<frame>:<layer>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export_settings: Option<BTreeMap<String, Vec<CanvasExportRow>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -252,7 +240,6 @@ pub struct CanvasAssetFont {
 #[serde(rename_all = "camelCase")]
 pub struct CanvasAsset {
     pub id: String,
-    /// Lower-case hex SHA-256 of the asset bytes (content-addressed storage).
     pub sha256: String,
     pub mime_type: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -281,9 +268,6 @@ pub struct CanvasWorkCover {
     pub frame_id: String,
 }
 
-/// A separator line in the page list. It sits right above `before_page_id`, or
-/// after the last page when that is absent; dividers naming one page keep their
-/// array order. Dividers are not pages: frames, comments and exports ignore them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasPageDivider {
@@ -300,8 +284,6 @@ pub enum CanvasVariableKind {
     Space,
 }
 
-/// A work-level design token exported as a CSS custom property. `name` is the
-/// property name without the `--` prefix (for example `color-primary`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasVariable {
@@ -355,7 +337,6 @@ pub struct CanvasFolder {
     pub updated_at: i64,
 }
 
-/// `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$`
 pub fn valid_id(id: &str) -> bool {
     let bytes = id.as_bytes();
     !bytes.is_empty()
@@ -411,8 +392,6 @@ pub fn validate_viewport(viewport: &DesignViewport) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates a layer forest: unique IDs, every reference present, no shared or
-/// cyclic children, depth and size limits.
 pub fn validate_layer_tree(tree: &DesignLayerTree) -> Result<(), String> {
     if tree.nodes.len() > MAX_LAYERS {
         return Err(format!(
@@ -493,7 +472,6 @@ pub fn validate_layer_tree(tree: &DesignLayerTree) -> Result<(), String> {
     Ok(())
 }
 
-/// Serialized inline-styled layer bytes plus the frame's own style.
 pub fn frame_source_bytes(frame: &DesignFrame) -> Result<usize, String> {
     let layers = serde_json::to_vec(&frame.layers)
         .map_err(|error| format!("Could not measure frame source: {error}"))?;
@@ -640,9 +618,6 @@ fn validate_page(page: &CanvasPage) -> Result<(), String> {
     Ok(())
 }
 
-/// An export size expression: a positive number with an optional unit.
-/// `x` is a scale multiplier, `w`/`px` a width, `h` a height and `p` the
-/// shorter side; width, height and `p` values are whole pixels.
 pub fn valid_export_size(size: &str) -> bool {
     if size.is_empty() || size.len() > 16 {
         return false;
@@ -686,15 +661,12 @@ pub fn valid_export_size(size: &str) -> bool {
     true
 }
 
-/// Serialized document size, checked against the per-work storage limit.
 pub fn work_document_bytes(work: &CanvasWork) -> Result<usize, String> {
     serde_json::to_vec(work)
         .map(|bytes| bytes.len())
         .map_err(|error| format!("Could not measure canvas work: {error}"))
 }
 
-/// A variable name becomes a CSS custom property (`--<name>`): lowercase
-/// ASCII letters, digits and single hyphens, starting with a letter.
 pub fn valid_variable_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     if bytes.is_empty() || bytes.len() > MAX_VARIABLE_NAME_LEN {
@@ -1395,7 +1367,6 @@ mod tests {
         });
         assert!(validate_work(&work).unwrap_err().contains("Variable name"));
 
-        // Older documents without variables still load.
         let mut json = serde_json::to_value(sample_work()).unwrap();
         json.as_object_mut().unwrap().remove("variables");
         let decoded: CanvasWork = serde_json::from_value(json).unwrap();

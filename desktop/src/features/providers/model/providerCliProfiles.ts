@@ -1,11 +1,5 @@
 import type { HarnessId } from "../../sessions/model/session";
 
-/**
- * Stable, shell-neutral command names for provider profiles. Mirrors
- * app/src/provider/cli_profiles.rs; the host reconciles the
- * same names into executable shims.
- */
-
 const BINARY_BY_PROVIDER: Record<HarnessId, string> = {
   claude: "claude",
   codex: "codex",
@@ -79,7 +73,6 @@ export function providerCommandName(
   return `${BINARY_BY_PROVIDER[provider]}-${suffix}`.slice(0, 64).replace(/-+$/, "");
 }
 
-/** Commands for an ordered account list, keyed by account id. */
 export function accountCommands(
   accounts: readonly {
     id: string;

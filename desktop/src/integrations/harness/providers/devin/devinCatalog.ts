@@ -44,12 +44,9 @@ export function refreshDevinCatalog(accountId?: string): Promise<void> {
   return run;
 }
 
-/**
- * Devin's efforts differ per model and a session only shows the current
- * model's, so switch the throwaway probe session through each model (local
- * calls; about 5 s for 60 models). Switching does not touch the user's saved
- * default. Models missed within the budget fall back to the session's levels.
- */
+// EXTERNAL(Devin CLI): Devin ACP only exposes thought_level choices for the currently active
+// model, requiring switching a probe session through models to discover per-model effort
+// levels.
 async function probeThoughtLevels(
   rpc: JsonRpcClient,
   sessionId: string,
@@ -59,7 +56,6 @@ async function probeThoughtLevels(
   const levels = new Map<string, DevinThoughtLevel | null>();
   const deadline = Date.now() + THOUGHT_PROBE_BUDGET_MS;
   for (const { value } of devinModelChoices(created)) {
-    // Fusion carries its lead's effort in the id.
     if (value.startsWith("fusion-") || levels.has(value)) continue;
     if (Date.now() > deadline) break;
     try {
@@ -70,9 +66,7 @@ async function probeThoughtLevels(
       );
       levels.set(value, devinThoughtLevel(result));
     } catch (error) {
-      // A stalled child would spend the whole discovery budget; stop here.
       if (/timed out/i.test(String(error))) break;
-      // Unknown for this model: the session-wide levels stand in.
     }
   }
   return levels;
@@ -119,7 +113,6 @@ export async function discoverDevinModels(
           { cwd, mcpServers: [] },
           REQUEST_TIMEOUT_MS,
         );
-        // The probe session is throwaway; keep it out of `devin list`.
         const sessionId = sessionIdFromResult(created);
         if (!sessionId) return modelsFromDevinSession(created);
         try {

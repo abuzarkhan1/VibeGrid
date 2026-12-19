@@ -1,18 +1,8 @@
-//! Deny-by-default allowlists for Design Canvas HTML, attributes, CSS
-//! declarations and inline SVG.
-//!
-//! Everything an agent writes, pastes or imports into a design passes through
-//! these rules. The web renderer repeats the attribute and style checks as a
-//! second line of defense, so a mistake here never lets markup reach the app
-//! DOM unfiltered.
-
 use std::collections::BTreeMap;
 
 use crate::canvas::model::valid_id;
 
-/// Pseudo-URL for a work-owned asset, rewritten by the renderer and export path.
 pub const ASSET_URL_PREFIX: &str = "vg-asset:";
-/// Custom properties are prefixed so a design cannot shadow app variables.
 pub const CUSTOM_PROPERTY_PREFIX: &str = "--vc-";
 
 const MAX_ATTRIBUTE_VALUE_BYTES: usize = 4096;
@@ -21,7 +11,6 @@ const MAX_DECLARATION_VALUE_BYTES: usize = 4096;
 const MAX_STYLE_BYTES: usize = 16 * 1024;
 const MAX_ATTRIBUTES_PER_ELEMENT: usize = 64;
 
-/// Structural and text tags a design layer may use.
 pub const ALLOWED_HTML_TAGS: &[&str] = &[
     "a",
     "abbr",
@@ -93,14 +82,12 @@ pub const ALLOWED_HTML_TAGS: &[&str] = &[
     "wbr",
 ];
 
-/// Tags whose whole subtree is dropped: they run, load or embed content.
 pub const DROPPED_SUBTREE_TAGS: &[&str] = &[
     "applet", "area", "audio", "base", "canvas", "dialog", "embed", "form", "frame", "frameset",
     "head", "iframe", "link", "map", "math", "meta", "noscript", "object", "param", "portal",
     "script", "slot", "source", "style", "template", "title", "track", "video",
 ];
 
-/// Attributes accepted on any allowed HTML element.
 const GLOBAL_ATTRIBUTES: &[&str] = &[
     "class", "dir", "hidden", "id", "lang", "role", "style", "title",
 ];
@@ -141,10 +128,6 @@ pub fn drops_subtree(tag: &str) -> bool {
     DROPPED_SUBTREE_TAGS.contains(&tag)
 }
 
-/// Declarations an inline `<span>` inside a text block may carry: typography
-/// only (font, size, weight, style, colour, spacing, line height, case,
-/// decoration, text stroke). Backgrounds, padding, layout and positioning
-/// belong to a block layer, not to a styled text range.
 pub const INLINE_SPAN_TYPOGRAPHY_PROPERTIES: &[&str] = &[
     "color",
     "font",
@@ -169,15 +152,10 @@ pub const INLINE_SPAN_TYPOGRAPHY_PROPERTIES: &[&str] = &[
     "paint-order",
 ];
 
-/// Whether `property` is a declaration a styled text range may carry.
 pub fn is_inline_span_typography_property(property: &str) -> bool {
     INLINE_SPAN_TYPOGRAPHY_PROPERTIES.contains(&property)
 }
 
-/// Whether an element lays its children out as text flow, where inline spans
-/// are styled ranges (typography only), or as separate boxes (flex and grid
-/// containers, select/option/textarea content), where a span is a layer of its
-/// own and may carry any allowed style.
 pub fn text_flow_container(tag: &str, style: Option<&str>) -> bool {
     if matches!(tag, "select" | "option" | "optgroup" | "textarea") {
         return false;
@@ -196,8 +174,6 @@ pub fn text_flow_container(tag: &str, style: Option<&str>) -> bool {
     true
 }
 
-/// Sanitizes an inline `style` attribute for a `<span>` inside a text block:
-/// typography declarations only; anything else is dropped and reported.
 pub fn sanitize_inline_span_style_attr(style: &str) -> (String, Vec<String>) {
     let mut kept: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
@@ -229,9 +205,6 @@ pub fn sanitize_inline_span_style_attr(style: &str) -> (String, Vec<String>) {
     (kept.join("; "), dropped)
 }
 
-/// Sanitizes the attributes of a `<span>` that sits inline inside a text block:
-/// only a typography `style`; classes, layer names and other attributes are
-/// dropped and reported, matching the rich-text rebuild the editor writes.
 pub fn sanitize_inline_span_attributes(attrs: &[(String, String)]) -> AttributeOutcome {
     let mut outcome = AttributeOutcome::default();
     for (raw_name, raw_value) in attrs {
@@ -259,7 +232,6 @@ pub fn sanitize_inline_span_attributes(attrs: &[(String, String)]) -> AttributeO
     outcome
 }
 
-/// Canonical camel-case name of an allowed inline SVG element.
 pub fn allowed_svg_tag(tag_lower: &str) -> Option<&'static str> {
     const TAGS: &[&str] = &[
         "svg",
@@ -364,7 +336,6 @@ const SVG_ATTRIBUTES: &[&str] = &[
     "vector-effect",
 ];
 
-/// Whether `name` may appear on the canonical SVG tag `tag`.
 pub fn is_allowed_svg_attribute(tag: &str, name: &str) -> bool {
     if GLOBAL_ATTRIBUTES.contains(&name) || is_aria_attribute(name) || name == "data-name" {
         return true;
@@ -372,7 +343,8 @@ pub fn is_allowed_svg_attribute(tag: &str, name: &str) -> bool {
     if SVG_ATTRIBUTES.contains(&name) {
         return true;
     }
-    // `xmlns` is harmless and needed on a standalone <svg> root.
+    // EXTERNAL(SVG/XML): Standalone <svg> roots require the xmlns attribute per the SVG/XML
+    // specification, whereas inner SVG elements do not.
     tag == "svg" && name == "xmlns"
 }
 
@@ -394,15 +366,12 @@ fn is_allowed_attribute(tag: &str, name: &str) -> bool {
         || name == "data-name"
 }
 
-/// Result of sanitizing one element's attributes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttributeOutcome {
     pub attributes: BTreeMap<String, String>,
     pub dropped: Vec<String>,
 }
 
-/// Validates a URL-bearing attribute value. Only work-owned assets, inline
-/// raster images and (outside CSS) same-document anchors are accepted.
 pub fn sanitize_url(value: &str) -> Result<String, &'static str> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -454,7 +423,6 @@ fn is_anchor(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
 }
 
-/// Sanitizes one attribute value for `tag` and `name`.
 fn sanitize_attribute_value(tag: &str, name: &str, value: &str) -> Result<String, String> {
     if value.contains('\0') {
         return Err("contains a NUL character".into());
@@ -504,7 +472,6 @@ fn sanitize_attribute_value(tag: &str, name: &str, value: &str) -> Result<String
     }
 }
 
-/// Allows plain paint values and internal `url(#id)` references only.
 fn sanitize_paint_value(value: &str) -> Result<String, &'static str> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_ATTRIBUTE_VALUE_BYTES {
@@ -512,7 +479,6 @@ fn sanitize_paint_value(value: &str) -> Result<String, &'static str> {
     }
     let lower = trimmed.to_ascii_lowercase();
     if let Some(index) = lower.find("url(") {
-        // Only one internal fragment reference is accepted.
         let rest = &trimmed[index + 4..];
         let Some(end) = rest.find(')') else {
             return Err("unterminated url()");
@@ -535,7 +501,6 @@ fn sanitize_paint_value(value: &str) -> Result<String, &'static str> {
     Ok(trimmed.to_string())
 }
 
-/// Sanitizes an HTML element's attributes.
 pub fn sanitize_html_attributes(tag: &str, attrs: &[(String, String)]) -> AttributeOutcome {
     let mut outcome = AttributeOutcome::default();
     let mut kept = 0usize;
@@ -583,8 +548,6 @@ pub fn sanitize_html_attributes(tag: &str, attrs: &[(String, String)]) -> Attrib
     outcome
 }
 
-/// Canonical attribute name: folds `xlink:href` into `href` and restores the
-/// camel-case spelling of SVG presentation attributes (`viewBox`, `refX`, …).
 pub fn canonical_svg_attribute_name(raw: &str) -> String {
     if raw.eq_ignore_ascii_case("xlink:href") {
         return "href".into();
@@ -598,8 +561,6 @@ pub fn canonical_svg_attribute_name(raw: &str) -> String {
     raw.to_ascii_lowercase()
 }
 
-/// Sanitizes an inline SVG element's attributes. `xlink:href` is folded into
-/// `href`; references must point inside the same SVG.
 pub fn sanitize_svg_attributes(tag: &str, attrs: &[(String, String)]) -> AttributeOutcome {
     let mut outcome = AttributeOutcome::default();
     let mut kept = 0usize;
@@ -657,8 +618,6 @@ pub fn sanitize_svg_attributes(tag: &str, attrs: &[(String, String)]) -> Attribu
     outcome
 }
 
-/// One sanitized CSS declaration. `!important` is tracked for cascade
-/// resolution and stripped from the stored inline style.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SanitizedDeclaration {
     pub property: String,
@@ -672,8 +631,6 @@ impl SanitizedDeclaration {
     }
 }
 
-/// Splits a declaration list on `;` outside strings and parentheses, returning
-/// `(property, value, important)` triples. Invalid chunks are skipped.
 pub fn parse_declarations(source: &str) -> Vec<(String, String, bool)> {
     let mut declarations = Vec::new();
     for chunk in split_top_level(source, b';') {
@@ -807,7 +764,6 @@ const BLOCKED_FUNCTIONS: &[&str] = &[
     "src",
 ];
 
-/// Why a declaration was left out.
 pub fn sanitize_declaration(
     property: &str,
     value: &str,
@@ -853,17 +809,15 @@ pub fn sanitize_declaration(
     if value.len() > MAX_DECLARATION_VALUE_BYTES {
         return Err("value is too long".into());
     }
-    // URLs are rewritten to a normalized quoted form first, so a data URL's
-    // `;` and `:` never trip the structural character checks below.
     let rewritten = rewrite_css_urls(value)?;
     if has_unsafe_css_characters(&rewritten) {
         return Err("unsupported characters in value".into());
     }
     if !is_custom {
-        if property == "position" && rewritten.trim().eq_ignore_ascii_case("fixed") {
+        if property == "position" && rewritten.as_str().trim().eq_ignore_ascii_case("fixed") {
             return Err("fixed positioning is not allowed".into());
         }
-        let unquoted = unquoted_text(&rewritten);
+        let unquoted = unquoted_text(rewritten.as_str());
         if contains_blocked_function(&unquoted) {
             return Err("blocked CSS function".into());
         }
@@ -873,16 +827,25 @@ pub fn sanitize_declaration(
     }
     Ok(SanitizedDeclaration {
         property,
-        value: rewritten,
+        value: rewritten.into_inner(),
         important,
     })
 }
 
-/// Rejects characters that could break out of an inline declaration list or
-/// hide rules from review. Quoted strings may hold `;` and `:` (data URLs,
-/// `content` text); escapes and control characters are always refused.
-fn has_unsafe_css_characters(value: &str) -> bool {
-    let bytes = value.as_bytes();
+struct NormalizedCssValue(String);
+
+impl NormalizedCssValue {
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn into_inner(self) -> String {
+        self.0
+    }
+}
+
+fn has_unsafe_css_characters(value: &NormalizedCssValue) -> bool {
+    let bytes = value.as_str().as_bytes();
     let mut quote: Option<u8> = None;
     for &byte in bytes {
         if byte == b'\0' || (byte.is_ascii_control() && !matches!(byte, b'\t' | b'\n' | b'\r')) {
@@ -906,8 +869,6 @@ fn has_unsafe_css_characters(value: &str) -> bool {
     false
 }
 
-/// The value with quoted strings blanked out, so function and unit checks do
-/// not trip over ordinary text in `content`.
 fn unquoted_text(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
     let mut quote: Option<char> = None;
@@ -969,7 +930,6 @@ fn contains_viewport_unit(value: &str) -> bool {
             continue;
         }
         if byte.is_ascii_digit() || byte == b'.' {
-            // Skip the number, then read its unit.
             let mut cursor = index;
             while cursor < bytes.len()
                 && (bytes[cursor].is_ascii_digit()
@@ -996,9 +956,7 @@ fn contains_viewport_unit(value: &str) -> bool {
     false
 }
 
-/// Rewrites `url(...)` values: work assets and inline raster images stay,
-/// anything else drops the declaration.
-fn rewrite_css_urls(value: &str) -> Result<String, String> {
+fn rewrite_css_urls(value: &str) -> Result<NormalizedCssValue, String> {
     let mut output = String::with_capacity(value.len());
     let mut rest = value;
     let mut quote: Option<char> = None;
@@ -1062,10 +1020,9 @@ fn rewrite_css_urls(value: &str) -> Result<String, String> {
         output.push(ch);
         rest = &rest[ch.len_utf8()..];
     }
-    Ok(output)
+    Ok(NormalizedCssValue(output))
 }
 
-/// Sanitizes an inline `style` attribute value.
 pub fn sanitize_style_attr(style: &str) -> (String, Vec<String>) {
     let mut kept: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();

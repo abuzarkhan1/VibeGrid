@@ -1,10 +1,3 @@
-// FILE: FeatureTour.tsx
-// Purpose: The spotlight tour. Dims the shell, cuts a hole around the control a
-//          step describes, and hangs the card beside it. Steps whose control is
-//          not mounted are skipped; with no control at all the cards center.
-// Layer: Onboarding UI
-// Exports: FeatureTour
-
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LAYER } from "../../shared/lib/layers";
 import {
@@ -24,15 +17,8 @@ type Props = {
   onClose: () => void;
 };
 
-/**
- * Placement needs a size before the card has been laid out: 340px wide, and tall
- * enough for a full 5-line body under the 128px band (measured, not guessed — the
- * band made the card ~80px taller than the old 264, which put the action row
- * under the fold in short windows). The measured box replaces it before paint.
- */
 const CARD = { width: 340, height: 344 };
 
-/** The glyph standing in each step's hero band, mirroring what the control does. */
 const SPOT_GLYPH: Record<string, IconComponent> = {
   rail: FolderTree,
   composer: MessageSquare,
@@ -40,7 +26,6 @@ const SPOT_GLYPH: Record<string, IconComponent> = {
   browser: Bot,
   inbox: Inbox,
 };
-/** Breathing room around the highlighted control. */
 const SPOT_PAD = 6;
 
 function anchorRect(id: string): TourRect | null {
@@ -57,8 +42,6 @@ function anchorRect(id: string): TourRect | null {
   return shown && onScreen ? rect : null;
 }
 
-/** Walks the `data-tour` anchors; a step whose control is missing is skipped
- * rather than pointing a highlight at nothing. */
 export function FeatureTour({ onClose }: Props) {
   const [anchored] = useState(() =>
     resolveTourSteps(
@@ -79,7 +62,6 @@ export function FeatureTour({ onClose }: Props) {
   const spot = entry.step;
   const last = index === anchored.length - 1;
 
-  // The highlight follows the control as the window resizes or the shell scrolls.
   useLayoutEffect(() => {
     if (!entry.anchored) {
       setBox(null);
@@ -105,8 +87,6 @@ export function FeatureTour({ onClose }: Props) {
     };
   }, [entry.anchored, spot.id]);
 
-  // Before paint, so the card never flashes at the guessed position: a step's
-  // body wraps to a different number of lines, so the height is per step.
   useLayoutEffect(() => {
     const measured = cardRef.current?.getBoundingClientRect();
     if (measured && measured.width > 0) {
@@ -163,7 +143,6 @@ export function FeatureTour({ onClose }: Props) {
         style={
           box
             ? {
-                // A ring this large darkens everything except the highlighted control.
                 boxShadow: `0 0 0 9999px rgba(0, 0, 0, 0.45)`,
                 background: "transparent",
                 left: box.left,
@@ -208,8 +187,6 @@ export function FeatureTour({ onClose }: Props) {
             }}
           />
         ) : null}
-        {/* The same band the announcements open with, so every overlay in the
-            app reads as one family. */}
         <HeroBand context="tour">
           {(() => {
             const Glyph = SPOT_GLYPH[spot.id] ?? Sparkles;

@@ -25,7 +25,6 @@ export function refreshKimiCatalog(): Promise<void> {
       if (models.length > 0) setHarnessModels("kimi", models);
     })
     .catch((error: unknown) => {
-      // Preserve the last live catalog (or startup seeds) when offline/logged out.
       console.debug("[vibegrid] kimi catalog", error);
     })
     .finally(() => {
@@ -42,7 +41,6 @@ export async function discoverKimiModels(workingDirectory?: string) {
   );
 }
 
-/** Allocate native conversation IDs without sending any model prompts. */
 export async function createKimiTerminalConversations(
   path: string,
   cwd: string,
@@ -111,8 +109,8 @@ async function withKimiAcp<T>(
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
-          // Without this claim a compliant agent may omit configOptions from
-          // session/new, leaving the catalog with nothing to enumerate.
+          // EXTERNAL(ACP): Compliant ACP servers may omit configOptions from session/new unless
+          // the client advertises session.configOptions.boolean support.
           session: { configOptions: { boolean: {} } },
         },
         clientInfo: { name: "vibegrid", version: "0.1.0" },

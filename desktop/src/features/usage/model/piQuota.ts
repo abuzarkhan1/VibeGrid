@@ -52,7 +52,6 @@ const EMPTY: PiQuota = {
   "omp:openai-codex": null,
 };
 
-/** Every flavor reads its own agent store's OAuth credentials in the host. */
 export function usePiQuota(enabled = true) {
   const [usage, setUsage] = useState<PiQuota>(EMPTY);
   const [refreshing, setRefreshing] = useState(false);

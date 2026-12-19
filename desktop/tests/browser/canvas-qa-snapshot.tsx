@@ -1,7 +1,3 @@
-// Browser fixture for the Design Canvas QA snapshot pipeline: captures a
-// snapshot of a small frame off-screen and answers a render request with
-// `qa: true` so the render channel's QA payload can be asserted end to end.
-
 import "../../src/styles/index.css";
 import { captureCanvasQaFrame } from "../../src/features/canvas/export/canvasQaSnapshot";
 import { answerCanvasRenderRequest } from "../../src/features/canvas/export/canvasRenderChannel";

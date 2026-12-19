@@ -1,9 +1,3 @@
-// FILE: environmentPanel.ts
-// Purpose: The environment panel's section registry and per-section visibility.
-//          Sections register here as their features ship; the panel renders the
-//          visible ones in registry order.
-// Layer: Environment panel (pure model)
-
 export type EnvironmentSectionId =
   | "actions"
   | "servers"
@@ -25,7 +19,6 @@ export type EnvironmentSection = {
   label: string;
 };
 
-/** VibeGrid's panel order, with VibeGrid's artifact outputs ahead of the editor. */
 export const environmentSections: readonly EnvironmentSection[] = [
   { id: "actions", label: "Actions" },
   { id: "servers", label: "Local Servers" },
@@ -47,8 +40,6 @@ export type EnvironmentSectionVisibility = Record<EnvironmentSectionId, boolean>
 
 const VISIBILITY_KEY = "vibegrid.environmentSectionVisibility";
 
-/** VibeGrid's defaults: every section on except the two widget sections it
- * ships off, so the card stays a compact row list until the user opts in. */
 const OFF_BY_DEFAULT: ReadonlySet<EnvironmentSectionId> = new Set([
   "instructions",
   "notes",
@@ -97,7 +88,6 @@ export function saveEnvironmentSectionVisibility(
   try {
     localStorage.setItem(VISIBILITY_KEY, JSON.stringify(value));
   } catch {
-    /* storage unavailable */
   }
 }
 
@@ -110,15 +100,12 @@ export function setEnvironmentSectionVisible(
   return next;
 }
 
-/** Registry order, filtered to the sections the user has left enabled. */
 export function visibleEnvironmentSections(
   visibility: EnvironmentSectionVisibility = loadEnvironmentSectionVisibility(),
 ): EnvironmentSection[] {
   return environmentSections.filter((section) => visibility[section.id]);
 }
 
-/** Fired on `window` when a section row asks the workspace dock to open a tab
- * (the dock owns its tab order; the card only requests). Detail: `{ tab }`. */
 export const OPEN_DOCK_TAB_EVENT = "vibegrid:opendocktab";
 
 export function requestOpenDockTab(tab: string): void {

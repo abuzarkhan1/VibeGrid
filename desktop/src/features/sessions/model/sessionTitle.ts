@@ -99,7 +99,6 @@ export function parseGeneratedSessionTitle(
         }
       }
     } catch {
-      // Fall through to a bare-title parse when the model skipped JSON.
     }
   }
 
@@ -110,7 +109,6 @@ export function parseGeneratedSessionTitle(
   return { title: fallback, workItem: null };
 }
 
-/** Backwards-compatible title-only parser for callers that do not need metadata. */
 export function parseGeneratedThreadTitle(raw: string): string | null {
   return parseGeneratedSessionTitle(raw, "")?.title ?? null;
 }

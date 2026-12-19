@@ -1,8 +1,3 @@
-// Style inspector for the Design Canvas editor. Edits the selected element
-// layers (text layers resolve to their parent element) or the active frame's
-// root style, with numeric scrubbing/arithmetic, mixed-value handling, a
-// perceptual color picker, range-aware rich text fields and selection colors.
-
 import { useMemo } from "react";
 import { RefreshCw } from "../../../shared/ui/icons";
 import {
@@ -90,13 +85,9 @@ import { formatHex, parseColor } from "./inspectorColor";
 import { layerLabel } from "../model/canvasSelection";
 
 export interface CanvasInspectorRichText {
-  /** True while an inline text edit session is active. */
   active: boolean;
-  /** Formatting state of the selected range (null when the caret is collapsed). */
   range: RichTextRangeState | null;
-  /** Applies style fields to the selected range (or the pending insertion format). */
   apply(styles: RichTextStylePatch): void;
-  /** Toggles bold/italic/underline/strike on the selection. */
   toggle(format: RichTextFormatKey): void;
 }
 
@@ -122,7 +113,6 @@ export interface CanvasInspectorProps {
   onCopyCode?(format: CanvasCodeFormat): void;
   canExport?: boolean;
   onSetVariables?(variables: CanvasVariable[]): void;
-  /** Active page; drives the Page section shown when nothing is selected. */
   page?: CanvasPage | null;
   onSetPageColor?(color: string | null): void;
   onSetPageIcon?(icon: string | null): void;
@@ -187,7 +177,6 @@ const STROKE_PLACEMENT_OPTIONS = [
   { value: "below", label: "Under fill" },
 ] as const;
 
-/** Inline style properties with dedicated inspector controls. */
 const HANDLED_STYLE_PROPERTIES = new Set([
   "position",
   "inset",
@@ -441,8 +430,6 @@ export function CanvasInspector({
     commit({ [property]: value }, label);
   };
 
-  // Rotation is stored either as a `rotate` declaration or inside `transform`;
-  // read and write whichever the layer already uses.
   const rotationValue: AggregatedValue = aggregateValues(
     targets.map(
       (target) => `${rotationFromStyle(serializeInlineStyle(target.style))}deg`,
@@ -489,10 +476,6 @@ export function CanvasInspector({
       ),
     );
 
-  // Constraints of absolutely positioned layers: the container is the nearest
-  // positioned ancestor (or the frame root) and the measured rects come from
-  // the editor overlay. Pins are read and written per target so mixed
-  // selections keep each layer where it is.
   const layerRectList = layerRects ?? [];
   const rectForLayer = (layerId: string) =>
     frame
@@ -696,7 +679,6 @@ export function CanvasInspector({
       }),
     );
 
-  // Rich text range-aware fields.
   const rt = richText?.active ? richText : null;
   const range = rt?.range ?? null;
   const rangeEditing = Boolean(rt && range);
@@ -742,8 +724,6 @@ export function CanvasInspector({
       const entry = catalog.find(
         (item) => item.family.toLowerCase() === family.toLowerCase(),
       );
-      // Non-bundled catalog families are only usable after a local WOFF2
-      // import; fonts stay offline.
       if (entry && !isFontFamilyAvailable(entry, importedFamilies)) return;
     }
     if (rangeEditing && rt) {
@@ -793,7 +773,6 @@ export function CanvasInspector({
       !customFontFamilies.has(primaryFontEntry.family.toLowerCase()),
   );
 
-  // Alignment entries measured by the editor in world coordinates.
   const alignEntries = useMemo(() => {
     if (!frame || !layerMode) return [];
     const ids = new Set(targetLayers.map((layer) => layer.id));

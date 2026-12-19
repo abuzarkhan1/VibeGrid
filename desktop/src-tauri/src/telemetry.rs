@@ -1,5 +1,3 @@
-//! Transport for explicitly enabled, metadata-only analytics. The endpoint is
-//! fixed at build time so web content cannot select an arbitrary destination.
 pub(crate) mod consent;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,13 +13,12 @@ fn process_alive(pid: u32) -> bool {
     if pid == 0 || pid > i32::MAX as u32 {
         return true;
     }
-    // Signal zero probes existence only. Permission errors mean the process
-    // exists but is not ours to inspect; conservatively leave its marker.
+    // EXTERNAL(POSIX): kill(pid, 0) probes process existence without sending a signal and fails
+    // with EPERM rather than ESRCH when the process exists under another user.
     let result = unsafe { libc::kill(pid as libc::pid_t, 0) };
     result == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
-// Windows uses the single-instance plugin; a second instance does not reach setup.
 #[cfg(windows)]
 fn process_alive(pid: u32) -> bool {
     pid == std::process::id()
@@ -60,8 +57,6 @@ fn consume_stale_markers(directory: &Path, alive: impl Fn(u32) -> bool) -> bool 
     found
 }
 
-/// Records only an unexpected previous process exit. It may also mean force
-/// quit or power loss, so it must never be represented as a confirmed crash.
 pub fn mark_process_start(app: &tauri::AppHandle) {
     let Ok(directory) = app.path().app_data_dir() else {
         return;
@@ -122,8 +117,6 @@ pub async fn telemetry_delete(payload: String) -> Result<(), String> {
     deliver_json(payload, true).await
 }
 
-/// Shared, bounded JSON delivery used by analytics, crash reports and consent.
-/// `delete` is true only for the data-deletion endpoint, never for normal sends.
 pub(crate) async fn deliver_json(payload: String, delete: bool) -> Result<(), String> {
     let endpoint = endpoint().ok_or("Analytics is unavailable in this build")?;
     if payload.len() > 64 * 1024 || serde_json::from_str::<serde_json::Value>(&payload).is_err() {
@@ -149,7 +142,6 @@ pub(crate) async fn deliver_json(payload: String, delete: bool) -> Result<(), St
     .map_err(|_| "Analytics delivery failed".to_string())?
 }
 
-/// A local, content-free marker only; no panic message or stack is captured.
 pub fn install_panic_marker(app: &tauri::AppHandle) {
     let Ok(directory) = app.path().app_data_dir() else {
         return;

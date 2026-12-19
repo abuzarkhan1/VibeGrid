@@ -1,5 +1,3 @@
-//! Explorer filesystem operations, ported from src-tauri/src/fs.rs, plus the
-//! pure name and path helpers from the files feature model.
 pub mod document;
 mod index;
 pub(crate) use index::{
@@ -38,7 +36,6 @@ pub struct DirEntry {
     pub ignored: bool,
 }
 
-/// Immediate children of `path` (project tree). Folders first, then natural name order.
 pub fn list_dir(path: &Path) -> Result<Vec<DirEntry>, String> {
     if remote::is_remote(path) {
         return remote::command("list_dir", serde_json::json!({"path":path}));
@@ -88,7 +85,6 @@ pub fn list_dir(path: &Path) -> Result<Vec<DirEntry>, String> {
     Ok(out)
 }
 
-/// Case-insensitive order where digit runs compare by numeric value.
 pub fn compare_natural_names(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
 
@@ -157,8 +153,8 @@ fn git_ignored_names(dir: &Path, names: &[&str]) -> Option<HashSet<String>> {
         input.push(0);
     }
     let mut stdin = child.stdin.take()?;
-    // Write on a separate thread: a large listing can fill the stdout pipe
-    // while git still waits for stdin, which would deadlock a serial writer.
+    // EXTERNAL(POSIX): Feeding a large listing to git's stdin while git fills the stdout pipe
+    // can deadlock a serial writer, requiring stdin writes on a separate thread.
     let writer = std::thread::spawn(move || stdin.write_all(&input));
     let output = child.wait_with_output().ok()?;
     writer.join().ok()?.ok()?;
@@ -179,8 +175,6 @@ fn git_ignored_names(dir: &Path, names: &[&str]) -> Option<HashSet<String>> {
     )
 }
 
-/// Name-only `.gitignore` subset for directories outside a git repository.
-/// Inside a repository `git check-ignore` is the source of truth.
 struct Ignore {
     exact: HashSet<String>,
     suffixes: Vec<String>,
@@ -277,8 +271,6 @@ fn missing(path: &Path) -> String {
     format!("{}: No such file or directory", path.display())
 }
 
-/// Create a file or folder under `parent`. `name` may contain `/` or `\` to
-/// nest. Returns the created path.
 pub fn create_path(parent: &Path, name: &str, is_dir: bool) -> Result<String, String> {
     if remote::is_remote(parent) {
         return remote::command(
@@ -312,7 +304,6 @@ pub fn create_path(parent: &Path, name: &str, is_dir: bool) -> Result<String, St
     Ok(dest.to_string_lossy().into_owned())
 }
 
-/// Rename `path` to `name` (relative to the current parent; `/` nests).
 pub fn rename_path(path: &Path, name: &str) -> Result<String, String> {
     if remote::is_remote(path) {
         return remote::command("rename_path", serde_json::json!({"path":path,"name":name}));
@@ -329,7 +320,6 @@ pub fn rename_path(path: &Path, name: &str) -> Result<String, String> {
         if from == dest {
             return Ok(from.to_string_lossy().into_owned());
         }
-        // Case-only rename on a case-insensitive filesystem.
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -358,7 +348,6 @@ pub fn rename_path(path: &Path, name: &str) -> Result<String, String> {
     Ok(dest.to_string_lossy().into_owned())
 }
 
-/// Permanently delete a file or folder (not the trash).
 pub fn delete_path(path: &Path) -> Result<(), String> {
     if remote::is_remote(path) {
         return remote::command("delete_path", serde_json::json!({"path":path}));
@@ -367,8 +356,6 @@ pub fn delete_path(path: &Path) -> Result<(), String> {
     crate::trash::trash_path(&path).map(|_| ())
 }
 
-/// Testable deletion helper that moves the path into an explicit trash root
-/// instead of the user's real OS Trash.
 pub fn delete_path_into(path: &Path, trash_root: &Path) -> Result<(), String> {
     if remote::is_remote(path) {
         return remote::command("delete_path", serde_json::json!({"path":path}));
@@ -377,8 +364,6 @@ pub fn delete_path_into(path: &Path, trash_root: &Path) -> Result<(), String> {
     crate::trash::trash_path_into(&path, trash_root).map(|_| ())
 }
 
-/// Copy `from` into `dest_parent`, naming collisions `name copy.ext`,
-/// `name copy 2.ext`, …. Returns the new path.
 pub fn copy_path(from: &Path, dest_parent: &Path) -> Result<String, String> {
     if remote::is_remote(from) || remote::is_remote(dest_parent) {
         return remote::command(
@@ -406,7 +391,6 @@ pub fn copy_path(from: &Path, dest_parent: &Path) -> Result<String, String> {
     Ok(dest.to_string_lossy().into_owned())
 }
 
-/// Move `from` into `dest_parent`, keeping its name. Returns the new path.
 pub fn move_path(from: &Path, dest_parent: &Path) -> Result<String, String> {
     if remote::is_remote(from) || remote::is_remote(dest_parent) {
         return remote::command(
@@ -437,7 +421,6 @@ pub fn move_path(from: &Path, dest_parent: &Path) -> Result<String, String> {
     Ok(dest.to_string_lossy().into_owned())
 }
 
-/// Open a local file with its registered application. Run off the UI thread.
 pub fn open_path_with_default_app(path: &Path) -> Result<(), String> {
     if remote::is_remote(path) {
         return Err("This isn’t available for projects on another machine yet.".into());
@@ -471,8 +454,6 @@ pub fn open_path_with_default_app(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Show `path` in Finder / Explorer, or open its folder elsewhere.
-/// Blocking on Linux, where `xdg-open` may wait for the file manager.
 pub fn reveal_path(path: &Path) -> Result<(), String> {
     if remote::is_remote(path) {
         return Err("This isn’t available for projects on another machine yet.".into());
@@ -497,9 +478,11 @@ pub fn reveal_path(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        // explorer.exe returns 1 even when it opened the folder.
+        // EXTERNAL(Windows): explorer.exe exits with status code 1 even when it successfully
+        // opens the target folder.
         let path_str = path.to_string_lossy().replace('/', "\\");
-        // Only the path may be quoted: explorer ignores a quoted `/select,` switch.
+        // EXTERNAL(Windows): explorer.exe ignores the /select, switch if it is quoted together
+        // with the path, so only the path may be quoted via raw_arg.
         let mut command = Command::new("explorer");
         command.raw_arg(format!("/select,\"{path_str}\""));
         crate::process::configure_child(&mut command);

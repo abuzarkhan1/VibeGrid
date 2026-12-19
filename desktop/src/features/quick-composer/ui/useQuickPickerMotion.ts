@@ -4,7 +4,6 @@ import { invoke } from "@tauri-apps/api/core";
 const DURATION = 240;
 const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-/** Animate the card itself so native vibrancy and its shadow follow its height. */
 export function useQuickPickerMotion(
   frameRef: RefObject<HTMLDivElement | null>,
   pickerRef: RefObject<HTMLDivElement | null>,
@@ -29,8 +28,6 @@ export function useQuickPickerMotion(
       );
     };
     fit();
-    // ResizeObserver also runs on each animation frame, keeping the native
-    // window's bottom edge in step with the card. The top edge stays fixed.
     const observer = new ResizeObserver(fit);
     observer.observe(frame);
     return () => observer.disconnect();
@@ -46,8 +43,6 @@ export function useQuickPickerMotion(
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const panel = pickerRef.current;
-    // Reveal a stable layout as the card grows, rather than squeezing the
-    // lists and their fixed headers into every intermediate height.
     if (panel) {
       panel.style.height = `${panel.getBoundingClientRect().height}px`;
       panel.style.flexShrink = "0";

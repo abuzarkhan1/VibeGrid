@@ -5,7 +5,8 @@ import {
 } from "../../sessions/model/attachments";
 import type { Attachment } from "../../sessions/model/session";
 
-/** Paths survive the handoff to another webview; blob URLs do not. */
+// EXTERNAL(WebView): Blob URLs are scoped to a single webview context and cannot cross between
+// windows, so attachments must be passed as file paths.
 export async function storeQuickAttachments(
   files: Attachment[],
 ): Promise<Attachment[]> {

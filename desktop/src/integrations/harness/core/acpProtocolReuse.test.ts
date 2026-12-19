@@ -6,11 +6,6 @@ import * as acp from "./acpProtocol";
 const harnessRoot = join(__dirname, "..");
 const read = (rel: string) => readFileSync(join(harnessRoot, rel), "utf8");
 
-/**
- * ACP providers must build on the shared parser in core/acpProtocol rather than
- * copying JSON-RPC/update parsing per provider, and must not reach across into
- * another provider's protocol module for generic helpers.
- */
 const ACP_PROTOCOLS: Record<string, string> = {
   antigravity: "providers/antigravity/antigravityProtocol.ts",
   commandcode: "providers/commandcode/commandcodeProtocol.ts",
@@ -67,7 +62,6 @@ describe("shared ACP protocol module", () => {
   it("provider protocol modules do not re-implement session update dispatch", () => {
     for (const [provider, rel] of Object.entries(ACP_PROTOCOLS)) {
       const source = read(rel);
-      // The generic `sessionUpdate` switch belongs in core/acpProtocol only.
       const switches = source.match(/case "tool_call_update"/g) ?? [];
       expect(switches, `${provider} duplicates tool_call_update handling`).toEqual([]);
     }

@@ -1,6 +1,3 @@
-//! Mono threads retain native Codex rollouts, but outside the Codex app's home.
-//! Configuration and credentials remain shared with the selected provider account.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -26,17 +23,23 @@ pub(crate) struct VibeCodexStore {
     auth: Mutex<Vec<KeyringMirror>>,
 }
 
+#[derive(PartialEq, Eq)]
+struct SecretValue(String);
+
+impl std::fmt::Debug for SecretValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[REDACTED]")
+    }
+}
+
 struct KeyringMirror {
     service: &'static str,
     source_key: String,
     private_key: String,
-    // Never serialize or log credential contents.
-    source_value: Option<String>,
+    source_value: Option<SecretValue>,
 }
 
 impl VibeCodexStore {
-    /// Refreshes written by the private server must also reach the ordinary CLI.
-    /// Do not overwrite a login changed independently while this server ran.
     pub(crate) fn sync_auth(&self) {
         let mut mirrors = self.auth.lock().unwrap_or_else(|e| e.into_inner());
         for mirror in mirrors.iter_mut() {
@@ -47,15 +50,17 @@ impl VibeCodexStore {
                 continue;
             };
             if private == source {
-                mirror.source_value = source;
+                mirror.source_value = source.map(SecretValue);
                 continue;
             }
-            if source != mirror.source_value && !newer_same_account(&private, &source) {
+            if source.as_deref() != mirror.source_value.as_ref().map(|v| v.0.as_str())
+                && !newer_same_account(&private, &source)
+            {
                 continue;
             }
             if let Some(value) = private {
                 if write_keyring(mirror.service, &mirror.source_key, &value).is_ok() {
-                    mirror.source_value = Some(value);
+                    mirror.source_value = Some(SecretValue(value));
                 }
             }
         }
@@ -71,7 +76,6 @@ pub struct PreparedStore {
 
 fn locations(app: &AppHandle, account_id: Option<&str>) -> Result<(PathBuf, PathBuf), String> {
     let account_id = account_id.unwrap_or("default");
-    // Validate the default id as well: it is used as a private directory name.
     if account_id.is_empty()
         || account_id.len() > 80
         || !account_id
@@ -205,7 +209,6 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
         }
         link_entry(&entry.path(), &home.join(name))?;
     }
-    // Keep the auth link valid even if login creates/replaces the original later.
     #[cfg(unix)]
     for name in ["auth.json", ".credentials.json"] {
         link_entry(&source.join(name), &home.join(name))?;
@@ -214,8 +217,9 @@ fn prepare_files(source: &Path, home: &Path) -> Result<(), String> {
     if !source.join("auth.json").exists() && home.join("auth.json").exists() {
         std::fs::remove_file(home.join("auth.json")).map_err(|e| e.to_string())?;
     }
-    // Encrypted auth/MCP files are replaced atomically. Sharing their directory,
-    // rather than individual files, preserves those writes in both homes.
+    // EXTERNAL(Codex CLI): Codex replaces encrypted auth and MCP files atomically, so sharing
+    // the secrets directory rather than individual files is required to preserve writes across
+    // homes.
     std::fs::create_dir_all(source.join("secrets")).map_err(|e| e.to_string())?;
     link_entry(&source.join("secrets"), &home.join("secrets"))?;
     std::fs::create_dir_all(home.join("sessions")).map_err(|e| e.to_string())?;
@@ -227,8 +231,9 @@ fn link_entry(source: &Path, target: &Path) -> Result<(), String> {
         if link == source {
             return Ok(());
         }
-        // Windows junctions can return a different path spelling than the
-        // canonical source (for example, without the verbatim path prefix).
+        // EXTERNAL(Windows): Windows directory junctions can report a different path spelling
+        // than a canonical source (such as omitting the verbatim prefix), requiring
+        // canonicalize() before comparing paths.
         #[cfg(windows)]
         if link.canonicalize().is_ok_and(|resolved| resolved == source) {
             return Ok(());
@@ -263,9 +268,9 @@ fn link_entry(source: &Path, target: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         if source.is_dir() {
-            // Junctions work without Administrator privileges or Developer Mode.
-            // Windows PowerShell adds an NT prefix to an already verbatim
-            // canonical path, producing a junction with an unreadable target.
+            // EXTERNAL(Windows): Windows symlinks require Administrator privileges or Developer
+            // Mode whereas junctions do not, and PowerShell adds an NT prefix to verbatim
+            // canonical paths that breaks junction targets.
             junction::create(source, target)
                 .map_err(|e| format!("Could not share the Codex configuration directory: {e}"))?;
         } else if source.is_file() {
@@ -314,7 +319,6 @@ fn prepare_keyring(source: &Path, home: &Path) -> Result<Vec<KeyringMirror>, Str
     let encrypted = std::fs::read_dir(source.join("secrets"))
         .map(|mut entries| entries.next().is_some())
         .unwrap_or(false);
-    // The default file store shares auth.json directly, with no Keychain prompt.
     if !explicit_keyring && !encrypted {
         return Ok(Vec::new());
     }
@@ -357,7 +361,7 @@ fn prepare_keyring(source: &Path, home: &Path) -> Result<Vec<KeyringMirror>, Str
             service,
             source_key,
             private_key,
-            source_value: value,
+            source_value: value.map(SecretValue),
         });
     }
     Ok(mirrors)
@@ -435,14 +439,13 @@ fn copy_rollouts_with_edges(
         .filter_map(|p| p.canonicalize().ok())
         .collect::<Vec<_>>();
     let mut staged = Vec::new();
-    // Validate every path before copying. The RPC cannot copy arbitrary files.
     let mut files = Vec::new();
     let mut queue = paths.to_vec();
     let mut index = 0;
     while index < queue.len() {
         let path = &queue[index];
-        // Compressed Codex rollouts can retain a plain JSONL append tail. Both
-        // files comprise one native context; preserve both when present.
+        // EXTERNAL(Codex CLI): Compressed Codex .zst rollouts can retain an uncompressed plain
+        // JSONL append tail, and both files together comprise one native rollout context.
         let sibling = if path.extension().is_some_and(|ext| ext == "zst") {
             path.with_extension("")
         } else {
@@ -463,9 +466,6 @@ fn copy_rollouts_with_edges(
             return Err("Could not read the saved Codex thread file".into());
         }
         index += 1;
-        // Forks and reverted turns can inherit a prefix from another rollout.
-        // Retain those native dependencies as well, without archiving unrelated
-        // source threads that merely supplied a fork's initial context.
         for file in &files {
             let canonical = file.canonicalize().map_err(|e| e.to_string())?;
             if !allowed_roots.iter().any(|root| canonical.starts_with(root)) {
@@ -493,8 +493,6 @@ fn copy_rollouts_with_edges(
             return Err("The saved thread is outside the selected Codex account".into());
         }
         let dest = rollout_dest(home, &path)?;
-        // Retrying a partial migration can replace already copied descendants.
-        // The provider checks for the root before invoking this operation.
         staged.push((path, dest));
     }
     let root_name = staged[0].0.file_name().unwrap().to_string_lossy();
@@ -507,8 +505,6 @@ fn copy_rollouts_with_edges(
     std::fs::create_dir_all(&pending_dir).map_err(|e| e.to_string())?;
     let pending = pending_dir.join(thread_id);
     std::fs::write(&pending, b"pending").map_err(|e| e.to_string())?;
-    // Copy descendants first and the root last, so a partial migration is not
-    // mistaken for a successfully migrated root on the next connection.
     for (path, dest) in staged.iter().rev() {
         copy_durable(path, dest)
             .map_err(|e| format!("Could not retain the full Codex thread: {e}"))?;
@@ -525,14 +521,12 @@ fn copy_rollouts_with_edges(
             .and_then(|f| f.sync_all())
             .map_err(|e| e.to_string())?;
     } else if edge_snapshot.exists() {
-        // A retry must not apply a closure changed in the original meanwhile.
         std::fs::remove_file(edge_snapshot).map_err(|e| e.to_string())?;
     }
     std::fs::remove_file(pending).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// Where a rollout lives in another home: `sessions/YYYY/MM/DD/<same name>`.
 pub(crate) fn rollout_dest(home: &Path, path: &Path) -> Result<PathBuf, String> {
     let name = path
         .file_name()
@@ -565,14 +559,14 @@ pub(crate) fn rollout_dest(home: &Path, path: &Path) -> Result<PathBuf, String> 
     Ok(dir.join(path.file_name().unwrap()))
 }
 
-/// Copy through a flushed temporary file, so a reader never sees a partial copy.
 pub(crate) fn copy_durable(path: &Path, dest: &Path) -> std::io::Result<()> {
     let mut temp = dest.as_os_str().to_os_string();
     temp.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let temp = PathBuf::from(temp);
     let result = std::fs::copy(path, &temp)
         .and_then(|_| {
-            // Windows requires write access when flushing a file to disk.
+            // EXTERNAL(Windows): Windows requires write access on a file handle when flushing
+            // file contents to disk.
             std::fs::File::options()
                 .write(true)
                 .open(&temp)
@@ -585,9 +579,9 @@ pub(crate) fn copy_durable(path: &Path, dest: &Path) -> std::io::Result<()> {
     result
 }
 
-// Rollouts reconstruct the graph, but explicit agent closure lives only in
-// SQLite. Apply that small snapshot after private app-server initialization
-// and before it restores agent identities while resuming the root.
+// EXTERNAL(Codex CLI): Codex explicit agent closure lives only in SQLite and must be applied
+// after private app-server initialization creates the schema and before resuming the root
+// restores agent identities.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct AgentEdge {
     parent: String,
@@ -830,7 +824,6 @@ mod tests {
         std::fs::create_dir_all(&source).unwrap();
         std::fs::create_dir_all(fixture.home()).unwrap();
         std::fs::write(source.join("skill.txt"), "shared skill").unwrap();
-        // canonicalize supplies the verbatim prefix that broke PowerShell.
         let source = source.canonicalize().unwrap();
         let target = fixture.home().canonicalize().unwrap().join("skills");
         link_entry(&source, &target).unwrap();
@@ -895,7 +888,6 @@ mod tests {
         }
         assert!(contains_thread(&fixture.home().join("sessions"), "root-id").unwrap());
         assert!(!fixture.home().join(".vibegrid-migrations/root-id").exists());
-        // A retry is safe and leaves source files intact.
         copy_rollouts(
             &fixture.source(),
             &fixture.home(),
@@ -962,8 +954,6 @@ mod tests {
             &edges,
         )
         .unwrap();
-        // app-server creates this schema during initialization. It can backfill
-        // an open edge before or after the saved closure is restored.
         let private = rusqlite::Connection::open(fixture.home().join("state_5.sqlite")).unwrap();
         private.execute_batch("CREATE TABLE thread_spawn_edges(parent_thread_id TEXT NOT NULL, child_thread_id TEXT PRIMARY KEY, status TEXT NOT NULL); INSERT INTO thread_spawn_edges VALUES ('root','closed-child','open');").unwrap();
         restore_agent_edges(&fixture.home(), "root").unwrap();
@@ -982,7 +972,6 @@ mod tests {
             .unwrap();
         assert_eq!(count, 1);
         assert!(!edge_snapshot_path(&fixture.home(), "root").exists());
-        // Later changes in the private graph must not be overwritten on resume.
         private
             .execute("UPDATE thread_spawn_edges SET status='open'", [])
             .unwrap();

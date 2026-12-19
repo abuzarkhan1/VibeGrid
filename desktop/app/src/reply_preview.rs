@@ -1,19 +1,11 @@
-//! Plain-text latest-reply previews for board cards, mirroring the React
-//! helper (`src/features/sessions/model/replyPreview.ts`).
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Longest preview kept for a board card's latest-reply line, ellipsis included.
 pub const REPLY_PREVIEW_MAX_LENGTH: usize = 240;
 
-/// Characters of a stored row body read to build one preview
-/// (`Store::latest_reply_text` bounds its query to this window). A cut landing
-/// inside a link URL or an unclosed fence can leave a little raw markup; the
-/// residual cleanup in `reply_preview_text` softens it, and the web helper
-/// reads the same bounded window so both hosts agree.
 pub const REPLY_PREVIEW_READ_CHARS: usize = REPLY_PREVIEW_MAX_LENGTH * 3;
 
 fn fence() -> &'static Regex {
@@ -56,8 +48,6 @@ fn list_marker() -> &'static Regex {
     PATTERN.get_or_init(|| Regex::new(r"(?m)^\s{0,3}(?:[-*+]|\d{1,9}[.)])\s+").unwrap())
 }
 
-// Asterisk/tilde/double-underscore markers strip freely; a single underscore
-// only strips at a word boundary so `snake_case` identifiers keep theirs.
 fn emphasis() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| Regex::new(r"\*\*|__|~~|\*").unwrap())
@@ -100,7 +90,6 @@ fn truncate_graphemes(value: &str, budget: usize) -> String {
     cut
 }
 
-/// Flatten provider markdown into one readable line for a preview.
 pub fn reply_preview_text(markdown: &str) -> String {
     let guarded: RefCell<Vec<String>> = RefCell::new(Vec::new());
     let mut text = guard(markdown, fence(), &guarded);
@@ -114,9 +103,6 @@ pub fn reply_preview_text(markdown: &str) -> String {
     text = emphasis().replace_all(&text, "").into_owned();
     text = underscore_delim().replace_all(&text, "$1$2").into_owned();
     let values = guarded.into_inner();
-    // A guarded span can itself hold an earlier placeholder (inline code with
-    // an escaped character), so restore in a bounded loop until none remain
-    // instead of a single pass that would leak NUL bytes and a stray digit.
     for _ in 0..10 {
         if !text.contains('\x00') {
             break;

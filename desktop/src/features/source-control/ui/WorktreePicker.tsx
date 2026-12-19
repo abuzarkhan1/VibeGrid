@@ -98,8 +98,6 @@ export function WorktreePicker({
         .toLowerCase()
         .includes(query.toLowerCase()),
     ) ?? [];
-  // Default to the current working copy, including when rows arrive after open.
-  // Track navigation by path so background refreshes cannot move the highlight.
   const active = Math.max(
     0,
     rows.findIndex(

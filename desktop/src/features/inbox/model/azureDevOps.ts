@@ -176,8 +176,6 @@ export async function azureDevOpsWorkItemDetails(
     { repo, kind, number },
   )
     .then((details) => {
-      // A cache clear (e.g. org change) supersedes this request: skip the
-      // write so a stale completion cannot repopulate the cache.
       if (detailsInflight.get(key) === pending) detailsByKey.set(key, details);
       return details;
     })
@@ -218,8 +216,6 @@ export async function azureDevOpsWorkItemThread(
     },
   )
     .then((thread) => {
-      // A forced refresh or cache clear supersedes this request: skip the
-      // write so a stale completion cannot repopulate the cache.
       if (threadInflight.get(key) === pending) threadByKey.set(key, thread);
       return thread;
     })
@@ -268,7 +264,6 @@ export async function azureDevOpsMrDiff(
     number,
   })
     .then((diff) => {
-      // Same staleness guard as the thread cache above.
       if (diffInflight.get(key) === pending) diffByKey.set(key, diff);
       return diff;
     })

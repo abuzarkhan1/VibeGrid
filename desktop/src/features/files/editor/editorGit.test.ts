@@ -131,8 +131,6 @@ describe("overviewTicks", () => {
   });
 
   it("places ticks where wrapped lines render, not by line number", () => {
-    // 180 lines whose first 100 wrap onto three rows. Line 165 is replaced
-    // by two lines, so its removed-line widget draws above them.
     const before = Array.from({ length: 180 }, (_, i) => `line ${i + 1}`);
     const after = [
       ...before.slice(0, 164),
@@ -169,9 +167,7 @@ describe("overviewTicks", () => {
     );
     expect(ticks).toHaveLength(1);
     expect(ticks[0]?.kind).toBe("mod");
-    // 100 wrapped lines of 60px and 64 single rows of 20px sit above it.
     expect(ticks[0]?.top).toBeCloseTo((100 * 60 + 64 * row) / layout.height);
-    // The removed line's widget and both inserted lines.
     expect(ticks[0]?.size).toBeCloseTo((3 * row) / layout.height);
   });
 });

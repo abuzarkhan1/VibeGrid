@@ -51,9 +51,7 @@ type Props = {
   worktreeFocus?: WorktreeFocus;
   openSessions?: readonly SessionSummary[];
   activeSessionId: string | null;
-  /** Opt-in: nest agent-created sessions under their creator, multi-level. */
   nestChildThreads?: boolean;
-  /** Parents whose nested subtree is folded away (shared across sections). */
   collapsedChildParentIds?: ReadonlySet<string>;
   onEnsure: (path: string) => void;
   onShowMore: (path: string) => void;

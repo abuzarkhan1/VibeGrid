@@ -79,7 +79,6 @@ function render(visible: boolean) {
 describe("LinkedWorkItemPanel tab persistence", () => {
   it("keeps fetched data mounted while hidden and reuses it when shown again", async () => {
     await act(async () => render(true));
-    // The detail view is a lazy chunk, so wait for it to mount.
     await vi.waitFor(
       () => expect(container.textContent).toContain("Keep the linked panel warm"),
       { timeout: 15000 },

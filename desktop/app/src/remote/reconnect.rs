@@ -1,42 +1,20 @@
-//! Whether a machine is reachable, and what "reconnect" has done about it.
-//!
-//! A remote host is reached through an SSH tunnel or a forwarded port. Both die
-//! quietly: the listener closes, the next request fails, and the user sees an
-//! error until they press Reconnect. The tunnel already re-establishes itself on
-//! the next call, so the missing piece is the decision *to* call again — and the
-//! honest state to show while doing it.
-//!
-//! This module holds that decision and nothing else: a per-machine link state,
-//! a bounded revival count, and a backoff. The RPC client records outcomes here
-//! and asks `should_revive` before it spends another attempt. Nothing in here
-//! performs I/O, so the policy is testable without a host.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How many times one failure wave revives the link before it is called offline.
-/// Two covers a tunnel that died and a host that restarted behind it; more just
-/// makes the user wait for the same answer.
 pub const MAX_REVIVALS: u32 = 2;
 
-/// Where a machine's link stands, as the UI shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Link {
-    /// The last request reached the host.
     Online,
-    /// The last request failed; a revival is in progress or lined up.
     Reviving { attempt: u32 },
-    /// Revivals are exhausted or cannot help; the user must act.
     Offline,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineHealth {
     pub link: Link,
-    /// The failure that started the current wave, for the status line.
     pub last_error: Option<String>,
-    /// Unix milliseconds of the last state change.
     pub changed_at: u64,
 }
 
@@ -51,7 +29,6 @@ impl Default for MachineHealth {
 }
 
 impl MachineHealth {
-    /// Whether the machine's requests should be attempted at all right now.
     pub fn usable(&self) -> bool {
         !matches!(self.link, Link::Offline)
     }
@@ -71,11 +48,9 @@ impl Monitor {
     pub fn health(&self, machine: &str) -> MachineHealth {
         self.entries().get(machine).cloned().unwrap_or_default()
     }
-    /// Every machine with a recorded state, so a host can paint status dots.
     pub fn all(&self) -> HashMap<String, MachineHealth> {
         self.entries().clone()
     }
-    /// A request reached the host: the wave is over, however it started.
     pub fn note_success(&self, machine: &str) {
         let mut entries = self.entries();
         let entry = entries.entry(machine.to_owned()).or_default();
@@ -85,9 +60,6 @@ impl Monitor {
             entry.changed_at = crate::time::now_ms();
         }
     }
-    /// A request failed in a way a revival could fix. Returns the attempt
-    /// number to run, or `None` when the machine is out of revivals and should
-    /// be reported as offline instead.
     pub fn note_failure(&self, machine: &str, error: &str) -> Option<u32> {
         let mut entries = self.entries();
         let entry = entries.entry(machine.to_owned()).or_default();
@@ -104,8 +76,6 @@ impl Monitor {
         entry.link = Link::Reviving { attempt };
         Some(attempt)
     }
-    /// The machine is unreachable for a reason a revival cannot fix — a rejected
-    /// credential, a wrong address — so it is offline until the user acts.
     pub fn note_offline(&self, machine: &str, error: &str) {
         let mut entries = self.entries();
         let entry = entries.entry(machine.to_owned()).or_default();
@@ -113,16 +83,11 @@ impl Monitor {
         entry.last_error = Some(error.to_owned());
         entry.changed_at = crate::time::now_ms();
     }
-    /// A machine was removed or reconnected by the user: forget its history so
-    /// the next failure starts a fresh wave.
     pub fn forget(&self, machine: &str) {
         self.entries().remove(machine);
     }
 }
 
-/// How long to wait before revival `attempt` (1-based). A dead tunnel comes back
-/// in well under a second; a host that is restarting takes a few. The user is
-/// waiting, so this stays short and bounded.
 pub fn backoff(attempt: u32) -> Duration {
     match attempt {
         0 | 1 => Duration::from_millis(150),
@@ -131,22 +96,14 @@ pub fn backoff(attempt: u32) -> Duration {
     }
 }
 
-/// Whether a failure is worth a revival at all. Only a dead link qualifies: a
-/// refused credential or a host error would answer the same way twice.
 pub fn revivable(error: &str) -> bool {
-    // Only a refused listener or a tunnel setup failure proves that the RPC
-    // was not delivered. A timeout or lost response is ambiguous; replaying it
-    // here could duplicate a side effect.
     error.starts_with("Machine is unreachable") || error.contains("SSH tunnel")
 }
 
-/// The deadline a revival waits for, so a hung attempt cannot hold a request
-/// forever. One attempt either re-establishes the link quickly or it does not.
 pub fn revival_budget() -> Duration {
     Duration::from_secs(20)
 }
 
-/// A monotonic mark for tests and logs, separate from the wall clock above.
 pub fn now() -> Instant {
     Instant::now()
 }

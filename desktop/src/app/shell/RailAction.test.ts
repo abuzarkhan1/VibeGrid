@@ -58,8 +58,6 @@ it("can mark itself as a feature-tour anchor", () => {
         }),
       ),
     );
-    // The tour finds its step by this attribute; without it the rail's Inbox
-    // step could only anchor in the projectless title bar.
     expect(
       container.querySelector('button')?.getAttribute("data-tour"),
     ).toBe("inbox");

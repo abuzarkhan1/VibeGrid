@@ -30,7 +30,6 @@ test("editor palette runs commands, symbols, lines and problems", async ({
   test.setTimeout(60_000);
   await page.goto("/tests/browser/editor-palette.html");
 
-  // Commands: the catalog's first row saves through the live editor.
   await page.getByRole("button", { name: "Open commands" }).click();
   await page.mouse.move(5, 780);
   const commands = page.getByRole("dialog", { name: "Command Palette" });
@@ -42,7 +41,6 @@ test("editor palette runs commands, symbols, lines and problems", async ({
   await expect(page.locator("[data-saves]")).toHaveText("1");
   await expect(commands).toHaveCount(0);
 
-  // Doc symbols: real TypeScript worker, real navigation tree.
   await page.getByRole("button", { name: "Open symbols" }).click();
   await page.mouse.move(5, 780);
   const symbols = page.getByRole("dialog", { name: "Go to Symbol" });
@@ -54,7 +52,6 @@ test("editor palette runs commands, symbols, lines and problems", async ({
   await expect(symbols).toHaveCount(0);
   expect(await selection(page)).toMatchObject({ text: "Widget", line: 1 });
 
-  // Go to line.
   await page.getByRole("button", { name: "Open line" }).click();
   await page.mouse.move(5, 780);
   const goto = page.getByRole("dialog", { name: "Go to Line" });
@@ -65,7 +62,6 @@ test("editor palette runs commands, symbols, lines and problems", async ({
   await expect(goto).toHaveCount(0);
   expect(await selection(page)).toMatchObject({ line: 7 });
 
-  // Problems: the diagnostic dispatched into lint state.
   await page.getByRole("button", { name: "Open problems" }).click();
   await page.mouse.move(5, 780);
   const problems = page.getByRole("dialog", { name: "Problems" });
@@ -80,7 +76,6 @@ test("editor palette runs commands, symbols, lines and problems", async ({
   await expect(problems).toHaveCount(0);
   expect(await selection(page)).toMatchObject({ text: '"hi"', line: 3 });
 
-  // Command mode switch keeps the palette open on the ":" prefix.
   await page.getByRole("button", { name: "Open commands" }).click();
   await page.mouse.move(5, 780);
   await expect(commands).toBeVisible();

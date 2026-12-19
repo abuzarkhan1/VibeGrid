@@ -16,7 +16,6 @@ test("emoji picker searches, picks, remembers and jumps to categories", async ({
   await expect(page.locator("[data-picked]")).toHaveText("🚀");
   await expect(picker).toHaveCount(0);
 
-  // Reopened, the pick leads the recents and the flags are a jump away.
   await page.getByRole("button", { name: "Open" }).click();
   await expect(picker.getByRole("button", { name: "🚀" })).toBeVisible();
   await picker.getByRole("button", { name: "Jump to category 9" }).click();

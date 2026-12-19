@@ -25,10 +25,6 @@ import {
   type VibeFile,
 } from "../model/vibeFiles";
 
-/**
- * The top of a page in the Mono's panel: back, a title, and its actions.
- * Without `onBack` it heads a section of the settings dialog instead.
- */
 export function PageHeader({
   title,
   onBack,
@@ -39,7 +35,6 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    // Same height as the panel's own header, so a page does not jump.
     <header
       className={`flex h-10 shrink-0 items-center gap-1 border-b border-stroke ${
         onBack ? "pl-2" : "pl-4"
@@ -101,7 +96,6 @@ export function Property({
   );
 }
 
-/** A setting that is on or off: its name and what it does, then a switch. */
 export function SwitchRow({
   label,
   description,
@@ -110,7 +104,6 @@ export function SwitchRow({
   disabled = false,
 }: {
   label: string;
-  /** Clamped to one line under the label; the full text is its tooltip. */
   description: string;
   on: boolean;
   onChange: (on: boolean) => void;
@@ -159,7 +152,6 @@ export function Hint({ children }: { children: ReactNode }) {
   );
 }
 
-/** A textarea that grows with what is typed, scrolling past `maxHeight`. */
 export function AutoTextarea({
   maxHeight = 320,
   ...props
@@ -186,10 +178,6 @@ export function Empty({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * An empty tab: its icon over a line on how it fills, centered in the space
- * the list would take.
- */
 export function EmptyState({
   icon: Icon,
   children,
@@ -211,7 +199,6 @@ export function EmptyState({
   );
 }
 
-/** Nine presets and the project's custom picker. */
 export function ColorPicker({
   current,
   onPick,
@@ -220,9 +207,7 @@ export function ColorPicker({
 }: {
   current: string;
   onPick: (color: string) => void;
-  /** Opens the custom picker in place, for use inside another popover. */
   inline?: boolean;
-  /** Five lays them out as larger swatches, under the larger swatches. */
   columns?: 5 | 10;
 }) {
   const [open, setOpen] = useState(false);
@@ -276,11 +261,6 @@ export function ColorPicker({
   );
 }
 
-/**
- * One of the agent's files, edited in place in a box that grows with its
- * text. Saves on blur over the version it opened, so a change the agent made
- * meanwhile is never overwritten without asking.
- */
 export function FileField({
   monoId,
   file,
@@ -296,14 +276,12 @@ export function FileField({
   value: string;
   hash: string;
   label: string;
-  /** Who else writes the file, named when it changed under the editor. */
   author: string;
   placeholder: string;
   autoFocus?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   const [conflict, setConflict] = useState(false);
-  // The version the draft started from; a newer one replaces a clean draft.
   const base = useRef({ value, hash });
   if (base.current.hash !== hash && draft === base.current.value) {
     base.current = { value, hash };
@@ -368,7 +346,6 @@ export function FileField({
   );
 }
 
-/** How much of MEMORY.md loads, against the budget each turn has for it. */
 export function MemoryGauge({ memory }: { memory: string }) {
   const budget = memoryWithinBudget(memory);
   const share = Math.max(

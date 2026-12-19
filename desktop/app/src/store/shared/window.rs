@@ -1,18 +1,11 @@
-//! An indexed Mono is read like the desktop app pages it: the newest turns
-//! first, older turns only on request. Row indices count from a sticky window
-//! start, so saves, turn receipts and edits never read or rewrite older blocks.
 use super::*;
 
-/// Turns in the first window and in each older page, as desktop pages them.
 pub const PAGE_TURNS: usize = 10;
 
-/// Rows strictly before a window or an earlier page, oldest first.
 #[derive(Debug, Default, Clone)]
 pub struct HistoryPage {
     pub rows: Vec<Row>,
-    /// Turn receipts keyed by row offset within `rows`.
     pub turns: HashMap<usize, crate::agent::TurnInfo>,
-    /// The cursor for the page before this one, if any older blocks remain.
     pub before: Option<i64>,
 }
 
@@ -25,9 +18,6 @@ impl Store {
                 |row| row.get::<_, bool>(0),
             ))?)
     }
-    /// The first block sequence of an indexed Mono's window, chosen once per
-    /// store so that every row index handed out for it shares one origin.
-    /// None for a history stored as one blob, which is always read whole.
     pub(super) fn shared_window(&self, id: i64, original: &str) -> Result<Option<i64>, String> {
         if !self.shared_indexed(original)? {
             return Ok(None);
@@ -68,8 +58,6 @@ impl Store {
         }
         Ok(result)
     }
-    /// Every block, numbered from the first. Only whole-history readers such as
-    /// search use this; row indices it implies are not the window's.
     pub(super) fn shared_all_blocks(&self, id: i64) -> Result<Vec<Value>, String> {
         let original = self.persisted_session_id(id)?;
         if self.shared_indexed(&original)? {
@@ -78,7 +66,6 @@ impl Store {
             self.shared_blocks(id)
         }
     }
-    /// The cursor for the page before the window, if anything precedes it.
     pub(crate) fn shared_history_before(&self, id: i64) -> Result<Option<i64>, String> {
         let original = self.persisted_session_id(id)?;
         let Some(from) = self.shared_window(id, &original)? else {
@@ -91,9 +78,6 @@ impl Store {
         ))?;
         Ok(older.then_some(from))
     }
-    /// The turns before `before`: one page, or with `all` everything older.
-    /// Pages are read-only. Their rows precede the window and have no index in
-    /// it, so nothing here records a revision or moves the window.
     pub(crate) fn shared_load_before(
         &self,
         id: i64,
@@ -127,8 +111,6 @@ impl Store {
             before: more.then_some(start),
         })
     }
-    /// Whether any block of the whole history, not only the window, records
-    /// this accepted message.
     pub(super) fn shared_delivered(&self, id: i64, message: &str) -> Result<bool, String> {
         let original = self.persisted_session_id(id)?;
         if !self.shared_indexed(&original)? {

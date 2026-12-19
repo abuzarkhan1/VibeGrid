@@ -13,8 +13,6 @@ test("keeps the workspace opaque when the color scheme changes", async ({
   const surface = page.locator("[data-workspace-surface]");
   await expect(surface).toBeVisible({ timeout: 15_000 });
   await page.evaluate(async () => {
-    // The workspace fixture skips the native boot splash, so initialize the
-    // real appearance controller before exercising its theme settings.
     const path = "/src/features/settings/model/appearance.ts";
     const appearance = await import(path);
     appearance.initAppearance();

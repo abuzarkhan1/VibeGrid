@@ -33,7 +33,6 @@ export function orderByIds<T extends { id: string }>(
   return next;
 }
 
-/** Replace only the slots occupied by a reordered subset, preserving other items. */
 export function mergeOrderedSubset<T extends { id: string }>(
   items: T[],
   orderedSubset: T[],

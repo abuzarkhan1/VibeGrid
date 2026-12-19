@@ -1,19 +1,15 @@
 import type { ISearchOptions } from "@xterm/addon-search";
 
-/** How long typing settles before the incremental search runs. */
 export const TERMINAL_SEARCH_DEBOUNCE_MS = 90;
 
 export type TerminalFindDirection = "next" | "previous";
 
-/** The whole SearchAddon surface the find bar needs. */
 export type TerminalFindAddon = {
   findNext(term: string, options?: ISearchOptions): boolean;
   findPrevious(term: string, options?: ISearchOptions): boolean;
   clearDecorations(): void;
 };
 
-// Fallbacks for non-DOM environments; the live decorations resolve the
-// theme's terminal search tokens so they follow the active accent and scheme.
 export const TERMINAL_SEARCH_DECORATIONS = {
   matchBackground: "#64748b4d",
   matchBorder: "#64748b80",
@@ -34,7 +30,8 @@ const DECORATION_TOKENS: Record<DecorationKey, string> = {
   activeMatchColorOverviewRuler: "--color-terminal-search-active-ruler",
 };
 
-/** Canvas and decoration colors need concrete rgba() values, not var(). */
+// EXTERNAL(xterm.js): xterm.js search decorations and canvas rendering require concrete rgba()
+// colors and cannot resolve CSS custom properties (var()).
 function concreteColor(value: string): string | null {
   const rgb = value.match(/^rgba?\(([^)]+)\)$/);
   if (rgb) {

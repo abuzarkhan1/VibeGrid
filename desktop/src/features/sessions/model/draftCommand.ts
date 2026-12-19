@@ -9,7 +9,6 @@ export const DRAFT_COMMAND: BuiltinSkill = {
   source: "vibegrid",
 };
 
-/** Consume `/draft` when it is used as the leading composer command. */
 export function consumeDraftCommand(text: string): {
   text: string;
   matched: boolean;

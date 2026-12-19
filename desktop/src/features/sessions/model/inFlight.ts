@@ -20,14 +20,12 @@ export type ResumedWorkspace = {
   tabs: WorkspaceTab[];
   activeTabId: string;
   projectCwd: string;
-  /** Turns recovered from the startup snapshot, eligible for one automatic attempt. */
   recoveredTurnIds?: readonly string[];
   projectTerminals?: ProjectTerminalDock[];
   projectReturnMemory?: ProjectReturnMemory;
   lastDockSide?: DockSide;
 };
 
-/** A turn or approval that would be lost if this webview died. */
 export function isInFlightSession(session: Session): boolean {
   return (
     !session.worktreeRemoved && (!!session.busy || sessionNeedsInput(session))
@@ -38,20 +36,10 @@ export function hasInFlightSessions(sessions: Session[]): boolean {
   return sessions.some(isInFlightSession);
 }
 
-/**
- * Work a quit would cut off, including a hidden recap turn. It stays out of
- * `isInFlightSession` so an idle-looking chat never grows a spinner, and out of
- * `inFlightRefs` so reopening does not inject an interrupt note for a turn the
- * user never saw.
- */
 export function isQuitRiskSession(session: Session): boolean {
   return isInFlightSession(session) || isThreadRecapInFlight(session.id);
 }
 
-/**
- * Busy chats in tab order, then parked ones still running after their tab closed.
- * Only persistable sessions can come back after a real quit.
- */
 export function inFlightRefs(
   sessions: Session[],
   tabs: WorkspaceTab[],
@@ -81,22 +69,11 @@ export function quitWhileBusyMessage(count: number): string {
   return `${count} chats are still running. Quit anyway? They will resume when you reopen VibeGrid.`;
 }
 
-/**
- * Seal streams/tools and record that a real quit cut the turn short.
- * Idempotent for the current turn only — a later turn after Continue still
- * gets a fresh note. Matching any interrupt in the transcript would skip
- * resume on the second quit.
- */
 export function markTurnInterrupted(session: Session): Session {
   const sealed = { ...sealOpenWork(stopStreaming(session)), busy: false };
-  // The persisted lifecycle is the resume authority; the note below stays as
-  // the display artifact. Stamp the transition even when the note is already
-  // present so a legacy record gains the field on its next quit.
   const marked: Session = {
     ...sealed,
     turnState: "interrupted",
-    // An already-interrupted record keeps its stamp (idempotent re-mark);
-    // any other state is a fresh interruption and gets a new dedup key.
     turnStateAt:
       sealed.turnState === "interrupted"
         ? (sealed.turnStateAt ?? Date.now())
@@ -138,10 +115,6 @@ export function wasTurnInterrupted(session: Session): boolean {
   );
 }
 
-/**
- * Only a turn recovered at startup may continue automatically. The caller
- * consumes that eligibility before dispatch; a user stop remains resumable.
- */
 export function canAutoContinue(
   session: Session,
   pendingRecoveryIds: ReadonlySet<string>,
@@ -164,11 +137,6 @@ export function inFlightSnapshotKey(refs: InFlightRef[]): string {
   return refs.map((ref) => ref.sessionId).join("\n");
 }
 
-/**
- * Skip the first idle paint after boot so a restored snapshot is not wiped
- * before the turn is marked busy again. Once this process has seen a live
- * in-flight chat, an empty list is a real "turn finished" and should clear.
- */
 export function shouldWriteInFlightSnapshot(
   key: string,
   refs: InFlightRef[],

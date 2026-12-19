@@ -1,7 +1,3 @@
-// One frame rendered inside the Design Canvas editor world. The wrapper div is
-// positioned in world coordinates and is also the element gestures move and
-// resize directly (imperatively) while dragging.
-
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { canvasAssetUrl } from "../../model/canvasApi";
 import type { DesignFrame } from "../../model/types";

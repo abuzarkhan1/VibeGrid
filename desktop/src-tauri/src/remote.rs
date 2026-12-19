@@ -1,6 +1,3 @@
-//! Remote host connections. The renderer receives machine metadata, never the
-//! saved bearer credential. Credentials live in the OS keyring, not the store
-//! file. Workspace requests never fall back to local calls.
 use crate::remote_ssh::{self, Job, JobView, SshTarget, Tunnel, Tunnels};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -17,7 +14,6 @@ pub struct RemoteConnections {
     tokens: Box<dyn MachineTokens>,
     tunnels: Tunnels,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
-    /// Per-machine link state; shared policy with the native host.
     health: vibegrid_app::remote::reconnect::Monitor,
     auto_reconnect: std::sync::atomic::AtomicBool,
 }
@@ -47,7 +43,6 @@ impl RemoteConnections {
     pub fn health(&self) -> HashMap<String, vibegrid_app::remote::reconnect::MachineHealth> {
         self.health.all()
     }
-    /// Record a link failure and decide whether to try again.
     fn revive(&self, machine: &str, error: &str) -> Option<std::time::Duration> {
         if !self.auto_reconnect() {
             self.health.note_offline(machine, error);
@@ -77,8 +72,6 @@ impl RemoteConnections {
     }
 }
 
-/// How this desktop reaches the host. Only labeling changes: every kind uses
-/// the same bearer credential and RPC allowlist.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum MachineKind {
@@ -95,8 +88,6 @@ struct StoredMachine {
     name: String,
     endpoint: String,
     environment_id: String,
-    /// In memory only; persisted through [`MachineTokens`]. Older builds
-    /// wrote it here, so it is still read for migration.
     #[serde(default, skip_serializing)]
     token: String,
     #[serde(default)]
@@ -155,9 +146,6 @@ fn endpoint(value: &str) -> Result<String, String> {
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
-/// Loads machine metadata and joins each row with its stored credential.
-/// A token found in an older store file moves into `tokens` and the file is
-/// rewritten without it, so plaintext credentials do not survive one read.
 fn read(path: &Path, tokens: &dyn MachineTokens) -> Result<Vec<StoredMachine>, String> {
     let mut machines: Vec<StoredMachine> = match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -205,8 +193,6 @@ fn write(path: &Path, machines: &[StoredMachine]) -> Result<(), String> {
     result
 }
 
-/// Hosts split large session syncs into pieces below this cap
-/// (`host/sync-transfer.ts`), so it bounds memory without limiting transcripts.
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
 fn rpc(
@@ -290,8 +276,6 @@ fn parse_rpc_response(
         .ok_or_else(|| RemoteFailure::Malformed.message())
 }
 
-// Only a refused connection proves the local forwarding listener is gone.
-// A slow request or an interrupted response says nothing about SSH health.
 fn connection_refused(error: &ureq::Transport) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(error) = source {
@@ -497,7 +481,6 @@ pub fn remote_request(
         return Err("The machine credential is missing. Add this machine again.".into());
     }
     use vibegrid_app::remote::reconnect;
-    // Each attempt asks for a fresh lease: a revival replaces the dead tunnel.
     let result = loop {
         let tunnel_lease = match machine.ssh.as_ref() {
             Some(target) => match state.tunnels.endpoint(&machine.id, target) {
@@ -827,8 +810,6 @@ pub fn remote_ssh_reconnect(
     )
 }
 
-/// Where each machine's link stands, so the connections list can say "reconnecting"
-/// instead of leaving a dead machine looking healthy.
 #[tauri::command]
 pub fn remote_health(state: State<'_, RemoteConnections>) -> Vec<Value> {
     let mut rows: Vec<Value> = state
@@ -855,13 +836,11 @@ pub fn remote_health(state: State<'_, RemoteConnections>) -> Vec<Value> {
     rows
 }
 
-/// Revival of a dropped tunnel is on by default; this is the user's switch.
 #[tauri::command]
 pub fn remote_set_auto_reconnect(state: State<'_, RemoteConnections>, on: bool) {
     state.set_auto_reconnect(on);
 }
 
-/// The stored preference, so the settings page opens on the real value.
 #[tauri::command]
 pub fn remote_auto_reconnect(state: State<'_, RemoteConnections>) -> bool {
     state.auto_reconnect()
@@ -915,8 +894,6 @@ mod tests {
         };
         assert!(!connection_refused(&error));
         server.join().unwrap();
-        // A freed ephemeral port can be claimed by another parallel fixture.
-        // Exercise ureq's actual wrapped I/O source without that port race.
         let error = ureq::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionRefused));
         let ureq::Error::Transport(error) = error else {
             panic!("Expected a refused connection")

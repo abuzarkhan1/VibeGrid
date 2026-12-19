@@ -4,7 +4,6 @@ import { VibeStatus } from "./VibeStatus";
 type Props = {
   agent: VibeLook;
   state?: VibeState;
-  /** Before the first message the header fills the pane. */
   greeting?: boolean;
 };
 

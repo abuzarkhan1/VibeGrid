@@ -10,7 +10,7 @@ type ParserName =
   | "markdown"
   | "mdx";
 
-const MAX_FORMAT_CHARS = 512 * 1024;
+export const MAX_FORMAT_CHARS = 512 * 1024;
 
 export async function formatText(
   path: string,

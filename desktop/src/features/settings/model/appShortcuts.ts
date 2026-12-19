@@ -3,13 +3,13 @@ import {
   matchCustomKeybinding,
   type ShortcutEvent,
 } from "./settings";
+import { CANVAS_INCLUDED } from "../../canvas/model/canvasFeature";
 
 type AppShortcutEvent = ShortcutEvent & {
   key: string;
   isComposing: boolean;
 };
 
-/** command, key, and whether Shift must be held. */
 const APP_SHORTCUTS: [string, string, boolean][] = [
   ["App: New Window", "n", true],
   ["App: Open Project", "o", false],
@@ -24,7 +24,9 @@ const APP_SHORTCUTS: [string, string, boolean][] = [
   ["App: Find in Files", "f", true],
   ["App: Inbox", "i", true],
   ["App: Notes", "o", true],
-  ["App: Canvas", "e", true],
+  ...(CANVAS_INCLUDED
+    ? [["App: Canvas", "e", true] as [string, string, boolean]]
+    : []),
 ];
 
 const APP_COMMANDS = new Set(APP_SHORTCUTS.map(([command]) => command));
@@ -36,12 +38,6 @@ function insideCanvasEditor(node: unknown): boolean {
   return Boolean(closest.call(node, "[data-canvas-editor]"));
 }
 
-/**
- * Whether a key press belongs to the focused Design Canvas editor rather than
- * to workspace tab chords or app shortcuts. The canvas has its own key map and
- * claims chords such as Mod+Shift+E (export) while it holds focus, so the
- * workspace handler must step aside instead of firing an app command first.
- */
 export function isCanvasEditorFocused(
   target: unknown,
   activeElement: unknown,
@@ -49,15 +45,8 @@ export function isCanvasEditorFocused(
   return insideCanvasEditor(target) || insideCanvasEditor(activeElement);
 }
 
-/**
- * Which app command a key press should run, or null. Ignores the event during
- * IME composition so a chord cannot interrupt a composition, and honours a
- * rebound or disabled shortcut through `keybindingPressed`.
- */
 export function resolveAppShortcut(event: AppShortcutEvent): string | null {
   if (event.isComposing) return null;
-  // A rebound chord is resolved before the default table, otherwise recording
-  // a new combination could never fire, and it may legitimately be Alt-only.
   const custom = matchCustomKeybinding(event);
   if (custom && APP_COMMANDS.has(custom))
     return keybindingPressed(custom, event, false) ? custom : null;

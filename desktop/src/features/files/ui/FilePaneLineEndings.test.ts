@@ -32,7 +32,10 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof import("@tauri-apps/api/core")>()),
   invoke,
 }));
-vi.mock("../../../shared/lib/format", () => ({ formatText }));
+vi.mock("../../../shared/lib/format", async (original) => ({
+  ...(await original<typeof import("../../../shared/lib/format")>()),
+  formatText,
+}));
 const defaultInvoke = invoke.getMockImplementation()!;
 
 describe("file editor line endings", () => {
@@ -40,8 +43,6 @@ describe("file editor line endings", () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
-    // CodeMirror schedules timers while mounting. Keep those callbacks on the
-    // same clock as the autosave debounce instead of switching clocks afterward.
     vi.useFakeTimers();
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.stubGlobal("localStorage", new Storage());
@@ -64,7 +65,6 @@ describe("file editor line endings", () => {
   });
 
   async function renderEditor(path: string) {
-    // Keep the same FileEditor instance so its save queue survives the switch.
     await act(async () =>
       root.render(
         createElement(FileEditor, {
@@ -89,7 +89,6 @@ describe("file editor line endings", () => {
     disk.content = "alpha\r\nbeta\r\n";
 
     const view = await renderEditor("/repo/notes.txt");
-    // The document itself is LF-only.
     expect(view.state.doc.toString()).toBe("alpha\nbeta\n");
 
     await act(async () => {
@@ -251,8 +250,6 @@ describe("file editor line endings", () => {
     });
     expect(writeAttempts).toBe(1);
 
-    // The failed write passes through the save queue before its catch handler
-    // restores the autosave timer. Wait for that failure to settle first.
     await act(async () => {
       await vi.waitFor(() =>
         expect(container.textContent).toContain(

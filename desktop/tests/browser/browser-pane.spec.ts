@@ -34,7 +34,6 @@ test("the native view is created once with the pane's frame", async ({
 }) => {
   const opens = await callsFor(page, "browser_open_pane");
   const args = opens[0].args!;
-  // The native view belongs to the tab: each tab keeps its own history.
   expect(args.paneId).toBe("tab-1");
   expect(args.sessionId).toBe("session-a");
   expect(args.url).toBe("https://example.com/");
@@ -55,8 +54,6 @@ test("a visibility change never recreates the view", async ({ page }) => {
   await page.getByTestId("visibility").click();
   await expect.poll(() => lastVisible(page)).toBe(true);
 
-  // A tab switch must keep the page's history and form state; only a new
-  // pane id may open a new native view.
   expect(await callsFor(page, "browser_open_pane")).toHaveLength(1);
 });
 
@@ -102,7 +99,6 @@ test("the access popover hides the view and takeover is reported", async ({
     page.getByRole("button", { name: "Browser access" }),
   ).toHaveAttribute("title", "You have control");
 
-  // The popover is gone, so the page is visible again.
   await expect.poll(() => lastVisible(page)).toBe(true);
 });
 

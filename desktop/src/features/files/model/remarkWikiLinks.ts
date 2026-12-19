@@ -16,17 +16,11 @@ type MarkdownNode = {
 
 const OPAQUE = ["link", "linkReference", "code", "inlineCode", "html"];
 
-/** Rides on the link title through sanitizing, which keeps ordinary attributes. */
 export const WIKI_MARKER = "vibegrid-wiki";
 
-/**
- * Turn `[[target|label]]` text into file links. The escape-aware scan runs on
- * the raw source, so escaping is still visible. GFM autolinks are a micromark
- * extension: they split text before any plugin runs and leave the pieces
- * without positions, so a source cursor is carried across the inline nodes.
- * The link title carries the marker through sanitizing; the rehype pass swaps
- * it for the class. Without a workspace the syntax stays literal.
- */
+// EXTERNAL(remark-gfm): `remark-gfm`'s micromark autolink extension splits text before remark
+// plugins run and produces inline nodes without source positions, requiring a manual source
+// cursor over raw text.
 export function remarkWikiLinks({ cwd }: { cwd?: string } = {}) {
   return (tree: MarkdownNode, file: { value?: unknown }) => {
     if (!cwd) return;
@@ -39,8 +33,6 @@ export function remarkWikiLinks({ cwd }: { cwd?: string } = {}) {
     function visit(parent: MarkdownNode) {
       const children = parent.children;
       if (!children?.length) return;
-      // A block's first inline node starts at the block itself when the parser
-      // could not give it a position.
       let cursor = parent.position?.start.offset;
       let replaced: MarkdownNode[] | undefined;
       children.forEach((node, index) => {
@@ -68,7 +60,6 @@ export function remarkWikiLinks({ cwd }: { cwd?: string } = {}) {
   };
 }
 
-/** Raw source for a text node, reconstructed across positionless pieces. */
 function rawText(
   node: MarkdownNode,
   source: string,
@@ -83,7 +74,6 @@ function rawText(
   return consumeDecoded(node.value ?? "", source, cursor);
 }
 
-/** Move the cursor past an inline node that has no source position. */
 function advanceCursor(
   node: MarkdownNode,
   source: string,
@@ -105,7 +95,6 @@ function advanceCursor(
 
 const ESCAPE_OR_ENTITY = /\\[!-/:-@[-`{-~]|&(?:#[\da-fx]+|[\da-z]+);/i;
 
-/** Walk raw source until it decodes to `value`, honouring escapes/entities. */
 function consumeDecoded(
   value: string,
   source: string,
@@ -138,11 +127,7 @@ function splitRawText(
   cwd: string,
 ): MarkdownNode[] | undefined {
   if (!value.includes("[[")) return undefined;
-  // Escapes and entities decode without changing the line structure, so the
-  // raw source is still the reliable place to test `[[` escaping.
   if (decodeString(raw) === value) return splitLine(raw, cwd);
-  // Blockquote and list markers stay in the source slice but not the text
-  // value. Pair the lines, keep the source offsets, and split each line.
   const rawLines = raw.split("\n");
   const valueLines = value.split("\n");
   if (rawLines.length !== valueLines.length) return undefined;
@@ -187,7 +172,8 @@ function splitLine(text: string, cwd: string): MarkdownNode[] | undefined {
     }
     const path = file.path.startsWith("/") ? file.path : `/${file.path}`;
     let href = path.split("/").map(encodeURIComponent).join("/");
-    // Preserve a UNC path as a path, not a protocol-relative web origin.
+    // EXTERNAL(RFC 3986): URL parsers treat a leading `//` in `href` as a protocol-relative web
+    // origin rather than a UNC path unless the second slash is percent-encoded (`/%2F`).
     if (href.startsWith("//")) href = `/%2F${href.slice(2)}`;
     parts.push({
       type: "link",
@@ -210,7 +196,6 @@ type HastNode = {
   children?: HastNode[];
 };
 
-/** After sanitizing, mark wiki anchors and drop the marker title. */
 export function rehypeWikiLinks() {
   return (tree: HastNode) => {
     visit(tree);

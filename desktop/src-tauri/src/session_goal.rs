@@ -230,8 +230,6 @@ fn set(conn: &Connection, session_id: &str, goal: &str, now: i64) -> Result<Sess
     })
 }
 
-/// Pausing stamps the first pause and freezes it; resuming rebases the start
-/// so time spent paused is not counted against the goal.
 fn set_paused(
     conn: &Connection,
     session_id: &str,
@@ -356,9 +354,6 @@ fn signal_with_expected(
     {
         return Ok(Some(current));
     }
-    // The verifier runs before this call. If the goal was replaced, paused,
-    // or cleared in the meantime, its verdict no longer applies: never mark a
-    // newer goal achieved with evidence gathered for the old one.
     if let Some((goal, started_at)) = expected {
         if current.goal != goal || current.started_at != started_at {
             return Ok(Some(current));
@@ -652,8 +647,6 @@ mod tests {
         let conn = store.lock_conn().unwrap();
         assert!(set(&conn, "session-1", &"a".repeat(GOAL_MAX), 1).is_ok());
         assert!(set(&conn, "session-2", &"a".repeat(GOAL_MAX + 1), 1).is_err());
-        // Two bytes per character: a byte cap would reject text the caller
-        // measured as within the limit.
         assert!(set(&conn, "session-3", &"é".repeat(GOAL_MAX), 1).is_ok());
     }
 
@@ -1130,7 +1123,6 @@ mod tests {
         set(&conn, "session-1", "goal", 1).unwrap();
         clear(&conn, "session-1").unwrap();
         assert_eq!(get(&conn, "session-1").unwrap(), None);
-        // Clearing again is not an error; the caller may race a stale view.
         clear(&conn, "session-1").unwrap();
     }
 

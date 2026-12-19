@@ -33,13 +33,11 @@ it("builds picker data from the bundled Emojibase copy", async () => {
   ]);
   const grinning = data.emojis.find((emoji) => emoji.emoji === "😀");
   expect(grinning).toMatchObject({ label: "Grinning face", category: 0 });
-  // One tone per skin; skin-tone swatches are not offered on their own.
   expect(data.emojis.find((emoji) => emoji.emoji === "👋")?.skins?.dark).toBe(
     "👋🏿",
   );
   expect(data.emojis.some((emoji) => emoji.category === 2)).toBe(false);
   expect(data.skinTones.light).toBe("Light skin tone");
-  // Loaded once and shared.
   expect(await loadEmojiData()).toBe(data);
 });
 

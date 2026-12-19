@@ -16,8 +16,6 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-// VibeGrid's per-section defaults: everything on except the two widget
-// sections it ships off, so the card stays a compact row list.
 const DEFAULT_VISIBLE: EnvironmentSectionVisibility = {
   actions: true,
   servers: true,

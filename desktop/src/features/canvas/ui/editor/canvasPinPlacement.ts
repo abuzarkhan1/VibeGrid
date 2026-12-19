@@ -1,12 +1,3 @@
-// Pure placement helpers for Design Canvas comment pins.
-//
-// Threads store frame-local coordinates (`x`, `y`). A thread with a
-// `layerId` that resolves to a measured layer box is anchored to that layer:
-// its pin sits on the layer's top-right corner so it follows the layer when
-// it moves. Unanchored pins (or pins whose layer disappeared) sit at the
-// stored frame-local point, clamped inside the frame. Dragging a pin always
-// detaches it from its layer.
-
 import type { CanvasCommentThread, DesignFrame } from "../../model/types";
 
 export interface PinPoint {
@@ -23,19 +14,13 @@ export interface PinBox {
 
 export const COMMENT_PIN_SIZE = 26;
 export const COMMENT_PIN_INSET = 2;
-/** Distance around a pin's centre that still counts as a click (world px). */
 export const COMMENT_PIN_HIT_RADIUS = 15;
 
-/**
- * Screen scale for comment pins: they keep their 26 px screen size down to
- * 50% zoom, then shrink with the canvas to half size at 25% zoom.
- */
 export function commentPinScale(zoom: number): number {
   if (!Number.isFinite(zoom) || zoom <= 0) return 0.5;
   return Math.min(1, Math.max(0.5, zoom / 0.5));
 }
 
-/** World-space pin size at a zoom so its screen size follows `commentPinScale`. */
 export function commentPinWorldSize(zoom: number): number {
   const safe = Math.max(0.01, zoom);
   return (COMMENT_PIN_SIZE * commentPinScale(safe)) / safe;
@@ -55,7 +40,6 @@ export function worldToFrameLocal(
   return { x: point.x - frame.x, y: point.y - frame.y };
 }
 
-/** Clamps a frame-local point inside the frame with an inset margin. */
 export function clampPointToFrame(
   frame: Pick<DesignFrame, "width" | "height">,
   point: PinPoint,
@@ -73,10 +57,6 @@ export function clampPointToFrame(
   };
 }
 
-/**
- * Frame-local anchor point for a thread's pin. `layerBox` is the anchored
- * layer's frame-local box when it exists.
- */
 export function commentPinAnchor(
   frame: Pick<DesignFrame, "width" | "height">,
   thread: Pick<CanvasCommentThread, "x" | "y" | "layerId">,
@@ -92,7 +72,6 @@ export function commentPinAnchor(
   return clampPointToFrame(frame, { x: thread.x, y: thread.y });
 }
 
-/** World-space point (top-left of the pin's anchor) for a thread's pin. */
 export function commentPinWorldPosition(
   frame: DesignFrame,
   thread: Pick<CanvasCommentThread, "x" | "y" | "layerId">,
@@ -101,11 +80,6 @@ export function commentPinWorldPosition(
   return frameLocalToWorld(frame, commentPinAnchor(frame, thread, layerBox));
 }
 
-/**
- * World-space box of the pin button. The pin is centred horizontally on the
- * anchor and hangs below it, so a pin anchored to a layer's top-right corner
- * sits just outside the layer without covering its content.
- */
 export function commentPinWorldBox(
   frame: DesignFrame,
   thread: Pick<CanvasCommentThread, "x" | "y" | "layerId">,
@@ -126,10 +100,6 @@ export interface PinHit {
   threadId: string;
 }
 
-/**
- * Finds the topmost comment pin under a world-space point. Later frames and
- * later threads in a frame win, matching paint order.
- */
 export function hitTestCommentPins(
   frames: readonly DesignFrame[],
   threads: readonly CanvasCommentThread[],
@@ -159,7 +129,6 @@ export function hitTestCommentPins(
   return null;
 }
 
-/** True when the frame-local point lies inside the frame bounds. */
 export function pointInsideFrame(
   frame: Pick<DesignFrame, "width" | "height">,
   point: PinPoint,
@@ -172,10 +141,6 @@ export function pointInsideFrame(
   );
 }
 
-/**
- * Computes a frame-local box for an element relative to the frame's rendered
- * container (used with `getBoundingClientRect` from the editor).
- */
 export function boxRelativeToFrame(
   elementRect: Pick<DOMRect, "left" | "top" | "width" | "height">,
   frameRect: Pick<DOMRect, "left" | "top">,

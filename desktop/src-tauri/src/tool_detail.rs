@@ -1,21 +1,12 @@
-//! Large tool output stays in SQLite until the transcript expands its row.
-//!
-//! Full command output and file reads are most of a transcript's bytes, and
-//! the web view keeps every loaded block alive. Loading a session replaces
-//! each large `detail` with a `detailOmitted` marker. Saving puts the stored
-//! output back, so a client that never fetched it cannot erase it.
-
 use std::borrow::Cow;
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
-/// Output up to this size ships with its block; a fetch would cost more.
 pub(crate) const INLINE_DETAIL_BYTES: usize = 512;
 const OMITTED: &str = "detailOmitted";
 
-/// Replaces large tool and subagent-step output with a marker.
 pub(crate) fn omit_large_details(blocks: &mut Value) {
     for block in blocks.as_array_mut().into_iter().flatten() {
         if let Some(tool) = block.get_mut("tool") {
@@ -57,10 +48,6 @@ fn steps(block: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
 }
 
-/// Puts stored output back on every tool and subagent step a client saved
-/// without it. That covers blocks loaded with the marker and blocks whose
-/// marker was dropped when the client rebuilt them. Output that cannot be
-/// found keeps its marker, so it reads as unavailable rather than empty.
 pub(crate) fn restore_details<'a>(stored: &Value, blocks: &'a Value) -> Cow<'a, Value> {
     let by_id: HashMap<&str, &Value> = stored
         .as_array()
@@ -132,14 +119,12 @@ fn restore(holder: &mut Value, previous: Option<&Value>) {
     fields.remove(OMITTED);
 }
 
-/// The stored output of one tool block, or of one step inside its subagent run.
 pub(crate) fn stored_detail(
     conn: &Connection,
     session_id: &str,
     block_id: &str,
     step_id: Option<&str>,
 ) -> rusqlite::Result<Option<String>> {
-    // Extract the one block inside SQLite instead of parsing the transcript.
     let block: Option<String> = conn
         .query_row(
             "SELECT block.value FROM sessions, json_each(sessions.blocks_json) AS block
@@ -220,7 +205,6 @@ mod tests {
         let full = transcript();
         let mut loaded = full.clone();
         omit_large_details(&mut loaded);
-        // The client appends a turn and saves without ever expanding the output.
         loaded
             .as_array_mut()
             .unwrap()
@@ -252,7 +236,6 @@ mod tests {
         let full = transcript();
         let mut loaded = full.clone();
         omit_large_details(&mut loaded);
-        // A late status update rebuilt the tool, and a sanitizer rebuilt the step.
         loaded[1]["tool"] = json!({ "kind": "execute", "status": "completed" });
         loaded[3]["agentRun"]["steps"][0] = json!({ "id": "s1", "kind": "tool", "text": "read" });
         let restored = restore_from(&full, &loaded);

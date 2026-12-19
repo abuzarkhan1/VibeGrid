@@ -20,7 +20,6 @@ function loginChildId(harness: HarnessId, accountId?: string): string {
   try {
     windowLabel = getCurrentWindow().label || windowLabel;
   } catch {
-    // Keep the login helper usable in browser previews and isolated tests.
   }
   const safeWindowLabel = windowLabel.replace(/[^a-zA-Z0-9_-]/g, "-");
   const legacyId = `${LOGIN_CHILD_PREFIX}${safeWindowLabel}-${harness}`;
@@ -32,9 +31,6 @@ function loginChildId(harness: HarnessId, accountId?: string): string {
 const LOGIN_RESOLVERS: Partial<
   Record<HarnessId, () => Promise<{ path: string }>>
 > = {
-  // Resolve through the module at click time. Some isolated harness tests mock
-  // only their own binary resolver, and merely rendering a transcript must not
-  // require every other CLI resolver to exist in that mock.
   claude: () => child.resolveClaudeBinary(),
   codex: () => child.resolveCodexBinary(),
   cursor: () => child.resolveCursorBinary(),
@@ -46,11 +42,6 @@ const LOGIN_RESOLVERS: Partial<
 
 const inflight = new Map<string, Promise<void>>();
 
-/**
- * Launch the provider's own login flow. The child owns browser opening and
- * credential storage; VibeGrid only supervises its exit status. Duplicate
- * clicks share one run so two OAuth flows cannot race each other.
- */
 export function loginHarness(
   harness: HarnessId,
   accountId?: string,
@@ -118,9 +109,6 @@ async function runHarnessLogin(
     );
 
     timer = setTimeout(() => {
-      // Keep the run in `inflight` until the old child is gone. Otherwise a
-      // quick retry can be spawned under the same id and then killed by this
-      // timeout's late cleanup.
       void child
         .killChild(childId)
         .catch(() => undefined)
@@ -159,7 +147,6 @@ function safeLoginDetail(value: string): string {
   return text.length > 240 ? `${text.slice(0, 237)}…` : text;
 }
 
-/** Test seam. */
 export function resetHarnessLoginState(): void {
   inflight.clear();
 }

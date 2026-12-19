@@ -1,14 +1,8 @@
-// Per-turn Design Canvas context injected into the prompt for the linked chat.
-// Only trusted ids come from the store: the work/page binding and the last
-// selection chips pushed by the canvas pane. The agent still reads the work
-// before writing (load-first rule).
-
 import { canvasGet, canvasList } from "./canvasApi";
 import type { CanvasChatSelection, CanvasWork } from "./types";
 
 const selections = new Map<string, CanvasChatSelection>();
 
-/** Remembers the latest selection chip a canvas pane pushed for a thread. */
 export function rememberCanvasSelection(
   selection: CanvasChatSelection | null,
 ): void {
@@ -39,11 +33,6 @@ function isPlaceholderTitle(title: string): boolean {
   );
 }
 
-/**
- * Prompt block telling every provider (MCP or not) that the Design Canvas
- * tools exist for this turn and how to reach them. Pushed whenever the canvas
- * bridge is attached, including turns with no linked work yet.
- */
 export function buildCanvasToolsNotice(executable?: string): string {
   const cli = executable?.trim()
     ? `"${executable.trim()}"`
@@ -56,11 +45,6 @@ export function buildCanvasToolsNotice(executable?: string): string {
   ].join("\n");
 }
 
-/**
- * Builds the `<vibegrid_canvas>` context block for one chat turn, or null when
- * the thread is not linked to a Design Canvas work (or the store is
- * unavailable, e.g. outside Tauri).
- */
 export async function buildCanvasTurnContext(
   threadId: string,
 ): Promise<string | null> {

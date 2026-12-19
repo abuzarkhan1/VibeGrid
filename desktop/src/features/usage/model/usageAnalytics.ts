@@ -72,7 +72,6 @@ export function metricValue(
   }
 }
 
-/** One fetched bucket carries every metric, so toggles never refetch. */
 export function heatmapCellValue(
   cell: HeatmapCell,
   metric: HeatmapMetric,
@@ -91,7 +90,6 @@ export function heatmapCellValue(
   }
 }
 
-/** "28.6K"; exact digits stay available through formatExactTokens. */
 export function formatTokenCount(value: number): string {
   if (!Number.isFinite(value)) return "0";
   const sign = value < 0 ? "-" : "";
@@ -116,7 +114,6 @@ export function formatExactTokens(value: number): string {
   return Math.round(value).toLocaleString("en-US");
 }
 
-/** Cache reads as a share of all prompt tokens, or null without input. */
 export function cacheHitPercent(totals: UsageTotals): number | null {
   const prompt = totals.input + totals.cacheRead;
   if (prompt <= 0) return null;
@@ -136,7 +133,6 @@ export function addDays(dateKey: string, delta: number): string {
   return localDateKey(new Date(year, month - 1, day + delta, 12));
 }
 
-/** Monday-first index, matching the heatmap rows. */
 export function weekdayIndex(dateKey: string): number {
   const [year, month, day] = dateKey.split("-").map(Number);
   return (new Date(year, month - 1, day, 12).getDay() + 6) % 7;
@@ -148,7 +144,6 @@ export type HeatmapDay = {
   cell?: HeatmapCell;
 };
 
-/** GitHub-style calendar: Monday-first columns of weeks. */
 export function buildDayHeatmap(
   cells: HeatmapCell[],
   fromDate: string,
@@ -174,7 +169,6 @@ export function buildDayHeatmap(
   return weeks;
 }
 
-/** 7×24 grid: which weekday-hour slots carry the most usage. */
 export function buildHourHeatmap(cells: HeatmapCell[]): number[][] {
   const grid = Array.from({ length: 7 }, () => Array<number>(24).fill(0));
   for (const cell of cells) {
@@ -275,9 +269,6 @@ export function rangeWindow(
   };
 }
 
-/**
- * Type 7 Linear Interpolation Percentile (NIST / NumPy / R standard).
- */
 export function calculateType7Percentile(
   sortedSamples: number[],
   percentile: number,
@@ -304,7 +295,6 @@ function startOfLocalDay(dateKey: string): number {
   return new Date(year, month - 1, day).getTime();
 }
 
-/** Earliest recorded day across day-bucket rows, or null when empty. */
 export function dataSince(rows: BreakdownRow[]): string | null {
   let earliest: string | null = null;
   for (const row of rows) {

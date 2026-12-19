@@ -10,7 +10,6 @@ const ids = ["sessions", "changes", "explorer"];
 
 type Row = { top: number; height: number; marginBottom?: number };
 
-/** Creates a stubbed item whose rect and margins are fixed for layout tests. */
 function tabAt(
   left: number,
   { top, height, marginBottom = 0 }: Row,
@@ -68,8 +67,6 @@ function setup(
   const onReorder = vi.fn();
   const itemIds = ids.slice(0, rows.length);
   let reorder!: ReturnType<typeof useAnimatedReorder<string>>;
-  // Render the real hook to obtain its gesture interface without mocking React.
-  // Mount/unmount effects and native click targeting need a browser check.
   function Probe() {
     reorder = useAnimatedReorder(itemIds, onReorder, axis, externalDrop);
     return null;
@@ -198,8 +195,6 @@ describe("workspace tab gestures", () => {
     const { press, onReorder } = setup();
     press();
     pointer("pointermove", 180);
-    // WebKit reads the live button state, so moves queued behind a quick
-    // release arrive with no buttons ahead of the pointerup.
     browser.dispatchEvent(
       Object.assign(new Event("pointermove"), {
         clientX: 250,
@@ -256,8 +251,6 @@ describe("workspace tab gestures", () => {
   });
 
   it("moves a tall first item after a short last item", () => {
-    // A 140px item cannot travel far enough for its center to pass a 32px
-    // neighbor's center, so destinations must come from the slots it can fill.
     const { press, tabs, onReorder } = setup(false, "y", undefined, [
       { top: 0, height: 140 },
       { top: 141, height: 32 },
@@ -296,9 +289,6 @@ describe("workspace tab gestures", () => {
   });
 
   it("keeps each item's own trailing margin when the last item moves earlier", () => {
-    // A 1px container gap plus a 6px margin on the first item only. After the
-    // move, the committed layout puts the short item at 0 and the tall one at
-    // 32 + 1 = 33; the previous slot's 7px spacing must not follow the move.
     const rows = [
       { top: 0, height: 140, marginBottom: 6 },
       { top: 147, height: 32 },
@@ -315,7 +305,6 @@ describe("workspace tab gestures", () => {
     pointer("pointermove", -400);
     vi.advanceTimersByTime(16);
     expectCommittedLayout();
-    // Pausing does not shift the preview.
     vi.advanceTimersByTime(500);
     expectCommittedLayout();
     pointer("pointerup", -400);

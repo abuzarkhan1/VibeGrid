@@ -39,8 +39,6 @@ import { HostStore } from "./store";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";
 import { ensureChatWorkspace } from "./chatWorkspace";
 
-// Streamed output is written in batches. Anything a user may need to act on
-// (approvals, questions, errors, completion) is written immediately.
 const FLUSH_MS = 120;
 const BATCHED = new Set<string>([
   "message.delta",
@@ -86,9 +84,6 @@ export function parseCommand(input: unknown): HostCommand {
   const v = input as Record<string, unknown>;
   const commandId = text(v.commandId, "command ID");
   if (v.type === "create") {
-    // A provider and model may be omitted: the host then applies its own
-    // defaults (settings.defaultProvider/defaultModel) instead of refusing a
-    // caller that has no preference.
     if (
       (v.harness !== undefined && !isRemoteProvider(v.harness)) ||
       !RUNTIME_MODES.includes(v.runtimeMode as never)
@@ -260,7 +255,6 @@ export class HostEngine {
     string,
     { runId: string; done: Promise<void>; cancelled: boolean; persistenceFailed: boolean }
   >();
-  /** Running sessions, including streamed events not yet written to disk. */
   private live = new Map<
     string,
     {
@@ -276,8 +270,6 @@ export class HostEngine {
     readonly store: HostStore,
     private readonly providers: Partial<Record<RemoteProvider, HostProvider>>,
   ) {
-    // Provider dispatch is not transactional with SQLite. Never replay a send
-    // automatically after a crash; its external effects may already exist.
     for (const value of store.sessions()) {
       if (value.status === "running") {
         this.save(
@@ -345,11 +337,6 @@ export class HostEngine {
     );
   }
 
-  /**
-   * Stop one background task a remote session is still running there. The
-   * provider settles the row through its own task patch, so nothing is
-   * written here; a refused request throws with the reason the caller shows.
-   */
   async stopBackgroundTask(sessionId: string, taskId: string): Promise<void> {
     if (this.closing) throw new Error("Host is stopping");
     if (!taskId.trim()) throw new Error("A background task id is required");
@@ -359,8 +346,6 @@ export class HostEngine {
       throw new Error(
         `${value.session.harness} does not stop background tasks one at a time on this host`,
       );
-    // A provider that cannot find the task answers `false`; the caller must
-    // not receive a success for a stop that never happened.
     const stopped = await provider.stopTask(sessionId, taskId);
     if (stopped === false)
       throw new Error("That task is not running in this session");
@@ -443,11 +428,6 @@ export class HostEngine {
     this.retryTimers.set(id, timer);
   }
 
-  /**
-   * A new session's provider and model: the caller's choice when it has one,
-   * otherwise this computer's own defaults. A host with neither says so plainly
-   * instead of starting a session no provider can serve.
-   */
   private resolveSessionDefaults(command: {
     harness?: RemoteProvider;
     model?: string;
@@ -470,11 +450,8 @@ export class HostEngine {
     return { harness, model };
   }
 
-  /**
-   * The extra source folders a project spans, filtered to folders that are
-   * still there: a provider fails to start on a `--add-dir` that vanished, and
-   * one deleted folder must not stop the whole turn.
-   */
+  // EXTERNAL(Provider CLIs): Provider CLIs fail to start when given an --add-dir path that no
+  // longer exists on disk, so vanished folders must be filtered out beforehand.
   private sessionFolders(projectId: string): string[] {
     const folders = this.store.projectFolders(projectId);
     return folders.filter((folder) => {
@@ -494,7 +471,6 @@ export class HostEngine {
       .digest("hex");
     const previous = this.store.receipt(command.commandId, signature);
     if (previous) return previous;
-    // Commands apply to the latest state, including batched stream output.
     if (command.type !== "create") this.flush(command.sessionId);
     let effect: ((saved: HostSession) => void) | undefined;
     const { receipt, saved } = this.store.transaction(() => {
@@ -608,9 +584,6 @@ export class HostEngine {
         } else if (command.type === "send" || command.type === "compact") {
           if (value.status === "running")
             throw new Error("This session is already running");
-          // A provider that cannot be granted a project's extra folders is
-          // refused, the same way a local turn is, instead of running with
-          // folders it will never see.
           if (
             this.sessionFolders(value.projectId).length > 0 &&
             command.type === "send"
@@ -787,7 +760,6 @@ export class HostEngine {
         {
           ...value,
           revision: value.revision + 1,
-          // Creation already initialized both timestamps from the same clock read.
           updatedAt: command.type === "create" ? value.updatedAt : Date.now(),
         },
         { type: "command", command },
@@ -802,7 +774,6 @@ export class HostEngine {
     });
     const live = this.live.get(saved.session.id);
     if (live) live.value = saved;
-    // A receipt means durable host acceptance, not provider completion.
     effect?.(saved);
     return receipt;
   }
@@ -846,7 +817,6 @@ export class HostEngine {
         .then(async (fragment) => {
           const branch = fragment ? namedWorktreeBranch(fragment) : null;
           if (!branch) return;
-          // A title/branch request may finish after the conversation was deleted.
           const currentBeforeRename = this.store.session(id);
           if (currentBeforeRename.autoWorktreeBranch !== temporary) return;
           const project = this.store.project(value.projectId);
@@ -877,10 +847,6 @@ export class HostEngine {
     intent?: "default" | "plan" | "build",
     attachments: Session["blocks"][number]["attachments"] = [],
   ): void {
-    // A multi-folder project grants its extra folders to a provider that can
-    // take them, and tells it so in the turn's own words. Both come from the
-    // host's store: the folders belong to the project on this machine, not to
-    // whichever desktop happened to send the turn.
     const { session, runId } = value;
     const provider = this.provider(session.harness);
     const active = { runId: runId!, done: Promise.resolve(), cancelled: false, persistenceFailed: false };
@@ -908,10 +874,6 @@ export class HostEngine {
             else
               await provider.send({
                 ...input,
-                // The provider is told about the extra folders in the turn's
-                // own words, the same text a local turn carries, so it uses
-                // absolute paths outside the primary folder instead of
-                // assuming the checkout is all there is.
                 text: folders.length
                   ? `${buildProjectFoldersPreamble({
                       primaryFolder: session.cwd,
@@ -937,8 +899,6 @@ export class HostEngine {
         } catch (reason) {
           error = reason instanceof Error ? reason.message : String(reason);
         }
-        // Keep the session running until the old process has stopped. Otherwise
-        // a follow-up can race cleanup and have its newly spawned child killed.
         await provider.stop(session.id);
         this.flush(session.id);
         this.live.delete(session.id);
@@ -961,8 +921,6 @@ export class HostEngine {
           );
         }
         this.running.delete(session.id);
-        // stop/forget releases callbacks and native resources; bind only retained
-        // provider conversation identity for an explicit future follow-up.
         const persisted = this.store.session(session.id).session;
         if (persisted.providerSessionId)
           provider.bind(session.id, persisted.providerSessionId, persisted.cwd);

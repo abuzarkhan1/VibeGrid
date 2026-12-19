@@ -50,11 +50,6 @@ pub struct ProjectLocation {
     identity: String,
 }
 
-/// Resolve a project by filesystem identity when its directory was renamed.
-///
-/// A rename preserves the directory identity. We only inspect direct siblings
-/// of the missing path, which keeps this bounded and avoids a filesystem watch
-/// or a broad disk search.
 #[tauri::command(async)]
 pub fn resolve_project_location(
     path: String,
@@ -158,8 +153,6 @@ pub struct OmpInterjectionAnchor {
     after_occurrence: usize,
     after_assistant_text_concat: String,
     after_concat_occurrence: usize,
-    /// A directly following text-only answer can have been coalesced into the
-    /// parent block by old builds. Require both full texts before splitting it.
     following_assistant_text: Option<String>,
     following_assistant_text_concat: Option<String>,
     text: String,
@@ -167,18 +160,12 @@ pub struct OmpInterjectionAnchor {
     severity: Option<String>,
 }
 
-/// One active-path assistant message in file order. Both join forms of its
-/// text parts are alternatives for the same message, never two messages.
 #[derive(Serialize, Debug, PartialEq, Eq)]
 pub struct OmpAssistantText {
     text: String,
     concat: String,
 }
 
-/// Recover displayed OMP custom messages that older VibeGrid builds omitted
-/// from their persisted transcript. The provider id is already stored with the
-/// session; matching the original JSONL keeps the repair deterministic instead
-/// of guessing from neighbouring reasoning text.
 #[tauri::command(async)]
 pub fn omp_session_interjections(
     provider_session_id: String,
@@ -199,8 +186,6 @@ pub fn omp_active_assistant_texts(
     active_omp_assistant_texts(&path)
 }
 
-/// Recover Bash commands that older UI builds saved as a bare "Shell" row.
-/// Claude's own transcript retains the complete tool input by tool-use id.
 #[tauri::command(async)]
 pub fn claude_shell_commands(
     app: AppHandle,
@@ -379,8 +364,6 @@ fn omp_active_ids(entries: &[serde_json::Value]) -> HashSet<&str> {
     active
 }
 
-// Return the ordered sequence, not per-text counts: a status split may only
-// be merged with the message at its own source position.
 fn active_omp_assistant_texts(path: &Path) -> Result<Vec<OmpAssistantText>, String> {
     let entries = read_omp_entries(path)?;
     let active = omp_active_ids(&entries);
@@ -413,8 +396,6 @@ fn parse_omp_interjections(path: &Path) -> Result<Vec<OmpInterjectionAnchor>, St
     let mut occurrences: HashMap<String, usize> = HashMap::new();
     let mut concat_occurrences: HashMap<String, usize> = HashMap::new();
     let mut out: Vec<OmpInterjectionAnchor> = Vec::new();
-    // Metadata and compaction participate in ancestry, not anchor text.
-    // Keep file order for occurrences and notes, but exclude abandoned branches.
     for value in &entries {
         if !value["id"].as_str().is_some_and(|id| active.contains(id)) {
             continue;
@@ -520,8 +501,6 @@ fn parse_omp_interjections(path: &Path) -> Result<Vec<OmpInterjectionAnchor>, St
                 } else {
                     note_bodies.join("\n\n")
                 };
-                // Tool results, metadata and note chains seal the same preceding
-                // assistant prose. Notes resolving there stack in source order.
                 out.push(OmpInterjectionAnchor {
                     id: id.to_owned(),
                     after_assistant_text: after_assistant_text.clone(),
@@ -541,7 +520,6 @@ fn parse_omp_interjections(path: &Path) -> Result<Vec<OmpInterjectionAnchor>, St
     Ok(out)
 }
 
-/// Immediate children of `path` (project tree). Folders first, then files.
 #[tauri::command(async)]
 pub fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
     list_dir_sync(&expand_home(&path))
@@ -647,8 +625,6 @@ pub struct ProjectFile {
     pub(crate) relative: String,
 }
 
-/// Workspace files for Quick Open. Prefer `git ls-files` (gitignore-aware,
-/// index-backed); otherwise a bounded walk that never descends into vendor dirs.
 #[tauri::command]
 pub async fn list_project_files(cwd: String) -> Result<Vec<ProjectFile>, String> {
     crate::background_work::read(move || list_project_files_sync(&cwd))
@@ -660,12 +636,6 @@ pub(crate) fn list_project_files_sync(cwd: &str) -> Result<Vec<ProjectFile>, Str
     list_project_files_sync_cancellable(cwd, None)
 }
 
-/// Same listing, but aborts as soon as `cancel` is set.
-///
-/// Both halves of the enumeration can outlast a cancelled search on their own,
-/// so both take the flag: `git ls-files` and the walk it falls back to. The
-/// walk is the one that can run for minutes, but the listing is the one that
-/// can hold a hundred megabytes, so neither is left uninterruptible.
 pub(crate) fn list_project_files_sync_cancellable(
     cwd: &str,
     cancel: Option<&AtomicBool>,
@@ -680,16 +650,11 @@ pub(crate) fn list_project_files_sync_cancellable(
     if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
         return Ok(Vec::new());
     }
-    if let Some(files) = git_ls_files(&root, cancel) {
-        return Ok(files);
+    match git_ls_files(&root, cancel) {
+        GitLsFilesOutcome::Listed(files) => Ok(files),
+        GitLsFilesOutcome::Cancelled => Ok(Vec::new()),
+        GitLsFilesOutcome::FallbackToWalk => Ok(walk_project_files(&root, cancel.into())),
     }
-    // `git_ls_files` returns `None` for "not a git repo", truncation, and
-    // cancel. The first two should walk; cancel must not, or a cancelled
-    // `ls-files` would start enumerating the tree it just avoided.
-    if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
-        return Ok(Vec::new());
-    }
-    Ok(walk_project_files(&root, cancel.into()))
 }
 
 const CHECK_IGNORE_SOME_MATCHED: i32 = 0;
@@ -717,8 +682,8 @@ fn git_ignored_names(dir: &Path, names: &[&str]) -> Option<HashSet<String>> {
         input.push(0);
     }
     let mut stdin = child.stdin.take()?;
-    // Write on a separate thread: a large listing can fill the stdout pipe
-    // while git still waits for stdin, which would deadlock a serial writer.
+    // EXTERNAL(Git): Writing a large path list to `git check-ignore`'s stdin on the same thread
+    // before draining stdout can deadlock when the OS stdout pipe buffer fills.
     let writer = std::thread::spawn(move || stdin.write_all(&input));
     let output = child.wait_with_output().ok()?;
     writer.join().ok()?.ok()?;
@@ -739,34 +704,35 @@ fn git_ignored_names(dir: &Path, names: &[&str]) -> Option<HashSet<String>> {
     )
 }
 
-/// Ceiling for one `git ls-files` listing. A 2M-file monorepo emits roughly
-/// 120 MB of NUL-separated paths; past this the walk takes over, which is
-/// bounded by `MAX_PROJECT_FILES` and cancellable.
+enum GitLsFilesOutcome {
+    Listed(Vec<ProjectFile>),
+    FallbackToWalk,
+    Cancelled,
+}
+
 const MAX_LS_FILES_BYTES: usize = 8 * 1024 * 1024;
 
-fn git_ls_files(root: &Path, cancel: Option<&AtomicBool>) -> Option<Vec<ProjectFile>> {
-    // Routed through the bounded reader rather than `Command::output()`: this
-    // is the path a cancelled search actually takes, because a repository with
-    // a git index never reaches the walk. `output()` buffers the whole listing
-    // before anything can look at it, so on a large monorepo it held ~100 MB
-    // and ran to completion with no way to interrupt it — the exact cost the
-    // walk's cancel check was added to avoid, one function earlier.
-    let (raw, truncated) = git_output_capped(
+fn git_ls_files(root: &Path, cancel: Option<&AtomicBool>) -> GitLsFilesOutcome {
+    let Some((raw, truncated)) = git_output_capped(
         root,
         &["ls-files", "-co", "--exclude-standard", "-z"],
         MAX_LS_FILES_BYTES,
         cancel,
-    )?;
+    ) else {
+        return if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
+            GitLsFilesOutcome::Cancelled
+        } else {
+            GitLsFilesOutcome::FallbackToWalk
+        };
+    };
     if truncated {
-        // A partial listing would silently hide files from search. Fall back to
-        // the walk, which is bounded by its own budget.
-        return None;
+        return GitLsFilesOutcome::FallbackToWalk;
     }
 
     let mut files = Vec::new();
     for rel in raw.split(|b| *b == 0) {
         if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
-            return Some(Vec::new());
+            return GitLsFilesOutcome::Cancelled;
         }
         if rel.is_empty() {
             continue;
@@ -791,7 +757,7 @@ fn git_ls_files(root: &Path, cancel: Option<&AtomicBool>) -> Option<Vec<ProjectF
             break;
         }
     }
-    Some(files)
+    GitLsFilesOutcome::Listed(files)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -800,11 +766,6 @@ pub(crate) struct GitInfo {
     pub repo: Option<String>,
 }
 
-/// `git_info_for` costs up to three `git` subprocesses, and it sits inside
-/// both `session_upsert` (which runs every time a transcript is persisted) and
-/// `list_by_project` (every project switch). Caching it for a beat keeps a
-/// busy session from respawning git on every keystroke-driven save; the branch
-/// can lag by at most `GIT_INFO_TTL`, which only affects a label.
 const GIT_INFO_TTL: Duration = Duration::from_secs(3);
 
 static GIT_INFO_CACHE: Mutex<Option<HashMap<PathBuf, (Instant, GitInfo)>>> = Mutex::new(None);
@@ -850,8 +811,6 @@ pub struct GitDiffStats {
     pub deletions: i64,
 }
 
-/// Uncommitted line counts for the opened folder: staged + unstaged vs HEAD,
-/// plus untracked (gitignore-aware) files counted as additions.
 #[tauri::command]
 pub async fn git_diff_stats(cwd: String) -> Result<GitDiffStats, String> {
     crate::background_work::read(move || git_diff_stats_for(&expand_home(&cwd)))
@@ -888,7 +847,6 @@ pub struct GitDiffIndex {
     pub head_pushed: bool,
 }
 
-/// Changed files in the opened folder, with per-file line counts and status.
 #[tauri::command]
 pub async fn git_diff_index(cwd: String) -> Result<GitDiffIndex, String> {
     crate::background_work::read(move || git_diff_index_for(&expand_home(&cwd)))
@@ -896,7 +854,6 @@ pub async fn git_diff_index(cwd: String) -> Result<GitDiffIndex, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Changed files and counts without branch/upstream synchronization metadata.
 #[tauri::command]
 pub async fn git_diff_files(cwd: String) -> Result<GitDiffIndex, String> {
     crate::background_work::read(move || git_diff_files_for(&expand_home(&cwd)))
@@ -916,8 +873,6 @@ pub struct GitFileDiff {
     pub too_large: bool,
 }
 
-/// Contents for one changed file. Staged diffs compare HEAD to the index;
-/// unstaged diffs compare the index to the working tree.
 #[tauri::command]
 pub async fn git_file_diff(
     cwd: String,
@@ -929,7 +884,6 @@ pub async fn git_file_diff(
         .map_err(|e| e.to_string())?
 }
 
-/// Changed files between a reference and the working tree (read-only compare).
 #[tauri::command]
 pub async fn git_diff_compare_files(
     cwd: String,
@@ -940,7 +894,6 @@ pub async fn git_diff_compare_files(
         .map_err(|e| e.to_string())?
 }
 
-/// Reference-side contents for one path in the compare scope.
 #[tauri::command]
 pub async fn git_diff_compare_file(
     cwd: String,
@@ -984,8 +937,6 @@ pub struct GitHistory {
     pub commits: Vec<GitHistoryCommit>,
 }
 
-/// Recent commits for the Graph view: HEAD, upstream, and the default
-/// branch. Newest first, with parent SHAs for the graph.
 #[tauri::command]
 pub async fn git_history(cwd: String, limit: Option<u32>) -> Result<GitHistory, String> {
     crate::background_work::read(move || git_history_for(&expand_home(&cwd), limit))
@@ -993,7 +944,6 @@ pub async fn git_history(cwd: String, limit: Option<u32>) -> Result<GitHistory, 
         .map_err(|e| e.to_string())?
 }
 
-/// Files changed in one commit (first parent / root).
 #[tauri::command]
 pub async fn git_commit_files(cwd: String, sha: String) -> Result<Vec<GitChangedFile>, String> {
     crate::background_work::read(move || git_commit_files_for(&expand_home(&cwd), &sha))
@@ -1001,7 +951,6 @@ pub async fn git_commit_files(cwd: String, sha: String) -> Result<Vec<GitChanged
         .map_err(|e| e.to_string())?
 }
 
-/// Parent vs commit contents for one path in a historical commit.
 #[tauri::command]
 pub async fn git_commit_file_diff(
     cwd: String,
@@ -1015,7 +964,6 @@ pub async fn git_commit_file_diff(
     .map_err(|e| e.to_string())?
 }
 
-/// Stage a changed file (`git add`).
 #[tauri::command]
 pub async fn git_stage_file(cwd: String, relative: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || git_stage_file_for(&expand_home(&cwd), &relative))
@@ -1023,7 +971,6 @@ pub async fn git_stage_file(cwd: String, relative: String) -> Result<(), String>
         .map_err(|e| e.to_string())?
 }
 
-/// Write `contents` into the index for one path, leaving the working tree alone.
 #[tauri::command]
 pub async fn git_stage_contents(
     cwd: String,
@@ -1037,7 +984,6 @@ pub async fn git_stage_contents(
     .map_err(|e| e.to_string())?
 }
 
-/// Unstage a file (`git restore --staged`).
 #[tauri::command]
 pub async fn git_unstage_file(cwd: String, relative: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1047,7 +993,6 @@ pub async fn git_unstage_file(cwd: String, relative: String) -> Result<(), Strin
     .map_err(|e| e.to_string())?
 }
 
-/// Discard uncommitted changes so the file matches HEAD (or delete if untracked).
 #[tauri::command]
 pub async fn git_discard_file(cwd: String, relative: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1057,7 +1002,6 @@ pub async fn git_discard_file(cwd: String, relative: String) -> Result<(), Strin
     .map_err(|e| e.to_string())?
 }
 
-/// Discard every unstaged change (restore tracked files; delete untracked).
 #[tauri::command]
 pub async fn git_discard_all(cwd: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || git_discard_all_for(&expand_home(&cwd)))
@@ -1065,7 +1009,6 @@ pub async fn git_discard_all(cwd: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
-/// Stage every changed file in the repo.
 #[tauri::command]
 pub async fn git_stage_all(cwd: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1075,7 +1018,6 @@ pub async fn git_stage_all(cwd: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Unstage every staged file.
 #[tauri::command]
 pub async fn git_unstage_all(cwd: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || git_unstage_all_for(&expand_home(&cwd)))
@@ -1098,7 +1040,6 @@ pub struct GitFileLocation {
     pub relative: String,
 }
 
-/// Locate each file's own checkout, including files whose parents were deleted.
 #[tauri::command]
 pub async fn git_locate_files(paths: Vec<String>) -> Result<Vec<Option<GitFileLocation>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1111,7 +1052,6 @@ pub async fn git_locate_files(paths: Vec<String>) -> Result<Vec<Option<GitFileLo
     .map_err(|e| e.to_string())?
 }
 
-/// Staged diff (or unstaged vs HEAD if nothing is staged) for commit text generation.
 #[tauri::command]
 pub async fn git_staged_context(
     cwd: String,
@@ -1125,7 +1065,6 @@ pub async fn git_staged_context(
     .map_err(|e| e.to_string())?
 }
 
-/// Create a commit from the current index, or rewrite HEAD with it when `amend` is set.
 #[tauri::command]
 pub async fn git_commit(
     cwd: String,
@@ -1150,7 +1089,6 @@ pub async fn git_commit(
     .map_err(|e| e.to_string())?
 }
 
-/// Full message (subject and body) of the commit at HEAD.
 #[tauri::command]
 pub async fn git_head_message(cwd: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || git_head_message_for(&expand_home(&cwd)))
@@ -1158,7 +1096,6 @@ pub async fn git_head_message(cwd: String) -> Result<String, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// Push the current branch to its upstream, or set upstream on first push.
 #[tauri::command]
 pub async fn git_push(cwd: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || git_push_for(&expand_home(&cwd)))
@@ -1166,7 +1103,6 @@ pub async fn git_push(cwd: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
-/// Fast-forward the current branch from its upstream.
 #[tauri::command]
 pub async fn git_pull(cwd: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1176,7 +1112,6 @@ pub async fn git_pull(cwd: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// Pull incoming commits, then push local commits.
 #[tauri::command]
 pub async fn git_sync(cwd: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || git_sync_changes_for(&expand_home(&cwd)))
@@ -1194,7 +1129,6 @@ pub struct GitRangeContext {
     pub diff_patch: String,
 }
 
-/// Commits and diff between the default branch and HEAD, for PR text generation.
 #[tauri::command]
 pub async fn git_range_context(cwd: String) -> Result<GitRangeContext, String> {
     tauri::async_runtime::spawn_blocking(move || git_range_context_for(&expand_home(&cwd)))
@@ -1211,7 +1145,6 @@ pub struct GitPr {
     pub state: String,
 }
 
-/// Latest pull request for the current branch, if `gh` can see one.
 #[tauri::command]
 pub async fn git_pr_status(cwd: String) -> Result<Option<GitPr>, String> {
     tauri::async_runtime::spawn_blocking(move || Ok(git_pr_status_for(&expand_home(&cwd))))
@@ -1227,7 +1160,6 @@ struct GitPrCreateInput {
     head: String,
 }
 
-/// Create a GitHub pull request with `gh` and return its URL.
 #[tauri::command]
 pub async fn git_pr_create(
     cwd: String,
@@ -1290,7 +1222,6 @@ pub struct GitHubStatus {
     pub authenticated: bool,
 }
 
-/// Whether the GitHub CLI is installed and has an active authenticated account.
 #[tauri::command]
 pub async fn git_github_status() -> Result<GitHubStatus, String> {
     tauri::async_runtime::spawn_blocking(git_github_status_for)
@@ -1325,7 +1256,6 @@ fn git_github_status_for() -> GitHubStatus {
     }
 }
 
-/// `owner/repo` for the GitHub remote of this working copy, via `gh`.
 #[tauri::command]
 pub async fn git_github_repo(cwd: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || git_github_repo_for(&expand_home(&cwd)))
@@ -1333,7 +1263,6 @@ pub async fn git_github_repo(cwd: String) -> Result<String, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// The GitHub remote of this working copy and, when it is a fork, its parent.
 #[tauri::command]
 pub async fn git_github_repositories(cwd: String) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || git_github_repositories_for(&expand_home(&cwd)))
@@ -1341,7 +1270,6 @@ pub async fn git_github_repositories(cwd: String) -> Result<Vec<String>, String>
         .map_err(|e| e.to_string())?
 }
 
-/// Open issues or pull requests for one GitHub repository, via `gh`.
 #[tauri::command]
 pub async fn git_github_work_items(
     cwd: String,
@@ -1367,8 +1295,6 @@ pub async fn git_github_work_items(
     .map_err(|e| e.to_string())?
 }
 
-/// One issue or pull request by number, used when session navigation misses
-/// the existing Inbox cache.
 #[tauri::command]
 pub async fn git_github_work_item(
     cwd: String,
@@ -1394,7 +1320,6 @@ pub struct GitHubWorkItemDetails {
     pub review_decision: String,
 }
 
-/// Issue or pull request body for the inbox detail pane.
 #[tauri::command]
 pub async fn git_github_work_item_details(
     cwd: String,
@@ -1448,7 +1373,6 @@ pub struct GitHubWorkItemThread {
     pub head_ref_name: String,
 }
 
-/// Conversation for the inbox detail pane: comments, reviews, and review threads.
 #[tauri::command]
 pub async fn git_github_work_item_thread(
     cwd: String,
@@ -1463,7 +1387,6 @@ pub async fn git_github_work_item_thread(
     .map_err(|e| e.to_string())?
 }
 
-/// Post a conversation comment, or a reply on a review thread.
 #[tauri::command]
 pub async fn git_github_work_item_comment(
     cwd: String,
@@ -1487,22 +1410,15 @@ pub async fn git_github_work_item_comment(
     .map_err(|e| e.to_string())?
 }
 
-/// What a pull request action answered. The mutation is acknowledged on its own,
-/// so a failed follow-up read cannot turn a merge that happened into an error
-/// the user would retry; `item` carries the fresh state when the read worked.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitHubPrActionResult {
     pub acknowledged: bool,
-    /// `merged` when GitHub merged now, `enqueued` when it handed the pull
-    /// request to a merge queue, absent for an action with no merge outcome.
     pub outcome: Option<String>,
     pub item: Option<GitHubWorkItem>,
-    /// Why the fresh state is missing, when it is. The mutation still stands.
     pub warning: Option<String>,
 }
 
-/// Merge or change the lifecycle state of a GitHub pull request via `gh`.
 #[tauri::command]
 pub async fn git_github_pr_action(
     cwd: String,
@@ -1537,8 +1453,6 @@ pub struct GitHubPrDiff {
 
 const MAX_PR_DIFF_BYTES: usize = 2 * 1024 * 1024;
 
-/// Unified diff and file stats for a pull request, via `gh`.
-/// When `full_context` is true, prefer a large-context `git diff` between the PR OIDs.
 #[tauri::command]
 pub async fn git_github_pr_diff(
     cwd: String,
@@ -1569,12 +1483,10 @@ pub struct GitHubPrCheck {
 #[serde(rename_all = "camelCase")]
 pub struct GitHubPrChecks {
     pub head_oid: String,
-    /// `open`, `closed`, or `merged` straight from the PR view.
     pub state: String,
     pub checks: Vec<GitHubPrCheck>,
 }
 
-/// CI checks for one pull request, targeted explicitly by `repo` and `number` via `gh`.
 #[tauri::command]
 pub async fn git_github_pr_checks(
     cwd: String,
@@ -1641,7 +1553,6 @@ fn github_check_details_with(
     mut fetch: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<GitHubCheckDetails, String> {
     let (owner, name) = split_github_repo(repo)?;
-    // Only repository slugs and numeric IDs can enter API paths.
     if [&owner, &name].iter().any(|part| {
         matches!(part.as_str(), "." | "..")
             || !part
@@ -1742,7 +1653,6 @@ pub struct GitBranchEntry {
     pub remote: Option<String>,
 }
 
-/// Local branches, plus remote-only branches that can be checked out.
 #[tauri::command]
 pub async fn git_branches(cwd: String) -> Result<GitBranches, String> {
     tauri::async_runtime::spawn_blocking(move || Ok(git_branches_for(&expand_home(&cwd))))
@@ -1750,7 +1660,6 @@ pub async fn git_branches(cwd: String) -> Result<GitBranches, String> {
         .map_err(|e| e.to_string())?
 }
 
-/// Switch to an existing local branch, or create a local tracking branch from a remote.
 #[tauri::command]
 pub async fn git_checkout(
     cwd: String,
@@ -1764,7 +1673,6 @@ pub async fn git_checkout(
     .map_err(|e| e.to_string())?
 }
 
-/// Create a branch from HEAD and switch to it.
 #[tauri::command]
 pub async fn git_create_branch(cwd: String, name: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || git_create_branch_for(&expand_home(&cwd), &name))
@@ -1772,7 +1680,6 @@ pub async fn git_create_branch(cwd: String, name: String) -> Result<String, Stri
         .map_err(|e| e.to_string())?
 }
 
-/// Stash tracked and untracked local changes so a checkout can proceed.
 #[tauri::command]
 pub async fn git_stash(cwd: String, message: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1849,14 +1756,10 @@ pub(crate) fn git_diff_index_for(root: &Path) -> GitDiffIndex {
     git_diff_index_with(root, true)
 }
 
-/// File list + counts only. Skips ahead/behind/remote lookups used by Git chrome.
 pub(crate) fn git_diff_files_for(root: &Path) -> GitDiffIndex {
     git_diff_index_with(root, false)
 }
 
-/// Files changed between `reference` and the working tree. Read-only: staged
-/// and unstaged are reported as one working-tree column, and untracked files
-/// count as additions.
 fn git_diff_compare_files_for(root: &Path, reference: &str) -> Result<Vec<GitChangedFile>, String> {
     if !git_is_work_tree(root) {
         return Err("Not a git repository".into());
@@ -1924,7 +1827,6 @@ fn git_diff_compare_files_for(root: &Path, reference: &str) -> Result<Vec<GitCha
     Ok(out)
 }
 
-/// One path compared between `reference` and the working tree.
 fn git_diff_compare_file_for(
     root: &Path,
     relative: &str,
@@ -2155,10 +2057,8 @@ fn git_diff_index_with(root: &Path, include_sync: bool) -> GitDiffIndex {
 }
 
 fn add_numstat_map(text: &str, files: &mut HashMap<String, FileAcc>) {
-    // `git diff -z --numstat` ends each record with NUL. A rename is
-    // `add <TAB> del <TAB> <NUL> old <NUL> new <NUL>`; every other record is
-    // `add <TAB> del <TAB> path <NUL>`. The path itself may contain spaces,
-    // quotes, tabs, or non-ASCII bytes, which a newline listing would C-quote.
+    // EXTERNAL(Git): `git diff -z --numstat` emits `add\tdel\t\0old\0new\0` for renames (an
+    // extra NUL before old/new paths) and avoids C-quoting special or non-ASCII paths.
     let mut fields = text.split('\0');
     while let Some(record) = fields.next() {
         if record.is_empty() {
@@ -2190,7 +2090,6 @@ fn add_numstat_map(text: &str, files: &mut HashMap<String, FileAcc>) {
 }
 
 fn add_name_status(text: &str, statuses: &mut HashMap<String, &'static str>) {
-    // `--no-renames -z` is `status <NUL> path <NUL>`, repeated.
     let mut fields = text.split('\0');
     while let Some(code) = fields.next() {
         if code.is_empty() {
@@ -2417,8 +2316,6 @@ impl GitBlameLine {
     }
 }
 
-/// Attribution for one working-tree line, blamed from HEAD unless `rev` names
-/// another commit (diff views blame the base tree so deleted lines resolve).
 #[tauri::command]
 pub async fn git_blame_line(
     cwd: String,
@@ -2433,7 +2330,6 @@ pub async fn git_blame_line(
     .map_err(|e| e.to_string())?
 }
 
-/// Object IDs are 40 hex characters for SHA-1 repositories and 64 for SHA-256.
 fn blame_sha(value: &str) -> Option<&str> {
     (40..=64)
         .contains(&value.len())
@@ -2455,7 +2351,6 @@ fn parse_blame_porcelain(stdout: &str) -> Option<GitBlameLine> {
         if line.starts_with('\t') {
             break;
         }
-        // `author-mail` shares the `author ` prefix order trap: read it first.
         if let Some(value) = line.strip_prefix("author-mail ") {
             author_email = value.trim().trim_matches(['<', '>']).to_string();
         } else if let Some(value) = line.strip_prefix("author-time ") {
@@ -2481,8 +2376,6 @@ fn parse_blame_porcelain(stdout: &str) -> Option<GitBlameLine> {
     })
 }
 
-/// A dirty line, an untracked file, and a repository without commits all have
-/// no history yet; git reports each as a missing path or ref.
 fn blame_reports_missing_history(stderr: &str) -> bool {
     let text = stderr.to_lowercase();
     text.contains("no such path") || text.contains("no such ref")
@@ -2490,9 +2383,8 @@ fn blame_reports_missing_history(stderr: &str) -> bool {
 
 fn resolve_commit_rev(root: &Path, rev: &str) -> Result<String, String> {
     let spec = format!("{rev}^{{commit}}");
-    // The revision comes from the client; resolve it to an object ID before it
-    // reaches a blame or diff command line, where an option-like value would
-    // parse as a flag rather than a revision.
+    // EXTERNAL(Git): `git blame` and `git diff` treat option-like revision strings as CLI
+    // flags, so untrusted revisions must be resolved to object IDs first.
     git_stdout(
         root,
         &[
@@ -2566,8 +2458,6 @@ fn git_blame_line_for(
         .ok_or_else(|| "git blame returned no attribution for this line.".into())
 }
 
-/// Tips for the Graph filter: current HEAD, its upstream, and
-/// the repo default branch. Omits `refs/stash` and unmerged local branches.
 fn git_history_tips(root: &Path) -> Vec<String> {
     let mut tips = vec!["HEAD".to_string()];
     if git_stdout(root, &["rev-parse", "--abbrev-ref", "@{upstream}"]).is_some() {
@@ -3065,8 +2955,6 @@ fn git_locate_file(path: &Path) -> Result<Option<GitFileLocation>, String> {
     while !parent.is_dir() {
         parent = parent.parent().ok_or("File has no existing parent")?;
     }
-    // Canonicalize parents rather than the file: deleted files still have a
-    // location, and a tracked symlink belongs to the checkout holding the link.
     let directory = canonical_path(parent).map_err(|e| e.to_string())?;
     let actual = directory.join(path.strip_prefix(parent).map_err(|e| e.to_string())?);
     let output = git_cmd()
@@ -3088,14 +2976,11 @@ fn git_locate_file(path: &Path) -> Result<Option<GitFileLocation>, String> {
     let repo = canonical_path(top).map_err(|e| e.to_string())?;
     let relative = actual.strip_prefix(&repo).map_err(|e| e.to_string())?;
     Ok(Some(GitFileLocation {
-        // Git supplies a usable Windows path without canonicalize's verbatim prefix.
         root: path_to_js(top),
         relative: path_to_js(relative),
     }))
 }
 
-/// A selection names literal files in exactly one checkout, never a directory
-/// or a pathspec that can widen the commit to other files or repositories.
 fn git_selected_paths(root: &Path, paths: &[String]) -> Result<Vec<String>, String> {
     if paths.is_empty() {
         return Err("Select at least one file".into());
@@ -3169,9 +3054,8 @@ fn git_commit_selected_for(root: &Path, message: &str, paths: &[String]) -> Resu
     if add.len() > 4 {
         git_checked(root, &add)?;
     }
-    // --only takes the chosen working-tree files and preserves every other
-    // staged entry. Add existing files to make new files eligible for --only;
-    // already-staged deletions no longer match `git add` but do match `commit`.
+    // EXTERNAL(Git): `git commit --only` rejects untracked files unless added first, whereas
+    // already-staged deletions cannot be passed to `git add` but work with `commit`.
     let mut args = vec![
         "--literal-pathspecs",
         "commit",
@@ -3262,7 +3146,6 @@ fn git_commit_args(root: &Path, message: &str, extra: &[&str]) -> Result<(), Str
     git_checked(root, &args).map_err(with_signing_hint)
 }
 
-/// Explain why signing fails here when the same commit works in a terminal.
 fn with_signing_hint(error: String) -> String {
     if !error.contains("failed to sign") && !error.contains("ssh-keygen") {
         return error;
@@ -3510,12 +3393,8 @@ fn git_github_pr_action_for(
 ) -> Result<GitHubPrActionResult, String> {
     let args = github_pr_action_args(repo, number, action)?;
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    // The mutation is the fallible part. Its exit status confirms the action
-    // ran; what it printed is the only place a merge-queue handover is visible.
     let answer = gh_run(root, &refs, true)?;
     let outcome = github_merge_outcome(&answer);
-    // The read is best effort on purpose: reporting a merge as failed because
-    // the follow-up could not be read is how a user merges a pull request twice.
     match git_github_work_item_for(root, repo, "pr", number) {
         Ok(item) => Ok(GitHubPrActionResult {
             acknowledged: true,
@@ -3532,7 +3411,6 @@ fn git_github_pr_action_for(
     }
 }
 
-/// Whether a merge happened now or was handed to GitHub's merge queue.
 fn github_merge_outcome(answer: &str) -> Option<String> {
     let lower = answer.to_ascii_lowercase();
     if lower.contains("queued for merging")
@@ -4470,9 +4348,8 @@ fn github_pr_check_from_row(row: GitHubStatusCheckRow) -> GitHubPrCheck {
     }
 }
 
-/// An unfinished CheckRun reports its execution state instead of a stale
-/// conclusion. Only a completed or entirely missing status trusts the
-/// conclusion; any other nonempty status stays unknown.
+// EXTERNAL(GitHub API): GitHub CheckRuns can retain a stale `conclusion` while re-running, so
+// `conclusion` is only valid when `status` is completed or absent.
 fn github_check_state(status: &str, conclusion: &str) -> String {
     match status.trim().to_ascii_uppercase().as_str() {
         "QUEUED" | "IN_PROGRESS" | "PENDING" | "WAITING" | "REQUESTED" => {
@@ -4823,12 +4700,9 @@ struct GitHubRateLimitBackoff {
     error: String,
 }
 
-// Shared by all webviews, including background Inbox and PR checks requests.
 static GITHUB_RATE_LIMIT_BACKOFF: Mutex<Option<GitHubRateLimitBackoff>> = Mutex::new(None);
 
 fn gh_run(root: &Path, args: &[&str], allow_empty: bool) -> Result<String, String> {
-    // The backoff below matches on the CLI's own words, so it sees the raw
-    // failure; what leaves here names the cause and the fix.
     gh_with_backoff(
         &GITHUB_RATE_LIMIT_BACKOFF,
         args,
@@ -4870,8 +4744,6 @@ fn gh_with_backoff(
     if !primary && !secondary {
         return result;
     }
-    // Stop other requests immediately and resolve the reset once. If GitHub
-    // cannot return it, retry after a minute rather than hammering the API.
     if let Ok(mut slot) = backoff.lock() {
         if github_rate_limit_error(&mut slot, SystemTime::now()).is_some() {
             return result;
@@ -4884,8 +4756,8 @@ fn gh_with_backoff(
         return result;
     }
     if primary && message.contains("graphql") {
-        // The REST /rate_limit endpoint can disagree with the live GraphQL
-        // quota. Query the same resource that reported the exhausted budget.
+        // EXTERNAL(GitHub API): GitHub's REST `/rate_limit` endpoint can disagree with the live
+        // GraphQL quota, so reset times must be queried from the GraphQL resource itself.
         let reset = run(
             &[
                 "api",
@@ -4991,9 +4863,8 @@ pub(crate) fn resolve_repo_path(root: &Path, relative: &str) -> Result<String, S
     Ok(relative)
 }
 
-/// Any git can start a filter: in an LFS repo `status`, `diff`, `add`, and
-/// checkouts all run `git-lfs`, which a Finder launch's bare PATH lacks. The
-/// cached search path finds it without waiting on the login shell.
+// EXTERNAL(macOS): macOS Finder-launched apps inherit a minimal `PATH` lacking Homebrew and
+// `git-lfs`, causing git filter invocations to fail unless augmented.
 fn git_cmd() -> Command {
     let mut cmd = Command::new("git");
     crate::background_work::configure_child(&mut cmd, true);
@@ -5009,7 +4880,6 @@ fn git_cmd_for_args_with_path(args: &[&str], gui_path: impl FnOnce() -> String) 
         args.first().copied(),
         Some("commit" | "push" | "pull" | "fetch" | "clone")
     ) {
-        // Signers, hooks, and credential helpers may only be on the login-shell PATH.
         cmd.env("PATH", gui_path());
     }
     cmd
@@ -5070,18 +4940,6 @@ fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
     None
 }
 
-/// Queued 8 KiB chunks allowed between the git reader and the consumer.
-///
-/// `max_bytes` caps the buffer being built, not what the reader can run ahead:
-/// with an unbounded channel a slow or descheduled consumer lets the reader
-/// queue output with no limit at all. A small bound instead lets git's own
-/// stdout pipe (16 KiB on macOS, 64 KiB on Linux) fill and stall the child, so
-/// a read now holds `max_bytes` plus this queue, one scratch chunk, and the
-/// kernel's pipe — not `max_bytes` alone.
-///
-/// Cancelling is unaffected: the receiver is dropped on return, which unblocks
-/// a reader parked in `send`. A reader parked in `read` instead is a different
-/// case, and `stop` explains why that one is left detached.
 const GIT_OUTPUT_QUEUE_CHUNKS: usize = 16;
 
 pub(crate) fn git_output_capped(
@@ -5141,9 +4999,8 @@ pub(crate) fn git_output_capped(
     let stop = |child: &mut std::process::Child, reader: &mut Option<thread::JoinHandle<()>>| {
         let _ = child.kill();
         let _ = child.wait();
-        // Dropping the handle detaches the reader. A killed git process can leave
-        // a shell descendant holding the pipe, so joining here would re-block the
-        // cancelled search until that unrelated descendant exits.
+        // EXTERNAL(POSIX): Killing `git` can leave a child shell or filter descendant holding
+        // the stdout pipe open, so joining the reader thread would hang on a cancelled run.
         reader.take();
     };
 
@@ -5538,13 +5395,6 @@ fn file_name(path: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// When a file walk should stop early.
-///
-/// The flag variant is what a search uses. `AfterEntries` exists so the
-/// per-entry check can be tested without a thread and a sleep: setting the flag
-/// from outside only proves the walk stops *somewhere*, which the up-front
-/// check would satisfy on its own, and timing a real cancellation is flaky on
-/// loaded CI.
 #[derive(Clone, Copy)]
 enum WalkStop<'a> {
     Never,
@@ -5675,11 +5525,8 @@ fn path_has_skipped_dir(relative: &str) -> bool {
         .any(skip_walk_dir_name)
 }
 
-/// Directories the OS guards behind a consent prompt. macOS pops "would like to
-/// access data from other apps" the first time a process reads another app's
-/// container, and the grant is per-folder — so a walk that brushes past a few of
-/// them prompts again on every launch. Nothing in here is a user project, so the
-/// indexer treats them as if they did not exist.
+// EXTERNAL(macOS): Reading another app's macOS container directory triggers persistent
+// per-folder TCC consent prompts on launch.
 fn is_private_dir(path: &Path) -> bool {
     if path.extension().is_some_and(|ext| ext == "app") {
         return true;
@@ -5699,9 +5546,6 @@ fn is_private_dir(path: &Path) -> bool {
         .any(|guarded| path == guarded.as_path())
 }
 
-/// Roots too broad to index. Walking a home or volume root is never useful for
-/// Quick Open — it buries project files under tens of thousands of dotfiles and
-/// caches — and it is the one thing guaranteed to reach a private dir.
 fn is_indexable_root(root: &Path) -> bool {
     if is_private_dir(root) {
         return false;
@@ -5764,8 +5608,6 @@ fn already_exists(label: &str) -> String {
     )
 }
 
-/// Create a file or folder under `parent`. `name` may contain `/` or `\` to
-/// nest. Returns the created path.
 #[tauri::command(async)]
 pub fn create_path(parent: String, name: String, is_dir: bool) -> Result<String, String> {
     let parent_dir = expand_home(&parent);
@@ -5815,8 +5657,8 @@ pub(crate) fn expand_home(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// Canonicalize a path without the Windows verbatim prefix (`\\?\`) that
-/// Git and other command-line tools reject.
+// EXTERNAL(Windows / Git): Windows canonicalize adds a `\\?\` verbatim prefix that Git and
+// other CLI tools reject.
 pub(crate) fn canonical_path(path: &Path) -> std::io::Result<PathBuf> {
     let canonical = std::fs::canonicalize(path)?;
     Ok(strip_windows_verbatim(canonical))
@@ -5851,8 +5693,6 @@ fn preserves_unix_backslash_filenames() {
     assert_eq!(expand_home(r"~\literal"), PathBuf::from(r"~\literal"));
 }
 
-/// Name-only `.gitignore` subset for directories outside a git repository.
-/// Inside a repository `git check-ignore` is the source of truth.
 struct Ignore {
     exact: HashSet<String>,
     suffixes: Vec<String>,
@@ -5903,7 +5743,6 @@ fn project_root(start: &Path) -> PathBuf {
     }
 }
 
-/// Clone `url` into `parent`/`<repo-name>` and return the new directory.
 #[tauri::command]
 pub async fn clone_repo(url: String, parent: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || clone_repo_sync(&url, &parent))
@@ -5965,7 +5804,6 @@ fn git_url_repo_name(url: &str) -> Option<String> {
     Some(name.to_string())
 }
 
-/// First few lines of a text file for tool previews.
 #[tauri::command(async)]
 pub fn read_file_preview(
     path: String,
@@ -6022,7 +5860,6 @@ fn file_mtime_ms(meta: &std::fs::Metadata) -> Option<u64> {
         .map(|d| d.as_millis() as u64)
 }
 
-/// Metadata only — used to notice disk changes on currently open editors.
 #[tauri::command(async)]
 pub fn stat_files(paths: Vec<String>) -> Result<Vec<FileMtime>, String> {
     if paths.len() > MAX_STAT_FILES {
@@ -6050,7 +5887,6 @@ pub struct PathInfo {
     pub is_dir: bool,
 }
 
-/// Metadata for files the composer is attaching (picker, drop, paste).
 #[tauri::command(async)]
 pub fn inspect_paths(paths: Vec<String>) -> Vec<PathInfo> {
     paths
@@ -6075,7 +5911,6 @@ fn inspect_path_sync(path: &str) -> Option<PathInfo> {
     })
 }
 
-/// Base64-encode a file so vision images can be sent inline over ACP.
 #[tauri::command]
 pub async fn read_file_base64(path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || read_file_base64_sync(&path))
@@ -6102,15 +5937,10 @@ fn read_file_base64_sync(path: &str) -> Result<String, String> {
     ))
 }
 
-/// Video containers the chat can stream; mirrors `VIDEO_MIME_TYPES` in the UI.
 const STREAMABLE_VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "webm", "ogv", "avi", "mkv", "mpg", "mpeg", "3gp", "3g2",
 ];
 
-/// Let the asset protocol serve one local video, so a chat can stream it with
-/// range requests instead of reading the whole file into memory. Only that
-/// file, and only a video container, joins the scope. Returns the canonical
-/// path the caller should load.
 #[tauri::command]
 pub fn allow_video_stream(app: AppHandle, path: String) -> Result<String, String> {
     let path = expand_home(&path)
@@ -6132,11 +5962,6 @@ fn is_streamable_video(path: &std::path::Path) -> bool {
         .is_some_and(|ext| STREAMABLE_VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-/// Read a file as raw bytes for the image viewer.
-///
-/// Returns an `ipc::Response`, which reaches the webview as an ArrayBuffer, so
-/// previews skip the 33% base64 inflation that inline attachments pay. The
-/// caller decides what the bytes are by sniffing them; this only guards size.
 #[tauri::command]
 pub async fn read_binary_file(path: String) -> Result<tauri::ipc::Response, String> {
     let bytes = tauri::async_runtime::spawn_blocking(move || read_binary_file_sync(&path))
@@ -6160,12 +5985,6 @@ fn read_binary_file_sync(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Read an image that a Markdown document in a project shows.
-///
-/// The document is untrusted, so `path` must be relative to `root` and the
-/// file must resolve inside it with symlinks followed: a README cannot pull in
-/// a file from elsewhere on disk. The caller sniffs the bytes, as for
-/// `read_binary_file`.
 #[tauri::command]
 pub async fn read_project_image(
     root: String,
@@ -6220,7 +6039,6 @@ fn read_project_image_sync(root: &Path, path: &Path) -> Result<Vec<u8>, String> 
     Ok(bytes)
 }
 
-/// Persist a pasted blob so non-image attachments have a real path.
 #[tauri::command]
 pub async fn write_attachment(name: String, data: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || write_attachment_sync(&name, &data))
@@ -6249,8 +6067,6 @@ fn write_attachment_sync(name: &str, data: &str) -> Result<String, String> {
         stamp,
         safe_attachment_name(name)
     ));
-    // A pasted screenshot can be a picture of whatever was on screen, so keep
-    // it owner-only rather than at the umask default of 0644 in a shared /tmp.
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -6385,7 +6201,6 @@ fn safe_attachment_name(name: &str) -> String {
     }
 }
 
-/// Read a reasonably sized UTF-8 file for the editor.
 #[tauri::command]
 pub async fn read_text_file(path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || read_text_file_sync(&path))
@@ -6413,8 +6228,6 @@ fn read_text_file_sync(path: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "File is not valid UTF-8.".into())
 }
 
-/// A path a paired phone named under a project's working copy, refused when it
-/// resolves outside it, through `..` or a symlink alike.
 fn inside_root(root: &str, relative: &str) -> Result<PathBuf, String> {
     let root = expand_home(root)
         .canonicalize()
@@ -6429,8 +6242,6 @@ fn inside_root(root: &str, relative: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// A folder in a project's working copy, for the phone's file browser. Hides
-/// the repository's own `.git`.
 #[tauri::command(async)]
 pub fn mobile_list_dir(root: String, relative: String) -> Result<Vec<DirEntry>, String> {
     let dir = inside_root(&root, &relative)?;
@@ -6440,7 +6251,6 @@ pub fn mobile_list_dir(root: String, relative: String) -> Result<Vec<DirEntry>, 
         .collect())
 }
 
-/// A text file in a project's working copy, for the phone's file browser.
 #[tauri::command]
 pub async fn mobile_read_text_file(root: String, relative: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -6450,7 +6260,6 @@ pub async fn mobile_read_text_file(root: String, relative: String) -> Result<Str
     .map_err(|e| e.to_string())?
 }
 
-/// Atomically replace a text file from a temporary file in the same directory.
 #[tauri::command]
 pub async fn write_text_file(
     path: String,
@@ -6671,7 +6480,6 @@ fn rename_path_sync(path: &str, name: &str) -> Result<String, String> {
     Ok(dest.to_string_lossy().into_owned())
 }
 
-/// Rename `path` to `name` (relative to the current parent; `/` nests).
 #[tauri::command]
 pub async fn rename_path(path: String, name: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || rename_path_sync(&path, &name))
@@ -6765,8 +6573,8 @@ pub async fn move_path(from: String, dest_parent: String) -> Result<String, Stri
 
 #[tauri::command]
 pub async fn reveal_path(path: String) -> Result<(), String> {
-    // On Linux `xdg-open` can stay alive until the file manager window closes;
-    // waiting on it from the main thread hangs the UI.
+    // EXTERNAL(Linux): On Linux, `xdg-open` can remain alive until the file manager window
+    // closes, blocking the caller if awaited synchronously.
     tauri::async_runtime::spawn_blocking(move || reveal_path_sync(&path))
         .await
         .map_err(|e| e.to_string())?
@@ -6793,11 +6601,12 @@ fn reveal_path_sync(path: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        // explorer.exe returns 1 even when it opened the folder.
+        // EXTERNAL(Windows): Windows `explorer.exe` exits with status code `1` even when it
+        // successfully opens the target folder.
         let path_str = path.to_string_lossy().replace('/', "\\");
-        // `.arg` would wrap the whole `/select,...` switch in quotes when the
-        // path has spaces; explorer ignores a quoted switch and opens its
-        // default folder instead. Only the path itself may be quoted.
+        // EXTERNAL(Windows): Rust `Command::arg` quotes the entire `/select,<path>` switch when
+        // `<path>` contains spaces, causing `explorer.exe` to ignore it; only the path itself
+        // may be quoted.
         Command::new("explorer")
             .raw_arg(format!("/select,\"{path_str}\""))
             .spawn()
@@ -6823,8 +6632,8 @@ fn reveal_path_sync(path: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn open_path_with_default_app(path: String) -> Result<(), String> {
-    // The Tauri opener command needs a static path scope, and its detached
-    // launcher cannot report a failing `open` process back to the UI.
+    // EXTERNAL(Tauri): Tauri's opener plugin requires a static path scope and spawns detached
+    // so failures from `open` cannot be reported back to the UI.
     tauri::async_runtime::spawn_blocking(move || {
         let path = expand_home(&path);
         if !path.is_absolute() {
@@ -7518,7 +7327,6 @@ mod tests {
 
         let cancel = AtomicBool::new(true);
         assert!(walk_project_files(&dir.0, WalkStop::Flag(&cancel)).is_empty());
-        // The same walk when nothing is cancelled must still see every file.
         let live = AtomicBool::new(false);
         assert_eq!(walk_project_files(&dir.0, WalkStop::Flag(&live)).len(), 64);
     }
@@ -7526,19 +7334,12 @@ mod tests {
     #[test]
     fn walk_stops_between_entries_not_only_before_the_first_directory() {
         let dir = tmp("index-walk-midway");
-        // Flat, so the entries the walk accepts are files: a tree of
-        // directories would be pushed, not collected, and stopping midway would
-        // still look empty.
         for index in 0..64 {
             std::fs::write(dir.0.join(format!("file{index}.ts")), "x\n").unwrap();
         }
         let all = walk_project_files(&dir.0, WalkStop::Never);
         assert_eq!(all.len(), 64);
 
-        // Stopping partway through the first directory's entries is the only
-        // outcome that distinguishes the per-entry check from the up-front one:
-        // no up-front check yields all 64, a check that fires on the first
-        // directory yields 0.
         let midway = walk_project_files(&dir.0, WalkStop::AfterEntries(5));
         assert!(
             !midway.is_empty() && midway.len() < all.len(),
@@ -7755,22 +7556,22 @@ mod tests {
         }
         let cancel = AtomicBool::new(true);
         assert!(
-            git_ls_files(&dir.0, Some(&cancel)).is_none(),
+            matches!(
+                git_ls_files(&dir.0, Some(&cancel)),
+                GitLsFilesOutcome::Cancelled
+            ),
             "cancelled ls-files must not look like a missing git index"
         );
-        // The walk still sees the file, so falling through after a cancelled
-        // `git_ls_files` would reintroduce the listing the cancel was meant
-        // to drop.
         assert!(walk_project_files(&dir.0, WalkStop::Never)
             .iter()
             .any(|file| file.relative == "tracked.ts"));
         let files =
             list_project_files_sync_cancellable(&dir.0.to_string_lossy(), Some(&cancel)).unwrap();
         assert!(files.is_empty());
-        assert!(git_ls_files(&dir.0, None)
-            .unwrap()
-            .iter()
-            .any(|file| file.relative == "tracked.ts"));
+        assert!(matches!(
+            git_ls_files(&dir.0, None),
+            GitLsFilesOutcome::Listed(files) if files.iter().any(|file| file.relative == "tracked.ts")
+        ));
     }
 
     fn init_git(dir: &Path, branch: &str, origin: Option<&str>) -> bool {
@@ -7893,7 +7694,6 @@ mod tests {
             git_stdout(&repo.0, &["diff", "--cached", "--name-only"]).as_deref(),
             Some("other.txt")
         );
-        // The existing whole-index workflow remains available to other panels.
         git_commit_for(&repo.0, "Remaining staged work").unwrap();
         assert_eq!(
             git_stdout(&repo.0, &["show", "HEAD:other.txt"]).as_deref(),
@@ -8108,7 +7908,6 @@ mod tests {
         std::fs::write(dir.0.join(".gitignore"), "ignored.txt\n").unwrap();
 
         let stats = git_diff_stats_for(&dir.0);
-        // a.txt: -beta +delta; new.txt: +2; .gitignore: +1 untracked
         assert_eq!(stats.files, 3);
         assert_eq!(stats.additions, 4);
         assert_eq!(stats.deletions, 1);
@@ -8168,7 +7967,6 @@ mod tests {
         if !init_git_commit(&dir.0, &[("한글.md", "before\n"), ("my file.txt", "one\n")]) {
             return;
         }
-        // Default quoting would otherwise hand the Changes view a C-escaped name.
         assert!(git(&dir.0, &["config", "core.quotePath", "true"]));
         std::fs::write(dir.0.join("한글.md"), "before\nafter\n").unwrap();
         std::fs::write(dir.0.join("my file.txt"), "one\ntwo\n").unwrap();
@@ -8209,7 +8007,8 @@ mod tests {
         std::fs::write(workspace.join("file.txt"), "staged\n").unwrap();
         assert!(git(&dir.0, &["add", "--", "sub/file.txt"]));
         std::fs::write(workspace.join("second.txt"), "unstaged\n").unwrap();
-        // Without --relative this collides with the tracked sub/file.txt key.
+        // EXTERNAL(Git): Without --relative, git status/ls-files paths are repository-relative
+        // and collide with subdirectory keys.
         std::fs::write(workspace.join("sub/file.txt"), "untracked\n").unwrap();
 
         let changes = git_diff_files_for(&workspace);
@@ -10284,11 +10083,6 @@ mod tests {
     #[test]
     fn git_output_capped_keeps_queued_chunks_complete_and_ordered() {
         let dir = tmp("git-output-bounded-queue");
-        // ~200 KiB, comfortably past the 128 KiB the reader queue can hold, so
-        // the reader is guaranteed to park in `send` while the consumer is
-        // behind. Every other cap test here uses a cap below a single 8 KiB
-        // chunk, which never fills one queue slot and so cannot catch a lost,
-        // duplicated, or reordered chunk.
         let body: String = (0..12_000).map(|index| format!("line {index}\n")).collect();
         if !init_git_commit(&dir.0, &[("many.txt", &body)]) {
             return;
@@ -10299,7 +10093,6 @@ mod tests {
         assert!(!truncated);
         assert_eq!(full, body.as_bytes(), "queued chunks lost or reordered");
 
-        // Spans several chunks and lands mid-line.
         let (capped, truncated) =
             git_output_capped(&dir.0, &["show", ":many.txt"], 24_576, None).unwrap();
         assert!(truncated);
@@ -10336,7 +10129,6 @@ mod tests {
         std::env::split_paths(path).collect()
     }
 
-    /// git-lfs and other filters live in Homebrew dirs a Finder launch lacks.
     #[test]
     fn read_only_git_cmd_path_adds_fixed_dirs_to_inherited_path() {
         let path = git_cmd_path(&git_cmd());

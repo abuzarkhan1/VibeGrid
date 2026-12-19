@@ -1,21 +1,10 @@
-//! Files the app writes on a conversation's behalf, such as pasted images, live
-//! beside the database in `<database>.threads/<session>/` so deleting the conversation removes them.
-//! Files the user attached from elsewhere on disk are only referenced, never
-//! copied here, and never deleted.
-//!
-//! Older builds used a shared `threads/` directory. It is deliberately left
-//! intact, even on deletion: another database or backup may reference its files.
-//! Legacy files require manual cleanup after all references are no longer needed.
 use super::Store;
 use std::path::{Path, PathBuf};
 
 const ATTACHMENTS: &str = "attachments";
 const REMOTE_PREFIX: &str = "remote:";
-/// Encoded names start with this so they never collide with a plain id.
 const ENCODED_PREFIX: &str = "x-";
 
-/// Folder name for a persisted session id. Plain ids are used verbatim; ids
-/// with path-unsafe characters, such as remote ids, are hex-encoded.
 fn folder_name(id: &str) -> String {
     let plain = !id.is_empty()
         && !id.starts_with('.')
@@ -47,14 +36,12 @@ fn session_id(folder: &str) -> Option<String> {
 
 impl Store {
     fn threads_root(&self) -> Option<PathBuf> {
-        // The old shared `threads` directory has no database ownership; leave it intact.
         self.data_dir()?;
         let path = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
         let mut root = path.into_os_string();
         root.push(".threads");
         Some(root.into())
     }
-    /// The conversation's own folder, or `None` for in-memory stores.
     pub fn thread_dir(&self, id: i64) -> Result<Option<PathBuf>, String> {
         let Some(root) = self.threads_root() else {
             return Ok(None);
@@ -63,13 +50,9 @@ impl Store {
             root.join(folder_name(&self.persisted_session_id(id)?)),
         ))
     }
-    /// Where pasted images and other app-made attachments for `id` are written.
     pub fn thread_attachments_dir(&self, id: i64) -> Result<Option<PathBuf>, String> {
         Ok(self.thread_dir(id)?.map(|dir| dir.join(ATTACHMENTS)))
     }
-    /// Moves files from `staging` into the conversation's attachment folder and
-    /// returns the updated paths. Only app-created files contained in `staging`
-    /// are moved; other paths are returned unchanged.
     pub fn adopt_attachments(
         &self,
         id: i64,
@@ -99,7 +82,9 @@ impl Store {
                 }
                 let target = dir.join(name);
                 if std::fs::rename(&path, &target).is_err() {
-                    // Staging may be on another volume.
+                    // EXTERNAL(POSIX): OS rename fails across different volumes/filesystems
+                    // (`EXDEV`), so moving files out of staging requires copying and removing
+                    // the original.
                     std::fs::copy(&path, &target).map_err(|e| e.to_string())?;
                     let _ = std::fs::remove_file(&path);
                 }
@@ -107,9 +92,6 @@ impl Store {
             })
             .collect()
     }
-    /// Removes folders whose conversation no longer exists, for example after a
-    /// crash between deleting the conversation and its folder, or a deletion by
-    /// another app sharing this database. Returns how many were removed.
     pub fn sweep_thread_dirs(&self) -> Result<usize, String> {
         if self.shared.is_some() && self.shared_writable().is_err() {
             return Ok(0);
@@ -130,7 +112,6 @@ impl Store {
             let Some(id) = entry.file_name().to_str().and_then(session_id) else {
                 continue;
             };
-            // Remote sessions are not listed locally; leave them alone.
             if id.starts_with(REMOTE_PREFIX) || self.session_row_exists(&id)? {
                 continue;
             }
@@ -149,7 +130,6 @@ impl Store {
                     "SELECT EXISTS(SELECT 1 FROM native_sessions WHERE id=?1)",
                     &id,
                 ),
-                // Not a native id; keep the folder rather than guess.
                 Err(_) => return Ok(true),
             }
         };
@@ -164,7 +144,6 @@ pub(super) fn remove_dir(dir: Option<PathBuf>) {
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            // The startup sweep retries anything left behind.
             Err(e) => eprintln!("Could not remove {}: {e}", dir.display()),
         }
     }

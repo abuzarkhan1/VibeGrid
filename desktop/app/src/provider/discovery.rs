@@ -1,5 +1,5 @@
-//! Some unrelated programs also install `pi`, `omp`, `fx` or `grok`. As in the
-//! legacy binary resolver, verify their CLI contract before marking them installed.
+// EXTERNAL(Provider CLIs): Unrelated programs also install `pi`, `omp`, `fx`, and `grok`
+// binaries, so discovery must verify their CLI contract before marking them installed.
 use super::*;
 use std::sync::OnceLock;
 type IdentityCache = HashMap<(Kind, PathBuf), Option<std::time::SystemTime>>;
@@ -9,8 +9,8 @@ pub(super) fn matches(kind: Kind, path: &Path) -> bool {
             return false;
         }
         if path.file_stem().is_some_and(|name| name == "agent") {
-            // Inspect only one symlink hop, as in the Tauri resolver. Never
-            // mistake Grok's unrelated `agent` shim for Cursor.
+            // EXTERNAL(Cursor / Grok CLI): Grok installs an unrelated `agent` shim, so
+            // discovery checks one symlink hop to avoid mistaking Grok for Cursor.
             return std::fs::read_link(path).ok().is_some_and(|target| {
                 target
                     .to_string_lossy()

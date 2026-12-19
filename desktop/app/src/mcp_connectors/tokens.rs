@@ -1,7 +1,3 @@
-//! OAuth token material lives in the OS keyring, one entry per connector.
-//! `TokenBundle` has a hand-written `Debug` so a stray `{:?}` cannot print a
-//! live secret; hosts pass the bundle around opaquely through `TokenStore`.
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -19,13 +15,11 @@ pub struct TokenBundle {
     pub client_id: String,
     #[serde(default)]
     pub client_secret: Option<String>,
-    /// The MCP endpoint this token is bound to (RFC 8707 `resource`).
     pub resource: String,
     #[serde(default)]
     pub scopes: Vec<String>,
     #[serde(default)]
     pub issuer: Option<String>,
-    /// RFC 7009 endpoint, used once at disconnect (best effort).
     #[serde(default)]
     pub revocation_endpoint: Option<String>,
     #[serde(default)]

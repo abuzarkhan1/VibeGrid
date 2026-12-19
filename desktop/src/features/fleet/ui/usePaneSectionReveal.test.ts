@@ -85,8 +85,6 @@ it("does not restart while the picker is shown", async () => {
       vi.advanceTimersByTime(PANES_REVEAL_DELAY_MS);
     });
     expect(latest).toBe(true);
-    // Picking a different harness keeps the section mounted and ready —
-    // no timers pending, so no beat replay is possible.
     await render(true);
     expect(latest).toBe(true);
     await act(async () => {

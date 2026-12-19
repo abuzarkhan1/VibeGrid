@@ -43,7 +43,6 @@ describe("Mono reactions", () => {
     expect(shown.map((block) => block.id)).toEqual(["a", "r1", "b"]);
     expect(shown[2]).toMatchObject({ id: "b", monoReaction: "👍" });
     expect(shown[0]).toBe(blocks[0]);
-    // The same input gives the same blocks, so turn caches hold.
     expect(vibeReactionBlocks(blocks)).toBe(shown);
     expect(vibeReactionBlocks([...blocks])[2]).toBe(shown[2]);
   });
@@ -73,7 +72,6 @@ describe("Mono reactions", () => {
     expect(
       vibeReactionBlocks([user("a"), reply("r", "Sure", { streaming: true })]),
     ).toHaveLength(2);
-    // Once finished, a malformed tag is shown as written.
     expect(
       vibeReactionBlocks([user("a"), reply("r", "<reaction>👍")]),
     ).toHaveLength(2);

@@ -26,7 +26,6 @@ export function escapeGoalText(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-/** Paused and terminal goals stay saved but are withheld from auto-continue. */
 export function activeSessionGoal(
   goal: SessionGoal | null | undefined,
 ): SessionGoal | null {
@@ -76,10 +75,6 @@ export function goalInputError(value: string): string | null {
 
 export type GoalTurnDecision = "continue" | "pause" | "none";
 
-/**
- * What a finished turn means for its goal. A queued message already continues
- * the session, and an explicit stop pauses through `onStop` instead.
- */
 export function goalTurnDecision(input: {
   goal: SessionGoal | null | undefined;
   outcome: "completed" | "failed" | "cancelled";
@@ -93,9 +88,6 @@ export function goalTurnDecision(input: {
   if (goal.pausedAt != null) return "none";
   return queued > 0 ? "none" : "continue";
 }
-
-// The agent can end the loop through goals.signal. This local budget remains
-// a fallback when that signal never arrives, so automatic work cannot run forever.
 
 export const GOAL_CONTINUATION_BUDGET = 20;
 const BUDGET_STORAGE_KEY = "vibegrid.goalContinuations.v1";
@@ -122,11 +114,9 @@ function saveBudgets(map: BudgetMap): void {
   try {
     localStorage.setItem(BUDGET_STORAGE_KEY, JSON.stringify(map));
   } catch {
-    /* storage unavailable */
   }
 }
 
-/** Increments the automatic-continuation counter; returns the count used. */
 export function noteGoalContinuation(sessionId: string): number {
   const map = loadBudgets();
   const next = (map[sessionId] ?? 0) + 1;
@@ -135,7 +125,6 @@ export function noteGoalContinuation(sessionId: string): number {
   return next;
 }
 
-/** A user send, a resume, or a new goal gives the loop a fresh budget. */
 export function resetGoalContinuations(sessionId: string): void {
   const map = loadBudgets();
   if (!(sessionId in map)) return;
@@ -143,18 +132,12 @@ export function resetGoalContinuations(sessionId: string): void {
   saveBudgets(map);
 }
 
-/**
- * Whether a submit buys a fresh budget. A queued human message is still human
- * input and renews; an automatic continuation is the loop feeding itself and
- * must never renew, or the cap below can never be reached.
- */
 export function renewsGoalBudget(
   options: { goalContinuation?: boolean } | undefined,
 ): boolean {
   return options?.goalContinuation !== true;
 }
 
-/** The budget is spent once the count passes it; the next turn must not run. */
 export function goalBudgetExhausted(count: number): boolean {
   return count > GOAL_CONTINUATION_BUDGET;
 }
@@ -194,7 +177,6 @@ function boundVerificationText(
   return `${trimmed.slice(0, max)}\n[truncated]`;
 }
 
-/** Compact recent transcript lines for the isolated goal verifier. */
 export function goalConversationSummary(
   blocks: Array<{ role: string; text?: string }>,
 ): string {
@@ -218,12 +200,10 @@ export function goalConversationSummary(
   }
   const joined = lines.join("\n");
   if (joined.length <= VERIFICATION_SECTION_MAX) return joined;
-  // Keep the most recent turns when the transcript summary exceeds its budget.
   const prefix = "[truncated]\n";
   return `${prefix}${joined.slice(joined.length - (VERIFICATION_SECTION_MAX - prefix.length))}`;
 }
 
-/** Bounded summary of uncommitted changes for the verifier prompt. */
 export function goalDiffSummary(
   index:
     | {
@@ -256,7 +236,6 @@ export function goalDiffSummary(
   return boundVerificationText(lines.join("\n"));
 }
 
-/** Compact added/removed line summary for changed files (bounded per file). */
 export function goalPatchSummary(
   files: Array<{
     relative: string;
@@ -356,7 +335,6 @@ function tryParseObject(value: string): Record<string, unknown> | null {
   }
 }
 
-/** Extract a balanced JSON object starting at `start`, respecting strings. */
 function extractJsonObjectAt(text: string, start: number): string | null {
   let depth = 0;
   let inString = false;
@@ -398,10 +376,6 @@ export type ParsedGoalVerification = {
   evidence: string[];
 };
 
-/**
- * Parses the verifier's strict JSON reply. Fenced JSON and prose around a JSON
- * object are accepted; anything malformed or non-boolean fails closed.
- */
 export function parseGoalVerification(raw: string): ParsedGoalVerification {
   const text = typeof raw === "string" ? raw.trim() : "";
   if (!text) {
@@ -420,9 +394,6 @@ export function parseGoalVerification(raw: string): ParsedGoalVerification {
     const parsed = tryParseObject(json);
     if (parsed) candidates.push(parsed);
   }
-  // Prefer complete replies that include a reason string, and prefer the last
-  // matching object so a schema example quoted earlier in the prose cannot win
-  // over the verifier's final verdict.
   const complete = candidates.filter(
     (item) =>
       typeof item.verified === "boolean" && typeof item.reason === "string",

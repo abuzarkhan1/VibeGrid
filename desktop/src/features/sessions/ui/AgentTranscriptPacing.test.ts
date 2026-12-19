@@ -27,7 +27,6 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  // Explicitly exercise pacing unless a test selects the fallback.
   localStorage.setItem(PACED_REVEAL_KEY, "1");
   container = document.createElement("div");
   document.body.append(container);
@@ -88,10 +87,8 @@ it("paces a burst of tool calls so each enters after the one before it", () => {
   render(head);
   render([...head, tool("second"), tool("third"), tool("fourth")]);
 
-  // What was on screen when the group mounted is history; the burst queues.
   expect(stages()).toEqual(["settled", "entering", "waiting", "waiting"]);
 
-  // Later renders must not cut the queue short.
   render([...head, tool("second"), tool("third"), tool("fourth")]);
   expect(stages()).toEqual(["settled", "entering", "waiting", "waiting"]);
 
@@ -113,11 +110,9 @@ it("does not replay or play in tool calls when their tab comes back", () => {
   render(burst);
   expect(stages()).toEqual(["settled", "entering", "waiting"]);
 
-  // Leaving cuts the entrances short; they must not start over on return.
   render(burst, true, false);
   expect(stages()).toEqual(["settled", "settled", "settled"]);
 
-  // Steps that ran while the tab was hidden land just after it returns.
   render(burst);
   render([...burst, tool("fourth"), tool("fifth")]);
   expect(stages()).toEqual([
@@ -128,7 +123,6 @@ it("does not replay or play in tool calls when their tab comes back", () => {
     "settled",
   ]);
 
-  // Once caught up, a step you watch arrive still enters.
   act(() => vi.advanceTimersByTime(1_000));
   render([...burst, tool("fourth"), tool("fifth"), tool("sixth")]);
   expect(stages().at(-1)).toBe("entering");
@@ -156,7 +150,6 @@ it("paces a reply whose text and completion arrive in the same render", () => {
   act(() => vi.advanceTimersByTime(100));
   expect(answerText().length).toBeGreaterThan(0);
   expect(answerText().length).toBeLessThan(reply.length);
-  // A later transcript update must not flush the remainder.
   render(
     [
       prompt,

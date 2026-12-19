@@ -4,7 +4,6 @@ import type { RateLimitWarning } from "../model/session";
 import { rateLimitWarningText } from "../model/rateLimitWarning";
 import { formatUsageLimitReset } from "../model/usageLimit";
 
-/** A dismissible tip above the composer while the account nears its limit. */
 export function RateLimitWarningNotice({
   warning,
   onDismiss,
@@ -14,7 +13,6 @@ export function RateLimitWarningNotice({
 }) {
   const [now, setNow] = useState(Date.now);
   const waiting = warning.resetsAt != null && warning.resetsAt > now;
-  // Tick the countdown while it runs; a passed reset drops the time entirely.
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);

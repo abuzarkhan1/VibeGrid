@@ -25,7 +25,6 @@
   padding: 24px 52px 21px var(--release-inset);
   border-bottom: 1px solid var(--color-stroke);
 }
-/* A crop of VibeGrid's alpine wallpaper fades before it reaches the type. */
 .release-masthead::before {
   content: "";
   position: absolute;

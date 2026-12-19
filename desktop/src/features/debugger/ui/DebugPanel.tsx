@@ -1,8 +1,3 @@
-// FILE: DebugPanel.tsx
-// Purpose: The debugger's launch dialog and the contextual debug section
-//          under the editor (controls, call stack, variables, watch, console).
-// Layer: Debugger UI
-
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { DebugFrame } from "../../../platform/tauri/debugger";
 import {
@@ -39,7 +34,6 @@ const DEBUG_VIEWS: readonly { value: DebugView; label: string }[] = [
 const isDebugProgramPath = (path: string) =>
   /\.(?:[cm]?js|[cm]?ts)$/i.test(path);
 
-/** A scope, variable or watch value: a row that lazily expands its children. */
 function VariableRow({
   store,
   variable,
@@ -669,7 +663,6 @@ function PanelHint({ children }: { children: ReactNode }) {
   );
 }
 
-/** Whether the file can serve as a launch entry point. */
 export function canDebugFile(path: string): boolean {
   return isDebugProgramPath(path);
 }

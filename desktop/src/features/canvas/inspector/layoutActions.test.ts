@@ -67,14 +67,12 @@ describe("distributionChanges", () => {
       { id: "c", rect: { x: 90, y: 40, width: 20, height: 10 } },
     ];
     const horizontal = distributionChanges(entries, "horizontal");
-    // Span 110px, total widths 60px, gap 25px → x = 0, 45, 90.
     expect(horizontal).toEqual({
       a: { left: "0px" },
       b: { left: "45px" },
       c: { left: "90px" },
     });
     const vertical = distributionChanges(entries, "vertical");
-    // Span 50px, total heights 30px, gap 10px → y = 0, 20, 40.
     expect(vertical).toEqual({
       a: { top: "0px" },
       b: { top: "20px" },

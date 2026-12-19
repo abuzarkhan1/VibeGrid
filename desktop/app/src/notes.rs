@@ -1,4 +1,3 @@
-//! Notes share their identities, slugs and storage format with the desktop app.
 use serde::{Deserialize, Serialize};
 
 pub const MAX_TITLE: usize = 200;
@@ -33,7 +32,6 @@ pub struct NoteUpsert {
     pub body: String,
     pub tags: Vec<String>,
     pub source_session_id: Option<String>,
-    /// Omit on update to keep the saved project directory. `~` means no project.
     pub source_cwd: Option<String>,
     pub finalize_slug: bool,
 }
@@ -222,7 +220,6 @@ fn unwrap_markdown(text: &str) -> String {
         .to_owned()
 }
 
-/// The same prompt boundary as `injectNotePrompt` in the desktop composer.
 pub fn inject_prompt(text: &str, notes: &[Note]) -> String {
     if notes.is_empty() {
         return text.into();

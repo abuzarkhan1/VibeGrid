@@ -41,8 +41,6 @@ type SessionSetupResult = {
 
 type Live = {
   threadId: string;
-  /** Generation-scoped child id (`thread#n`): a recycled process can never
-   *  deliver stdout to or take writes from a different generation. */
   childKey: string;
   subagents: AcpSubagents;
   acp: AcpClient;
@@ -54,15 +52,12 @@ type Live = {
   availableModes: string[];
   muteUpdates: boolean;
   cancelled: boolean;
-  /** Server state is unknowable after a mid-prompt cancel; recycle before reuse. */
   stale: boolean;
   runtimeMode: RuntimeMode;
   planning: boolean;
   onEvent: (event: HarnessEvent) => void;
   approvals: Map<number, (decision: ApprovalDecision) => void>;
   promptInFlight: boolean;
-  /** True while the owning turn may have state-changing requests in flight —
-   *  a cancel here makes the transport indeterminate even mid-config. */
   turnActive: boolean;
   stallNotified: boolean;
   watchdog?: ReturnType<typeof setTimeout>;
@@ -73,15 +68,13 @@ type Resume = {
   cwd: string;
 };
 
-// Bound startup and control requests; a prompt may legitimately run much longer.
 const INIT_TIMEOUT_MS = 12_000;
 const SESSION_TIMEOUT_MS = 45_000;
 const CONTROL_TIMEOUT_MS = 15_000;
 const PROMPT_TIMEOUT_MS = 30 * 60_000;
-// Antigravity answers session/prompt only after its post-turn work (trajectory
-// idle + external hooks) finishes, so a wedged server never resolves it. Silence
-// is ambiguous — a long quiet tool call is legitimate — so past this point we
-// surface a status note instead of killing the turn.
+// EXTERNAL(Antigravity ACP): Antigravity answers session/prompt only after post-turn work
+// (trajectory idle and external hooks) finishes, so a wedged server and a long quiet tool call
+// are indistinguishable on the wire.
 const STALL_NOTIFY_MS = 120_000;
 
 const AUTH_HELP = "Run `agy` once in Terminal to sign in.";
@@ -103,49 +96,29 @@ function isTimeout(error: unknown): boolean {
 const CLIENT_CAPABILITIES = {
   fs: { readTextFile: false, writeTextFile: false },
   terminal: false,
-  // Advertise config-option support — a compliant agent may omit
-  // session.configOptions entirely for clients that never claim it, which
-  // would silently drop model selection.
+  // EXTERNAL(ACP): Compliant ACP agents may omit session.configOptions unless the client
+  // advertises configOptions support, which would silently drop model selection.
   session: { configOptions: { boolean: {} } },
 };
 
 const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
-// Every user-intent cancel/stop/forget bumps the epoch: sends already pending
-// at that moment are suppressed, while a send that arrives later captures the
-// new epoch and proceeds normally.
 const cancelEpoch = new Map<string, number>();
-// Bumped by user-intent invalidation (cancel/stop/forget) — never by internal
-// recycles. Lifecycle work validates the epoch captured at submission so
-// queued steps cannot resurrect a session the user already abandoned.
 const sessionEpoch = new Map<string, number>();
-// Startup, teardown, and replacement serialize through this chain per thread:
-// concurrent first sends share one startup, and a failed start lets the next
-// waiter retry exactly once ownership is rechecked.
 const lifecycleByThread = new Map<string, Promise<void>>();
-// A startup that has spawned but not yet published its Live owns no entry in
-// liveByThread, so cancel/stop would otherwise find nothing to unwind and the
-// next send would queue behind the 45s session-request timeout. Registering
-// the in-flight setup lets user intent reject its wire calls and kill its
-// child immediately.
 const pendingSetupByThread = new Map<
   string,
   { acp: AcpClient; childKey: string }
 >();
-// Turns serialize per thread, not per Live: a recycled transport must not let
-// a queued send run concurrently on the replacement.
 const turnsByThread = new Map<string, Promise<void>>();
 let childSeq = 0;
 
-/** Live Antigravity adapter. Spawns the installed `agy acp` server. */
 export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
   const epoch = cancelEpoch.get(input.sessionId) ?? 0;
   const cancelled = () =>
     input.signal?.aborted === true ||
     (cancelEpoch.get(input.sessionId) ?? 0) !== epoch;
   try {
-    // Eager prewarm only starts a child when none exists — it never tears down
-    // a parked transport, so a queued send can never interrupt a running turn.
     await ensureLive(input, false);
   } catch (error) {
     if (cancelled()) return;
@@ -159,25 +132,17 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
       if (cancelled()) return;
       let live: Live;
       try {
-        // This send owns the turn: it may recycle a stale or wrong-cwd
-        // transport. A superseded step (cancel/stop/forget while queued) is a
-        // quiet no-op, not an error.
         live = await ensureLive(input, true);
       } catch (error) {
         if (cancelled()) return;
         throw error;
       }
       if (cancelled()) return;
-      // Bind the listener and policy only when this turn actually starts, so a
-      // queued send cannot redirect or repolicy the turn still running.
       live.onEvent = input.onEvent;
       live.runtimeMode = input.runtimeMode;
       live.planning = input.intent === "plan";
       live.cancelled = false;
       live.muteUpdates = false;
-      // From here until the prompt settles, a cancel can interrupt an
-      // in-flight state-changing request whose server-side effect is
-      // unknowable — mark the transport stale so the next send recycles.
       live.turnActive = true;
       try {
         await applyModelSelection(live, input);
@@ -191,10 +156,6 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
         await prompt(live, input);
       } catch (error) {
         if (live.cancelled) return;
-        // A timed-out or failed turn leaves the process state unknowable. Keep
-        // its provider session id, but recycle this generation's child so the
-        // next turn resumes on a fresh transport. Skip if a newer live already
-        // replaced it — the teardown below is generation-checked.
         if (liveByThread.get(input.sessionId) === live) {
           await teardownLive(live);
         }
@@ -229,33 +190,21 @@ export function respondAntigravityApproval(
 
 export async function cancelAntigravityTurn(sessionId: string): Promise<void> {
   cancelEpoch.set(sessionId, (cancelEpoch.get(sessionId) ?? 0) + 1);
-  // Also retire queued/in-flight lifecycle work: a cancel before the child
-  // exists must not leave a process spawning in the background.
   sessionEpoch.set(sessionId, (sessionEpoch.get(sessionId) ?? 0) + 1);
   abortPendingSetup(sessionId);
   const live = liveByThread.get(sessionId);
   if (!live) return;
   live.cancelled = true;
   live.muteUpdates = true;
-  // A prompt cancelled on the wire may still be running server-side, and any
-  // control request in flight may already have taken effect — either way this
-  // transport's state is indeterminate, so the next send must not reuse it.
   if (live.turnActive) live.stale = true;
   for (const resolve of live.approvals.values()) resolve("deny");
   live.approvals.clear();
-  // Unwind the local turn first: a blocked stdin must not keep the UI's send
-  // promise (or this cancel) wedged. The wire notify is best-effort.
   live.acp.rejectPending(new Error("cancelled"));
   void live.acp
     .notify("session/cancel", { sessionId: live.acpSessionId })
     .catch(() => undefined);
 }
 
-/**
- * Tear down exactly this generation: settle its approvals, close its client,
- * and kill only its child. Internal recycles go through here — they must NOT
- * bump the user-intent epochs or they would suppress unrelated queued sends.
- */
 async function teardownLive(live: Live): Promise<void> {
   if (liveByThread.get(live.threadId) === live) {
     liveByThread.delete(live.threadId);
@@ -267,8 +216,6 @@ async function teardownLive(live: Live): Promise<void> {
 }
 
 export async function stopAntigravitySession(sessionId: string): Promise<void> {
-  // Stopping the session invalidates work already queued for it, not just the
-  // registered live — a send waiting its turn must not resurrect it.
   cancelEpoch.set(sessionId, (cancelEpoch.get(sessionId) ?? 0) + 1);
   sessionEpoch.set(sessionId, (sessionEpoch.get(sessionId) ?? 0) + 1);
   abortPendingSetup(sessionId);
@@ -276,17 +223,9 @@ export async function stopAntigravitySession(sessionId: string): Promise<void> {
   if (live) await teardownLive(live);
 }
 
-/**
- * A setup still inside initialize/session requests owns no Live yet — reject
- * its pending wire calls and kill its child so a cancel or stop lands
- * immediately instead of surfacing after the session-request timeout.
- */
 function abortPendingSetup(sessionId: string): void {
   const pending = pendingSetupByThread.get(sessionId);
   if (!pending) return;
-  // close() both rejects in-flight requests and makes any further request on
-  // this client fail immediately — a cancelled setup cannot fall through the
-  // resume/load/new ladder into another 45s wait.
   pending.acp.close(new Error("cancelled"));
   void killChild(pending.childKey).catch(() => undefined);
 }
@@ -308,7 +247,6 @@ export function bindAntigravitySession(
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
 }
 
-/** Terminal settle for a retired transport: stop the clock and release waits. */
 function settleLive(live: Live): void {
   live.cancelled = true;
   live.muteUpdates = true;
@@ -321,12 +259,6 @@ function settleLive(live: Live): void {
   live.approvals.clear();
 }
 
-/**
- * Server silence is ambiguous — a quiet tool call and a wedged post-turn hook
- * look identical on the wire. Past STALL_NOTIFY_MS we only surface a status so
- * the user knows a stop-and-resend is the recovery path; nothing is killed.
- * Re-armed by any inbound traffic and after an approval resolves.
- */
 function noteActivity(live: Live): void {
   live.stallNotified = false;
   if (!live.promptInFlight) return;
@@ -379,14 +311,6 @@ async function ensureLive(input: SendTurnInput, recycle: boolean): Promise<Live>
   return queueLifecycle(input, recycle);
 }
 
-/**
- * One lifecycle operation at a time per thread: teardown of a stale or
- * wrong-cwd live and the next startup run inside the same chain, so a queued
- * send can never overlap a recycle or a failed attempt's cleanup. The session
- * epoch captured at submission bounds the whole step — a cancel, stop, or
- * forget landing mid-step retires it instead of letting it publish a session
- * the user already abandoned.
- */
 function queueLifecycle(input: SendTurnInput, recycle: boolean): Promise<Live> {
   const life = sessionEpoch.get(input.sessionId) ?? 0;
   const prev = lifecycleByThread.get(input.sessionId) ?? Promise.resolve();
@@ -469,21 +393,12 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
       return;
     }
     void handleRequest(live, id, method, params).catch((error) => {
-      // A reply that could not be written is a transport failure: the provider
-      // is still waiting for an answer that will never arrive. Fail the
-      // generation so the owning turn unwinds instead of hanging on the prompt
-      // deadline. Already-retired or cancelled generations stay quiet.
       if (liveByThread.get(live.threadId) !== live || live.cancelled) return;
       live.stale = true;
       acp.close(error instanceof Error ? error : new Error(String(error)));
     });
   };
 
-  // startLive runs once per session, so these handlers outlive the turn that
-  // created them. Routing through the live record keeps them on the *current*
-  // turn's listener — capturing `input.onEvent` meant every exit and stderr
-  // error after turn 1 was addressed to a finished turn and silently dropped,
-  // leaving the session spinning on "Working…" forever.
   const emit = (event: HarnessEvent) => {
     (liveRef.current?.onEvent ?? input.onEvent)(event);
   };
@@ -497,12 +412,8 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
       if (liveByThread.get(input.sessionId) === live) {
         liveByThread.delete(input.sessionId);
       }
-      // Settle before closing so in-flight requests unwind as cancelled rather
-      // than surfacing a transport error for a dead process.
       if (live) settleLive(live);
       acp.close(new Error("Antigravity exited"));
-      // A generation retired by user intent settles quietly — no session.ended
-      // for a setup the user already cancelled or stopped.
       if (live || !retired()) emit({ type: "session.ended", code });
     },
     (line) => {
@@ -511,8 +422,6 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
   );
 
   try {
-    // Binary resolution awaited above may have raced a stop/forget — re-check
-    // before the child is ever spawned, not just after.
     if (retired())
       throw new Error("Antigravity session stopped during startup");
     await spawnChild(
@@ -545,9 +454,6 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
     let acpSessionId: string | undefined;
     let didLoad = false;
 
-    // The browser rides in with the session: ACP takes MCP servers per setup
-    // call, so no project file and no token leaves the app. Without a bridge
-    // the list is empty and the notes block still points at the sidecar.
     const mcpServers = await acpBrowserServers(input.sessionId);
     if (retired())
       throw new Error("Antigravity session stopped during startup");
@@ -564,13 +470,8 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
         if (retired())
           throw new Error("Antigravity session stopped during startup");
       } catch (error) {
-        // User intent wins over the fallback ladder — a retired setup must not
-        // continue into session/load and wait out another timeout.
         if (retired())
           throw new Error("Antigravity session stopped during startup");
-        // A resume that timed out may still be executing server-side; never
-        // stack session/load or a fresh session on top of it — fail the send
-        // and let the next turn retry on a recycled transport.
         if (isTimeout(error)) throw error;
         try {
           setup = await acp.request<SessionSetupResult>(
@@ -644,16 +545,16 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
       turnActive: false,
       stallNotified: false,
     };
-    liveRef.current = live;
-    liveByThread.set(input.sessionId, live);
-    resumeByThread.set(input.sessionId, {
-      acpSessionId,
-      cwd: input.cwd,
-    });
-    // Registration ends before the first listener callback: a cancel reentered
-    // from onEvent must take the live path, never abortPendingSetup — closing
-    // this client now would orphan the just-published transport.
-    clearPending();
+    const publishLive = () => {
+      liveRef.current = live;
+      liveByThread.set(input.sessionId, live);
+      resumeByThread.set(input.sessionId, {
+        acpSessionId,
+        cwd: input.cwd,
+      });
+      clearPending();
+    };
+    publishLive();
     live.onEvent({
       type: "session.providerBound",
       providerSessionId: acpSessionId,
@@ -661,10 +562,6 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
     live.onEvent({ type: "session.started" });
     return live;
   } catch (error) {
-    // Clean up only this generation's child — a successor may already own the
-    // thread slot, so nothing here may touch the thread-keyed maps. A listener
-    // that threw post-publish is the exception: drop the dead transport this
-    // generation registered so the next send cannot reuse it.
     acp.close(error instanceof Error ? error : new Error(String(error)));
     unwatchChild(childKey);
     await killChild(childKey).catch(() => undefined);
@@ -703,7 +600,6 @@ async function applyRuntimeMode(
   runtimeMode: RuntimeMode,
   planning = false,
 ): Promise<void> {
-  // Fail closed: a rejected downgrade must not leave a prior yolo mode active.
   await live.acp.request(
     "session/set_mode",
     {
@@ -720,12 +616,12 @@ async function setConfigOption(
   value: string | boolean,
 ): Promise<void> {
   const current = live.configOptions.find((option) => option.id === configId);
-  // session/set_config_option is only valid for options the session itself
-  // advertised via configOptions — sending an unadvertised id is a protocol
-  // violation the provider may reject or ignore unpredictably.
+  // EXTERNAL(ACP): In ACP, session/set_config_option is only valid for options the session
+  // advertised in configOptions; sending an unadvertised ID is a protocol violation.
   if (!current) return;
-  // Boolean options take the typed {type:"boolean", value:boolean} variant;
-  // everything else is a value-id string (the wire default when type absent).
+  // EXTERNAL(ACP): ACP boolean config options require the typed {type: 'boolean', value:
+  // boolean} payload, whereas other options take a value-id string (also the wire default when
+  // type is absent).
   const isBool = current.type === "boolean";
   if (
     isBool &&
@@ -733,8 +629,6 @@ async function setConfigOption(
     value !== "true" &&
     value !== "false"
   ) {
-    // A boolean option can only carry a boolean — a stray string (e.g. a model
-    // id that resolved here by accident) must not be coerced into `false`.
     return;
   }
   const boolValue = value === true || value === "true";
@@ -777,8 +671,6 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
     );
     const stopReason = asRecord(result)?.stopReason;
     if (live.cancelled || stopReason === "cancelled") return;
-    // A fulfilled request is not necessarily a normal end: refusals,
-    // truncations, and provider-specific reasons all surface as errors.
     if (stopReason != null && stopReason !== "end_turn") {
       live.onEvent({
         type: "session.error",
@@ -809,8 +701,6 @@ function handleNotification(live: Live, method: string, params: unknown) {
   if (method !== "session/update") return;
   const rec = asRecord(params);
   const update = asRecord(rec?.update) ?? rec;
-  // Config state stays fresh even while the transcript is muted — a stale
-  // currentValue would resend set_config_option for a value already applied.
   if (
     update?.sessionUpdate === "config_option_update" &&
     Array.isArray(update.configOptions)
@@ -837,9 +727,6 @@ async function handleRequest(
     await handlePermission(live, id, params);
     return;
   }
-  // Propagate: the caller turns a failed response write into a transport
-  // failure for the active generation, so the provider cannot wedge waiting
-  // for a reply that never left the pipe.
   await live.acp.respondError(id, {
     code: -32601,
     message: `Method not found: ${method}`,
@@ -848,8 +735,6 @@ async function handleRequest(
 
 async function handlePermission(live: Live, id: number, params: unknown) {
   const request = permissionRequestFromAcp(params);
-  // Protocol replies always flow; UI events are gated on the turn still being
-  // live so a cancelled run cannot leave approval cards behind.
   if (
     request.callId &&
     live.promptInFlight &&
@@ -899,10 +784,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
       });
       const decision = await pending;
       live.approvals.delete(id);
-      // The approval wait itself was the silence; restart the stall clock.
       noteActivity(live);
-      // Always close the card — even a cancelled/exited turn must not leave a
-      // pending approval rendered as actionable.
       live.onEvent({ type: "approval.resolved", requestId: id, decision });
       optionId = live.cancelled
         ? null

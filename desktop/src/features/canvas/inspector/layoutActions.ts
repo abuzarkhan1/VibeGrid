@@ -1,7 +1,3 @@
-// Pure layout helpers for the Design Canvas inspector: select option lists,
-// selection bounds and alignment/distribution style changes for absolutely
-// positioned layers.
-
 export const DISPLAY_OPTIONS = [
   "block",
   "inline",
@@ -89,10 +85,6 @@ export function selectionBounds(rects: readonly LayoutRect[]): LayoutRect | null
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/**
- * Alignment style changes for absolutely positioned layers inside a frame.
- * Each returned entry maps a layer id to `left`/`top` declarations (px).
- */
 export function alignmentChanges(
   entries: ReadonlyArray<{ id: string; rect: LayoutRect }>,
   container: { width: number; height: number },
@@ -133,7 +125,6 @@ export function alignmentChanges(
   return changes;
 }
 
-/** Evenly distributes layers between the first and last along an axis. */
 export function distributionChanges(
   entries: ReadonlyArray<{ id: string; rect: LayoutRect }>,
   axis: "horizontal" | "vertical",
@@ -157,7 +148,6 @@ export function distributionChanges(
   return changes;
 }
 
-/** Resolves a percentage or px length against a frame dimension. */
 export function resolveLayoutLength(
   raw: string | null | undefined,
   basis: number,

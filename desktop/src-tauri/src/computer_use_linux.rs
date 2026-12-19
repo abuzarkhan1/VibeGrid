@@ -1,26 +1,3 @@
-//! Linux desktop control for Computer Use, over X11.
-//!
-//! The same contract the macOS and Windows backends keep: a window is a
-//! handle, the process that owns it, and the name of that process; every
-//! action is revalidated against the live window before anything is injected;
-//! and a surface the denylist protects never appears at all.
-//!
-//! Two honest limits shape what this can claim:
-//!
-//! - **There is no accessibility tree here yet.** `inspect` and `capture` both
-//!   refuse, so an agent on Linux can enumerate windows and act by coordinate,
-//!   but cannot see pixels or controls. Refusing is better than answering an
-//!   empty tree, which would read as an empty window.
-//! - **X11 only.** A Wayland session has no X input injection without the
-//!   compositor's cooperation, and pretending otherwise would report
-//!   dispatches that changed nothing. A session with no X display reports the
-//!   platform as unsupported.
-//!
-//! The libraries are resolved at runtime through `dlopen` rather than linked,
-//! so a machine without X (`libX11.so.6` absent, or a headless CI box) starts
-//! VibeGrid normally and reports Computer Use as unsupported, instead of
-//! failing to launch.
-
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::Path;
@@ -33,7 +10,8 @@ use vibegrid_app::computer_use::{
 
 use crate::computer_use::ObservationBackend;
 
-/// X ids are 32-bit values even where `unsigned long` is 64 bits.
+// EXTERNAL(X11): X11 protocol IDs are 32-bit values even on 64-bit platforms where Xlib
+// represents them as 64-bit unsigned long.
 type XWindow = u64;
 type XAtom = u64;
 type XKeySym = u64;
@@ -44,15 +22,11 @@ const SUCCESS: c_int = 0;
 const XA_CARDINAL: XAtom = 6;
 const REVERT_TO_PARENT: c_int = 2;
 const CURRENT_TIME: u64 = 0;
-/// `_NET_WM_PID` is how a window names the process that owns it.
 const NET_WM_PID: &str = "_NET_WM_PID";
-/// X properties are bounded even though only the small PID property remains.
 const MAX_PROPERTY_BYTES: usize = 4096;
 const MAX_X_WINDOWS: usize = 8192;
 const MAX_X_DEPTH: usize = 128;
 
-/// The X11 symbols this backend uses. Each is resolved once, and a missing one
-/// means the session cannot be driven at all.
 struct Xlib {
     handle: *mut c_void,
     xtst: *mut c_void,
@@ -122,8 +96,8 @@ struct Xlib {
 unsafe impl Send for Xlib {}
 unsafe impl Sync for Xlib {}
 
-/// One open connection to the display. Xlib is not thread-safe, so every use is
-/// serialized behind the mutex in `LinuxBackend`.
+// EXTERNAL(X11): Xlib Display connections are not thread-safe, requiring every X11 operation to
+// be serialized behind a mutex.
 struct Connection {
     display: *mut XDisplay,
     root: XWindow,
@@ -142,8 +116,6 @@ unsafe impl Send for LinuxBackend {}
 unsafe impl Sync for LinuxBackend {}
 
 impl LinuxBackend {
-    /// Connect to the display, or answer an error a caller turns into
-    /// `UnsupportedBackend` so a headless session reports itself as such.
     pub fn new() -> Result<Self, String> {
         let wayland_display = std::env::var("WAYLAND_DISPLAY").ok();
         let session_type = std::env::var("XDG_SESSION_TYPE").ok();
@@ -205,9 +177,6 @@ impl ObservationBackend for LinuxBackend {
         true
     }
 
-    /// X11 lets a client inject input without a per-application grant, so the
-    /// only permission that can be missing is the display itself, which is
-    /// checked when this backend is built.
     fn permission_granted(&self) -> bool {
         true
     }
@@ -253,14 +222,10 @@ impl ObservationBackend for LinuxBackend {
         Ok(Some(window))
     }
 
-    /// No AT-SPI bridge yet, so this refuses rather than answering an empty
-    /// tree.
     fn inspect(&self, _target: &TargetWindow) -> Result<Vec<UiElement>, ComputerUseError> {
         Err(ComputerUseError::UnsupportedAction)
     }
 
-    /// Reading pixels would need an `XImage` layout this build does not carry,
-    /// so a screenshot is unavailable on Linux instead of black.
     fn capture(&self, _target: &TargetWindow) -> Result<(u32, u32, String), ComputerUseError> {
         Err(ComputerUseError::UnsupportedAction)
     }
@@ -282,8 +247,6 @@ impl ObservationBackend for LinuxBackend {
         }
         ensure_permit(&*permit_current)?;
         let target = permit.target();
-        // Only enumerated top-level windows are eligible. The same identity is
-        // checked again after the X connection is held and before every input.
         self.find_target(target)?
             .ok_or(ComputerUseError::TargetNotFound)?;
         let connection = self.connection()?;
@@ -310,9 +273,9 @@ impl ObservationBackend for LinuxBackend {
             )?;
             Ok(bounds)
         };
-        // Keyboard input goes to the focused window on X11, so the target is
-        // raised and focused first — the same trade Windows makes. A successful
-        // request is not enough: the server must actually report this focus.
+        // EXTERNAL(X11): X11 routes keyboard input to the focused window and processes focus
+        // requests asynchronously, so server focus must be verified before injecting
+        // keystrokes.
         ensure_permit(&*permit_current)?;
         verify_observed()?;
         ensure_permit(&*permit_current)?;
@@ -453,8 +416,6 @@ impl Drop for Xlib {
 }
 
 impl LinuxBackend {
-    /// Every window that names an owning process we can identify, including
-    /// clients a window manager has reparented inside a frame.
     fn windows(&self, connection: &Connection) -> Result<Vec<ObservedWindow>, ComputerUseError> {
         let ids = discover_x_windows(connection.root, |id| {
             query_tree(connection, &self.xlib, id).map(|(_, _, children)| children)
@@ -478,15 +439,12 @@ impl LinuxBackend {
                 pid: pid as i32,
                 bundle_id: process.clone(),
             },
-            // Titles are untrusted labels and can launder a denylisted
-            // process, so observations expose the owning process identity.
             app_name: process,
             bounds,
             frontmost: false,
         })
     }
 
-    /// A window's position on the root, and its size.
     fn bounds(&self, connection: &Connection, id: XWindow) -> Option<ScreenBounds> {
         let mut root_return = 0;
         let mut x = 0;
@@ -534,7 +492,6 @@ impl LinuxBackend {
 
     fn property_u32(&self, connection: &Connection, id: XWindow, atom: XAtom) -> Option<u32> {
         let bytes = self.property_bytes(connection, id, atom, XA_CARDINAL)?;
-        // `_NET_WM_PID` is a single 32-bit cardinal in the host's byte order.
         bytes
             .get(..4)
             .map(|slice| u32::from_ne_bytes([slice[0], slice[1], slice[2], slice[3]]))
@@ -651,9 +608,8 @@ fn query_tree(
             &mut count,
         )
     };
-    // XQueryTree follows the Xlib convention for this function: nonzero is
-    // success. XGetWindowProperty and several other Xlib calls instead use
-    // the `Success == 0` status code, so do not reuse that constant here.
+    // EXTERNAL(X11): XQueryTree returns nonzero on success whereas XGetWindowProperty and other
+    // Xlib functions return Success == 0, so status conventions cannot be shared across them.
     let count = usize::try_from(count).map_err(|_| ComputerUseError::ObservationFailed)?;
     let ids = if xquery_tree_succeeded(status) && count <= MAX_X_WINDOWS {
         if count == 0 {
@@ -799,7 +755,6 @@ fn validate_focus_requests(
     focused: c_int,
     synced: c_int,
 ) -> Result<(), ComputerUseError> {
-    // XRaiseWindow, XSetInputFocus, and XSync return nonzero on success.
     if raised != 0 && focused != 0 && synced != 0 {
         Ok(())
     } else {
@@ -920,8 +875,8 @@ fn ensure_pointer_target(
 }
 
 fn motion(connection: &Connection, xlib: &Xlib, x: i32, y: i32) -> Result<(), ComputerUseError> {
-    // The screen number matters on a multi-head session: `-1` means "the
-    // default one", which is the wrong head as soon as there are two.
+    // EXTERNAL(X11): XTest motion treats screen number -1 as the default screen, which targets
+    // the wrong head on multi-head X11 sessions.
     // SAFETY: the display belongs to the caller's live connection.
     let ok = unsafe { (xlib.test_motion)(connection.display, connection.screen, x, y, 0) };
     if ok != 0 {
@@ -946,8 +901,6 @@ fn button(
     }
 }
 
-/// Releases a successfully pressed button on every exit path, without consulting
-/// focus or the permit again. Those checks may be exactly what failed.
 struct ButtonHold<'a> {
     connection: &'a Connection,
     xlib: &'a Xlib,
@@ -1006,8 +959,6 @@ fn click(
             },
         )?;
         let held = ButtonHold::new(connection, xlib, 1);
-        // A press that cannot be released leaves the button held, so the
-        // release is attempted even for a permit that already went stale.
         let stale = !permit_current();
         let release = held.release();
         if stale {
@@ -1067,7 +1018,6 @@ fn drag(
         }
         Ok(())
     })();
-    // Motion and permit failures both leave through this unconditional release.
     let released = held.release();
     result.and(released)
 }
@@ -1084,8 +1034,8 @@ fn scroll(
     if delta_x == 0 && delta_y == 0 {
         return Err(ComputerUseError::InvalidRequest);
     }
-    // Buttons 4 and 5 are vertical up and down, 6 and 7 horizontal. The
-    // contract uses a positive delta for down and for right.
+    // EXTERNAL(X11): X11 represents scroll wheel events as mouse buttons 4/5 (vertical up/down)
+    // and 6/7 (horizontal left/right).
     let vertical = if delta_y > 0 { 5 } else { 4 };
     let horizontal = if delta_x > 0 { 7 } else { 6 };
     let notches = |value: i32| (value.unsigned_abs() as usize / 100).clamp(1, 10);
@@ -1145,8 +1095,6 @@ fn type_text(
         ensure_permit(permit_current)?;
         let (keycode, shift) = match character_key(connection, xlib, character) {
             Some(found) => found,
-            // A character the layout cannot produce is refused rather than
-            // typed as something else.
             None => return Err(ComputerUseError::UnsupportedAction),
         };
         press(
@@ -1195,8 +1143,6 @@ fn press_key(
         guarded_input(permit_current, verify_input, |_| held.press(*code))?;
     }
     let pressed = guarded_input(permit_current, verify_input, |_| held.press(keycode));
-    // Release the key and every modifier even when a down request failed or
-    // focus/permit changed while the chord was being assembled.
     let released = held.release();
     if !permit_current() {
         return Err(ComputerUseError::StaleGeneration);
@@ -1219,8 +1165,6 @@ fn send_key(
     }
 }
 
-/// Tracks only successful down events and releases all of them in reverse order.
-/// Dropping this guard is the final safety net for early returns and panics.
 struct HeldKeys<'a> {
     connection: &'a Connection,
     xlib: &'a Xlib,
@@ -1255,8 +1199,6 @@ impl Drop for HeldKeys<'_> {
     }
 }
 
-/// Type one keycode, holding Shift when the character lives on the shifted
-/// level of that key.
 fn press(
     connection: &Connection,
     xlib: &Xlib,
@@ -1275,7 +1217,6 @@ fn press(
         guarded_input(permit_current, verify_input, |_| held.press(code))?;
     }
     let pressed = guarded_input(permit_current, verify_input, |_| held.press(keycode));
-    // A stale permit or changed focus must never strand Shift or the key.
     let released = held.release();
     if !permit_current() {
         return Err(ComputerUseError::StaleGeneration);
@@ -1295,7 +1236,6 @@ fn keysym_keycode(connection: &Connection, xlib: &Xlib, name: &str) -> Option<XK
     (code != 0).then_some(code)
 }
 
-/// The keycode that produces a character, and whether Shift is needed for it.
 fn character_key(
     connection: &Connection,
     xlib: &Xlib,
@@ -1324,7 +1264,6 @@ fn character_key(
     }
 }
 
-/// The X keysym name for a key from the contract's spelling.
 fn key_name(key: &str) -> String {
     match key.to_ascii_lowercase().as_str() {
         "enter" | "return" => "Return".into(),
@@ -1345,8 +1284,6 @@ fn key_name(key: &str) -> String {
     }
 }
 
-/// The name of the process that owns a window, which is the identity the
-/// denylist and the grant bind to.
 fn process_name(pid: u32) -> Option<String> {
     process_name_from_proc(Path::new("/proc"), pid)
 }
@@ -1388,15 +1325,11 @@ fn intern(xlib: &Xlib, display: *mut XDisplay, name: &str) -> Result<XAtom, Stri
 }
 
 fn lib_name(name: &str) -> *const c_char {
-    // Every name above is a static ASCII string with a NUL terminator.
     static_cache(name)
 }
 
-/// A `*const c_char` for one of the fixed library names, built once.
 fn static_cache(name: &str) -> *const c_char {
     use std::sync::OnceLock;
-    // The set of names is tiny and fixed, so a small map of owned C strings is
-    // enough and keeps the pointers alive for the process.
     static CACHE: OnceLock<Mutex<Vec<(String, CString)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
     let mut cache = cache.lock().expect("the library name cache");
@@ -1470,7 +1403,6 @@ mod tests {
         assert_eq!(key_name("Enter"), "Return");
         assert_eq!(key_name("pageup"), "Prior");
         assert_eq!(key_name("a"), "a");
-        // A name outside the table is passed through with its case intact.
         assert_eq!(key_name("XF86AudioMute"), "XF86AudioMute");
     }
 

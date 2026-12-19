@@ -222,8 +222,6 @@ function UsageContent() {
     [provider, model, rangeDates],
   );
 
-  // The activity calendar is a fixed trailing year so it reads like a
-  // contribution graph; the range selector drives the numbers around it.
   const heatmapWindow = useMemo(() => {
     const toDate = localDateKey(anchor);
     const fromDate = addDays(toDate, -364);
@@ -336,8 +334,6 @@ function UsageContent() {
     accountUsage.refresh();
     setBudgetRefresh((value) => value + 1);
   };
-  // The refresh button spins on the union of everything it kicks off: local
-  // log, account quotas, OpenCode Go, Pi, and the Hermes/fx extras.
   const refreshing =
     data.loading ||
     accountUsage.refreshing ||
@@ -396,9 +392,6 @@ function UsageContent() {
     }
   };
 
-  // CSV carries the filtered model rows only; JSON carries everything. The
-  // two entries are labeled to say exactly that, and either one lands on Data
-  // so its outcome is visible immediately.
   const exportUsage = async (format: "csv" | "json" | "turns-csv") => {
     if (exporting) return;
     selectTab("data");
@@ -438,13 +431,9 @@ function UsageContent() {
 
   const noHistory =
     data.ready && data.optionsReady && !data.loading && data.dataSince === null && totals.turns === 0;
-  // "All time" spans calendar years, so last-used dates include the year.
   const spansYears =
     rangeDates.fromDate.slice(0, 4) !== rangeDates.toDate.slice(0, 4);
 
-  // Page-level banners are arbitrated by severity, never stacked. The budget
-  // is its own gauge in Overview; running backfill and export outcomes live
-  // in Data next to the actions that produce them.
   const pageBanner = data.error ? (
     <div
       role="alert"

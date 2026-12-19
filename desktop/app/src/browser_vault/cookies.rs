@@ -1,15 +1,9 @@
-//! One-time cookie import from Chrome, Edge or Safari into VibeGrid's browser
-//! profile. Values are decrypted in this process and handed straight to the
-//! WebKit cookie store by the host; nothing here logs or persists a cookie.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use serde::Serialize;
 
-/// A profile holds thousands of cookies; the cap keeps one import from
-/// stalling the main thread that installs them.
 pub const MAX_COOKIES: usize = 5_000;
 pub const MAX_VALUE_LEN: usize = 4_096;
 const MAX_NAME_LEN: usize = 256;
@@ -24,8 +18,6 @@ const PBKDF2_ITERATIONS: u32 = 1_003;
 const COOKIE_KEY_LEN: usize = 16;
 const VALUE_PREFIX: &str = "v10";
 const HMAC_PREFIX_LEN: usize = 32;
-/// Soft time-box for one import: a profile that takes longer is truncated and
-/// reported as such rather than stalling the host indefinitely.
 pub const IMPORT_TIME_BOX: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,15 +87,10 @@ pub struct SourceCookies {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportScope {
-    /// Only cookies whose host is exactly this site.
     Site(String),
-    /// Every cookie in the profile; the host must confirm this explicitly.
     Profile,
 }
 
-/// Build a site scope from whatever the user typed: a bare host, a full URL or
-/// a host with a path all reduce to the same normalized host, so a pasted link
-/// does not silently import nothing.
 pub fn site_scope(raw: &str) -> Result<ImportScope, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -143,13 +130,13 @@ pub enum SameSite {
 pub struct Cookie {
     pub name: String,
     pub value: String,
-    /// Keeps a leading dot, which WebKit reads as a domain cookie.
+    // EXTERNAL(WebKit): WebKit's NSHTTPCookie treats a domain with a leading dot as a domain
+    // cookie rather than a host-only cookie.
     pub domain: String,
     pub path: String,
     pub secure: bool,
     pub http_only: bool,
     pub same_site: SameSite,
-    /// `None` is a session cookie.
     pub expires_unix: Option<i64>,
 }
 
@@ -159,9 +146,8 @@ pub enum PropertyValue {
     Date(f64),
 }
 
-/// The NSHTTPCookie properties for one cookie, shared by every WebKit host.
-/// WebKit reads an omitted policy back as "none", so an unspecified SameSite
-/// is pinned to Lax instead.
+// EXTERNAL(WebKit): WebKit reads an omitted SameSite policy on NSHTTPCookie back as "none", so
+// unspecified SameSite values must be pinned to Lax.
 pub fn properties(cookie: &Cookie) -> Vec<(&'static str, PropertyValue)> {
     let mut properties = vec![
         ("Name", PropertyValue::Text(cookie.name.clone())),
@@ -196,8 +182,6 @@ pub struct ImportReport {
     pub imported: usize,
     pub skipped_expired: usize,
     pub skipped_unreadable: usize,
-    /// Cookies encrypted with a layout this build does not recognise (e.g. a
-    /// newer Chromium prefix). Reported loudly so the user knows to update.
     pub skipped_unsupported: usize,
     pub truncated: bool,
 }
@@ -208,7 +192,6 @@ pub struct ImportOutcome {
     pub report: ImportReport,
 }
 
-/// Every source with at least one cookie database on disk.
 pub fn sources(home: &Path) -> Vec<SourceCookies> {
     let mut found = Vec::new();
     if cfg!(target_os = "macos") {
@@ -269,8 +252,6 @@ fn safari_paths(home: &Path) -> [PathBuf; 2] {
     ]
 }
 
-/// The human-readable profile name from Chromium's `Local State`, falling back
-/// to the directory id when it is missing or unreadable.
 fn profile_display_name(root: &Path, id: &str) -> String {
     let Ok(bytes) = std::fs::read(root.join("Local State")) else {
         return id.to_string();
@@ -285,8 +266,6 @@ fn profile_display_name(root: &Path, id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
-/// Read one profile and return the cookies WebKit should receive. The caller
-/// owns the values from here on and must not log them.
 pub fn import(
     source: CookieSource,
     profile: &CookieProfile,
@@ -588,7 +567,8 @@ fn chromium_cookie(row: &ChromiumRow, key: &[u8; COOKIE_KEY_LEN]) -> Option<Cook
     })
 }
 
-/// Chromium counts microseconds since 1601; zero is a session cookie.
+// EXTERNAL(Chromium): Chromium stores cookie expiration timestamps as microseconds since
+// 1601-01-01, with 0 representing a session cookie.
 fn chromium_expiry(expires_utc: i64) -> Option<i64> {
     if expires_utc <= 0 {
         return None;
@@ -596,8 +576,8 @@ fn chromium_expiry(expires_utc: i64) -> Option<i64> {
     Some((expires_utc / 1_000_000 - CHROMIUM_EPOCH_DELTA).max(0))
 }
 
-/// `v10` values are AES-128-CBC with a 16-space IV. Chromium 127+ prepends a
-/// 32-byte domain hash or HMAC that is not part of the cookie.
+// EXTERNAL(Chromium): Chromium v10 encrypted cookies use AES-128-CBC with a 16-space IV, and
+// Chromium 127+ prepends a 32-byte domain hash/HMAC prefix before the cookie value.
 fn decrypt_value(encrypted: &[u8], key: &[u8; COOKIE_KEY_LEN], host: &str) -> Option<Vec<u8>> {
     let (prefix, ciphertext) = encrypted.split_at_checked(3)?;
     if prefix != VALUE_PREFIX.as_bytes() || ciphertext.is_empty() {
@@ -610,9 +590,9 @@ fn decrypt_value(encrypted: &[u8], key: &[u8; COOKIE_KEY_LEN], host: &str) -> Op
     Some(strip_value_prefix(plain, host))
 }
 
-/// Only the verified domain hash is stripped. A binary-looking prefix that is
-/// not the host hash is left intact: guessing would silently corrupt a legacy
-/// value, so an unrecognised layout is kept whole rather than mangled.
+// EXTERNAL(Chromium): Chromium 127+ added the 32-byte domain hash prefix without changing the
+// v10 version prefix, so unrecognized prefixes must not be stripped blindly lest legacy values
+// be corrupted.
 fn strip_value_prefix(plain: Vec<u8>, host: &str) -> Vec<u8> {
     if plain.len() <= HMAC_PREFIX_LEN {
         return plain;
@@ -628,8 +608,8 @@ fn strip_value_prefix(plain: Vec<u8>, host: &str) -> Vec<u8> {
     }
 }
 
-/// The domain keeps a leading dot so WebKit still treats it as a domain
-/// cookie; matching uses the host without the dot.
+// EXTERNAL(WebKit): WebKit relies on the leading dot to recognize domain cookies while host
+// matching compares without the leading dot.
 fn cookie_domain(raw: &str) -> Option<(String, String)> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
@@ -665,10 +645,6 @@ fn scope_allows(scope: &ImportScope, host: &str) -> bool {
     }
 }
 
-/// Common tail: apply the scope, expiry and cap to decoded cookies. The
-/// unreadable count belongs to the source parser, which is the only place that
-/// knows a record existed and could not be read; rows outside the scope are
-/// dropped silently because they were never part of the request.
 fn select(
     decoded: Vec<Cookie>,
     unreadable: usize,
@@ -702,9 +678,8 @@ fn select(
     ImportOutcome { cookies, report }
 }
 
-/// Safari's `Cookies.binarycookies`: big-endian page table, little-endian
-/// records, Mac-epoch expiry. A malformed record is skipped, never fatal; a
-/// malformed header or page table is reported so the caller can fail loudly.
+// EXTERNAL(Safari): Safari's Cookies.binarycookies binary format mixes a big-endian page table
+// with little-endian records and Mac-epoch expiry timestamps.
 fn decode_safari(data: &[u8]) -> (Vec<Cookie>, usize, bool) {
     let mut cookies = Vec::new();
     let mut skipped = 0;
@@ -1509,7 +1484,6 @@ mod tests {
                  INSERT INTO cookies VALUES ('.example.com', 'wal-row', '1', NULL, '/', 0, 0, 0, -1);",
             )
             .unwrap();
-        // The connection stays open, so the row lives in the -wal sidecar.
         let temp_root = tempfile::tempdir().unwrap();
         let outcome = import_chromium(
             CookieSource::Chrome,

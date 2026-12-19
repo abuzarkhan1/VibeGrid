@@ -15,7 +15,6 @@ describe("rate limit warning", () => {
     const warning = { utilization: 91, resetsAt: 1_790_000_000_000 };
     const key = rateLimitWarningKey("chat-1", warning);
     expect(key).toBe("chat-1\u001f1790000000000\u001f91");
-    // A sub-percent drift inside the same episode must not re-open the bar.
     expect(
       rateLimitWarningKey("chat-1", {
         utilization: 91.2,

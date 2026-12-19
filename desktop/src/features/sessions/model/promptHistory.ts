@@ -42,7 +42,6 @@ function writeStore(entries: PromptHistoryEntry[]): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(0, MAX_ENTRIES)));
   } catch {
-    // Ignore storage quota errors in restricted webviews/tests.
   }
 }
 
@@ -55,11 +54,9 @@ export function clearPromptHistory(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
-    // Ignore storage errors.
   }
 }
 
-/** Record a submitted user prompt, keeping most-recent unique texts up to MAX_ENTRIES. */
 export function recordPromptHistory(
   text: string,
   meta: Omit<PromptHistoryEntry, "text" | "timestamp"> & { timestamp?: number } = {},
@@ -81,7 +78,6 @@ export function recordPromptHistory(
   return next;
 }
 
-/** Collect user prompts from the live session transcript, newest first. */
 export function sessionPromptHistory(
   blocks: readonly Block[] | undefined,
   meta: { sessionId?: string; cwd?: string; harness?: HarnessId } = {},
@@ -105,10 +101,6 @@ export function sessionPromptHistory(
   return results;
 }
 
-/**
- * Search prompt history across the current session and persisted global history.
- * Deduplicates by normalized text, keeping current-session & latest entries first.
- */
 export function searchPromptHistory(input: {
   query: string;
   sessionBlocks?: readonly Block[];

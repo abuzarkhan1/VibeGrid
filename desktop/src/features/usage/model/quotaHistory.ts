@@ -33,10 +33,6 @@ export type QuotaSnapshotSources = {
   now: number;
 };
 
-/**
- * Live readings shaped for `quota_record_snapshots`. Status-less, errored and
- * already-reset windows are dropped so the trend never shows a stale sample.
- */
 export function quotaSnapshotInputs(
   sources: QuotaSnapshotSources,
 ): QuotaSnapshotInput[] {
@@ -177,11 +173,6 @@ function isAccountProvider(
   return (PROVIDER_ACCOUNT_PROVIDERS as readonly string[]).includes(provider);
 }
 
-/**
- * Samples the current readings into `quota_snapshots` whenever they change.
- * Returns a counter that grows when rows were actually inserted, so a trend
- * query can include the fresh point.
- */
 export function useQuotaRecorder(
   inputs: QuotaSnapshotInput[],
   enabled = true,
@@ -198,7 +189,6 @@ export function useQuotaRecorder(
         if (!cancelled && inserted > 0) setVersion((value) => value + 1);
       })
       .catch(() => {
-        // History is an additive surface; a failed sample must not break the page.
       });
     return () => {
       cancelled = true;
@@ -207,10 +197,6 @@ export function useQuotaRecorder(
   return version;
 }
 
-/**
- * Bucket-max downsampling for the trend line: every bucket keeps its highest
- * used percentage, so spikes survive a long history.
- */
 export function downsampleQuotaSeries(
   points: QuotaPoint[],
   maxPoints = 120,
@@ -280,7 +266,6 @@ export function useQuotaSeries(
   return { points, loading, error };
 }
 
-/** One shared quota refresh loop; skips ticks while the window is hidden. */
 export function useQuotaPoller(
   refresh: () => void,
   enabled = true,

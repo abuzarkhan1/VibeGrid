@@ -45,7 +45,6 @@ describe("mobile transcript", () => {
     ]);
     const header = turn.items[1];
     expect(header).toMatchObject({ live: false, durationMs: 64_000 });
-    // Opened, the fold reads as on desktop: the note, then the work after it.
     expect(header.type === "header" && header.entries).toEqual([
       { type: "prose", id: "p", text: "Looking into it." },
       expect.objectContaining({

@@ -357,7 +357,6 @@ describe("account handoff keeps the thread's own choices", () => {
     expect(carried.harness).toBe("claude");
     expect(carried.model).toBe("claude-opus-4-5");
     expect(carried.modelSettings).toEqual({ thinking: "high", fast: "true" });
-    // A carried thread is the very same provider session, on the new account.
     expect(carried.providerSessionId).toBe("native-1");
     expect(carried.pendingSwitch).toBeUndefined();
     expect(carried.providerAccountId).toBe("work");
@@ -375,7 +374,6 @@ describe("account handoff keeps the thread's own choices", () => {
     expect(handoff.id).toBe(before.id);
     expect(handoff.model).toBe("claude-opus-4-5");
     expect(handoff.providerSessionId).toBeUndefined();
-    // The recap is asked of the account that still owns the transcript.
     expect(handoff.pendingSwitch).toMatchObject({
       from: "claude",
       fromModel: "claude-opus-4-5",
@@ -509,7 +507,6 @@ describe("withAccountHandoff", () => {
       fromProviderSessionId: "thread-1",
       fromProviderAccountId: "personal",
     });
-    // A healthy account can still be asked for a recap, unlike a limited one.
     expect(next.pendingSwitch?.skipOutgoingRecap).toBeFalsy();
   });
 
@@ -619,7 +616,6 @@ describe("thread handoff preconditions", () => {
   it("offers a handoff only for an idle thread on a provider Accounts covers", () => {
     expect(canCreateThreadHandoff({ busy: false, harness: "claude" })).toBe(true);
     expect(canCreateThreadHandoff({ busy: true, harness: "claude" })).toBe(false);
-    // A provider with a single login has nowhere to hand the thread off to.
     expect(canCreateThreadHandoff({ busy: false, harness: "cursor" })).toBe(
       false,
     );
@@ -634,7 +630,6 @@ describe("thread handoff preconditions", () => {
     });
     expect(targets.map((account) => account.id)).toContain(work.id);
     expect(targets.some((account) => account.id === "default")).toBe(false);
-    // The other side of the same check: picking the running account is a no-op.
     expect(
       threadHandoffTargets({ harness: "claude", providerAccountId: work.id }).some(
         (account) => account.id === work.id,
@@ -685,14 +680,11 @@ describe("failed handoff restore", () => {
     expect(restored?.providerAccountId).toBe("default");
     expect(restored?.providerSessionId).toBe("native-1");
     expect(restored?.pendingSwitch).toBeUndefined();
-    // The divider that never became ready is gone: the thread never moved.
     expect(restored?.blocks.some((block) => block.role === "handoff")).toBe(false);
     expect(restored?.blocks.map((block) => block.id)).toEqual(["u1"]);
   });
 
   it("restores a default-account thread, which stores no account id at all", () => {
-    // The common shape: a thread on the provider's own login never stored an
-    // account id, so the fallback handoff carries `undefined` as its source.
     const moved = sessionWith([{ id: "u1", role: "user", text: "go" }], {
       harness: "claude",
       providerAccountId: "work",
@@ -716,8 +708,6 @@ describe("failed handoff restore", () => {
     });
     expect(restoreAccountAfterFailedHandoff(stayed, pending)).toBeNull();
     expect(restoreAccountAfterFailedHandoff(stayed, null)).toBeNull();
-    // Nothing to undo when the thread already sits on the source account,
-    // whether it named it or left it to the provider's default.
     expect(
       restoreAccountAfterFailedHandoff(
         { ...stayed, providerAccountId: "default" },

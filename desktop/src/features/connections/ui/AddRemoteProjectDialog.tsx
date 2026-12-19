@@ -16,14 +16,11 @@ import {
 import { rememberRemoteProject } from "../model/remoteProjects";
 import type { HostDirectory, HostProject } from "../model/protocol";
 
-/** Adds a project whose folder is on a connected machine. Sessions in it run
- * on that machine; the project otherwise behaves like any other in the rail. */
 export function AddRemoteProjectDialog({
   onCancel,
   onOpen,
 }: {
   onCancel: () => void;
-  /** Receives the new project's rail key. */
   onOpen: (key: string) => void;
 }) {
   const { machines, loaded } = useRemoteMachines();
@@ -45,8 +42,9 @@ export function AddRemoteProjectDialog({
     requestVersion.current++;
     onCancel();
   };
-  // Set on every mount: development StrictMode mounts, unmounts and mounts
-  // again, and responses after the first cleanup must still be shown.
+  // EXTERNAL(React): React StrictMode runs effect setup, cleanup, and re-setup while preserving
+  // ref instances, so alive.current must be reset to true on every mount rather than only
+  // initialized with useRef(true).
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -252,8 +250,6 @@ export function AddRemoteProjectDialog({
                     data-retry-browse
                     disabled={loading || retrying}
                     onClick={() => {
-                      // The request itself revives a dropped tunnel, so asking
-                      // again is the reconnect: no separate dial to sequence.
                       setRetrying(true);
                       void browse().finally(() => setRetrying(false));
                     }}

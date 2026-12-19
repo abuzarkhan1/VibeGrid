@@ -94,7 +94,6 @@ export function mapSpeechRecognitionError(error: unknown): string {
   }
 }
 
-/** A dependency-free adapter around the browser's optional Web Speech API. */
 export function createWebDictation(
   handlers: WebDictationHandlers,
   Constructor?: WebSpeechRecognitionConstructor | null,
@@ -203,7 +202,6 @@ export function createWebDictation(
           try {
             current.abort();
           } catch {
-            // The browser may already have rejected the pending start.
           }
           handlers.onEnd();
           return;
@@ -220,7 +218,6 @@ export function createWebDictation(
       try {
         current?.abort();
       } catch {
-        // Aborting an already-finished recognition is harmless.
       }
     },
   };

@@ -1,10 +1,3 @@
-/**
- * Kimi's identity over the shared ACP protocol.
- *
- * Everything the protocol itself defines lives in `core/acpProtocol`; this
- * module only names it for Kimi, so a fix to ACP parsing lands once for every
- * ACP provider instead of once per provider folder.
- */
 import type { AgentModel } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import {
@@ -47,12 +40,10 @@ export function kimiPromptBlocks(
   return acpPromptBlocks(...args);
 }
 
-/** Start ACP in the selected project directory. */
 export function kimiSpawnCwd(binary: string, fallback: string): string {
   return acpSpawnCwd(binary, fallback);
 }
 
-/** Use only modes the agent advertises; approvals are also enforced by the client. */
 export function kimiModeId(
   runtimeMode: RuntimeMode,
   planning = false,

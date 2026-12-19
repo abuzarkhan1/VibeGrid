@@ -1,6 +1,3 @@
-//! AppSnap: the rules behind a frontmost-window capture. Both apps (Tauri and
-//! GPUI) share these filters, caps and validations; the platform layer lives in
-//! `appsnap::macos`.
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -77,7 +74,6 @@ pub struct CaptureMetadata {
     pub height: u32,
 }
 
-/// One CoreGraphics window record before caps, ordering and exclusions.
 #[derive(Clone, Debug)]
 pub struct RawWindow {
     pub id: u32,
@@ -111,9 +107,6 @@ pub fn eligible(raw: &RawWindow, own_pid: i32, exclusions: &[String]) -> bool {
         && !excluded(raw.bundle_id.as_deref(), exclusions)
 }
 
-/// Eligible windows, frontmost app first and then by app name. The input is in
-/// CoreGraphics' front-to-back order, and sorting is stable so windows of one
-/// app keep that order.
 pub fn collect_windows(
     raw: Vec<RawWindow>,
     own_pid: i32,
@@ -141,8 +134,6 @@ pub fn collect_windows(
     windows
 }
 
-/// Latest-request-wins bookkeeping for captures. A result from an older id is a
-/// tombstone: the caller deletes its file and drops the result.
 #[derive(Default)]
 pub struct CaptureQueue {
     next: u64,
@@ -160,8 +151,6 @@ impl CaptureQueue {
         self.current == Some(id)
     }
 
-    /// True when this result is still wanted. A stale id leaves the newer
-    /// request untouched.
     pub fn finish(&mut self, id: u64) -> bool {
         if self.current == Some(id) {
             self.current = None;
@@ -239,8 +228,6 @@ pub fn inspect_png(bytes: &[u8]) -> Result<PngInfo, AppSnapError> {
     Ok(PngInfo { width, height })
 }
 
-/// A protected or DRM window captures as an empty surface. Sample a grid so a
-/// mostly-black app frame is not mistaken for one.
 pub fn looks_protected(bytes: &[u8]) -> bool {
     if inspect_png(bytes).is_err() {
         return false;
@@ -278,8 +265,6 @@ pub fn looks_protected(bytes: &[u8]) -> bool {
     true
 }
 
-/// Resolve a capture destination that is guaranteed to sit inside the staged
-/// capture root, with no symlink escape at the file or its parent.
 pub fn resolve_output(root: &Path, candidate: &Path) -> Result<PathBuf, AppSnapError> {
     let invalid = || bad_png("The capture path is outside the capture folder.");
     let canonical_root = root.canonicalize().map_err(|_| invalid())?;
@@ -303,7 +288,6 @@ pub fn resolve_output(root: &Path, candidate: &Path) -> Result<PathBuf, AppSnapE
     Ok(parent.join(name))
 }
 
-/// RMS → dB, clamped to the trail floor and 0 dB.
 pub fn rms_to_db(rms: f32, floor: f32) -> f32 {
     if !rms.is_finite() || rms <= 0.0 {
         return floor;
@@ -317,8 +301,6 @@ pub struct LevelSample {
     pub elapsed_ms: u64,
 }
 
-/// Level-only trail state. Audio never reaches this type; it sees an RMS number
-/// and keeps at most 10 seconds of decibels.
 #[derive(Default)]
 pub struct LevelTrail {
     samples: VecDeque<f32>,

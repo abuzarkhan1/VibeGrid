@@ -1,6 +1,5 @@
 import { IS_MAC } from "../../../platform/tauri/platform";
 
-/** The same spelling is accepted by tauri-plugin-global-shortcut. */
 export const QUICK_COMPOSER_DEFAULT_SHORTCUT = "Command+Shift+Space";
 
 type Modifiers = Pick<
@@ -47,7 +46,6 @@ function supportedCode(code: string): boolean {
 
 const PRIMARY_MODIFIERS = ["Command", "Control", "Option"];
 
-/** Any chord with at least one of Command, Control or Option. */
 export function isShortcut(value: string): boolean {
   const parts = value.split("+");
   const code = parts.pop();
@@ -63,7 +61,6 @@ export function isShortcut(value: string): boolean {
   );
 }
 
-/** An OS-wide hotkey must keep a Command or Control modifier. */
 export function isGlobalShortcut(value: string): boolean {
   return (
     isShortcut(value) &&
@@ -76,7 +73,6 @@ export function isGlobalShortcut(value: string): boolean {
 
 const MODIFIER_ORDER = ["Command", "Control", "Option", "Shift"] as const;
 
-/** Normalises modifier order so a stored chord always matches what a key press produces. */
 export function canonicalShortcut(value: string): string | null {
   if (!isShortcut(value)) return null;
   const parts = value.split("+");
@@ -132,7 +128,6 @@ export function quickComposerShortcutPreview(
   return prefix + displayedKey;
 }
 
-/** `aria-keyshortcuts` token form: Meta/Control/Alt/Shift plus a bare key. */
 export function shortcutTokens(value: string): string {
   return value
     .split("+")

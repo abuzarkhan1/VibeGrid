@@ -1,10 +1,3 @@
-// FILE: ProviderAccountsSettings.tsx
-// Purpose: Every provider account this computer can run agents as: add, rename,
-//          sign in, set the command alias and watch its usage. Moved out of the
-//          settings view so Accounts can have its own page.
-// Layer: Providers UI
-// Exports: ProviderAccountsSettings
-
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Loader,
@@ -63,11 +56,6 @@ import {
   supportsAuthStatus,
   type ProviderAuthState,
 } from "../model/providerAuthStatus";
-
-/**
- * Accounts live on their own page, so this is the whole body of it: one group
- * per provider, each listing that provider's accounts.
- */
 
 type AccountEditor = {
   provider: ProviderAccountProvider;
@@ -141,8 +129,6 @@ export function ProviderAccountsSettings() {
           cliAlias: editor.alias.trim() || undefined,
         };
         if (supportsAccountProfiles(editor.provider)) {
-          // The login must run under the profile's own shim, so the command
-          // exists before the terminal dialog starts it.
           const command = accountCommands([
             ...PROVIDER_ACCOUNT_PROVIDERS.flatMap(providerAccounts),
             pending,
@@ -173,7 +159,6 @@ export function ProviderAccountsSettings() {
 
   const closeSignIn = () => {
     setSignIn(null);
-    // Drop the pending account's shim; the account was never saved.
     void syncProviderShims();
   };
 
@@ -224,8 +209,6 @@ export function ProviderAccountsSettings() {
   const allAccounts = PROVIDER_ACCOUNT_PROVIDERS.flatMap(providerAccounts);
   const identities = useProviderAccountIdentities(allAccounts, version);
   const usage = useProviderAccountUsage(version);
-  // The host assigns commands across every profile at once, so aliases that
-  // repeat between providers gain suffixes here too.
   const commands = accountCommands(allAccounts);
 
   return (
@@ -445,7 +428,6 @@ export function ProviderAccountsSettings() {
   );
 }
 
-/** Probes each profile-backed account's CLI for its current sign-in state. */
 function useProviderAuthStates(version: number) {
   const [states, setStates] = useState<
     Record<string, ProviderAuthState | null>
@@ -496,7 +478,6 @@ function ProviderAccountEditor({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const adding = !editor.accountId;
-  // The default account keeps its provider binary, so it has no command.
   const showsAlias = editor.accountId !== DEFAULT_PROVIDER_ACCOUNT_ID;
   const problem = aliasProblem(editor.alias);
   const preview = providerCommandName(

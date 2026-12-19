@@ -68,7 +68,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
   await selectFrameRow(page);
   await openInspector(page);
 
-  // Add a token and edit it through the inspector section.
   await page.locator('[data-inspector-button="variable-add"]').click();
   await expect(page.locator('[data-variable-row="0"]')).toBeVisible();
   const nameInput = page.locator('[data-variable-field="name"]');
@@ -97,7 +96,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
     expect.objectContaining({ name: "surface", value: "#102030" }),
   ]);
 
-  // Invalid names stay local with an inline error and no extra write.
   const beforeInvalid = (await callsOf(page, "canvas_set_variables")).length;
   await nameInput.fill("Bad Name");
   await nameInput.press("Enter");
@@ -111,7 +109,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
   await nameInput.press("Enter");
   await expect(page.locator('[data-variable-error="0"]')).toHaveCount(0);
 
-  // Copying React code carries the token block and var() references.
   await page.locator('[data-inspector-button="export-copy-react"]').click();
   await expect(page.locator("[data-canvas-toast]").last()).toContainText(
     "Copied React code",
@@ -123,7 +120,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
   expect(clip).toContain("--surface: #102030;");
   expect(clip).toContain('backgroundColor: "var(--surface)"');
 
-  // Export files into a workspace folder from the export dialog.
   await page.locator("[data-canvas-export-open]").click();
   await expect(page.locator("[data-canvas-export-dialog]")).toBeVisible();
   const directory = page.locator('[data-export-workspace-field="directory"]');
@@ -143,7 +139,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
   await expect(page.locator("[data-export-workspace-tokens]")).toContainText(
     "--surface: #102030;",
   );
-  // No chat session is linked in this fixture, so checkpoints are disabled.
   await expect(
     page.locator('[data-export-workspace-field="checkpoint"]'),
   ).toBeDisabled();
@@ -159,7 +154,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
     includeTokens: true,
   });
 
-  // Show diff dispatches the editor jump event with the written path.
   await page.evaluate(() => {
     const win = window as unknown as { __diffEvents: unknown[] };
     win.__diffEvents = [];
@@ -174,7 +168,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
     ),
   ).toEqual([{ path: "/tmp/vg-export/Landing.tsx", cwd: "/tmp/vg-export" }]);
 
-  // Re-exporting the same content reports unchanged files.
   await page.locator("[data-export-workspace-run]").click();
   await expect
     .poll(async () =>
@@ -184,7 +177,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
     )
     .toBe("Unchanged");
 
-  // Relative and empty folders surface errors.
   await directory.fill("relative/path");
   await directory.press("Enter");
   await page.locator("[data-export-workspace-run]").click();
@@ -198,7 +190,6 @@ test("edits design tokens, exports var() code and writes files to a workspace", 
     "Choose a folder",
   );
 
-  // Closing the dialog and removing the token writes an empty variable list.
   await page.locator("[data-export-done]").click();
   await expect(page.locator("[data-canvas-export-dialog]")).toHaveCount(0);
   await page.locator('[data-variable-remove="0"]').click();

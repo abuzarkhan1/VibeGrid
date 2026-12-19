@@ -76,7 +76,6 @@ export function getExternalTitleTabDrop() {
   return titleTabDrop;
 }
 
-/** Overlay for a drag that starts outside the pane tree (sidebar cards). */
 export function useExternalPaneDrop(enabled = true) {
   return useSyncExternalStore(
     enabled ? subscribeExternalPaneDrop : subscribeNoop,
@@ -84,7 +83,6 @@ export function useExternalPaneDrop(enabled = true) {
   );
 }
 
-/** Insertion marker for a pane being detached into the title tab strip. */
 export function useExternalTitleTabDrop() {
   return useSyncExternalStore(
     subscribeExternalTitleTabDrop,
@@ -108,7 +106,6 @@ export function paneDropFromPoint(
   return { id, edge: paneEdgeFromPoint(x, y, pane.getBoundingClientRect()) };
 }
 
-/** Resolve where a pane should become a new tab within the title tab strip. */
 export function titleTabDropFromPoint(
   x: number,
   y: number,

@@ -77,7 +77,6 @@ it("fetches omitted output only once the row opens", async () => {
     omitted: true,
     pending: false,
   });
-  // The fetched output never lands on the block, so saves do not resend it.
   expect(block.tool).toEqual({
     kind: "execute",
     status: "completed",

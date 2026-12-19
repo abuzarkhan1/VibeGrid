@@ -128,7 +128,6 @@ export function closeTerminalInDock(
   return { ...dock, pane: { ...dock.pane, files, activeFileId } };
 }
 
-/** The active terminal while the dock has keyboard focus, for ⌘T / ⌘W routing. */
 export function focusedDockTerminalId(
   dock: ProjectTerminalDock | undefined,
   dockFocused: boolean,
@@ -299,11 +298,6 @@ export function applyDockGridStyle(
   el.style.gridTemplateAreas = String(style.gridTemplateAreas ?? "");
 }
 
-/**
- * A dock follows the tabs of its project into a new window only when
- * every remaining tab of that project is leaving too — otherwise the
- * original window keeps the running terminals.
- */
 export function splitProjectTerminalsForMove(
   docks: ProjectTerminalDock[],
   movingTabs: WorkspaceTab[],

@@ -62,7 +62,6 @@ export type GithubWorkItem = {
   title: string;
   url: string;
   state: string;
-  /** GitHub issue closure reason, such as `completed` or `not_planned`. */
   stateReason?: string;
   createdAt?: string;
   updatedAt: string;
@@ -83,11 +82,9 @@ export type InboxItem = Omit<GithubWorkItem, "kind"> & {
   identifier?: string;
   teamId?: string;
   teamName?: string;
-  /** Linear project the issue belongs to. Empty when it sits outside every project. */
   projectId?: string;
   projectName?: string;
   stateType?: string;
-  /** GitLab To-Do action that caused this item to need attention. */
   attentionReason?: string;
 };
 
@@ -174,7 +171,6 @@ export type InboxListResult = {
 
 const INBOX_CACHE_FRESH_MS = 2 * 60_000;
 
-/** Closed history competes for the same slots, so an unfiltered fetch needs the wider page. */
 const INBOX_ALL_LIMIT = 100;
 
 type InboxListCache = InboxListResult & {
@@ -195,10 +191,8 @@ const threadByKey = new Map<string, GithubWorkItemThread>();
 const threadInflight = new Map<string, Promise<GithubWorkItemThread>>();
 const prDiffByKey = new Map<string, GithubPrDiff>();
 const prDiffInflight = new Map<string, Promise<GithubPrDiff>>();
-/** When each details, thread and diff entry last arrived, by cache map key. */
 const fetchedAt = new Map<string, number>();
 
-/** Work item views can reuse anything fetched this recently instead of refetching. */
 export const GITHUB_WORK_ITEM_FRESH_MS = 30_000;
 
 function freshEnough(key: string, maxAgeMs: number | undefined): boolean {
@@ -331,7 +325,6 @@ export function peekGithubWorkItem(
   return workItemByKey.get(workItemLookupKey(repo, kind, number)) ?? null;
 }
 
-/** Fetch one exact item after targeted Inbox navigation misses its list cache. */
 export function githubWorkItem(
   cwd: string,
   repo: string,
@@ -538,23 +531,13 @@ export async function githubWorkItemComment(
   return url;
 }
 
-/** What a pull request action answered: the mutation, and the state after it. */
 export type GithubPrActionResult = {
-  /** The action reached GitHub. It is not a claim about the later read. */
   readonly acknowledged: boolean;
-  /** `merged` now, `enqueued` in a merge queue, or nothing to report. */
   readonly outcome: "merged" | "enqueued" | null;
-  /** The fresh pull request, when GitHub could be read back. */
   readonly item: GithubWorkItem | null;
-  /** Why the fresh state is missing. The mutation still happened. */
   readonly warning: string | null;
 };
 
-/**
- * Run a state-changing pull request action. The action's own answer is what
- * settles the request: a failed follow-up read is a warning, never a failure,
- * because reporting a merge as failed is how a pull request gets merged twice.
- */
 export async function githubPrAction(
   cwd: string,
   repo: string,
@@ -720,8 +703,6 @@ export async function listInboxItems(
   const generation = inboxCacheGeneration;
   const promise = fetchInboxItems(projects, query)
     .then((result) => {
-      // Keep the last GitHub snapshot usable while the backend waits for a
-      // rate-limit reset. Other providers can continue refreshing normally.
       if (result.errors.github && inboxListCache?.key === key) {
         result = {
           ...result,
@@ -1097,7 +1078,6 @@ export function inboxIdentityKey(item: {
     return `linear:${item.number}`;
   }
   if (item.provider === "jira") {
-    // The numeric id survives an issue moving projects; its key does not.
     const identity = item.id?.trim() || item.identifier?.trim();
     if (identity) return identity.toLowerCase();
     return `jira:${item.number}`;
@@ -1118,8 +1098,6 @@ export function dedupeInboxItems(
   );
   const best = new Map<string, InboxItem>();
   for (const item of items) {
-    // Keyed with the provider prefix so identical repo/kind/number triples
-    // from different providers never collapse into one card.
     const key = inboxItemKey(item);
     const current = best.get(key);
     if (!current || preferInboxItem(item, current, rank)) best.set(key, item);
@@ -1268,7 +1246,6 @@ export function inboxStartDraft(item: InboxItem, body?: string): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** Compact chip shown above the composer when starting from Inbox. */
 export type InboxComposerCard = {
   provider: InboxProvider;
   kind: InboxKind;

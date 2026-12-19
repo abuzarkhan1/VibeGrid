@@ -1,4 +1,3 @@
-//! Session storage. Desktop launches use VibeGrid's existing schema directly.
 mod app_access;
 mod contributions;
 mod managed_sessions;
@@ -30,8 +29,6 @@ use std::path::Path;
 pub use vibegrid_import::native_model;
 pub use vibegrid_import::{vibegrid_database, ImportReport};
 
-/// Adapt a parsed provider transcript into desktop blocks for a brand-new
-/// session, using the same lossless conversion the shared store applies.
 pub fn transcript_blocks(rows: &[Row]) -> Result<Vec<serde_json::Value>, String> {
     shared::blocks::from_rows(rows)
 }
@@ -44,28 +41,23 @@ pub struct Session {
     pub cwd: String,
     pub provider_id: Option<String>,
     pub has_messages: bool,
-    /// Unix milliseconds; zero means an older session has no recorded time.
     pub updated_at: u64,
     pub archived: bool,
     pub pinned: bool,
     pub work_item: Option<crate::session_groups::WorkItem>,
 }
 
-/// A session's pending or delivered reminder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reminder {
     pub session_id: i64,
-    /// Unix milliseconds.
     pub due_at: u64,
     pub fired_at: Option<u64>,
 }
 
-/// Who still works inside a directory, for managed-worktree retention.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorktreeOwner {
     pub path: String,
     pub archived: bool,
-    /// Unix milliseconds; zero when no archive or update time is known.
     pub archived_at: u64,
 }
 
@@ -118,8 +110,6 @@ impl Store {
         self.conn.execute("INSERT INTO native_settings(key,value) VALUES('provider-accounts',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [value]).map_err(|e| e.to_string())?;
         Ok(())
     }
-    /// Legacy prototype fixtures. Desktop launches use open_vibegrid, including
-    /// isolated development launches, so production history needs no conversion.
     pub fn open(path: &Path) -> Result<Self, String> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -173,8 +163,6 @@ impl Store {
             conn.execute("ALTER TABLE native_rows ADD COLUMN sent_at INTEGER", [])
                 .map_err(|e| e.to_string())?;
         }
-        // Older native histories have completion times in their turn receipts.
-        // Preserve unknown ages instead of stamping all old conversations now.
         let recorded = conn.prepare("SELECT s.id,a.value FROM native_sessions s JOIN native_settings a ON a.key='agent:'||s.id WHERE s.updated_at=0")
             .map_err(|e| e.to_string())?
             .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))
@@ -204,7 +192,6 @@ impl Store {
         store.reconcile_worktree_removals()?;
         Ok(store)
     }
-    /// The selected desktop or isolated-development database.
     pub fn database_path(&self) -> &Path {
         &self.path
     }
@@ -289,7 +276,6 @@ impl Store {
         text.map(|text| serde_json::from_str(&text).map_err(|e| e.to_string()))
             .transpose()
     }
-    /// Read workspace membership without loading every session's full agent settings.
     pub fn session_worktrees(
         &self,
     ) -> Result<std::collections::HashMap<i64, Option<String>>, String> {
@@ -305,8 +291,6 @@ impl Store {
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())
     }
-    /// Sessions still attached to a working copy, with the time they were
-    /// archived. A legacy archive without a stamp falls back to `updated_at`.
     pub fn worktree_owners(&self) -> Result<Vec<WorktreeOwner>, String> {
         if self.shared.is_some() {
             return self.shared_worktree_owners();
@@ -365,10 +349,6 @@ impl Store {
         self.conn.execute("INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![format!("context:{id}"), serde_json::to_string(usage).map_err(|e| e.to_string())?]).map_err(|e| e.to_string())?;
         Ok(())
     }
-    /// Durable latest-turn lifecycle, mirroring `context_usage`'s two paths:
-    /// the shared `sessions` columns when the desktop migration added them,
-    /// otherwise a `turn:{id}` setting (legacy native store, or a shared
-    /// database that predates the lifecycle columns).
     pub fn turn_lifecycle(
         &self,
         id: i64,
@@ -397,8 +377,6 @@ impl Store {
                         }));
                     }
                 }
-                // A null column falls through to the setting fallback: the
-                // transition window, or a native-only write on a shared DB.
             }
         }
         self.setting(&format!("turn:{id}"))?
@@ -456,8 +434,6 @@ impl Store {
             })
             .collect())
     }
-    /// Read-only fallback for early native settings; list_notes owns merging it
-    /// with the desktop table, so this must never call the notes facade.
     fn legacy_notes(&self) -> Result<Vec<crate::response::Note>, String> {
         let mut query = self
             .conn
@@ -507,7 +483,6 @@ impl Store {
     pub fn change_provider(&self, id: i64, provider: &str) -> Result<(), String> {
         if let Some(mut remote) = self.remote_session(id)? {
             if remote.summary.provider != provider {
-                // The host fixes the harness at creation, as React's remote view does.
                 if remote.session_id.is_some() {
                     return Err("Start a new remote conversation to change provider".into());
                 }
@@ -568,10 +543,6 @@ impl Store {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())
     }
-    /// Each session another one started, and its caller. Explicit
-    /// `source_session_id` provenance (schema v22) wins over the legacy
-    /// `app-<caller>-<request>` id convention; saved `started-by:` settings
-    /// (live app-CLI launches) override both.
     pub fn started_links(&self) -> Result<std::collections::HashMap<i64, i64>, String> {
         let mut links = if self.shared.is_some() {
             self.shared_started_links()?
@@ -588,9 +559,6 @@ impl Store {
     }
     pub fn save_started_link(&self, child: i64, caller: i64) -> Result<(), String> {
         self.save_setting(&format!("started-by:{child}"), &caller.to_string())?;
-        // Schema-v2: record the same link as explicit provenance so readers
-        // no longer depend on the id convention. Pre-v22 schemas lack the
-        // columns and shared_patch skips them; the setting stays the fallback.
         if self.shared.is_some() {
             let source = self.persisted_session_id(caller)?;
             self.shared_patch(
@@ -603,7 +571,6 @@ impl Store {
         }
         Ok(())
     }
-    /// Every lead's last orchestration summary.
     pub fn orchestration_summaries(
         &self,
     ) -> Result<std::collections::HashMap<i64, crate::orchestration::Summary>, String> {
@@ -621,7 +588,6 @@ impl Store {
         let value = serde_json::to_string(summary).map_err(|e| e.to_string())?;
         self.save_setting(&format!("orchestration:{lead}"), &value)
     }
-    /// `prefix<session id>` settings, by session id.
     fn settings_with_prefix(&self, prefix: &str) -> Result<Vec<(i64, String)>, String> {
         if self.shared.is_some() {
             return self.shared_settings_with_prefix(prefix);
@@ -645,7 +611,6 @@ impl Store {
         }
         Ok(out)
     }
-    /// Sessions whose latest message is saved as a draft and not yet sent.
     pub fn draft_sessions(&self) -> Result<std::collections::HashSet<i64>, String> {
         if self.shared.is_some() {
             return self.shared_drafts();
@@ -695,8 +660,6 @@ impl Store {
             work_item: None,
         })
     }
-    /// A WAL reader for background search, independent of the writer's mutex.
-    /// In-memory fixture stores must continue using their original connection.
     pub fn search_reader(&self) -> Result<Option<Self>, String> {
         if self.path == Path::new(":memory:") {
             return Ok(None);
@@ -715,8 +678,6 @@ impl Store {
             shared: None,
         }))
     }
-    /// Stream saved message bodies without loading conversations into the UI.
-    /// Rejoin native row fragments so phrase matches span storage boundaries.
     pub fn search_sessions(
         &self,
         query: &str,
@@ -736,9 +697,8 @@ impl Store {
             .map_err(|e| e.to_string())?;
         let result = (|| {
             let summaries = self.sessions()?;
-            // Walk each conversation's primary-key range in recency order.
-            // Sorting a join containing every message body would copy the entire
-            // transcript database into SQLite's sorter on every keystroke.
+            // EXTERNAL(SQLite): Joining and sorting across all message bodies forces SQLite's
+            // sorter to copy the entire transcript database on every search keystroke.
             let mut statement=self.conn.prepare("SELECT row_ix,role,body,first FROM native_rows WHERE session_id=?1 ORDER BY row_ix").map_err(|e|e.to_string())?;
             let mut user = self
                 .conn
@@ -819,24 +779,18 @@ impl Store {
             result
         }
     }
-    /// The cursor for the turns before `load`'s rows, when a Mono's history
-    /// is paged rather than loaded whole.
     pub fn history_before(&self, session: i64) -> Result<Option<i64>, String> {
         if self.shared.is_none() || self.remote_session(session)?.is_some() {
             return Ok(None);
         }
         self.shared_history_before(session)
     }
-    /// The page of turns before `before`, or with `all` every older turn.
     pub fn load_before(&self, session: i64, before: i64, all: bool) -> Result<HistoryPage, String> {
         if self.shared.is_none() {
             return Ok(HistoryPage::default());
         }
         self.shared_load_before(session, before, all)
     }
-    /// Plain-text preview of the newest assistant reply, for board cards.
-    /// Reads a bounded window of the stored rows; `None` before the agent
-    /// answers or for remote sessions the board never shows.
     pub fn latest_reply_text(&self, session: i64) -> Result<Option<String>, String> {
         if self.remote_session(session)?.is_some() {
             return Ok(None);
@@ -857,9 +811,6 @@ impl Store {
             }
             return Ok(None);
         }
-        // Scan newest-first until a row flattens to a non-empty preview, the
-        // same fallback the web helper uses; a bounded per-row window keeps it
-        // cheap. A fixed LIMIT used to give up while older prose still existed.
         let mut stmt = self
             .conn
             .prepare(
@@ -884,9 +835,6 @@ impl Store {
         }
         Ok(None)
     }
-    /// Pull requests mentioned anywhere in a stored local thread, newest
-    /// mention first. Remote threads are projected by their host, so the local
-    /// board reads none rather than fetching each session.
     pub fn thread_pull_requests(
         &self,
         session: i64,
@@ -944,8 +892,6 @@ impl Store {
         let mut rows = rows
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-        // Pre-timestamp histories recorded completion and duration per run.
-        // Recover their start time where known, leaving undated history undated.
         if let Ok(Some(settings)) = self.agent_settings(session) {
             for (turn, info) in settings.turns {
                 if turn > rows.len() {
@@ -1018,7 +964,6 @@ impl Store {
         }
         tx.commit().map_err(|e| e.to_string())
     }
-    /// Archiving preserves the transcript, provider context and configuration.
     pub fn set_archived(&self, id: i64, archived: bool) -> Result<(), String> {
         if self.remote_session(id)?.is_some() {
             return self.patch_remote_session(id, serde_json::json!({"archived": archived}));
@@ -1115,7 +1060,6 @@ impl Store {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
-    /// A project's folders and folded groups.
     pub fn groups(&self, cwd: &str) -> Result<crate::session_groups::Groups, String> {
         if self.shared.is_some() {
             return self.shared_groups(cwd);
@@ -1135,10 +1079,6 @@ impl Store {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default())
     }
-    /// Parent sessions whose agent-created subtree the project rail folds away.
-    ///
-    /// Fold state is the reader's own layout choice, so it is remembered per
-    /// machine next to the rail's other preferences and survives a restart.
     pub fn child_thread_folds(&self) -> Result<Vec<i64>, String> {
         const KEY: &str = "rail:child-thread-folds";
         let text = if self.shared.is_some() {
@@ -1161,13 +1101,9 @@ impl Store {
         Ok(ids)
     }
 
-    /// Replace the folded set. Ids are capped so a long-lived install keeps a
-    /// list it can still use instead of every id it ever folded.
     pub fn save_child_thread_folds(&self, ids: &[i64]) -> Result<(), String> {
         const KEY: &str = "rail:child-thread-folds";
         const CAP: usize = 200;
-        // The caller passes folds oldest first, so the tail is what the reader
-        // folded most recently — those are the ones a cap should keep.
         let mut kept: Vec<i64> = Vec::with_capacity(ids.len());
         for id in ids.iter().copied().filter(|id| *id > 0) {
             if let Some(at) = kept.iter().position(|kept| *kept == id) {
@@ -1223,7 +1159,6 @@ impl Store {
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())
     }
-    /// Schedules (or reschedules, re-arming) each session's reminder.
     pub fn set_reminders(&mut self, ids: &[i64], due_at: u64) -> Result<(), String> {
         if self.shared.is_some() {
             return self.shared_set_reminders(ids, due_at);
@@ -1240,8 +1175,6 @@ impl Store {
         }
         tx.commit().map_err(|e| e.to_string())
     }
-    /// Re-arms only the reminder occurrence the user snoozed. A stale popup
-    /// must not overwrite a newer schedule created in another window.
     pub fn snooze_reminder_if(
         &self,
         id: i64,
@@ -1254,8 +1187,6 @@ impl Store {
         self.conn.execute("UPDATE native_reminders SET due_at=?3,fired_at=NULL WHERE session_id=?1 AND due_at=?2",
             params![id, expected_due.min(i64::MAX as u64) as i64, new_due.min(i64::MAX as u64) as i64]).map(|changed|changed==1).map_err(|e|e.to_string())
     }
-    /// Clears the sessions' reminders; with `expected`, only that one, so a
-    /// stale delivery never clears a newer reminder.
     pub fn clear_reminders(&self, ids: &[i64], expected: Option<u64>) -> Result<(), String> {
         if self.shared.is_some() {
             return self.shared_clear_reminders(ids, expected);
@@ -1275,7 +1206,6 @@ impl Store {
         }
         Ok(())
     }
-    /// Marks due, undelivered reminders delivered and returns them, once.
     pub fn take_due_reminders(&mut self, now: u64) -> Result<Vec<Reminder>, String> {
         let due: Vec<_> = self
             .reminders()?
@@ -1296,9 +1226,7 @@ impl Store {
         tx.commit().map_err(|e| e.to_string())?;
         Ok(due)
     }
-    /// Deletes the conversation, its settings, reminder and folder for good.
     pub fn delete(&mut self, id: i64) -> Result<(), String> {
-        // Resolve the folder first; the persisted id is gone after deletion.
         let dir = self.thread_dir(id).ok().flatten();
         self.delete_rows(id)?;
         thread_files::remove_dir(dir);
@@ -1351,7 +1279,6 @@ impl Store {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
-    /// Keep conversation history while detaching a removed working copy.
     pub fn detach_worktree(
         &self,
         path: &str,
@@ -1440,7 +1367,6 @@ impl Store {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
-    /// A late generated title cannot replace a manual rename or recreate a deleted session.
     pub fn replace_title(&self, id: i64, expected: &str, title: &str) -> Result<bool, String> {
         if self.shared.is_some() {
             return self.shared_replace_title(id, expected, title);
@@ -1678,16 +1604,13 @@ mod tests {
         let path = tmp.path().join("native.db");
         let store = Store::open(&path).unwrap();
         assert!(store.child_thread_folds().unwrap().is_empty());
-        // Only real session ids are kept, newest last, without duplicates.
         store
             .save_child_thread_folds(&[7, 3, 7, 0, -2, 11])
             .unwrap();
         assert_eq!(store.child_thread_folds().unwrap(), vec![3, 7, 11]);
         drop(store);
-        // A restart reads the same shape back: the rail opens as it was left.
         let reopened = Store::open(&path).unwrap();
         assert_eq!(reopened.child_thread_folds().unwrap(), vec![3, 7, 11]);
-        // Folding the last subtree away leaves an empty set, not a stale one.
         reopened.save_child_thread_folds(&[]).unwrap();
         assert!(reopened.child_thread_folds().unwrap().is_empty());
     }
@@ -1856,7 +1779,6 @@ mod tests {
         let mut transcript = Transcript::default();
         transcript.begin("assistant");
         transcript.append("Older prose reply");
-        // Three newer assistant rows that all flatten to empty (image-only).
         for _ in 0..3 {
             transcript.begin("assistant");
             transcript.append("![shot](https://img.example/c.png)");
@@ -1997,8 +1919,6 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vibegrid.db");
         let store = Store::open_vibegrid(&path).unwrap();
-        // A fresh shared schema predates the lifecycle columns: the setting
-        // fallback keeps quit-resume durable even before desktop migrates.
         let id = store.create("claude", "/project").unwrap().id;
         let record = TurnLifecycle::new(TurnState::Interrupted, 42);
         store.save_turn_lifecycle(id, &record).unwrap();
@@ -2014,7 +1934,6 @@ mod tests {
         let path = tmp.path().join("vibegrid.db");
         let store = Store::open_vibegrid(&path).unwrap();
         let id = store.create("claude", "/project").unwrap().id;
-        // Simulate the desktop migration having added the columns.
         store
             .conn
             .execute_batch(

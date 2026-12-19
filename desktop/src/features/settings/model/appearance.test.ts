@@ -135,7 +135,6 @@ describe("sidebar tab order", () => {
     const order = ["terminal", "files", "sidechats"];
     localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify(order));
     expect(loadSidebarTabOrder()).toEqual(order);
-    // Opening the background pane appends it without disturbing the rest.
     saveSidebarTabOrder([...loadSidebarTabOrder(), "background"]);
     expect(loadSidebarTabOrder()).toEqual([...order, "background"]);
   });

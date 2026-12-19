@@ -137,7 +137,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     contextTokens: number;
     idleMs: number;
   }>();
-  /** Bumped per session when the app sends a draft the composer still holds. */
   const [composerDraftResetTokens, setComposerDraftResetTokens] = useState<
     Record<string, number>
   >({});
@@ -150,7 +149,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const [projectTerminals, setProjectTerminals] = useState<ProjectTerminal[]>(
     () => windowTransfer?.projectTerminals ?? resumed?.projectTerminals ?? [],
   );
-  /** Dock side a brand-new project's terminal starts with, persisted in the workspace snapshot. */
   const [lastDockSide, setLastDockSide] = useState<DockSide | null>(
     () => resumed?.lastDockSide ?? null,
   );
@@ -161,7 +159,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     () => windowTransfer?.activeTabId ?? resumed?.activeTabId ?? seed.tab.id,
   );
   const [monoViewId, setMonoViewId] = useState<string | null>(null);
-  // A Mono opens with its overview beside the chat until it is hidden.
   const [monoOverviewOpen, setMonoOverviewOpen] = useState(true);
   const [monoOverviewTab, setMonoOverviewTab] =
     useState<VibeOverviewTab>("sessions");
@@ -169,23 +166,17 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   monoOverviewOpenRef.current = monoOverviewOpen;
   const monoOverviewTabRef = useRef(monoOverviewTab);
   monoOverviewTabRef.current = monoOverviewTab;
-  // The Mono whose settings dialog is open; another Mono's view closes it.
   const [monoSettingsFor, setMonoSettingsFor] = useState<string | null>(null);
   const [monoOverviewDocument, setMonoOverviewDocument] = useState<
     string | null
   >(null);
-  // A launched session or a document open over the overview's list. Hiding
-  // the overview leaves them, so it opens on its list again.
   const [monoShownSession, setMonoShownSession] = useState<string | null>(null);
-  // A document opened from the chat shows on the overview's Documents tab,
-  // the same page the tab opens it on.
   const onOpenMonoArtifact = useCallback((_sessionId: string, id: string) => {
     setMonoShownSession(null);
     setMonoOverviewDocument(id);
     setMonoOverviewTab("documents");
     setMonoOverviewOpen(true);
   }, []);
-  // What the overview's Changes tab was last asked to show.
   const [monoChangesRequest, setMonoChangesRequest] =
     useState<VibeChangesRequest>({});
   useEffect(() => {
@@ -207,7 +198,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       void listening.then(unlistenQuietly);
     };
   }, []);
-  // Archived worktrees beyond the retention count are reclaimed once per launch.
   useEffect(() => {
     const projects = new Set([
       ...loadRecents().map((project) => project.path),
@@ -216,7 +206,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     ]);
     for (const path of projects) void pruneWorktrees(path);
   }, []);
-  // Named profile commands are VibeGrid-owned shims kept in step with accounts.
   useEffect(() => startProviderShimSync(), []);
   const [monoActivity, setMonoActivity] =
     useState<VibeActivitySelection | null>(null);
@@ -225,7 +214,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     setMonoShownSession(null);
     setMonoOverviewDocument(null);
   }, [monoOverviewOpen]);
-  // Whether the shown session, rather than the Mono's chat, holds focus.
   const [monoShownSessionFocused, setMonoShownSessionFocused] = useState(false);
   const shownMonoSessionId =
     monoViewId && monoOverviewOpen && monoShownSession
@@ -233,8 +221,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       : undefined;
   const shownMonoSessionIdRef = useRef(shownMonoSessionId);
   shownMonoSessionIdRef.current = shownMonoSessionId;
-  // A turn's activity shows on the overview's Activity tab; picking the shown
-  // one again clears it.
   const onShowMonoActivity = useCallback(
     (sessionId: string, turnId: string, blocks: Block[]) => {
       const shown =
@@ -273,7 +259,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     );
   });
   const [composerFocusToken, setComposerFocusToken] = useState(0);
-  /** Tab id -> project name, kept in sync with the rendered title tabs. */
   const tabProjectsRef = useRef(new Map<string, string>());
   const projectOfTab = useCallback(
     (id: string) => tabProjectsRef.current.get(id),
@@ -305,7 +290,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const [sessionSidebarOpen, setSessionSidebarOpen] = useState(
     loadSessionSidebarOpen,
   );
-  // The docked workspace panel takes the window; the chat surface steps aside.
   const [sessionSidebarMaximized, setSessionSidebarMaximized] = useState(false);
   useEffect(() => {
     if (!sessionSidebarOpen) setSessionSidebarMaximized(false);
@@ -401,13 +385,10 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const [inspectedWorkerId, setInspectedWorkerId] = useState<string | null>(
     null,
   );
-  // Set while the lead's tab is still opening; the agent tab lands on the
-  // commit that brings it in.
   const [workerDetailRequest, setWorkerDetailRequest] = useState<{
     leadId: string;
     workers: OrchestrationWorkerDetail[];
   } | null>(null);
-  // A subagent's "Open beside" action, raised from its parent's transcript.
   const subagentBesideRequest = useSyncExternalStore(
     subscribeSubagentBeside,
     peekSubagentBeside,
@@ -435,12 +416,9 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   );
   const [collapsedProjectRailMode, setCollapsedProjectRailMode] =
     useState<CollapsedProjectRailMode>(loadCollapsedProjectRailMode);
-  // The classic layout's workspace panel docks on the window's right edge.
   const [sessionPanelHost, setSessionPanelHost] =
     useState<HTMLDivElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Titlebar menus, the command palette and dialogs report themselves here so
-  // a native browser webview can step out from under them.
   const browserOverlayVisible = useBrowserOverlayOpen();
   useEffect(() => {
     if (settingsOpen) trackFeature("settings");
@@ -488,7 +466,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     () => true,
   );
   const monosSnap = useSyncExternalStore(subscribeVibes, vibesSnapshot);
-  /** A Mono hides the terminal, so reaching for one leaves it. */
   const leaveCoveringMono = useCallback(() => {
     if (monoViewIdRef.current) closeMonoView();
   }, [closeMonoView]);
@@ -530,8 +507,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const [dirtyFiles, setDirtyFiles] = useState<Set<string>>(
     () => new Set(windowTransfer?.dirtyFileIds ?? []),
   );
-  // Not carried across a window transfer the way dirty state is: the editor
-  // re-lints whatever it mounts, so the counts rebuild themselves.
   const [fileErrorCounts, setFileErrorCounts] = useState<Map<string, number>>(
     () => new Map(),
   );
@@ -545,11 +520,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const [storedLinkedSessions, setStoredLinkedSessions] = useState<
     SessionSummary[]
   >(() => bootHistory.filter((session) => session.linkedWorkItem));
-  /**
-   * Projects whose rows are already in `history`. This has to be state, not a
-   * ref: `sidebarCwd` is derived during render, so the frame that first shows
-   * a new project must already know the listing has not arrived yet.
-   */
   const btwRequestsRef = useRef(
     new Map<string, { sessionId: string; controller: AbortController }>(),
   );
@@ -559,7 +529,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
         ? new Set([normalizeProjectPath(bootHistoryCwd)])
         : new Set(),
   );
-  /** Projects whose listing failed, so an error cannot leak to another one. */
   const [historyErrors, setHistoryErrors] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -606,12 +575,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   }, [tabs, sessions, activeTabId, projectCwd]);
 
   const projectWorktree = useWorktreeFocus(projectCwd);
-  /** Tab or session id -> the workspace it was opened or moved in. A tab
-   * belongs to the workspace it was opened in, whatever worktree it runs in:
-   * opening a session, or moving one from its composer, never switches the
-   * workspace. Unpinned tabs (restored ones) group by their own worktree. */
-  // Only the default workspace's tabs were saved, so every restored tab
-  // belongs to it, including one its composer moved to a worktree.
   const [restoredPins] = useState(
     () =>
       new Map(
@@ -640,8 +603,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     (tab: WorkspaceTab) => tabWorkspace(tab, sessionsRef.current),
     [tabWorkspace],
   );
-  /** Saved tabs: the app reopens on each project's default workspace, so
-   * tabs from other worktrees close with it instead of piling up. */
   const keepWorkspaceTab = useCallback(
     (tab: WorkspaceTab) => {
       const project = workspaceTabCwd(tab, sessionsRef.current);
@@ -679,8 +640,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       navigationHandlers.current.createTab(project, focus),
   });
   const sessionNavigationEpoch = useRef(0);
-  // Every ordinary tab activation supersedes an unfinished workspace request,
-  // including opening a session in the same tab or selecting a project.
   const setActiveTabId = useCallback(
     (id: string) => {
       sessionNavigationEpoch.current += 1;
@@ -702,7 +661,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const foregroundSurfaceRef = useRef<{
     workspaceVisible: boolean;
     standaloneSessionId?: string;
-    /** A session shown beside the Mono's chat. */
     sideSessionId?: string;
   }>({ workspaceVisible: true });
   foregroundSurfaceRef.current = {
@@ -873,14 +831,12 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const openingSessionIds = useRef(new Set<string>());
   const activeSessionPrefetch = useRef<Promise<Session | null> | null>(null);
   const [transcriptPool] = useState(() => new TranscriptPool());
-  // Visible output advances per frame; hidden streams keep their own cadence.
   const [harnessEvents] = useState<HarnessEventQueue>(() =>
     createWorkspaceHarnessEventQueue({
       isForeground: (sessionId) => {
         const tab = tabsRef.current.find(
           (entry) => entry.id === activeTabIdRef.current,
         );
-        // Standalone conversations live outside the workspace tab tree.
         return (
           foregroundSurfaceRef.current.standaloneSessionId === sessionId ||
           foregroundSurfaceRef.current.sideSessionId === sessionId ||
@@ -925,7 +881,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     });
     return () => hookRuntime.setHandlers({});
   }, [harnessEvents]);
-  // Cap warm agent CLIs, sparing the conversations on screen.
   useEffect(() => {
     configureHarnessIdlePark({
       limit: loadIdleAgentLimit,
@@ -966,9 +921,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
 
   const stopSessionForRemoval = useCallback(
     async (sessionId: string): Promise<Session | undefined> => {
-      // A session that stops for removal takes its browser panes and its
-      // bearer token with it. Dropping the panes from every tab first is what
-      // makes the revoke safe: no surviving tab still shows a pane it owns.
       setTabs((prev) =>
         prev.flatMap((tab) => {
           const next = closeBrowserPanesForSession(tab, sessionId);
@@ -1075,8 +1027,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
 
   useEffect(() => {
     let cancelled = false;
-    // Retain known existing Mono threads before hiding their original entries.
-    // Sending a turn uses the same migration lock, so it can safely overlap.
     void (async () => {
       for (const mono of listVibes()) {
         if (cancelled) return;
@@ -1115,7 +1065,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
             });
           }
         } catch (error) {
-          // Keep the original context intact; the next native operation retries.
           console.warn("Could not migrate saved Vibe Codex context", error);
         }
       }
@@ -1127,8 +1076,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
 
   useEffect(() => {
     void probeHarnessAvailability();
-    // Only the harnesses already in this window. Probing every installed CLI
-    // at boot left unused agents (especially Pi) running in the background.
     const harnesses = [
       ...new Set(sessionsRef.current.map((session) => session.harness)),
     ];
@@ -1153,7 +1100,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     });
   }, []);
 
-  // A stale id falls back within the project, never to another project's tab.
   const activeTab =
     tabs.find((t) => t.id === activeTabId) ??
     filterTabsForProject(tabs, sessions, projectCwd)[0] ??
@@ -1176,9 +1122,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       null)
     : null;
 
-  // Panels are tab-local UI. Keep mounted panels alive while their tab is in
-  // the workspace so switching away preserves the fetched issue and its UI
-  // state, then discard them when their session leaves every open tab.
   useEffect(() => {
     const openSessionIds = new Set(tabs.flatMap((tab) => leafIds(tab.layout)));
     setLinkedWorkItemPanels((current) => {
@@ -1233,7 +1176,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   }, [activeSkillCwd, active?.id, active?.harness]);
 
   const activeFile = activeTab ? focusedFileTab(activeTab) : undefined;
-  // A Mono belongs to no project, so its view keeps the project in place.
   const sidebarCwd =
     activeFile?.projectCwd ?? activeFile?.cwd ?? active?.cwd ?? projectCwd;
   sidebarCwdRef.current = sidebarCwd;
@@ -1260,8 +1202,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     sidebarCwd && sidebarCwd !== "~" ? normalizeProjectPath(sidebarCwd) : null;
   const historyFailed =
     sidebarCwdKey != null && historyErrors.has(sidebarCwdKey);
-  // True from the very first frame that shows a project we have never listed,
-  // so the sidebar can stay blank instead of flashing "No sessions yet".
   const historyPending =
     sidebarCwdKey != null &&
     !loadedProjects.has(sidebarCwdKey) &&
@@ -1282,8 +1222,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       ? active.branch || gitCwdBranches?.current || undefined
       : undefined;
   const remoteFilesProject = remoteProjectFor(sidebarCwd);
-  // The host checkout the remote tab is aimed at — the attached session's
-  // work path or a worktree picked before the first message.
   const remoteTabCheckout = remoteFilesProject
     ? remoteTabCwd(sidebarCwd, active?.id)
     : undefined;
@@ -1296,9 +1234,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
             (gitCwd && gitCwd !== sidebarCwd ? gitCwd : remoteFilesProject.cwd),
         )
     : gitCwd;
-  // Git follows the session's own work path (a linked worktree included),
-  // never the terminal-following files cwd: a remote session working in a
-  // separate worktree diffed the main checkout and showed "No file changes".
   const gitRootCwd = remoteFilesProject
     ? remoteSessionGitCwd(
         remoteFilesProject,
@@ -1331,12 +1266,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const busySessionIds = busySessionIdsRef.current;
   useKeepAwakeHold(useKeepAwakeMode(), busySessionIds.size > 0);
 
-  /** Probe the active session's harness for its live model catalog whenever
-   * the active harness changes. Catalogs load lazily (probing spawns a CLI
-   * process) and the boot refresh runs before restored sessions land, so a
-   * fresh session would otherwise show only the built-in fallback model
-   * until the picker happened to be opened. Idempotent: refreshHarnessCatalogs
-   * dedupes via hasLiveCatalog and its inflight map. */
   const activeHarness = active?.harness;
   useEffect(() => {
     if (!activeHarness || !isLiveHarness(activeHarness)) return;
@@ -1396,21 +1325,17 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       : (monoViewSession?.id ?? active?.id);
   const activeSessionIdRef = useRef(activeSessionId);
   activeSessionIdRef.current = activeSessionId;
-  // The environment panel needs the record, not just the summary.
   const activeSessionRecord = useMemo(
     () => sessions.find((session) => session.id === activeSessionId) ?? null,
     [sessions, activeSessionId],
   );
 
-  // Sessions that belong in the UI: a habit's hidden run is not one of them,
-  // and asks through its Mono's chat rather than on its own.
   const promptableSessions = useMemo(
     () => sessions.filter((session) => !session.ephemeral),
     [sessions],
   );
   useInputNotifications(promptableSessions, activeSessionId);
 
-  // Cache the OS decision so a turn ending later can skip a denied banner.
   useEffect(() => {
     if (loadNotificationsEnabled()) void probeNotificationPermission();
   }, []);
@@ -1424,7 +1349,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       new Set(
         listVibes().flatMap((mono) => (mono.sessionId ? [mono.sessionId] : [])),
       ),
-    // The roster is read through its snapshot.
     [monosSnap],
   );
   const hubSummaries = useHubSummaries({
@@ -1436,7 +1360,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     unseenFinishedIds,
     enabled: hubsViewOpen,
   });
-  // How many replies each Mono has that the user has not read, for the rail.
   const monoReplies = useUnseenReplyCounts(
     monoSessionIds,
     busySessionIds,
@@ -1458,7 +1381,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
         : [],
     [liveAgentsEnabled, promptableSessions, unseenFinishedIds, monosSnap],
   );
-  // Rebuilt for every streamed batch; identity only moves when a row does.
   const liveAgents = useStableValue(liveAgentRows);
 
   const hiddenApprovalToasts = useMemo(
@@ -1526,8 +1448,8 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
 
   useEffect(() => {
     const onVisible = () => {
-      // Flush on hiding too: WebKit can suspend a pending animation frame,
-      // leaving the last output stranded until another event or activation.
+      // EXTERNAL(WebKit): WebKit can suspend pending requestAnimationFrame callbacks when a
+      // window or document hides, which strands buffered harness output unless flushed on hide.
       flushHarnessEvents();
     };
     document.addEventListener("visibilitychange", onVisible);
@@ -1535,8 +1457,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   }, [flushHarnessEvents]);
 
   useLayoutEffect(() => {
-    // Catch up only the newly visible panes before paint. Other streams keep
-    // their background timer instead of adding work to this tab switch.
     flushForegroundHarnessEvents();
   }, [
     activeTabId,
@@ -1570,8 +1490,9 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     );
     void getCurrentWindow()
       .onCloseRequested(async (event) => {
-        // Listening here makes close our job. Letting the default path run
-        // calls JS `window.destroy`, which Tauri denies without a permission.
+        // EXTERNAL(Tauri): In Tauri onCloseRequested, failing to call event.preventDefault()
+        // lets the default handler invoke JS window.destroy(), which Tauri denies without
+        // explicit destroy permissions.
         event.preventDefault();
         if (
           IS_MAC &&
@@ -1589,7 +1510,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
             void closeBusyWindow();
             return;
           }
-          // Not `persistQuitState`: that marks the live turns interrupted.
           void persistLiveTranscripts(sessionsRef.current);
           void hideCurrentWindow();
           return;
@@ -1634,12 +1554,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
 
   const loadProjectHistory = useCallback(async (cwd: string) => {
     if (!cwd || cwd === "~") return;
-    // `history` holds every visited project's rows and the sidebar filters it
-    // by cwd, so a project loaded once paints from cache on the way back and
-    // revalidates quietly underneath the cards already on screen. Whether the
-    // first load is still pending is derived from `loadedProjects`, not
-    // tracked here — a status set from this effect lands a render too late to
-    // suppress the empty state.
     const key = normalizeProjectPath(cwd);
     if (historyLoadsInFlightRef.current.has(key)) return;
     historyLoadsInFlightRef.current.add(key);
@@ -1656,15 +1570,12 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
         prev.has(key) ? prev : new Set(prev).add(key),
       );
     } catch {
-      // Cached rows stay on screen; the error rides alongside them.
       setHistoryErrors((prev) => new Set(prev).add(key));
     } finally {
       historyLoadsInFlightRef.current.delete(key);
     }
   }, []);
 
-  // General chats live in per-session folders, so they cannot be loaded by
-  // querying the currently selected project.
   const [generalHistoryError, setGeneralHistoryError] = useState(false);
   const [generalHistoryAttempt, setGeneralHistoryAttempt] = useState(0);
   useEffect(() => {
@@ -1698,7 +1609,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
         if (!cancelled) setStoredLinkedSessions(rows);
       })
       .catch(() => {
-        // Already-loaded and live sessions still provide a useful fallback.
       });
     return () => {
       cancelled = true;
@@ -1840,9 +1750,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     workspaceNavigation.revision,
   ]);
 
-  // A chat that belongs to no project runs in its own folder under app data, not
-  // in the user's home, so nothing the agent writes lands in $HOME. The default
-  // project above wins when there is one; the guard keeps a real cwd untouched.
   useEffect(() => {
     const projectless = sessions.filter((session) =>
       needsChatWorkspace(session.cwd),
@@ -1887,9 +1794,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     });
   }, [tabs]);
 
-  // Tabs are views. Hidden idle sessions drop their child. A visible session
-  // keeps its child for a few minutes after a turn so follow-ups stay instant,
-  // then parks it and resumes on the next prompt.
   useIdleSessionDetach({
     sessions,
     sessionsRef,
@@ -1979,7 +1883,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
     commitTabVisit(pruneTabVisitHistory(next, openIds, activeTabId));
   }, [activeTabId, commitTabVisit, tabs]);
 
-  /** `cwd` scopes group inheritance: a tab from another project starts alone. */
   const insertBeside = useCallback(
     (
       prev: WorkspaceTab[],

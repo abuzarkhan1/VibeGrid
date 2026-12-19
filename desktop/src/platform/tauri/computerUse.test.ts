@@ -175,8 +175,6 @@ describe("Computer Use errors", () => {
       request: elementAction,
     });
 
-    // A request written before delivery existed still leaves it to the host's
-    // background default rather than being filled in with foreground here.
     const { delivery: _omitted, ...withoutDelivery } = elementAction;
     await computerUseAction(withoutDelivery);
     expect(vi.mocked(invoke).mock.lastCall).toEqual([

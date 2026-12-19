@@ -1,6 +1,3 @@
-// Real-endpoint integration test: drives the actual adapter against the
-// installed `agy acp` server over stdio. Skipped unless AGY_REAL=1 and the
-// endpoint exists — CI and machines without the binary are unaffected.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -74,8 +71,8 @@ vi.mock("../../../../platform/tauri/fs", () => ({ homeDir: async () => homedir()
 const agy = await import("./antigravity");
 
 const sentMethods = () => live.sent.map((entry) => entry.method);
-// vi.waitFor retries until the callback stops throwing — a falsy return
-// counts as success, so wrap predicates in an assertion.
+// EXTERNAL(Vitest): vi.waitFor only retries when its callback throws and treats a false return
+// value as success, so boolean predicates must be wrapped in an assertion.
 const waitFor = (predicate: () => boolean, ms = 120_000) =>
   vi.waitFor(
     () => expect(predicate()).toBe(true),
@@ -111,7 +108,6 @@ describe.skipIf(!REAL)("antigravity real ACP endpoint", () => {
       const events2: HarnessEvent[] = [];
       await turn("Reply with the single word OK.", events2);
       expect(events2).toContainEqual({ type: "message.completed" });
-      // Second turn reuses the same child — no extra spawn.
       expect(live.spawnCount).toBe(1);
       await agy.forgetAntigravitySession("real-thread");
     },
@@ -124,18 +120,13 @@ describe.skipIf(!REAL)("antigravity real ACP endpoint", () => {
       resetWire();
       const events: HarnessEvent[] = [];
       const pending = turn("Write a long poem about the sea.", events);
-      // The provider emits streamed text while the prompt is still open, so any
-      // delta proves the request is in flight before we cancel. (A shell
-      // command is not a reliable trigger: agy pre-approves several read-only
-      // commands, so no permission request is guaranteed.)
       await waitFor(() => events.some((e) => e.type === "message.delta"));
       const cancelledAt = Date.now();
       await agy.cancelAntigravityTurn("real-thread");
-      await pending; // must resolve promptly, not after the 30-minute timeout
+      await pending;
       expect(Date.now() - cancelledAt).toBeLessThan(60_000);
       expect(sentMethods()).toContain("session/cancel");
 
-      // The cancelled transport is stale: the next send recycles and resumes.
       const before = live.spawnCount;
       const events2: HarnessEvent[] = [];
       await turn("Reply with the single word OK.", events2);
@@ -160,7 +151,7 @@ describe.skipIf(!REAL)("antigravity real ACP endpoint", () => {
       );
       const key = [...live.children.keys()].at(-1)!;
       live.children.get(key)!.kill("SIGKILL");
-      await pending; // exit settles the turn instead of wedging it
+      await pending;
       expect(events.some((e) => e.type === "session.ended")).toBe(true);
 
       const events2: HarnessEvent[] = [];

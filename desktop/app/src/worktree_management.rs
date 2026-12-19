@@ -1,4 +1,3 @@
-//! Settings worktree guards; removal keeps the branch and commits.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -47,7 +46,6 @@ pub fn default_root(main: &Path) -> PathBuf {
         main.file_name().unwrap_or_default().to_string_lossy()
     ))
 }
-/// Keep the 15 most recently archived managed worktrees per repository.
 pub const ARCHIVED_WORKTREE_RETENTION_COUNT: usize = 15;
 
 struct ManagedTree {
@@ -83,8 +81,6 @@ fn archived_retention_candidates(
             .iter()
             .filter(|owner| crate::files::is_equal_or_inside(&owner.path, &tree.path))
             .collect::<Vec<_>>();
-        // Unowned working copies are valid user data, an active session still
-        // works here, and an unknown archive time cannot be ordered safely.
         if owners_here.is_empty()
             || owners_here.iter().any(|owner| !owner.archived)
             || owners_here.iter().any(|owner| owner.archived_at == 0)
@@ -110,10 +106,6 @@ fn archived_retention_candidates(
         .collect()
 }
 
-/// Removes managed worktrees whose sessions have all been archived past the
-/// retention count. Removal keeps the branch and its commits, and skips
-/// active, dirty, locked, branchless, unowned or unfamiliar working copies.
-/// `remove` revalidates ownership and handles metadata recovery and Git removal.
 pub fn prune_archived(
     cwd: &Path,
     owners: &[crate::store::WorktreeOwner],
@@ -208,8 +200,6 @@ pub fn remove(cwd: &Path, path: &Path) -> Result<(), String> {
     crate::provider::discard_worktree(Path::new(&tree.path));
     crate::git::git(cwd, &["worktree", "remove", "--force", "--", &tree.path]).map(|_| ())
 }
-/// Removes a worktree only when Git reports no local changes, so archiving a
-/// session can never discard them. The branch and its commits are kept.
 pub fn remove_clean(cwd: &Path, path: &Path) -> Result<(), String> {
     let tree = check(cwd, path)?;
     if status(cwd, &tree).1 != Some(false) {

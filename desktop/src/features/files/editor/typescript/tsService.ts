@@ -1,11 +1,3 @@
-// FILE: tsService.ts
-// Purpose: A single-workspace TypeScript language service for the editor:
-//          completion, hover, signature help, navigation, references, rename,
-//          quick fixes, organize imports, inlay hints and semantic diagnostics.
-//          Lib files are supplied by the caller so the same service runs in a
-//          worker and in tests.
-// Layer: Editor language intelligence (no React, no DOM)
-
 import ts from "typescript";
 
 export type TsCompletionOption = {
@@ -14,7 +6,6 @@ export type TsCompletionOption = {
 };
 
 export type TsCompletionResult = {
-  /** Offset where the inserted label replaces existing text. */
   from: number;
   options: TsCompletionOption[];
 };
@@ -36,17 +27,14 @@ export type TsDiagnostic = {
 export type TsSymbol = {
   name: string;
   kind: string;
-  /** 0 for a top-level declaration, 1 for its members, and so on. */
   depth: number;
   from: number;
   to: number;
-  /** Enclosing declaration name, absent at the top level. */
   container?: string;
 };
 
 export type TsWorkspaceSymbol = TsSymbol & {
   path: string;
-  /** 1-based, so it plugs straight into the editor's navigation request. */
   line: number;
   column: number;
 };
@@ -55,7 +43,6 @@ export type TsLocation = {
   path: string;
   from: number;
   to: number;
-  /** 1-based, so it plugs straight into the editor's navigation request. */
   line: number;
   column: number;
 };
@@ -102,14 +89,8 @@ export type TsDocumentInput = {
   text: string;
 };
 
-/** Caps every result payload crossing the worker boundary. */
 const MAX_RESULT_ITEMS = 2_000;
 
-/**
- * What the editor assumes when a project has no config, plus the shared base a
- * project config overrides. Strict mode stays off by default: the editor checks
- * open documents only, so the project's own policy belongs in its tsconfig.
- */
 export const DEFAULT_COMPILER_OPTIONS: ts.CompilerOptions = {
   target: ts.ScriptTarget.ES2020,
   module: ts.ModuleKind.ESNext,
@@ -124,12 +105,9 @@ export const DEFAULT_COMPILER_OPTIONS: ts.CompilerOptions = {
 };
 
 export type TsLanguageServiceOptions = {
-  /** Lib sources keyed by file name, e.g. `lib.es2020.d.ts`. */
   libs: ReadonlyMap<string, string>;
   documents?: readonly TsDocumentInput[];
-  /** Project root used for relative paths; defaults to `/vibe`. */
   root?: string;
-  /** Merged over the editor defaults, so a project tsconfig wins. */
   compilerOptions?: ts.CompilerOptions;
 };
 
@@ -152,18 +130,14 @@ export type TsLanguageService = {
   dispose(): void;
 };
 
-// Module resolution and JSX declarations need project context the editor does
-// not have: the worker reads open documents, never the disk, so every package
-// import and every project-wide type would otherwise be reported missing on
-// each keystroke. Reporting them would be noise, not intelligence.
 const IGNORED_DIAGNOSTIC_CODES = new Set([
-  2307, // Cannot find module
-  2688, // Cannot find type definition file
-  2792, // Cannot find module (type-only)
-  7016, // Could not find a declaration file
-  2503, // Cannot find namespace 'JSX'
-  7026, // JSX element implicitly has type 'any'
-  7027, // Unreachable JSX element
+  2307,
+  2688,
+  2792,
+  7016,
+  2503,
+  7026,
+  7027,
 ]);
 
 const IDENTIFIER = /^[$\p{ID_Start}][$\p{ID_Continue}]*$/u;
@@ -200,8 +174,6 @@ function severityOf(category: ts.DiagnosticCategory): TsDiagnostic["severity"] {
 const display = (parts: readonly ts.SymbolDisplayPart[] | undefined) =>
   ts.displayPartsToString(parts ? [...parts] : undefined);
 
-// The defaults TS applies to a freshly inserted import are close to the
-// repository's own style; the plugin refactors assume these.
 const FORMATTING: ts.FormatCodeSettings = {
   indentSize: 2,
   tabSize: 2,
@@ -235,8 +207,6 @@ export function createTsLanguageService(
     plugins: [],
   };
   const documents = new Map<string, { text: string; version: number }>();
-  // The editor hands us its own path convention; navigation results have to
-  // come back in that convention, not as virtual `/vibe/...` names.
   const sourcePaths = new Map<string, string>();
   const nextVersion = { value: 0 };
 
@@ -306,9 +276,6 @@ export function createTsLanguageService(
     return { line: start.line + 1, column: start.character + 1 };
   };
 
-  // A file the editor cannot open is not a target it can apply an edit to:
-  // library files and documents outside the open set are dropped, never
-  // surfaced as paths that do not exist in the app.
   const toFileEdits = (changes: readonly ts.FileTextChanges[]): TsFileEdits[] => {
     const files: TsFileEdits[] = [];
     for (const change of changes) {
@@ -494,7 +461,6 @@ export function createTsLanguageService(
         FORMATTING,
         PREFERENCES,
       )) {
-        // A fix that invokes an external command cannot be applied as text.
         if (fix.commands?.length) continue;
         try {
           actions.push({
@@ -503,7 +469,6 @@ export function createTsLanguageService(
             edits: toFileEdits(fix.changes),
           });
         } catch {
-          /* Edits outside the open documents are not advertised. */
         }
       }
       for (const refactor of service.getApplicableRefactors(
@@ -530,7 +495,6 @@ export function createTsLanguageService(
               });
             }
           } catch {
-            /* Only text edits the editor can apply are offered. */
           }
         }
       }
@@ -628,9 +592,7 @@ function flattenNavigation(
   container: string | undefined,
   out: TsSymbol[],
 ) {
-  // Jump to the declaration name, not a class body or a whole statement.
   const span = node.nameSpan ?? node.spans?.[0];
-  // The tree root is the script itself, not a symbol the user can jump to.
   if (depth >= 0 && span) {
     out.push({
       name: node.text,

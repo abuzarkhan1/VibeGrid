@@ -69,12 +69,10 @@ describe("previousRangeWindow", () => {
     expect(prev.to).toBe(from);
     expect(prev.from).toBe(from - (to - from));
 
-    // Inverted bounds (from > to)
     const prevInverted = previousRangeWindow("custom", anchor, to, from)!;
     expect(prevInverted.to).toBe(from);
     expect(prevInverted.from).toBe(from - (to - from));
 
-    // Missing custom bounds
     expect(previousRangeWindow("custom", anchor, null, null)).toBeNull();
   });
 });

@@ -1,4 +1,3 @@
-/** Providers whose CLI exposes a documented `plugin list --json` surface. */
 export const PLUGIN_PROVIDERS = ["claude", "codex"] as const;
 
 export type PluginProvider = (typeof PLUGIN_PROVIDERS)[number];
@@ -22,7 +21,6 @@ export function pluginInstallCommand(provider: PluginProvider): string {
   return provider === "claude" ? "claude plugin install" : "codex plugin add";
 }
 
-/** Host rows are already normalized; this only rejects anything malformed. */
 export function parseProviderPlugins(
   provider: PluginProvider,
   accountId: string,

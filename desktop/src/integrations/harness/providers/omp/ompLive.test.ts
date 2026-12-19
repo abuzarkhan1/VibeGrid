@@ -117,7 +117,6 @@ async function started(turnInput = input()) {
   const turn = sendOmpTurn(turnInput).finally(() => {
     settled = true;
   });
-  // Attach a rejection handler before emitting an asynchronous RPC error.
   void turn.catch(() => undefined);
   await vi.waitFor(() =>
     expect(
@@ -248,7 +247,6 @@ describe("OMP command lifecycle over the real RPC multiplexer", () => {
           result: text("built"),
           isError: false,
         });
-        // omp#12875: steering during bash can deliver an update after the end.
         frame(sessionId, update);
         const row = events
           .reduce(applyHarnessEvent, newSession(flavor, "/repo"))

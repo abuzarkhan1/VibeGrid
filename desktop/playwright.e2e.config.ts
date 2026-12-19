@@ -1,8 +1,5 @@
 import { defineConfig } from "@playwright/test";
 
-// Config for the env-gated agent e2e (`tests/e2e`). The default
-// `playwright.config.ts` only collects `tests/browser`, so this config is
-// invoked through `npm run test:e2e` (with `VIBEGRID_CANVAS_E2E=1`).
 export default defineConfig({
   testDir: "./tests/e2e",
   workers: 1,

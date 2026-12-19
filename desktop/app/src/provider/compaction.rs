@@ -1,4 +1,3 @@
-//! Provider-owned compaction uses the same durable lifecycle as tool calls.
 use super::*;
 
 impl Protocol {
@@ -8,8 +7,6 @@ impl Protocol {
         state: ToolState,
         events: &mut Vec<Event>,
     ) {
-        // Any subsequent prose starts after the activity row, even when the
-        // provider reuses the previous assistant message id.
         self.text_key = None;
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let id = id

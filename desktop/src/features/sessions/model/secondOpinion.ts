@@ -17,7 +17,6 @@ const CI_BASE_LIMIT = 900;
 
 export const SECOND_OPINION_TITLE = "Second opinion";
 
-/** Which provider produced this turn, walking back through handoff dividers. */
 export function harnessForTurn(
   blocks: Block[],
   turn: Block[],
@@ -164,7 +163,6 @@ export function buildSecondOpinionCard(input: {
   };
 }
 
-/** Keep the prompt and the metadata for its saved user turn together. */
 export function buildSecondOpinionRequest(input: {
   from: HarnessId;
   to: HarnessId;

@@ -87,7 +87,6 @@ describe("input notification delivery", () => {
     document.body.append(container);
     root = createRoot(container);
     session = { ...newSession("codex", "/repo"), id: "first", blocks: [] };
-    // Mount before requests arrive, matching an already-open application.
     await render([session]);
   });
 

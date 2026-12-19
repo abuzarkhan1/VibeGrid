@@ -315,9 +315,8 @@ function handleTextEvent(
     session.pendingTextDeltaByPartId.set(partId, pending + delta);
     return;
   }
-  // OpenCode publishes the completed part snapshot with time.end after all
-  // text deltas. If SSE delivery reorders those publications, the snapshot
-  // already contains any delta that arrives after it.
+  // EXTERNAL(OpenCode): OpenCode's completed part snapshot (with time.end) already includes all
+  // text deltas, so reordered SSE deltas arriving afterward can be ignored.
   if (existing.time?.end !== undefined) return;
   const previous =
     session.emittedTextByPartId.get(existing.id) ?? existing.text ?? "";

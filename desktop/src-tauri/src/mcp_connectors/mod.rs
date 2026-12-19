@@ -1,8 +1,3 @@
-//! Tauri glue for remote MCP connectors: bridge capability minting, the
-//! provider CLI registrar, the system-browser opener and the UI event. The
-//! host itself lives in `vibegrid_app::mcp_connectors::host` so GPUI shares
-//! the same sign-in, storage and proxy code.
-
 pub mod commands;
 
 use std::path::Path;
@@ -20,8 +15,6 @@ use vibegrid_app::mcp_connectors::{
 use crate::browser::bridge::ConnectorHandler;
 use crate::browser::{sidecar_binary_named, BrowserHost};
 
-/// Emitted whenever a connector's state changes; the payload is
-/// `{"kind":"updated","connector":{…}}` or `{"kind":"removed","id":"…"}`.
 pub const EVENT: &str = "vibegrid://mcp-connector";
 
 const SIDECAR_STEM: &str = "vibegrid-connector";

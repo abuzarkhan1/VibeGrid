@@ -21,8 +21,6 @@ import {
   type InboxActivity,
 } from "../../inbox/hooks/useInboxUnseen";
 
-// Only provider I/O and the audio device are replaced. Notification policy,
-// polling, persisted preferences, unread tracking, and Settings are real.
 const { listInboxItems, play } = vi.hoisted(() => ({
   listInboxItems: vi.fn(),
   play: vi.fn(),
@@ -151,7 +149,6 @@ it("honors category choices before and after a project mute while another projec
   expect(play).not.toHaveBeenCalled();
   expect(isInboxEntryUnseen(entry(0))).toBe(true);
 
-  // Muted activity arrives first and must not consume the batch's sound slot.
   await pollUpdated(0, 1);
   expect(play.mock.calls).toEqual([["bloom"]]);
   expect(activity.unseen).toBe(true);

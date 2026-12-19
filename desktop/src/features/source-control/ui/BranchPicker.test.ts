@@ -65,8 +65,9 @@ it("autofocuses the branch search input only once the popover frame is visible",
     'input[aria-label="Search or create a branch"]',
   );
   expect(input).not.toBeNull();
-  // Focusing a `visibility: hidden` element is a no-op in real browsers, so
-  // the popover's pre-paint measure pass must never be where focus lands.
+  // EXTERNAL(Browser): Calling .focus() on a visibility: hidden element is a no-op in real
+  // browsers (unlike headless DOM test environments), so tests must assert focus never lands
+  // during the hidden measure pass.
   expect(seenVisibility).not.toContain("hidden");
   expect(document.activeElement).toBe(input);
 });

@@ -39,8 +39,6 @@ import { version } from "../package.json";
 import { protectWindowsDirectory } from "./windows";
 
 process.umask(0o077);
-// npm-based providers can launch Node subprocesses without a separate Node
-// installation. Keep the packaged runtime first in the host's own PATH.
 process.env.PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(
   delimiter,
 );
@@ -132,7 +130,6 @@ the loopback port.`);
   }
   if (command === "service" && args[1] === "uninstall") {
     const notes = await uninstallService();
-    // Also stops a manually started host, or one the service manager left.
     const state = readRunning();
     if (state) {
       await lifecycle(state, "stop").catch(() => undefined);
@@ -177,7 +174,6 @@ the loopback port.`);
           await lifecycle(state, "tunnel-reload");
           reloaded = true;
         } catch {
-          /* the tunnel starts with the next host start */
         }
       }
       console.log(
@@ -355,7 +351,6 @@ the loopback port.`);
         await backend.resolve(provider);
         available.push(provider);
       } catch {
-        /* report via descriptor */
       }
     }
     const engine = new HostEngine(store, hostProviders);
@@ -374,8 +369,6 @@ the loopback port.`);
     } catch {
       console.log("Tunnel configuration is invalid; the tunnel stays off");
     }
-    // A separate local administrative credential cannot be used as a paired
-    // client credential, and is never sent to the desktop.
     const server = createHostServer(engine, available, (request, response) => {
       if (
         request.method !== "POST" ||
@@ -426,7 +419,6 @@ the loopback port.`);
                 tunnel?.start();
               }
             } catch {
-              /* an invalid configuration never starts the tunnel */
             }
           }
         } catch {

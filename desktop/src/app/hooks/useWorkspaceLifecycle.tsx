@@ -94,7 +94,9 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
   useEffect(() => {
     if (!autoContinueKey) return;
     const ids = autoContinueKey.split("\n");
-    // Let React StrictMode finish replaying effects before claiming recovery.
+    // EXTERNAL(React): React StrictMode replays effects on mount in development, so recovery
+    // claims are deferred via setTimeout (cancelled on cleanup) to avoid consuming one-shot
+    // recovery on the discarded mount.
     const timer = window.setTimeout(() => {
       for (const id of ids) {
         const session = sessionsRef.current.find((entry) => entry.id === id);
@@ -105,11 +107,7 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         ) {
           continue;
         }
-        // Consume the startup claim before sending so a later Stop cannot
-        // re-arm it, even when the old quit note is still the last block.
         pendingAutoContinue.current.delete(id);
-        // Hidden provider-only continuation: no chat message, and the cold
-        // cache gate never holds an automatic resume (VibeGrid #2121 exclusion).
         onSubmit(id, TURN_RESUME_INPUT, [], {
           coldCacheBypass: true,
           hiddenPrompt: true,
@@ -196,9 +194,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     [coldResumePrompt, onCompactContext, submitSession],
   );
 
-  // Automatic compaction is opt-in: it resets the provider thread and makes a
-  // one-shot model call, so it must not happen silently. Manual compaction is
-  // available on every provider regardless of this setting.
   const autoCompactEnabled = useSyncExternalStore(
     subscribeAutoCompactEnabled,
     loadAutoCompactEnabled,
@@ -215,8 +210,9 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
   useEffect(() => {
     if (!autoCompactKey) return;
     const ids = autoCompactKey.split("\n");
-    // Let StrictMode replay effects before claiming a session, and keep the
-    // claim visible to the next render so a second compact cannot start.
+    // EXTERNAL(React): React StrictMode replays effects on mount in development, so
+    // auto-compaction claiming is deferred via setTimeout (cancelled on cleanup) to avoid
+    // starting compaction on the discarded mount.
     const timer = window.setTimeout(() => {
       const claimed = claimAutoCompaction({
         ids,
@@ -232,8 +228,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
   const onStop = useCallback(
     (sessionId: string, managed = false) => {
       pendingAutoContinue.current.delete(sessionId);
-      // Stopping is an explicit abort: VibeGrid pauses the goal here too, and a
-      // resume is the user's call, never the loop's.
       void setSessionGoalPaused(sessionId, true).catch(() => undefined);
       dropGoalContinuations(sessionId);
       const remote = sessionsRef.current.find((s) => s.id === sessionId);
@@ -274,7 +268,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
           const completed = isPreparingHandoff(stopped)
             ? completeHandoff(stopped, buildDeterministicHandoff(stopped))
             : stopped;
-          // A user stop interrupts the turn: the composer may resume it.
           const ready = {
             ...completed,
             worktreePreparing: undefined,
@@ -301,7 +294,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     [dropGoalContinuations, flushHarnessEvents],
   );
 
-  /** Stop a terminal fleet or stop managed conversations while preserving history. */
   const onKillFleet = useCallback(
     (tabId: string) => {
       const tab = tabsRef.current.find((entry) => entry.id === tabId);
@@ -486,21 +478,14 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     [onCloseFile],
   );
 
-  // Single-flight per window: a double click (or Enter plus click) collides
-  // on the transition stamp it planned against. Cross-window races still
-  // need host ownership — flagged in the batch research (A1.9).
   const resumeClaims = useRef(new Map<string, string>());
   const onResumeTurn = useCallback(
     (sessionId: string): boolean => {
       const session = sessionsRef.current.find((s) => s.id === sessionId);
       if (!session) return false;
-      // Remote chats resume through their host's action channel, never a
-      // local spawn; this window does not own that channel.
       if (remoteProjectFor(session.cwd)) return false;
       if (!isLiveHarness(session.harness)) return false;
       if (isThreadRecapInFlight(sessionId)) return false;
-      // Queued user work always wins over a resume (VibeGrid reactor rule):
-      // drain it first; the resume stays available once the queue settles.
       if (session.queuedMessages?.length) {
         onResumeQueue(sessionId);
         return false;
@@ -525,8 +510,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
       resumeClaims.current.set(sessionId, key);
       const release = () => resumeClaims.current.delete(sessionId);
       if (target.kind === "resend") {
-        // The stored request never reached the provider: deliver it again as
-        // written. The hidden path keeps the original block — no duplicate.
         const block = session.blocks.find((b) => b.id === target.messageId);
         const text = block?.text ?? session.pendingRequest;
         if (!text?.trim()) {
@@ -545,8 +528,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         }, release);
         return true;
       }
-      // Manual resume asks the cold-cache question when it applies (the
-      // composer offer is suppressed while cold; the failure banner is not).
       const accepted = onSubmit(sessionId, TURN_RESUME_INPUT, [], {
         hiddenPrompt: true,
       });
@@ -593,9 +574,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         return;
       }
 
-      // Other surfaces (drag/reorder included) can claim Escape later in the
-      // same keydown dispatch. Defer the destructive stop until every handler
-      // has had a chance to preventDefault, then verify focus did not move.
       deferUnhandledEscape(event, () => {
         const stillFocusedSessionId = focusedBusySessionId();
         if (
@@ -615,8 +593,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     (sessionId: string, requestId: number, decision: ApprovalDecision) => {
       const session = sessionsRef.current.find((s) => s.id === sessionId);
       if (!session || session.worktreeRemoved) return;
-      // An approval a habit's hidden run asked for, put to the user in the
-      // Mono's chat: answer the run, and settle the question in the chat.
       if (isVibeSession(sessionId)) {
         const asked = session.blocks.find(
           (block) => block.monoHabit && block.approval?.requestId === requestId,
@@ -706,7 +682,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         (await getSession(id));
       if (existing?.blocks.some((block) => block.appRequestId === commandId))
         return { sessionId: id };
-      // Staged before the session exists, so a bad file leaves nothing behind.
       const attachments = await mobileAttachments(params.attachments);
       const session = existing ?? {
         ...applyMobileChoice(
@@ -715,7 +690,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         ),
         ...(await mobileWorkspaceChoice(cwd, params)),
       };
-      // A placeholder title, so the first send seeds and generates one as the composer does.
       session.id = id;
       if (!existing) session.title = HARNESS_LABEL[session.harness];
       if (!sessionsRef.current.some((current) => current.id === id))
@@ -742,7 +716,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     if (conversationId.startsWith("mono:") && !mono)
       throw new Error("Vibe is no longer available");
     if (method === "session.rename") {
-      // As the sidebar's rename, which also renames a session that isn't open.
       const title = typeof params.title === "string" ? params.title.trim() : "";
       if (!title || title.length > 200)
         throw new Error("Enter a title under 200 characters");
@@ -751,7 +724,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
       return { sessionId: conversationId };
     }
     if (method === "session.delete" || method === "session.archive") {
-      // As the CLI's delete and archive: no desktop dialogs, and the worktree stays.
       const mode = method === "session.archive" ? "archive" : "delete";
       const verb = mode === "archive" ? "archived" : "deleted";
       const target = mono
@@ -791,8 +763,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
       return { sessionId: session.id };
     }
     if (method === "session.configure") {
-      // The phone's model sheet, through the same paths as the composer's
-      // pickers, so a provider switch hands off on the next send as here.
       const choice = mobileChoice(params);
       if (
         choice.harness &&
@@ -818,8 +788,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
       method === "session.answerQuestion" ||
       method === "session.keepQuestionOpen"
     ) {
-      // As the composer's question card; only the question still waiting,
-      // read as it is now since opening the session may have taken a while.
       const live = sessionsRef.current.find(
         (current) => current.id === session.id,
       );
@@ -832,7 +800,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         onQuestionInteraction(live.id, question.requestId);
         return { sessionId: live.id };
       }
-      // A remote session answers through its open tab; without one it would be dropped.
       if (remoteProjectFor(live.cwd) && !remoteSessionActions(live.id))
         throw new Error("Open this session on the desktop to answer it");
       const reply = mobileQuestionReply(params.reply, question);
@@ -848,7 +815,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     )
       return { sessionId: session.id };
     const attachments = await mobileAttachments(params.attachments);
-    // Mid-turn it steers or queues, as a message typed in the composer would.
     if (
       !submitSessionRef.current(session.id, text, attachments, {
         appRequestId: commandId,
@@ -969,8 +935,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
             throw new Error(
               "This worker's configuration changed. Restore its approved harness, model and project before retrying.",
             );
-          // The lead's runtime mode governs its agents, including across a
-          // change mid-run: auto stays auto, supervised asks the lead.
           const synced = {
             ...existing,
             cwd: projectCwd,
@@ -1045,7 +1009,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         const next = [...sessionsRef.current, worker];
         sessionsRef.current = next;
         setSessions(next);
-        // Workers belong to the lead's agent panel; no workspace tab is created.
         return { scratchDir, workspace };
       },
       integrateWorker: async (run, task) => {
@@ -1114,8 +1077,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
           const safe = await sessionCheckpointCleanupSafe(task.sessionId, path);
           if (!safe) return false;
         } else if (exists) {
-          // Re-verify immediately before destructive cleanup. The operation is
-          // idempotent, so this also finishes a partially applied integration.
           await applySessionCheckpoint(
             task.sessionId,
             path,
@@ -1194,8 +1155,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         void submitWithSettlement({
           submit: (onSettled) => {
             let acceptance: SubmissionAcceptance = false;
-            // Commit an immediate turn before another scheduler update. A
-            // deferred submission flushes its own turn after synchronization.
             flushSync(() => {
               acceptance = submitSession(id, text, [], {
                 managed: true,
@@ -1236,8 +1195,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
         });
         if (!result.dispatched)
           throw new Error("This agent turn is no longer current.");
-        // Record it only after dispatch, so a cancelled turn cannot leave a
-        // stale guidance message in the worker transcript.
         const next = sessionsRef.current.map((entry) =>
           entry.id === id ? appendSteerUser(entry, text) : entry,
         );
@@ -1265,8 +1222,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
               ),
             );
         } finally {
-          // Also reap processes left behind by a renderer reload, before the
-          // corresponding session has been restored in this window.
           await invoke("harness_kill", { sessionId: id });
           await invoke("control_turn_finished", { sessionId: id });
         }
@@ -1331,8 +1286,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
           : [];
         const sourceTurnId = sourceTurns[sourceTurns.length - 1]?.[0]?.id;
         const rememberSession = (entry: MonoSpawnedSession) => {
-          // A habit run is thrown away when it ends; its launches go on the
-          // report it posts to the Mono's chat instead.
           if (isHabitRun(source.id)) {
             noteHabitRunLaunch(source.id, entry);
             return;
@@ -1461,10 +1414,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
                   )
                 : undefined;
               try {
-                // Started sessions wait in the sidebar, under the session
-                // that started them, until the user opens one. Only an
-                // explicit split, or a reveal from a regular session, puts
-                // one in the workspace.
                 await launchQuickSessionRef.current(
                   launch,
                   id,
@@ -1843,8 +1792,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
   const confirmingOrchestration = useRef(new Set<string>());
   const queueWorkerPanes = useCallback(
     (workers: OrchestrationWorkerDetail[]) => {
-      // Finished workers are not open; load stored transcripts before the
-      // tabs appear so the pane does not flash the empty state.
       void prepareOrchestrationWorkerDetails(workers, {
         openLead: async (leadId) => {
           if (!focusOpenSession(leadId)) await onSelectHistorySession(leadId);
@@ -1872,18 +1819,12 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     const { leadId, workers } = workerDetailRequest;
     const tab = tabs.find((entry) => leafIds(entry.layout).includes(leadId));
     if (!tab) {
-      // Still opening: this runs again on the commit that lands the lead. If
-      // the lead never arrived at all, drop the request rather than let it
-      // fire against some later tab change.
       if (!sessionsRef.current.some((entry) => entry.id === leadId)) {
         setWorkerDetailRequest(null);
       }
       return;
     }
     setWorkerDetailRequest(null);
-    // Every agent of a run shares one pane, the way files do: `openEditorTab`
-    // focuses an open tab, adds to the pane already beside the lead, or splits
-    // one off when there is none.
     const cwd =
       sessionsRef.current.find((entry) => entry.id === leadId)?.cwd ??
       projectCwdRef.current;
@@ -1915,8 +1856,6 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
           (next, file) => openEditorTab(next, file),
           entry,
         );
-        // Leave the first worker focused so View agents lands on the start
-        // of the run rather than the last tab added.
         return files[0] ? openEditorTab(opened, files[0]) : opened;
       }),
     );

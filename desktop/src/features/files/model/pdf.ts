@@ -2,18 +2,12 @@ export const MIN_PDF_ZOOM = 0.25;
 export const MAX_PDF_ZOOM = 4;
 export const PDF_ZOOM_STEP = 1.25;
 
-// `%PDF-` — the spec puts the header at the very start of the file.
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d];
 
-/** Identify PDF bytes by the header rather than trusting the file name. */
 export function isPdf(bytes: Uint8Array): boolean {
   return PDF_MAGIC.every((byte, index) => bytes[index] === byte);
 }
 
-/**
- * Extension check for cards that only have a path — a read error carries no
- * bytes, and the large-file fallback still has to offer an external viewer.
- */
 export function isPdfPath(path: string): boolean {
   const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
   return name.toLowerCase().endsWith(".pdf") && name.length > 4;
@@ -30,7 +24,6 @@ export function clampPdfZoom(zoom: number): number {
   return Math.min(MAX_PDF_ZOOM, Math.max(MIN_PDF_ZOOM, zoom));
 }
 
-/** The scale that makes a page fill the width on offer, before clamping. */
 export function fitPdfZoom(contentWidth: number, pageWidth: number): number {
   if (!(contentWidth > 0) || !(pageWidth > 0)) return 1;
   return clampPdfZoom(contentWidth / pageWidth);
@@ -38,7 +31,6 @@ export function fitPdfZoom(contentWidth: number, pageWidth: number): number {
 
 export type PdfErrorKind = "protected" | "invalid" | "unknown";
 
-/** Map pdf.js rejection names onto the cards the viewer can offer. */
 export function classifyPdfError(error: unknown): PdfErrorKind {
   const name =
     typeof error === "object" && error !== null && "name" in error
@@ -55,7 +47,6 @@ export type PdfRender = { promise: Promise<void>; cancel: () => void };
 export type PdfDocument = {
   pageCount: number;
   pageSize: (pageNumber: number) => Promise<PdfPageSize>;
-  /** Draw a page at `scale` CSS pixels per PDF point, sized for the display. */
   render: (
     pageNumber: number,
     canvas: HTMLCanvasElement,
@@ -80,10 +71,8 @@ function loadPdfJs(): Promise<PdfJsModule> {
   return pdfjsPromise;
 }
 
-/**
- * Parse bytes with pdf.js. The library transfers the buffer it is handed to
- * its worker, so it receives a copy and the caller's bytes stay readable.
- */
+// EXTERNAL(PDF.js): `pdf.js` transfers (detaches) the `ArrayBuffer` passed to it into its
+// worker, so the input bytes must be copied to remain readable by the caller.
 export async function loadPdfDocument(
   bytes: Uint8Array,
 ): Promise<PdfDocument> {

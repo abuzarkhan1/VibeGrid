@@ -17,10 +17,8 @@ import {
 import { RunningFor, useHabitRunning } from "./HabitPage";
 import { Empty, Section } from "./vibePanelParts";
 
-/** Each Mono's habits as last loaded, so switching back shows them at once. */
 const loadedHabits = new Map<string, Habit[]>();
 
-/** The Mono's habits, reloaded whenever its folder changes or a run ends. */
 export function useHabits(
   monoId: string,
   status: VibeState["status"],
@@ -42,7 +40,6 @@ export function useHabits(
     refresh();
     const stop = subscribeVibeFiles(refresh);
     window.addEventListener("focus", refresh);
-    // Runs move nextRunAt along without a panel event; check now and then.
     const timer = window.setInterval(refresh, 30_000);
     return () => {
       live = false;
@@ -60,7 +57,6 @@ export type HabitActions = {
   remove(id: string): void;
 };
 
-/** Edits to the Mono's habits from the panel, saved over what was read. */
 export function habitActions(monoId: string): HabitActions {
   const change = (
     id: string,
@@ -214,15 +210,11 @@ export function HabitsList({
   habits: Habit[] | undefined;
   actions: HabitActions;
   onOpen: (id: string) => void;
-  /** Shown once loaded with none. */
   empty?: ReactNode;
 }) {
   const now = useTodayTick();
-  // Blank for the moment it loads, rather than a line the list replaces.
   if (!habits) return null;
   if (habits.length === 0) return <>{empty}</>;
-  // The day in three parts: what is still to come today, what already ran,
-  // and the rest, soonest first with paused ones last.
   const today = habitsToday(habits, now);
   const upcoming = today.filter((item) => item.state !== "done");
   const done = today.filter((item) => item.state === "done");
@@ -269,7 +261,6 @@ export function HabitsList({
   );
 }
 
-/** Re-renders when a run starts or ends, and each minute for the day. */
 function useTodayTick(): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -284,10 +275,6 @@ function useTodayTick(): number {
   return now;
 }
 
-/**
- * Today's habits on the panel's front: what is still to come, then what has
- * already run. A Mono without habits shows the empty clock instead.
- */
 export function TodayHabits({
   habits,
   actions,
@@ -326,10 +313,6 @@ export function TodayHabits({
   );
 }
 
-/**
- * A pixel alarm clock on the pixel grid, the habits' counterpart to the
- * empty session list's terminal. The glow scatters around the bells and feet.
- */
 const CLOCK = [
   "..##........##..",
   ".###..####..###.",
@@ -363,7 +346,6 @@ const CLOCK_GLOW = [
 const CLOCK_PATH = pixelPath(CLOCK);
 const CLOCK_GLOW_PATH = pixelPath(CLOCK_GLOW);
 
-/** Empty state for a Vibe with no habits yet. */
 export function HabitsEmpty() {
   return (
     <div className="flex flex-col items-center justify-center gap-4 border-t border-stroke px-6 py-10 text-center">

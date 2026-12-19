@@ -1,8 +1,3 @@
-/**
- * Placement math for anchored popovers. Kept away from the DOM so the flipping
- * and clamping rules can be tested directly.
- */
-
 export type PopoverSide = "top" | "bottom" | "left" | "right";
 export type PopoverAlign = "start" | "center" | "end";
 
@@ -19,28 +14,19 @@ export type Size = { width: number; height: number };
 export type ViewportSize = { width: number; height: number };
 
 export type PopoverOptions = {
-  /** Preferred side of the anchor; flips only when the space runs out. */
   side?: PopoverSide;
-  /** Cross-axis alignment against the anchor. */
   align?: PopoverAlign;
-  /** Space between anchor and popover. Negative overlaps, as flyouts like to. */
   gap?: number;
-  /** Breathing room kept against every viewport edge. */
   padding?: number;
-  /** Fixed width; defaults to the popover's natural width. */
   width?: number;
-  /** Height the popover wants before it is worth flipping to the other side. */
   minHeight?: number;
-  /** Cap on the height, on top of whatever the viewport allows. */
   maxHeight?: number;
 };
 
 export type PopoverPosition = {
   side: PopoverSide;
   left: number;
-  /** Set for every side except `top`, which is pinned by its bottom edge. */
   top?: number;
-  /** Pinning a top-side popover here keeps it still while its content grows. */
   bottom?: number;
   width: number;
   maxHeight: number;
@@ -60,7 +46,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
-/** Room between the anchor and the viewport edge on one side. */
 function roomOn(
   side: PopoverSide,
   anchor: AnchorRect,
@@ -117,9 +102,6 @@ export function placePopover(
       padding,
       viewport.width - width - padding,
     );
-    // A minimum height can outgrow the room beside the anchor, but never the
-    // viewport: past that the overflow would land off-screen and be
-    // unreachable. Zooming the UI shrinks the viewport, so this happens.
     const available = Math.min(
       Math.max(
         roomOn(side, anchor, viewport, gap, padding),

@@ -1,7 +1,3 @@
-//! Cookie import for the Tauri surface: core decrypts off the main thread,
-//! then the batch lands in the same WebKit data store the browser panes read.
-//! Cookie values never leave this process and are never logged.
-
 use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::time::Duration;
@@ -100,9 +96,6 @@ fn install_on_main(app: &AppHandle, cookies: Vec<Cookie>) -> Result<(), String> 
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
-    // If the main thread is too busy to even pick the work up in time, the
-    // abandoned flag stops the closure from installing cookies after the
-    // command has already reported a failure.
     let abandoned = Arc::new(AtomicBool::new(false));
     let (setup_sender, setup_receiver) = std::sync::mpsc::channel();
     let (done_sender, done_receiver) = std::sync::mpsc::channel();
@@ -133,11 +126,6 @@ fn install_on_main(_app: &AppHandle, _cookies: Vec<Cookie>) -> Result<(), String
     Err("Cookie import is available on macOS only.".into())
 }
 
-/// Build the batch on the main thread and hand it to the panes' cookie store
-/// with a completion handler. The handler fires on the main queue once WebKit
-/// has accepted the write; the command waits for it off the main thread, so a
-/// reported success means the store confirmed the batch, not just that it was
-/// submitted.
 #[cfg(target_os = "macos")]
 fn submit(
     cookies: Vec<Cookie>,
@@ -190,8 +178,8 @@ fn submit(
     Ok(())
 }
 
-/// The store the browser panes read from. Must mirror wry's choice exactly:
-/// the named store from macOS 14 on, the default store below that.
+// EXTERNAL(wry): WKWebsiteDataStore selection must match wry's macOS behavior: the
+// UUID-identified store on macOS 14+ and the default store on earlier macOS versions.
 #[cfg(target_os = "macos")]
 fn cookie_store(
     mtm: objc2_foundation::MainThreadMarker,

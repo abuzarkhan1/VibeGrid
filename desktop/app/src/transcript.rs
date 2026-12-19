@@ -1,4 +1,3 @@
-//! Incremental, UTF-8-safe transcript blocks. Even a giant single answer is virtualizable.
 use serde::{Deserialize, Serialize};
 
 pub mod attachments;
@@ -26,7 +25,6 @@ pub struct Row {
     pub role: String,
     pub text: String,
     pub first: bool,
-    /// Wall-clock send time on the first row; older histories may not have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<u64>,
 }
@@ -53,7 +51,6 @@ impl Transcript {
         ix
     }
 
-    /// Returns the first changed row. Earlier rows retain their identities and content.
     pub fn append(&mut self, mut text: &str) -> usize {
         assert!(!self.rows.is_empty(), "begin a message before appending");
         let changed = self.rows.len() - 1;
@@ -69,7 +66,6 @@ impl Transcript {
             while !text.is_char_boundary(end) {
                 end -= 1;
             }
-            // Bound height as well as bytes, including pathological newline floods.
             if let Some((ix, _)) = text[..end].match_indices('\n').nth(11 - lines.min(11)) {
                 end = ix + 1;
             }
@@ -99,8 +95,6 @@ impl Transcript {
     }
 }
 
-/// Port of integrations/harness/core/streamText.ts::snapshotRemainder.
-/// Tokens append verbatim. Completed snapshots contribute only missing suffixes.
 pub fn snapshot_remainder<'a>(already: &str, snapshot: &'a str) -> &'a str {
     if let Some(suffix) = snapshot.strip_prefix(already) {
         suffix
@@ -111,8 +105,8 @@ pub fn snapshot_remainder<'a>(already: &str, snapshot: &'a str) -> &'a str {
     }
 }
 
-/// Codex repeats this startup notice on every turn for a user-configured MCP
-/// server whose OAuth token expired. Only servers VibeGrid manages keep it.
+// EXTERNAL(Codex CLI): Codex CLI repeats an expired-OAuth-token startup notice on every turn
+// for user-configured MCP servers, which must be filtered for unmanaged servers.
 pub fn is_user_mcp_oauth_notice(text: &str) -> bool {
     let trimmed = text.trim();
     if trimmed.contains('\n') {

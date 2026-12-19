@@ -10,8 +10,8 @@ test.afterEach(({ page }) => {
   expect(pageErrors.get(page)).toEqual([]);
 });
 
-// The working spinner's slate, peach and pink. Canvas stores premultiplied
-// 8-bit alpha, so colors read back within a few units of the source.
+// EXTERNAL(WebGL / Canvas): Canvas/WebGL stores pixels with premultiplied 8-bit alpha, causing
+// readback RGB values to differ slightly from the source palette due to quantization.
 const PALETTE = [
   [111, 132, 163],
   [232, 181, 131],
@@ -48,9 +48,6 @@ async function openLanding(page: Page, reduced = false, ascii = false) {
   await expect(page.getByTestId("empty-landing-heading")).toBeVisible();
   const canvas = page.locator("[data-ink-field] canvas");
   if (!reduced && !ascii) {
-    // Heading visibility can precede the greeting's first animation-frame
-    // paint. Observe that paint so a later sleep check cannot pass on a canvas
-    // that has only ever been blank.
     await expect
       .poll(async () => (await inkPixels(canvas)).count, {
         timeout: 12_000,
@@ -236,8 +233,6 @@ test("bounds Retina allocation and inks a resized field", async ({ page }) => {
   const box = await paneBox(page);
   await page.mouse.move(box.x + 300, box.y + 300);
   await page.mouse.move(box.x + 900, box.y + 700, { steps: 10 });
-  // ResizeObserver has already run, but the pointer trail still needs its next
-  // animation-frame paint before the lower region can be sampled.
   await expect
     .poll(() => bottomInk(canvas), { timeout: 4_000, intervals: [16, 50, 100] })
     .toBe(true);
@@ -335,7 +330,6 @@ test("Dark ASCII renders the drifting shader field and follows theme changes", a
   page,
 }) => {
   const canvas = await openLanding(page, false, true);
-  // The shader field comes on cell by cell and keeps drifting.
   await expect
     .poll(async () => (await inkPixels(canvas)).count, {
       timeout: 6_000,
@@ -345,7 +339,6 @@ test("Dark ASCII renders the drifting shader field and follows theme changes", a
   const first = await frame(canvas);
   await page.waitForTimeout(400);
   expect(await frame(canvas)).not.toBe(first);
-  // The landing copy sits on a cleared block in the middle of the field.
   const cleared = await canvas.evaluate((el: HTMLCanvasElement) => {
     const gl = el.getContext("webgl2")!;
     const raw = new Uint8Array(4);
@@ -380,7 +373,6 @@ test("Dark ASCII ripples on click instead of hovering and holds still under redu
     .poll(async () => (await inkPixels(canvas)).count, { timeout: 6_000 })
     .toBeGreaterThan(0);
   const box = await paneBox(page);
-  // Let the arrival decode band finish before sampling steady-state ink.
   await page.waitForTimeout(1_500);
   const point = { x: box.x + box.width - 150, y: box.y + 150 };
   const ripple = () =>
@@ -392,11 +384,9 @@ test("Dark ASCII ripples on click instead of hovering and holds still under redu
       if (!location) return null;
       return Array.from(gl.getUniform(program, location) as Float32Array);
     });
-  // Hovering alone never creates a ripple or stirs the field.
   await page.mouse.move(point.x, point.y, { steps: 4 });
   await page.waitForTimeout(300);
   expect((await ripple())?.[2]).toBe(-1);
-  // A plain click starts a ripple at the pointer, in CSS pixels from the top-left.
   await page.mouse.click(point.x, point.y);
   await expect
     .poll(async () => (await ripple())?.[2] ?? -1, { timeout: 2_000 })
@@ -404,8 +394,6 @@ test("Dark ASCII ripples on click instead of hovering and holds still under redu
   const active = await ripple();
   expect(active?.[0]).toBeCloseTo(point.x - box.x, 0);
   expect(active?.[1]).toBeCloseTo(point.y - box.y, 0);
-  // The ripple visibly brightens the field: draw the same still frame with and
-  // without one and compare its ink.
   const ink = await page.evaluate(async () => {
     const path = "/src/features/sessions/model/asciiShader.ts";
     const { AsciiShaderRenderer } = await import(path);
@@ -463,8 +451,6 @@ test("Dark ASCII keeps drifting slowly when a blur never gets its focus back", a
   await expect
     .poll(async () => (await inkPixels(canvas)).count, { timeout: 6_000 })
     .toBeGreaterThan(0);
-  // Simulate a window blur whose matching focus event never arrives: the
-  // field must keep painting on its slow trickle instead of parking blank.
   await page.evaluate(() => {
     document.hasFocus = () => false;
     window.dispatchEvent(new Event("blur"));
@@ -473,7 +459,6 @@ test("Dark ASCII keeps drifting slowly when a blur never gets its focus back", a
   await expect
     .poll(() => frame(canvas), { timeout: 4_000, intervals: [100, 200] })
     .not.toBe(first);
-  // Pointer activity heals the focus state and returns the field to full rate.
   const box = await paneBox(page);
   await page.mouse.move(box.x + 100, box.y + 100, { steps: 4 });
   await expect

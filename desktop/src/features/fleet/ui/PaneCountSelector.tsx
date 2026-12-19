@@ -1,6 +1,5 @@
 import { MAX_FLEET_PANES } from "../model/fleetTypes";
 
-/** Shared 1-16 pane-count picker for the Agents launch page. */
 export const PANE_COUNT_MIN = 1;
 
 export function PaneCountSelector({

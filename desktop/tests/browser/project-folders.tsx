@@ -10,9 +10,6 @@ import {
 import { useGitFileStatuses } from "../../src/features/source-control/hooks/useGitFileStatuses";
 import "../../src/styles/index.css";
 
-// Exercise the real multi-folder surfaces together: the folder manager, the
-// explorer's sibling roots, and project search, all driven by the folder store
-// with the native bridge isolated.
 const PRIMARY = "/fixture/main";
 const API = "/fixture/api";
 const opened: string[] = [];

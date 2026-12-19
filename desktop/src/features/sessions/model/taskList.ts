@@ -10,7 +10,6 @@ export function isTaskListToolName(value: string): boolean {
   );
 }
 
-/** Common todo-write payload used by Claude, OpenCode, and Pi extensions. */
 export function taskListFromToolInput(
   toolName: string,
   input: unknown,
@@ -36,8 +35,6 @@ export function taskListFromToolInput(
       },
     ];
   });
-  // A non-empty payload with no readable rows is still streaming, not a
-  // provider's intentional empty snapshot.
   return todos.length > 0 && items.length === 0 ? null : items;
 }
 
@@ -64,7 +61,6 @@ export function taskListText(items: TaskListItem[]): string {
     .join("\n");
 }
 
-/** Read task snapshots persisted before task lists had their own block role. */
 export function legacyTaskListFromText(text: string): TaskListItem[] | null {
   const lines = text
     .split(/\r?\n/)

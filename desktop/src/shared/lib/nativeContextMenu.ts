@@ -1,12 +1,3 @@
-/**
- * Where VibeGrid draws no menu of its own, the webview's context menu only
- * offers page commands: Reload, Back, Forward, and Inspect Element in
- * development builds. Reload lives in the View menu, so that menu is hidden.
- * Menus with real content stay native: text editing and selection (Cut, Copy,
- * Paste, Look Up, spelling), links, and media.
- */
-
-/** Inputs without editable text get the page menu, like any other control. */
 const NON_TEXT_INPUT_TYPES = new Set([
   "button",
   "checkbox",
@@ -20,11 +11,9 @@ const NON_TEXT_INPUT_TYPES = new Set([
   "submit",
 ]);
 
-/**
- * Targets whose native menu has more than page commands. CodeMirror and xterm
- * are listed by container because a right-click lands on their rendered
- * lines, not on the contenteditable or hidden textarea that owns the text.
- */
+// EXTERNAL(CodeMirror / xterm.js): Right-clicks in CodeMirror and xterm.js land on rendered
+// line elements rather than the underlying contenteditable or hidden textarea, requiring
+// container selectors for native context menu detection.
 const NATIVE_MENU_TARGETS = [
   "textarea",
   '[contenteditable]:not([contenteditable="false"])',
@@ -58,11 +47,9 @@ function hasNativeMenu(element: Element): boolean {
   return Boolean(input && !NON_TEXT_INPUT_TYPES.has(input.type));
 }
 
-/**
- * WebKit offers Copy and Look Up only when the click lands on the selection
- * (on macOS it first selects the word under the pointer), so this follows the
- * same hit test instead of asking whether anything is selected at all.
- */
+// EXTERNAL(WebKit): WebKit on macOS offers Copy and Look Up only when the click lands inside
+// the active selection (otherwise selecting the word under the pointer), requiring a
+// selection-rect hit test.
 function isOnSelection(
   selection: ContextMenuSelection | null,
   x: number,
@@ -86,17 +73,11 @@ function isOnSelection(
   return false;
 }
 
-/**
- * Whether a `contextmenu` event would open a menu of page commands only.
- * `allowInspect` keeps Shift+right-click native so development builds can
- * still reach Inspect Element.
- */
 export function shouldHideNativeContextMenu(
   event: ContextMenuEventLike,
   selection: ContextMenuSelection | null,
   { allowInspect = false }: { allowInspect?: boolean } = {},
 ): boolean {
-  // A custom menu already claimed the click.
   if (event.defaultPrevented) return false;
   if (allowInspect && event.shiftKey) return false;
   const element = targetElement(event.target);
@@ -104,11 +85,6 @@ export function shouldHideNativeContextMenu(
   return !isOnSelection(selection, event.clientX, event.clientY);
 }
 
-/**
- * Listens in the bubble phase on the window, after React's handlers on the
- * root, so custom menus see an untouched event and their `preventDefault`
- * is respected. Returns a function that removes the listener.
- */
 export function installNativeContextMenuGuard(
   target: Window = window,
   allowInspect: boolean = import.meta.env.DEV,

@@ -1,9 +1,3 @@
-// FILE: inlineVisualPrompt.ts
-// Purpose: The instruction that tells a provider the transcript can draw a
-//          typed visual. Without it the renderer exists but nothing ever emits
-//          a `vibegrid-visual` fence.
-// Layer: Sessions model (prompt text)
-
 import {
   INLINE_VISUAL_BLOCK_TYPES,
   INLINE_VISUAL_FENCE_LANGUAGE,

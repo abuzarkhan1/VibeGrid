@@ -29,8 +29,6 @@ let invoke: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.resetModules();
-  // `clearAllMocks` keeps queued one-shot results; a leftover goal answer
-  // would leak into the next test's first read.
   vi.resetAllMocks();
   container = document.createElement("div");
   document.body.append(container);
@@ -82,8 +80,9 @@ function type(value: string) {
     'textarea[aria-label="Session goal"]',
   );
   if (!input) throw new Error("Goal input not rendered");
-  // React tracks the last value it wrote; go through the prototype setter so
-  // the input event is not swallowed as a no-op.
+  // EXTERNAL(React): React overrides the value setter on textarea/input instances to track
+  // changes; tests must invoke HTMLTextAreaElement.prototype's native setter before dispatching
+  // an input event or React swallows it as a no-op.
   const setter = Object.getOwnPropertyDescriptor(
     window.HTMLTextAreaElement.prototype,
     "value",

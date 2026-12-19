@@ -6,7 +6,6 @@ import {
   toLocalDateTime,
 } from "../../../shared/ui/DateTimePicker";
 
-/** An exact local time for a reminder, beside the duration presets. */
 export function ReminderUntilDialog({
   onConfirm,
   onClose,

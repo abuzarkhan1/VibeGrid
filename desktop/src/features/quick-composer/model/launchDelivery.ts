@@ -6,9 +6,6 @@ const MAX_RETRY_MS = 30_000;
 
 class InvalidLaunchError extends Error {}
 
-/** Serialize mount/focus/event deliveries and acknowledge only accepted launches.
- * Receipts survive effect remounts so a failed ACK never starts a second session.
- * Transient failures retry even when a hidden workspace gets no further events. */
 export function launchReceiver(options: {
   take: () => Promise<unknown>;
   accept: (launch: QuickLaunch, id: string) => Promise<void>;
@@ -32,7 +29,6 @@ export function launchReceiver(options: {
     if (disposed()) return Promise.resolve();
     requested = true;
     if (running) return running;
-    // An external event can retry immediately; do not leave a second timer alive.
     cancelRetry();
     running = (async () => {
       do {
@@ -74,8 +70,6 @@ export function launchReceiver(options: {
       } while (requested && !disposed());
     })()
       .catch((error: unknown) => {
-        // Missing projects stay queued until an external receive retries them
-        // after reconnection; timers must not keep appending error blocks.
         if (
           !disposed() &&
           !(error instanceof InvalidLaunchError) &&
@@ -83,8 +77,6 @@ export function launchReceiver(options: {
         ) {
           retryTimer = setTimeout(() => {
             retryTimer = undefined;
-            // receive schedules the next retry on failure. Consume the rejection
-            // here because timer attempts have no event caller awaiting them.
             void receive().catch(() => undefined);
           }, retryDelay);
           retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);

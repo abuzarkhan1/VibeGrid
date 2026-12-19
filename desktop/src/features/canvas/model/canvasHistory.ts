@@ -1,9 +1,3 @@
-// Local undo/redo history for the Design Canvas editor.
-//
-// Each entry stores the inverse and forward server actions plus selection
-// snapshots, so undo is a local stack of operations instead of a global
-// document snapshot. History resets when the page or work changes.
-
 import type { CanvasFrameLayout, DesignFrame, DesignLayerEdit } from "./types";
 import type { CanvasSelection } from "./canvasSelection";
 
@@ -83,7 +77,6 @@ export function clearCanvasHistory(): CanvasHistory {
   return createCanvasHistory();
 }
 
-/** Human-readable label for the next undo/redo action (toolbar tooltips). */
 export function nextUndoLabel(history: CanvasHistory): string | null {
   return history.past[history.past.length - 1]?.label ?? null;
 }

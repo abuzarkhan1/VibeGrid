@@ -18,13 +18,10 @@ pub struct DevinUsage {
     pub name: Option<String>,
     pub email: Option<String>,
     pub plan: Option<String>,
-    /// Remaining share of each window, 0–100, or None when the plan hides it.
     pub daily_remaining_percent: Option<f64>,
     pub daily_resets_at: Option<i64>,
     pub weekly_remaining_percent: Option<f64>,
     pub weekly_resets_at: Option<i64>,
-    /// Extra (overage) usage balance in millionths of a US dollar; negative
-    /// once usage beyond the quota has been billed.
     pub extra_usage_balance_micros: Option<i64>,
 }
 
@@ -37,10 +34,8 @@ pub struct DevinUsageFetch {
     pub error: Option<String>,
 }
 
-/// Read the plan, identity and daily/weekly quota of the `devin auth login`
-/// account from Devin's own API server. The key never leaves this process.
-/// `cli_version` is the installed Devin CLI's version, which the server
-/// requires alongside the client's own name and version.
+// EXTERNAL(Devin API): Devin's usage API server requires the installed Devin CLI version
+// alongside the client's own name and version.
 fn result(
     status: &str,
     http_status: Option<u16>,
@@ -82,7 +77,6 @@ pub(super) fn fetch_sync(app_version: &str, cli_version: &str) -> Result<DevinUs
             "extensionVersion": cli_version,
         }
     });
-    // The key rides in the body: refuse any redirect that drops to plain HTTP.
     let agent = ureq::AgentBuilder::new()
         .timeout(HTTP_TIMEOUT)
         .https_only(true)
@@ -155,9 +149,8 @@ fn credentials_candidates() -> Vec<PathBuf> {
     )
 }
 
-/// Where `devin auth login` keeps credentials.toml: `%APPDATA%\devin` on
-/// Windows, the XDG data directory (`~/.local/share/devin`) elsewhere. The
-/// config directory is read last for logins made by older CLIs.
+// EXTERNAL(Devin CLI): Devin CLI stores `credentials.toml` in `%APPDATA%\\devin` on Windows,
+// XDG data dir elsewhere, and a legacy config directory for older CLIs.
 fn candidate_paths(
     windows: bool,
     app_data: Option<PathBuf>,
@@ -203,7 +196,6 @@ fn parse_credentials(raw: &str) -> Option<Credentials> {
         .into_iter()
         .find_map(field)?
         .to_string();
-    // Only send the key to an https server the login itself recorded.
     let api_server = field("api_server_url")
         .filter(|url| url.starts_with("https://"))
         .unwrap_or(DEFAULT_API_SERVER)
@@ -224,7 +216,8 @@ fn text(value: &Value, key: &str) -> Option<String> {
         .map(String::from)
 }
 
-/// Proto3 JSON sends int64 as a string and omits zero values.
+// EXTERNAL(Proto3 JSON): Proto3 JSON encodes `int64` values as strings and omits fields whose
+// value is zero.
 fn number(value: &Value, key: &str) -> Option<f64> {
     match value.get(key)? {
         Value::Number(number) => number.as_f64(),
@@ -237,8 +230,8 @@ fn flag(value: &Value, key: &str) -> bool {
     value.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-/// A window exists when its reset time does; a missing remaining percent
-/// then means zero, because proto3 JSON omits zero values.
+// EXTERNAL(Proto3 JSON): Because Proto3 JSON omits zero values, an absent remaining percent
+// alongside a reset timestamp represents 0% remaining rather than unknown.
 fn quota_window(plan: &Value, info: &Value, prefix: &str) -> (Option<f64>, Option<i64>) {
     if flag(info, &format!("hide{prefix}Quota")) || flag(plan, &format!("hide{prefix}Quota")) {
         return (None, None);
@@ -271,8 +264,9 @@ fn parse_user_status(body: &Value) -> Option<DevinUsage> {
     })
 }
 
-/// Quota plans always carry a balance, so an omitted one is proto3's zero;
-/// plans billed another way have none to show.
+// EXTERNAL(Proto3 JSON): Because Proto3 JSON omits zero values, an omitted
+// `overageBalanceMicros` on a quota plan represents zero balance rather than absent billing
+// info.
 fn extra_usage_balance(plan: &Value, info: &Value) -> Option<i64> {
     match plan.get("overageBalanceMicros") {
         Some(Value::String(text)) => text.trim().parse().ok(),
@@ -307,7 +301,6 @@ mod tests {
                 name: Some("Ada".into()),
                 email: Some("ada@example.com".into()),
                 plan: Some("Pro".into()),
-                // Omitted remaining percent is proto3's zero.
                 daily_remaining_percent: Some(0.0),
                 daily_resets_at: Some(1_791_273_600),
                 weekly_remaining_percent: Some(42.0),

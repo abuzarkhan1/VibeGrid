@@ -325,8 +325,6 @@ describe("anonymous analytics", () => {
       await Promise.resolve();
       const stored = JSON.parse(localStorage.getItem("vibegrid.analytics.v1")!);
       expect(stored.queue).toEqual([]);
-      // Crash sharing is its own consent, so a pending crash is offered to
-      // the host at startup whether or not analytics is on.
       expect(invoke.mock.calls.some(([name]) => name === "crash_report_take")).toBe(true);
     } finally { vi.useRealTimers(); }
   });

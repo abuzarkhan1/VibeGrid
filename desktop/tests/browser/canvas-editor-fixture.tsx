@@ -1,7 +1,3 @@
-// Shared mount for the Design Canvas editor browser fixtures: installs the
-// mock Tauri backend, seeds the work cache and renders CanvasPane inside a
-// React Profiler so tests can count commits during gestures.
-
 import { Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";

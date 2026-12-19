@@ -1,11 +1,5 @@
-//! The fixed script injected into a pane to offer saving a login on sign-in.
-//! It reads the submitted username and password and hands them straight to the
-//! host channel; it never logs, never submits, and never reaches the frontend.
-
 use serde::Deserialize;
 
-/// What the page hands the host channel. The host supplies the authoritative
-/// page origin itself; the page never gets to name the site it is saving for.
 #[derive(Debug, Deserialize)]
 pub struct Captured {
     #[serde(rename = "u")]
@@ -18,9 +12,6 @@ pub fn parse(text: &str) -> Option<Captured> {
     serde_json::from_str(text).ok()
 }
 
-/// `sink` is the one host-channel statement that sends the `payload` string:
-/// a WebKit message handler on macOS, a custom-scheme beacon under Tauri. The
-/// password travels page-to-host only, never into the React frontend.
 pub fn script(sink: &str) -> String {
     format!(
         r#"(() => {{

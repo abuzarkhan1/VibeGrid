@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Install the native Tauri build prerequisites and RPM packaging tools with
-# dnf. Works on Fedora out of the box; on Enterprise Linux 10 systems
-# (RHEL, Rocky, Alma, CentOS Stream, Oracle) it enables EPEL 10 and CRB
-# first, since webkit2gtk4.1-devel is not in the default Enterprise Linux
-# repositories (and not in EPEL 9, so EL 9 and older are unsupported).
-#
-# Usage: npm run setup:linux:fedora
-
 if ! command -v dnf >/dev/null 2>&1; then
   echo "This helper currently supports Fedora and Enterprise Linux 10 systems with dnf." >&2
   exit 1
@@ -23,15 +15,12 @@ else
   exit 1
 fi
 
-# Enterprise Linux keeps webkit2gtk4.1-devel in EPEL 10 (not in the default
-# repos, not in EPEL 9), with some -devel dependencies in CRB. Fedora needs
-# neither, so this block is a no-op there. Each distribution needs its own
-# repository names, so they are handled per ID below.
+# EXTERNAL(Enterprise Linux): Enterprise Linux 10 ships webkit2gtk4.1-devel only in EPEL 10
+# (absent from base repos and EPEL 9) and places some -devel dependencies in CRB, unlike Fedora.
 distro=""
 if [ -r /etc/os-release ]; then
   # shellcheck disable=SC1091
   . /etc/os-release
-  # Intentional word splitting over ID_LIKE (e.g. "rhel centos fedora").
   # shellcheck disable=SC2086
   for token in ${ID:-} ${ID_LIKE:-}; do
     case "$token" in
@@ -40,18 +29,17 @@ if [ -r /etc/os-release ]; then
   done
 fi
 if [ -n "$distro" ]; then
-  # Only EL 10 is supported: webkit2gtk4.1-devel exists in EPEL 10 only.
   major="${VERSION_ID%%.*}"
   if [ "${PLATFORM_ID:-}" != "platform:el10" ] && [ "${major:-}" != "10" ]; then
     echo "Only Fedora and Enterprise Linux 10 are supported (found ${PRETTY_NAME:-unknown})." >&2
     exit 1
   fi
-  # The conditional expansions also support empty arrays with nounset on Bash 3.
+  # EXTERNAL(Bash): Bash 3 with set -u (nounset) treats expanding an empty array as an unbound
+  # variable error, requiring ${arr[@]+"${arr[@]}"}.
   case "$distro" in
     rhel)
-      # epel-release is not in BaseOS/AppStream; install the major-pinned
-      # package over HTTPS. CRB is a subscription-manager repo on RHEL
-      # (RHUI cloud images use the -rhui-rpms variant).
+      # EXTERNAL(RHEL): On RHEL, epel-release is absent from BaseOS/AppStream and CRB is enabled
+      # via subscription-manager (with a -rhui-rpms variant on RHUI cloud images).
       arch="$(uname -m)"
       if command -v subscription-manager >/dev/null 2>&1; then
         "${SUDO[@]+"${SUDO[@]}"}" subscription-manager repos --enable "codeready-builder-for-rhel-10-${arch}-rpms" || \
@@ -64,9 +52,9 @@ if [ -n "$distro" ]; then
       "${SUDO[@]+"${SUDO[@]}"}" dnf config-manager --set-enabled ol10_codeready_builder ol10_developer_EPEL
       ;;
     rocky|almalinux|centos|circle)
-      # epel-release ships in extras and the CRB repo id really is "crb"
-      # here, but minimal images lack dnf-plugins-core (which provides
-      # dnf config-manager) and the crb helper that epel-release installs.
+      # EXTERNAL(Enterprise Linux / dnf): Minimal Enterprise Linux images lack dnf-plugins-core
+      # (for dnf config-manager) and the crb helper until epel-release and dnf-plugins-core are
+      # installed.
       "${SUDO[@]+"${SUDO[@]}"}" dnf install -y epel-release dnf-plugins-core
       if command -v crb >/dev/null 2>&1; then
         "${SUDO[@]+"${SUDO[@]}"}" crb enable
@@ -77,10 +65,9 @@ if [ -n "$distro" ]; then
   esac
 fi
 
-# The conditional expansions also support empty arrays with nounset on Bash 3.
-# libxdo is deliberately absent: it is only needed for Tauri's opt-in
-# linux-libxdo feature, which this project does not enable (and it is not
-# packaged in EPEL 10).
+# EXTERNAL(Tauri / EPEL 10): libxdo is not packaged in EPEL 10 and is only needed for Tauri's
+# opt-in linux-libxdo feature; the line also relies on Bash 3's nounset-safe empty-array
+# expansion.
 "${SUDO[@]+"${SUDO[@]}"}" dnf install -y \
   gcc \
   gcc-c++ \

@@ -1,8 +1,3 @@
-// Design Canvas library: Recent, Files and Archive sections, grid or list,
-// search, folder breadcrumbs, work cards with their cover preview and menus
-// (Open, Rename, Duplicate, Move to, Project, Archive or Restore), project
-// filtering/linking, HTML/JSX import and confirmed permanent deletion.
-
 import {
   useCallback,
   useEffect,
@@ -66,7 +61,6 @@ interface CanvasViewProps {
   active?: boolean;
   besideRail?: boolean;
   compactRail?: boolean;
-  /** Current project path; used to link canvases to and filter by project. */
   cwd?: string;
   onClose: () => void;
   onToggleSidebar?: () => void;
@@ -91,7 +85,6 @@ function readView(): View {
   }
 }
 
-/** Short display name for a project path (`/work/alpha` -> `alpha`). */
 function projectDisplayName(projectId: string): string {
   const trimmed = projectId.replace(/[\\/]+$/, "");
   const parts = trimmed.split(/[\\/]/).filter(Boolean);
@@ -143,7 +136,6 @@ function folderTree(
     }
   };
   visit(null, 0);
-  // Orphans (parent not in the list) still appear at the root.
   for (const folder of folders)
     if (!listed.has(folder.id)) {
       out.push({ folder, depth: 0 });
@@ -151,8 +143,6 @@ function folderTree(
     }
   return out;
 }
-
-/* ------------------------------------------------------------------ menu */
 
 type MenuEntry =
   | {
@@ -304,8 +294,6 @@ function LibraryMenu({
   );
 }
 
-/* --------------------------------------------------------------- dialogs */
-
 function LibraryDialog({
   title,
   children,
@@ -396,8 +384,6 @@ function DialogField({
 const FIELD_CLASS =
   "h-7 w-full rounded-md border border-stroke bg-transparent px-2 text-[12px] text-content outline-none placeholder:text-content-muted focus-visible:border-accent";
 
-/* ---------------------------------------------------------------- preview */
-
 function CanvasPreview({
   work,
   height,
@@ -479,8 +465,6 @@ function LibrarySkeleton({ view, label }: { view: View; label: string }) {
   );
 }
 
-/* ------------------------------------------------------------------ view */
-
 export function CanvasView({
   tabbed = false,
   active = true,
@@ -537,7 +521,6 @@ export function CanvasView({
     try {
       localStorage.setItem(VIEW_KEY, view);
     } catch {
-      /* A remembered layout is a convenience only. */
     }
   }, [view]);
 
@@ -550,7 +533,6 @@ export function CanvasView({
   }, [query]);
 
   useEffect(() => {
-    // The filter only targets the open project; drop it when that changes.
     if (projectFilter !== null && projectFilter !== cwd) setProjectFilter(null);
   }, [cwd, projectFilter]);
 

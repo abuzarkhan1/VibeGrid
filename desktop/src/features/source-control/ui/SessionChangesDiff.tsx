@@ -23,9 +23,7 @@ type Props = {
   sessionId: string;
   visible?: boolean;
   focusPath?: string;
-  /** Limit the review to these session file paths. */
   paths?: readonly string[];
-  /** Which files start open; the focused one always does. */
   initialExpansion?: ComponentProps<typeof UnifiedDiffView>["initialExpansion"];
 };
 
@@ -40,7 +38,6 @@ type LoadedDiff = {
 
 const DIFF_LOAD_CONCURRENCY = 4;
 
-/** Read-only review of the session's recorded before/after snapshots. */
 export function SessionChangesDiff({
   cwd,
   sessionId,
@@ -50,7 +47,6 @@ export function SessionChangesDiff({
   visible = true,
 }: Props) {
   const scope = paths == null ? undefined : JSON.stringify(paths);
-  // Only the load order uses the focus; moving it must not restart the load.
   const focusRef = useRef(focusPath);
   focusRef.current = focusPath;
   const [files, setFiles] = useState<CheckpointFile[] | null>(null);

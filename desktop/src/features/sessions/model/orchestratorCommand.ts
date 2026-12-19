@@ -9,7 +9,6 @@ export const ORCHESTRATOR_COMMAND: BuiltinSkill = {
   source: "vibegrid",
 };
 
-/** Consume `/orchestrator` when it is used as the leading composer command. */
 export function consumeOrchestratorCommand(text: string): {
   text: string;
   matched: boolean;

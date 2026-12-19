@@ -82,7 +82,6 @@ type Props = {
   cwd: string;
   composer?: ReactNode;
   recents?: RecentProject[];
-  /** Lets the heading's project name open the picker; omitted when hidden. */
   onSelectProject?: (path: string) => void;
 };
 
@@ -127,7 +126,6 @@ export function EmptySession({
       className="landing-pane @container relative flex h-full min-h-0 overflow-y-auto overscroll-none"
     >
       {visible && composerFrost ? <LandingWinterAtmosphere /> : null}
-      {/* Both composer slots share an inset so the field stays put on send. */}
       {composer ? (
         <div
           data-chat-column
@@ -241,8 +239,6 @@ export function EmptySession({
             </div>
           ) : null}
 
-          {/* The docked composer keeps its own 6px frame, so the landing slot
-              carries the same inset — the box must not resize on first send. */}
           <div className="pointer-events-auto w-full shrink-0 px-1.5">
             {composer}
           </div>

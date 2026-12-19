@@ -44,7 +44,6 @@ export function sanitizeVibeSpawnedSessions(
   return [...result.values()];
 }
 
-/** Record accepted launches and follow-ups; retries never duplicate a card. */
 export function recordVibeSpawnedSession(
   mono: Session,
   turnId: string,
@@ -77,7 +76,6 @@ type SessionReceipt = {
 
 const blockReceipts = new WeakMap<Block, SessionReceipt>();
 
-/** Blocks are immutable, so old receipts only need to be parsed once. */
 function sessionReceipt(block: Block): SessionReceipt {
   const cached = blockReceipts.get(block);
   if (cached) return cached;
@@ -149,7 +147,6 @@ function sessionReceipt(block: Block): SessionReceipt {
           found.sentSessionId = receipt.result.sessionId;
         }
       } catch {
-        // Incomplete or truncated output is not a confirmed launch.
       }
     }
   }
@@ -157,15 +154,12 @@ function sessionReceipt(block: Block): SessionReceipt {
   return found;
 }
 
-/** Saved chats predate launch metadata, so recover successful CLI receipts too. */
 export function vibeSpawnedSessions(
   blocks: readonly Block[],
   knownSessions: readonly MonoSpawnedSession[] = [],
 ): MonoSpawnedSession[] {
   const known = new Map(knownSessions.map((entry) => [entry.sessionId, entry]));
   const receipts = blocks.map(sessionReceipt);
-  // A listing provides the details for an older accepted follow-up, but
-  // listing or reading a session alone never puts a card in the chat.
   for (const receipt of receipts) {
     for (const entry of [...receipt.listed, ...receipt.launches]) {
       known.set(entry.sessionId, entry);
@@ -182,7 +176,6 @@ export function vibeSpawnedSessions(
   return [...found.values()];
 }
 
-/** Where a launched session stands, for its card in the Mono's chat. */
 export type LaunchedSessionState =
   "working" | "input" | "draft" | "failed" | "stopped" | "done";
 
@@ -201,11 +194,6 @@ export function launchedSessionState(session: Session): LaunchedSessionState {
   return "done";
 }
 
-/**
- * Where a turn's launched sessions go: each after the first reply that came
- * after its launch, so a Mono reporting back later in the same turn writes
- * below them, as it happened. A launch no reply has followed goes at the end.
- */
 export function launchAnchors(
   items: readonly TurnItem[],
   launches: readonly MonoSpawnedSession[],
@@ -223,7 +211,6 @@ export function launchAnchors(
     ).map((entry) => entry.sessionId),
   );
   for (const launch of launches) {
-    // The tool call that started it; the prompt also lists it, as a fallback.
     const isPrompt = (index: number) => {
       const item = items[index];
       return item.type === "block" && item.block.role === "user";

@@ -89,7 +89,6 @@ afterEach(() => {
 describe("transcript pool", () => {
   it("cycles through a full pool of chats without rebuilding any transcript", () => {
     const pool = new TranscriptPool();
-    // A revisit parks the outgoing chat before reclaiming its own entry.
     const ids = Array.from(
       { length: TRANSCRIPT_POOL_LIMIT },
       (_, index) => `chat-${index}`,
@@ -108,8 +107,6 @@ describe("transcript pool", () => {
   });
 
   it("does not replay a transcript's effects when switching back to it", () => {
-    // StrictMode replays the effects of any component React places, and a
-    // reordered portal counts as placed, so the outlet must keep its order.
     const pool = new TranscriptPool();
     for (const id of ["a", "b", "c"]) render(pool, id, vi.fn(), true);
     mounts = [];
@@ -310,7 +307,6 @@ it("evicts oversized transcript data even when its visible DOM is small", () => 
 
 it("keeps two heavy revisits warm and reduces parked memory during pressure", () => {
   const pool = new TranscriptPool();
-  // About 8k nodes each: all three parked during a revisit fit the budget.
   const ids = Array.from({ length: 3 }, (_, index) => `heavy-${index}`);
   for (const id of ids) {
     render(pool, id);

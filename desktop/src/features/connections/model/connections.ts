@@ -23,7 +23,6 @@ export const REMOTE_HISTORY_UPDATED = "vibegrid:remote-history-updated";
 export const refreshRemoteProjectSessions = () =>
   window.dispatchEvent(new Event(REMOTE_HISTORY_CHANGE));
 let cachedMachines: RemoteMachine[] = [];
-/** Environments whose project list has been read in this run. */
 const foldersRead = new Set<string>();
 let machinesLoaded = false;
 export const OPEN_CONNECTIONS_EVENT = "vibegrid:open-connections";
@@ -44,7 +43,6 @@ export function remotePendingWorktree(shellId: string): string | undefined {
   }
 }
 
-/** The host checkout currently used by a remote tab. */
 export function remoteTabCwd(project: string, shellId?: string): string | undefined {
   if (!shellId) return undefined;
   const sessionId = remoteSessionFor(shellId);
@@ -61,11 +59,9 @@ export function rememberRemotePendingWorktree(shellId: string, path?: string) {
     else delete all[shellId];
     localStorage.setItem(WORKTREE_KEY, JSON.stringify(all));
   } catch {
-    /* selection is restored from the host once a session exists */
   }
 }
 
-/** The host session a tab in a remote project shows; none for a new session. */
 export function remoteSessionFor(shellId: string): string | undefined {
   try {
     const value = JSON.parse(localStorage.getItem(TAB_KEY) ?? "{}")[shellId];
@@ -74,9 +70,6 @@ export function remoteSessionFor(shellId: string): string | undefined {
     return undefined;
   }
 }
-/** Whether a host session id belongs to a tab in a project on another
- * computer. A local helper that would create a folder on this machine asks
- * first, so a chat that lives elsewhere never gets one here. */
 export function isRemoteSessionId(sessionId: string): boolean {
   if (!sessionId) return false;
   try {
@@ -95,7 +88,6 @@ export function rememberRemoteSession(shellId: string, sessionId?: string) {
     else delete all[shellId];
     localStorage.setItem(TAB_KEY, JSON.stringify(all));
   } catch {
-    /* tab selection is best effort */
   }
   window.dispatchEvent(new Event(REMOTE_HISTORY_CHANGE));
 }
@@ -140,9 +132,6 @@ export const pendingRemoteCommand = (
   }
 };
 
-// Each command owns its storage entry: a late receipt from another pane can
-// never erase this pane's uncertain request. Persistence must succeed before
-// dispatch; unlike preferences, silently dropping an outbox entry is unsafe.
 export const savePendingRemoteCommand = (
   project: string,
   environment: string,
@@ -170,11 +159,6 @@ export const clearPendingRemoteCommand = (
 ) =>
   localStorage.removeItem(`${pendingPrefix(project, environment)}${commandId}`);
 
-/**
- * Apply the saved reconnect switch before the first request. The Rust side
- * starts with revival on; a person who turned it off must not get one revival
- * from a request that lands before the Connections settings page is opened.
- */
 export async function applySavedRemoteAutoReconnect(
   send: (on: boolean) => Promise<unknown>,
   saved: boolean,
@@ -190,7 +174,6 @@ export function remoteRequest<T>(
   return invoke<T>("remote_request", { machineId, method, params });
 }
 
-/** Reads one sync, assembling it from bounded pieces when the host chunks it. */
 async function syncRemoteSession(
   machineId: string,
   sessionId: string,
@@ -219,7 +202,6 @@ async function syncRemoteSession(
   return JSON.parse(pieces.join("")) as SessionSync;
 }
 
-/** Fetches only what changed since `known`; falls back to a full snapshot. */
 export async function loadRemoteSession(
   machineId: string,
   sessionId: string,
@@ -238,19 +220,12 @@ export async function loadRemoteSession(
     (params) => remoteRequest(machineId, "attachments.read", params));
 }
 
-/** The connected machine for an environment, from the last machine list read. */
 export function knownRemoteMachine(
   environmentId: string,
 ): RemoteMachine | undefined {
   return cachedMachines.find((entry) => entry.environmentId === environmentId);
 }
 
-/**
- * The stored connection a remote path belongs to. A project key names its
- * environment, but a request is addressed to the connection record, so the two
- * are not interchangeable: passing the environment id asks for a machine that
- * does not exist and the request fails as "no longer connected".
- */
 export async function machineIdForEnvironment(
   environmentId: EnvironmentId,
 ): Promise<string> {
@@ -263,7 +238,6 @@ export async function machineIdForEnvironment(
   return machine.id;
 }
 
-/** The connected machine for an environment, reading the list when needed. */
 export async function remoteMachineFor(
   environmentId: string,
 ): Promise<RemoteMachine | undefined> {
@@ -294,9 +268,6 @@ export async function connectMachine(
   return machine;
 }
 
-/** Redeems a single-use pairing code for a device credential through a
- * Cloudflare tunnel. The host issues the credential; this desktop stores it
- * natively and never exposes it to the renderer. */
 export async function pairTunnel(
   name: string,
   hostname: string,
@@ -346,8 +317,6 @@ export function useRemoteMachines(enabled = true): {
           }
         })
         .catch(() => {
-          // A temporary connection failure should not blank every remote
-          // panel while a fresh machine list is requested.
           if (!disposed) setState({ machines: cachedMachines, loaded: true });
         });
     };
@@ -368,8 +337,6 @@ const statusWatchers = new Map<
   { count: number; timer?: ReturnType<typeof setTimeout> }
 >();
 
-/** Records whether a machine answered its latest request, for every view
- * that shows its connection state. */
 export function reportRemoteMachineStatus(machineId: string, online: boolean) {
   if (machineOnline.get(machineId) === online) return;
   machineOnline.set(machineId, online);
@@ -410,7 +377,6 @@ function watchMachineStatus(machineId: string): () => void {
   };
 }
 
-/** Whether a machine is reachable; undefined until the first check returns. */
 export function useRemoteMachineOnline(machineId?: string): boolean | undefined {
   const [online, setOnline] = useState(() =>
     machineId ? machineOnline.get(machineId) : undefined,
@@ -444,10 +410,6 @@ function cachedSessions(project: string): HostSessionSummary[] {
     return [];
   }
 }
-/** How many conversations the host's cached list holds for a remote project,
- * or undefined when this desktop has never read that list. A menu that offers to
- * remove a project must not guess: the host can hold conversations this machine
- * has not seen yet. */
 export function cachedRemoteProjectThreadCount(
   project: string,
 ): number | undefined {
@@ -466,14 +428,11 @@ export function cachedRemoteSessionSummary(project: string, sessionId: string) {
 }
 
 export type RemoteProjectSessions = {
-  /** Undefined when this machine is not connected on this computer. */
   machine?: RemoteMachine;
   sessions: HostSessionSummary[];
   loaded: boolean;
 };
 
-/** Lists a remote project's host sessions, keeping the last list visible
- * while the machine is unreachable. */
 export function useRemoteProjectSessions(
   project: string,
   enabled = true,
@@ -487,7 +446,6 @@ export function useRemoteProjectSessions(
     remote ? cachedSessions(project) : [],
   );
   const [loaded, setLoaded] = useState(false);
-  // The previous answer, so a running turn that settles is noticed exactly once.
   const previous = useRef<HostSessionSummary[]>(remote ? cachedSessions(project) : []);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
@@ -500,15 +458,9 @@ export function useRemoteProjectSessions(
     setSessions(remote ? cachedSessions(project) : []);
     setLoaded(false);
     if (!remote || !machine) return;
-    // A project's extra folders live on the host and can be edited from any
-    // desktop, so one list read per machine keeps this one honest. It also
-    // fills in projects remembered before folders were part of an entry.
     if (!foldersRead.has(remote.environmentId)) {
       foldersRead.add(remote.environmentId);
-      // The folder list belongs to the environment the path names, not to the
-      // connection record a request is addressed to.
       void refreshRemoteProjectFolders(remote.environmentId).catch(() => {
-        // Offline: the cached answer stands and the next view retries.
         foldersRead.delete(remote.environmentId);
       });
     }
@@ -524,16 +476,12 @@ export function useRemoteProjectSessions(
         );
         if (disposed) return;
         failures = 0;
-        // A turn that settled between two polls is announced when the computer
-        // asked for it; the module dedupes, so overlapping project polls agree.
         void announceSettledTurns({
           machineId: machine.id,
           before: previous.current,
           after: next,
         });
         previous.current = next;
-        // The host index covers history this desktop has not paged in, so it
-        // seeds the rail's PR count for every listed thread.
         for (const row of next) {
           if (row.pullRequests) rememberThreadPullRequests(row.id, row.pullRequests);
         }
@@ -543,10 +491,8 @@ export function useRemoteProjectSessions(
           localStorage.setItem(historyKey(project), JSON.stringify(next));
           window.dispatchEvent(new Event(REMOTE_HISTORY_UPDATED));
         } catch {
-          /* the list is refetched next time */
         }
       } catch {
-        // Keep the cached list and back off while SSH is unavailable.
         failures = Math.min(4, failures + 1);
       }
       if (!disposed)

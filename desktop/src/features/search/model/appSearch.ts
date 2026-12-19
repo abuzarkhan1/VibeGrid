@@ -56,7 +56,6 @@ export type FileHit = {
   name: string;
   score: number;
   positions: number[];
-  /** Per-file match count when the hit came from count-mode project search. */
   matchCount?: number;
 };
 
@@ -285,10 +284,6 @@ export function hitsFromContentMatches(
   }));
 }
 
-/**
- * Maps files_with_matches and count search entries onto file hits. They keep
- * the "file" kind so the palette opens them without line navigation.
- */
 export function hitsFromFileSearchResults(
   files: ProjectSearchFile[],
   counts: ProjectSearchFileCount[] = [],

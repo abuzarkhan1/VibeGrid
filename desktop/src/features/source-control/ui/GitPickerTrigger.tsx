@@ -11,11 +11,9 @@ type Props = Omit<
   loading?: boolean;
   worktree?: boolean;
   dimWhenDisabled?: boolean;
-  /** Composer chip (default) or a full-width Environment panel row. */
   variant?: "composer" | "panel";
 };
 
-/** Keep working-copy and branch modes visually identical in the composer. */
 export function GitPickerTrigger({
   label,
   loading = false,
@@ -56,7 +54,6 @@ export function GitPickerTrigger({
       >
         {loading ? (
           <>
-            {/* Reserve the same line box while the current branch loads. */}
             <span className="invisible">main</span>
             <span className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-current opacity-50" />
           </>

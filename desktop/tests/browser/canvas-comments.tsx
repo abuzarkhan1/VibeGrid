@@ -1,7 +1,3 @@
-// Browser fixture for Design Canvas comments: seeds an unread thread with an
-// agent reply and mounts CanvasPane wired to a composer draft session so the
-// "Ask agent" flow can be asserted end to end.
-
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";
 import { applyCanvasWorkSnapshot } from "../../src/features/canvas/model/canvasStore";

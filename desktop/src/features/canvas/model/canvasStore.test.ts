@@ -148,7 +148,6 @@ describe("canvas work cache", () => {
     }));
     expect(getCanvasWorkEntry("work-1")?.inFlightWrites).toBe(1);
 
-    // A remote edit arrives while the own write is still in flight.
     handleCanvasChangedEvent({
       scope: "work",
       workId: "work-1",
@@ -239,7 +238,6 @@ describe("canvas work cache", () => {
     expect(textOf(getCanvasWorkEntry("work-1")?.work)).toBe("Delta");
     expect(getCanvasWorkEntry("work-1")?.work?.updatedAt).toBe(250);
 
-    // Stale events are ignored.
     handleCanvasChangedEvent({
       scope: "work",
       workId: "work-1",
@@ -251,7 +249,6 @@ describe("canvas work cache", () => {
     });
     expect(textOf(getCanvasWorkEntry("work-1")?.work)).toBe("Delta");
 
-    // A gap (revision 6 after 4) triggers a refetch.
     api.canvasGet.mockResolvedValueOnce({
       kind: "work",
       work: work(300, 6, "Refetched"),
@@ -299,7 +296,6 @@ describe("canvas work cache", () => {
     });
     expect(textOf(getCanvasWorkEntry("work-1")?.work)).toBe("Layout changed");
 
-    // Explicit refetch keeps newest-wins if the server returns an older copy.
     api.canvasGet.mockResolvedValueOnce({
       kind: "work",
       work: work(100, 3, "Older"),

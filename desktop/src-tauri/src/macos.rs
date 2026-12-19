@@ -1,18 +1,6 @@
-//! macOS chrome: traffic lights and opaque window fills.
-//!
-//! The overlay titlebar is ~28pt. Our HTML tab bar is 40px (`h-10`), so the
-//! native `NSTitlebarContainerView` has to be stretched to match or the
-//! traffic-light strip looks shorter than the rest of the chrome.
-//!
-//! Tao's `trafficLightPosition` re-runs `setFrame` on the titlebar *every
-//! drawRect* using `window.frame().height`. That is why the buttons jumped
-//! during live resize. We never set that option. Buttons are Auto Layout
-//! pinned once. The container is `setFrame`'d to 40px on install,
-//! resize, and focus — not from `drawRect`.
-//!
-//! Workspace windows use an opaque AppKit background, so newly exposed
-//! resize edges never wait for a WebKit frame. Borderless chats put the same
-//! opaque fill on a rounded layer below Wry's unchanged content host.
+// EXTERNAL(Tao / AppKit): Tao's `trafficLightPosition` resets the titlebar frame on every
+// `drawRect` causing button jitter during live resize, and opaque AppKit window fills prevent
+// transparent edges while waiting for WebKit frames.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -37,24 +25,20 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString, NSUserDefaults};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
-/// Must match the HTML title bar (`h-9` = 36px).
 const TAB_BAR_HEIGHT: f64 = 36.0;
 const BUTTON_SIZE: f64 = 14.0;
 const LEFT_MARGIN: f64 = 12.0;
 const BUTTON_SPACING: f64 = 6.0;
-/// Vertically center 14pt buttons in the tab bar: (36 - 14) / 2.
 const TOP_INSET: f64 = (TAB_BAR_HEIGHT - BUTTON_SIZE) / 2.0;
 
 const FLOATING_CONTENT_ID: &str = "vibegrid.floating-content";
-/// Matches the floating chat's `rounded-2xl` CSS outline.
 const FLOATING_CORNER_RADIUS: f64 = 16.0;
 
 static PINNED: AtomicBool = AtomicBool::new(false);
 static WINDOW_BADGES: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
 
-/// WebKit reads this preference once, when its first webview starts. Register
-/// a fallback so spelling underlines are enabled without replacing a saved
-/// user preference. HTML spellcheck still controls which fields are checked.
+// EXTERNAL(WebKit): WebKit reads `WebContinuousSpellCheckingEnabled` once when the first
+// webview starts, so the default fallback must be registered beforehand.
 pub fn register_spellcheck_default() {
     let key = NSString::from_str("WebContinuousSpellCheckingEnabled");
     let enabled = NSNumber::numberWithBool(true);
@@ -65,8 +49,6 @@ pub fn register_spellcheck_default() {
 }
 
 pub fn install(window: &Window) {
-    // Opaque for the dock bounce so the first frames are a solid field,
-    // not a transparent window over the desktop.
     prepare_launch(window);
     let _ = pin(window);
 
@@ -85,8 +67,6 @@ pub fn install(window: &Window) {
     });
 }
 
-/// Slack-style red count on the Dock icon. `count` is this window's pending
-/// approvals; the tile shows the sum across windows.
 pub fn set_window_badge(window: &Window, count: u32) {
     let label = window.label().to_string();
     let apply = move || paint_window_badge(&label, count);
@@ -148,7 +128,6 @@ pub fn set_visible(window: &Window, visible: bool) {
     }
 }
 
-/// Solid field behind the dock bounce. Same colour as the HTML sheet.
 fn prepare_launch(window: &Window) {
     set_launch_background(window, 15, 15, 15);
     let Some(ns_window) = ns_window(window) else {
@@ -176,8 +155,6 @@ fn set_launch_background(window: &Window, r: u8, g: u8, b: u8) {
     );
 }
 
-/// Borderless chats need their rounded shape and opaque fill in AppKit, so
-/// newly exposed resize edges never wait for a WebKit frame or CSS paint.
 pub fn prepare_floating_window(window: &Window) {
     let Some(native) = ns_window(window) else {
         return;
@@ -185,8 +162,8 @@ pub fn prepare_floating_window(window: &Window) {
     let Some(content) = native.contentView() else {
         return;
     };
-    // Wry owns this host and its responder hierarchy. Insert the fill below
-    // WebKit instead of replacing or reparenting the content view.
+    // EXTERNAL(Wry): Wry owns the content view and its responder hierarchy, so custom layers
+    // must be inserted below WebKit rather than replacing or reparenting the content view.
     content.setWantsLayer(true);
     if let Some(layer) = content.layer() {
         layer.setCornerRadius(FLOATING_CORNER_RADIUS);
@@ -219,8 +196,9 @@ fn set_native_background(window: &Window, native: &NSWindow, color: &NSColor) {
                 .and_then(|view| view.layer())
         }) {
             layer.setBackgroundColor(Some(&color.CGColor()));
-            // Even 1% alpha across NSWindow's full rectangle makes its shadow
-            // square. All of this panel's fill belongs to the clipped layer.
+            // EXTERNAL(macOS): Even 1% alpha across an `NSWindow`'s full rectangle causes macOS
+            // to draw a square shadow, so the window background must be `clearColor` with fills
+            // confined to the clipped layer.
             native.setBackgroundColor(Some(&NSColor::clearColor()));
             native.invalidateShadow();
             return;
@@ -363,14 +341,9 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-/// Since macOS 12, `NSDockTile` badge updates are ignored unless the app has
-/// requested `UNUserNotificationCenter` authorization with the badge option.
-/// Must run on the main thread after launch (`RunEvent::Ready`), not in setup.
-///
-/// Only re-requests once the user has already answered the prompt: the
-/// one-time system dialog is reserved for the Notifications toggle, so a
-/// badge-only request at startup must not consume it. Until then the badge
-/// stays off.
+// EXTERNAL(macOS): Since macOS 12, `NSDockTile` badge updates are ignored unless
+// `UNUserNotificationCenter` badge authorization has been requested on the main thread after
+// `RunEvent::Ready`.
 pub(crate) fn request_badge_authorization() {
     if MainThreadMarker::new().is_none() {
         return;
@@ -432,9 +405,9 @@ pub(crate) fn install_dock_menu(app: &AppHandle) {
     }
 }
 
-/// `tauri dev` launches a raw binary. The Dock then skips Icon Services and
-/// paints Tauri's embedded icns edge-to-edge. Wrap that binary in a real
-/// `.app` so macOS applies the plate, mask, and padding.
+// EXTERNAL(macOS / Tauri): `tauri dev` runs a raw binary outside a `.app` bundle, causing macOS
+// Dock to skip Icon Services and paint the `.icns` edge-to-edge instead of applying the icon
+// plate, mask, and padding.
 #[cfg(debug_assertions)]
 pub(crate) fn ensure_dev_bundle(version: &str, bundle_version: &str) {
     if let Err(err) = relaunch_from_dev_bundle(version, bundle_version) {
@@ -442,8 +415,6 @@ pub(crate) fn ensure_dev_bundle(version: &str, bundle_version: &str) {
     }
 }
 
-/// Tauri sets `applicationIconImage` on Ready in dev, which undoes the bundle
-/// icon. Clearing it restores Icon Services.
 #[cfg(debug_assertions)]
 pub(crate) fn prefer_bundle_dock_icon() {
     if !current_exe_is_bundled() {
@@ -455,8 +426,8 @@ pub(crate) fn prefer_bundle_dock_icon() {
     let app = NSApplication::sharedApplication(mtm);
     unsafe { app.setApplicationIconImage(None) };
     app.dockTile().display();
-    // Tauri assigns the embedded bitmap after Ready. Clear again so Icon
-    // Services keeps the composed AppIcon (squircle fill + artwork).
+    // EXTERNAL(Tauri): Tauri assigns `applicationIconImage` after `Ready` in dev builds,
+    // overriding Icon Services' composed AppIcon until cleared again.
     unsafe {
         let _: () = msg_send![
             &app,
@@ -507,8 +478,6 @@ fn relaunch_from_dev_bundle(version: &str, bundle_version: &str) -> Result<(), S
 
     let bundled = macos_dir.join("vibegrid");
     let _ = std::fs::remove_file(&bundled);
-    // A copy, not a hard link: re-signing below rewrites the file, and the
-    // linked original is the executable running this code.
     std::fs::copy(&exe, &bundled).map_err(|e| e.to_string())?;
     let mut perms = std::fs::metadata(&bundled)
         .map_err(|e| e.to_string())?
@@ -516,9 +485,9 @@ fn relaunch_from_dev_bundle(version: &str, bundle_version: &str) -> Result<(), S
     perms.set_mode(0o755);
     std::fs::set_permissions(&bundled, perms).map_err(|e| e.to_string())?;
 
-    // The linker's ad-hoc signature carries a `vibegrid-<hash>` identifier.
-    // UNUserNotificationCenter refuses authorization, without prompting,
-    // unless the signing identifier matches CFBundleIdentifier.
+    // EXTERNAL(macOS): `UNUserNotificationCenter` silently refuses authorization without
+    // prompting if the binary's ad-hoc code-signing identifier does not match
+    // `CFBundleIdentifier`.
     let signed = Command::new("/usr/bin/codesign")
         .args(["--force", "--sign", "-", "--identifier", DEV_BUNDLE_ID])
         .arg(&app)
@@ -556,7 +525,6 @@ fn write_dev_bundle_icons(
     Ok(())
 }
 
-/// Must match `CFBundleIdentifier` in the generated dev bundle plist and tauri.conf.json.
 #[cfg(debug_assertions)]
 const DEV_BUNDLE_DEFAULT_NAME: &str = "VibeGrid";
 #[cfg(debug_assertions)]

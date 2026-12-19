@@ -33,7 +33,6 @@ import {
 import { streamTextDelta } from "../../core/streamText";
 import type { ApprovalDecision, HarnessEvent } from "../../core/types";
 
-/** Claude Code versions that first ship Opus 5.5 / Opus 5 / Sonnet 5 / Fable 5 / Opus 4.8 / 4.7. */
 export const MINIMUM_CLAUDE_OPUS_5_5_VERSION = "2.1.280";
 export const MINIMUM_CLAUDE_OPUS_5_VERSION = "2.1.219";
 export const MINIMUM_CLAUDE_SONNET_5_VERSION = "2.1.197";
@@ -110,12 +109,9 @@ export function compareSemver(left: string, right: string): number {
   return 0;
 }
 
-/**
- * Supervised maps onto a flag like every other mode. Sending nothing left the
- * CLI free to fall back to `permissions.defaultMode` from the user's settings,
- * so a session the picker called Supervised could silently run as `auto`.
- * `default` is the value that asks; `manual` is its alias but needs CLI 2.1.200.
- */
+// EXTERNAL(Claude CLI): Sending no permission flag lets Claude CLI fall back to
+// permissions.defaultMode from user settings; default is the value that asks, while manual
+// requires CLI 2.1.200+.
 export function runtimeModeToPermission(
   mode: RuntimeMode,
 ): ClaudePermissionMode {
@@ -131,7 +127,7 @@ export function runtimeModeToPermission(
   }
 }
 
-/** Older model ids that reject `xhigh` and want `max` instead. */
+// EXTERNAL(Claude CLI): Older Claude model IDs reject --effort xhigh and require max instead.
 const LEGACY_XHIGH_AS_MAX = new Set([
   "claude-opus-4-6",
   "claude-sonnet-4-6",
@@ -143,10 +139,8 @@ const LEGACY_XHIGH_AS_MAX = new Set([
   "claude-sonnet-4-5",
 ]);
 
-/**
- * Normalize a resolved Claude effort for `--effort`.
- * `ultracode` pairs with `xhigh`; `ultrathink` is a prompt prefix, not a CLI effort.
- */
+// EXTERNAL(Claude CLI): ultrathink is a Claude prompt prefix rather than a valid --effort CLI
+// flag value.
 export function normalizeClaudeCliEffort(
   effort: string | null | undefined,
   model: string | null | undefined,
@@ -269,9 +263,6 @@ export function buildClaudeSpawnArgs(input: {
   if (input.includePartialMessages !== false) {
     args.push("--include-partial-messages");
   }
-  // Isolated spawns are VibeGrid's own helper calls (titles, summaries); the
-  // user's hooks have no business firing there. Interactive sessions inherit
-  // whatever the caller decided so `~/.claude` hooks keep working.
   const settings: ClaudeCliSettings = {
     ...input.settings,
     ...(input.isolated ? { disableAllHooks: true } : {}),
@@ -360,7 +351,6 @@ export function parseControlResponse(
   };
 }
 
-/** Rows from a `list_models` control response, or null if this line is something else. */
 export function listModelsFromControlResponse(
   rec: Record<string, unknown>,
   requestId: string,
@@ -436,19 +426,16 @@ export function sessionIdFromMessage(
   const type = stringField(rec, "type");
   const subtype = stringField(rec, "subtype");
   if (type === "system" && subtype?.startsWith("hook_")) return undefined;
-  // Subagents can carry their own session id. Rebinding the parent to it
-  // would drop resume for the conversation the user is actually in.
+  // EXTERNAL(Claude CLI): Subagent stream events carry their own session_id alongside
+  // parent_tool_use_id, so binding from subagent events would overwrite the parent session's
+  // resume ID.
   const parent = rec.parent_tool_use_id;
   if (typeof parent === "string" && parent.length > 0) return undefined;
   return stringField(rec, "session_id");
 }
 
-/**
- * Claude Code pings `system/status` for every request lifecycle step
- * ("requesting", "responding", …). Codex and opencode only emit status text for
- * notable events — retries, warnings, compaction — so drop the lifecycle chatter
- * here and keep the transcript comparable across harnesses.
- */
+// EXTERNAL(Claude CLI): Claude CLI emits system/status events for every routine request
+// lifecycle step (such as requesting and responding), unlike other harnesses.
 const LIFECYCLE_STATUSES = new Set([
   "requesting",
   "request",
@@ -477,12 +464,10 @@ export function statusTextFromSystem(
   const subtype = stringField(rec, "subtype") ?? "";
   const compact = subtype.startsWith("compact");
   if (subtype !== "status" && !compact) return undefined;
-  // Prose lives in `message`; `status` carries the bare lifecycle token.
   const text = (stringField(rec, "message") ?? "").trim();
   const notable =
     text && !LIFECYCLE_STATUSES.has(text.toLowerCase().replace(/[\s.…]+$/, ""));
   if (notable) return text;
-  // Compaction is worth one row even when the CLI sends no prose with it.
   return compact ? "Compacted context" : undefined;
 }
 
@@ -509,13 +494,8 @@ export function turnStatusFromResult(rec: Record<string, unknown>): {
   return { status: "failed", error: error ?? "Claude turn failed." };
 }
 
-/**
- * A `rate_limit_event` that refuses requests, with when its window resets.
- * `null` once requests are allowed again, while extra usage is paying for
- * them and the turn goes on, or when only the extra-usage pool is refused:
- * fast mode bills to it, and Claude Code drops to standard speed and goes on
- * under the plan.
- */
+// EXTERNAL(Claude CLI): When only the extra-usage pool is refused, Claude CLI falls back from
+// fast mode to standard speed and continues the turn under the plan rather than blocking.
 export function usageLimitFromRateLimitEvent(
   rec: Record<string, unknown>,
 ): { resetsAt?: number } | null {
@@ -527,11 +507,8 @@ export function usageLimitFromRateLimitEvent(
   return resetsAt != null ? { resetsAt } : {};
 }
 
-/**
- * The provider's own "approaching" reading. A refused window is the limit,
- * not a warning, and extra-usage-only refusals never concern the session.
- * Utilization arrives as a 0–1 share or an already-percent figure.
- */
+// EXTERNAL(Claude CLI): Claude rate_limit_event utilization arrives inconsistently as either a
+// 0-1 fraction or an already-scaled percentage.
 export function rateLimitWarningFromEvent(
   rec: Record<string, unknown>,
 ): { utilization?: number; resetsAt?: number } | null {
@@ -553,7 +530,6 @@ export function rateLimitWarningFromEvent(
 
 const USAGE_LIMIT_TEXT = /hit your (?:usage )?limit|usage limit reached/i;
 
-/** Claude also ends a limited turn with the limit as its error text. */
 export function isUsageLimitResult(rec: Record<string, unknown>): boolean {
   if (rec.is_error !== true) return false;
   const errors = Array.isArray(rec.errors)
@@ -637,12 +613,9 @@ export function isSubagentMessage(rec: Record<string, unknown>): boolean {
   return typeof parent === "string" && parent.length > 0;
 }
 
-/**
- * On resume, the CLI re-reports every background task the session started
- * that it considers unfinished — even ones already stopped and reported —
- * and answers each with an empty, zero-turn result. That result belongs to
- * no turn, so it must not end the one VibeGrid is waiting on.
- */
+// EXTERNAL(Claude CLI): On resume, Claude CLI re-reports unfinished background tasks (even
+// already stopped ones) and emits empty zero-turn results that do not belong to any active
+// turn.
 export function isReplayedTaskNotificationResult(
   rec: Record<string, unknown>,
 ): boolean {
@@ -786,7 +759,6 @@ export type ClaudeBackgroundTask = {
   description: string;
 };
 
-/** Every task Claude is running for the session: subagents, shells, monitors. */
 export function parseBackgroundTasks(
   rec: Record<string, unknown>,
 ): ClaudeBackgroundTask[] | null {
@@ -835,13 +807,9 @@ export function parseToolProgress(
   };
 }
 
-/**
- * The tool a heartbeat `tool_progress` reports on, or null for ordinary
- * progress. Claude beats a running main-agent tool every 30 s under a
- * synthetic `<tool id>-heartbeat-<n>` id whose parent is the tool itself. The
- * handler drops the beat: the call already has its row, so a beat must not open
- * a child row of its own or reopen a call that has finished.
- */
+// EXTERNAL(Claude CLI): Claude CLI emits a tool_progress heartbeat every 30s for running
+// main-agent tools using a synthetic <tool id>-heartbeat-<n> ID whose parent is the tool
+// itself.
 export function toolProgressHeartbeatToolUseId(
   progress: ClaudeToolProgress,
 ): string | null {
@@ -873,7 +841,6 @@ export function assistantTextBlocks(rec: Record<string, unknown>): string[] {
   });
 }
 
-/** Reasoning a message carries, used to mirror a subagent's thinking. */
 export function assistantThinkingBlocks(rec: Record<string, unknown>): string[] {
   const message = asRecord(rec.message);
   const content = message?.content;
@@ -886,7 +853,6 @@ export function assistantThinkingBlocks(rec: Record<string, unknown>): string[] 
   });
 }
 
-/** Provider id of an assistant message, for keying steps mirrored from it. */
 export function assistantMessageId(
   rec: Record<string, unknown>,
 ): string | undefined {
@@ -1005,21 +971,14 @@ export function isTodoTool(toolName: string): boolean {
   return isTaskListToolName(toolName);
 }
 
-/**
- * Newer Claude Code builds replace TodoWrite with incremental task tools:
- * TaskCreate adds one item and TaskUpdate changes one item by id.
- */
 export function isClaudeTaskTool(toolName: string): boolean {
   return ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet"].includes(
     toolName.trim(),
   );
 }
 
-/**
- * Fold one successful TaskCreate/TaskUpdate call into the session's task map.
- * Returns true when the visible list changed. TaskCreate only learns its id
- * from the result text ("Task #3 created successfully: ...").
- */
+// EXTERNAL(Claude CLI): Claude's TaskCreate tool does not return a structured task ID; the
+// assigned ID is only present in the result text ("Task #3 created successfully: ...").
 export function applyClaudeTaskTool(
   tasks: Map<string, TaskListItem>,
   toolName: string,
@@ -1175,12 +1134,6 @@ function numberField(
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-/**
- * Tokens occupying the window for one request.
- *
- * Cached reads still take up window space, so they count the same as fresh
- * input; output counts because it carries into the next request.
- */
 function contextUsedFromUsage(usage: Record<string, unknown> | null): number {
   if (!usage) return 0;
   return (
@@ -1191,7 +1144,6 @@ function contextUsedFromUsage(usage: Record<string, unknown> | null): number {
   );
 }
 
-/** Aggregate token accounting for the completed Claude turn. */
 export function turnMetricsFromResult(
   rec: Record<string, unknown>,
 ): TurnMetrics | undefined {
@@ -1217,27 +1169,19 @@ export function turnMetricsFromResult(
   };
 }
 
-/**
- * Context level from an `assistant` message. Callers must skip subagent
- * messages — subagents run their own window and would make the reading jump.
- */
 export function contextUsedFromAssistant(
   rec: Record<string, unknown>,
 ): number | undefined {
+  if (rec.parent_tool_use_id) return undefined;
   const usage = asRecord(asRecord(rec.message)?.usage);
   if (!usage) return undefined;
   const used = contextUsedFromUsage(usage);
   return used > 0 ? used : undefined;
 }
 
-/**
- * Context level and window from a turn `result`.
- *
- * `usage` at the top level sums every iteration of the turn, so the last entry
- * of `usage.iterations` is what actually sits in the window. `modelUsage`
- * carries the window itself, which is why we let the CLI tell us rather than
- * keeping a model table in sync.
- */
+// EXTERNAL(Claude CLI): In Claude turn result events, top-level usage sums all turn iterations
+// while the last entry of usage.iterations reflects actual context-window occupancy and
+// modelUsage carries the window limit.
 export function contextFromResult(
   rec: Record<string, unknown>,
 ): { used?: number; window?: number } | undefined {
@@ -1259,10 +1203,6 @@ export function contextFromResult(
   return { used: used > 0 ? used : undefined, window };
 }
 
-/**
- * Prompt-cache accounting from a turn `result`, stamped with its arrival time
- * so the meter can age the observed lifetime.
- */
 export function cacheObservationFromResult(
   rec: Record<string, unknown>,
   at: number,

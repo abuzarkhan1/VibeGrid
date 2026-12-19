@@ -12,18 +12,9 @@ import {
 } from "shiki";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
-/**
- * `@streamdown/code` keeps every token result in a module-level Map that is
- * never evicted. Streamdown highlights a fence again on every streamed update,
- * so each partial version of every code block an agent wrote stayed in memory
- * for the life of the window. Its key (length plus the first and last 100
- * characters) also let different blocks share a result. This keeps the same
- * `CodeHighlighterPlugin` shape with a bounded LRU and an exact key, and loads
- * languages into one highlighter per theme pair instead of one per language.
- *
- * Mounted blocks hold their tokens in component state, so eviction only means
- * a remounted block briefly shows plain text while it is highlighted again.
- */
+// EXTERNAL(@streamdown/code): `@streamdown/code` stores every highlight result in an unbounded
+// module-level `Map` and keys only on length plus first/last 100 chars, causing memory growth
+// and cross-block collisions.
 const DEFAULT_THEMES: [ThemeInput, ThemeInput] = ["light-plus", "dark-plus"];
 const MAX_ENTRIES = 100;
 const MAX_CACHED_CHARS = 500_000;
@@ -32,7 +23,6 @@ type Highlighter = Awaited<ReturnType<typeof createHighlighter>>;
 type HighlightCallback = (result: HighlightResult) => void;
 
 export type BoundedCodePlugin = CodeHighlighterPlugin & {
-  /** Number of token results currently cached. */
   cachedResults(): number;
 };
 
@@ -68,9 +58,6 @@ export function createBoundedCodePlugin(
   const results = new Map<string, HighlightResult>();
   const pending = new Map<string, Set<HighlightCallback>>();
   let cachedChars = 0;
-  // Only the most recently highlighted fence needs a streaming checkpoint.
-  // Keep complete lines and their grammar state; the unfinished line must be
-  // tokenized again because its syntax can change as characters arrive.
   let checkpoint:
     | {
         config: string;
@@ -93,7 +80,6 @@ export function createBoundedCodePlugin(
 
   const remember = (key: string, result: HighlightResult) => {
     if (results.delete(key)) cachedChars -= key.length;
-    // A block larger than the whole budget is delivered but never cached.
     if (key.length > maxChars) return;
     results.set(key, result);
     cachedChars += key.length;
@@ -118,7 +104,6 @@ export function createBoundedCodePlugin(
       const key = `${lang}\u0000${names[0]}\u0000${names[1]}\u0000${code}`;
       const cached = results.get(key);
       if (cached) {
-        // Refresh recency so blocks still on screen are evicted last.
         results.delete(key);
         results.set(key, cached);
         return cached;

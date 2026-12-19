@@ -24,7 +24,19 @@ import type {
 } from "../../../integrations/harness";
 import type { EditorNavigationTarget } from "../../search/model/search";
 import { BrowserPaneView } from "./BrowserPaneView";
-import { CanvasPane as CanvasPaneView } from "../../canvas/ui/CanvasPane";
+import { lazySurface } from "../../../shared/ui/lazySurface";
+import { CANVAS_INCLUDED } from "../../canvas/model/canvasFeature";
+type CanvasPaneViewProps = Parameters<
+  (typeof import("../../canvas/ui/CanvasPane"))["CanvasPane"]
+>[0];
+
+const CanvasPaneView = lazySurface<CanvasPaneViewProps>(async () => {
+  if (CANVAS_INCLUDED) {
+    const module = await import("../../canvas/ui/CanvasPane");
+    return { default: module.CanvasPane };
+  }
+  return { default: () => null };
+});
 import {
   layoutLeaves,
   layoutSashes,
@@ -96,13 +108,10 @@ type Shared = {
   addToChatSessionId?: string;
   composerFocused: boolean;
   composerFocusToken?: number;
-  /** Per-session counters that clear the composer after an app-level send. */
   composerDraftResetTokens?: Record<string, number>;
   recents: RecentProject[];
   hideProjectPicker?: boolean;
-  /** Shows the floating Environment card over the focused chat column. */
   environmentOpen?: boolean;
-  /** Runs a saved project action in a dock terminal. Omitted = cannot run. */
   onRunProjectAction?: (cwd: string, action: ProjectAction) => void;
   onFocus: (paneId: string) => void;
   onClose: (sessionId: string) => void;
@@ -227,11 +236,8 @@ type Shared = {
   ) => void;
   onNewTerminal: (sessionId: string) => void;
   onTerminalMetaChange?: (fileId: string, patch: TerminalMetaPatch) => void;
-  /** Initial command for a terminal pane, typed once its shell accepts input. */
   terminalInitialInput?: (fileId: string) => string | undefined;
-  /** A terminal pane spawned (and any initial input landed) or failed to. */
   onTerminalStart?: (fileId: string, outcome: "ready" | "failed") => void;
-  /** A terminal pane's PTY exited with this code. */
   onTerminalExit?: (fileId: string, code: number | null) => void;
   transcriptPool?: TranscriptPool;
 };
@@ -384,9 +390,6 @@ function PaneTreeComponent({
     setDraft(null);
   }, [layout]);
 
-  // A sash drag re-renders this tree every frame. `SessionPane` compares props
-  // shallowly, so handing it a fresh drag handler each frame would re-render
-  // the whole session subtree (transcript, composer, picker) per frame.
   const dragHandlers = useRef(
     new Map<string, (event: ReactPointerEvent<HTMLElement>) => void>(),
   );
@@ -403,18 +406,10 @@ function PaneTreeComponent({
   const leaves = layoutLeaves(tree);
   const sashes = layoutSashes(tree);
 
-  // A pane split into an existing layout pushes in from the edge it was
-  // added on, and a closed file pane slides back out the same way. Its
-  // neighbours follow the moving edge; the sliding pane keeps its full size
-  // and rides it. Panes present when the tree mounts, or swapped in place,
-  // just appear.
   const knownLeaves = useRef<ReadonlyMap<string, LayoutLeaf> | null>(null);
   const shownEditorPanes = useRef(new Map<string, EditorPane>());
   const enteringPanes = useRef(new Map<string, PaneEnterFrom>());
   const leavingPanes = useRef(new Map<string, LeavingPane>());
-  // A file pane slides in with its tabs but no files, and mounts its editor
-  // once it has arrived, so loading the file never holds up the slide. The
-  // file fades in then.
   const revealPanes = useRef(new Set<string>());
   const slideFrom = useRef<ReadonlyMap<string, LayoutLeaf> | null>(null);
   const slide = useRef<{ stop: () => void } | null>(null);
@@ -435,8 +430,6 @@ function PaneTreeComponent({
       leaves.length < previousLeaves.size &&
       removed.every((leaf) => shownEditorPanes.current.has(leaf.id))
     ) {
-      // Only a file pane can outlive its layout for the slide; a session's
-      // pooled transcript has already moved on.
       const order = [...previousLeaves.keys()];
       for (const leaf of removed) {
         leavingPanes.current.set(leaf.id, {
@@ -462,14 +455,12 @@ function PaneTreeComponent({
   const rendered: { leaf: LayoutLeaf; leaving?: LeavingPane }[] = leaves.map(
     (leaf) => ({ leaf }),
   );
-  // Leaving panes keep their place, so React moves no live pane's DOM.
   for (const leaving of leavingPanes.current.values()) {
     rendered.splice(Math.min(leaving.index, rendered.length), 0, {
       leaf: leaving.leaf,
       leaving,
     });
   }
-  // A closing pane still counts until it has slid out.
   const inSplit = rendered.length > 1;
 
   useLayoutEffect(() => {
@@ -478,8 +469,6 @@ function PaneTreeComponent({
     slideFrom.current = null;
     const entering = new Map(enteringPanes.current);
     const leaving = new Map(leavingPanes.current);
-    // A slide still running jumps to its end; this one starts from the
-    // committed layout.
     slide.current?.stop();
     for (const [id, edge] of entering) enteringPanes.current.set(id, edge);
     for (const [id, pane] of leaving) leavingPanes.current.set(id, pane);
@@ -501,15 +490,11 @@ function PaneTreeComponent({
       return;
     }
     const box = tree.getBoundingClientRect();
-    // At narrow widths the review dock moves below the editor. Change the
-    // transcript's height and width together, then fade in the file contents.
     if (box.width > 0 && box.width < 800) {
       finish(true);
       return;
     }
     const opening = entering.size > 0;
-    // A wide pane covers more ground than the terminal dock; it takes a
-    // little longer so it moves at a similar pace.
     const travel = Math.max(
       0,
       ...[
@@ -537,7 +522,6 @@ function PaneTreeComponent({
         (child): child is HTMLElement =>
           child instanceof HTMLElement && child.dataset.paneId === id,
       );
-    // The sliding pane holds its full size against the edge it rides.
     const pin = (
       element: HTMLElement,
       rect: LayoutRect,
@@ -554,13 +538,10 @@ function PaneTreeComponent({
         edge === "left" ? "flex-end" : edge === "fade" ? "center" : "";
       element.style.justifyContent =
         edge === "top" ? "flex-end" : edge === "fade" ? "center" : "";
-      // The dividers wait for the final layout; this edge stands in for
-      // the one the pane rides.
       element.style.zIndex = "1";
       element.style.boxShadow = edgeShadow(edge);
       pinned.push(element);
     };
-    // The sliding file's contents fade with it.
     const fade = (element: HTMLElement, show: boolean) =>
       paneBody(element)?.animate(
         [{ opacity: show ? 0 : 1 }, { opacity: show ? 1 : 0 }],
@@ -589,7 +570,6 @@ function PaneTreeComponent({
       pin(element, pane.leaf.rect, pane.to);
       const hidden = fade(element, false);
       if (hidden) leavingAnimations.push(hidden);
-      // Left filled at the end: the pane is gone by the next render.
       leavingAnimations.push(
         element.animate(
           [
@@ -600,8 +580,6 @@ function PaneTreeComponent({
         ),
       );
     }
-    // A chat's split header comes and goes with the split; it grows or
-    // shrinks with the slide instead of shifting the chat at once.
     const headers: HTMLElement[] = [];
     const splitChanges = opening ? from.size === 1 : leaves.length === 1;
     for (const leaf of splitChanges ? leaves : []) {
@@ -621,14 +599,11 @@ function PaneTreeComponent({
         opening ? frames : frames.reverse(),
         timing,
       );
-      // A closing split's header stays shut until it unmounts.
       (opening ? animations : leavingAnimations).push(animation);
     }
     tree.dataset.paneSliding = "";
     const endTransition = beginLayoutTransition();
     const all = [...animations, ...leavingAnimations];
-    // Mounting the new pane can hold up the next frame; the slide starts
-    // once that frame is out, not partway through.
     for (const animation of all) animation.pause();
     const start = requestAnimationFrame(() => {
       for (const animation of all) animation.play();
@@ -658,7 +633,6 @@ function PaneTreeComponent({
       finish(true);
     };
     slide.current = { stop };
-    // They share one timing; whichever ends first ends the slide.
     for (const animation of all) animation.onfinish = stop;
     if (!all.length) stop();
   });
@@ -686,7 +660,6 @@ function PaneTreeComponent({
       );
       if (animation) fades.push(animation);
     }
-    // Held on its first frame until the editor's mount is out of the way.
     for (const animation of fades) animation.pause();
     requestAnimationFrame(() => {
       for (const animation of fades) animation.play();
@@ -758,9 +731,7 @@ function PaneTreeComponent({
         setExternalTitleTabDrop(null);
         try {
           handle.releasePointerCapture(pointerId);
-        } catch {
-          /* already released */
-        }
+        } catch {}
         if (!active || !commit) return;
         const titleTab = titleTabDropFromPoint(lastX, lastY);
         if (titleTab) {
@@ -828,10 +799,9 @@ function PaneTreeComponent({
             aria-hidden={leaving ? true : undefined}
             inert={leaving ? true : undefined}
             className={`absolute flex min-h-0 min-w-0 flex-col overflow-hidden ${dragging ? "opacity-40" : ""}${leaving ? " pointer-events-none" : ""}`}
-            // The new pane focuses its composer or editor while it is still
-            // offscreen, and focus scrolls this clip box to reveal it, which
-            // fights the slide. Scroll events land before paint, so undoing
-            // it here never shows.
+            // EXTERNAL(DOM): Browsers scroll overflow-clipped containers when a descendant
+            // receives focus(), and scroll events fire before paint so resetting scroll offsets
+            // in onScroll prevents visual flicker.
             onScroll={(event) => {
               if (!enteringPanes.current.has(leaf.id)) return;
               event.currentTarget.scrollLeft = 0;
@@ -1032,7 +1002,6 @@ function PaneTreeComponent({
   );
 }
 
-/** What review undo locking reads from sessions outside this tree. */
 function busyWorkCwds(sessions: readonly Session[]): string {
   return sessions
     .filter((session) => session.busy)
@@ -1040,11 +1009,6 @@ function busyWorkCwds(sessions: readonly Session[]): string {
     .join("\n");
 }
 
-/**
- * Hidden trees never re-render. A visible one skips the `sessions` rebuild
- * that another tab's stream causes, re-rendering only when its own panes'
- * sessions or the busy set it reads change.
- */
 function samePaneTreeProps(previous: Props, next: Props): boolean {
   if (!previous.visible && !next.visible) return true;
   const keys = Object.keys(next) as (keyof Props)[];
@@ -1054,7 +1018,6 @@ function samePaneTreeProps(previous: Props, next: Props): boolean {
   }
   if (previous.sessions === next.sessions) return true;
   for (const leaf of layoutLeaves(next.layout)) {
-    // File panes read the whole list.
     if (next.editorPanes.some((pane) => pane.id === leaf.id)) return false;
     const before = previous.sessions.find((entry) => entry.id === leaf.id);
     const after = next.sessions.find((entry) => entry.id === leaf.id);
@@ -1071,11 +1034,9 @@ type LeavingPane = {
   leaf: LayoutLeaf;
   pane: EditorPane;
   to: PaneEnterFrom;
-  /** Its place among the leaves before it closed. */
   index: number;
 };
 
-/** What fades as a pane comes and goes: a file's body below its tabs. */
 function paneBody(element: HTMLElement): HTMLElement | null {
   return (
     element.querySelector<HTMLElement>(
@@ -1084,7 +1045,6 @@ function paneBody(element: HTMLElement): HTMLElement | null {
   );
 }
 
-/** Where a pane sliding in starts, or one sliding out ends. */
 function collapsedRect(
   { rect, axis }: LayoutLeaf,
   edge: PaneEnterFrom,

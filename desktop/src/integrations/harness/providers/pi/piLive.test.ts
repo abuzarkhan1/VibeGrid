@@ -348,7 +348,6 @@ describe("Pi fork from turn", () => {
 
     expect(result).toEqual({ providerSessionId: "pi_forked" });
     expect(forkEntryId).toBe("e1");
-    // The original thread never spawns or kills a child; only the disposable does.
     expect(
       mocks.spawnChild.mock.calls.every((call) => call[0] !== "thread-1"),
     ).toBe(true);

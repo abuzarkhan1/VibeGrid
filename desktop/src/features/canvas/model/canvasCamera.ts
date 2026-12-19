@@ -1,10 +1,3 @@
-// Camera math for the Design Canvas editor viewport.
-//
-// A camera maps world coordinates (frame x/y) to viewport-local screen
-// coordinates: `screen = world * zoom + { x, y }`. Pan and zoom stay pure
-// functions so the viewport can update its transform imperatively without
-// committing React state per pointer move.
-
 import { CANVAS_LIMITS, type DesignFrame, type DesignViewport } from "./types";
 
 export interface CanvasCamera {
@@ -67,7 +60,6 @@ export function panCamera(
   return { ...camera, x: camera.x + dx, y: camera.y + dy };
 }
 
-/** Zooms while keeping the world point under `screenPoint` fixed. */
 export function zoomCameraAt(
   camera: CanvasCamera,
   screenPoint: CanvasPoint,
@@ -83,7 +75,6 @@ export function zoomCameraAt(
   };
 }
 
-/** Centers `worldPoint` in a viewport of `viewport` size at `zoom`. */
 export function cameraCenteredOn(
   worldPoint: CanvasPoint,
   viewport: CanvasSize,
@@ -141,10 +132,6 @@ export function frameBounds(
   };
 }
 
-/**
- * Fits all visible frames into the viewport with `padding` screen pixels on
- * every side. Never zooms in past 100%; an empty page resets to identity.
- */
 export function fitCamera(
   frames: readonly Pick<DesignFrame, "x" | "y" | "width" | "height" | "hidden">[],
   viewport: CanvasSize,
@@ -164,7 +151,6 @@ export function fitCamera(
   };
 }
 
-/** Zooms around the viewport center without moving what is centered. */
 export function zoomCameraTo(
   camera: CanvasCamera,
   viewport: CanvasSize,
@@ -184,7 +170,6 @@ export function interpolateCamera(
   progress: number,
 ): CanvasCamera {
   const t = Math.min(1, Math.max(0, progress));
-  // Interpolate zoom logarithmically so zoom animations feel uniform.
   const zoom = from.zoom * (to.zoom / from.zoom) ** t;
   return {
     x: from.x + (to.x - from.x) * t,
@@ -251,6 +236,5 @@ export function storeCamera(
       }),
     );
   } catch {
-    // Storage may be unavailable or full; camera persistence is best-effort.
   }
 }

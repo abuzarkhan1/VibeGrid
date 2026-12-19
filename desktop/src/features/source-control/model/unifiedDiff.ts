@@ -2,7 +2,6 @@ import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
 import { LINE_DIFF_CONFIG } from "./lineDiff";
 
-
 export const UNIFIED_CONTEXT_DEFAULT = 3;
 export const UNIFIED_FOLD_STEP = 20;
 
@@ -13,7 +12,6 @@ export type UnifiedLine = {
   text: string;
   oldNumber: number | null;
   newNumber: number | null;
-  /** Document position in the current file, used for hunk stage/revert. */
   pos?: number;
 };
 

@@ -280,11 +280,11 @@ fn powershell_encoded(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Keep the remote command below cmd.exe's length limit. The actual script is
-/// read from UTF-8 stdin as a single block, rather than evaluated line by line.
+// EXTERNAL(cmd.exe): cmd.exe enforces a command-line length limit, requiring the full
+// PowerShell script to be streamed over UTF-8 stdin.
 fn powershell_reader() -> String {
-    // Prefer this shell's built-in modules if the SSH environment inherited
-    // PowerShell 7 module paths through an intermediate process.
+    // EXTERNAL(PowerShell): Windows PowerShell over SSH can inherit incompatible PowerShell 7
+    // PSModulePath entries unless $PSHOME\Modules is prepended.
     powershell_encoded(
         "$env:PSModulePath = $PSHOME + '\\Modules;' + $env:PSModulePath; $ErrorActionPreference = 'Stop'; [Console]::InputEncoding = [Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); try { & ([ScriptBlock]::Create([Console]::In.ReadToEnd())) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
     )
@@ -402,7 +402,8 @@ fn bootstrap_script_from_template(platform: HostPlatform, template: &str) -> Str
     let version = env!("CARGO_PKG_VERSION");
     let url = format!("https://github.com/hardbeat920/vibegrid/releases/download/v{version}");
     match platform {
-        // include_str! preserves checkout line endings, including Windows CRLF.
+        // EXTERNAL(Rust / Git): Rust's include_str! embeds Windows CRLF line endings verbatim
+        // from git checkouts, which must be normalized to LF for remote Unix shells.
         HostPlatform::Unix => template
             .replace("\r\n", "\n")
             .replace("@@VERSION@@", &shell_quote(version))
@@ -548,8 +549,6 @@ pub struct TunnelLease {
     generation: u64,
 }
 
-/// Each machine has its own lock: restarting one machine's tunnel (up to
-/// 20 seconds) must not block requests to other machines.
 #[derive(Default)]
 pub struct Tunnels {
     slots: Mutex<HashMap<String, Arc<Mutex<Slot>>>>,
@@ -559,8 +558,6 @@ impl Tunnels {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
     pub fn insert(&self, id: String, tunnel: Tunnel) {
-        // A fresh slot never waits for a reconnect in progress; that attempt's
-        // tunnel is dropped with the replaced slot.
         let slot = Slot {
             tunnel: Some(tunnel),
             failure: None,
@@ -628,7 +625,6 @@ impl Tunnels {
     }
 }
 
-/// How this desktop appears in the host's device list.
 pub fn device_name() -> String {
     #[cfg(not(windows))]
     let run = |program: &str, args: &[&str]| {
@@ -704,8 +700,6 @@ mod tests {
         );
         assert!(newer.lock().unwrap().failure.is_none());
     }
-    // scripts/test-remote-ssh.py creates an isolated sshd, host and keypair.
-    // This test uses the production tunnel lifecycle and shell transport.
     #[test]
     #[ignore = "requires the isolated loopback SSH fixture"]
     fn loopback_transport_preserves_host_and_reconnects() {
@@ -766,7 +760,6 @@ mod tests {
             let value: serde_json::Value = serde_json::from_reader(response.into_reader()).unwrap();
             assert_eq!(value["result"]["environmentId"], environment);
             drop(tunnel);
-            // A client disappearing must not kill the independently owned host.
             assert!(TcpStream::connect(("127.0.0.1", target.remote_port)).is_ok());
         }
     }

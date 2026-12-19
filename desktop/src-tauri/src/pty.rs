@@ -17,8 +17,8 @@ use crate::fs::expand_home;
 const DATA_EVENT: &str = "pty-data";
 const EXIT_EVENT: &str = "pty-exit";
 const READ_CHUNK: usize = 32 * 1024;
-/// Cap how often a busy PTY hops the webview. Each `emit` is a JS eval; a
-/// flood of small reads was thousands per second and froze input.
+// EXTERNAL(Tauri): Each Tauri window emit triggers a JS eval in the webview, so unthrottled PTY
+// read bursts freeze webview input.
 const PTY_COALESCE: Duration = Duration::from_millis(8);
 #[cfg(unix)]
 const KILL_ESCALATE: Duration = Duration::from_secs(1);
@@ -126,9 +126,9 @@ impl PtyHost {
             #[cfg(not(unix))]
             drop(live);
         }
-        // Quit and `Drop` both exit the process, so the SIGKILL has to land
-        // before this returns. `terminate`'s detached escalate thread never gets
-        // to run, and every shell is its own `setsid` session that outlives us.
+        // EXTERNAL(POSIX): Child shells started with setsid() form independent sessions that
+        // survive parent process exit, so SIGKILL must land synchronously before shutdown
+        // returns.
         crate::harness::terminate_all(&pids);
     }
 }
@@ -139,8 +139,6 @@ impl Drop for PtyHost {
     }
 }
 
-/// Off the main thread: the first spawn reads the login-shell environment,
-/// and that read must not hold up the webview's module requests.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 pub fn pty_spawn(
@@ -246,8 +244,6 @@ pub(crate) struct PtyStatus {
     foreground: Option<String>,
 }
 
-/// Off the main thread: outside Linux a running command costs a `ps` fork,
-/// and the title poll calls it once a second for every open terminal.
 #[tauri::command(async)]
 pub fn pty_status(host: State<'_, PtyHost>, id: String) -> Result<PtyStatus, String> {
     #[cfg(any(unix, windows))]
@@ -301,8 +297,6 @@ pub fn pty_kill(host: State<PtyHost>, id: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Off the main thread: `kill_all` waits for the shells to die before it
-/// returns, and a window close calls this while the app keeps running.
 #[tauri::command(async)]
 pub fn pty_kill_all(host: State<'_, PtyHost>) -> Result<(), String> {
     host.kill_all();
@@ -342,16 +336,14 @@ fn spawn_unix(
     }
     cmd.env("PWD", &workdir);
 
-    // setsid() already creates a new session and process group. Calling
-    // process_group(0) first makes the child a group leader, so setsid()
-    // fails with EPERM ("Operation not permitted").
+    // EXTERNAL(POSIX): Calling process_group(0) makes the child a process-group leader, causing
+    // a subsequent setsid() call to fail with EPERM.
     let slave_fd = slave;
     unsafe {
         cmd.pre_exec(move || {
             if libc::setsid() < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            // Controlling tty is best-effort; the shell still runs without it.
             let _ = libc::ioctl(0, libc::TIOCSCTTY as _, 0);
             if slave_fd > 2 {
                 libc::close(slave_fd);
@@ -417,9 +409,6 @@ fn spawn_unix(
     let wait_id = id;
     thread::spawn(move || {
         let code = child.wait().ok().and_then(|status| status.code());
-        // Only announce this child. A remount/respawn reuses the id, and the
-        // previous wait thread must not paint "[process exited]" on the new PTY
-        // or yank the replacement out of the host map.
         let emit = if let Some(host) = wait_app.try_state::<PtyHost>() {
             if let Some(live) = host.remove_if_pid(&wait_id, pid) {
                 close_fd(live.master_fd);
@@ -502,8 +491,6 @@ fn spawn_windows(
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
-                    // ponytail: caps bridge traffic at 125 emits/s; use a timed
-                    // drain only if sustained PTY throughput becomes limiting.
                     thread::sleep(PTY_COALESCE);
                     emit_pty_data(&data_app, &data_id, &buf[..n]);
                 }
@@ -579,7 +566,6 @@ fn login_args(shell: &str) -> &'static [&'static str] {
     }
 }
 
-/// The hangup a closing shell expects, without `terminate`'s escalation.
 #[cfg(unix)]
 fn hangup(pid: u32) {
     if pid == 0 || pid == 1 {
@@ -783,7 +769,6 @@ pub(crate) fn foreground_label(master_fd: i32, shell_pid: u32) -> Option<String>
         return None;
     }
     let pid = pgrp;
-    // An idle shell owns the foreground; settle that before any lookup.
     if pid <= 0 || pid == shell_pid as i32 {
         return None;
     }
@@ -803,7 +788,6 @@ fn process_label(pid: i32) -> Option<String> {
     ps_label(pid)
 }
 
-/// The same argv `ps -o args=` prints, read without forking a process.
 #[cfg(target_os = "linux")]
 fn proc_cmdline_label(pid: i32) -> Option<String> {
     let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;

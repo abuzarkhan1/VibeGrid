@@ -54,7 +54,6 @@ const OUTCOME: Record<HabitRun["outcome"], { label: string; dot: string }> = {
   failed: { label: "Couldn't finish", dot: "bg-state-danger/70" },
 };
 
-/** One habit up close: what it does, when, and how its recent runs went. */
 export function HabitPage({
   habit,
   color,
@@ -65,7 +64,6 @@ export function HabitPage({
   onRemove,
 }: {
   habit: Habit;
-  /** The Mono's color, for runs that reached the user. */
   color: string;
   cwd: string;
   onBack: () => void;
@@ -168,14 +166,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** When the habit's current run started, or undefined while it is idle. */
 export function useHabitRunning(habitId: string): number | undefined {
   return useSyncExternalStore(subscribeHabitsRunning, () =>
     habitRunningSince(habitId),
   );
 }
 
-/** How long it has been running, ticking each second. */
 export function RunningFor({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -203,8 +199,6 @@ function RunRow({ run, cwd }: { run: HabitRun; cwd: string }) {
   const outcome = OUTCOME[run.outcome];
   const expanded = open && !!detail;
   return (
-    // An open run is one card: the row and its report share a background,
-    // and the report starts where the outcome text does.
     <li className={`rounded-md ${expanded ? "bg-content/5" : ""}`}>
       <button
         type="button"
@@ -225,7 +219,6 @@ function RunRow({ run, cwd }: { run: HabitRun; cwd: string }) {
         </span>
       </button>
       {expanded ? (
-        // 8px row padding + 8px dot + 10px gap: the outcome text's left edge.
         <div className="pb-3 pl-[26px] pr-3 text-[12px] leading-5 text-content/75">
           {run.report ? (
             <AgentMarkdown

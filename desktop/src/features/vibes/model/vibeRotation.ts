@@ -1,38 +1,20 @@
 import type { Block, Session } from "../../sessions/model/session";
 import { contextRatio } from "../../sessions/model/contextUsage";
 
-/**
- * A Mono's chat never ends, but the provider session behind it does. Every
- * turn resends the whole native context, so once it fills most of the model's
- * context window, the next turn quietly starts a fresh provider session.
- * That session gets the soul and memory (see `monoFiles`)
- * plus a brief of where the conversation was: recent exchanges word for word
- * and a line for each earlier one. Nothing is summarized by a model, so a
- * rotation costs nothing and the brief never drifts into a summary of a
- * summary; the full transcript stays in the chat for the Mono to read.
- */
-
-/** Rotate at 80% of the reported window, leaving room for the next turn. */
 export const ROTATE_RATIO = 0.8;
 
-/** Recent exchanges carried word for word. */
 const VERBATIM_EXCHANGES = 2;
 const VERBATIM_USER_CHARS = 2_000;
 const VERBATIM_REPLY_CHARS = 3_000;
-/** Earlier exchanges carried as one line each, newest kept. */
 const LINE_CHARS = 280;
 const EARLIER_CHARS = 3_000;
 
 export type RotationReason = "context";
 
-/** What the latest rotation started the provider session with. */
 export type VibeRotation = {
   at: number;
-  /** Preserve saved briefs from older rotation policies. */
   reason: RotationReason | "idle" | "restart";
-  /** The last block the replaced session saw; the fresh one takes it from here. */
   afterBlockId?: string;
-  /** One line per exchange before the verbatim ones, oldest first. */
   earlier: string[];
 };
 
@@ -41,23 +23,18 @@ type Exchange = {
   at?: number;
   user: string;
   reply: string;
-  /** Posted by this habit on its own, with no user message before it. */
   habit?: string;
   completion?: string;
 };
 
-/** Whether the next turn should start a fresh provider session, and why. */
 export function rotationReason(
   session: Pick<Session, "providerSessionId" | "context" | "blocks">,
 ): RotationReason | undefined {
-  // Nothing to rotate: the next turn already starts a new session.
   if (!session.providerSessionId) return undefined;
-  // With no reported window, leave compaction to the provider.
   const ratio = contextRatio(session.context);
   return ratio !== null && ratio >= ROTATE_RATIO ? "context" : undefined;
 }
 
-/** The user's turns and what the Mono finally said in each. */
 function exchanges(blocks: readonly Block[], afterId?: string): Exchange[] {
   const after = afterId
     ? blocks.findIndex((block) => block.id === afterId)
@@ -103,7 +80,6 @@ function exchanges(blocks: readonly Block[], afterId?: string): Exchange[] {
       !block.streaming &&
       block.text.trim()
     ) {
-      // The last prose of a turn is its answer; earlier prose was narration.
       current.reply = block.text.trim();
     }
   }
@@ -142,7 +118,6 @@ function exchangeLine(exchange: Exchange): string {
   }`;
 }
 
-/** Keep the newest lines that fit, oldest first. */
 function newestWithin(lines: string[], budget: number): string[] {
   const kept: string[] = [];
   let used = 0;
@@ -154,10 +129,6 @@ function newestWithin(lines: string[], budget: number): string[] {
   return kept;
 }
 
-/**
- * Plan a rotation before the turn that triggers it, from the chat as it stands
- * (without that turn): what the fresh session is told about the conversation.
- */
 export function planRotation(
   blocks: readonly Block[],
   previous: VibeRotation | undefined,
@@ -169,8 +140,6 @@ export function planRotation(
   const lines = segment
     .slice(0, -VERBATIM_EXCHANGES || undefined)
     .map(exchangeLine);
-  // Earlier lines are verbatim excerpts too, so carrying them is lossless
-  // until they age out of the budget; the transcript keeps them for good.
   const earlier = newestWithin(
     [...(previous?.earlier ?? []), ...lines],
     EARLIER_CHARS,
@@ -180,7 +149,6 @@ export function planRotation(
     at: now,
     reason,
     ...(blocks.length ? { afterBlockId: blocks[blocks.length - 1].id } : {}),
-    // The next rotation sees these turns as earlier ones.
     earlier: newestWithin(carried, EARLIER_CHARS),
   };
   const brief = (sessionId: string) => {
@@ -235,17 +203,14 @@ export function saveVibeRotation(
       JSON.stringify({ ...readRotations(), [sessionId]: rotation }),
     );
   } catch {
-    // Without the record the next rotation briefs from the whole chat.
   }
 }
 
-/** Delete the conversation brief along with its transcript. */
 export function forgetVibeRotation(sessionId: string): void {
   const rotations = readRotations();
   delete rotations[sessionId];
   try {
     localStorage.setItem(ROTATIONS_KEY, JSON.stringify(rotations));
   } catch {
-    // A deleted conversation id is never reused.
   }
 }

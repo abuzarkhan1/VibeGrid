@@ -35,13 +35,6 @@ export function SourceBadge({
   );
 }
 
-/**
- * House card, following the settings page idiom: rounded surface on
- * `bg-content/3` with a full-bleed divider header. `flush` drops the body
- * padding so children render as full-bleed rows (used by the unified quota
- * card). The header wraps into a second line at narrow widths instead of
- * clipping the title or the actions.
- */
 export function UsageCard({
   title,
   badge,
@@ -77,11 +70,6 @@ export function UsageCard({
   );
 }
 
-/**
- * The one stat tile for the page (cost strip and KPI strip share it).
- * While the first load is in flight the tile renders a pulse skeleton
- * instead of a fabricated zero.
- */
 export function StatTile({
   label,
   value,
@@ -169,7 +157,6 @@ export function StatTile({
   );
 }
 
-/** Signed change vs the previous equal-length period; em dash when unknown. */
 export function DeltaChip({
   value,
   suffix = "%",
@@ -219,7 +206,6 @@ export function DeltaChip({
   );
 }
 
-/** 64×18 trend line for a KPI tile; decorative, the tile states the value. */
 export function Sparkline({
   values,
   label,
@@ -282,7 +268,6 @@ export function Sparkline({
   );
 }
 
-/** Floating readout for chart inspection; never intercepts the pointer. */
 export function ChartTooltip({
   title,
   delta,
@@ -330,7 +315,6 @@ export function ChartTooltip({
   );
 }
 
-/** Placeholder for a chart body whose data has not resolved yet. */
 export function BusyNote() {
   return (
     <div

@@ -1,9 +1,3 @@
-// FILE: pages/integrations/azureDevOpsSettings.tsx
-// Purpose: One integration's settings rows, split out of the Inbox page so each
-//          service keeps its own module.
-// Layer: Settings UI
-// Exports: AzureDevOpsSettings
-
 import { useEffect, useState } from "react";
 import { SecondaryButton } from "../../../../../shared/ui/SecondaryButton";
 import { clearInboxCache } from "../../../../inbox/model/githubTasks";

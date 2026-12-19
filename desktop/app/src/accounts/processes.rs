@@ -26,7 +26,6 @@ impl Drop for Tracked {
             .remove(&self.0);
     }
 }
-/// Run on a worker before logout/removal. Transport workers reap the children.
 pub fn stop_processes(kind: Kind, profile: &Profile) {
     let targets: Vec<_> = children()
         .lock()

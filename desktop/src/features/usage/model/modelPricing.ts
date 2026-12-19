@@ -1,30 +1,15 @@
 import { findModel, MODELS, nativeModelId } from "../../sessions/model/models";
 
-/**
- * Published list prices for models whose provider bills per token. Rates are
- * USD per token; the literals below are authored per million because that is
- * how every provider publishes them.
- *
- * Only models with a rate verified on an official pricing page are listed.
- * Anything else resolves to null and the page shows "Pricing unavailable".
- */
 export type ModelPricing = {
   provider: string;
   nativeId: string;
-  /** USD per uncached input token. */
   input: number;
-  /** USD per output token. */
   output: number;
-  /** USD per cache-read token, when the provider prices cache reads. */
   cacheRead?: number;
-  /** USD per cache-write token, when the provider bills writes separately. */
   cacheWrite?: number;
-  /** Provider reports cached tokens inside `inputTokens` rather than beside it. */
   inputIncludesCache?: boolean;
-  /** Date the listed rates were verified against the official page. */
   effectiveFrom: string;
   source: string;
-  /** Caveat such as a long-context tier beyond the listed base rate. */
   note?: string;
 };
 
@@ -72,8 +57,6 @@ const LONG_PROMPT_200K =
   "Base tier; prompts above 200K input tokens are priced higher.";
 
 export const MODEL_PRICING: ModelPricing[] = [
-  // Anthropic. Cache write uses the 5-minute TTL column; the 1-hour column
-  // matches it on every model listed here.
   entry(
     "claude",
     "claude-fable-5",
@@ -126,8 +109,6 @@ export const MODEL_PRICING: ModelPricing[] = [
     ANTHROPIC_PRICING,
   ),
 
-  // OpenAI. Cached tokens are a subset of `inputTokens` and writes carry no
-  // separate price.
   ...(
     [
       ["gpt-5.5", 5, 1, 30, LONG_CONTEXT_272K],
@@ -150,7 +131,6 @@ export const MODEL_PRICING: ModelPricing[] = [
     ),
   ),
 
-  // xAI publishes a base tier and a higher long-prompt tier.
   entry(
     "grok",
     "grok-4.6",
@@ -166,7 +146,6 @@ export const MODEL_PRICING: ModelPricing[] = [
     { note: LONG_PROMPT_200K },
   ),
 
-  // Gemini through Antigravity.
   entry(
     "antigravity",
     "gemini-3.8-flash",
@@ -207,12 +186,6 @@ const BUNDLED_BY_ID = new Map(MODELS.map((model) => [model.id, model]));
 
 const REASONING_VARIANT = /-(high|medium|low|minimal)$/;
 
-/**
- * Pricing for a turn's provider + model id. App ids resolve to native ids the
- * same way the CLI does: live catalog first, bundled catalog second, then the
- * provider's naming convention. A moving alias prices only when the live
- * catalog names its `aliasTarget`; otherwise the rate is unknown.
- */
 export function resolveModelPricing(
   provider: string,
   modelId: string,
@@ -228,8 +201,8 @@ export function resolveModelPricing(
     : nativeModelId(key);
   const exact = PRICING_BY_KEY.get(`${id}\u0000${native}`);
   if (exact) return exact;
-  // A provider may append the reasoning effort to a model id (Antigravity does
-  // this for every reasoning model); the published rate is the base model's.
+  // EXTERNAL(Antigravity): Antigravity appends reasoning effort suffixes to model IDs,
+  // requiring suffix stripping to resolve the base model's published pricing.
   const base = native.replace(REASONING_VARIANT, "");
   if (base !== native) {
     return PRICING_BY_KEY.get(`${id}\u0000${base}`) ?? null;
@@ -239,7 +212,6 @@ export function resolveModelPricing(
 
 const PER_MILLION = 1_000_000;
 
-/** A one-line rate summary for a tooltip, including the cache columns. */
 export function formatModelRates(pricing: ModelPricing): string {
   const perMillion = (value: number) =>
     `$${(value * PER_MILLION).toLocaleString("en-US", {
@@ -258,7 +230,6 @@ export function formatModelRates(pricing: ModelPricing): string {
   return `${parts.join(" · ")} /M tokens`;
 }
 
-/** Read-time estimate: raw tokens × the current catalog rates. */
 export function estimateCost(
   totals: {
     input: number;

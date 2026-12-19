@@ -1,11 +1,6 @@
-//! ACP lifecycle shared by Cursor, Grok, OpenCode, Antigravity, fx, Hermes and Devin.
-//! Mirrors the ACP adapters in src/integrations/harness/providers. Providers own
-//! filesystem/terminal access; we never claim client capabilities we cannot serve.
 use super::*;
 use std::collections::VecDeque;
 
-/// MCP servers handed to an ACP session: the native visual bridge and the
-/// Design Canvas bridge, whichever are configured for this turn.
 fn acp_mcp_servers(environment: &HashMap<String, String>) -> Value {
     let mut servers = Vec::new();
     for value in [
@@ -143,8 +138,8 @@ impl Protocol {
                 stdin,
             )?;
         }
-        // Tauri rejects the local prompt promise immediately after notifying;
-        // ACP does not promise a response to a cancelled prompt.
+        // EXTERNAL(ACP): ACP does not guarantee a response to a cancelled prompt, so prompt
+        // cancellation must settle locally without waiting for a server reply.
         self.done = true;
         if self.acp.session.is_empty() {
             return Ok(());
@@ -155,7 +150,6 @@ impl Protocol {
         )
     }
 
-    /// ACP deadlines apply to individual requests, never to a quiet stream.
     pub(super) fn acp_tick(&mut self, stdin: &mut impl Write) -> Result<Vec<Event>, String> {
         if self
             .acp
@@ -339,8 +333,9 @@ impl Protocol {
         let planning = settings.plan || settings.access == AccessMode::ReadOnly;
         let mode = match kind {
             Kind::Antigravity => {
-                // `agy acp` advertises default/accept-edits/plan; the legacy
-                // .par server used auto_edit/yolo. Prefer what it advertises.
+                // EXTERNAL(Antigravity CLI): `agy acp` advertises
+                // `default`/`accept-edits`/`plan` modes while the legacy `.par` server used
+                // `auto_edit`/`yolo`, requiring clients to prefer advertised `availableModes`.
                 let available: Vec<&str> = setup["modes"]["availableModes"]
                     .as_array()
                     .map(|modes| {
@@ -419,8 +414,6 @@ impl Protocol {
                     "build"
                 }
             }
-            // Cursor's Tauri adapter enforces planning in request_permission;
-            // it does not require or change the server's session mode.
             Kind::Cursor => "",
             _ => "",
         };
@@ -497,7 +490,8 @@ impl Protocol {
                     json!({"sessionId":self.acp.session,"configId":"model","value":model}),
                 ));
             } else if matches!(kind, Kind::Antigravity | Kind::Devin) {
-                // These servers only accept config options they advertised.
+                // EXTERNAL(ACP): ACP servers reject `session/set_config_option` calls for
+                // config options they did not advertise during session setup.
             } else {
                 self.acp.options.push_back((
                     "session/set_model",
@@ -637,8 +631,9 @@ impl Protocol {
             }
             Stage::Configure => {
                 let method = self.acp.pending_method;
-                // Cursor's adapter falls back from config selection to the
-                // older model method, then tolerates unsupported controls.
+                // EXTERNAL(Cursor CLI): Cursor's ACP server may reject
+                // `session/set_config_option` and newer controls, requiring fallback to the
+                // older model method and ignoring unsupported-control errors.
                 if kind == Kind::Cursor {
                     if method == "session/set_config_option"
                         && self.acp.pending_params["value"]
@@ -658,8 +653,9 @@ impl Protocol {
                     }
                     return self.acp_next(stdin);
                 }
-                // Grok/fx tolerate unsupported configuration methods; broken
-                // transports and request timeouts still retire the child.
+                // EXTERNAL(Grok / fx CLI): Grok and fx ACP servers return errors for
+                // unsupported configuration methods that must be tolerated without retiring the
+                // child process.
                 if matches!(kind, Kind::Grok | Kind::Fx)
                     && !timed_out
                     && !["timed out", "not running", "exited", "closed", "pipe"]
@@ -671,7 +667,6 @@ impl Protocol {
             }
             _ => {}
         }
-        // A JSON-RPC failure is not evidence that the user needs to log in.
         Err(format!("{}: {detail}", kind.label()))
     }
     pub(super) fn acp_frame(
@@ -724,9 +719,9 @@ impl Protocol {
                                     .as_str()
                                     .is_some_and(|id| id.starts_with("option_"))
                             });
-                        // MiniMax Code asks questionnaire steps over the permission
-                        // channel with option IDs prefixed by `questionnaire:<requestId>:`
-                        // (or `:<stepId>:`) and a trailing `...:cancel` rejection option.
+                        // EXTERNAL(MiniMax Code): MiniMax Code sends questionnaire steps over
+                        // the ACP permission channel using `questionnaire:<requestId>:` option
+                        // ID prefixes and a trailing `...:cancel` option.
                         let minimax_cancel: Option<String> = options.iter().find_map(|o| {
                             o["optionId"]
                                 .as_str()
@@ -897,7 +892,8 @@ impl Protocol {
                 "session/update" | "_x.ai/session_notification" | "x.ai/session_notification"
             ) && matches!(self.acp.stage, Stage::Prompt | Stage::Background)
             {
-                // session/load may replay the entire history. Only live prompt updates render.
+                // EXTERNAL(ACP): `session/load` in ACP may replay the entire session history as
+                // notifications, requiring filtering so only live prompt updates render.
                 if v["params"]["sessionId"]
                     .as_str()
                     .is_some_and(|id| id != self.acp.session)
@@ -1128,8 +1124,6 @@ impl Protocol {
                 if let Some(title) = tool["title"].as_str() {
                     call.name = title.into();
                 }
-                // ACP titles are often prose; retain semantic kind/locations
-                // separately, so actual provider arguments stay unchanged.
                 if let Some(input) = tool.get("rawInput").or_else(|| tool.get("raw_input")) {
                     call.input = input
                         .as_str()
@@ -1525,8 +1519,6 @@ pub(super) fn respond(
     let preference = match &decision {
         Decision::Allow => ["allow_once", "allow_always"],
         Decision::Session => ["allow_always", "allow_once"],
-        // A task stop is not an approval; if one ever reaches here the safest
-        // answer is the same as any other non-allow decision.
         Decision::Deny
         | Decision::KeepOpen
         | Decision::Answer(_)

@@ -57,7 +57,6 @@ const session = (id: string, cwd: string): SessionSummary => ({
   updatedAt: 1,
 });
 
-/** A slot that mirrors what ProjectChatEntries needs from the model. */
 function slot(_path: string, model: ProjectChatsModel): ReactNode {
   return createElement(
     "div",
@@ -705,7 +704,6 @@ describe("project rail child-thread nesting", () => {
     saveNestAgentCreatedThreads(true);
     const { models, renderChats } = captureSlot();
     renderRail({ sessions: family, renderChats });
-    // personal is expanded by default; open alpha's chats from its row.
     act(() => {
       container
         .querySelector<HTMLButtonElement>('button[aria-label="alpha"]')!

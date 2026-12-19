@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-/** Move a mounted pane between hosts without losing drafts or attachments. */
 export function SessionSurface({
   host,
   children,

@@ -98,8 +98,6 @@ test("lists frames without an active frame and shows the layer tree once one is 
     "Body copy",
   );
 
-  // Clearing the selection brings the frame list back; selecting frame-2
-  // shows its single layer.
   await page.locator("[data-canvas-viewport]").focus();
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-canvas-frame-row]")).toHaveCount(2);
@@ -107,7 +105,6 @@ test("lists frames without an active frame and shows the layer tree once one is 
   await expect(page.locator("[data-canvas-layer-row]")).toHaveCount(1);
   expect(await rowIds(page)).toEqual(["box"]);
 
-  // Toggling the panel hides and restores it.
   await page.locator("[data-canvas-layers-toggle]").click();
   await expect(page.locator("[data-canvas-layers-panel]")).toHaveCount(0);
   await page.locator("[data-canvas-layers-toggle]").click();
@@ -133,7 +130,6 @@ test("selects layers from the panel and draws selection boxes and handles", asyn
     "data-canvas-layer-frame",
     "frame-1",
   );
-  // Eight resize handles plus the rotation handle above the layer box.
   await expect(page.locator('[data-canvas-handle-layer="title"]')).toHaveCount(9);
   await expect(
     page.locator('[data-canvas-handle="rotate"][data-canvas-handle-layer="title"]'),
@@ -143,7 +139,6 @@ test("selects layers from the panel and draws selection boxes and handles", asyn
     page.locator('[data-canvas-layer-action="layer-delete"]'),
   ).toBeEnabled();
 
-  // Shift-click adds the second layer; multi-selection has no resize handles.
   await page
     .locator('[data-canvas-layer-row="body"]')
     .click({ modifiers: ["Shift"] });
@@ -152,7 +147,6 @@ test("selects layers from the panel and draws selection boxes and handles", asyn
   await expect(page.locator("[data-canvas-layer-box]")).toHaveCount(2);
   await expect(page.locator("[data-canvas-handle-layer]")).toHaveCount(0);
 
-  // Text layers select as a box without element resize handles.
   await page.locator('[data-canvas-layer-row="title-text"]').click();
   await expect(page.locator("[data-canvas-layer-selected]")).toHaveCount(1);
   await expect(page.locator('[data-canvas-layer-box="title-text"]')).toHaveCount(1);
@@ -184,7 +178,6 @@ test("walks the layer tree with arrow keys and collapses branches", async ({ pag
     "",
   );
 
-  // ArrowLeft collapses an expanded parent, then moves to the parent itself.
   await page.keyboard.press("ArrowLeft");
   await expect(page.locator('[data-canvas-layer-row="title-text"]')).toHaveCount(0);
   await expect(page.locator('[data-canvas-layer-row="title"]')).toHaveAttribute(
@@ -201,7 +194,6 @@ test("walks the layer tree with arrow keys and collapses branches", async ({ pag
     "",
   );
 
-  // ArrowRight walks to the first child and expands a collapsed branch.
   await page.keyboard.press("ArrowRight");
   await expect(page.locator('[data-canvas-layer-row="title"]')).toHaveAttribute(
     "data-canvas-layer-selected",
@@ -270,7 +262,6 @@ test("renames layers inline with Enter and cancels with Escape", async ({ page }
   await openEditor(page);
   await selectFrameOne(page);
 
-  // Double-clicking the label opens an inline input seeded with the current label.
   await page.locator('[data-canvas-layer-label="card"]').dblclick();
   const input = page.locator('[data-canvas-layer-rename-input="card"]');
   await expect(input).toBeVisible();
@@ -281,12 +272,10 @@ test("renames layers inline with Enter and cancels with Escape", async ({ page }
   await expect(page.locator('[data-canvas-layer-label="card"]')).toHaveText("Hero Card");
   expect(await layerAttribute(page, "card", "data-name")).toBe("Hero Card");
 
-  // Undo restores the previous label and removes the custom name.
   await page.locator("[data-canvas-undo]").click();
   await expect(page.locator('[data-canvas-layer-label="card"]')).toHaveText("div");
   expect(await layerAttribute(page, "card", "data-name")).toBeNull();
 
-  // F2 starts renaming the focused row; Escape cancels without a write.
   await page.locator('[data-canvas-layer-row="title"]').click();
   await page.keyboard.press("F2");
   const titleInput = page.locator('[data-canvas-layer-rename-input="title"]');
@@ -333,7 +322,6 @@ test("hides and shows layers from the panel and updates the renderer", async ({ 
   await expect.poll(cardDisplay).toBe("none");
   expect(await layerAttribute(page, "card", "hidden")).toBe("");
 
-  // Undo removes the hidden attribute and brings the layer back.
   await page.locator("[data-canvas-undo]").click();
   await expect(page.locator('[data-canvas-layer-row="card"]')).not.toHaveAttribute(
     "data-canvas-layer-hidden",
@@ -342,7 +330,6 @@ test("hides and shows layers from the panel and updates the renderer", async ({ 
   await expect.poll(cardDisplay).not.toBe("none");
   expect(await layerAttribute(page, "card", "hidden")).toBeNull();
 
-  // Toggling twice returns to the visible state with the button restored.
   await page.locator('[data-canvas-layer-visibility="card"]').click();
   await expect(page.locator('[data-canvas-layer-row="card"]')).toHaveAttribute(
     "data-canvas-layer-hidden",
@@ -392,7 +379,6 @@ test("hides and locks frames from the panel and suppresses handles", async ({ pa
   await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toBeVisible();
   expect(await frameField("hidden")).toBeNull();
 
-  // Lock the selected frame: the selection box stays but resize handles drop.
   await page.locator('[data-canvas-frame-row="frame-1"]').click();
   await expect(page.locator('[data-canvas-handle-frame="frame-1"]')).toHaveCount(8);
   await page.locator('[data-canvas-frame-lock="frame-1"]').click();

@@ -1,6 +1,3 @@
-//! In-app feedback: the categories, the privacy-safe diagnostics summary, and
-//! delivery to the public feedback endpoint. Both shells post the same JSON.
-
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -55,9 +52,6 @@ impl Category {
     }
 }
 
-/// What the reporter was doing, as far as the shell can tell. Every field is
-/// optional because the native shell knows less than the webview; empty rows
-/// are dropped from the summary rather than reported as blanks.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ThreadContext {
@@ -75,7 +69,6 @@ pub struct ThreadContext {
     pub has_thread_error: bool,
 }
 
-/// Webview-only facts, supplied by the shell that hosts the dialog.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Client {
@@ -105,10 +98,8 @@ pub struct Diagnostics {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Submission {
-    /// A category id from `CATEGORIES`, or `None` when none was picked.
     pub category: Option<String>,
     pub details: String,
-    /// Reader-facing rendering of `diagnostics`; the reporter never sees it.
     pub summary: String,
     pub diagnostics: Diagnostics,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,8 +115,6 @@ pub struct InstallationIdentity {
     pub installation_key: String,
 }
 
-/// Renders diagnostics as the report a maintainer reads first, since incoming
-/// feedback arrives without any context about what the reporter was doing.
 pub fn format_summary(category: Option<&str>, diagnostics: &Diagnostics) -> String {
     let category = category.and_then(Category::find);
     let lead = category.map_or(UNCATEGORIZED_LEAD, |category| category.lead);
@@ -225,7 +214,6 @@ fn submitted_at(now_ms: u64) -> String {
         .unwrap_or_default()
 }
 
-/// Trims and validates the typed details, then assembles the request body.
 pub fn submission(
     category: Option<&str>,
     details: &str,
@@ -265,7 +253,6 @@ pub fn submission(
     })
 }
 
-/// The endpoint to post to, overridable for local development.
 pub fn endpoint() -> Result<String, String> {
     std::env::var(ENDPOINT_ENV)
         .ok()
@@ -275,7 +262,6 @@ pub fn endpoint() -> Result<String, String> {
         .ok_or_else(|| "Feedback delivery is not configured. Your report has not been sent.".into())
 }
 
-/// The report id the server acknowledged, when it really is a UUID.
 fn report_id(value: &serde_json::Value) -> Option<String> {
     let id = value["id"].as_str()?;
     const WIDTHS: [usize; 5] = [8, 4, 4, 4, 12];
@@ -287,9 +273,6 @@ fn report_id(value: &serde_json::Value) -> Option<String> {
     .then(|| id.to_owned())
 }
 
-/// Posts one submission, maps the endpoint's own error text back to the UI, and
-/// returns the server's report id when it acknowledged one, so the shell can
-/// attach redacted diagnostics to that same report.
 pub fn submit(submission: &Submission, endpoint: &str) -> Result<Option<String>, String> {
     let body = serde_json::to_string(submission).map_err(|error| error.to_string())?;
     let agent = ureq::AgentBuilder::new()
@@ -343,7 +326,8 @@ pub fn submit(submission: &Submission, endpoint: &str) -> Result<Option<String>,
             Err(message.unwrap_or_else(|| format!("Feedback could not be sent ({code}).")))
         }
         Err(error) => {
-            // ureq's timeout text is the only signal for an aborted request.
+            // EXTERNAL(ureq): ureq exposes no separate timeout error variant in this path,
+            // making "timed out" in the error string the only signal for an aborted request.
             if error.to_string().contains("timed out") {
                 Err("Feedback delivery timed out. Please try again.".into())
             } else {

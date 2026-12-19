@@ -10,8 +10,6 @@ const mock = vi.hoisted(() => {
     exits,
     sent: [] as { thread: string; id?: number; method?: string; params?: Record<string, unknown>; result?: unknown }[],
     spawn: vi.fn(async () => undefined),
-    // killChild unwatches in the real bridge; mirror that so a killed
-    // generation can never deliver output again.
     kill: vi.fn(async (id: string) => {
       listeners.delete(id);
       exits.delete(id);
@@ -106,7 +104,6 @@ const providers = [
     refresh: refreshAntigravityCatalog, path: "/fake/agy", args: ["acp"] as string[], plan: "plan", auth: "agy` once" },
 ] as const;
 
-// Each spawned generation registers under a scoped child key `thread#n`.
 const childKeys = () =>
   [...mock.listeners.keys()].filter((key) => key.startsWith("thread#"));
 const liveKey = () => childKeys().at(-1)!;
@@ -386,8 +383,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       onEvent: (e) => secondEvents.push(e),
     });
     permission();
-    // The queued send's full-access mode must not auto-approve turn 1's prompt,
-    // and turn 2's listener must not see turn 1's approval card.
     await vi.waitFor(() => expect(events.some((e) => e.type === "approval.requested")).toBe(true));
     expect(secondEvents.some((e) => e.type === "approval.requested")).toBe(false);
     expect(response()).toBeUndefined();
@@ -434,7 +429,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       const turn = provider.send(input);
       await flush();
       expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true);
-      // Traffic resets the silence clock.
       await vi.advanceTimersByTimeAsync(119_000);
       childListener()(JSON.stringify({ jsonrpc: "2.0", method: "session/update",
         params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "still here" } } },
@@ -443,8 +437,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       expect(events.some((e) => e.type === "status")).toBe(false);
       await vi.advanceTimersByTimeAsync(2_000);
       expect(events.some((e) => e.type === "status" && /quiet/i.test(e.text))).toBe(true);
-      // A pending approval is waiting on the user, not a stalled server: the
-      // next turn after cancel must recycle onto a fresh transport.
       await provider.cancel("thread");
       await turn;
       vi.useRealTimers();
@@ -508,7 +500,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       permission();
       await flush();
       expect(events.some((e) => e.type === "approval.requested")).toBe(true);
-      // The approval wait is user time, not provider silence: no stall note.
       await vi.advanceTimersByTimeAsync(300_000);
       expect(events.some((e) => e.type === "status")).toBe(false);
       provider.respond("thread", 100, "allow");
@@ -555,9 +546,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       ...input, text: "next", onEvent: (e) => secondEvents.push(e),
     });
     await vi.waitFor(() => expect(mock.spawn).toHaveBeenCalledTimes(2));
-    // The replacement runs under a new generation key: the retired child's
-    // buffered stdout has no registered route to the new ACP client, and an
-    // in-process emission through the stale listener stays muted.
     expect(liveKey()).not.toBe(oldKey);
     expect(mock.listeners.has(oldKey)).toBe(false);
     oldListener(JSON.stringify({ jsonrpc: "2.0", method: "session/update",
@@ -578,9 +566,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await provider.cancel("thread");
     await first;
     await second;
-    // The queued send was pending at cancel time: it must not prompt later.
     expect(mock.sent.filter((m) => m.method === "session/prompt")).toHaveLength(1);
-    // A send issued after the cancel proceeds on a recycled transport.
     mock.autoPrompt = true;
     await provider.send({ ...input, text: "after" });
     expect(mock.spawn).toHaveBeenCalledTimes(2);
@@ -603,15 +589,12 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       }
       releaseSpawn();
       await send;
-      // The retired startup kills only its own generation's child and never
-      // publishes: no initialize or session setup reached the wire.
       expect(mock.kill).toHaveBeenCalledWith(genKey);
       expect(mock.sent.some((m) => m.method === "initialize")).toBe(false);
       mock.sent.length = 0;
       mock.spawn.mockClear();
       mock.kill.mockClear();
     }
-    // A send after the forgotten session starts cleanly with a fresh session.
     mock.autoPrompt = true;
     await provider.send({ ...input, text: "again" });
     expect(mock.spawn).toHaveBeenCalledTimes(1);
@@ -625,8 +608,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       await vi.waitFor(() =>
         expect(mock.sent.some((m) => m.method === "session/new")).toBe(true),
       );
-      // Capture the generation's exit callback before the abort's kill removes
-      // it — a real bridge can still deliver the late exit event.
       const exit = mock.exits.get(liveKey())!;
       if (end === "cancel") {
         await provider.cancel("thread");
@@ -634,11 +615,8 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
         await provider.stop("thread");
       }
       exit(0);
-      // The send settles immediately — without the pending-setup abort this
-      // would wait out the 45s session-request timeout.
       await send;
       expect(mock.kill).toHaveBeenCalledWith(genKey);
-      // A setup retired by user intent emits no session.ended.
       expect(events.some((e) => e.type === "session.ended")).toBe(false);
       mock.silent.delete("session/new");
       mock.sent.length = 0;
@@ -652,8 +630,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
   });
 
   it("never calls set_config_option for options the session did not advertise", async () => {
-    // The session advertised no config options: both the model pick and every
-    // model setting must be skipped instead of sent as a protocol violation.
     mock.setupConfigOptions = [];
     mock.autoPrompt = true;
     await provider.send({ ...input, modelSettings: { effort: "high" } });
@@ -686,8 +662,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       expect(mock.sent.some((m) => m.method === "session/resume")).toBe(true),
     );
     await provider.cancel("thread");
-    // The retired setup unwinds immediately instead of falling through to
-    // session/load and waiting out another session timeout.
     await send;
     expect(mock.sent.some((m) => m.method === "session/load")).toBe(false);
     expect(mock.sent.some((m) => m.method === "session/new")).toBe(false);
@@ -707,7 +681,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     const set = mock.sent.find(
       (m) => m.method === "session/set_config_option" && m.params?.configId === "fast",
     );
-    // Boolean options go out as the typed boolean variant, not a string.
     expect(set?.params).toMatchObject({ configId: "fast", type: "boolean", value: true });
   });
 
@@ -741,9 +714,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
   });
 
   it("routes a cancel reentered from session.started through the live path", async () => {
-    // If the pending-setup entry outlives publish, a cancel inside the
-    // session.started listener would close the live transport via
-    // abortPendingSetup — leaving a published live whose client is dead.
     let fired = false;
     const onEvent = (event: HarnessEvent) => {
       events.push(event);
@@ -754,8 +724,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     };
     await provider.send({ ...input, onEvent });
     expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(false);
-    // The transport survived: the next send reuses this live instead of
-    // hitting a closed client or respawning.
     const turn = provider.send(input);
     await waitPrompt();
     finishPrompt();
@@ -773,7 +741,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await expect(provider.send({ ...input, onEvent })).rejects.toThrow(
       "listener boom",
     );
-    // The dead transport must not linger in liveByThread for reuse.
     const turn = provider.send(input);
     await waitPrompt();
     finishPrompt();
@@ -788,8 +755,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     const second = provider.send({ ...input, text: "second" });
     await expect(first).rejects.toThrow("spawn boom");
     await second;
-    // The first send's failure does not poison the chain; the second send's
-    // lifecycle step rechecks ownership and retries the spawn exactly once.
     expect(mock.spawn).toHaveBeenCalledTimes(2);
     expect(mock.sent.filter((m) => m.method === "session/prompt")).toHaveLength(1);
   });
@@ -806,8 +771,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     releaseSpawn();
     await first;
     await second;
-    // The queued lifecycle step was submitted against the pre-forget epoch:
-    // it never reaches its own spawn, let alone session setup.
     expect(mock.spawn).toHaveBeenCalledTimes(1);
     expect(mock.sent.some((m) => m.method === "session/new")).toBe(false);
     mock.autoPrompt = true;
@@ -820,13 +783,10 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await waitPrompt();
     const second = provider.send({ ...input, cwd: "/other", text: "queued" });
     await flush();
-    // The eager path must not tear down the live turn for another cwd.
     expect(mock.kill).not.toHaveBeenCalled();
     finishPrompt();
     await first;
     expect(events).toContainEqual({ type: "message.completed" });
-    // Once it owns the turn, the queued send recycles onto its own cwd: a
-    // moved cwd drops the resume binding and starts a fresh session.
     mock.autoPrompt = true;
     mock.sent.length = 0;
     await second;
@@ -843,9 +803,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     );
     await provider.cancel("thread");
     await first;
-    // The config request was in flight when cancelled: the transport is stale
-    // and the next turn resumes on a fresh process rather than trusting the
-    // old one's unknown server-side state.
     mock.autoPrompt = true;
     mock.sent.length = 0;
     await provider.send({ ...input, text: "again" });
@@ -861,7 +818,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       const outcome = send.then(() => "resolved", (e: Error) => e.message);
       await vi.advanceTimersByTimeAsync(16_000);
       await expect(outcome).resolves.toMatch(/timed out/);
-      // The wedged generation tears itself down so nothing reuses it.
       expect(mock.kill).toHaveBeenCalledWith(genKey);
     } finally {
       vi.useRealTimers();
@@ -876,7 +832,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     const started = Date.now();
     await provider.cancel("thread");
     await first;
-    // rejectPending ran before the blocked session/cancel notify could hang us.
     expect(Date.now() - started).toBeLessThan(1_000);
     mock.blockWrites = false;
     mock.autoPrompt = true;
@@ -893,7 +848,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await first;
     await second;
     expect(mock.sent.filter((m) => m.method === "session/prompt")).toHaveLength(1);
-    // Stop keeps the resume binding: the next turn rebinds on a fresh process.
     mock.autoPrompt = true;
     mock.sent.length = 0;
     await provider.send({ ...input, text: "after" });
@@ -902,7 +856,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
   });
 
   it("never spawns when forget lands while binary resolution is pending", async () => {
-    mock.resolveGates = []; // truthy: resolution waits for release
+    mock.resolveGates = [];
     const send = provider.send(input);
     await vi.waitFor(() => expect(mock.resolveGates?.length).toBe(1));
     const release = () => {
@@ -910,8 +864,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       mock.resolveGates = null;
       gates.forEach((open) => open());
     };
-    // Forget while resolve is suspended: the abandoned startup must not reach
-    // spawnChild at all.
     await provider.forget("thread");
     release();
     await send;
@@ -932,8 +884,6 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     try {
       provider.respond("thread", 100, "allow");
       const outcome = turn.then(() => "resolved", (e: Error) => e.message);
-      // The reply write wedges; the 15s bound fires and must retire the whole
-      // generation — the provider is waiting for an answer that never left.
       await vi.advanceTimersByTimeAsync(16_000);
       await expect(outcome).resolves.toMatch(/timed out|not running/i);
       expect(mock.kill).toHaveBeenCalledWith(genKey);

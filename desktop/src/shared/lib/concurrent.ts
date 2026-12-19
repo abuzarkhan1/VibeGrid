@@ -1,4 +1,3 @@
-/** Run async work with a small fixed worker pool. */
 export async function forEachConcurrent<T>(
   items: readonly T[],
   concurrency: number,

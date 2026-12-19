@@ -46,7 +46,6 @@ describe("applyAddToChatRequest: zero-tab fallback", () => {
     expect(result).not.toBeNull();
     expect(result!.sessions).toHaveLength(2);
     expect(result!.sessionId).toBe(newChat(result!).id);
-    // No duplicate split: the fallback tab hosts the new session exactly once.
     expect(leafIds(result!.tabs[0].layout)).toEqual([result!.sessionId]);
     expect(result!.tabs[0].focusedId).toBe(result!.sessionId);
     expect(result!.activeTabId).toBe(result!.tabs[0].id);

@@ -30,7 +30,6 @@ import {
   type QuoteRequest,
 } from "../../sessions/model/quoteDraft";
 
-// Loaded on first open, with its emoji data, so neither weighs on startup.
 const EmojiPickerPopover = lazy(() =>
   import("../../../shared/ui/EmojiPicker").then((module) => ({
     default: module.EmojiPickerPopover,
@@ -39,9 +38,7 @@ const EmojiPickerPopover = lazy(() =>
 
 const DROP_STATE = { current: { attachmentsSupported: true, remote: false } };
 
-/** Tallest the field grows before it scrolls, in px. */
 const MAX_HEIGHT = 160;
-/** The quiet buttons under the input: a glyph that gains a backdrop on hover. */
 const TOOL_BUTTON =
   "grid size-6 shrink-0 place-items-center rounded-md text-content/55 transition-colors hover:bg-content/8 hover:text-content disabled:opacity-50";
 const INPUT_COLUMNS = "grid-cols-[1.625rem_minmax(0,1fr)_1.625rem]";
@@ -56,29 +53,15 @@ type Props = {
   quoteRequest?: QuoteRequest;
   onQuoteRequestConsumed?: (id: number) => void;
   onDraftChange?: (text: string) => void;
-  /** Returns false when the message wasn't taken, so the draft stays. */
   onSubmit: (
     text: string,
     attachments: Attachment[],
   ) => boolean | void | Promise<boolean | void>;
   onFocus?: () => void;
-  /**
-   * Sits under the input on the right, like the model and its effort, with
-   * attach across from it. Without any, attach and send share the field's
-   * line, as in the floating chat.
-   */
   controls?: ReactNode;
-  /** Sits beside attach and emoji, on the left under the input. */
   tools?: ReactNode;
 };
 
-/**
- * A messaging app's input for the Mono: attach, type, send, whether or not
- * it is mid-reply; Escape stops a reply. Files dropped anywhere on the chat
- * attach here. Attach sits under the input, with any `controls` (the model
- * and its effort) across from it, or beside the field when there are none;
- * permissions and checkout live in the details panel.
- */
 export function VibeComposer({
   sessionId,
   name,
@@ -114,8 +97,6 @@ export function VibeComposer({
     pendingReads === 0 &&
     (text.trim().length > 0 || attachments.length > 0);
   const inline = !controls;
-  // Attachments sit above the field like a second line of text, so an inline
-  // field moves above the buttons for them too.
   const stacked = inline && (multiline || attachments.length > 0);
 
   useLayoutEffect(() => {
@@ -125,8 +106,6 @@ export function VibeComposer({
     const fit = () => {
       if (!el.clientWidth) return;
       if (measure?.clientWidth) {
-        // Always measure at the inline width. Expanding the field above the
-        // buttons must not make it collapse again just because it is wider.
         const style = getComputedStyle(measure);
         const singleLineHeight =
           Number.parseFloat(style.lineHeight) +
@@ -134,19 +113,14 @@ export function VibeComposer({
           Number.parseFloat(style.paddingBottom);
         setMultiline(measure.scrollHeight > singleLineHeight + 1);
       }
-      // Holds the input's height while measuring, as sessions do, so the
-      // transcript above never grows for a moment and loses its bottom pin.
       resizeComposer(el, MAX_HEIGHT);
       el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
     };
     fit();
-    // An empty field stays one line at any width, so once measured, resizing
-    // the panes beside it need not measure it every frame.
     const sized = measure ?? el;
     if (!text && sized.clientWidth) return;
     let width = sized.clientWidth;
     const observer = new ResizeObserver(() => {
-      // Only a new width can rewrap the text; growing taller is our own doing.
       if (sized.clientWidth === width) return;
       width = sized.clientWidth;
       fit();
@@ -167,7 +141,6 @@ export function VibeComposer({
   };
   const emojiButton = useRef<HTMLButtonElement>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  // Where the pick goes: the field's selection when the picker opened.
   const emojiSelection = useRef<[number, number] | null>(null);
   const toggleEmoji = () => {
     if (emojiOpen) return setEmojiOpen(false);
@@ -304,9 +277,6 @@ export function VibeComposer({
     } else clear(result);
   };
 
-  // `tool` sizes the plus to match the emoji face beside it: its cross fills
-  // 14 of the glyph's 24 units against the face's 21, so it is drawn larger,
-  // with a thinner stroke so both lines render about 1px wide.
   const attachButton = (className: string, tool = false) => (
     <button
       type="button"
@@ -436,8 +406,6 @@ export function VibeComposer({
             )}
           </div>
         ) : (
-          // Even padding centers send beside one line, and keeps it at the
-          // bottom as the text grows.
           <div className="flex items-end gap-1.5 p-1.25">
             {input("flex-1 self-center px-1.5")}
             {sendButton("shrink-0")}
@@ -445,9 +413,6 @@ export function VibeComposer({
         )}
       </div>
       {inline ? null : (
-        // The right inset matches the box's border and padding, so the last
-        // control lines up under send. A container, so the tools and controls
-        // passed in can compact themselves when the chat is narrow.
         <div className="chat-input-toolbar chat-input-toolbar-mono @container">
           {attachButton(TOOL_BUTTON, true)}
           <button

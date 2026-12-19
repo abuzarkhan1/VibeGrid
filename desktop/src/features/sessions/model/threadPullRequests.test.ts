@@ -63,7 +63,6 @@ describe("collectionPullRequests", () => {
       { text: "fixed https://github.com/acme/app/pull/1/files" },
     ];
     expect(collectionPullRequests(blocks).map((link) => link.number)).toEqual([1, 2]);
-    // The third block mentions #1 again, so it is the newest link to jump to.
     expect(threadPullRequestCount(blocks)).toBe(2);
     expect(newestPullRequest(blocks)?.number).toBe(1);
   });

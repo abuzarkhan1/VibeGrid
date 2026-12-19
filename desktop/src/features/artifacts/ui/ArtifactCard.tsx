@@ -12,11 +12,6 @@ export function ArtifactIcon({
   return <Icon className={className} strokeWidth={1.75} />;
 }
 
-/**
- * One line under the reply: an artifact's icon and its title. The icon sets it
- * apart from the session cards beside it, which lead with their status; it
- * keeps their height, which their project chip sets.
- */
 export function ArtifactCard({
   card,
   onOpen,

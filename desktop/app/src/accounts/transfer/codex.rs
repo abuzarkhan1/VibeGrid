@@ -56,7 +56,8 @@ pub(crate) fn copy_durable(path: &Path, dest: &Path) -> std::io::Result<()> {
     let temp = PathBuf::from(temp);
     let result = std::fs::copy(path, &temp)
         .and_then(|_| {
-            // Windows requires write access when flushing a file to disk.
+            // EXTERNAL(Win32): Windows requires write access on a file handle when flushing
+            // changes to disk (FlushFileBuffers fails on read-only handles).
             std::fs::File::options()
                 .write(true)
                 .open(&temp)

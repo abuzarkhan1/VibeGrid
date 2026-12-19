@@ -1,42 +1,19 @@
-//! Progressive MCP tool disclosure.
-//!
-//! Connectors with large catalogs (more than [`DISCLOSURE_THRESHOLD`] tools)
-//! would otherwise send every tool schema to the model on each session, wasting
-//! context. The connector host keeps the full catalog upstream and advertises:
-//!
-//! * a bounded window of fully-specified tools,
-//! * compact entries (name, short description, placeholder schema) for the
-//!   rest, so their names stay callable, and
-//! * a `tool_search` meta-tool that returns matching full definitions on demand.
-//!
-//! Disclosure happens in the host, which every provider's connector sidecar
-//! already routes through, so it applies across providers without per-provider
-//! work.
-
 use serde_json::{json, Value};
 
-/// Catalogs at or below this size are forwarded unchanged.
 pub const DISCLOSURE_THRESHOLD: usize = 64;
-/// Tools that keep their full schema in the first `tools/list` response.
 pub const INITIAL_WINDOW: usize = 16;
-/// Name of the on-demand search meta-tool.
 pub const SEARCH_TOOL_NAME: &str = "tool_search";
 pub const SEARCH_LIMIT_DEFAULT: usize = 8;
 pub const SEARCH_LIMIT_MAX: usize = 24;
-/// How much of a deferred tool's description stays in the compact listing.
 pub const DEFERRED_DESCRIPTION_CHARS: usize = 160;
-/// Upper bound on upstream pages merged into one catalog.
 pub const MAX_CATALOG_PAGES: usize = 16;
 
-/// A parsed `tool_search` invocation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchRequest {
     pub query: String,
     pub limit: usize,
 }
 
-/// Rewrite a `tools/list` result when its catalog exceeds the threshold.
-/// Returns `true` when disclosure was applied.
 pub fn disclose_catalog(result: &mut Value) -> bool {
     let Some(tools) = result.get("tools").and_then(Value::as_array) else {
         return false;
@@ -66,7 +43,6 @@ pub fn disclose_catalog(result: &mut Value) -> bool {
     true
 }
 
-/// The full definition advertised for the `tool_search` meta-tool.
 pub fn search_tool_definition() -> Value {
     json!({
         "name": SEARCH_TOOL_NAME,
@@ -90,9 +66,6 @@ pub fn search_tool_definition() -> Value {
     })
 }
 
-/// Compact representation of a deferred tool: name and summary stay visible so
-/// the model knows the tool exists and can call it, while the bulky schema is
-/// only returned by `tool_search`.
 pub fn deferred_tool(tool: &Value) -> Value {
     let name = tool.get("name").cloned().unwrap_or(Value::Null);
     let description = tool
@@ -121,7 +94,6 @@ fn truncate_description(description: &str, max_chars: usize) -> String {
     out
 }
 
-/// Recognize a `tools/call` for the `tool_search` meta-tool.
 pub fn search_request(method: &str, params: &Value) -> Option<SearchRequest> {
     if method != "tools/call" {
         return None;
@@ -149,8 +121,6 @@ pub fn search_request(method: &str, params: &Value) -> Option<SearchRequest> {
     Some(SearchRequest { query, limit })
 }
 
-/// Rank tools for a query. Name matches outweigh description matches, and
-/// input-schema matches act as a tie-breaker.
 pub fn search_tools(tools: &[Value], query: &str, limit: usize) -> Vec<Value> {
     let terms: Vec<String> = query
         .to_lowercase()
@@ -204,7 +174,6 @@ pub fn search_tools(tools: &[Value], query: &str, limit: usize) -> Vec<Value> {
         .collect()
 }
 
-/// Build the MCP `CallToolResult` for a `tool_search` call.
 pub fn search_result(catalog: &Value, request: &SearchRequest) -> Value {
     let tools = catalog
         .get("tools")

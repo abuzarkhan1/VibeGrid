@@ -139,7 +139,6 @@ test("reads and stages changes with stable gutters and native scrolling", async 
   const hunkLabel = page.locator("[data-diff-hunk]").first().locator("span");
   const labelLeft = (await hunkLabel.boundingBox())!.x;
   await page.mouse.move(500, 250);
-  // A real trackpad gesture usually has a small delta on the other axis.
   await page.mouse.wheel(180, -1);
   await expect
     .poll(() => horizontal.evaluate((node) => node.scrollLeft))
@@ -181,7 +180,6 @@ test("reads and stages changes with stable gutters and native scrolling", async 
     const content = node.querySelector(".diff-review-content")!;
     const nextTop =
       next.getBoundingClientRect().top - content.getBoundingClientRect().top;
-    // Read in the same task, before React or an animation frame can catch up.
     node.scrollTop = nextTop - 16;
     node.querySelector<HTMLDivElement>(".diff-review-code-scroll")!.scrollLeft =
       700;
@@ -334,7 +332,6 @@ test("keeps rendering bounded for hundreds of files and a huge patch without hov
     }
   });
   expect(dragCost).toEqual({ geometryReads: 0, commits: 0 });
-  // A window drag also nudges the height; overscan covers it without React.
   for (const height of [740, 700, 650, 720, 760]) {
     await page.setViewportSize({ width: 1100, height });
     await page.evaluate(() => new Promise(requestAnimationFrame));

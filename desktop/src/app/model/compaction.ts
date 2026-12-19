@@ -11,15 +11,6 @@ import {
 } from "../../features/sessions/model/contextCompaction";
 import { contextRatio } from "../../features/sessions/model/contextUsage";
 
-/**
- * Compaction orchestration for the workspace.
- *
- * Every decision here is expressed as an explicit input/output type and every
- * side effect (session store, event queue, provider calls, text runner) is
- * injected, so the workspace component stays a wiring layer and the compaction
- * behaviour can be unit-tested without React or a running provider.
- */
-
 export const COMPACTION_STATUS_KEY = "context-compaction";
 export const COMPACTING_TEXT = "Compacting context…";
 export const COMPACTED_TEXT = "Compacted context";
@@ -32,13 +23,10 @@ export type CompactionRoute =
 
 export type CompactionRouteInput = {
   session: Session | undefined;
-  /** The session belongs to a remote host; its own host runs compaction. */
   remote: boolean;
-  /** The live adapter exposes a provider-native compactContext RPC. */
   canNativeCompact: boolean;
 };
 
-/** Decide which compaction path a session takes before any work starts. */
 export function decideCompactionRoute(
   input: CompactionRouteInput,
 ): CompactionRoute {
@@ -75,7 +63,6 @@ export type NativeCompactionRequest = CompactContextInput & {
   harness: HarnessId;
 };
 
-/** Build the provider-native compactContext request from the session. */
 export function buildNativeCompactionRequest(
   input: NativeCompactionRequestInput,
   deps: CompactionAccountDeps,
@@ -120,7 +107,6 @@ export type VibeCompactionRunDeps = {
 
 export type CompactionDeps = {
   readSessions(): Session[];
-  /** Update the ref, dock badge and React state in one step. */
   commitSessions(sessions: Session[]): void;
   sessionWorkCwd(session: Session): string;
   turnGen: CompactionTurnGen;
@@ -163,11 +149,6 @@ function compactionStarted(
   );
 }
 
-/**
- * Run a compaction the caller already routed to "native" or "vibegrid".
- * Resolves to whether the session was actually compacted. Stale runs (a newer
- * turn generation claimed the session) leave state alone.
- */
 export async function runCompaction(
   route: "native" | "vibegrid",
   sessionId: string,
@@ -218,8 +199,6 @@ export async function runCompaction(
         },
       );
       if (deps.turnGen.get(sessionId) !== gen) return false;
-      // Summarisation is async; apply to the latest session so events that
-      // arrived meanwhile are not dropped with a stale snapshot.
       const summary = next.compactionBrief ?? "";
       const updated = deps.readSessions().map((session) =>
         session.id === sessionId
@@ -268,18 +247,11 @@ export type AutoCompactionInput = {
   remote: (cwd: string) => boolean;
 };
 
-/**
- * Compute the stable key of sessions due for automatic compaction, applying
- * the hysteresis reset to `attempted` in place (matching the workspace
- * effect's single-shot behaviour).
- */
 export function autoCompactionKey(input: AutoCompactionInput): string {
   if (!input.enabled) return "";
   return input.sessions
     .filter((session) => {
       const ratio = contextRatio(session.context);
-      // Hysteresis: reset after compaction clears context or once usage
-      // drops well below the threshold, while staying single-shot otherwise.
       if (ratio === null || ratio < AUTO_COMPACT_RATIO - 0.1) {
         input.attempted.delete(session.id);
       }
@@ -304,11 +276,6 @@ export type ClaimAutoCompactionInput = {
   remote: (cwd: string) => boolean;
 };
 
-/**
- * Re-check each candidate against the latest sessions and claim the ones that
- * still qualify. Claiming before starting prevents a StrictMode replay or a
- * second render from compacting the same session twice.
- */
 export function claimAutoCompaction(
   input: ClaimAutoCompactionInput,
 ): string[] {

@@ -66,7 +66,6 @@ describe("canvas camera", () => {
       { x: 600, y: 100, width: 200, height: 200 },
     ];
     const camera = fitCamera(frames, { width: 1000, height: 800 }, 50);
-    // Bounds are 800x300; usable area 900x700 -> zoom limited to 900/800=1.125 -> capped at 1.
     expect(camera.zoom).toBe(1);
     expect(camera.x).toBe((1000 - 800) / 2);
     expect(camera.y).toBe((800 - 300) / 2);

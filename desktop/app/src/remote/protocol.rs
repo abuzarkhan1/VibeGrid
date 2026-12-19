@@ -1,4 +1,3 @@
-//! VibeGrid Host v1 session sync. Values retain provider-specific block fields.
 use super::Connections;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -24,8 +23,6 @@ pub fn supported_providers() -> &'static [&'static str] {
     ]
 }
 
-/// The native common controls use the same provider-specific keys as the
-/// headless host adapters. Other advertised controls retain their exact IDs.
 pub fn wire_model_settings(
     provider: &str,
     settings: &crate::agent::Settings,
@@ -57,8 +54,6 @@ pub fn wire_model_settings(
     values
 }
 
-/// Canonical configuration used to distinguish a local unsent choice from a
-/// host update made by another desktop.
 pub fn settings_configuration(provider: &str, settings: &crate::agent::Settings) -> Value {
     let model = settings.model.as_deref().map(|model| {
         if model.starts_with(&format!("{provider}:")) {
@@ -70,17 +65,13 @@ pub fn settings_configuration(provider: &str, settings: &crate::agent::Settings)
     json!({"model":model,"modelSettings":wire_model_settings(provider, settings),"runtimeMode":settings.access.id()})
 }
 
-/// Host attachment references require RFC 4122 UUIDs, unlike command IDs.
 pub fn new_attachment_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
-/// A transfer can exceed the per-response RPC cap while retaining a memory bound.
 pub const MAX_SESSION_SYNC_UNITS: usize = 256 * 1024 * 1024;
 const MAX_SESSION_SYNC_BYTES: usize = 512 * 1024 * 1024;
 const MAX_SESSION_SYNC_CHUNKS: usize = 4096;
 
-/// Applies a delta only to its exact base revision. Callers can recover by loading
-/// a snapshot when a revision or block is missing.
 pub fn apply_session_sync(known: Option<&Value>, sync: &Value) -> Result<Value, String> {
     match sync.get("kind").and_then(Value::as_str) {
         Some("snapshot") => sync
@@ -140,8 +131,6 @@ pub fn apply_session_sync(known: Option<&Value>, sync: &Value) -> Result<Value, 
     }
 }
 
-/// Fetches one immutable sync transfer. Offsets and the reported length count
-/// UTF-16 units, as in the JavaScript host, rather than UTF-8 bytes or characters.
 pub fn read_session_sync(
     session_id: &str,
     revision: Option<u64>,

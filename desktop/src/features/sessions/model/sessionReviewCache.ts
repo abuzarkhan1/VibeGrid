@@ -98,8 +98,6 @@ function changed(sessionId?: string) {
 
 function watchChanges() {
   if (unsubscribe) return;
-  // Keep invalidations while every view is closed; reopening only reads again
-  // if a turn or Git mutation changed the cached result.
   const stopReview = subscribeReviewChanged(changed);
   const stopGit = subscribeGitChanged(() => changed());
   unsubscribe = () => {
@@ -108,7 +106,6 @@ function watchChanges() {
   };
 }
 
-/** Review data lives for this app run, independently of mounted chat panes. */
 export const sessionReviewCache = {
   getSnapshot(sessionId: string, cwd: string): Snapshot {
     return entryFor(sessionId, cwd).snapshot;

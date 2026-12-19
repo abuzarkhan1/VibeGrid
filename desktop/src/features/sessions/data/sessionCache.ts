@@ -1,12 +1,10 @@
 import type { Session } from "../model/session";
 
-/** Closed chats stay here so clicking a session card can paint without disk. */
 export const SESSION_LOAD_CACHE_LIMIT = 6;
 export const SESSION_LOAD_CACHE_MAX_BYTES = 12 * 1024 * 1024;
 
 const estimatedBytes = new WeakMap<object, number>();
 
-/** Conservative retained-size estimate without allocating a serialized copy. */
 export function estimateSessionCacheBytes(session: Session): number {
   return estimateRetainedBytes(session);
 }

@@ -61,7 +61,6 @@ describe("nextUnseenFinishedSessions", () => {
   });
 
   it("never marks sessions the user cannot look at", () => {
-    // An unseen session stays loaded until focused; a worker never is.
     expect(
       nextUnseenFinishedSessions({
         previousBusyIds: new Set(["lead", "worker"]),
@@ -98,7 +97,6 @@ describe("nextUnseenReplyCounts", () => {
       trackedIds: tracked,
     });
     expect(once).toEqual(new Map([["a", 1]]));
-    // Working again keeps the count; finishing adds to it.
     const working = nextUnseenReplyCounts({
       previousBusyIds: new Set(),
       busyIds: new Set(["a"]),

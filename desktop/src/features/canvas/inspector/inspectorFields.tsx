@@ -1,8 +1,3 @@
-// Reusable inspector field primitives: sections/rows, numeric fields with
-// drag-scrubbing and arithmetic input, select/text fields and a perceptual
-// color picker (OKHSV area, hue/alpha sliders, Hex/RGB/HSL/OKLCH fields,
-// optional eyedropper).
-
 import {
   useEffect,
   useRef,
@@ -59,7 +54,6 @@ export function InspectorSection({
   children: ReactNode;
   action?: ReactNode;
   testId?: string;
-  /** Nothing set yet: the header is dimmed and clicking it adds a default value. */
   dimmed?: boolean;
   disabled?: boolean;
   onAdd?(): void;
@@ -192,10 +186,6 @@ export function CheckboxField({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Numeric field
-// ---------------------------------------------------------------------------
-
 export interface NumericFieldProps {
   label: string;
   property: string;
@@ -220,8 +210,8 @@ export function NumericField({
   const limits = numericLimitsFor(property);
   const display = value.kind === "single" ? value.value : "";
   const [draft, setDraft] = useState<string | null>(null);
-  // Mirrors `draft` synchronously so Enter/Escape followed by blur commit (or
-  // cancel) exactly once before React re-renders.
+  // EXTERNAL(React): In React, state updates are deferred until re-render while DOM blur fires
+  // synchronously on Enter/Escape, so a ref is needed to avoid stale/double commits in onBlur.
   const draftRef = useRef<string | null>(null);
   const [scrub, setScrub] = useState<{ value: number; unit: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -290,7 +280,6 @@ export function NumericField({
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
-      // ignore
     }
   };
 
@@ -318,7 +307,6 @@ export function NumericField({
     try {
       event.currentTarget.releasePointerCapture(event.pointerId);
     } catch {
-      // ignore
     }
     setScrub(null);
     if (!state.moved) return;
@@ -379,10 +367,6 @@ export function NumericField({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Select field
-// ---------------------------------------------------------------------------
-
 export interface SelectOption {
   value: string;
   label: string;
@@ -440,10 +424,6 @@ export function SelectField({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Text field
-// ---------------------------------------------------------------------------
-
 export function TextField({
   label,
   property,
@@ -465,8 +445,8 @@ export function TextField({
 }) {
   const display = value.kind === "single" ? value.value : "";
   const [draft, setDraft] = useState<string | null>(null);
-  // Mirrors `draft` synchronously so Enter/Escape followed by blur commits
-  // (or cancels) exactly once before React re-renders.
+  // EXTERNAL(React): In React, state updates are deferred until re-render while DOM blur fires
+  // synchronously on Enter/Escape, so a ref is needed to avoid stale/double commits in onBlur.
   const draftRef = useRef<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const writeDraft = (next: string | null) => {
@@ -531,10 +511,6 @@ export function TextField({
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Color field + picker popover
-// ---------------------------------------------------------------------------
 
 export interface ColorFieldProps {
   label: string;
@@ -794,7 +770,8 @@ export function ColorPickerPopover({
 
   const hexDraftSync = formatHex(color, color.a < 0.999);
   const [hexDraft, setHexDraft] = useState<string | null>(null);
-  // Mirrors `hexDraft` synchronously so Enter/Escape + blur commit once.
+  // EXTERNAL(React): In React, state updates are deferred until re-render while DOM blur fires
+  // synchronously on Enter/Escape, so a ref is needed to avoid stale/double commits in onBlur.
   const hexDraftRef = useRef<string | null>(null);
   const hexInputRef = useRef<HTMLInputElement>(null);
   const writeHexDraft = (next: string | null) => {
@@ -843,7 +820,6 @@ export function ColorPickerPopover({
       applyColor(next);
       commit(next);
     } catch {
-      // User cancelled the eyedropper.
     }
   };
 
@@ -868,7 +844,6 @@ export function ColorPickerPopover({
           try {
             event.currentTarget.setPointerCapture(event.pointerId);
           } catch {
-            // ignore
           }
           updateFromArea(event.clientX, event.clientY);
         }}
@@ -882,7 +857,6 @@ export function ColorPickerPopover({
           try {
             event.currentTarget.releasePointerCapture(event.pointerId);
           } catch {
-            // ignore
           }
           updateFromArea(event.clientX, event.clientY);
           commit(colorRef.current);

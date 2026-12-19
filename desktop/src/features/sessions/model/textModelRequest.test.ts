@@ -91,8 +91,6 @@ describe("fastTextModelRequest", () => {
         name: "Claude Haiku 4.5",
       }),
     ]);
-    // Same provider + same family beats both a same-provider model of another
-    // family and a same-family model from another provider.
     expect(
       fastTextModelRequest({
         harness: "opencode",
@@ -301,7 +299,9 @@ describe("defaultTextModelId", () => {
     expect(defaultTextModelId("claude")).toBe("claude-haiku-4-5");
     expect(defaultTextModelId("cursor")).toBe("composer-2.5");
     expect(defaultTextModelId("grok")).toBe("grok-4.6");
-    expect(defaultTextModelId("opencode")).toBe("deepseek-v4-flash");
+    expect(defaultTextModelId("opencode")).toBe(
+      "opencode/deepseek-v4.1-flash-free",
+    );
     expect(defaultTextModelId("codex")).toBeUndefined();
     expect(defaultTextModelId("pi")).toBeUndefined();
   });

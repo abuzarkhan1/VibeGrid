@@ -308,7 +308,6 @@ describe("codex live turn sequence", () => {
         turnId,
         tokenUsage: { last, total: { totalTokens }, modelContextWindow: null },
       });
-    // A reading replayed from an earlier turn stays out of this one.
     usage(
       { totalTokens: 550, inputTokens: 500, outputTokens: 50 },
       550,
@@ -742,7 +741,6 @@ describe("codex live turn sequence", () => {
     for (const delta of chunks) {
       notify("item/agentMessage/delta", { itemId: "final", delta });
     }
-    // A repeated completion must also be harmless.
     for (let i = 0; i < 2; i++) {
       notify("item/completed", {
         item: { id: "final", type: "agentMessage", text: answer },
@@ -779,7 +777,6 @@ describe("codex live turn sequence", () => {
     }
     complete("first", "Earlier commentary.\n\n");
     complete("second", "very very good.");
-    // The same text in a different item is real new output.
     complete("third", "Earlier commentary.\n\n");
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
@@ -2716,7 +2713,6 @@ describe("codex subagents", () => {
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
 
-    // The spawn is named from its brief, not from the tool that made it.
     expect(
       events.some(
         (event) =>
@@ -2772,8 +2768,6 @@ describe("codex subagents", () => {
     notify("thread/started", {
       thread: { id: "thr_child", model: "gpt-5.6-sol" },
     });
-    // Codex streams the child's first calls before the spawn item reports
-    // which thread it created.
     notify("item/started", {
       threadId: "thr_child",
       item: {
@@ -2825,7 +2819,6 @@ describe("codex subagents", () => {
         agentsStates: { thr_child: { status: "running" } },
       },
     });
-    // The same agent, described again by the older item type.
     notify("item/completed", {
       threadId: "thr_1",
       item: {
@@ -2844,7 +2837,6 @@ describe("codex subagents", () => {
         (event.type === "tool.started" || event.type === "tool.updated") &&
         event.kind === "agent",
     );
-    // One row, however many times its state is reported.
     expect([...new Set(rows.map((row) => row.callId))]).toEqual(["collab_1"]);
   });
 
@@ -2893,8 +2885,6 @@ describe("codex subagents", () => {
       agentsStates: { thr_child: { status: "running" } },
     };
     notify("item/started", { threadId: "thr_1", item: spawn });
-    // The spawn call itself returns almost immediately. The agent it started
-    // has not finished, so the row must not settle here.
     notify("item/completed", {
       threadId: "thr_1",
       item: { ...spawn, status: "completed" },
@@ -2906,7 +2896,6 @@ describe("codex subagents", () => {
       true,
     );
 
-    // Waiting on the agent is where Codex reports what became of it.
     notify("item/completed", {
       threadId: "thr_1",
       item: {
@@ -2943,7 +2932,6 @@ describe("codex subagents", () => {
         agentsStates: { thr_child: { status: "running" } },
       },
     });
-    // Codex never reports a closing state for this child.
     notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
     await turn;
 

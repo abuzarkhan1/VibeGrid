@@ -1,4 +1,3 @@
-//! Inbox attachment fetching, preserving the original host and redirect policy.
 use std::io::Read;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -42,12 +41,12 @@ pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
                 request = request.set("Authorization", &format!("Bearer {token}"));
             }
         }
-        // ureq with redirects(0) returns 3xx as Ok, not Err(Status).
+        // EXTERNAL(ureq): With `redirects(0)` configured, `ureq` returns HTTP 3xx responses as
+        // `Ok(response)` rather than `Err(ureq::Error::Status)`.
         let response = match request.call() {
             Ok(response) => response,
             Err(ureq::Error::Status(status, response)) if is_redirect(status) => response,
             Err(ureq::Error::Status(401, _)) if token.is_some() => {
-                // The token the CLI held is refused; re-read it next time.
                 forget_github_token();
                 return Err(
                     "GitHub would not accept the saved sign-in for this image. Run `gh auth login` if it keeps failing."
@@ -218,7 +217,6 @@ fn is_github_attachment_path(path: &str) -> bool {
     if path.starts_with("/user-attachments/") {
         return true;
     }
-    // /owner/repo/assets/<user-id>/<uuid>
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
     parts.len() >= 4 && parts[2] == "assets" && parts[3].bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -244,7 +242,8 @@ fn is_github_asset_s3(host: &str) -> bool {
 }
 
 fn github_auth_host(host: &str) -> bool {
-    // JWT-signed githubusercontent URLs reject an extra Authorization header.
+    // EXTERNAL(GitHub CDN): JWT-signed `githubusercontent` URLs reject requests that include an
+    // extra `Authorization` header.
     is_github_site(host)
 }
 
@@ -259,12 +258,6 @@ fn path_has_dotdot(path: &str) -> bool {
     })
 }
 
-/// The GitHub token the CLI holds, cached for a few minutes.
-///
-/// Every avatar and attachment goes through here, and each call otherwise costs
-/// a process spawn. The cache is short because a token can be revoked or rotated
-/// from outside the app: five minutes of staleness is the price of not spawning
-/// `gh` once per image. A 401 clears it, so a revoked token is re-read at once.
 fn github_auth_token() -> Option<String> {
     if let Some(cached) = cached_github_token(SystemTime::now()) {
         return cached;
@@ -275,7 +268,6 @@ fn github_auth_token() -> Option<String> {
     token
 }
 
-/// How long a token read is reused.
 const GITHUB_TOKEN_TTL: Duration = Duration::from_secs(5 * 60);
 
 static GITHUB_TOKEN: Mutex<Option<(Option<String>, SystemTime)>> = Mutex::new(None);
@@ -293,14 +285,12 @@ fn store_github_token(token: Option<String>, now: SystemTime) {
     }
 }
 
-/// Forget the cached token, so the next fetch reads the CLI's current one.
 pub(crate) fn forget_github_token() {
     if let Ok(mut slot) = GITHUB_TOKEN.lock() {
         *slot = None;
     }
 }
 
-/// Decode bounded image bytes before handing them to the native image cache.
 pub fn png(url: &str) -> Result<Vec<u8>, String> {
     let bytes = fetch(url)?;
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -314,7 +304,6 @@ pub fn png(url: &str) -> Result<Vec<u8>, String> {
     let image = reader
         .decode()
         .map_err(|_| "Unsupported image".to_string())?;
-    // Keep document images clear at 2x display scale without retaining huge bitmaps.
     crate::project_appearance::png_bytes(image.thumbnail(2304, 1792).into_rgba8())
 }
 
@@ -399,11 +388,8 @@ mod token_cache_tests {
             cached_github_token(now + Duration::from_secs(60)),
             Some(Some("ghp_example".into()))
         );
-        // Past the window the next call re-reads the CLI.
         assert_eq!(cached_github_token(now + Duration::from_secs(301)), None);
 
-        // A remembered absence is cached too, so a signed-out CLI is not
-        // spawned once per image either.
         store_github_token(None, now);
         assert_eq!(cached_github_token(now), Some(None));
 

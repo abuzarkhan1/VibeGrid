@@ -1,6 +1,5 @@
 export type ExternalState = "waiting" | "paired" | "expired" | "revoked";
 
-/** The IPC shape; credential material never appears in it. */
 export type ExternalIntegration = {
   id: string;
   name: string;
@@ -13,7 +12,6 @@ export type ExternalIntegration = {
   lastUsedAt: number | null;
 };
 
-/** Field names follow the host's audit record, which is stored verbatim. */
 export type ExternalAuditEntry = {
   at: number;
   integration_id: string;

@@ -38,8 +38,6 @@ function fixture(badChecksum = false) {
     ? "0".repeat(64)
     : createHash("sha256").update(readFileSync(archive)).digest("hex");
   writeFileSync(join(dir, "checksum"), `${checksum}  package.tar.gz\n`);
-  // A local download fixture: run the real installer shell, without network or
-  // a user service. Never change the test runner's HOME or installed services.
   writeFileSync(
     join(bin, "curl"),
     `#!/bin/sh\nfor arg do previous="$last"; last="$arg"; done\ncase "$previous" in -o) ;; *) exit 1 ;; esac\ncase "$last" in */checksum) cp "$VIBEGRID_TEST_CHECKSUM" "$last" ;; *) cp "$VIBEGRID_TEST_ARCHIVE" "$last" ;; esac\nprintf 'download\\n' >> "$VIBEGRID_TEST_DOWNLOADS"\n`,

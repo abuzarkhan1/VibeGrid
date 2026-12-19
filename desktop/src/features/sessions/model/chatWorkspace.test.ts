@@ -50,9 +50,6 @@ describe("chatWorkspaceCwd", () => {
 
 describe("a chat on another computer", () => {
   it("never gets a folder on this machine", async () => {
-    // The remote tab store binds a tab to a host session; that session runs on
-    // the machine that owns it, so a local chat folder would be a path nothing
-    // over there can read.
     localStorage.setItem(
       "vibegrid.remote-tabs.v2",
       JSON.stringify({ "tab-1": "remote-session-1" }),

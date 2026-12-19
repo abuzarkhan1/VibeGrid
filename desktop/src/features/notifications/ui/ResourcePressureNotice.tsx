@@ -36,13 +36,10 @@ type Props = {
   onStopAgent: (id: string) => void | Promise<unknown>;
   onStopSession: (id: string) => void | Promise<unknown>;
   onPressureChange?: (active: boolean) => void;
-  /** The footer's slot. Without one, monitoring continues without a notice. */
   chipHost?: HTMLElement | null;
-  /** Pill-shaped chip, for the inset layout's footer. */
   insetChip?: boolean;
 };
 
-/** Local subscriptions keep resource sampling out of the workspace render loop. */
 export function ResourcePressureNotice({
   sessions,
   onStopAgent,
@@ -126,7 +123,6 @@ export function ResourcePressureNotice({
       try {
         const rows = await invoke<OwnedProcess[]>("resource_processes");
         if (alive) {
-          // Keep controls under the pointer while CPU usage changes between polls.
           setProcesses((previous) => {
             const remaining = new Map(rows.map((row) => [row.identity, row]));
             const ordered: OwnedProcess[] = [];

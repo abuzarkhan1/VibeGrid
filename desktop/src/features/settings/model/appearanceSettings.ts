@@ -1,9 +1,3 @@
-// FILE: model/appearanceSettings.ts
-// Purpose: The appearance section's state, lifted out of its page: the shell and
-//          the page both need it, so it cannot live in either one.
-// Layer: Settings model
-// Exports: useAppearanceSettings, AppearanceSettings
-
 import { defaultStyle, updateWorkspaceStyle } from "./workspaceStyle";
 import {
   useCallback,

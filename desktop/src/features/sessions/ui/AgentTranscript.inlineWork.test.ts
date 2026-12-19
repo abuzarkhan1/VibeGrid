@@ -45,7 +45,6 @@ beforeEach(() => {
   );
   container = document.createElement("div");
   document.body.append(container);
-  // Exercise the shipped visibility rule with the real Markdown reveal.
   resultStyles = document.createElement("style");
   resultStyles.textContent = [
     ...readFileSync("src/styles/index.css", "utf8").matchAll(
@@ -188,7 +187,6 @@ it("shows launched sessions as cards with live status, only in their turn", () =
       .closest("[data-transcript-turn]")
       ?.getAttribute("data-transcript-turn"),
   ).toBe("user");
-  // The live title, its state and project; the rail no longer lists them.
   expect(cards.map((card) => card.dataset.state)).toEqual(["working", "done"]);
   expect(cards[0].textContent).toContain("Review #42");
   expect(cards[0].textContent).toContain("web");
@@ -234,8 +232,6 @@ it("keeps launched sessions under the reply that started them when the Mono repo
     },
     tool("start"),
     { id: "started", role: "assistant", text: "Both are running." },
-    // The app's hidden prompt when the session finishes; the Mono's report
-    // back joins the same message.
     {
       id: "completion",
       role: "user",
@@ -294,7 +290,6 @@ it("keeps launched session cards in place while the Mono's report back arrives",
   const props = { onOpenSession: vi.fn(), agentName: "MonoCrab" };
   const cards = () => container.querySelector("[data-launched-sessions]");
 
-  // While the reply streams, the cards wait under it.
   render([user, tool("start"), { ...started, streaming: true }], {
     ...props,
     busy: true,
@@ -304,8 +299,6 @@ it("keeps launched session cards in place while the Mono's report back arrives",
   const shown = cards();
   expect(shown).not.toBeNull();
 
-  // The session finishing reopens the same message: the cards stay put
-  // through the hidden prompt, the Mono's work and its report.
   const reopened = [{ ...user, durationMs: 2000 }, tool("start"), started];
   render([...reopened, completion], { ...props, busy: true });
   expect(cards()).toBe(shown);
@@ -365,7 +358,6 @@ it("shows reused sessions in the requesting Mono after its handoff reply, before
       cwd: "/repo/example-project",
       sessions: launches,
     }),
-    // This prose splits the listing and sends into separate folded groups.
     {
       id: "assigning",
       role: "assistant",
@@ -451,7 +443,6 @@ it("waits for the final reply's reveal, then shows its artifact before the actio
   render([user, tool("call", "in_progress")], { ...actions, busy: true });
   expect(container.querySelector("[data-turn-actions]")).toBeNull();
   expect(container.querySelector("[data-artifact-results]")).toBeNull();
-  // Session cards wait for the reply, so it never lands above them.
   expect(container.querySelector("[data-launched-sessions]")).toBeNull();
   expect(
     container.querySelector('[data-mono-work] [aria-label="Show activity"]'),
@@ -463,7 +454,6 @@ it("waits for the final reply's reveal, then shows its artifact before the actio
     text: "Started your reviewer.",
     streaming: true,
   };
-  // The reply and completion can arrive together after the artifact was saved.
   render([user, tool("call"), { ...reply, text: "" }], {
     ...actions,
     busy: true,
@@ -497,8 +487,8 @@ it("waits for the final reply's reveal, then shows its artifact before the actio
   expect(getComputedStyle(cards).display).toBe("none");
   act(() => vi.advanceTimersByTime(WORD_FADE_MS));
   expect(container.querySelector(".word-fading")).toBeNull();
-  // happy-dom caches :has matches after descendant changes; evaluate the
-  // finished DOM afresh to check the shipped rule after the fade ends.
+  // EXTERNAL(happy-dom): happy-dom caches CSS :has() selector matches across descendant DOM
+  // mutations, requiring cloning the node to re-evaluate the rule cleanly.
   const finished = cards.parentElement!.cloneNode(true) as HTMLElement;
   document.body.append(finished);
   expect(
@@ -513,7 +503,6 @@ it("waits for the final reply's reveal, then shows its artifact before the actio
     getComputedStyle(finished.querySelector("[data-turn-actions]")!).display,
   ).not.toBe("none");
   finished.remove();
-  // Reply, then its sessions, then its artifacts.
   expect(
     answer.compareDocumentPosition(sessions) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
@@ -925,7 +914,6 @@ it("stacks the next message onto one the Mono only reacted to", () => {
     "thanks",
   ]);
   expect(container.querySelector('[data-mono-reaction="😊"]')).not.toBeNull();
-  // It opens a turn, but sits as close as a message sent mid-turn.
   expect(
     container
       .querySelector('[data-prompt-anchor="next"]')!

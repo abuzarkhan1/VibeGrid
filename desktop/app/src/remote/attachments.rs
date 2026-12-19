@@ -1,5 +1,3 @@
-//! Session-scoped attachment previews. A host attachment path is never a
-//! desktop filesystem path, even when both machines happen to use `/Users`.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
@@ -51,8 +49,6 @@ pub fn attachment_source_size(value: &str) -> Option<usize> {
     parse_source(value).map(|source| source.size)
 }
 
-/// Apply to a projection clone, retaining the host's original sync snapshot.
-/// Invalid attachment references lose their host path as well.
 pub fn qualify_snapshot(snapshot: &mut Value, environment: &str, session_id: &str) {
     if let Some(blocks) = snapshot["session"]["blocks"].as_array_mut() {
         for block in blocks {
@@ -65,8 +61,6 @@ pub fn qualify_snapshot(snapshot: &mut Value, environment: &str, session_id: &st
             if let Some(files) = block["attachments"].as_array_mut() {
                 for file in files {
                     if file["data"].as_str().is_some_and(is_attachment_source) {
-                        // Only this desktop creates transport source URIs.
-                        // Embedded host data remains ordinary base64 content.
                         if let Some(object) = file.as_object_mut() {
                             object.remove("data");
                         }

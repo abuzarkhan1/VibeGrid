@@ -54,7 +54,9 @@ export function floatingVibeRoster(
     : [];
 }
 
-/** Blob URLs belong to their webview; send attachment bytes/paths instead. */
+// EXTERNAL(WebView): Blob URLs are scoped to the originating webview document and cannot be
+// resolved across separate floating window webviews, so attachments must be passed as bytes or
+// file paths.
 export function floatingVibeSession(session: Session): Session {
   return {
     ...session,
@@ -101,11 +103,9 @@ export type FloatingVibeHost = {
   openFile(path: string): void | Promise<void>;
   openArtifact?(monoId: string, id: string): void | Promise<void>;
   resume(sessionId: string): void;
-  /** Add a Mono and show it in place of the chat that asked. */
   create?(fromMonoId: string): Promise<void>;
 };
 
-/** Preparation may await disk; recheck the receipt before mutating a session. */
 export async function deliverFloatingVibeRequest(
   request: FloatingVibeRequest,
   host: FloatingVibeHost,

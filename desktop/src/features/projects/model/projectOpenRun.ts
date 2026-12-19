@@ -15,20 +15,9 @@ export type ProjectOpenStep =
       path: string;
       session: Session;
       tab: WorkspaceTab;
-      /** Tab the new one sits beside: the one created before it in this run. */
       besideTabId?: string;
     };
 
-/**
- * What opening a set of folders should do, decided in one pass.
- *
- * Every step is planned against the workspace snapshot *plus* what earlier
- * steps in the same run already produced, so the caller can commit the whole
- * run in a single state transition. Deciding per folder from refs instead would
- * plan each against state React has not rendered yet: the same blank session
- * reused twice, duplicate tabs for a project already open, and tabs all
- * inserted beside the same anchor.
- */
 export function planProjectOpenRun({
   memory,
   tabs,
@@ -77,8 +66,6 @@ export function planProjectOpenRun({
       });
       continue;
     }
-    // Only the first folder can take the blank session; the rest would
-    // otherwise overwrite it in turn.
     if (decision.action === "reuse-blank" && !blankReused) {
       blankReused = true;
       steps.push({

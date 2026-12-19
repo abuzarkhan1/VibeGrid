@@ -55,14 +55,8 @@ import {
   usePrStatus,
 } from "../../source-control/ui/GitChangesPanel";
 
-/** One session file, with its path inside the repository that holds it. */
 export type VibeProjectFile = { file: CheckpointFile; relative: string };
 
-/**
- * Live Git status for a project a Mono touched. It opens on the last status
- * read for that checkout, here or in the project's Changes panel, and
- * refreshes behind it.
- */
 export function useProjectIndex(root: string | undefined): {
   index: GitDiffIndex | null;
   reload: () => void;
@@ -120,10 +114,6 @@ function fail(error: unknown) {
   window.alert(error instanceof Error ? error.message : String(error));
 }
 
-/**
- * Commit a Mono's work in one project. Staging goes through the Git index,
- * so it matches what the project's own Changes panel shows.
- */
 export function VibeProjectCommit({
   sessionId,
   cwd,
@@ -135,14 +125,12 @@ export function VibeProjectCommit({
   onOpenFile,
 }: {
   sessionId: string;
-  /** The session's checkpoint folder, which owns `file.relative`. */
   cwd: string;
   root: string;
   files: VibeProjectFile[];
   index: GitDiffIndex | null;
   reloadIndex: () => void;
   textHarness?: HarnessId;
-  /** The file, opened with its changes over the list. */
   onOpenFile: (path: string) => void;
 }) {
   const { pr, reload: reloadPr } = usePrStatus(root, index?.branch);
@@ -176,8 +164,6 @@ export function VibeProjectCommit({
     const el = messageRef.current;
     if (!el) return;
     el.style.height = "auto";
-    // The tab mounts hidden, where nothing has a height; leave it at its
-    // natural size until it can be measured.
     if (el.scrollHeight === 0) return;
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [message]);
@@ -185,7 +171,6 @@ export function VibeProjectCommit({
   useEffect(() => () => generateAbortRef.current?.abort(), []);
 
   const changed = index?.files ?? [];
-  // The Git index itself, as in the project's Changes panel.
   const staged = changed.filter((file) => file.staged);
   const unstaged = changed.filter((file) => file.unstaged);
   const hasRemote = Boolean(index?.remote);
@@ -360,7 +345,6 @@ export function VibeProjectCommit({
       return;
     }
     setBusy(createPr ? "pr" : "commit");
-    // Only files committed whole leave the session's review.
     const committed = files.filter((entry) =>
       staged.some(
         (file) => file.relative === entry.relative && !file.unstaged,
@@ -368,7 +352,6 @@ export function VibeProjectCommit({
     );
     try {
       await gitCommit(root, message, false);
-      // Committed work is accepted work: clear it from the session's review.
       for (const entry of committed) {
         await keepSessionChanges(sessionId, cwd, entry.file.relative);
       }

@@ -1,12 +1,9 @@
-//! Read the same model choices and remembered controls used by newSession.
 use super::DesktopPreferences;
 use crate::agent::Settings;
 use serde_json::Value;
 use std::collections::HashMap;
 
 impl DesktopPreferences {
-    /// Defaults for a new conversation of the already selected provider.
-    /// Stored conversations retain their own model and control values.
     pub fn session_defaults(&self, provider: &str, cwd: &str) -> Option<Settings> {
         if !self.is_available() {
             return None;
@@ -41,8 +38,6 @@ impl DesktopPreferences {
             .into_iter()
             .flatten()
             .filter_map(|(key, value)| value.as_str().map(|value| (key.clone(), value.to_owned())))
-            // lastModelSettings remembers every provider's controls together.
-            // newSession merges only controls defined by the chosen provider.
             .filter(|(key, value)| match provider {
                 "codex" => matches!(key.as_str(), "reasoningEffort" | "serviceTier"),
                 "claude" => {

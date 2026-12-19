@@ -30,8 +30,6 @@ export function CommitDiff({ cwd, sha, visible = true }: Props) {
   const [diffs, setDiffs] = useState<Map<string, LoadedDiff>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const loadedScope = useRef("");
-  // Commit hashes are immutable. Tab visibility must not refetch or reparse
-  // an already-complete review; interrupted loads can resume cached files.
   const completedScope = useRef("");
   const diffsRef = useRef(diffs);
   diffsRef.current = diffs;

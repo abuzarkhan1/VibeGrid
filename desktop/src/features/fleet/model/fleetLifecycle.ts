@@ -28,7 +28,6 @@ export function fleetStatusCounts(
   return counts;
 }
 
-/** Tab-strip summary derived from the managed sessions currently in the tab. */
 export function fleetBadge(
   state: Pick<FleetState, "config" | "panes" | "phase">,
 ): string {

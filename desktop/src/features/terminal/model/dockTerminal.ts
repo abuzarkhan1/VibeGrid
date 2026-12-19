@@ -85,7 +85,6 @@ export function saveDockTerminals(
     byProject[normalizeProjectPath(projectPath)] = state;
     localStorage.setItem(DOCK_TERMINALS_KEY, JSON.stringify(byProject));
   } catch {
-    // private mode / quota
   }
 }
 

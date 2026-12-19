@@ -93,7 +93,6 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     expect(scroller.scrollTop).toBe(100);
     expect(remember).toHaveBeenCalledWith(scroller);
 
-    // A native clamp after resize delivery must not become the new bookmark.
     scroller.scrollTop = 30;
     scroller.dispatchEvent(new Event("scroll"));
     act(() => {
@@ -101,8 +100,6 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     });
     expect(scroller.scrollTop).toBe(100);
 
-    // A queued correction from another layout observer is not new user
-    // input and must not replace the character retained across a divider drag.
     scroller.scrollTop = 130;
     adjustments.current = scroller.scrollTop;
     scroller.dispatchEvent(new Event("scroll"));
@@ -112,8 +109,6 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     act(() => resize([], {} as ResizeObserver));
     expect(scroller.scrollTop).toBe(100);
 
-    // A closing pane briefly applies the final layout before its slide starts.
-    // The resulting native clamp must not replace the bookmarked character.
     const endTransition = beginLayoutTransition();
     try {
       scroller.scrollTop = 50;
@@ -133,8 +128,6 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     act(() => resize([], {} as ResizeObserver));
     expect(scroller.scrollTop).toBe(100);
 
-    // Momentum continues after the original wheel event's quiet period.
-    // Each scroll must update the reader's glyph until the gesture settles.
     scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: 40 }));
     for (const [time, movement] of [
       [0, 20],
@@ -153,15 +146,11 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     act(() => resize([], {} as ResizeObserver));
     expect(scroller.scrollTop).toBe(240);
 
-    // A native scroll can reach the main thread after the input's quiet
-    // window, even when the wheel's animation frame has already run.
     now = 1000;
     scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: 40 }));
     act(() => {
       while (frames.length) frames.shift()!(now);
     });
-    // The motion hook hands its visual offset to native scrolling first.
-    // That programmatic event must not consume the pending wheel input.
     scroller.scrollTop = 250;
     adjustments.current = scroller.scrollTop;
     scroller.dispatchEvent(new Event("scroll"));
@@ -179,8 +168,6 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     act(() => resize([], {} as ResizeObserver));
     expect(scroller.scrollTop).toBe(380);
 
-    // Streamed layout can change just after scrolling stops. Recent input
-    // alone must not discard the bookmark while the offset is stationary.
     now = 2000;
     scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
     act(() => {
@@ -190,8 +177,6 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     act(() => resize([], {} as ResizeObserver));
     expect(scroller.scrollTop).toBe(420);
 
-    // Reattaching a cached transcript restores a native offset before the
-    // resize observer restores the reader's glyph. Ignore that queued event.
     merged = false;
     caretOffset = 11;
     act(() => root.render(createElement(Probe, { visible: false })));
@@ -204,8 +189,6 @@ it("keeps the reader's character through scrolling, reflow, and cached tab retur
     act(() => resize([], {} as ResizeObserver));
     expect(scroller.scrollTop).toBe(420);
 
-    // Word-fade cleanup can merge text into a surviving node. That node's old
-    // offset now names a different glyph even though it is still connected.
     caretOffset = 3;
     const prefix = document.createTextNode("Earlier ");
     text.parentNode!.insertBefore(prefix, text);

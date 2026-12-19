@@ -1,13 +1,3 @@
-// FILE: remoteCapabilities.ts
-// Purpose: The one place a desktop asks "can the computer on the other end do
-//          this?". The host advertises its capabilities in the handshake; this
-//          module names them, says which the desktop cannot work without, and
-//          turns a missing one into the sentence a person reads. A feature that
-//          reaches a host without its capability is refused here, before a
-//          request fails halfway and leaves the user guessing.
-// Layer: Connections model (pure)
-
-/** Environment variables and names a host may advertise. */
 export const HOST_CAPABILITY = {
   sessions: "sessions",
   projectsBrowse: "projects.browse",
@@ -40,28 +30,18 @@ export const HOST_CAPABILITY = {
   plan: "sessions.plan",
   projectFolders: "projects.additionalFolders",
   tunnelV2: "tunnel.v2",
-  /** The host verifies a per-request proof from a device key. */
   deviceProof: "auth.deviceProof",
-  /** The host can list the devices allowed to reach it, and revoke one. */
   devicesManage: "devices.manage",
-  /** The host issues a short-lived session credential in exchange for the
-   * device's own. */
   sessionCredential: "auth.sessionCredential",
 } as const;
 
 export type HostCapability =
   (typeof HOST_CAPABILITY)[keyof typeof HOST_CAPABILITY];
 
-/**
- * Without these a connected computer is not usable at all, so the desktop says
- * "update the host" instead of showing a shell that cannot load. Everything
- * else is optional: a feature is hidden or refused, and the rest keeps working.
- */
 export const REQUIRED_HOST_CAPABILITIES: readonly HostCapability[] = [
   HOST_CAPABILITY.sessions,
 ];
 
-/** What a connected computer is missing, in the order a person reads it. */
 export const HOST_CAPABILITY_LABEL: Partial<Record<HostCapability, string>> = {
   [HOST_CAPABILITY.removeEmptyProject]: "removing a project from the sidebar",
   [HOST_CAPABILITY.hostSettings]: "editing that computer's settings",
@@ -76,7 +56,6 @@ export const HOST_CAPABILITY_LABEL: Partial<Record<HostCapability, string>> = {
 
 type CapabilityHolder = { capabilities?: readonly string[] } | undefined;
 
-/** Whether that computer advertised the capability. Unknown counts as no. */
 export function hostSupports(
   host: CapabilityHolder,
   capability: HostCapability,
@@ -84,11 +63,6 @@ export function hostSupports(
   return host?.capabilities?.includes(capability) ?? false;
 }
 
-/**
- * Why a feature is unavailable on that computer, or null when it is available.
- * `action` tells the surface which recovery to offer: the user cannot fix a
- * missing capability on this computer, only by updating or reconnecting.
- */
 export function hostCapabilityIssue(
   host: CapabilityHolder,
   capability: HostCapability,
@@ -108,11 +82,6 @@ export function hostCapabilityIssue(
   };
 }
 
-/**
- * The single sentence a connections row shows for an out-of-date host, or null
- * when it advertises everything the row needs. Replaces per-row lists of
- * capabilities with one decision.
- */
 export function hostUpdateHint(
   host: CapabilityHolder,
   needed: readonly HostCapability[] = [
@@ -130,7 +99,6 @@ export function hostUpdateHint(
     : `Connected · host update needed for ${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
 }
 
-/** Whether the host is too old to be usable at all (not merely out of date). */
 export function hostMissingRequired(
   host: CapabilityHolder,
 ): HostCapability[] {

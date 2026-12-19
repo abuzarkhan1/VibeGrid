@@ -129,7 +129,6 @@ export type HeatmapMetric = "turns" | "input" | "output" | "cached" | "total";
 export type BreakdownGroup = "provider" | "model" | "day" | "week" | "month";
 export type TopKind = "sessions" | "projects";
 
-/** Rust buckets local dates with a minutes-east-of-UTC offset. */
 export function localTzOffsetMinutes(date = new Date()): number {
   const inverted = date.getTimezoneOffset();
   return Number.isFinite(inverted) ? -inverted : 0;
@@ -200,7 +199,6 @@ export function usageClearHistory(): Promise<number> {
   return invoke("usage_clear_history");
 }
 
-/** Deduped, retention-pruned samples for the quota trend. */
 export function quotaRecordSnapshots(
   snapshots: QuotaSnapshotInput[],
 ): Promise<number> {

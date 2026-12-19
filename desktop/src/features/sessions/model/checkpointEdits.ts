@@ -2,7 +2,6 @@ import { isEditTool } from "../../../integrations/harness/core/preview";
 import { CONTINUE_PROMPT } from "./inFlight";
 import type { Block } from "./session";
 
-/** Successful edits from the latest turn and its interrupted continuations. */
 export function sessionEditPaths(blocks: readonly Block[]): string[] {
   let start = 0;
   for (let index = blocks.length - 1; index >= 0; index--) {

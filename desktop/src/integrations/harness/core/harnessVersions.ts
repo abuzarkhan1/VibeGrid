@@ -3,11 +3,6 @@ import type { HarnessId } from "../../../features/sessions/model/session";
 
 type Probe = (harness: HarnessId) => Promise<string | undefined>;
 
-/**
- * One `--version` probe per harness per app run. Every split pane showing the
- * same agent reads the same entry, and a failed probe is remembered so an
- * unavailable CLI is not spawned again on each mount.
- */
 export function createHarnessVersionCache(probe: Probe) {
   const versions = new Map<HarnessId, string>();
   const unavailable = new Set<HarnessId>();

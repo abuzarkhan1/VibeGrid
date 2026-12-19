@@ -1,4 +1,3 @@
-//! Desktop metadata for automation-created sessions.
 use super::Store;
 use serde_json::Value;
 use std::collections::HashMap;

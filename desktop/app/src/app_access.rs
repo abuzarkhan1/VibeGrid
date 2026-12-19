@@ -1,5 +1,3 @@
-//! Shared project actions for ordinary Operator threads and resident Monos.
-//! Visibility and Mono-only capabilities belong to the caller, not launch JSON.
 use crate::{
     agent::{AccessMode, Settings},
     catalog::{Model, ModelControl},
@@ -69,7 +67,6 @@ pub fn receipt_key(caller: i64, request: &str) -> String {
     )
 }
 
-/// Advertise precisely the IDs and values accepted by launch_settings.
 pub fn model_controls(kind: Kind, model: &Model) -> Vec<ModelControl> {
     let mut controls = model.controls.clone();
     if !model.efforts.is_empty() && !controls.iter().any(|c| is_effort(&c.id)) {
@@ -103,9 +100,6 @@ pub fn model_controls(kind: Kind, model: &Model) -> Vec<ModelControl> {
         }
     }
     if !model.tiers.is_empty() && !controls.iter().any(|c| c.id == "serviceTier") {
-        // VibeGrid's Speed trio: once the account's catalog advertises Ultrafast,
-        // the control is a Standard/Fast/Ultrafast speed choice. Fast appears
-        // only when the model advertises it; Standard is always kept.
         let ultrafast = model.tiers.iter().any(|(id, _)| id == "ultrafast");
         controls.push(ModelControl {
             id: "serviceTier".into(),
@@ -134,9 +128,6 @@ pub fn model_description(kind: Kind, model: &Model) -> Value {
         "defaultValue":c.current,
         "options":c.choices.iter().map(|(value,label)| {
             let mut option = json!({"value":value,"label":label});
-            // Speed tiers carry VibeGrid-style descriptions; catalog-provided
-            // descriptions need a Model schema extension, so use the locale
-            // fallbacks the web picker also ships.
             if c.id == "serviceTier" {
                 let description = crate::catalog::tier_fallback_description(value);
                 if !description.is_empty() {
@@ -148,7 +139,6 @@ pub fn model_description(kind: Kind, model: &Model) -> Value {
     })).collect::<Vec<_>>()})
 }
 
-/// Discovery runs on workers, independently of which provider views are open.
 pub fn models_catalog(profiles: Vec<(Kind, crate::accounts::Profile)>) -> Result<Value, String> {
     let jobs:Vec<_>=profiles.into_iter().map(|(kind,profile)|std::thread::spawn(move|| {
         let available=crate::provider::resolve(kind).is_some();
@@ -169,8 +159,6 @@ pub fn models_catalog(profiles: Vec<(Kind, crate::accounts::Profile)>) -> Result
     ]}))
 }
 
-/// Account choice is supplied by the caller; transports and credentials are never
-/// inherited from a Mono or an Operator grant into its child.
 pub fn launch_settings(
     input: &Value,
     source_provider: &str,
@@ -289,7 +277,6 @@ pub fn launch_settings(
     Ok(settings)
 }
 
-/// Runs on a worker. Only a listed, existing checkout may be selected.
 pub fn launch_checkout(
     input: &Value,
     project: &str,
@@ -344,7 +331,6 @@ fn capped(text: &str, max: usize) -> Value {
     let text = text.trim();
     json!({"text":text.chars().take(max).collect::<String>(),"truncated":text.chars().count()>max})
 }
-/// Tauri's prose-only exchanges, with canonical source block IDs as cursors.
 pub fn conversation_page(blocks: &[Value], input: &Value) -> Result<Value, String> {
     let limit = bounded(input, "limit", 3, 1, 3)?;
     let max = bounded(input, "maxChars", 1200, 200, 6000)?;
@@ -384,7 +370,6 @@ pub fn conversation_page(blocks: &[Value], input: &Value) -> Result<Value, Strin
     }).collect::<Vec<_>>(),"nextBefore":if start>0 {selected.first().map(|(b,_)|b["id"].clone())}else{None}}))
 }
 
-/// Notes use their actual persisted string IDs, including desktop-created notes.
 pub fn notes_action(
     store: &Store,
     caller: i64,

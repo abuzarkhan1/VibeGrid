@@ -37,7 +37,6 @@ const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.5;
 
 type Zoom = number | "fit";
-/** An image point that must stay under a client point after a zoom renders. */
 type ZoomAnchor = {
   imageX: number;
   imageY: number;
@@ -54,9 +53,6 @@ type LoadState =
   | { status: "unsupported"; size: number }
   | { status: "error"; message: string };
 
-/**
- * Read-only image and video previews, with a card for unreadable media.
- */
 export function BinaryFileView({ path, cwd, visible = true }: Props) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
@@ -73,8 +69,6 @@ export function BinaryFileView({ path, cwd, visible = true }: Props) {
           setState({ status: "pdf", bytes, size: bytes.byteLength });
           return;
         }
-        // Images are sniffed; videos receive only an explicit video MIME and
-        // are validated by the media decoder. Neither can become a document.
         const mime = videoMimeForPath(path) ?? sniffImageMime(bytes);
         if (!mime) {
           setState({ status: "unsupported", size: bytes.byteLength });
@@ -227,9 +221,9 @@ function VideoView({
   const releaseSource = useRef(0);
   useEffect(() => {
     const video = videoRef.current;
-    // A StrictMode replay runs this again straight after the cleanup. Keep the
-    // load in flight: aborting and restarting it in one task can leave Linux
-    // WebKit's media pipeline stalled without metadata or an error.
+    // EXTERNAL(WebKit): Aborting and restarting a video load in the same task (e.g., during a
+    // React StrictMode replay) can leave Linux WebKit's media pipeline stalled without metadata
+    // or an error.
     window.clearTimeout(releaseSource.current);
     if (video && !video.hasAttribute("src")) {
       video.src = url;
@@ -238,7 +232,6 @@ function VideoView({
     return () => {
       if (!video) return;
       video.pause();
-      // Free the decoder once the element is really gone.
       releaseSource.current = window.setTimeout(() => {
         video.removeAttribute("src");
         video.load();
@@ -333,7 +326,6 @@ function ImageView({
     setZoomState(next);
   }, []);
 
-  /** The rendered scale, including what "fit" works out to right now. */
   const currentScale = useCallback(() => {
     const value = zoomRef.current;
     if (value !== "fit") return value;
@@ -342,7 +334,6 @@ function ImageView({
     return image.getBoundingClientRect().width / image.naturalWidth;
   }, []);
 
-  // Zooms so the image point under (clientX, clientY) stays there.
   const zoomAt = useCallback(
     (next: number, clientX: number, clientY: number) => {
       const image = imageRef.current;
@@ -370,7 +361,6 @@ function ImageView({
     [zoomAt],
   );
 
-  // A pinch carries no position, so it zooms toward the last pointer spot.
   const zoomAtPointer = useCallback(
     (next: number) => {
       const pointer = pointerRef.current;
@@ -391,7 +381,6 @@ function ImageView({
     scroller.scrollTop += rect.top + anchor.imageY * zoom - anchor.clientY;
   }, [zoom]);
 
-  // Cmd/Ctrl+scroll zooms; a plain scroll still pans the scroller.
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
@@ -406,8 +395,6 @@ function ImageView({
     return () => scroller.removeEventListener("wheel", onWheel);
   }, [currentScale, zoomAt]);
 
-  // While the pointer is over the preview, pinches and the zoom keys act on
-  // the image instead of the app.
   useEffect(() => {
     if (!hovered) return;
     const release = claimTrackpadMagnify((delta) =>
@@ -473,8 +460,6 @@ function ImageView({
         ref={scrollerRef}
         className="grid min-h-0 flex-1 place-items-center overflow-auto overscroll-contain p-4"
         style={{
-          // A checkerboard so transparent PNGs read as transparent rather than
-          // as whatever the theme background happens to be.
           backgroundImage:
             "linear-gradient(45deg, rgba(128,128,128,0.10) 25%, transparent 25%, transparent 75%, rgba(128,128,128,0.10) 75%), linear-gradient(45deg, rgba(128,128,128,0.10) 25%, transparent 25%, transparent 75%, rgba(128,128,128,0.10) 75%)",
           backgroundSize: "16px 16px",

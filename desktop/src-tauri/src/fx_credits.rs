@@ -1,7 +1,3 @@
-//! fx reads its Vercel AI Gateway credits from the official REST endpoint.
-//! The gateway key is resolved in the host process and never reaches the
-//! webview.
-
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Read;

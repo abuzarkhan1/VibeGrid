@@ -1,6 +1,3 @@
-//! CLI agent PTYs run in a child process of their own, so closing the GUI only
-//! detaches the view. The worker listens on loopback and authenticates every
-//! request with a random token stored in the application's private data folder.
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -180,8 +177,6 @@ fn terminal(
     let (shell, args) = crate::pty::default_shell();
     let mut command = CommandBuilder::new(shell);
     command.args(args);
-    // A saved agent terminal starts a known command, so let the shell execute
-    // it directly instead of typing the line into an echoing interactive PTY.
     #[cfg(unix)]
     {
         command.arg("-i");
@@ -269,8 +264,6 @@ fn serve(stream: &mut TcpStream, token: &str, terminal: &Terminal) -> io::Result
     stream.set_nodelay(true)?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request: Request = read_message(&mut reader)?;
-    // An attached view may pause between reads while the UI is under load.
-    // Do not mistake that idle interval for an exited terminal.
     if matches!(request.action, Action::Read(_)) {
         stream.set_read_timeout(None)?;
     }
@@ -358,8 +351,6 @@ fn worker(root: &Path, id: &str) -> io::Result<()> {
         token: Uuid::new_v4().to_string(),
         cwd: launch.cwd.clone(),
     };
-    // Publish only after the shell can accept input. The lock remains held
-    // until the worker exits so concurrent app windows never launch it twice.
     let result = (|| {
         let (terminal, mut child) = terminal(launch)?;
         if let Err(error) = publish(&endpoint, &descriptor) {
@@ -673,8 +664,6 @@ impl Attachments {
                         }
                     }
                     Err(_) => {
-                        // A transient socket failure is not proof that the
-                        // worker exited. Reattach at the last delivered offset.
                         let mut recovered = None;
                         for _ in 0..3 {
                             if !view.active.load(Ordering::Acquire) {

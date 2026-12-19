@@ -1,9 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Performance budgets for Design Canvas. Budgets are generous multiples of the
-// measured numbers on a laptop so slow CI runners do not flake while real
-// regressions (accidental O(n^2) work, commits per pointer move) still fail.
-
 const LAYERS = 1000;
 const WORKS = 100;
 
@@ -28,7 +24,6 @@ test("renders, selects and drags a 1000-layer frame within budget", async ({
   await page.goto("/tests/browser/canvas-perf.html");
   await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toBeVisible();
 
-  // Paint: the shadow root holds the grid plus all 1000 cells.
   await expect
     .poll(
       () =>
@@ -47,7 +42,6 @@ test("renders, selects and drags a 1000-layer frame within budget", async ({
   console.log(`canvas perf: 1000-layer mount ${Math.round(mountMs)}ms`);
   expect(mountMs).toBeLessThan(8000);
 
-  // Layers panel: selecting the frame lists all 1000 rows.
   const panelStart = Date.now();
   await page.locator('[data-canvas-frame-row="frame-1"]').click();
   await expect(page.locator("[data-canvas-layer-row]")).toHaveCount(LAYERS + 1);
@@ -55,7 +49,6 @@ test("renders, selects and drags a 1000-layer frame within budget", async ({
   console.log(`canvas perf: 1000-row layers panel ${panelMs}ms`);
   expect(panelMs).toBeLessThan(5000);
 
-  // Drag: pointer moves update the live transform without React commits.
   const box = await page
     .locator('[data-canvas-frame-view="frame-1"]')
     .boundingBox();

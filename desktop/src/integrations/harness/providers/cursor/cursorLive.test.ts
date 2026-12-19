@@ -280,7 +280,6 @@ describe("cursor background subagents", () => {
           steps: [{ id: "late", kind: "message", text: "Late result" }],
         },
       ]);
-      // A stopped ACP client rejects its prompt; cancellation still receives a reply.
       if (action === "cancel") reply(promptId, { stopReason: "cancelled" });
       await turn.catch(() => undefined);
       await new Promise((done) => setTimeout(done, 5));
@@ -420,8 +419,6 @@ describe("cursor background subagents", () => {
         status: "in_progress",
       },
     });
-    // Failed with nothing to say, but the update still carries the call: the
-    // command is the title, not the reason it failed.
     notify("session/update", {
       sessionId: "cursor_1",
       update: {

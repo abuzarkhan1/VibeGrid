@@ -30,11 +30,6 @@ function prefersReducedMotion() {
   );
 }
 
-/**
- * Composer climb-and-wave companion positioned at the top-right edge of the composer.
- * Plays the 5-act climbing sequence on entry and every interval (10s for preview),
- * staying strictly clear of the text input area.
- */
 export function ComposerPeekPet() {
   const { motion } = useWorkspaceStyle();
   const enabled = useCompanionPetEnabled() && motion !== "reduced";

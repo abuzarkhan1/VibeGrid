@@ -47,10 +47,8 @@ type Hover = { id: string; el: HTMLElement };
 type Props = {
   blocks: Block[];
   scope: RefObject<HTMLElement | null>;
-  /** The transcript's scroller once it has mounted, which can trail the pane. */
   scroller?: HTMLElement | null;
   visible?: boolean;
-  /** Renders the turn that holds the block. Returns false when the block is unknown. */
   revealBlock?: (blockId: string) => boolean;
 };
 
@@ -82,7 +80,6 @@ export function PromptOutline({
       return;
     }
     const viewport = scroller.getBoundingClientRect();
-    // A hidden tab has zero-size boxes. The rule would then select the last prompt.
     if (viewport.height === 0) return;
     setStackBudget(
       Math.min(
@@ -90,9 +87,6 @@ export function PromptOutline({
         Math.floor(viewport.height * BAR_STACK_PANE_SHARE),
       ),
     );
-    // Streaming re-measures on every frame, and it almost always lands here:
-    // pinned to the end, where the last prompt wins whatever the anchors say.
-    // Answer from the block list and skip the walk.
     const distanceToEnd =
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
     if (distanceToEnd <= NEAR_END_PX) {
@@ -117,9 +111,6 @@ export function PromptOutline({
     if (frame.current != null || measureTimer.current != null) return;
     frame.current = window.requestAnimationFrame(() => {
       frame.current = null;
-      // The outline is decorative. Read after this frame's transcript writes
-      // and layout, so it does not force layout ahead of the selected pane's
-      // first paint or compete with the streaming scroll observers.
       measureTimer.current = window.setTimeout(() => {
         measureTimer.current = null;
         measure();
@@ -135,7 +126,6 @@ export function PromptOutline({
     scroller.addEventListener("scroll", schedule, { passive: true });
     const observer = new ResizeObserver(schedule);
     observer.observe(scroller);
-    // Content growth moves the anchors without a scroll event.
     if (scroller.firstElementChild)
       observer.observe(scroller.firstElementChild);
     schedule();
@@ -164,7 +154,6 @@ export function PromptOutline({
   };
   useEffect(() => cancelOpen, []);
 
-  /** The ripple follows the pointer at once. The card waits out a pass-through. */
   const hoverBar = (id: string, el: HTMLElement) => {
     setHover({ id, el });
     if (open || openTimer.current != null) return;
@@ -186,7 +175,6 @@ export function PromptOutline({
 
   const leaveRail = () => {
     pointerInside.current = false;
-    // Keyboard focus holds the card open after the pointer moves away.
     if (keyboardFocused(rail.current)) return;
     close();
   };
@@ -205,8 +193,6 @@ export function PromptOutline({
   const jumpTo = (id: string) => {
     const scroller = scope.current?.querySelector<HTMLElement>(SCROLLER);
     if (!scroller) return;
-    // The transcript scrolls to the bottom on each streaming update until a
-    // wheel-up event occurs. Send one, so the jump stays.
     scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));
     const selector = `[data-prompt-anchor="${CSS.escape(id)}"]`;
     let anchor = scroller.querySelector<HTMLElement>(selector);
@@ -219,7 +205,6 @@ export function PromptOutline({
     }
     const target = anchor.closest<HTMLElement>(TURN) ?? anchor;
     revealMeasuredTurn(target);
-    // Clear of a top fade, where the transcript sets one.
     const inset = Math.max(
       SCROLL_INSET_PX,
       Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0,
@@ -232,8 +217,6 @@ export function PromptOutline({
       if (Math.abs(delta) > 2) scroller.scrollTop += delta;
     };
     align();
-    // Turns that enter the screen get their real height. That can move the
-    // target.
     window.requestAnimationFrame(align);
   };
 
@@ -247,7 +230,6 @@ export function PromptOutline({
   );
   const bars = prompts.slice(stack.start, stack.end);
   const hoverIndex = hover ? bars.findIndex((bar) => bar.id === hover.id) : -1;
-  // One tab stop for the whole rail. Arrow keys walk it from there.
   const tabId =
     [focusId, activeId].find((id) => bars.some((bar) => bar.id === id)) ??
     bars[0].id;
@@ -267,9 +249,9 @@ export function PromptOutline({
   };
 
   return (
-    // Keep the responsive query container on this overlay, outside the
-    // transcript's ancestry. WebKit can clamp the transcript's scroll offset
-    // during word-span cleanup when its scrolling content is size-contained.
+    // EXTERNAL(WebKit): WebKit can clamp a scrollable container's scroll offset during DOM
+    // word-span cleanup when its scrolling content has CSS size containment (@container), so
+    // the query container must stay on an outer sibling overlay.
     <div className="@container pointer-events-none absolute inset-0 z-30">
       <div
         ref={rail}
@@ -288,8 +270,6 @@ export function PromptOutline({
         {bars.map((prompt, index) => {
           const lift = barLift(index, hoverIndex);
           const distance = hoverIndex < 0 ? 0 : Math.abs(index - hoverIndex);
-          // The pointer owns the fill while it is on the rail. Off the rail, the
-          // fill goes back to marking the scroll position.
           const lit =
             hoverIndex >= 0 ? index === hoverIndex : prompt.id === activeId;
           return (
@@ -303,8 +283,6 @@ export function PromptOutline({
               onMouseEnter={(event) => hoverBar(prompt.id, event.currentTarget)}
               onFocus={(event) => {
                 setFocusId(prompt.id);
-                // A click focuses the bar too, and the pointer already opened
-                // the card. Only arrow keys and Tab open it from here.
                 if (event.currentTarget.matches(":focus-visible")) {
                   showBar(prompt.id, event.currentTarget);
                 }
@@ -320,7 +298,6 @@ export function PromptOutline({
                   width:
                     BAR_WIDTH_PX + (BAR_WIDTH_LIFTED_PX - BAR_WIDTH_PX) * lift,
                   opacity: lit ? BAR_OPACITY_LIT : BAR_OPACITY_IDLE,
-                  // The wave reaches the outer bars a beat after the hovered one.
                   transitionDelay: `${Math.min(distance, RIPPLE_SPAN) * RIPPLE_STEP_MS}ms`,
                 }}
                 className="rounded-full bg-content transition-[width,opacity] duration-200 ease-out"
@@ -359,7 +336,6 @@ export function PromptOutline({
   );
 }
 
-/** Clicking a bar focuses it as well. Only a keyboard focus holds the card open. */
 function keyboardFocused(rail: HTMLElement | null): boolean {
   const el = document.activeElement;
   return (
@@ -369,11 +345,9 @@ function keyboardFocused(rail: HTMLElement | null): boolean {
   );
 }
 
-/**
- * content-visibility skips off-screen turns. A read inside a skipped turn
- * forces its layout. Use the turn box for an off-screen turn. Use the exact
- * prompt box for an on-screen turn.
- */
+// EXTERNAL(CSS content-visibility): Reading layout geometry on a descendant inside a CSS
+// content-visibility: auto skipped turn forces the browser to lay out that off-screen subtree,
+// so off-screen turns must be measured via the outer turn container.
 function promptBand(anchor: HTMLElement, viewport: DOMRect): OutlineBand {
   const turn = anchor.closest<HTMLElement>(TURN) ?? anchor;
   const turnBox = turn.getBoundingClientRect();
@@ -384,7 +358,6 @@ function promptBand(anchor: HTMLElement, viewport: DOMRect): OutlineBand {
   return { top: box.top, bottom: box.bottom };
 }
 
-/** One bar per prompt while the bars fit the budget. The gap shrinks first. Past that, a window slides. */
 function barStack(count: number, activeIndex: number | null, budget: number) {
   const fit = Math.max(
     1,

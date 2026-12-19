@@ -28,10 +28,6 @@ import {
   type PopoverSide,
 } from "../lib/popover";
 
-/**
- * A trigger element, a live ref to one, a rect already in viewport
- * coordinates, or a bare point for context menus.
- */
 export type PopoverAnchor =
   | HTMLElement
   | { current: HTMLElement | null }
@@ -43,7 +39,6 @@ export type PopoverDismissReason = "outside" | "escape" | "tab";
 
 type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
   anchor: PopoverAnchor;
-  /** Reference for Tab exit from a nested surface. Defaults to the anchor. */
   tabAnchor?: PopoverAnchor;
   side?: PopoverSide;
   align?: PopoverAlign;
@@ -52,35 +47,23 @@ type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
   width?: number;
   minHeight?: number;
   maxHeight?: number;
-  /** Defaults to true. Disable for intrinsic-height surfaces like context menus. */
   constrainHeight?: boolean;
-  /** Defaults to `LAYER.popover`; a flyout off an open popover wants higher. */
   layer?: number;
-  /** Drops the opaque frame and keeps only placement and the content animation. */
   bare?: boolean;
-  /** Corner radius of the frame. Defaults to `rounded-xl`. */
   rounded?: string;
   style?: CSSProperties;
   autoFocus?: boolean;
-  /** Keep Tab and Shift+Tab inside a standalone dialog surface. */
   trapFocus?: boolean;
-  /** Wiring this in hands Popover the outside-click and Escape handling. */
   onDismiss?: (reason: PopoverDismissReason) => void;
   dismissOnEscape?: boolean;
-  /** A pointer landing inside anything matching this selector is not outside. */
   ignore?: string;
   ref?: Ref<HTMLDivElement>;
 };
 
 export type PopoverProps = Props;
 
-/**
- * Set by a modal dialog, so popovers opened from its controls float above it
- * and Escape closes them rather than the dialog.
- */
 export const InDialog = createContext(false);
 
-/** Lifts a layer above the dialog it opened from, keeping submenus on top. */
 function dialogLayer(layer: number | undefined, inDialog: boolean): number {
   if (!inDialog) return layer ?? LAYER.popover;
   if (layer != null && layer >= LAYER.dialog) return layer;
@@ -182,7 +165,6 @@ function useAutoFocus(
   ) {
     activeAtRender.current = document.activeElement;
   }
-  // Focus before menu registration removes its items from the Tab order.
   useEffect(() => {
     if (!enabled) return;
     const panel = surface.current;
@@ -206,7 +188,6 @@ function useAutoFocus(
     }
     return () => {
       const active = document.activeElement;
-      // An owner or newly opened child may already have placed focus elsewhere.
       if (
         active instanceof HTMLElement &&
         active !== document.body &&
@@ -286,7 +267,6 @@ function useAutoFocus(
   }, [surface, children, role, autoFocus, enabled]);
 }
 
-/** Which corner the open animation grows from, so it reads as anchored. */
 function origin(side: PopoverSide, align: PopoverAlign): string {
   const near = align === "start" ? "0%" : align === "end" ? "100%" : "50%";
   if (side === "bottom") return `${near} 0%`;
@@ -346,7 +326,6 @@ function anchorRect(anchor: PopoverAnchor): AnchorRect | null {
   return { left: x, top: y, right: x, bottom: y, width: 0, height: 0 };
 }
 
-/** Points and rects are fresh objects every render; elements keep identity. */
 function anchorKey(anchor: PopoverAnchor): unknown {
   if (!anchor || anchor instanceof HTMLElement || "current" in anchor) {
     return anchor;
@@ -369,11 +348,6 @@ function samePosition(a: PopoverPosition | null, b: PopoverPosition): boolean {
   );
 }
 
-/**
- * A menu, dropdown, or flyout that escapes its pane: portalled to the body so
- * no local stacking context can paint over it, placed against its anchor with
- * viewport flipping, and animated in from the anchored edge.
- */
 export function Popover(props: Props) {
   const host = useContext(NativePopupHost);
   return host ? (
@@ -442,7 +416,6 @@ function NativePopover({
       window.removeEventListener("pointerdown", outside);
     };
   }, [dismissible, dismissOnEscape, ignore, layer]);
-  // These position the ordinary web popover; the OS positions this surface.
   const {
     anchor: _anchor,
     side: _side,
@@ -535,15 +508,11 @@ function WebPopover({
       { side, align, gap, padding, width, minHeight, maxHeight },
     );
     setPosition((prev) => (samePosition(prev, next) ? prev : next));
-    // `key` stands in for the anchor, which is read through a ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, side, align, gap, padding, width, minHeight, maxHeight]);
 
   useLayoutEffect(() => {
     place();
-    // Content that lands after open — a branch list, a filtered menu — resizes
-    // the surface, and a top-anchored menu has to be measured again to sit
-    // above its trigger rather than drift over it.
     const observer = new ResizeObserver(place);
     if (frame.current) observer.observe(frame.current);
     window.addEventListener("resize", place);
@@ -579,8 +548,6 @@ function WebPopover({
     };
   }, [dismissible, dismissOnEscape, ignore, layer]);
 
-  // The first pass measures the surface off to the side; the layout effect
-  // lands it before the browser paints.
   const placed: CSSProperties = position
     ? {
         position: "fixed",
@@ -601,8 +568,6 @@ function WebPopover({
         visibility: "hidden",
       };
 
-  // Keep the content layer inset from the frame so the hairline border and
-  // outer rounding stay crisp while the content itself scrolls or animates.
   const frameInset = bare ? 0 : 2;
   const contentMaxHeight = constrainHeight
     ? position

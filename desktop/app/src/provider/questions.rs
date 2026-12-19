@@ -1,4 +1,3 @@
-//! The shared question contract and each provider's original reply shape.
 use super::*;
 use crate::agent::{Question, QuestionItem, QuestionOption};
 impl Protocol {
@@ -283,7 +282,7 @@ pub(super) fn respond(
         "codex" => {
             json!({"answers":pairs.filter(|(_,a)|!a.is_empty()).map(|(q,a)|(q.id.clone(),json!({"answers":a}))).collect::<serde_json::Map<_,_>>()})
         }
-        "codex-async" => return Ok(()), // Answers are sent through turn/steer by Protocol::respond.
+        "codex-async" => return Ok(()),
         "claude" => {
             let mut input = request["input"].clone();
             input["answers"] = pairs

@@ -9,11 +9,8 @@ import {
   type AsciiRipple,
 } from "./asciiRipple";
 
-// CSS pixels. The click ripple and the Claude mark constellation share one
-// fixed character grid.
 const CELL = 12;
 const FADE = 0.55;
-/** Claude Code's thinking mark: dot to full star, then back, ends held. */
 export const SPINNER_FRAMES = [
   "·",
   "✢",
@@ -29,29 +26,15 @@ export const SPINNER_FRAMES = [
   "·",
 ];
 const FRAME_SECONDS = 0.12;
-/**
- * Characters a star cycles through while the decode band is over it, before it
- * locks on its mark. The trend's reveal has three states: dark, scrambling, and
- * settled.
- */
 const SCRAMBLE = "01<>/\\|{}[]()*+-=_:;";
-/** Seconds the decode band takes to cross the field, corner to corner. */
 const DECODE_SECONDS = 1.15;
-/** Half-width of the band, as a fraction of the diagonal it travels. */
 const BAND_HALF = 0.09;
-/** The band re-picks its glyphs at this rate, the characteristic decode flicker. */
 const SCRAMBLE_HZ = 11;
-/** Seconds the constellation stays awake after the pointer stirs it. */
 const WAKE_SECONDS = 1.2;
-/** Seconds the landing's arrival bloom runs before the field settles. */
 export const ARRIVAL_SECONDS = 4.2;
-/** Seconds the constellation takes to bloom in after waking. */
 const BLOOM_SECONDS = 0.42;
-/** Seconds the constellation spends fading out before it sleeps. */
 const SETTLE_SECONDS = 0.6;
-/** Claude's clay, the default until the shell's accent colour is applied. */
 const INK = "#d97757";
-/** Classic ASCII ramp the pointer trail and click ripples step through. */
 const TRAIL_RAMP = " .,:;-~=+*!?/#%&@";
 const FIELD_SPACING = 86;
 const FIELD_MIN_SIZE = 12;
@@ -102,21 +85,17 @@ export class AsciiField {
   width = 0;
   height = 0;
   press: Point | null = null;
-  /** Accent colour the ripples and constellation are painted in. */
   private accent = INK;
   private accentRgb: RgbChannels = parseCssColor(INK);
   private highlightRgb: RgbChannels = highlightRgbOf(this.accentRgb);
   private time = 0;
   private wakeFor = 0;
   private wakeAge = 0;
-  /** Seconds the decode band has been running; -1 while it is idle. */
   private decodeAge = -1;
   private last: Point | null = null;
   private cells = new Map<number, Point & { life: number }>();
   private ripples: AsciiRipple[] = [];
   private stars: Star[] = [];
-  /** The stars' own range along the decode band's diagonal, so it starts and
-   * finishes on the outermost marks rather than off the corners. */
   private spanMin = 0;
   private spanMax = 1;
 
@@ -124,7 +103,6 @@ export class AsciiField {
     this.setAccent(accent);
   }
 
-  /** Repoints the field at the user's selected accent colour. */
   setAccent(accent: string) {
     this.accent = accent;
     this.accentRgb = parseCssColor(accent);
@@ -146,23 +124,17 @@ export class AsciiField {
     );
   }
 
-  /** Drops the trail; returns whether the pointer had been inside. */
   left() {
     const hadTrail = this.last !== null;
     this.last = null;
     return hadTrail;
   }
 
-  /** Wakes the constellation, e.g. on arrival or when the window returns. */
   begin(seconds = WAKE_SECONDS) {
     if (this.wakeFor <= 0) this.wakeAge = 0;
     this.wakeFor = Math.max(this.wakeFor, seconds);
   }
 
-  /**
-   * Runs the decode band once across the field: cells ahead of it are dark,
-   * cells under it scramble, cells behind it settle on their mark.
-   */
   decode(seconds = WAKE_SECONDS) {
     this.decodeAge = 0;
     this.begin(seconds);
@@ -219,7 +191,6 @@ export class AsciiField {
     this.wakeAge += dt;
     if (this.decodeAge >= 0) {
       this.decodeAge += dt;
-      // The band has left the far corner; the constellation carries on alone.
       if (this.decodeAge >= DECODE_SECONDS) this.decodeAge = -1;
     }
     for (const [key, cell] of this.cells) {
@@ -318,10 +289,6 @@ export class AsciiField {
       }
     }
     this.stars = stars;
-    // Where the outermost marks sit along the band's diagonal, 0 at the
-    // top-left. The sweep runs edge to edge over this range, so the leading
-    // band has marks under it from the first frame and the last mark settles as
-    // the band arrives rather than after it has already left.
     const across = (star: Star) =>
       (star.x * 0.6 + star.y * 0.4) / (this.width * 0.6 + this.height * 0.4 || 1);
     if (stars.length) {
@@ -335,26 +302,19 @@ export class AsciiField {
   }
 
   private paintConstellation(ctx: CanvasRenderingContext2D, frame: number) {
-    // While the decode runs, the band sweeps the diagonal: cells ahead of it stay
-    // dark, the cells under it scramble, and the cells it has passed settle. The
-    // band is the reveal, so it does not also wait on the bloom ramp.
     const decoding = this.decodeAge >= 0;
-    // Runs from just outside the first mark to just outside the last, so the
-    // band is on screen for the whole of its own sweep.
     const progress = decoding ? this.decodeAge / DECODE_SECONDS : 1;
     const span = this.spanMax - this.spanMin;
     const lead =
       this.spanMin - BAND_HALF + progress * (span + 2 * BAND_HALF);
     const scrambleFrame = Math.floor(this.time * SCRAMBLE_HZ);
     const diagonal = this.width * 0.6 + this.height * 0.4 || 1;
-    // Bloom in on wake, then fade the whole constellation before sleeping.
     const fade =
       decoding
         ? 1
         : Math.min(1, this.wakeAge / BLOOM_SECONDS) *
           Math.min(1, this.wakeFor / SETTLE_SECONDS);
     for (const star of this.stars) {
-      // Where the star sits along the band's diagonal, 0 at the top-left.
       const across = (star.x * 0.6 + star.y * 0.4) / diagonal;
       if (decoding && across > lead + BAND_HALF) continue;
       const scrambling = decoding && across > lead - BAND_HALF;

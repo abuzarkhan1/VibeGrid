@@ -1,7 +1,22 @@
 use std::path::PathBuf;
 
 fn main() {
+    canvas_feature();
     link_test_manifest();
+}
+
+fn canvas_feature() {
+    println!("cargo:rustc-check-cfg=cfg(canvas_feature)");
+    println!("cargo:rerun-if-env-changed=VIBEGRID_INCLUDE_CANVAS");
+    let release = std::env::var("PROFILE").as_deref() == Ok("release");
+    let include = match std::env::var("VIBEGRID_INCLUDE_CANVAS").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => !release,
+    };
+    if include {
+        println!("cargo:rustc-cfg=canvas_feature");
+    }
 }
 
 fn link_test_manifest() {
@@ -10,11 +25,8 @@ fn link_test_manifest() {
     {
         return;
     }
-    // Test executables need the Common Controls v6 manifest on Windows so
-    // they launch and behave like the bundled app. Keep this in sync with
-    // src-tauri/build.rs; both crates are one level below the workspace root.
-    // This crate has no integration-test target, so `rustc-link-arg-tests` is
-    // rejected; `rustc-link-arg` also covers the lib's unit-test executable.
+    // EXTERNAL(Windows): Test executables require an embedded Common Controls v6 manifest on
+    // Windows MSVC to launch and render like the bundled app.
     let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"))
         .parent()
         .expect("workspace root")

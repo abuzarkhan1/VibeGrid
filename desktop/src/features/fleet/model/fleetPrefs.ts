@@ -2,20 +2,10 @@ import { useSyncExternalStore } from "react";
 import { HARNESSES, type HarnessId } from "../../sessions/model/session";
 import { MAX_FLEET_PANES } from "./fleetTypes";
 
-/**
- * Fleet launcher preferences, persisted with the same convention as the
- * settings stores: one localStorage key holding JSON, save dispatches a
- * CustomEvent, and other windows follow through the `storage` event. Corrupt
- * or out-of-range values fall back to defaults instead of throwing — a bad
- * pref must never block a launch.
- */
-
 const AUTONOMY_KEY = "vibegrid.fleetAutonomy";
-/** Fired on `window` whenever any harness's autonomous mode flips. */
 export const FLEET_AUTONOMY_CHANGE_EVENT = "vibegrid:fleetautonomychange";
 
 const LAST_LAUNCH_KEY = "vibegrid.fleetLastLaunch";
-/** Fired on `window` whenever the remembered last launch changes. */
 export const FLEET_LAST_LAUNCH_CHANGE_EVENT = "vibegrid:fleetlastlaunchchange";
 
 type AutonomyMap = Partial<Record<HarnessId, boolean>>;
@@ -27,7 +17,6 @@ function loadAutonomyMap(): AutonomyMap {
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return {};
-    // Only known harness ids with real booleans survive the read.
     const map: AutonomyMap = {};
     for (const harnessId of HARNESSES) {
       const value = (parsed as Record<string, unknown>)[harnessId];
@@ -44,12 +33,10 @@ function writeAutonomyMap(map: AutonomyMap): void {
   try {
     window.localStorage.setItem(AUTONOMY_KEY, JSON.stringify(map));
   } catch {
-    // Private mode: the flip still applies to this window's session.
   }
   window.dispatchEvent(new CustomEvent(FLEET_AUTONOMY_CHANGE_EVENT));
 }
 
-/** Autonomous mode for one harness; sticky across launches, default off. */
 export function loadFleetAutonomous(harnessId: HarnessId): boolean {
   return loadAutonomyMap()[harnessId] ?? false;
 }
@@ -67,7 +54,6 @@ function subscribeFleetPrefs(
   onStoreChange: () => void,
 ): () => void {
   if (typeof window === "undefined") return () => {};
-  // Other windows write the same localStorage; `storage` reports their saves.
   const onStorage = (storage: StorageEvent) => {
     if (storage.key !== key && storage.key !== null) return;
     onStoreChange();
@@ -88,11 +74,10 @@ export function subscribeFleetAutonomy(onStoreChange: () => void): () => void {
   );
 }
 
-/** Per-harness toggle state for the Agents page. */
-export function useFleetAutonomous(harnessId: HarnessId): boolean {
+export function useFleetAutonomous(harnessId: HarnessId | null): boolean {
   return useSyncExternalStore(
     subscribeFleetAutonomy,
-    () => loadFleetAutonomous(harnessId),
+    () => (harnessId ? loadFleetAutonomous(harnessId) : false),
     () => false,
   );
 }
@@ -103,7 +88,6 @@ export type FleetLaunchPrefs = {
   autonomous: boolean;
 };
 
-/** Parse without trusting the payload: unknown harness or bad count -> null. */
 function parseFleetLaunchPrefs(parsed: unknown): FleetLaunchPrefs | null {
   if (!parsed || typeof parsed !== "object") return null;
   const entry = parsed as Record<string, unknown>;
@@ -125,15 +109,12 @@ function parseFleetLaunchPrefs(parsed: unknown): FleetLaunchPrefs | null {
   };
 }
 
-/**
- * `useSyncExternalStore` compares snapshots by identity, so the parse result
- * must stay cached: returning a fresh object on every call re-rendered the
- * Workspace until React threw "Maximum update depth exceeded".
- */
+// EXTERNAL(React): React's useSyncExternalStore compares snapshots by reference identity, so
+// returning a newly parsed object on every call triggers an infinite re-render loop ("Maximum
+// update depth exceeded").
 let lastLaunchRaw: string | null | undefined;
 let lastLaunchValue: FleetLaunchPrefs | null = null;
 
-/** The last fleet the user launched, for the dock's "Relaunch Last Fleet". */
 export function loadFleetLastLaunch(): FleetLaunchPrefs | null {
   if (typeof window === "undefined") return null;
   let raw: string | null;
@@ -149,7 +130,6 @@ export function loadFleetLastLaunch(): FleetLaunchPrefs | null {
   try {
     lastLaunchValue = parseFleetLaunchPrefs(JSON.parse(raw));
   } catch {
-    // Corrupt payload: keep the cached null until storage changes.
   }
   return lastLaunchValue;
 }
@@ -159,7 +139,6 @@ export function saveFleetLastLaunch(prefs: FleetLaunchPrefs): void {
   try {
     window.localStorage.setItem(LAST_LAUNCH_KEY, JSON.stringify(prefs));
   } catch {
-    // Private mode: relaunch still works until this window closes.
   }
   window.dispatchEvent(new CustomEvent(FLEET_LAST_LAUNCH_CHANGE_EVENT));
 }

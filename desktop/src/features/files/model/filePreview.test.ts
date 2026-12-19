@@ -87,7 +87,6 @@ describe("sniffImageMime", () => {
     expect(sniffImageMime(new TextEncoder().encode("%PDF-1.7"))).toBeNull();
     expect(sniffImageMime(bytes(0x89, 0x50))).toBeNull();
     expect(sniffImageMime(bytes())).toBeNull();
-    // An MP4 shares the ftyp box with AVIF but is not an image.
     expect(
       sniffImageMime(
         bytes(0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d),

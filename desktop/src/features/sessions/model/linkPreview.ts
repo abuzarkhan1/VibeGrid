@@ -26,7 +26,6 @@ export type LinkPreviewMetadata = {
 
 const metadataCache = new Map<string, Promise<LinkPreviewMetadata>>();
 
-/** Find the first web URL and preserve the rest of the user's message. */
 export function parseUserMessageLink(text: string): UserMessageLink | null {
   const match = /https?:\/\/[^\s<>"']+/i.exec(text);
   if (!match) return null;
@@ -42,7 +41,6 @@ export function parseUserMessageLink(text: string): UserMessageLink | null {
   };
 }
 
-/** Kept as a small utility for callers that need the stricter exact-URL rule. */
 export function parseStandaloneHttpUrl(text: string): UserLink | null {
   const value = text.trim();
   if (!value || /\s/.test(value)) return null;

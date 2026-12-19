@@ -1,5 +1,3 @@
-//! Lossless desktop block adaptation. Unknown fields and non-displayed blocks
-//! stay in the source document when native rows are appended or edited.
 use crate::{
     tool::{tasks, ToolCall, ToolState},
     transcript::{Row, Transcript},
@@ -9,8 +7,6 @@ use serde_json::{json, Value};
 fn tool(block: &Value) -> ToolCall {
     let meta = &block["tool"];
     let preview = &meta["preview"];
-    // Rich display metadata must supplement even a sparse nativeInput without
-    // changing the recorded arguments. Older native envelopes remain readable.
     let native = meta["nativeInput"]
         .as_str()
         .and_then(|text| serde_json::from_str::<Value>(text).ok());
@@ -27,8 +23,6 @@ fn tool(block: &Value) -> ToolCall {
         })
         .unwrap_or_else(|| meta.clone());
     if let Some(fields) = presentation.as_object_mut() {
-        // Output is separately bounded for display; the source block retains its
-        // complete payload. Avoid recursively embedding prior native metadata.
         for key in [
             "detail",
             "rawOutput",
@@ -166,7 +160,6 @@ fn project_content(block: &Value) -> Result<Vec<Row>, String> {
         });
         t.append(text);
     }
-    // Desktop habit reports record only when their run happened.
     t.rows[0].sent_at = block["sentAt"]
         .as_u64()
         .or(block["startedAt"].as_u64())
@@ -236,8 +229,6 @@ fn update(old: Option<&Value>, rows: &[Row]) -> Result<Value, String> {
         .unwrap_or_else(|| json!({"id":format!("gpui-{}",crate::vibe::new_id())}));
     let role = rows[0].role.as_str();
     let text = rows.iter().map(|r| r.text.as_str()).collect::<String>();
-    // Reuse the complete original object for unchanged display rows. In
-    // particular, bounded tool previews must not truncate the stored output.
     if let Some(old) = old {
         if project_content(old)? == rows {
             return Ok(old.clone());
@@ -260,7 +251,6 @@ fn update(old: Option<&Value>, rows: &[Row]) -> Result<Value, String> {
             block["id"] = card["id"].clone();
         }
         if let Some(external) = old.and_then(|old| old["monoCard"]["sessionId"].as_str()) {
-            // UI handles are a projection; never write one over the desktop UUID.
             card["sessionId"] = json!(external);
         }
         if let Some(object) = card.as_object_mut() {
@@ -380,8 +370,6 @@ fn update(old: Option<&Value>, rows: &[Row]) -> Result<Value, String> {
                 .or(input["file_path"].as_str())
                 .unwrap_or(&call.name));
             block["text"] = block["tool"]["title"].clone();
-            // Native tool input remains available without removing rich
-            // previews, subagent activity or other desktop-only metadata.
             if !block["tool"]["preview"].is_object() {
                 block["tool"]["preview"] = json!({});
             }
@@ -410,7 +398,6 @@ fn update(old: Option<&Value>, rows: &[Row]) -> Result<Value, String> {
             });
         }
     } else {
-        // Plans and task lists keep their desktop role and associated metadata.
         if old.is_none() {
             block["role"] = json!(match role {
                 "mono-system" => "user",
@@ -529,9 +516,6 @@ pub(super) fn merge(blocks: &[Value], start: usize, delta: &[Row]) -> Result<Vec
     Ok(result)
 }
 
-/// Convert a freshly parsed transcript into desktop blocks for a brand-new
-/// session. This is the same lossless adaptation the shared store applies when
-/// native rows are written, exposed so the host can import provider history.
 pub(crate) fn from_rows(rows: &[Row]) -> Result<Vec<Value>, String> {
     merge(&[], 0, rows)
 }
@@ -572,8 +556,6 @@ mod from_rows_tests {
         let projected = project(&blocks).unwrap();
         assert_eq!(projected[0], transcript.rows[0]);
         assert_eq!(projected[1], transcript.rows[1]);
-        // Tool blocks gain desktop display metadata on projection, so compare
-        // the recorded call semantics rather than the serialized bytes.
         let restored: ToolCall = serde_json::from_str(&projected[2].text).unwrap();
         assert_eq!(restored.id, call.id);
         assert_eq!(restored.name, call.name);
@@ -783,9 +765,6 @@ mod card_tests {
         assert_eq!(reloaded[0].role, row.role);
         assert_eq!(reloaded[0].first, row.first);
         assert_eq!(reloaded[0].sent_at, row.sent_at);
-        // The workspace enables serde_json's insertion-order feature. Card IDs
-        // live on the outer desktop block and are restored into the card, so
-        // compare the payload rather than its object-key serialization order.
         assert_eq!(
             serde_json::from_str::<Value>(&reloaded[0].text).unwrap(),
             serde_json::from_str::<Value>(&row.text).unwrap()

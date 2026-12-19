@@ -97,8 +97,6 @@ const REVEAL_LABEL = IS_MAC
 function projectMenuExtraItems(
   pinned: boolean,
   canRemove: boolean,
-  /** A project on another computer that holds no conversations, so it can
-   * leave this desktop without losing anything. */
   canRemoveRemote: boolean,
   canConfigureNotifications: boolean,
   notificationReady: boolean,
@@ -236,30 +234,14 @@ type Options = {
     options: { purgeData: boolean; hostAlreadyRemoved?: boolean },
   ) => void;
   onOpenNotificationSettings?: (projectPath?: string) => void;
-  /** Called after a project's folder was relocated; stored paths and the
-   * host session store are already rewritten when this runs. */
   onProjectRelocated?: (from: string, to: string) => void;
-  /** Called when a project or group menu opens, so hosts can close sibling menus. */
   onOpen?: () => void;
-  /** Groups and pins only arrange the project rail; layouts without one
-   * leave them out. */
   railOptions?: boolean;
-  /** How many conversations a project holds, or undefined when this surface
-   * cannot count them. Undefined is not zero: a project with conversations must
-   * never be offered a removal, and the host's list is invisible until read. */
   projectThreadCount?: (path: string) => number | undefined;
-  /** The space currently marked active in the rail, if any. */
   activeSpaceId?: string | null;
-  /** Marks a space active (or clears it with null) and restores its context. */
   onActivateSpace?: (spaceId: string | null) => void;
 };
 
-/**
- * Right-click menu for a project: appearance, groups, pinning, editors,
- * notifications, and removal. Shared by the project rail and the project
- * pickers shown while the rail is hidden. Every change lands in storage,
- * which announces it through `subscribeProjectPathsChanged`.
- */
 export function useProjectMenu({
   onRemoveProject,
   onOpenNotificationSettings,
@@ -304,7 +286,6 @@ export function useProjectMenu({
   const [menuError, setMenuError] = useState<string | null>(null);
   const externalEditors = useExternalEditors();
   const trigger = useRef<HTMLElement | null>(null);
-  // The menus render straight from storage; re-render when it changes.
   const [, setStorageRevision] = useState(0);
   useEffect(
     () =>
@@ -330,8 +311,6 @@ export function useProjectMenu({
     setMenuError(null);
   }, [menuPath]);
 
-  // One lookup per menu open, so a missing folder is offered as "Locate
-  // folder" rather than a move that cannot find its source.
   useEffect(() => {
     setMenuFolderMissing(false);
     if (!menuPath || isRemoteProjectPath(menuPath)) return;
@@ -556,8 +535,6 @@ export function useProjectMenu({
           onProjectRelocated != null &&
             !isRemoteProjectPath(projectMenu.path),
           menuFolderMissing,
-          // A project on another computer can manage its folders too: the
-          // dialog browses that machine instead of this one.
           true,
         )}
         footer={
@@ -763,7 +740,6 @@ export function useProjectMenu({
     close,
     dismiss,
     isOpen: projectMenu != null,
-    /** True while any menu or dialog opened from the project menu is showing. */
     isActive:
       projectMenu != null ||
       groupMenu != null ||

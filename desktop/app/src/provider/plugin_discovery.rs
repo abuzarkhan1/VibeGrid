@@ -1,6 +1,3 @@
-//! Installed plugins, listed by the provider's own CLI under the account's
-//! profile. Read-only: only surfaces the CLI already documents.
-
 use super::Kind;
 use crate::accounts::Profile;
 use serde::Serialize;
@@ -23,9 +20,9 @@ pub fn list_args(kind: Kind) -> Option<&'static [&'static str]> {
     }
 }
 
-/// Both CLIs answer with installed plugins only: Codex wraps them in an
-/// `installed` array, Claude lists them at the top level. Marketplace entries
-/// are not installed and never appear here.
+// EXTERNAL(Codex / Claude CLI): Codex wraps installed plugins in an `installed` JSON array
+// while Claude lists them at the top level, and neither CLI includes uninstalled marketplace
+// entries.
 pub fn parse(kind: Kind, stdout: &str) -> Vec<PluginDescriptor> {
     if list_args(kind).is_none() {
         return Vec::new();

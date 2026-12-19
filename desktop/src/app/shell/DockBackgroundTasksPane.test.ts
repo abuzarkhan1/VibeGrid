@@ -136,7 +136,6 @@ describe("DockBackgroundTasksPane", () => {
     );
     expect(notice?.textContent).toContain("Session not found on this machine");
 
-    // The refusal described that session; another one must not inherit it.
     render({
       id: "session-2",
       backgroundTaskInfos: [task("other")],
@@ -223,7 +222,6 @@ describe("DockBackgroundTasksPane", () => {
     );
     expect(failed).not.toBeNull();
     expect(failed!.textContent).toContain("failed · exit 1");
-    // Settled rows never offer Stop.
     expect(
       container.querySelectorAll('[aria-label^="Stop background task"]'),
     ).toHaveLength(0);
@@ -246,7 +244,6 @@ describe("DockBackgroundTasksPane", () => {
     expect(row.textContent).toContain("5m");
     expect(row.textContent).toContain("running · 5m 00s");
     expect(row.textContent).toContain("· npm run dev");
-    // The command is not duplicated when it is already the title.
     render(sessionWith([task("cmd", { description: "", command: "npm run dev" })]));
     expect(rows()[0].textContent?.match(/npm run dev/g)).toHaveLength(1);
   });
@@ -264,7 +261,6 @@ describe("DockBackgroundTasksPane", () => {
     );
     expect(intervalSpy).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("running · 20s");
-    // A data refresh must not stack another interval.
     render(sessionWith([task("a"), task("b"), task("d")]));
     expect(intervalSpy).toHaveBeenCalledTimes(1);
     await act(async () => {

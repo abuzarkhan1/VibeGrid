@@ -16,9 +16,7 @@ export type NotificationSubject = {
 };
 export type ProjectNotificationPreference = {
   disabled: NotificationCategory[];
-  /** null means muted until manually resumed; absent means no override. */
   mutedUntil?: number | null;
-  /** Suppress delayed activity from before a manual resume. */
   resumedAt?: number;
   enabledAfter?: Partial<Record<NotificationCategory, number>>;
 };
@@ -26,7 +24,6 @@ type Preferences = Record<string, ProjectNotificationPreference>;
 const KEY = "vibegrid.projectNotifications.v1";
 const CHANGE = "vibegrid:project-notifications-change";
 
-/** `after` is the last suppressed millisecond, shared with native delivery. */
 export type ProjectNotificationRule = { enabled: boolean; after: number };
 
 export function getProjectNotificationRule(
@@ -40,7 +37,6 @@ export function getProjectNotificationRule(
       preference.mutedUntil !== null && !preference.disabled.includes(category),
     after: Math.max(
       preference.resumedAt ?? 0,
-      // A scheduled event at the deadline belongs to the resumed interval.
       (preference.mutedUntil ?? 1) - 1,
       preference.enabledAfter?.[category] ?? 0,
     ),
@@ -154,7 +150,6 @@ export function isProjectMuted(
   return preference.mutedUntil === null || (preference.mutedUntil ?? 0) > now;
 }
 
-/** Indicators reflect current preferences; unread history is never consumed. */
 export function allowsProjectNotificationIndicator(
   subject: Pick<NotificationSubject, "projectId" | "category">,
   preferences = loadNotificationPreferences(),
@@ -168,7 +163,6 @@ export function allowsProjectNotificationIndicator(
   );
 }
 
-/** Include effective mute state so mounted controls update when a deadline passes. */
 export function notificationPreferencesSnapshot(): string {
   const preferences = loadNotificationPreferences();
   return JSON.stringify({

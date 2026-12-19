@@ -113,7 +113,6 @@ export function UsageFooter({
   ) => void;
   onManageAccounts?: (provider: ProviderAccountProvider) => void;
   onOpenStatuslineSettings?: () => void;
-  /** Receives the slot beside the terminal button for the pressure chip. */
   pressureSlot?: (element: HTMLSpanElement | null) => void;
 }) {
   const opencode = useCachedRateLimits("opencode");
@@ -229,13 +228,6 @@ export function UsageFooter({
   );
 }
 
-/**
- * The provider usage chips and their refresh button, for the session footer
- * and anywhere else a conversation shows how much of its plan is left.
- * `accountPicker` off keeps the chips to usage alone, for a conversation
- * whose account is not switched from here. `variant` `composer` matches
- * the tool buttons under a Mono's composer instead of the footer.
- */
 export function UsageChips({
   providers,
   session,
@@ -255,7 +247,6 @@ export function UsageChips({
   ) => void;
   onManageAccounts?: (provider: ProviderAccountProvider) => void;
   accountPicker?: boolean;
-  /** Shown when there is no usage to show. */
   fallback?: ReactNode;
   variant?: UsageChipVariant;
 }) {
@@ -305,8 +296,6 @@ export function UsageChips({
     [],
   );
 
-  // New accounts load once. Returning from Settings or focusing the window
-  // reads the shared snapshot without starting another provider request.
   useEffect(() => {
     if (wantClaude && claudeAccountAvailable)
       void loadRateLimits("claude", claudeAccountId);
@@ -544,7 +533,6 @@ export function UsageChips({
         <UsageProviderChip limits={opencode} now={now} variant={variant} />
       ) : null}
       {wantDevin ? (
-        // Devin has one login per machine, so there is no account picker.
         <UsageProviderChip
           limits={devin}
           now={now}

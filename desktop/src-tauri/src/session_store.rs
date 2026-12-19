@@ -56,6 +56,7 @@ impl SessionStore {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
             .map_err(|e| e.to_string())?;
         migrate(&conn).map_err(|e| e.to_string())?;
+        #[cfg(canvas_feature)]
         crate::canvas_store::prune_orphan_blobs(&conn).map_err(|error| error.to_string())?;
         crate::worktrees::reconcile_removals(&conn)?;
         let read_conn = Connection::open(&path).map_err(|e| e.to_string())?;
@@ -86,8 +87,6 @@ impl SessionStore {
             .map_err(|_| "Session store is locked".into())
     }
 
-    /// Analytics reads share the query-only connection; in-memory test stores
-    /// have none, so they fall back to the write connection.
     pub(crate) fn with_read_conn<T>(
         &self,
         read: impl FnOnce(&Connection) -> rusqlite::Result<T>,
@@ -116,8 +115,6 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
     )
 }
 
-/// Backfills the usage ledger once, off the UI thread. Rows are keyed so a
-/// crash mid-run simply repeats the pass on the next launch.
 fn spawn_usage_backfill(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(1));
@@ -132,7 +129,6 @@ fn spawn_usage_backfill(app: AppHandle) {
     });
 }
 
-// Keep the complete startup path here so the transcript-read test covers it.
 fn init_with(
     data_dir: impl FnOnce() -> Result<PathBuf, String>,
     open: impl FnOnce(PathBuf) -> Result<SessionStore, String>,
@@ -190,12 +186,10 @@ pub struct SessionUpsert {
     pub queued_messages: Vec<Value>,
     #[serde(default)]
     pub queue_status: Option<String>,
-    /// Last context-window reading reported by the harness, if any.
     #[serde(default)]
     pub context_used: Option<i64>,
     #[serde(default)]
     pub context_window: Option<i64>,
-    /// Continuation brief produced by a VibeGrid-owned compaction; consumed on the next turn.
     #[serde(default)]
     pub compaction_brief: Option<String>,
     #[serde(default)]
@@ -208,16 +202,12 @@ pub struct SessionUpsert {
     pub linked_work_item: Option<Value>,
     #[serde(default)]
     pub automation_id: Option<String>,
-    /// Schema-v2 provenance: the session that created this one, if any.
     #[serde(default)]
     pub source_session_id: Option<String>,
-    /// How this session came to exist (e.g. "agent", "automation", "user").
     #[serde(default)]
     pub creation_source: Option<String>,
-    /// Provider-native subagent ownership link, if any.
     #[serde(default)]
     pub parent_session_id: Option<String>,
-    /// Durable latest-turn lifecycle (turn_lifecycle.rs); absent on old rows.
     #[serde(default)]
     pub turn_state: Option<String>,
     #[serde(default)]
@@ -417,7 +407,6 @@ pub fn session_list_by_project(
     list_by_project(&conn, &cwd).map_err(|e| e.to_string())
 }
 
-/// Recent conversations with no selected project, including their isolated chat folders.
 #[tauri::command(async)]
 pub fn session_list_general(store: State<'_, SessionStore>) -> Result<Vec<SessionSummary>, String> {
     let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
@@ -445,11 +434,6 @@ fn rebase_project(conn: &Connection, from_cwd: &str, to_cwd: &str) -> rusqlite::
     Ok(())
 }
 
-/// Point every chat that ran directly in `old_root` at `new_root`.
-///
-/// Only the project root moves: a chat that ran in a worktree keeps its own
-/// cwd, and every row keeps its worktree binding. The folder itself is never
-/// renamed, copied, or deleted here; it is only read to validate the target.
 #[tauri::command(async)]
 pub fn project_relocate(
     store: State<'_, SessionStore>,
@@ -471,9 +455,6 @@ fn relocate_project(conn: &Connection, old_root: &str, new_root: &str) -> Result
     if !target.is_dir() {
         return Err("The new project folder could not be found.".into());
     }
-    // The old root usually no longer exists, which is why it is being
-    // relocated. When it does exist and canonicalizes to the target, the two
-    // paths name the same folder and there is nothing to rewrite.
     if std::fs::canonicalize(crate::fs::expand_home(old_root)).is_ok_and(|root| root == target) {
         return Ok(0);
     }
@@ -482,9 +463,6 @@ fn relocate_project(conn: &Connection, old_root: &str, new_root: &str) -> Result
         .unchecked_transaction()
         .map_err(|error| error.to_string())?;
     let relocated_at = now_millis();
-    // Flatten chains as they are written: after A -> B -> C, both A and B
-    // resolve directly to C. Moving back to a previously old root makes that
-    // destination authoritative again, so its old mapping is removed below.
     tx.execute(
         "UPDATE project_relocations
             SET new_root = ?2, relocated_at = ?3
@@ -552,8 +530,6 @@ pub fn session_get(
     Ok(record)
 }
 
-/// Reads several chats in one round trip. Boot hydrates every restored tab,
-/// and one command per chat serialized the whole workspace behind first paint.
 #[tauri::command(async)]
 pub fn session_get_many(
     store: State<'_, SessionStore>,
@@ -583,7 +559,6 @@ pub fn session_is_deleted(
     is_session_deleted(&conn, &session_id).map_err(|e| e.to_string())
 }
 
-/// Output the transcript omitted on load, fetched when its row is expanded.
 #[tauri::command(async)]
 pub fn session_tool_detail(
     store: State<'_, SessionStore>,
@@ -636,14 +611,6 @@ fn begin_session_search(owner: &str) -> Option<SessionSearchToken> {
     })
 }
 
-/// Release the entry a finished search was holding, on every exit path.
-///
-/// Every search runs under a fresh `searchOwner` (`SearchView` mints a UUID per
-/// keystroke), so an entry left behind is never reused or overwritten — it just
-/// accumulates for the life of the process. A plain call after the search would
-/// not do: the search returns through `?` on any SQLite error, and `SearchView`
-/// swallows the rejection, so the error path is the common case, not the rare
-/// one. `Drop` covers the early return and the unwind both.
 struct SessionSearchRelease(Option<SessionSearchToken>);
 
 impl Drop for SessionSearchRelease {
@@ -652,15 +619,6 @@ impl Drop for SessionSearchRelease {
     }
 }
 
-/// The generation check happens under the map lock, not before it.
-///
-/// `begin_session_search` bumps the counter while holding that same lock, so
-/// checking `is_current` outside the critical section leaves a window: a newer
-/// search can register in between, and since both tokens share one `Arc`, the
-/// `ptr_eq` test cannot tell them apart. Removing the entry then would strip
-/// the live search of its registration, leaving it running and impossible to
-/// cancel. The superseded search must leave the newer counter alone, so the
-/// whole decision has to be atomic with respect to registration.
 fn end_session_search(token: Option<&SessionSearchToken>) {
     let Some(token) = token else {
         return;
@@ -808,8 +766,6 @@ pub fn session_delete(
             eprintln!("Generated image cleanup will need a retry: {error}");
         }
     }
-    // A deleted projectless chat leaves its own folder behind otherwise, and
-    // one empty folder per deleted chat is something nobody ever cleans up.
     chat_workspace_cleanup(&app, &session_id);
     let _ = app.emit(crate::reminders::CHANGED, ());
     Ok(())
@@ -870,8 +826,6 @@ pub fn session_set_in_flight(
     replace_in_flight(&mut conn, &sessions).map_err(|e| e.to_string())
 }
 
-/// Read the quit snapshot without clearing it. Vite/dev reloads must not
-/// consume the only copy.
 #[tauri::command(async)]
 pub fn session_list_in_flight(
     store: State<'_, SessionStore>,
@@ -880,7 +834,6 @@ pub fn session_list_in_flight(
     list_in_flight(&conn).map_err(|e| e.to_string())
 }
 
-/// Read and clear the quit snapshot so a restored window cannot take it twice.
 #[tauri::command(async)]
 pub fn session_take_in_flight(
     store: State<'_, SessionStore>,
@@ -917,8 +870,6 @@ pub fn workspace_get_snapshot(store: State<'_, SessionStore>) -> Result<Option<V
     }
 }
 
-/// Add a `sessions` column when it is absent, so a half-applied history cannot
-/// leave the schema short of what the queries select.
 fn ensure_session_column(conn: &Connection, column: &str, decl: &str) -> rusqlite::Result<()> {
     let present: i64 = conn.query_row(
         "SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = ?1",
@@ -934,8 +885,6 @@ fn ensure_session_column(conn: &Connection, column: &str, decl: &str) -> rusqlit
     Ok(())
 }
 
-/// Add a `sessions` column when it is missing, tolerating the case where a
-/// recorded migration version has no matching column.
 fn ensure_column(conn: &Connection, name: &str, decl: &str) -> rusqlite::Result<()> {
     let present: i64 = conn.query_row(
         "SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name = ?1",
@@ -959,9 +908,6 @@ fn normalized_sql(sql: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// `IF NOT EXISTS` cannot repair an index left by an older definition. Compare
-/// sqlite_master's SQL with the required covering definition and rebuild only
-/// when it differs (or the index is missing).
 fn ensure_sessions_cwd_cover_index(conn: &Connection) -> rusqlite::Result<()> {
     let existing: Option<String> = conn
         .query_row(
@@ -1067,10 +1013,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 8 {
-        // `list_by_project` used to filter with
-        // `blocks_json LIKE '%"role":"user"%'`, which reads and substring-scans
-        // every transcript in the project on each switch. Materialize the
-        // predicate so the covering index can answer it instead.
         ensure_column(conn, "has_user_message", "INTEGER NOT NULL DEFAULT 0")?;
         conn.execute(
             "UPDATE sessions SET has_user_message =
@@ -1088,9 +1030,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             params![now_millis()],
         )?;
     }
-    // A recorded version row can outlive the schema it describes when another
-    // build reuses the same numbers, leaving columns that every listing query
-    // (and the covering index below) depends on missing. Repair before use.
     for (column, decl) in [
         ("branch", "TEXT"),
         ("context_used", "INTEGER"),
@@ -1119,16 +1058,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         ensure_session_column(conn, column, decl)?;
     }
     if current < 9 {
-        // v8 stopped the blob scan but still cost a table seek per row, and
-        // every summary column (`created_at`, `updated_at`, `branch`,
-        // `archived`) is stored *after* `blocks_json` in the record — so
-        // reaching them meant walking past a ~180 KB transcript's overflow
-        // pages, 120 times over, on each project switch. Widening the index to
-        // cover the whole projection keeps the query inside the index and off
-        // the table entirely: measured 7.3 ms -> 0.24 ms for 120 sessions.
-        // Version rows are not proof the columns landed: a DB can carry a
-        // recorded version from another build without the ALTER that went with
-        // it, and indexing a missing column aborts the whole migration.
         ensure_column(conn, "branch", "TEXT")?;
         ensure_column(conn, "archived", "INTEGER NOT NULL DEFAULT 0")?;
         ensure_column(conn, "has_user_message", "INTEGER NOT NULL DEFAULT 0")?;
@@ -1152,9 +1081,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 11 {
-        // Pinning is a listing column, so it has to live in the covering
-        // index with `archived`. Selecting it off the table would walk past
-        // `blocks_json` on every project switch.
         ensure_column(conn, "pinned", "INTEGER NOT NULL DEFAULT 0")?;
         conn.execute_batch(
             "DROP INDEX IF EXISTS sessions_cwd_cover_idx;
@@ -1169,8 +1095,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 12 {
-        // The sidebar renders this metadata for every row, so keep it in the
-        // same covering index as the rest of the session-card projection.
         ensure_column(conn, "linked_work_item_json", "TEXT")?;
         conn.execute_batch(
             "DROP INDEX IF EXISTS sessions_cwd_cover_idx;
@@ -1221,8 +1145,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 17 {
-        // Draft is rendered on every session card. Materialize it alongside
-        // `has_user_message` so listing never has to read transcript blobs.
         ensure_session_column(conn, "is_draft", "INTEGER NOT NULL DEFAULT 0")?;
         conn.execute(
             "UPDATE sessions SET is_draft =
@@ -1246,7 +1168,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 18 {
-        // Sidebar cards show whether a session came from an automation.
         ensure_session_column(conn, "automation_id", "TEXT")?;
         conn.execute_batch(
             "DROP INDEX IF EXISTS sessions_cwd_cover_idx;
@@ -1263,7 +1184,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 19 {
-        // Keep sidebar visibility in the projection without reading transcripts.
         conn.execute_batch(
             "DROP INDEX IF EXISTS sessions_cwd_cover_idx;
              CREATE INDEX sessions_cwd_cover_idx
@@ -1286,9 +1206,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 21 {
-        // Worktree retention orders archived sessions by when they were
-        // archived, not by their last turn. Existing rows stay null and fall
-        // back to `updated_at` until they are archived again.
         ensure_session_column(conn, "archived_at", "INTEGER")?;
         conn.execute(
             "INSERT INTO schema_migrations (version, applied_at) VALUES (21, ?1)",
@@ -1296,14 +1213,9 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 22 || !migration_recorded(22)? {
-        // Schema-v2 thread topology: explicit provenance (`source_session_id`),
-        // creation taxonomy (`creation_source`) and subagent ownership
-        // (`parent_session_id`). Existing rows stay null; readers fall back to
-        // the `app-<caller>-<request>` id convention until links are recorded.
         ensure_session_column(conn, "source_session_id", "TEXT")?;
         ensure_session_column(conn, "creation_source", "TEXT")?;
         ensure_session_column(conn, "parent_session_id", "TEXT")?;
-        // The sidebar lists these fields, so they join the covering index.
         conn.execute_batch(
             "DROP INDEX IF EXISTS sessions_cwd_cover_idx;
              CREATE INDEX sessions_cwd_cover_idx
@@ -1320,12 +1232,8 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 23 || !migration_recorded(23)? {
-        // Durable turn lifecycle (A1): the persisted state becomes the resume
-        // authority; the transcript interrupt note stays a display artifact.
-        // Existing rows stay null and readers fall back to the note.
         ensure_session_column(conn, "turn_state", "TEXT")?;
         ensure_session_column(conn, "turn_state_at", "INTEGER")?;
-        // The sidebar lists these fields, so they join the covering index.
         conn.execute_batch(
             "DROP INDEX IF EXISTS sessions_cwd_cover_idx;
              CREATE INDEX sessions_cwd_cover_idx
@@ -1343,9 +1251,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
     }
     if current < 24 || !migration_recorded(24)? {
-        // Managed fleet panes are real sessions even before their first prompt.
-        // Keep membership durable so history and workspace restore can rebuild
-        // the fleet without manufacturing a user message.
         ensure_session_column(conn, "fleet_json", "TEXT")?;
         ensure_sessions_cwd_cover_index(conn)?;
         conn.execute(
@@ -1353,8 +1258,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             params![now_millis()],
         )?;
     }
-    // Durable deletion barriers and flattened project-path history. Create the
-    // tables even if another build already recorded v25 without landing them.
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS deleted_sessions (
            session_id TEXT PRIMARY KEY,
@@ -1373,10 +1276,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             params![now_millis()],
         )?;
     }
-    // Create even when a version row already exists (another build may have
-    // used the same numbers, or a previous run recorded the version without
-    // the table). Restore writes into these; missing tables look like a
-    // blank homepage.
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS in_flight_sessions (
            session_id TEXT PRIMARY KEY,
@@ -1393,18 +1292,13 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
            sessions_json TEXT NOT NULL
          );",
     )?;
-    // Compatibility only: earlier Inbox Ask builds saved temporary chats here.
-    // Keep those records off normal surfaces without deleting their transcripts.
     ensure_session_column(conn, "inbox_ask", "TEXT")?;
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS sessions_legacy_inbox
          ON sessions (id) WHERE inbox_ask IS NOT NULL;",
     )?;
-    // Unscoped session search pins this index with `INDEXED BY`, and SQLite
-    // rejects that statement outright when the index is missing instead of
-    // falling back to another plan. A recorded version can also outlive the
-    // index definition it describes, so inspect and repair it on every open
-    // without rebuilding an already-correct index.
+    // EXTERNAL(SQLite): SQLite fails queries using INDEXED BY with an error if the named index
+    // is missing rather than falling back to another query plan.
     ensure_sessions_cwd_cover_index(conn)?;
     crate::notes::ensure_notes_table(conn)?;
     crate::session_goal::ensure_table(conn)?;
@@ -1416,6 +1310,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     crate::usage::ensure_schema(conn)?;
     ensure_orchestration_history(conn)?;
     crate::vibe_transcript::ensure_tables(conn)?;
+    #[cfg(canvas_feature)]
     crate::canvas_store::ensure_canvas_tables(conn)?;
     Ok(())
 }
@@ -1433,8 +1328,6 @@ fn ensure_orchestration_history(conn: &Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS orchestration_workers (session_id TEXT PRIMARY KEY, lead_id TEXT NOT NULL);",
     )?;
     if !indexed {
-        // One-time compatibility pass for the preview that listed workers as
-        // separate chats. Normal sidebar reads never scan transcripts/run blobs.
         let runs = tx
             .prepare("SELECT lead_id, state FROM orchestration_runs")?
             .query_map([], |row| {
@@ -1460,7 +1353,6 @@ fn ensure_orchestration_history(conn: &Connection) -> rusqlite::Result<()> {
 
 fn remember_worker(conn: &Connection, id: &str, lead: &str) -> rusqlite::Result<()> {
     if id != lead && validate_id(id, "Worker").is_ok() && validate_id(lead, "Lead").is_ok() {
-        // Keep earlier workers indexed when a lead starts a subsequent run.
         conn.execute(
             "INSERT OR IGNORE INTO orchestration_workers(session_id, lead_id) VALUES (?1, ?2)",
             params![id, lead],
@@ -1542,8 +1434,6 @@ pub(crate) fn upsert_session(
     conn: &Connection,
     session: &SessionUpsert,
 ) -> rusqlite::Result<SessionSummary> {
-    // Mono transcript writes keep their existing summary-returning internal
-    // API, but still pass through the same tombstone and relocation guards.
     upsert_session_checked(conn, session)?.ok_or_else(|| {
         rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -1579,7 +1469,6 @@ pub(crate) fn upsert_session_checked(
         .as_ref()
         .and_then(|(_, _, raw, _, _, _)| serde_json::from_str(raw).ok());
     let blocks = crate::artifacts::retain_existing_cards(conn, &session.blocks)?;
-    // Loaded transcripts omit large tool output; never let a save erase it.
     let blocks = match &previous_blocks {
         Some(previous) => match crate::tool_detail::restore_details(previous, &blocks) {
             Cow::Owned(restored) => Cow::Owned(restored),
@@ -1767,15 +1656,11 @@ pub(crate) fn upsert_session_checked(
             compaction_brief,
         ],
     )?;
-    // The INSERT ... SELECT guard above is the atomic tombstone check: a
-    // concurrent hard delete cannot be followed by recreation of the same id.
     if changed == 0 {
         return Ok(None);
     }
 
     remember_worker_from_blocks(conn, &session.id, &session.blocks)?;
-    // Analytics never blocks a transcript save; a missing or failed ledger row
-    // is not worth losing the conversation over.
     if let Err(error) = crate::usage::record_blocks(
         conn,
         crate::usage::UsageSource::Session,
@@ -1842,15 +1727,9 @@ fn search_sessions_sql(include_archived: bool, cwd_scoped: bool) -> String {
          FROM sessions",
     );
     if !cwd_scoped {
-        // Without a `cwd` equality to anchor the leading index column, the
-        // planner answers this from a table scan, and every column it reads
-        // (`inbox_ask`, `archived`, `has_user_message`, `updated_at`) sits after
-        // `blocks_json` in the record, so it walks each transcript's overflow
-        // pages before the size guard can reject the row. The partial inbox
-        // index answers the same filter without the table, and pinning the
-        // covering index keeps the rest of the predicate and the projection
-        // inside it: the table is then reached only for `blocks_json` rows that
-        // are already known to fit the budget.
+        // EXTERNAL(SQLite): SQLite falls back to a full table scan (walking overflow pages of
+        // earlier large TEXT columns) when the leading index column has no equality predicate
+        // unless constrained via INDEXED BY.
         sql.push_str(" INDEXED BY sessions_cwd_cover_idx");
     }
     sql.push_str(
@@ -2323,8 +2202,6 @@ fn list_general(conn: &Connection) -> rusqlite::Result<Vec<SessionSummary>> {
     rows.collect()
 }
 
-/// Mirrors the sidebar's notion of a listable session: a transcript that the
-/// user has actually said something in.
 fn has_user_block(blocks: &Value) -> bool {
     blocks.as_array().is_some_and(|blocks| {
         blocks
@@ -2364,8 +2241,6 @@ fn delete_session(
         )?;
     }
     let parent = worker_parent(&tx, session_id)?;
-    // Ownership is also carried in transcripts for older clients. Release
-    // that metadata along with the index so reopening a worker stays detached.
     let workers = tx.prepare("SELECT id, blocks_json FROM sessions WHERE id IN (SELECT session_id FROM orchestration_workers WHERE lead_id = ?1)")?
         .query_map([session_id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -2426,8 +2301,6 @@ fn delete_session(
                         if let Some(deps) = task["dependsOn"].as_array_mut() {
                             deps.retain(|dep| !ids.iter().any(|id| dep == id));
                         }
-                        // Removing a prerequisite must not release queued work.
-                        // The app stops the run before deleting any current member.
                         if matches!(
                             task["status"].as_str(),
                             Some("queued" | "running" | "cancelling")
@@ -2453,7 +2326,6 @@ fn delete_session(
                 index_orchestration(&tx, &parent, &run)?;
             }
         }
-        // Also handle summaries left by an older client without a run record.
         if let Some(mut summary) = orchestration_summary(&tx, &parent)? {
             if let Some(tasks) = summary["tasks"].as_array_mut() {
                 tasks.retain(|task| task["sessionId"] != session_id);
@@ -2491,8 +2363,6 @@ fn set_pinned(conn: &Connection, session_id: &str, pinned: bool) -> rusqlite::Re
     Ok(())
 }
 
-/// The desktop session already imported for a provider conversation, if any.
-/// Dedupe is provider + provider conversation id, matching the native store.
 pub(crate) fn imported_session_id(
     conn: &Connection,
     harness: &str,
@@ -2506,8 +2376,6 @@ pub(crate) fn imported_session_id(
     .optional()
 }
 
-/// Every provider conversation id already imported for one provider, so the
-/// catalog can flag existing sessions without a query per row.
 pub(crate) fn imported_provider_ids(
     conn: &Connection,
     harness: &str,
@@ -2520,10 +2388,6 @@ pub(crate) fn imported_provider_ids(
     rows.collect()
 }
 
-/// Create a desktop session from imported provider history, or return the
-/// existing one. Returns `(session id, already imported)`. The source recency
-/// and archived flag are restored after the upsert, which stamps new sessions
-/// with the current time.
 pub(crate) fn import_provider_session(
     conn: &Connection,
     session: &vibegrid_app::provider_import::ImportSession,
@@ -2658,8 +2522,6 @@ fn get_session_record(
                     Box::new(e),
                 )
             })?;
-            // Fleet membership is ancillary metadata. Corrupt or out-of-range
-            // data must not make an otherwise valid transcript unreadable.
             let fleet = parse_fleet_metadata(row.get::<_, Option<String>>(27)?);
             Ok(SessionRecord {
                 sidebar_hidden: row.get::<_, i64>(21)? != 0,
@@ -2947,7 +2809,6 @@ mod tests {
         let mut stale = sample("s1", "/tmp/a", "Stale write");
         stale.blocks = json!([{ "id": "b2", "role": "user", "text": "stale" }]);
         assert!(upsert_session_checked(&conn, &stale).unwrap().is_none());
-        // Older internal callers fail closed instead of recreating the row.
         assert!(upsert_session(&conn, &stale).is_err());
         assert!(get_session(&conn, "s1").unwrap().is_none());
         let rows: i64 = conn
@@ -3310,8 +3171,6 @@ mod tests {
         assert_eq!(summary.cwd, c);
         assert_eq!(get_session(&conn, "s1").unwrap().unwrap().cwd, c);
 
-        // A queued write for an id that did not exist at relocation time is
-        // resolved through the same durable mapping.
         let queued = upsert_session_checked(&conn, &sample("queued", &a, "Queued"))
             .unwrap()
             .unwrap();
@@ -3398,7 +3257,6 @@ mod tests {
         )
         .unwrap();
         assert!(search.hits.iter().all(|hit| hit.session_id == "project"));
-        // Hiding the old implementation's records does not delete their data.
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))
             .unwrap();
@@ -3417,7 +3275,6 @@ mod tests {
             {"sessionId": "worker-b", "title": "Tests", "harness": "claude", "model": "two", "status": "queued"}
         ]});
         save_orchestration(&conn, "lead", &run).unwrap();
-        // Reopening/migration must not hydrate, pause or otherwise mutate runs.
         migrate(&conn).unwrap();
         let rows = list_by_project(&conn, "/tmp/a").unwrap();
         assert_eq!(rows.len(), 2);
@@ -3430,7 +3287,6 @@ mod tests {
         let worker = get_session(&conn, "worker-a").unwrap().unwrap();
         assert_eq!(worker.orchestration_lead_id.as_deref(), Some("lead"));
         assert!(has_user_block(&worker.blocks));
-        // A later run replaces the card's agents without resurfacing old chats.
         save_orchestration(&conn, "lead", &json!({"status": "active", "tasks": []})).unwrap();
         assert_eq!(list_by_project(&conn, "/tmp/a").unwrap().len(), 2);
     }
@@ -3447,7 +3303,6 @@ mod tests {
         assert_eq!(summary.orchestration_lead_id.as_deref(), Some("lead"));
         assert!(list_by_project(&conn, "/tmp/a").unwrap().is_empty());
         assert!(list_linked(&conn).unwrap().is_empty());
-        // An older renderer's next write cannot accidentally detach a worker.
         worker.blocks = json!([{"id": "u", "role": "user", "text": "Task"}]);
         upsert_session(&conn, &worker).unwrap();
         assert!(list_by_project(&conn, "/tmp/a").unwrap().is_empty());
@@ -3489,10 +3344,6 @@ mod tests {
         );
     }
 
-    /// The sidebar query must stay answerable from the index alone. Selecting a
-    /// column the index does not carry silently reintroduces a table seek per
-    /// row, and every summary column sits behind a ~180 KB `blocks_json` blob
-    /// in the record, so that regression is worth ~30x on a real project.
     #[test]
     fn list_by_project_is_served_by_a_covering_index() {
         let store = SessionStore::open_in_memory().unwrap();
@@ -3500,7 +3351,6 @@ mod tests {
         upsert_session(&conn, &sample("s1", "/tmp/a", "A1")).unwrap();
         for upgraded in [false, true] {
             if upgraded {
-                // Exercise an existing v15 database with the old projection.
                 conn.execute_batch(
                     "DROP INDEX sessions_cwd_cover_idx;
                      CREATE INDEX sessions_cwd_cover_idx
@@ -3545,7 +3395,6 @@ mod tests {
         upsert_session(&conn, &quiet).unwrap();
         assert!(list_by_project(&conn, "/tmp/a").unwrap().is_empty());
 
-        // The flag has to follow the transcript, not just the first write.
         quiet.blocks = json!([
             { "id": "b1", "role": "assistant", "text": "hi" },
             { "id": "b2", "role": "user", "text": "hello" }
@@ -3599,14 +3448,12 @@ mod tests {
         assert_eq!(listed.turn_state.as_deref(), Some("interrupted"));
         assert_eq!(listed.turn_state_at, Some(1_700_000_000_000));
 
-        // A fresh dispatch clears the stamp back to a live state.
         session.turn_state = Some("running".into());
         session.turn_state_at = Some(1_700_000_060_000);
         upsert_session(&conn, &session).unwrap();
         let record = get_session(&conn, "s1").unwrap().unwrap();
         assert_eq!(record.turn_state.as_deref(), Some("running"));
 
-        // Old rows without a lifecycle stay null (note fallback territory).
         let mut legacy = sample("s2", "/tmp/a", "Legacy");
         legacy.turn_state = None;
         legacy.turn_state_at = None;
@@ -3620,8 +3467,6 @@ mod tests {
     fn migration_23_adds_lifecycle_columns_to_an_older_database() {
         let store = SessionStore::open_in_memory().unwrap();
         let conn = store.conn.lock().unwrap();
-        // Simulate a pre-lifecycle database: drop the covering index (it names
-        // the new columns), the columns and their version row, then re-migrate.
         conn.execute_batch(
             "DROP INDEX IF EXISTS sessions_cwd_cover_idx;
              DELETE FROM schema_migrations WHERE version = 23;
@@ -3701,7 +3546,6 @@ mod tests {
         ]);
         upsert_session(&conn, &row).unwrap();
 
-        // What `session_get` hands the transcript.
         let mut loaded = get_session(&conn, "s1").unwrap().unwrap().blocks;
         crate::tool_detail::omit_large_details(&mut loaded);
         assert!(loaded[1]["tool"].get("detail").is_none());
@@ -3906,8 +3750,6 @@ mod tests {
         assert_eq!(stored.creation_source.as_deref(), Some("agent"));
         assert_eq!(stored.parent_session_id.as_deref(), Some("parent-session"));
 
-        // A later save without the fields clears them, and absent fields stay
-        // out of the serialized payload so older clients see no change.
         row.source_session_id = None;
         row.creation_source = None;
         row.parent_session_id = None;
@@ -3928,7 +3770,6 @@ mod tests {
     fn topology_upserts_accept_legacy_payloads_and_normalize_blanks() {
         let store = SessionStore::open_in_memory().unwrap();
         let conn = store.conn.lock().unwrap();
-        // Pre-v22 web clients send no topology fields at all.
         let legacy: SessionUpsert = serde_json::from_value(json!({
             "id": "s1", "cwd": "/tmp/a", "harness": "cursor", "model": "gpt-5",
             "modelSettings": {}, "runtimeMode": "supervised", "title": "Legacy",
@@ -3949,7 +3790,6 @@ mod tests {
         assert!(summary.creation_source.is_none());
         assert_eq!(summary.parent_session_id.as_deref(), Some("parent-session"));
 
-        // Ids validate exactly like automation_id does.
         assert!(validate_id("caller-session", "source session").is_ok());
         assert!(validate_id("bad id!", "source session").is_err());
         assert!(validate_id("", "parent session").is_err());
@@ -3962,8 +3802,6 @@ mod tests {
         let store = SessionStore::open_in_memory().unwrap();
         let conn = store.conn.lock().unwrap();
         upsert_session(&conn, &sample("s1", "/tmp/a", "A1")).unwrap();
-        // Simulate a pre-v22 database: no topology columns, no v22/v23 rows
-        // (a database that never applied v22 cannot have applied v23 either).
         conn.execute_batch(
             "DROP INDEX sessions_cwd_cover_idx;
              ALTER TABLE sessions DROP COLUMN source_session_id;
@@ -3991,7 +3829,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(version, 1);
-        // Existing rows keep their history and read back with null topology.
         let stored = get_session(&conn, "s1").unwrap().unwrap();
         assert!(stored.source_session_id.is_none());
         assert_eq!(list_by_project(&conn, "/tmp/a").unwrap().len(), 1);
@@ -4696,8 +4533,6 @@ mod tests {
                 .as_nanos()
         ));
         {
-            // A database that claims every version but carries none of the
-            // columns or indexes those versions describe.
             let conn = Connection::open(&path).unwrap();
             conn.execute_batch(
                 "CREATE TABLE schema_migrations (
@@ -4948,7 +4783,6 @@ mod tests {
 
         assert!(result.hits.is_empty());
         assert!(!result.truncated);
-        // The progress handler belongs to the search, not the shared connection.
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))
             .unwrap();
@@ -4959,9 +4793,6 @@ mod tests {
     #[test]
     fn a_failed_session_search_releases_its_token() {
         let store = SessionStore::open_in_memory().unwrap();
-        // Point the read connection at a database with no schema, so the search
-        // fails inside SQLite. That error return is the path that used to skip
-        // the release, and `SearchView` swallows the rejection.
         *store.read_conn.lock().unwrap() = Some(Connection::open_in_memory().unwrap());
         let owner = "failed-session-search-owner";
 
@@ -5265,8 +5096,6 @@ mod provider_import_tests {
     }
 }
 
-/// Drop a deleted chat's own folder. Best effort: a chat that never had one, or
-/// a folder the OS will not remove, must not fail the delete the user asked for.
 fn chat_workspace_cleanup(app: &tauri::AppHandle, session_id: &str) {
     let Ok(data) = tauri::Manager::path(app).app_data_dir() else {
         return;

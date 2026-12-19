@@ -261,7 +261,6 @@ it("does not launch a queued poll while the document is hidden", async () => {
   fetchGithubPrChecks.mockReturnValueOnce(pending.promise);
   await render(base);
   expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
-  // The tick lands mid-flight and queues an automatic follow-up.
   await advance(30_000);
   expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
   setHidden(true);
@@ -270,7 +269,6 @@ it("does not launch a queued poll while the document is hidden", async () => {
   });
   await flush();
   expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
-  // Becoming visible picks the polling back up.
   setHidden(false);
   fetchGithubPrChecks.mockResolvedValue(checks("a"));
   await act(async () => {

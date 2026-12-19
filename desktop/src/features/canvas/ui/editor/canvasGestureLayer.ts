@@ -1,8 +1,3 @@
-// Imperative overlay painter for active Design Canvas gestures.
-//
-// Marquee rectangles, drag ghosts and layer drop indicators are painted by
-// mutating DOM styles directly so pointer moves never commit React state.
-
 export interface ScreenRect {
   x: number;
   y: number;
@@ -82,7 +77,6 @@ export class CanvasGestureLayer {
     this.paint(this.dropEl, rect);
   }
 
-  /** Shows a small live label beside the pointer while a drag previews a value. */
   setChip(text: string | null, point?: { x: number; y: number }): void {
     if (!text || !point) {
       this.chipEl.style.display = "none";

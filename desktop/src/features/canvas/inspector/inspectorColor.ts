@@ -1,13 +1,7 @@
-// Perceptual color helpers for the Design Canvas inspector: parsing CSS
-// colors and converting between sRGB, OKLab/OKLCH, an OKLCH-based OKHSV
-// picker space, HSL and hex. All functions are pure and round-trip safe.
-
 export interface Rgba {
-  /** sRGB channels 0..1. */
   r: number;
   g: number;
   b: number;
-  /** 0..1 */
   a: number;
 }
 
@@ -25,11 +19,6 @@ export interface Oklch {
   a: number;
 }
 
-/**
- * Perceptual picker space: `h` is OKLCH hue, `v` is OKLCH lightness and `s`
- * is chroma relative to the sRGB gamut at that lightness and hue. This keeps
- * the picker area smooth and fully invertible for in-gamut colors.
- */
 export interface Okhsv {
   h: number;
   s: number;
@@ -88,10 +77,6 @@ function normalizeHue(hue: number): number {
   return wrapped < 0 ? wrapped + 360 : wrapped;
 }
 
-// ---------------------------------------------------------------------------
-// Parsing / formatting
-// ---------------------------------------------------------------------------
-
 export function parseColor(input: string | null | undefined): Rgba | null {
   if (input == null) return null;
   let text = input.trim().toLowerCase();
@@ -134,7 +119,6 @@ function splitFunctionArgs(body: string): { channels: string[]; alpha?: string }
     .split(/[,\s]+/)
     .map((part) => part.trim())
     .filter(Boolean);
-  // Legacy comma syntax allows a fourth alpha channel: `rgba(r, g, b, a)`.
   if (alpha === undefined && channels.length === 4) {
     return { channels: channels.slice(0, 3), alpha: channels[3] };
   }
@@ -260,7 +244,6 @@ export function formatOklch(color: Rgba): string {
   return `oklch(${l}% ${c} ${h})`;
 }
 
-/** Serializes a color as hex when opaque, rgba() otherwise. */
 export function colorToCss(color: Rgba): string {
   return color.a < 0.999 ? formatRgb(color) : formatHex(color, false);
 }
@@ -278,10 +261,6 @@ export function colorsEqual(a: Rgba | null, b: Rgba | null): boolean {
     Math.abs(a.a - b.a) < 1 / 512
   );
 }
-
-// ---------------------------------------------------------------------------
-// Color space conversions
-// ---------------------------------------------------------------------------
 
 function srgbToLinear(channel: number): number {
   return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
@@ -358,7 +337,6 @@ function linearRgbInGamut(l: number, a: number, b: number): boolean {
   );
 }
 
-/** Maximum in-gamut chroma for an OKLCH lightness/hue pair. */
 export function maxChromaFor(l: number, h: number): number {
   if (l <= 0 || l >= 1) return 0;
   const radians = (h * Math.PI) / 180;
@@ -430,10 +408,6 @@ export function hslToRgb(hsl: Hsl): Rgba {
   return { r: clamp01(r + m), g: clamp01(g + m), b: clamp01(b + m), a: clamp01(hsl.a) };
 }
 
-// ---------------------------------------------------------------------------
-// Contrast helpers (used by the inspector and Phase 5 design QA)
-// ---------------------------------------------------------------------------
-
 export function relativeLuminance(color: Rgba): number {
   const r = srgbToLinear(clamp01(color.r));
   const g = srgbToLinear(clamp01(color.g));
@@ -449,7 +423,6 @@ export function contrastRatio(a: Rgba, b: Rgba): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** CSS gradient stops for the hue slider at a given saturation/value. */
 export function hueSliderGradient(): string {
   const stops: string[] = [];
   for (let hue = 0; hue <= 360; hue += 30) {

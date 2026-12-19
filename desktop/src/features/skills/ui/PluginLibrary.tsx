@@ -22,8 +22,6 @@ import {
 } from "../../providers/model/pluginPolicy";
 import { providerLabel } from "../../usage/model/providerCapabilities";
 
-/** Installed plugins per provider, read from each CLI. Read-only by design: the
- * install and remove commands stay in the provider's own terminal. */
 export function PluginLibrary({
   cwd,
   refreshToken = 0,

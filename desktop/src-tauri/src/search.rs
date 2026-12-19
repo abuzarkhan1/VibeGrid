@@ -10,26 +10,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::fs::{expand_home, list_project_files_sync_cancellable, MAX_TEXT_FILE_BYTES};
 
-/// Default page size per mode. Kept at the historical 500 so callers that do
-/// not page keep the same first-page behavior.
 const DEFAULT_MATCH_LIMIT: usize = 500;
 const DEFAULT_FILE_LIMIT: usize = 500;
 
-/// Bounded scan ceiling per search: collect at most this many items before
-/// paging. Paging can reach the whole collected set; `truncated` reports when
-/// the ceiling or an output cap stopped the scan early.
 const DEFAULT_SEARCH_ITEMS: usize = 5_000;
 const MAX_SEARCH_ITEMS: usize = 10_000;
-/// Environment override for the hard item ceiling (clamped to MAX_SEARCH_ITEMS).
 const SEARCH_CEILING_ENV: &str = "VIBEGRID_SEARCH_ITEM_CEILING";
 
-/// Raised from 512 KiB: 4 MiB covers normal source files while keeping each
-/// file read bounded.
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
-/// Raised from 4 MiB: 32 MiB holds thousands of match previews and files/count
-/// rows while staying bounded; git grep stops reading at this cap.
 const MAX_GIT_GREP_BYTES: usize = 32 * 1024 * 1024;
-/// Bounded stdout budget for `rg --json`; the child is killed past this cap.
 const MAX_RG_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -93,24 +82,13 @@ pub struct SearchFileCount {
 #[derive(Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResult {
-    /// Content mode page: matches ordered by (relative, line, column).
     pub matches: Vec<SearchMatch>,
-    /// files_with_matches page: files ordered by relative path.
     pub files: Vec<SearchFile>,
-    /// count mode page: per-file match counts ordered by relative path.
     pub counts: Vec<SearchFileCount>,
-    /// Total items for the active mode before paging: matches in content
-    /// mode, files in files_with_matches mode, and total matching lines across
-    /// all collected files in count mode.
     pub total: usize,
-    /// Distinct matching files across the whole collected result (useful in
-    /// every mode; in count mode it is the number of count entries).
     pub file_count: usize,
     pub has_more: bool,
     pub next_offset: Option<usize>,
-    /// True when the scan hit the item ceiling/output cap, so the collected
-    /// set (and therefore `total`) is incomplete. Paging state is reported
-    /// separately through `has_more`/`next_offset`.
     pub truncated: bool,
 }
 
@@ -242,8 +220,6 @@ fn search_project_sync(
     search_project_sync_with_ceiling(root, options, cancel, rg.as_deref(), search_item_ceiling())
 }
 
-/// Testable entry point with an explicit ripgrep binary (or `None` to force
-/// the git grep / filesystem fallback).
 fn search_project_sync_with_ceiling(
     root: &Path,
     options: &SearchOptions,
@@ -261,8 +237,6 @@ fn search_project_sync_with_ceiling(
         .limit
         .unwrap_or_else(|| default_limit(options.mode))
         .clamp(1, ceiling);
-    // Compile the matcher once up front so an invalid regular expression is
-    // reported to the caller instead of every engine silently returning empty.
     let matcher = LineMatcher::new(options, query)?;
     let include = glob_tokens(&options.include);
     let exclude = glob_tokens(&options.exclude);
@@ -388,8 +362,6 @@ fn build_result(
 
 struct RgRun {
     cancelled: bool,
-    /// `None` when ripgrep could not run or exited with an error, so the
-    /// caller falls back to git grep / filesystem scanning.
     collected: Option<Collected>,
 }
 
@@ -421,9 +393,6 @@ fn rg_search(
     if !options.regex {
         args.push("-F".into());
     }
-    // Include/exclude globs are applied by the shared matcher below rather
-    // than passed to ripgrep, so every engine searches the same file set even
-    // when their glob dialects differ (for example brace expansion).
     args.push("-e".into());
     args.push(query.to_string());
     args.push("--".into());
@@ -486,8 +455,8 @@ fn rg_search(
     let stop = |child: &mut Child, reader: &mut Option<std::thread::JoinHandle<()>>| {
         let _ = child.kill();
         let _ = child.wait();
-        // A killed ripgrep can leave a descendant holding stdout open, so the
-        // reader is detached instead of joined.
+        // EXTERNAL(ripgrep / OS pipes): A killed ripgrep process can leave descendant processes
+        // holding its stdout pipe open, causing a thread join on the reader to hang.
         reader.take();
     };
 
@@ -763,15 +732,10 @@ fn git_grep_collect(
     args.push(if options.regex { "-E" } else { "-F" }.to_string());
     args.push("-e".to_string());
     args.push(query.to_string());
-    // Globs are applied by the shared matcher while parsing results, so a
-    // file name such as `-l` can never be mistaken for a git grep flag and
-    // every engine applies identical include/exclude semantics.
 
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (mut raw, truncated) = crate::fs::git_output_capped(root, &args, max_bytes, Some(cancel))?;
     if truncated {
-        // The cap can land inside a record. Keep only complete records so the
-        // parser never invents a match from a partial path, number, or preview.
         match options.mode {
             SearchMode::FilesWithMatches => {
                 if let Some(index) = raw.iter().rposition(|byte| *byte == 0) {
@@ -1042,10 +1006,6 @@ fn scan_files_collect(
     Ok(collected)
 }
 
-/// Compiled per-search line matcher shared by every engine so literal and
-/// regular-expression searches report the same match columns and the same
-/// Unicode/word-boundary behavior. Columns are 1-based Unicode scalar offsets
-/// (not raw UTF-8 byte offsets), matching the UI's column contract.
 struct LineMatcher {
     regex: regex::Regex,
     whole_word: bool,
@@ -1078,8 +1038,6 @@ impl LineMatcher {
             if matched.start() >= line.len() {
                 return None;
             }
-            // Advance one whole character so the next search starts on a valid
-            // UTF-8 boundary even when case folding changes byte lengths.
             let step = line[matched.start()..]
                 .chars()
                 .next()
@@ -1127,8 +1085,6 @@ fn split_top_level_commas(value: &str) -> Vec<&str> {
     parts
 }
 
-/// Splits a comma-separated glob list without breaking brace alternations
-/// such as `*.{ts,tsx}`.
 fn split_glob_tokens(value: &str) -> Vec<String> {
     split_top_level_commas(value)
         .into_iter()
@@ -1140,8 +1096,6 @@ fn split_glob_tokens(value: &str) -> Vec<String> {
 
 const MAX_BRACE_EXPANSIONS: usize = 64;
 
-/// Expands `{a,b}` alternations into separate globs so engines without brace
-/// support (git pathspecs) and engines with it (ripgrep) search the same set.
 fn expand_braces(pattern: &str, depth: usize) -> Vec<String> {
     if depth >= 8 {
         return vec![pattern.to_string()];
@@ -1377,19 +1331,14 @@ mod tests {
 
     #[test]
     fn a_cancelled_fallback_scan_returns_no_matches() {
-        // No git index, so the search has to enumerate the tree itself.
         let dir = tmp("scan-files-cancelled");
         std::fs::write(dir.0.join("app.ts"), "const needle = 1;\n").unwrap();
 
-        // Cancelled before the scan starts: the up-front guard in
-        // `scan_files` answers, and the listing is never touched.
         let cancelled = AtomicBool::new(true);
         let result = scan_files(&dir.0, &options(&dir.0, "needle"), "needle", &cancelled).unwrap();
         assert!(result.matches.is_empty());
         assert!(!result.truncated);
 
-        // Same tree, not cancelled: the scan does find the match, so the
-        // assertions above are about cancellation and not an empty directory.
         let live = AtomicBool::new(false);
         let found = scan_files(&dir.0, &options(&dir.0, "needle"), "needle", &live).unwrap();
         assert_eq!(found.matches.len(), 1);
@@ -1539,7 +1488,8 @@ mod tests {
         if !git(&dir.0, &["init", "--quiet"]) {
             return;
         }
-        // `-l` is both a valid file name and git grep's files-with-matches flag.
+        // EXTERNAL(Git): `-l` is both a valid filename and git grep's --files-with-matches
+        // flag.
         std::fs::write(dir.0.join("-l"), "find me\n").unwrap();
         std::fs::write(dir.0.join("other.txt"), "find me too\n").unwrap();
         assert!(git(&dir.0, &["add", "--", "-l", "other.txt"]));
@@ -1851,7 +1801,6 @@ mod tests {
         assert_eq!(result.next_offset, None);
         assert!(result.truncated);
 
-        // A page starting inside the collected ceiling is still served.
         let paged = page(
             &dir.0,
             &SearchOptions {
@@ -2271,7 +2220,6 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let result = page(&dir.0, &options(&dir.0, "foo"), &cancel, None, 100);
         assert_eq!(result.matches.len(), 1);
-        // Two characters plus a space precede the match.
         assert_eq!(result.matches[0].column, 4);
     }
 

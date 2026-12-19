@@ -44,18 +44,15 @@ export function ConnectionsSettings() {
   const [answer, setAnswer] = useState("");
   const [answering, setAnswering] = useState(false);
   const [status, setStatus] = useState<Record<string, string>>({});
-  /// Per-machine link state from the core's reconnect monitor.
   const [link, setLink] = useState<
     Record<string, { state: string; attempt?: number; lastError?: string }>
   >({});
   const [autoReconnect, setAutoReconnect] = useState(loadRemoteAutoReconnect);
   const [reconnectSaving, setReconnectSaving] = useState(false);
   const [needsUpdate, setNeedsUpdate] = useState<Record<string, boolean>>({});
-  /// Each machine's last handshake answer, so a row can gate on what it supports.
   const [hosts, setHosts] = useState<Record<string, HostDescriptor>>({});
   const [updatingMachine, setUpdatingMachine] = useState<string>();
   const [removing, setRemoving] = useState<string>();
-  /// Which computer's settings are open, and the document being edited.
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [devicesFor, setDevicesFor] = useState<string | null>(null);
   const [revoking, setRevoking] = useState(false);
@@ -69,7 +66,6 @@ export function ConnectionsSettings() {
   const submitting = useRef(false);
   const progress = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // The switch is a user setting; the host starts with revival on.
     void invoke("remote_set_auto_reconnect", {
       on: loadRemoteAutoReconnect(),
     }).catch((reason) => {
@@ -181,8 +177,6 @@ export function ConnectionsSettings() {
                 setHosts((current) => ({ ...current, [machine.id]: host }));
               }
             } catch (reason) {
-              // The host's own classification says why: an edge block, a
-              // rejected credential, or a dead link are different problems.
               const message =
                 reason instanceof Error ? reason.message : String(reason);
               label = message || "Offline · reconnect to check access";
@@ -204,7 +198,6 @@ export function ConnectionsSettings() {
         if (!disposed)
           setLink(Object.fromEntries(rows.map((row) => [row.id, row])));
       } catch {
-        // An older host has no health endpoint; the status line still reads.
       }
       if (!disposed) timer = setTimeout(() => void check(), 10_000);
     };

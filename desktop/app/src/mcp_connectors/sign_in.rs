@@ -1,8 +1,3 @@
-//! One-shot loopback OAuth: the system browser finishes the sign-in and this
-//! module catches exactly one callback on `127.0.0.1`. The authorization code
-//! is exchanged here; the caller only ever receives a token bundle destined
-//! for the keyring.
-
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -18,7 +13,6 @@ use crate::mcp_connectors::{
 pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const TOKEN_MAX_BYTES: usize = 1024 * 1024;
 const CLIENT_NAME: &str = "VibeGrid";
-/// RFC 8252 native clients identify themselves with a loopback URI.
 const CLIENT_URI: &str = "http://127.0.0.1";
 
 const SUCCESS_PAGE: &str = "<!doctype html><meta charset=\"utf-8\"><title>VibeGrid</title><p>Signed in. You can close this tab and return to VibeGrid.</p>";
@@ -153,8 +147,6 @@ fn wait_for_code(
                     respond(&stream, 404, "Not found");
                     continue;
                 };
-                // Only a request that proves it is our reply may end the wait;
-                // otherwise any local process could abort the sign-in.
                 let Some(state) = query.get("state") else {
                     respond(&stream, 400, FAILURE_PAGE);
                     continue;
@@ -274,8 +266,6 @@ fn exchange_code(
     })
 }
 
-/// `GET /callback?code=…&state=…` -> the query pairs; every other path is
-/// something else the browser asked for and must not end the wait.
 fn callback_query(target: &str) -> Option<HashMap<String, String>> {
     let query = target.strip_prefix("/callback?")?;
     Some(
@@ -368,8 +358,6 @@ mod tests {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
                             let requests = serve_requests.clone();
-                            // Handle each connection independently so a slow
-                            // client cannot stall the callback or token calls.
                             std::thread::spawn(move || {
                                 let _ = stream.set_nonblocking(false);
                                 let Some((target, body)) = read_simple(&stream) else {
@@ -478,9 +466,6 @@ mod tests {
         let _ = stream.flush();
     }
 
-    /// Follows the authorize URL the way a browser would: GET the redirect
-    /// with a chosen query. Runs on its own thread so the accept loop is
-    /// already waiting when the callback lands.
     fn browser_follow(extra: &'static str) -> impl Fn(&str) -> Result<(), String> {
         move |authorize: &str| {
             let parsed = url::Url::parse(authorize).unwrap();

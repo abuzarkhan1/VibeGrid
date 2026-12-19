@@ -126,7 +126,6 @@ describe("Settings skill preview", () => {
             Profiler,
             {
               id: "skill-preview",
-              // Observe committed DOM before passive effects clear stale state.
               onRender: () => {
                 const panel = container.querySelector(
                   '[aria-label="Skill preview"]',

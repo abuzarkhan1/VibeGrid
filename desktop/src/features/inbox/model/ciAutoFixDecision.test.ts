@@ -38,7 +38,6 @@ describe("ciAutoFixDecision", () => {
   });
 
   it("recovers a crash between dispatch and settle as a no-push pause", () => {
-    // Same head, no finish stamp, watcher metadata stale past the window.
     expect(
       decideCiAutoFix({
         ...BASE,
@@ -47,7 +46,6 @@ describe("ciAutoFixDecision", () => {
         watchUpdatedAtMs: 100_000 - CI_AUTO_FIX_NO_PUSH_PAUSE_MS,
       }),
     ).toEqual({ action: "pause", reason: "no-push" });
-    // A fresh dispatch is still just in flight — keep waiting.
     expect(
       decideCiAutoFix({
         ...BASE,
@@ -97,7 +95,6 @@ describe("ciAutoFixDecision", () => {
         lastFixFinishedAtMs: 100_000 - CI_AUTO_FIX_NO_PUSH_PAUSE_MS,
       }),
     ).toEqual({ action: "pause", reason: "no-push" });
-    // Inside the grace window it is still just waiting on the same head.
     expect(
       decideCiAutoFix({
         ...BASE,

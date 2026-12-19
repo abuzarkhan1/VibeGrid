@@ -45,11 +45,9 @@ describe("spaces", () => {
     ui = rememberProject(ui, "a", "/p");
     expect(lastProject(ui, "a")).toBe("/p");
     expect(lastThread(ui, "a")).toBeNull();
-    // A different space keeps its own memory untouched.
     ui = rememberThread(ui, "b", "t9");
     expect(lastThread(ui, "b")).toBe("t9");
     expect(lastProject(ui, "a")).toBe("/p");
-    // The unfiled default space has its own slot too.
     ui = rememberProject(ui, null, "/void");
     expect(lastProject(ui, null)).toBe("/void");
   });
@@ -60,13 +58,10 @@ describe("spaces", () => {
     ui = rememberThread(ui, "b", "t7");
     const projectSpace: Record<string, string> = { "/p": "a", "/q": "b" };
     const threadProject: Record<string, string> = { t7: "/q" };
-    // Both spaces exist and each project still belongs to its remembered space.
     ui = reconcileSpaces(ui, ["a", "b"], projectSpace, threadProject);
     expect(ui.activeSpaceId).toBe("a");
     expect(lastProject(ui, "a")).toBe("/p");
     expect(lastThread(ui, "b")).toBe("t7");
-    // Delete "a" and move /p into "b": active falls back to void and the stale
-    // project memory is pruned; "b"'s thread memory still matches.
     projectSpace["/p"] = "b";
     ui = reconcileSpaces(ui, ["b"], projectSpace, threadProject);
     expect(ui.activeSpaceId).toBeNull();
@@ -78,7 +73,6 @@ describe("spaces", () => {
     let ui = emptySpacesUi();
     ui = rememberProject(ui, null, "/unfiled");
     ui = rememberProject(ui, "a", "/assigned");
-    // /unfiled is absent from the assignments, so it stays in the void slot.
     ui = reconcileSpaces(ui, ["a"], { "/assigned": "a" }, {});
     expect(lastProject(ui, null)).toBe("/unfiled");
     expect(lastProject(ui, "a")).toBe("/assigned");

@@ -13,8 +13,6 @@ export function inboxAskKey(item: InboxItem): string {
   if (item.provider === "linear" || item.provider === "jira") {
     return `${item.provider}:${item.id}`;
   }
-  // Items without a usable link (e.g. a provider that omitted the URL) must
-  // still produce a stable key: this runs during render, so it cannot throw.
   try {
     const url = new URL(item.url);
     return `${item.provider}:${url.host.toLowerCase()}:${url.pathname.replace(/\/$/, "").toLowerCase()}`;

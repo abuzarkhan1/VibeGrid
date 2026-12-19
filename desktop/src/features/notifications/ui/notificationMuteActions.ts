@@ -4,7 +4,6 @@ import {
   type ProjectNotificationPreference,
 } from "../model/notificationPreferences";
 
-/** A single status label for the project rail, menus, and mute controls. */
 export function notificationMuteStatus(
   preference: ProjectNotificationPreference | undefined,
 ): string | null {
@@ -14,7 +13,6 @@ export function notificationMuteStatus(
     : `Muted until ${new Date(preference.mutedUntil!).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
 }
 
-/** The same preset IDs and durations are used by project and Inbox menus. */
 const mutePresets = [
   ...NOTIFICATION_MUTE_HOURS.map((hours) => ({
     kind: "item" as const,

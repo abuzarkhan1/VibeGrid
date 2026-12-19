@@ -1,4 +1,3 @@
-//! Exact native transcript copy, including Codex fork/subagent dependencies.
 use super::Profile;
 use crate::provider::Kind;
 use std::path::{Path, PathBuf};
@@ -24,10 +23,9 @@ fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Claude keeps `projects/<cwd>/<id>.jsonl`, with subagent transcripts and
-/// large tool results in `projects/<cwd>/<id>/` and edit checkpoints in
-/// `file-history/<id>/`. The transcript is copied last: it is what `--resume`
-/// looks for, so a partial copy is never mistaken for a complete one.
+// EXTERNAL(Claude CLI): Claude CLI stores session data across projects/<cwd>/<id>.jsonl,
+// projects/<cwd>/<id>/, and file-history/<id>/, and --resume keys off the root .jsonl file, so
+// the transcript must be copied last to avoid partial-copy recognition.
 fn transfer_claude(from: &Path, to: &Path, id: &str) -> Result<(), String> {
     let name = format!("{id}.jsonl");
     let project = std::fs::read_dir(from.join("projects"))
@@ -74,9 +72,9 @@ fn copy_tree(source: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Codex resolves a thread id to its rollout file. Spawned agents and forked
-/// history live in their own rollouts, so those are carried along, and the
-/// root is copied last for the same reason as Claude's transcript.
+// EXTERNAL(Codex CLI): Codex CLI stores spawned subagent and forked history rollouts separately
+// from the root thread rollout, requiring dependencies to be transferred before copying the
+// root rollout last.
 fn transfer_codex(from: &Path, to: &Path, id: &str) -> Result<(), String> {
     let roots = [from.join("sessions"), from.join("archived_sessions")]
         .into_iter()
@@ -101,7 +99,8 @@ fn transfer_codex(from: &Path, to: &Path, id: &str) -> Result<(), String> {
     let mut pending: Vec<String> = descendant_threads(&sqlite_home, id)?;
     loop {
         while index < files.len() {
-            // Compressed rollouts can retain a plain JSONL append tail.
+            // EXTERNAL(Codex CLI): Codex CLI compressed .zst rollout files can retain an
+            // uncompressed plain JSONL sibling append tail that must also be copied.
             let path = files[index].clone();
             let sibling = if path.extension().is_some_and(|ext| ext == "zst") {
                 path.with_extension("")
@@ -123,7 +122,6 @@ fn transfer_codex(from: &Path, to: &Path, id: &str) -> Result<(), String> {
         if files.iter().any(|path| rollout_matches(path, &thread)) {
             continue;
         }
-        // A spawned agent that never wrote a rollout has nothing to resume.
         if let Some(path) = find(&thread)? {
             files.push(path);
         }
@@ -134,8 +132,8 @@ fn transfer_codex(from: &Path, to: &Path, id: &str) -> Result<(), String> {
         copy_durable(path, &dest)
             .map_err(|e| format!("Could not carry the Codex conversation over: {e}"))?;
     }
-    // Closed agents are recorded only in SQLite. Without them, resuming would
-    // treat finished subagents as still open.
+    // EXTERNAL(Codex CLI): Codex CLI records closed subagent edges only in SQLite rather than
+    // rollout files; omitting them causes resume to treat finished subagents as still open.
     let edges = closed_agent_edges(&sqlite_home, id)?;
     if !edges.is_empty() {
         if let Some(db) = state_db(to)? {
@@ -225,7 +223,6 @@ mod tests {
         )
         .unwrap();
         std::fs::write(project.join("other.jsonl"), "unrelated").unwrap();
-        // An older copy from an earlier switch is replaced by the newer one.
         let dest = fixture.to().join("projects").join("-Users-me-app");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(dest.join("abc.jsonl"), "{\"turn\":1}\n").unwrap();

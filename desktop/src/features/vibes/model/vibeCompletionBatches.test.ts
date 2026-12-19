@@ -292,7 +292,6 @@ describe("Mono completion batches", () => {
       if (throws) fail(new Error("Session was not open"));
       else finish(false);
       expect(await submission).toBe(false);
-      // No delivery may start in the gap before the caller handles rejection.
       expect(ready).not.toHaveBeenCalled();
       rejected.discard();
       rejected.accept();

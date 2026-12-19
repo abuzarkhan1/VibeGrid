@@ -1,4 +1,3 @@
-//! Composer tokens and turn preparation, independent of the UI.
 use crate::{files::ProjectFile, skills::DiscoveredSkill};
 use std::{
     io::Read,
@@ -9,7 +8,6 @@ use std::{
 pub const MAX_ATTACHMENTS: usize = 20;
 pub const MAX_EMBED_BYTES: u64 = 20 * 1024 * 1024;
 
-/// quoteDraft.ts: append selected rendered text without replacing a live draft.
 pub fn append_selection_quote(draft: &str, text: &str) -> String {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let text = normalized.trim();
@@ -64,8 +62,6 @@ pub struct Token {
     pub query: String,
 }
 
-/// Byte offsets match the native editor. A trigger must start on a word boundary;
-/// paths, URLs, emails, selections and IME marked text never become commands.
 pub fn token_at(text: &str, cursor: usize) -> Option<Token> {
     if !text.is_char_boundary(cursor) {
         return None;
@@ -112,7 +108,6 @@ pub fn consume_command<'a>(text: &'a str, command: &str) -> Option<&'a str> {
         .then(|| text[end..].trim_start())
 }
 
-/// Prefer leaf and consecutive matches, then a compact fuzzy subsequence.
 pub fn score(query: &str, value: &str) -> Option<i64> {
     let query = query.to_lowercase();
     let value = value.to_lowercase();
@@ -186,7 +181,6 @@ pub fn image_data(path: &Path) -> Result<String, String> {
     }
     Ok(base64::engine::general_purpose::STANDARD.encode(data))
 }
-/// Decode a saved desktop image attachment off the UI thread.
 pub fn decode_image_data(data: &str) -> Result<Vec<u8>, String> {
     if crate::remote::attachments::is_attachment_source(data) {
         return crate::remote::attachments::read_attachment_source(data);
@@ -207,15 +201,11 @@ pub fn decode_image_data(data: &str) -> Result<Vec<u8>, String> {
     }
     Ok(bytes)
 }
-/// Shrink an attachment until its shorter side just covers `side` pixels, so a
-/// chip never holds a full screenshot in memory. BGRA, as GPU sprites expect.
 pub fn thumbnail_bgra(bytes: &[u8], side: u32) -> Result<image::RgbaImage, String> {
     let image = image::load_from_memory(bytes).map_err(|error| error.to_string())?;
     let short = image.width().min(image.height()).max(1);
     Ok(scaled_bgra(image, f64::from(side) / f64::from(short)))
 }
-/// Shrink an image until its longer side fits `side` pixels, keeping its
-/// shape, for photos shown whole rather than cropped into a chip. BGRA.
 pub fn fit_bgra(bytes: &[u8], side: u32) -> Result<image::RgbaImage, String> {
     let image = image::load_from_memory(bytes).map_err(|error| error.to_string())?;
     let long = image.width().max(image.height()).max(1);
@@ -237,8 +227,6 @@ fn scaled_bgra(image: image::DynamicImage, scale: f64) -> image::RgbaImage {
     }
     image
 }
-/// Resolve only exact, boundary-delimited known skill invocations. The original
-/// draft remains the visible user message; these instructions travel on the wire.
 pub fn prepare_prompt(text: &str, cwd: &str, attachments: &[PathBuf]) -> Result<String, String> {
     validate_attachments(attachments)?;
     let mut blocks = Vec::new();
@@ -258,7 +246,6 @@ pub fn prepare_prompt(text: &str, cwd: &str, attachments: &[PathBuf]) -> Result<
             }
         }
     }
-    // Mentions use full project-relative paths, including quoted paths with spaces.
     let mentions = mentions(text);
     for relative in mentions {
         let path = Path::new(cwd).join(&relative);

@@ -1,10 +1,3 @@
-// WebGL2 ASCII shader field: a drifting noise field drawn in monospace glyphs.
-// The field is evaluated once per character cell in the vertex shader (one
-// instanced quad per cell), so its cost scales with the glyph grid instead of
-// the pixel count. Each cell picks a single glyph from the ramp, ordered-dither
-// stepping between neighbours instead of crossfading, and the fragment shader
-// only samples that glyph from an atlas rasterised at the cell's device size.
-
 import {
   ASCII_RIPPLE_BAND_PX,
   ASCII_RIPPLE_LIFETIME_MS,
@@ -18,28 +11,17 @@ import {
   type AsciiRipple,
 } from "./asciiRipple";
 
-/**
- * Glyph ramp ordered from least ink to most; a leading space leaves dim cells
- * empty. Punctuation, digits and brackets carry the shading, so the field reads
- * as classic ASCII art instead of soft noise.
- */
 export const GLYPHS = " .,:;-~=+*!?/|\\<>^()[]{}10#%&$@";
 
-/** Height of one character cell in CSS pixels. */
 export const CELL_HEIGHT = 16;
-/** Monospace cell width as a fraction of its height. */
 export const CELL_ASPECT = 0.6;
 
-/** Seconds the arrival reveal takes to sweep the field. */
 export const REVEAL_SECONDS = 1.15;
-/** Half-width of the arrival decode band, as a fraction of the pane diagonal. */
 export const REVEAL_BAND = 0.09;
 
-/** Padding around each glyph tile in the atlas, as a fraction of the tile height. */
 const ATLAS_PAD_RATIO = 0.1;
 const ATLAS_PAD_MIN = 2;
 
-/** Uniforms the renderer sets; every one of them is declared in a shader stage. */
 export const UNIFORM_NAMES = [
   "uRes",
   "uTime",
@@ -338,25 +320,16 @@ void main() {
 export type Rgb = [number, number, number];
 
 export type AsciiShaderFrame = {
-  /** Seconds since the field started drifting. */
   time: number;
-  /** Arrival progress, 0 to 1. */
   reveal: number;
-  /** Active click ripples, in CSS pixels from the top-left; extras are ignored. */
   ripples: readonly AsciiRipple[];
-  /** Field density, 0 (sparse) to 1 (lush). */
   density: number;
-  /** Faintest glyph colour, 0 to 1 per channel. */
   faint: Rgb;
-  /** Heaviest glyph colour, 0 to 1 per channel. */
   bright: Rgb;
-  /** Tint for the brightest ridges, 0 to 1 per channel. */
   accent: Rgb;
-  /** Tint for a ripple's lit crest, 0 to 1 per channel. */
   highlight: Rgb;
 };
 
-/** Elliptical clearing behind the landing copy, in device pixels. */
 export type AsciiClearZone = {
   centerX: number;
   centerY: number;
@@ -391,11 +364,6 @@ export type GlyphAtlasLayout = {
   stride: number;
 };
 
-/**
- * Atlas geometry for glyphs rasterised at the cell's device-pixel size. Every
- * tile carries transparent padding so bilinear sampling at a cell edge only
- * ever blends with empty pixels, never with the neighbouring glyph.
- */
 export function glyphAtlasLayout(
   glyphCount: number,
   tileHeight: number,
@@ -414,7 +382,6 @@ export function glyphAtlasLayout(
   };
 }
 
-/** Rasterises the glyph ramp into a one-row padded atlas of white glyphs on alpha. */
 export function buildGlyphAtlas(
   glyphs: string,
   tileHeight = 28,
@@ -509,8 +476,9 @@ export class AsciiShaderRenderer {
       depth: false,
       stencil: false,
       premultipliedAlpha: true,
-      // Keeping the buffer costs a full-canvas copy per frame; only automated
-      // browser tests read pixels back after the frame has been composited.
+      // EXTERNAL(WebGL2): WebGL2 clears/discards the drawing buffer after compositing unless
+      // preserveDrawingBuffer is enabled, which incurs a full-canvas copy per frame and is
+      // needed only for pixel readback in automated browser tests.
       preserveDrawingBuffer: navigator.webdriver === true,
     });
     if (!gl) return null;
@@ -538,7 +506,6 @@ export class AsciiShaderRenderer {
       return null;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    // Unit quad corners, drawn as a triangle strip once per character cell.
     gl.bufferData(
       gl.ARRAY_BUFFER,
       new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]),
@@ -581,11 +548,9 @@ export class AsciiShaderRenderer {
     }
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    // The atlas is rasterised lazily in resize(), once the cell size is known.
     return renderer;
   }
 
-  /** Rasterises the glyph ramp at the device-pixel cell height, once per size. */
   private uploadAtlas(tileHeight: number) {
     const gl = this.gl;
     const atlas = buildGlyphAtlas(this.options.glyphs, tileHeight);

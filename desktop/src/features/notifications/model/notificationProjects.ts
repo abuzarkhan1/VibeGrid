@@ -104,7 +104,6 @@ export function rememberNotificationProjects(
     localStorage.setItem(CATALOG_KEY, next);
     catalogValue = next;
   } catch {
-    // Keep the catalog in memory when browser storage is unavailable.
   }
   window.dispatchEvent(new Event(CATALOG_CHANGE));
 }
@@ -143,7 +142,6 @@ export function inboxNotificationProject(
     try {
       site = new URL(item.url).host.toLowerCase();
     } catch {
-      // Preserve a usable project identity even if a provider omits the URL.
     }
     return {
       id: `jira:${site}:project:${item.teamId || item.repo.toLowerCase() || "unknown"}`,

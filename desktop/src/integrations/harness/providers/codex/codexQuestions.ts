@@ -6,7 +6,6 @@ import {
 } from "../../../../features/sessions/model/userQuestion";
 import { asRecord } from "./codexProtocol";
 
-/** Async questions arrive on agentMessage items rather than server requests. */
 export function codexAsyncQuestions(item: unknown): UserQuestion[] {
   const rec = asRecord(item);
   if (rec?.type !== "agentMessage" || rec.delivery !== "async") return [];
@@ -39,7 +38,6 @@ export function codexAsyncQuestions(item: unknown): UserQuestion[] {
   });
 }
 
-/** Async answers are user messages, not replies to the already-accepted tool. */
 export function codexAsyncQuestionResponse(
   questions: UserQuestion[],
   reply: UserQuestionReply,
@@ -60,8 +58,6 @@ export function codexQuestions(params: unknown): UserQuestion[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error("Codex sent an unsupported user-input request.");
   }
-  // The shared question UI stores answers in the transcript and is not a
-  // secure credential-entry surface. Never send secret questions to it.
   if (raw.some((question) => asRecord(question)?.isSecret === true)) {
     throw new Error(
       "Codex requested secret input. VibeGrid cannot collect secret answers securely.",

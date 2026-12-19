@@ -354,7 +354,6 @@ test("Design Canvas editor is operable by keyboard alone", async ({ page }) => {
   await page.goto("/tests/browser/canvas-editor-keys.html");
   await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toBeVisible();
 
-  // Every toolbar button exposes an accessible name.
   const unnamed = await page.evaluate(() => {
     const toolbar = document.querySelector("[data-canvas-toolbar]");
     if (!toolbar) return ["missing toolbar"];
@@ -371,12 +370,10 @@ test("Design Canvas editor is operable by keyboard alone", async ({ page }) => {
   });
   expect(unnamed).toEqual([]);
 
-  // The viewport is focusable and labelled.
   const viewport = page.locator("[data-canvas-viewport]");
   await expect(viewport).toHaveAttribute("tabindex", "0");
   expect(await viewport.getAttribute("aria-label")).toBeTruthy();
 
-  // Tab from the viewport reaches a labelled toolbar control.
   await viewport.focus();
   let reachedToolbar = false;
   for (let index = 0; index < 60; index += 1) {
@@ -401,7 +398,6 @@ test("Design Canvas editor is operable by keyboard alone", async ({ page }) => {
   }
   expect(reachedToolbar).toBe(true);
 
-  // The layers panel is reachable and arrow keys move through the tree.
   await page.locator('[data-canvas-frame-row="frame-1"]').click();
   const layersPanel = page.locator("[data-canvas-layers-panel]");
   const firstRow = layersPanel.locator("[data-canvas-layer-row]").first();

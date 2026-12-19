@@ -134,11 +134,9 @@ export async function removeOrchestrationBranch(
   notifyGitChanged();
 }
 
-/** Read-only preflight; final removal must still recheck for new blockers. */
 export const checkWorktreeRemoval: RemoveWorktree = (cwd, path, force) =>
   invoke("git_worktree_check_remove", { cwd, path, force });
 
-/** Removed outside the app. A missing parent is more likely an unmounted volume. */
 export async function worktreeDeletedExternally(path: string) {
   const [tree, parent] = await Promise.all([
     resolveProjectLocation(path),
@@ -173,7 +171,6 @@ export function worktreeSessionIds(
 ) {
   const ids = new Set(tree.sessionIds);
   for (const session of sessions) {
-    // Live sessions override their last saved context.
     ids.delete(session.id);
     if (
       !session.worktreeRemoved &&
@@ -184,8 +181,6 @@ export function worktreeSessionIds(
   return [...ids];
 }
 
-/// The worktree a session leaves behind once it is removed, or undefined when
-/// the tree is shared, main, locked or cannot keep its branch.
 export function unusedWorktreeFor(
   worktrees: readonly Worktree[],
   worktreeCwd: string | undefined,
@@ -206,7 +201,6 @@ export function unusedWorktreeFor(
 
 export const NO_BRANCH_LABEL = "No branch selected";
 
-/** Keep the transcript and project identity while requiring a new working copy. */
 export function detachSessionWorktree<T extends { cwd: string; worktreeCwd?: string }>(
   session: T,
   projectCwd: string,
@@ -227,7 +221,6 @@ export function detachSessionWorktree<T extends { cwd: string; worktreeCwd?: str
   };
 }
 
-/** Existing working copies stay bound; removed ones can be replaced in place. */
 export function sessionInWorktree(session: Session, tree: Worktree): Session {
   if (
     !session.worktreeRemoved &&

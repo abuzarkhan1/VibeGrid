@@ -13,24 +13,14 @@ import {
 import type { EnvironmentId, HostDirectory } from "../model/protocol";
 
 type Props = {
-  /** The environment that owns the folder. A request is addressed to the
-   * connection record, so this is resolved once before the first browse. */
   environmentId: EnvironmentId;
   machineName?: string;
-  /** Where to start. Omitted: that computer's home folder. */
   startAt?: string;
-  /** Folders already in the project, so they cannot be added twice. */
   taken?: readonly string[];
   onCancel: () => void;
-  /** Receives an absolute path on that computer. */
   onPick: (hostPath: string) => void;
 };
 
-/**
- * Picks a folder on another computer. It browses that machine's own filesystem,
- * so a folder this desktop cannot see is still a folder it can choose, and the
- * host decides what exists.
- */
 export function RemoteFolderPicker({
   environmentId,
   machineName,

@@ -1,5 +1,3 @@
-//! Session-scoped local app access. Provider children inherit only their own
-//! capability; all requests are checked again against the Mono's project list.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -65,7 +63,6 @@ pub struct Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        // Wake the blocking accept so its thread sees the stop flag.
         let _ = TcpStream::connect(&self.endpoint);
     }
 }
@@ -179,7 +176,6 @@ fn serve(
     };
     writeln!(stream, "{response}").map_err(|e| e.to_string())
 }
-/// Runs before any GUI initialization, so a provider tool never opens a window.
 pub fn client(args: &[String]) -> Result<Value, String> {
     if args
         .first()

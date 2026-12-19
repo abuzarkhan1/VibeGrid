@@ -71,7 +71,6 @@ fn stale_and_unregistered_handlers_are_rejected() {
         .dispatch(button(&first), json!(null))
         .unwrap_err()
         .contains("stale"));
-    // A queued old native event must not stop the currently active controls.
     let fresh = vm.render().unwrap();
     assert!(vm.dispatch(button(&fresh), json!(null)).is_ok());
     assert!(

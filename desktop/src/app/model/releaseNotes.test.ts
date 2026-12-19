@@ -128,14 +128,11 @@ describe("isFeatureRelease", () => {
   it("treats a new minor as a feature release and a patch as a notice", () => {
     expect(isFeatureRelease("0.16.0")).toBe(true);
     expect(isFeatureRelease("1.4.0")).toBe(true);
-    // A first or second major is the biggest launch a project has, not a patch.
     expect(isFeatureRelease("1.0.0")).toBe(true);
     expect(isFeatureRelease("2.0.0")).toBe(true);
     expect(isFeatureRelease(" 0.17.0 ")).toBe(true);
-    // A patch only fixes; it opens the quiet sheet.
     expect(isFeatureRelease("0.16.1")).toBe(false);
     expect(isFeatureRelease("0.16.12")).toBe(false);
-    // Anything that is not a three-part version is not a launch.
     expect(isFeatureRelease("0.16")).toBe(false);
     expect(isFeatureRelease("")).toBe(false);
   });

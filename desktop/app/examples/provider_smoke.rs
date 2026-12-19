@@ -1,4 +1,3 @@
-//! Opt-in real-provider check. Uses existing CLI authentication; makes paid/subscription requests.
 use std::sync::{atomic::AtomicBool, Arc};
 use vibegrid_app::provider::{self, Event, Kind, Request};
 fn main() -> Result<(), String> {

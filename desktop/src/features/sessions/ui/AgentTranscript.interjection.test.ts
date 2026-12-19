@@ -12,8 +12,6 @@ let resize: () => void;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  // happy-dom has no layout; supply the measured dimensions, not an estimate
-  // based on text length (a short string can wrap in a narrow transcript).
   bodyHeight = 200;
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
     () => bodyHeight,
@@ -40,9 +38,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// The labeled divider is the live rendering — the note lands while the turn
-// is still going. A settled turn folds it into the work trail as one compact
-// line instead, which the last test covers.
 function render(text: string, severity: "blocker" | "concern" = "concern") {
   const blocks: Block[] = [{
     id: "advisor",
@@ -100,8 +95,6 @@ describe("AgentTranscript interjection preview", () => {
     act(() =>
       root.render(createElement(AgentTranscript, { blocks, busy: false })),
     );
-    // No divider, no clamped body: one line in the trail, named and
-    // severity-marked, that opens on a click.
     expect(container.querySelector('[role="separator"]')).toBeNull();
     const button = container.querySelector<HTMLButtonElement>(
       'button[aria-expanded="false"]',

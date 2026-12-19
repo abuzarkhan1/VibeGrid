@@ -44,8 +44,6 @@ export function useSessionReminders(
 
   const configure = useCallback(async () => {
     const request = ++configurationRevision.current;
-    // Native preferences are global state. Keep writes ordered and skip queued
-    // snapshots superseded by another window event or a newer project policy.
     const pending = configurationQueue.current
       .catch(() => {})
       .then(async () => {
@@ -137,7 +135,6 @@ export function useSessionReminders(
     async (reminder: ReminderTarget) => {
       try {
         await callbacks.current.onOpenSession(reminder.sessionId);
-        // An old notification must never clear a newer reminder for this session.
         await clearReminders([reminder.sessionId], reminder.dueAt);
         await refresh();
       } catch (error) {
@@ -169,8 +166,9 @@ export function useSessionReminders(
     };
     const subscribe = async (event: string, handler: () => void) => {
       const unlisten = await listen(event, handler);
-      // StrictMode unmounts in the same tick as mount, which is exactly when
-      // Tauri's torn-listener unlisten rejects (see unlistenQuietly).
+      // EXTERNAL(Tauri / React): React StrictMode unmounts in the same tick as mount before
+      // Tauri's listen() settles, causing listener teardown to reject unless handled with
+      // unlistenQuietly.
       if (disposed) unlistenQuietly(unlisten);
       else subscriptions.push(unlisten);
     };
@@ -198,8 +196,6 @@ export function useSessionReminders(
     const onVisible = () => {
       if (!document.hidden) onFocus();
     };
-    // The backend owns firing. This refresh catches renamed/deleted sessions,
-    // missed events, and a machine waking after its scheduled time.
     const timer = window.setInterval(() => {
       void refresh();
     }, 30_000);

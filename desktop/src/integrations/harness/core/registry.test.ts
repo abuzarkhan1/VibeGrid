@@ -616,7 +616,6 @@ describe("harness registry", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(stopSession.mock.calls).toEqual([["s1"]]);
 
-      // The rest still park on the idle timer.
       await vi.advanceTimersByTimeAsync(HARNESS_IDLE_PARK_MS);
       expect(stopSession.mock.calls.flat().sort()).toEqual(["s1", "s2", "s3"]);
     });

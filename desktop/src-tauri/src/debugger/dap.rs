@@ -1,7 +1,3 @@
-//! Raw TCP DAP client: Content-Length framing with bounded buffers, request
-//! correlation, and inbound dispatch. The adapter cannot hang the client or
-//! grow an unbounded receive buffer. Adapted from a reference implementation of `editor/dapConnection.ts`.
-
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -15,8 +11,6 @@ const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 8 * 1024;
 const MAX_PENDING_REQUESTS: usize = 64;
 
-/// One inbound adapter message that is not a direct reply: events, reverse
-/// requests, and the connection closing.
 pub(crate) enum DapInbound {
     Event {
         event: String,
@@ -32,8 +26,6 @@ pub(crate) enum DapInbound {
     },
 }
 
-/// Handlers set right after connect. The adapter sends nothing until the
-/// client's initialize request, so there is no dispatch race in practice.
 #[derive(Default)]
 struct Dispatch {
     inbound: Option<Arc<dyn Fn(DapInbound) + Send + Sync>>,
@@ -48,15 +40,12 @@ pub(crate) struct DapConnection {
 }
 
 impl DapConnection {
-    /// Connects to a loopback adapter and starts its reader thread.
     pub(crate) fn connect(port: u16) -> Result<Arc<DapConnection>, String> {
         let stream = TcpStream::connect(("127.0.0.1", port))
             .map_err(|error| format!("Could not reach the debug adapter: {error}"))?;
         stream
             .set_nodelay(true)
             .map_err(|error| format!("Could not configure the debug adapter socket: {error}"))?;
-        // A stalled adapter that stops reading would otherwise block write_all
-        // forever while holding the writer mutex (and with it, dispose()).
         stream
             .set_write_timeout(Some(Duration::from_secs(10)))
             .map_err(|error| format!("Could not configure the debug adapter socket: {error}"))?;
@@ -78,7 +67,6 @@ impl DapConnection {
         Ok(connection)
     }
 
-    /// Installs the inbound dispatch. Buffered early messages flush here.
     pub(crate) fn set_dispatch(&self, inbound: Arc<dyn Fn(DapInbound) + Send + Sync>) {
         let mut dispatch = self
             .dispatch
@@ -120,9 +108,6 @@ impl DapConnection {
         Ok(())
     }
 
-    /// Sends a request and waits for its matching response. The pending
-    /// sender is registered before the frame goes out so a fast adapter
-    /// reply can never race past it.
     pub(crate) fn request(
         &self,
         command: &str,
@@ -181,7 +166,6 @@ impl DapConnection {
         }
     }
 
-    /// Replies to an adapter reverse request.
     pub(crate) fn respond(
         &self,
         request_sequence: u64,
@@ -206,7 +190,6 @@ impl DapConnection {
         let _ = self.send_frame(&mut response);
     }
 
-    /// Tears down the socket and rejects every pending request.
     pub(crate) fn dispose(&self, error: &str) {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
@@ -288,8 +271,6 @@ impl DapConnection {
     }
 }
 
-/// Finds one complete DAP frame at the front of `buffer`.
-/// `Ok(None)` means more bytes are needed.
 fn find_frame(
     buffer: &[u8],
     max_header: usize,
@@ -382,7 +363,6 @@ mod tests {
         assert!(find_frame(first, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES)
             .unwrap()
             .is_none());
-        // First half alone is not a frame; both halves together are.
         let mut buffer = first.to_vec();
         assert!(find_frame(&buffer, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES)
             .unwrap()
@@ -393,13 +373,10 @@ mod tests {
             .unwrap();
         assert_eq!(parsed, message);
         assert_eq!(consumed, bytes.len());
-        // An oversized header fails fast even without a terminator.
         let junk = vec![b'a'; MAX_HEADER_BYTES + 1];
         assert!(find_frame(&junk, MAX_HEADER_BYTES, MAX_MESSAGE_BYTES).is_err());
-        // A declared length beyond the cap fails.
         let oversized = format!("Content-Length: {}\r\n\r\n{{}}", MAX_MESSAGE_BYTES + 1);
         assert!(find_frame(oversized.as_bytes(), MAX_HEADER_BYTES, MAX_MESSAGE_BYTES).is_err());
-        // Two Content-Length headers fail.
         let ambiguous = format!(
             "Content-Length: {}\r\nContent-Length: 2\r\n\r\n{{}}",
             MAX_MESSAGE_BYTES

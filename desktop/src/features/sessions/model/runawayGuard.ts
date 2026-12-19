@@ -1,26 +1,12 @@
 import { isUserTurnStart, type Block, type Session } from "./session";
 
-/**
- * A runaway loop — the agent calling the same tool with the same arguments over
- * and over — burns a turn's budget and hides the real problem. The worker
- * health ladder already catches a *stuck* worker; this catches a worker that is
- * busy but going nowhere, which no timeout can see.
- *
- * It only reports. Stopping a session on a heuristic would destroy work on a
- * false positive, and a repeated read is often legitimate (polling a build, say),
- * so the caller surfaces this and the user decides.
- */
 export const RUNAWAY_REPEATS = 4;
 
-/** How many trailing tool calls to look at. */
 const SCAN_LIMIT = 12;
 
 export type RunawayVerdict = {
-  /** How many times the trailing calls repeat, at least RUNAWAY_REPEATS. */
   repeats: number;
-  /** The tool title the calls share, for the notice. */
   title: string;
-  /** Stable key, so one episode is reported once. */
   key: string;
 };
 
@@ -39,14 +25,6 @@ function toolTarget(tool: NonNullable<Block["tool"]>): string | null {
   return paths || null;
 }
 
-/**
- * The signature of one tool call, or null when it has none worth comparing.
- *
- * Only a call with a title and comparable input (detail, preview command/path,
- * or paths) is comparable: a bare title is too weak (every `read_file` would
- * match every other) and would fire on ordinary work. A failure is excluded
- * because retrying a broken call is a fix, not a loop.
- */
 function callSignature(block: Block): string | null {
   const tool = block.tool;
   if (!tool || tool.background) return null;
@@ -56,11 +34,6 @@ function callSignature(block: Block): string | null {
   return `${tool.title}\u0000${target}`;
 }
 
-/**
- * The trailing run of identical tool calls, or null when the session is not
- * looping. Counting stops at the first different call, so a long session that
- * happens to read the same file early and late is not flagged.
- */
 export function runawayVerdict(session: Session): RunawayVerdict | null {
   let turnStart = 0;
   for (let index = session.blocks.length - 1; index >= 0; index--) {
@@ -97,7 +70,6 @@ export function runawayVerdict(session: Session): RunawayVerdict | null {
   };
 }
 
-/** The one line shown in the transcript for a detected loop. */
 export function runawayNotice(verdict: RunawayVerdict): string {
   return `Repeated ${verdict.title} ${verdict.repeats} times with the same input. It may be looping.`;
 }

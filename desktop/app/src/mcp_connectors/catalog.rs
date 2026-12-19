@@ -1,8 +1,3 @@
-//! The curated connector catalog and the URL rules a connector endpoint must
-//! pass. Presets mirror the vendors the reference app validated end to end;
-//! vendors that refuse registration or need an app nobody registered are
-//! absent, and a custom URL can still use the user's own OAuth app.
-
 use serde::Serialize;
 use url::{Host, Url};
 
@@ -21,14 +16,10 @@ pub enum Category {
 pub struct Preset {
     pub id: &'static str,
     pub label: &'static str,
-    /// The vendor's hosted Streamable HTTP endpoint, already normalized.
     pub url: &'static str,
-    /// The vendor's own page about this MCP server.
     pub docs: &'static str,
     pub category: Category,
     pub description: &'static str,
-    /// The server registers no clients; the user brings their own OAuth app
-    /// created at `app_setup_url`.
     pub requires_own_app: bool,
     pub app_setup_url: Option<&'static str>,
 }
@@ -44,7 +35,6 @@ pub enum UrlError {
 }
 
 impl UrlError {
-    /// The stable code the UI maps to its own copy.
     pub fn code(self) -> &'static str {
         match self {
             UrlError::Required => "required",
@@ -65,7 +55,6 @@ pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|preset| preset.id == id)
 }
 
-/// Public HTTPS or loopback HTTP without credentials; drops any fragment.
 pub fn normalize_url(raw: &str) -> Result<String, UrlError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -98,10 +87,6 @@ fn is_loopback(host: Host<&str>) -> bool {
     }
 }
 
-/// Curated from the reference app's catalog, which admitted each of these
-/// through a live OAuth round trip. Vendors that refuse client registration
-/// (Figma) or need an app nobody registered (GitHub, Asana) stay absent;
-/// a custom URL can still use the user's own app.
 static PRESETS: [Preset; 18] = [
     Preset {
         id: "supabase",
@@ -311,7 +296,6 @@ mod tests {
             normalize_url("http://127.0.0.1:8765/mcp").unwrap(),
             "http://127.0.0.1:8765/mcp"
         );
-        // The URL parser canonicalizes IPv4 shorthand before the check.
         assert_eq!(
             normalize_url("http://127.1:3000/mcp").unwrap(),
             "http://127.0.0.1:3000/mcp"

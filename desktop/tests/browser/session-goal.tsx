@@ -3,8 +3,6 @@ import { SessionGoalBar } from "../../src/features/sessions/ui/SessionGoalBar";
 import { signalSessionGoal } from "../../src/features/sessions/model/sessionGoalStore";
 import "../../src/styles/index.css";
 
-// The real goal bar over a mocked local store, so pause/resume rebasing and
-// the compact chrome are exercised without a whole session around them.
 type Goal = {
   sessionId: string;
   goal: string;

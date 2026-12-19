@@ -9,12 +9,10 @@ export const SESSION_FOLDER_COMMAND: BuiltinSkill = {
   source: "vibegrid",
 };
 
-/** Match the standalone composer command without consuming ordinary prompt text. */
 export function isSessionFolderCommand(text: string): boolean {
   return /^\s*\/add-to-folder\s*$/i.test(text);
 }
 
-/** Remove the leading local command while preserving the user's actual prompt. */
 export function consumeSessionFolderCommand(text: string): {
   text: string;
   matched: boolean;

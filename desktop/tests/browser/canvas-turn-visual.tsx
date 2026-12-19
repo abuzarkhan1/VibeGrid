@@ -1,7 +1,3 @@
-// Browser fixture for Design Canvas turn cards: renders two cards with stored
-// visual changes and one whose visual lookup fails, with a minimal Tauri mock
-// backing `canvas_turn_visual`.
-
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";
 import { CanvasTurnCards } from "../../src/features/canvas/ui/CanvasTurnCards";

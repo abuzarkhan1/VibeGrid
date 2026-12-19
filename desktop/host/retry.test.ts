@@ -9,8 +9,6 @@ import {
 
 describe("host request policy", () => {
   it("classifies every method the host answers", () => {
-    // A method added to the dispatcher without a decision here would default to
-    // "never" — safe, but it would silently stop being retryable over a tunnel.
     const source = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
     const answered = [...source.matchAll(/^\s*case "([^"]+)":/gm)].map(
       (match) => match[1],
@@ -25,8 +23,6 @@ describe("host request policy", () => {
   });
 
   it("decides the same thing as the desktop that sends the request", () => {
-    // Two lists of the same decision can only drift apart silently: the desktop
-    // would send a change with no id, or mint an id the host never replays.
     const source = readFileSync(
       new URL("../app/src/remote/retry.rs", import.meta.url),
       "utf8",
@@ -34,8 +30,6 @@ describe("host request policy", () => {
     const list = (name: string) => {
       const body = source.match(new RegExp(`const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\]`));
       if (!body) throw new Error(`no ${name} in retry.rs`);
-      // Only string literals: the comments in those lists carry no quotes, so
-      // nothing else can be mistaken for an entry.
       return [...body[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]).sort();
     };
     expect(list("IDEMPOTENT")).toEqual([...IDEMPOTENT_METHODS].sort());
@@ -59,7 +53,6 @@ describe("host request policy", () => {
       "git_pr_create",
     ])
       expect(run(command), command).toBe("dedupe");
-    // A malformed call is deduped, so the host's own refusal reaches the user.
     expect(run(undefined)).toBe("dedupe");
   });
 

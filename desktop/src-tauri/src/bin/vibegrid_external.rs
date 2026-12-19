@@ -1,8 +1,3 @@
-//! The outside half of External MCP: one process per MCP client. `pair` reads
-//! a one-time code and stores the resulting credential (0600) under the home
-//! directory; `mcp` speaks JSON-RPC over stdio and forwards every tool call to
-//! the running app's loopback endpoint. The credential never appears in output.
-
 use std::io::{BufRead, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -100,8 +95,6 @@ fn address(endpoint: &str) -> Result<String, String> {
         .ok_or_else(|| "Open VibeGrid.".to_string())
 }
 
-/// The endpoint is loopback HTTP with Content-Length responses, so a tiny
-/// client keeps the sidecar free of TLS and proxy dependencies.
 fn http(
     address: &str,
     path: &str,
@@ -206,9 +199,6 @@ struct Configuration {
     endpoint_path: PathBuf,
 }
 
-/// Each call rereads the endpoint file so an app restart (a new port) keeps
-/// working; a file whose instance id disagrees with the live endpoint fails
-/// closed instead of talking to whatever else claimed the old port.
 impl Configuration {
     fn call_host(&self, tool: &str, arguments: &Value) -> Result<Value, String> {
         let endpoint = endpoint_file(&self.endpoint_path)?;

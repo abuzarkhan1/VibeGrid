@@ -26,7 +26,6 @@ export type LinkedWorkItemActivityCounts = {
 export type LinkedWorkItemTerminalState =
   "issue_closed" | "pr_merged" | "pr_closed";
 
-/** In-memory, one-shot context shown when an updated linked session is opened. */
 export type LinkedWorkItemUpdateCard = {
   kind: "issue" | "pr";
   repo: string;
@@ -151,7 +150,6 @@ export function failLinkedWorkItemUpdateCard(
   return { ...card, status: "error" };
 }
 
-/** A linked work item state that usually means the session can be cleaned up. */
 export function linkedWorkItemTerminalState(
   card: Pick<LinkedWorkItemUpdateCard, "kind" | "state">,
 ): LinkedWorkItemTerminalState | undefined {

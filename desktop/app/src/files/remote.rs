@@ -1,5 +1,3 @@
-//! The native equivalent of `connections/model/remoteCommands.ts`.
-//! Keep host paths behind `remote://` paths at every workspace API boundary.
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -12,8 +10,6 @@ pub fn is_remote(path: &Path) -> bool {
         .is_some_and(|path| path.starts_with("remote://"))
 }
 
-/// Run one of the same bounded workspace commands supported by the Tauri app.
-/// This is synchronous, like the filesystem APIs; call from a background task.
 pub fn run_remote_command(command: &str, args: Value) -> Result<Value, String> {
     run_with(command, args, |environment, params| {
         let connections = crate::remote::default_connections()?;

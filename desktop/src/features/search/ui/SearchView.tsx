@@ -833,8 +833,9 @@ function rowCopy(
 function Highlight({ text, query }: { text: string; query: string }) {
   const needle = query.trim();
   if (!needle) return <>{text}</>;
-  // Match case-insensitively on the original text so characters whose case
-  // folding changes length (for example "İ") cannot shift the slice indices.
+  // EXTERNAL(Unicode): Lowercasing characters whose Unicode case folding changes string length
+  // (such as "İ") shifts UTF-16 slice indices, so case-insensitive matching must run on the
+  // original text.
   let match: RegExpExecArray | null;
   try {
     match = new RegExp(

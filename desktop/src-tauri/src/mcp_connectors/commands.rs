@@ -1,7 +1,3 @@
-//! Tauri commands behind the Connectors settings surface. Every return value
-//! is a `ConnectorView` or a preset; token and capability material stay in the
-//! host process.
-
 use std::sync::Arc;
 
 use tauri::State;

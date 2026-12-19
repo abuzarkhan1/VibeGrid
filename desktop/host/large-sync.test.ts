@@ -10,9 +10,6 @@ import type { SendTurnInput } from "../src/integrations/harness/core/types";
 import type { HostSession } from "../src/features/connections/model/protocol";
 import { loadRemoteSession } from "../src/features/connections/model/connections";
 
-// The desktop's native client (src-tauri/src/remote.rs) rejects responses over
-// 16 MiB. This routes the real renderer sync code through the real host server
-// with the same cap and the same strict JSON rules.
 const DESKTOP_LIMIT = 16 * 1024 * 1024;
 const LONE_SURROGATE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -52,7 +49,6 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-// Each test moves tens of megabytes through a real server.
 const LARGE = 60_000;
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -119,8 +115,6 @@ const visible = (value: HostSession) => {
   return rest;
 };
 
-// Quotes, backslashes, newlines and control characters expand when a piece is
-// embedded as a JSON string; emoji must never be split between pieces.
 const text = (size: number, seed: string) =>
   `${seed} "quoted" \\path\\ \u0001 naïve 🚀\n`
     .repeat(Math.ceil(size / 40))
@@ -144,7 +138,6 @@ it(
                 role: "assistant" as const,
                 text: text(600_000, `turn ${index}`),
               })),
-              // One block alone is larger than the desktop's response cap.
               {
                 id: "huge",
                 role: "tool" as const,
@@ -168,7 +161,6 @@ it(
     ).toBeGreaterThan(4);
     expect(desktop.largest).toBeLessThanOrEqual(DESKTOP_LIMIT);
 
-    // A follow-up turn streams into the large session; only new blocks move.
     desktop.methods = [];
     desktop.largest = 0;
     s.engine.command({

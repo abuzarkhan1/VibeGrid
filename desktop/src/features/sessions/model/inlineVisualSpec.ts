@@ -1,13 +1,5 @@
-// FILE: inlineVisualSpec.ts
-// Purpose: The typed spec an agent writes inside a `vibegrid-visual` code
-//          fence: a list of blocks (stats, charts, tables, lists, calculator,
-//          choices, tabs) the app draws with its own components. Specs carry
-//          data, never markup, so the renderer needs no sandbox.
-// Layer: Chat transcript (pure model, decoded by the inline visual renderer)
-
 export const INLINE_VISUAL_FENCE_LANGUAGE = "vibegrid-visual";
 
-/** JSON size limit for a spec; visual blocks are data, so they stay small. */
 export const INLINE_VISUAL_MAX_SPEC_CHARS = 64 * 1024;
 export const INLINE_VISUAL_MAX_BLOCKS = 16;
 
@@ -43,7 +35,6 @@ export type TableCell = string | number | null;
 export type ListItem = {
   title: string;
   detail?: string;
-  /** checklist: done starts ticked. steps: the item's state on the rail. */
   status?: "done" | "current" | "pending" | "failed";
   tone?: InlineVisualTone;
 };
@@ -78,7 +69,6 @@ export type CalculatorOutput = {
 export type ChoiceOption = {
   label: string;
   description?: string;
-  /** Sent as the reader's next message; defaults to the label. */
   message?: string;
 };
 
@@ -210,7 +200,6 @@ function optionalLiteral<T extends string>(value: unknown, allowed: readonly T[]
 
 const TONES = ["neutral", "accent", "success", "warning", "danger"] as const;
 
-/** Validate one leaf block; `tabs` is validated by the caller (one level deep). */
 function leafBlock(value: unknown): Result<LeafBlock> {
   if (!isRecord(value)) return fail("block must be an object");
   switch (value.type) {
@@ -529,7 +518,6 @@ function leafBlock(value: unknown): Result<LeafBlock> {
   }
 }
 
-/** Parse and validate a `vibegrid-visual` fence body (JSON text). */
 export function parseInlineVisualSpec(source: string): Result<InlineVisualSpec> {
   if (source.length > INLINE_VISUAL_MAX_SPEC_CHARS) {
     return fail("visual spec is too large");

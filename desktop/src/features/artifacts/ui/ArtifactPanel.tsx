@@ -7,10 +7,6 @@ import { PageHeader } from "../../vibes/ui/vibePanelParts";
 import { artifactLabel, deleteArtifact } from "../artifacts";
 import { ArtifactContent, useArtifact } from "./ArtifactContent";
 
-/**
- * A document's title, body and actions. With `onBack` it is a page over a
- * list, whose back button and Escape return to that list.
- */
 export function ArtifactReader({
   id,
   onBack,

@@ -12,7 +12,6 @@ import type { Session } from "./session";
 
 type Listener = () => void;
 
-/** One authoritative snapshot; text delivery only wakes its own consumers. */
 export class SessionStateStore {
   private sessions: Session[];
   private byId: Map<string, Session>;
@@ -63,8 +62,6 @@ export class SessionStateStore {
     this.sessions = next;
     this.ref.current = next;
     this.byId = new Map(next.map((session) => [session.id, session]));
-    // Notify after publishing the entire batch. Synchronous consumers (send,
-    // stop, persistence, provider repair) always read the newest output.
     for (const [id, listeners] of this.listeners) {
       if (before.get(id) !== this.byId.get(id)) {
         for (const listener of listeners) listener();
@@ -93,7 +90,6 @@ export function useWorkspaceSessionState(initial: () => Session[]) {
 
 const noSubscription = () => () => {};
 
-/** Hidden panes keep their last render and read the latest snapshot on reveal. */
 export function useSessionSnapshot<T extends Session | undefined>(
   fallback: T,
   visible: boolean,
@@ -101,8 +97,6 @@ export function useSessionSnapshot<T extends Session | undefined>(
   const store = useContext(SessionStateContext);
   const id = fallback?.id;
   const retained = useRef({ store, id, fallback, value: fallback });
-  // Shell metadata updates still apply to hidden panes. A visibility change
-  // alone must retain the snapshot that was already on screen.
   if (
     retained.current.store !== store ||
     retained.current.id !== id ||

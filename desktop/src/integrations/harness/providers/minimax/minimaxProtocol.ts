@@ -1,10 +1,3 @@
-/**
- * MiniMax Code's identity over the shared ACP protocol.
- *
- * `mcode acp` is a standard ACP server, so the provider supplies only its
- * name and mode policy; parsing, permission handling, and lifecycle live in
- * `core/acpProtocol` and `core/acpHarness`.
- */
 import type { AgentModel } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import {
@@ -42,12 +35,10 @@ export function minimaxPromptBlocks(
   return acpPromptBlocks(...args);
 }
 
-/** Start ACP in the selected project directory. */
 export function minimaxSpawnCwd(binary: string, fallback: string): string {
   return acpSpawnCwd(binary, fallback);
 }
 
-/** Use only modes the agent advertises; approvals are also enforced by the client. */
 export function minimaxModeId(
   runtimeMode: RuntimeMode,
   planning = false,

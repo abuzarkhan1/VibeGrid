@@ -14,10 +14,6 @@ import { harnessForTurn } from "./secondOpinion";
 import { groupTurns } from "./transcriptActivity";
 import { resolveModel } from "./models";
 
-/**
- * Harnesses with an isolated text runner suitable for read-only side
- * conversations. fx, Hermes, and Antigravity do not expose one yet.
- */
 export const BTW_HARNESSES: readonly HarnessId[] = [
   "claude",
   "codex",
@@ -39,13 +35,11 @@ export function sessionHasBtwThreads(blocks: Block[]): boolean {
   return blocks.some((block) => (block.btwThreads?.length ?? 0) > 0);
 }
 
-/** A side thread together with the turn it was asked about. */
 export type BtwSessionThread = {
   thread: BtwThread;
   turn: Block[];
 };
 
-/** Every side thread in a session, oldest first. */
 export function sessionBtwThreads(
   blocks: Block[],
   managed = false,
@@ -61,7 +55,6 @@ export function sessionBtwThreads(
   return entries.sort((a, b) => a.thread.createdAt - b.thread.createdAt);
 }
 
-/** Provider for a BTW surface, including threads saved before a handoff. */
 export function resolveBtwHarness(
   turnHarness: HarnessId | undefined,
   threads?: BtwThread[],
@@ -73,7 +66,6 @@ export function resolveBtwHarness(
   return stored;
 }
 
-/** Which provider produced a turn for BTW, even after the session moves on. */
 export function btwTurnHarness(
   blocks: Block[],
   turn: Block[],
@@ -124,7 +116,6 @@ export function btwTurnHarness(
   return undefined;
 }
 
-/** Harness to drive BTW UI and requests for one turn. */
 export function btwSurfaceHarness(
   blocks: Block[],
   turn: Block[],
@@ -146,7 +137,6 @@ export function sessionHasBtwEligibleTurn(
   return btwOpenTargetTurnId(turns, blocks, sessionHarness, managed) != null;
 }
 
-/** Completed turn that should receive a composer `/btw` open request. */
 export function btwOpenTargetTurnId(
   turns: Block[][],
   blocks: Block[],
@@ -180,7 +170,6 @@ export const BTW_COMMAND: BuiltinSkill = {
   source: "vibegrid",
 };
 
-/** Consume `/btw` when it is the leading composer command. */
 export function consumeBtwCommand(text: string): {
   text: string;
   matched: boolean;
@@ -190,10 +179,6 @@ export function consumeBtwCommand(text: string): {
   return { text: match[1]?.trim() ?? "", matched: true };
 }
 
-/**
- * Text left after a `/btw ` typed at the start of the composer, or null. The
- * trailing whitespace is what commits the command while typing.
- */
 export function consumeBtwPrefix(text: string): string | null {
   const match = text.match(/^\s*\/btw\s+/i);
   return match ? text.slice(match[0].length) : null;
@@ -225,7 +210,6 @@ const PRIVATE_ROLES: Record<Block["role"], true | undefined> = {
   tool: undefined,
 };
 
-/** Keep isolated prompts below the context limits of the supported runners. */
 export const BTW_MAX_BLOCK_CHARS = 8_000;
 export const BTW_MAX_SNAPSHOT_CHARS = 64_000;
 
@@ -286,7 +270,6 @@ function toolSummary(block: Block, cwd?: string): string[] {
   return lines;
 }
 
-/** Blocks visible enough to quote into an isolated side question. */
 export function btwVisibleBlocks(
   blocks: Block[],
   sourceEndBlockId: string,
@@ -300,7 +283,6 @@ export function btwVisibleBlocks(
   });
 }
 
-/** Stable, human-readable representation of one visible transcript block. */
 export function serializeBtwBlock(block: Block, cwd?: string): string {
   const attachments = attachmentSummary(block.attachments);
   const body = normalizeText(block.text);
@@ -393,7 +375,6 @@ export function buildBtwPrompt(input: {
   ].join("\n");
 }
 
-/** Apply one harness event to a BTW reply's live activity blocks. */
 export function applyBtwHarnessEvent(
   blocks: Block[],
   event: HarnessEvent,
@@ -406,7 +387,6 @@ export function applyBtwHarnessEvent(
   return applyHarnessEvent(session, event).blocks.slice(1);
 }
 
-/** Clear streaming flags before persisting a completed BTW reply. */
 export function sealBtwResponseBlocks(
   blocks: Block[],
   harness: HarnessId,
@@ -431,16 +411,10 @@ export function sealBtwResponseBlocks(
   return next;
 }
 
-/**
- * A side thread as ordinary transcript blocks, so it renders through the
- * main transcript: each question is a user turn, each reply its answer, and
- * a reply still streaming is the live turn.
- */
 export function btwThreadBlocks(input: {
   messages: BtwMessage[];
   pendingBlocks?: Block[];
   running: boolean;
-  /** When the thread last changed, to close a turn that failed unanswered. */
   updatedAt?: number;
   harness?: HarnessId;
   model?: string;

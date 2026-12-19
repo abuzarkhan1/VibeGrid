@@ -1,25 +1,18 @@
-//! spaces.ts, shared by native project-rail consumers.
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Sentinel standing in for the unfiled default space wherever an optional space
-/// id has to survive as a plain string (storage records, map keys).
 pub const VOID_SPACE_KEY: &str = "__void__";
 
-/// The string key that stands in for a space id; the unfiled default maps to Void.
 pub fn space_key(space_id: Option<&str>) -> String {
     space_id.unwrap_or(VOID_SPACE_KEY).to_string()
 }
 
-/// Resolve a stale persisted selection to Void before space-scoped lists use it.
 pub fn resolve_active(active: Option<&str>, known: &[String]) -> Option<String> {
     active
         .filter(|id| known.iter().any(|space| space.as_str() == *id))
         .map(str::to_string)
 }
 
-/// Space ids in presentation order: the active space first, then Void, then the
-/// remaining spaces in their user-defined order.
 pub fn ordered_space_ids(known: &[String], active: Option<&str>) -> Vec<Option<String>> {
     let mut rest: Vec<Option<String>> = vec![None];
     rest.extend(known.iter().map(|id| Some(id.clone())));
@@ -29,7 +22,6 @@ pub fn ordered_space_ids(known: &[String], active: Option<&str>) -> Vec<Option<S
     ordered
 }
 
-/// Per-window space selection and last working-context memory.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SpacesUi {
@@ -39,8 +31,6 @@ pub struct SpacesUi {
 }
 
 impl SpacesUi {
-    /// Remembering a thread clears the space's project memory: the two are
-    /// mutually exclusive, so a space restores the last context the user worked in.
     pub fn remember_thread(&mut self, space: Option<&str>, thread: i64) {
         let key = space_key(space);
         self.last_thread_by_space.insert(key.clone(), thread);
@@ -62,8 +52,6 @@ impl SpacesUi {
         self.last_project_by_space.get(&space_key(space)).cloned()
     }
 
-    /// Drop a deleted active space and prune memory whose project moved to a
-    /// different space. A project absent from the assignments belongs to Void.
     pub fn reconcile(
         &mut self,
         known: &[String],
@@ -141,11 +129,9 @@ mod tests {
         ui.remember_project(Some("a"), "/p");
         assert_eq!(ui.last_project(Some("a")), Some("/p".to_string()));
         assert_eq!(ui.last_thread(Some("a")), None);
-        // A different space keeps its own memory untouched.
         ui.remember_thread(Some("b"), 9);
         assert_eq!(ui.last_thread(Some("b")), Some(9));
         assert_eq!(ui.last_project(Some("a")), Some("/p".to_string()));
-        // The unfiled default space has its own slot too.
         ui.remember_project(None, "/void");
         assert_eq!(ui.last_project(None), Some("/void".to_string()));
     }
@@ -156,8 +142,6 @@ mod tests {
             active_space_id: Some("a".to_string()),
             ..Default::default()
         };
-        // Project memory lives in "a"; thread memory lives in "b", since the two
-        // are mutually exclusive within a single space.
         ui.remember_project(Some("a"), "/p");
         ui.remember_thread(Some("b"), 7);
         let mut project_space = HashMap::new();
@@ -165,14 +149,10 @@ mod tests {
         project_space.insert("/q".to_string(), "b".to_string());
         let mut thread_project = HashMap::new();
         thread_project.insert(7, "/q".to_string());
-        // Both spaces exist and each project still belongs to its remembered
-        // space: nothing changes.
         ui.reconcile(&ids(&["a", "b"]), &project_space, &thread_project);
         assert_eq!(ui.active_space_id, Some("a".to_string()));
         assert_eq!(ui.last_project(Some("a")), Some("/p".to_string()));
         assert_eq!(ui.last_thread(Some("b")), Some(7));
-        // Delete "a" and move /p into "b": active falls back to Void and the
-        // stale project memory is pruned; "b"'s thread memory still matches.
         project_space.insert("/p".to_string(), "b".to_string());
         ui.reconcile(&ids(&["b"]), &project_space, &thread_project);
         assert_eq!(ui.active_space_id, None);
@@ -187,7 +167,6 @@ mod tests {
         ui.remember_project(Some("a"), "/assigned");
         let mut project_space = HashMap::new();
         project_space.insert("/assigned".to_string(), "a".to_string());
-        // /unfiled is absent from the assignments, so it stays in the Void slot.
         ui.reconcile(&ids(&["a"]), &project_space, &HashMap::new());
         assert_eq!(ui.last_project(None), Some("/unfiled".to_string()));
         assert_eq!(ui.last_project(Some("a")), Some("/assigned".to_string()));

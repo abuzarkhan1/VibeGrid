@@ -23,11 +23,6 @@ import type {
   SteerTurnInput,
 } from "../../core/types";
 
-/**
- * Live Pi adapter. Spawns `pi --mode rpc` with the user's config and extensions
- * loaded (no `--no-extensions`). Todos/subagents packages in `~/.pi/agent`
- * keep working; TUI-only widgets do not appear in VibeGrid.
- */
 export function sendPiTurn(input: SendTurnInput): Promise<void> {
   return sendTurn(PI_FLAVOR, input);
 }
@@ -80,7 +75,6 @@ export function bindPiSession(
   bindSession(PI_FLAVOR, threadId, providerSessionId, cwd);
 }
 
-/** Test seam. */
 export function setPiBinaryResolver(fn: () => Promise<{ path: string }>): void {
   setFlavorBinaryResolver(PI_FLAVOR, fn);
 }

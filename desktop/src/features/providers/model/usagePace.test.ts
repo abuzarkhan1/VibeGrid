@@ -3,7 +3,7 @@ import { deriveUsagePace } from "./usagePace";
 
 const FIVE_HOURS = 300;
 const NOW = 1_764_000_000_000;
-const RESETS_AT = NOW + 150 * 60_000; // half of the 5h window remains
+const RESETS_AT = NOW + 150 * 60_000;
 
 describe("deriveUsagePace", () => {
   it("returns null without a reset time or window duration", () => {
@@ -37,7 +37,7 @@ describe("deriveUsagePace", () => {
   it("reads zero usage as ahead with a full reserve", () => {
     const pace = deriveUsagePace({
       remainingPercent: 100,
-      nowMs: RESETS_AT - 270 * 60_000, // 30m into a 5h window
+      nowMs: RESETS_AT - 270 * 60_000,
       resetsAtMs: RESETS_AT,
       windowDurationMins: FIVE_HOURS,
     });
@@ -52,7 +52,7 @@ describe("deriveUsagePace", () => {
   it("holds the projection floor when the window has barely started", () => {
     const pace = deriveUsagePace({
       remainingPercent: 99,
-      nowMs: RESETS_AT - 299 * 60_000, // 1m in: floored to 5% elapsed
+      nowMs: RESETS_AT - 299 * 60_000,
       resetsAtMs: RESETS_AT,
       windowDurationMins: FIVE_HOURS,
     });
@@ -64,7 +64,7 @@ describe("deriveUsagePace", () => {
   it("reads usage at the elapsed pace as on track", () => {
     const pace = deriveUsagePace({
       remainingPercent: 55,
-      nowMs: RESETS_AT - 150 * 60_000, // half elapsed, 45% used
+      nowMs: RESETS_AT - 150 * 60_000,
       resetsAtMs: RESETS_AT,
       windowDurationMins: FIVE_HOURS,
     });
@@ -79,7 +79,7 @@ describe("deriveUsagePace", () => {
   it("projects the run-out time when usage is behind pace", () => {
     const pace = deriveUsagePace({
       remainingPercent: 20,
-      nowMs: RESETS_AT - 150 * 60_000, // half elapsed, 80% used
+      nowMs: RESETS_AT - 150 * 60_000,
       resetsAtMs: RESETS_AT,
       windowDurationMins: FIVE_HOURS,
     });

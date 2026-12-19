@@ -148,7 +148,9 @@ describe("AppSnapSettings", () => {
       '[aria-label="Excluded bundle ids"]',
     )!;
     await act(async () => {
-      // React tracks the DOM value setter; bypass it so onChange fires.
+      // EXTERNAL(React): React tracks input state by overriding the element's value property
+      // setter, so tests must invoke the prototype descriptor's native setter for onChange to
+      // fire.
       Object.getOwnPropertyDescriptor(
         HTMLTextAreaElement.prototype,
         "value",
@@ -160,7 +162,8 @@ describe("AppSnapSettings", () => {
       "com.spotify.client",
     ]);
 
-    // React delegates onBlur from focusout, which bubbles; blur does not.
+    // EXTERNAL(React): React delegates onBlur from the bubbling focusout event rather than
+    // blur, so simulated blur events in tests must dispatch focusout with bubbles: true.
     await act(async () =>
       field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })),
     );

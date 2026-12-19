@@ -3,8 +3,6 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HARNESSES } from "../../sessions/model/session";
-// The probe shells out through Tauri; tests seed availability directly, so
-// the mount probe becomes a no-op.
 vi.mock(
   "../../../integrations/harness/core/availability",
   async (importOriginal) => {
@@ -15,7 +13,6 @@ vi.mock(
     return { ...actual, probeHarnessAvailability: vi.fn(async () => {}) };
   },
 );
-// The non-mac header shell reads Tauri window metadata, absent in tests.
 vi.mock("../../../app/shell/WindowControls", () => ({
   WindowControls: () => null,
 }));
@@ -35,7 +32,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-/** The pane picker and permissions reveal after the 900ms preparing beat. */
 const revealBeat = () =>
   act(async () => {
     vi.advanceTimersByTime(900);
@@ -79,7 +75,6 @@ async function renderView(
 }
 
 it("shows skeleton cards until availability has been probed", async () => {
-  // Runs before any test marks availability probed; module state is fresh.
   const { host, root } = setup();
   try {
     await renderView(host, root);
@@ -126,7 +121,6 @@ it("picks a count and launches the fleet", async () => {
     await act(async () => {
       claude?.click();
     });
-    // Orca rule: the CTA stays disabled until the picker has revealed.
     expect(findButton(host, "Launch 4× Claude Code")?.disabled).toBe(true);
     await revealBeat();
     expect(host.textContent).toContain(

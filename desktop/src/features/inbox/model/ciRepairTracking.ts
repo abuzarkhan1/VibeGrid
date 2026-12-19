@@ -29,7 +29,6 @@ function loadStored(): TrackedCiRepair[] {
       const legacy: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
       if (Array.isArray(legacy)) value = legacy;
     } catch {
-      // New records remain readable if the legacy history is damaged.
     }
     for (let index = 0; index < localStorage.length; index += 1) {
       const key = localStorage.key(index);
@@ -37,7 +36,6 @@ function loadStored(): TrackedCiRepair[] {
       try {
         value.push(JSON.parse(localStorage.getItem(key) ?? "null"));
       } catch {
-        // One damaged record must not hide other repairs.
       }
     }
     return value
@@ -100,7 +98,6 @@ function save(repair: TrackedCiRepair, remove = false) {
     else localStorage.setItem(key, JSON.stringify(repair));
     pendingWrites.delete(repair.id);
   } catch {
-    // Keep tracking in memory if storage is full or unavailable.
     pendingWrites.set(repair.id, remove ? null : repair);
   }
   const combined = new Map(
@@ -114,7 +111,6 @@ function save(repair: TrackedCiRepair, remove = false) {
     try {
       localStorage.removeItem(`${ENTRY_PREFIX}${item.id}`);
     } catch {
-      // The visible history stays bounded when storage is unavailable.
     }
   }
   repairs = ordered

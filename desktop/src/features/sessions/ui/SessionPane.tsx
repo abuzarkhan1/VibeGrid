@@ -186,7 +186,6 @@ export type SessionPaneProps = {
   inSplit: boolean;
   composerFocused: boolean;
   composerFocusToken?: number;
-  /** Per-session counters that clear the composer after an app-level send. */
   composerDraftResetTokens?: Record<string, number>;
   onShowMonoActivity?: (
     sessionId: string,
@@ -194,24 +193,18 @@ export type SessionPaneProps = {
     blocks: Block[],
   ) => void;
   monoActivityTurnId?: string;
-  /** Open a session a Mono's turn launched, in the Mono's sidebar. */
   onOpenMonoSession?: (
     sessionId: string,
     turnId: string,
     blocks: Block[],
     launchedId: string,
   ) => void;
-  /** Live status of the sessions this Mono launched, by id. */
   monoLaunchedSessions?: ReadonlyMap<string, LaunchedSessionView>;
-  /** The launched session open in the Mono's sidebar. */
   openMonoSessionId?: string;
-  /** Shows plan usage by a Mono's composer; off where a footer shows it. */
   monoComposerUsage?: boolean;
   recents: RecentProject[];
   hideProjectPicker?: boolean;
-  /** Shows the floating Environment card over the chat column's right gutter. */
   environmentOpen?: boolean;
-  /** Runs a saved project action in a dock terminal. Omitted = cannot run. */
   onRunProjectAction?: (cwd: string, action: ProjectAction) => void;
   onFocus: (sessionId: string) => void;
   onClose: (sessionId: string) => void;
@@ -264,7 +257,6 @@ export type SessionPaneProps = {
   onSteerQueuedMessage: (sessionId: string, messageId: string) => void;
   onResumeQueue: (sessionId: string) => void;
   onMoveQueuedMessage?: (sessionId: string, messageId: string, direction: -1 | 1) => void;
-  /** Resume the interrupted turn; omitted when the app owns no resume path. */
   onResume?: (sessionId: string) => boolean | void;
   onUsageLimitResume: (sessionId: string) => void;
   onUsageLimitResumeAtReset: (sessionId: string, enabled: boolean) => void;
@@ -294,7 +286,6 @@ export type SessionPaneProps = {
     path?: string,
     session?: { sessionId: string; cwd: string },
   ) => void;
-  /** Offer committing a settled turn's changes from its review card. */
   onCommitChanges?: (session: { sessionId: string; cwd: string }) => void;
   onOpenPlan: (sessionId: string, blockId: string) => void;
   onBuildPlan: (
@@ -331,15 +322,12 @@ export type SessionPaneProps = {
   onNewTerminal: (sessionId: string) => void;
 
   onPaneDragStart?: (event: ReactPointerEvent<HTMLElement>) => void;
-  /** Keeps this transcript mounted after the pane closes. */
   transcriptPool?: TranscriptPool;
 };
 
 type Props = SessionPaneProps & {
-  /** The session runtime is on another machine. */
   remoteSession?: boolean;
   remoteFeatures?: { attachments: boolean; plan: boolean; draft: boolean };
-  /** An opened host conversation whose transcript has not arrived yet. */
   remoteSessionLoading?: boolean;
   remoteSessionStarted?: boolean;
   allowedModelHarnesses?: readonly HarnessId[];
@@ -348,8 +336,6 @@ type Props = SessionPaneProps & {
 export const SessionPane = memo(function SessionPane(input: SessionPaneProps) {
   const session = useSessionSnapshot(input.session, input.visible);
   const props = session === input.session ? input : { ...input, session };
-  // Sessions in a project on another machine render this same pane, backed by
-  // the host instead of this computer's session runtime.
   if (isRemoteProjectPath(props.session.cwd))
     return (
       <RemoteSession
@@ -471,8 +457,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
     if (inSplit) void harnessVersions.ensure(session.harness);
   }, [inSplit, session.harness]);
 
-  // The browser pane's annotate flow submits through this session's composer
-  // path; a tiny registry bridges the pane to it without prop drilling.
   useEffect(() => {
     if (remoteSession || session.worktreeRemoved) return;
     registerAnnotationSubmitter(session.id, (text) =>
@@ -492,7 +476,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   );
   const recallLastTurnRef = useRef<(() => void) | null>(null);
   const remote = remoteSession;
-  // A Mono's chat is a running conversation; what was said stays said.
   const editLastTurnSupported =
     !remote && !vibeForSession(session.id) && canEditLastTurn(session);
   const turnRecall = editLastTurnSupported ? lastTurnRecall(session) : null;
@@ -523,11 +506,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
     loadNewThreadBackgroundEffect,
     loadNewThreadBackgroundEffect,
   );
-  // Renames, instructions and color picks re-render the agent's look.
   useSyncExternalStore(subscribeVibes, vibesSnapshot);
   const mono = vibeForSession(session.id);
   const agent = mono ? vibeLook(mono) : undefined;
-  // A Mono shows only its own background, never the project's or the app's.
   const projectBackground = mono
     ? vibeChatBackground(mono.id)
     : loadProjectChatBackgroundSettings(projectKey(session.cwd));
@@ -576,8 +557,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
     () => onFocus(session.id),
     [onFocus, session.id],
   );
-  // A freshly captured screenshot lands in the chat the user touched last;
-  // focusing the composer is that signal, distinct from selecting the chat.
   const focusComposer = useCallback(() => {
     touchSessionInteraction(session.id, "composer");
     onFocus(session.id);
@@ -597,7 +576,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   useEffect(() => {
     if (!visible) setModelWelcome(null);
   }, [visible]);
-  // Restore a saved run for this lead; its agents render on the sidebar card.
   useEffect(() => {
     if (!remote && !session.inboxAsk && !session.worktreeRemoved)
       void orchestrator.hydrate(session.id).catch(console.error);
@@ -772,7 +750,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const showDeckProjectPicker = isEmpty && (projectless || !looksLikeProject(session.cwd));
   const composerProjectPickerHidden =
     !!session.inboxAsk || (hideProjectPicker ? !showDeckProjectPicker : false);
-  // The agent's input always sits at the bottom, like a chat.
   const dockComposer =
     remoteSessionLoading ||
     !!session.pendingQuestion ||
@@ -798,8 +775,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
     },
     [session.id, session.cwd],
   );
-  // A thread's pull requests are read from its own transcript and kept in a
-  // small ledger, so the rail can say how many it has without loading it.
   useRememberThreadPullRequests(session.id, session.blocks);
   const draftRef = useRef<string | undefined>(getComposerDraft(session.id));
   const [hasAttachments, setHasAttachments] = useState(false);
@@ -812,8 +787,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   };
   const selectProject = (path: string) => void changeProject(() => onCwdChange(session.id, path));
   const composerPredictionsEnabled = useComposerPredictions();
-  // Mirror the send path: an existing session keeps its account, a draft falls
-  // back to the project's selected account for the session's provider.
   const resolvedProviderAccountId = supportsProviderAccounts(session.harness)
     ? (session.providerAccountId ??
       selectedProviderAccountId(session.harness, session.cwd))
@@ -858,8 +831,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
       workCwd,
     ],
   );
-  // The composer reports when its ghost could show; only then is a request worth
-  // a CLI spawn, and only then is the stored suggestion allowed to surface.
   const [predictionCanShow, setPredictionCanShow] = useState(false);
   const composerPrediction = useComposerPrediction({
     target: predictionCanShow ? predictionTarget : null,
@@ -959,7 +930,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onModelChange={(harness, model) => {
         onModelChange(session.id, harness, model);
         const selected = resolveModel(harness, model);
-        // A new key restarts the animation and its cleanup timer on every pick.
         const kind = isAstraModel(selected)
           ? "astra"
           : isOpus55Model(selected)
@@ -1247,7 +1217,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     }
                     launchedSessions={monoLaunchedSessions}
                     openSessionId={openMonoSessionId}
-                    // A Mono's turn keeps copy, save as note and the time.
                     daySeparators={!!agent}
                     hideTurnMetrics={!!agent}
                     harness={session.harness}
@@ -1375,7 +1344,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     }
                   />
                 ) : null}
-                {/* One mark per message would crowd a Mono's endless chat. */}
                 {agent ? null : (
                   <PromptOutline
                     blocks={session.blocks}
@@ -1403,9 +1371,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
               data-session-composer
               inert={btw.open}
               className={`mx-auto w-full max-w-[min(56rem,var(--chat-column-max-width))] shrink-0${
-                // The chat composer's own frame adds 6px; this tops the docked
-                // gap up to the landing slot's 12/16px so the first send never
-                // moves the box. The Mono plate keeps its own spacing.
                 agent ? "" : " pb-1.5 sm:pb-2.5"
               }`}
             >
@@ -1496,10 +1461,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     onSubmit={(text, attachments) =>
                       onSubmit(session.id, text, attachments)
                     }
-                    // The plan's usage, as the session footer shows it,
-                    // which a Mono in full view covers. Its account moves
-                    // with the usage-limit notice, not here. A narrow chat
-                    // drops it first, then shows the model controls as icons.
                     tools={
                       monoComposerUsage ? (
                         <div className="flex shrink-0 items-center gap-0.5 text-[11px] text-content/55 @max-md:hidden">
@@ -1547,9 +1508,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
                             onModelSettingsChange(session.id, settings)
                           }
                         />
-                        {/* A Mono is one long conversation; this is how full
-                            its current thread is. It rotates threads itself,
-                            so there is nothing to compact here. */}
                         <ContextMeter
                           usage={session.context}
                           blocks={session.blocks}
@@ -1611,7 +1569,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   );
 });
 
-/** The providers whose plan usage a Mono on `harness` shows by its composer. */
 function monoUsageProviders(harness: HarnessId): RateLimitProvider[] {
   return harness === "claude" ||
     harness === "codex" ||

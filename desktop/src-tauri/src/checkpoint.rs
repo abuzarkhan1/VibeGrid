@@ -107,8 +107,6 @@ impl CheckpointStore {
             let Ok(relative) = relative_to_root(&root, path) else {
                 continue;
             };
-            // Keep the original pre-edit snapshot across later edits by this
-            // session. The first tool-start event owns the safe undo boundary.
             if manifest.touched.contains(&relative) && manifest.prepared.contains(&relative) {
                 if !after_matches_worktree(&dir, &root, &manifest, &relative)
                     && manifest.diverged.insert(relative)
@@ -121,8 +119,6 @@ impl CheckpointStore {
                 continue;
             }
             if manifest.touched.contains(&relative) {
-                // Upgrade a legacy or completion-only claim by dropping its
-                // untrusted state and starting at this real tool boundary.
                 release_path(&mut manifest, &relative);
                 dirty = true;
             }
@@ -174,8 +170,6 @@ impl CheckpointStore {
                 && !root.join(&relative).exists()
                 && !tracked_in_head
             {
-                // A completion without a matching prepare event is retained
-                // for review but is deliberately not undoable.
                 manifest
                     .files
                     .insert(relative.clone(), snapshot_file(&dir, &root, &relative)?);
@@ -193,9 +187,7 @@ impl CheckpointStore {
         Ok(())
     }
 
-    /// Captures the pre-export state of `paths` for a canvas workspace export
-    /// under `session_id`. Returns `false` when the folder has no git HEAD
-    /// (nothing is captured and the export still proceeds).
+    #[cfg(canvas_feature)]
     pub fn checkpoint_before_export(
         &self,
         session_id: &str,
@@ -217,8 +209,7 @@ impl CheckpointStore {
         })
     }
 
-    /// Records the post-export state of `paths` so the session review can show
-    /// and undo the exported files.
+    #[cfg(canvas_feature)]
     pub fn checkpoint_after_export(
         &self,
         session_id: &str,
@@ -272,9 +263,6 @@ impl CheckpointStore {
         let dir = self.session_dir(session_id);
         let changed = verified_worker_delta(&dir, &from_root, &manifest)?;
 
-        // Preflight every path before writing any of them. A retry may see a
-        // mixture of before/after states if the app stopped during a previous
-        // application; both are safe and make this operation idempotent.
         let mut already_applied = 0;
         for relative in &changed {
             if path_contains_symlink(&to_root, relative) {
@@ -400,7 +388,6 @@ impl CheckpointStore {
         })
     }
 
-    /// Remaining git line counts for each session, using one working-tree index.
     #[cfg(test)]
     fn stats_for_sessions(
         &self,
@@ -509,7 +496,6 @@ impl CheckpointStore {
         Ok(Some(manifest))
     }
 
-    /// Paths already claimed by another live session in the same project.
     fn foreign_touched_paths(&self, cwd: &str, except_session_id: &str) -> HashSet<String> {
         let mut paths = HashSet::new();
         let entries = match std::fs::read_dir(&self.root) {
@@ -543,17 +529,12 @@ struct Manifest {
     touched: BTreeSet<String>,
     #[serde(default)]
     tracked: BTreeSet<String>,
-    /// Paths captured before a structured edit started. Only these are safe
-    /// candidates for Undo.
     #[serde(default)]
     prepared: BTreeSet<String>,
-    /// Worktree contents immediately after the session's latest edit.
     #[serde(default)]
     after: BTreeMap<String, SnapshotKind>,
-    /// Stable line counts for the session-owned before/after pair.
     #[serde(default)]
     stats: BTreeMap<String, ChangeStats>,
-    /// Paths whose contents changed between two edits by this session.
     #[serde(default)]
     diverged: BTreeSet<String>,
 }
@@ -589,8 +570,6 @@ pub struct CheckpointFile {
     pub status: String,
     pub additions: i64,
     pub deletions: i64,
-    /// False when the file changed between this session's own edit snapshots,
-    /// so its net line ownership cannot be reconstructed exactly.
     pub exact: bool,
     pub undoable: bool,
 }
@@ -836,9 +815,6 @@ pub async fn session_checkpoint_keep(
     .map_err(|e| e.to_string())?
 }
 
-/// Reconstruct the worker-owned delta and reject anything that was not
-/// captured at a structured tool boundary. This is stricter than the review
-/// UI because cleanup must never discard an ambiguous edit.
 fn verified_worker_delta(
     dir: &Path,
     root: &Path,
@@ -1025,8 +1001,6 @@ fn diff_from_manifest_with(
     let mut files = Vec::new();
 
     for relative in &manifest.touched {
-        // Without a tool-start snapshot there is no trustworthy session
-        // boundary. Never guess from the shared working tree.
         if !manifest.prepared.contains(relative) {
             continue;
         }
@@ -1036,9 +1010,6 @@ fn diff_from_manifest_with(
         if !file_differs(dir, root, manifest, relative, &git_dirty) {
             continue;
         }
-        // Review is always scoped to this session's captured before/after
-        // snapshots. A foreign claim can make restoring the file unsafe, but
-        // it does not make this session's recorded diff or counts inexact.
         let exact = !manifest.diverged.contains(relative);
         let undoable = exact
             && !foreign_touched.contains(relative)
@@ -1090,8 +1061,6 @@ fn file_differs(
     relative: &str,
     git_dirty: &HashSet<&str>,
 ) -> bool {
-    // Once a tracked path is clean against HEAD, its session change was
-    // committed (or otherwise resolved) and no longer needs review.
     if !git_dirty.contains(relative)
         && (manifest.tracked.contains(relative) || in_head(root, relative))
     {
@@ -1583,9 +1552,6 @@ mod tests {
     fn record(store: &CheckpointStore, id: &str, cwd: &str, paths: &[&str]) {
         let owned: Vec<String> = paths.iter().map(|path| (*path).to_string()).collect();
         store.capture(id, cwd, &owned).unwrap();
-        // Most legacy tests write before calling this helper. Mark their
-        // already-captured baselines as if a tool-start prepare event ran;
-        // dedicated tests below exercise the real prepare/capture lifecycle.
         let root = project_root(cwd).unwrap();
         let dir = store.session_dir(id);
         let mut manifest = read_manifest(&dir).unwrap().unwrap();
@@ -1846,8 +1812,6 @@ mod tests {
         assert_eq!(diff.current, "user-one\nuser-two\nagent\n");
         assert_eq!(diff.path, path_to_js(&repo.0.join("app.ts")));
 
-        // Review remains the captured session result, not a later shared
-        // working-tree state.
         std::fs::write(repo.0.join("app.ts"), "user-one\nuser-two\nagent\nother\n").unwrap();
         let diff = store.file_diff("s1", &cwd, "app.ts").unwrap();
         assert_eq!(diff.current, "user-one\nuser-two\nagent\n");
@@ -1892,9 +1856,6 @@ mod tests {
             "session-one\nsession-two\n"
         );
 
-        // Accepting s1 releases its ownership without touching the file. The
-        // second session can then safely undo back to the contents it started
-        // from, preserving s1's accepted line.
         store.keep("s1", &cwd, None).unwrap();
         assert!(store.status("s2", &cwd).unwrap().files[0].undoable);
         store.undo("s2", &cwd, None).unwrap();
@@ -2007,8 +1968,6 @@ mod tests {
             "agent\n"
         );
 
-        // A later structured edit in that same session replaces the
-        // untrusted completion-only claim with a real boundary.
         store.ensure("s1", &cwd).unwrap();
         store.capture("s1", &cwd, &["a.txt".into()]).unwrap();
         store.prepare("s1", &cwd, &["a.txt".into()]).unwrap();
@@ -2021,8 +1980,6 @@ mod tests {
             "agent\n"
         );
 
-        // An old/unprepared claim is not ownership and must not block a later
-        // session that recorded a trustworthy before/after pair.
         store.ensure("s2", &cwd).unwrap();
         store.prepare("s2", &cwd, &["a.txt".into()]).unwrap();
         std::fs::write(repo.0.join("a.txt"), "second-session\n").unwrap();

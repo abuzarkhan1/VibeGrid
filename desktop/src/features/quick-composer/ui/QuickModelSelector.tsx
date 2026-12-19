@@ -39,14 +39,12 @@ type Props = {
   model: AgentModel;
   values: Record<string, string>;
   availableHarnesses: HarnessId[] | null;
-  /** Named provider account whose catalog the picker should list. */
   accountId?: string;
   onChange: (model: AgentModel) => void;
   onSettingsChange: (values: Record<string, string>) => void;
   onClose: () => void;
 };
 
-/** Inline model browser: providers share the full width above search/results. */
 export function QuickModelSelector({
   model,
   values,
@@ -78,7 +76,6 @@ export function QuickModelSelector({
   const pool =
     visibleTab === "favorites"
       ? favorites
-          // One argument: `map` would pass the index as the account id.
           .map((id) => findModel(id, accountId))
           .filter(
             (item): item is AgentModel =>

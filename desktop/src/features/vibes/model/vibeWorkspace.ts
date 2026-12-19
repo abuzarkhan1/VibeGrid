@@ -18,11 +18,6 @@ import { forgetVibeRotation } from "./vibeRotation";
 
 const openingMonos = new Map<string, Promise<Session | undefined>>();
 
-/**
- * Load the Vibe's conversation without opening or replacing a workspace tab.
- * A new one starts with Auto permissions in the home folder: no single
- * project is its own.
- */
 export function ensureVibeSession(
   monoId: string,
   host: {
@@ -52,7 +47,6 @@ async function loadMonoSession(
     if (existing) return existing;
   }
   const home = await host.home();
-  // Removed while the home folder was looked up.
   if (!findVibe(monoId)) return undefined;
   const session: Session = { ...host.create(home), runtimeMode: "auto" };
   saveVibeSessionId(monoId, session.id);
@@ -60,7 +54,6 @@ async function loadMonoSession(
   return session;
 }
 
-/** Reset only the Mono's chat, keeping its identity, habits and memory. */
 export async function resetVibeSession(
   current: Session,
   host: {
@@ -78,7 +71,6 @@ export async function resetVibeSession(
     stopped.runtimeMode,
     stopped.modelSettings,
   );
-  // A failed deletion must leave the original conversation selected.
   await host.remove(stopped);
   forgetAgentContext(current.id);
   forgetVibeRotation(current.id);
@@ -87,7 +79,6 @@ export async function resetVibeSession(
   return fresh;
 }
 
-/** Migrate the earlier agent tabs into a separate view, keeping ordinary panes. */
 export function detachVibeTabs(
   tabs: WorkspaceTab[],
   sessions: Session[],

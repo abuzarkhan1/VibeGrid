@@ -1,8 +1,3 @@
-//! The connector registry file: labels, URLs and status only. Tokens live in
-//! the keyring (`tokens.rs`), never here. The file rides the vault's private
-//! read/write path, so it is `0600` in a `0700` directory and replaced
-//! atomically.
-
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +13,6 @@ const MAX_STORE_BYTES: usize = 256 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorRecord {
     pub id: String,
-    /// The catalog preset this came from; `None` for a custom URL.
     #[serde(default)]
     pub preset: Option<String>,
     pub label: String,

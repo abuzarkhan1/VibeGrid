@@ -31,13 +31,11 @@ pub fn arguments(kind: Kind, action: AuthAction) -> Option<&'static [&'static st
         (Kind::Minimax, AuthAction::SignIn) => Some(&["login"]),
         (Kind::Minimax, AuthAction::SignOut) => Some(&["logout"]),
         (Kind::Fx, AuthAction::SignIn) => Some(&["login", "vercel"]),
-        // Kimi Code signs in through its TUI (`/login`); it has no single
-        // non-interactive CLI sign-in command.
+        // EXTERNAL(Kimi Code): Kimi Code only supports interactive TUI sign-in via /login and
+        // exposes no non-interactive CLI authentication command.
         _ => None,
     }
 }
-/// The CLI opens its browser and owns credential writes. Never relay its URLs,
-/// OAuth codes or tokens to logs, clipboard, or the native account metadata.
 pub fn authenticate(
     kind: Kind,
     profile: &Profile,
@@ -70,7 +68,9 @@ pub fn authenticate(
     let reader = thread::spawn(move || {
         let mut bytes = Vec::new();
         let mut buffer = [0; 4096];
-        // Keep draining the pipe even after the bounded diagnostic tail fills.
+        // EXTERNAL(POSIX): The stderr pipe must continue draining to EOF even after the
+        // diagnostic buffer reaches its cap so the child process does not block on a full OS
+        // pipe buffer.
         while let Ok(n) = stderr.read(&mut buffer) {
             if n == 0 {
                 break;

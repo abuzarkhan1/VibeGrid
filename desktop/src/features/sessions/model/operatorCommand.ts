@@ -11,12 +11,10 @@ export const OPERATOR_COMMAND: BuiltinSkill = {
   source: "vibegrid",
 };
 
-/** Activate app access with a leading composer command. */
 export function consumeOperatorCommand(text: string): {
   text: string;
   matched: boolean;
 } {
-  // Keep the old spellings as unlisted aliases for existing drafts and threads.
   const match = text.match(/^\s*\/(?:operator|mono|vibegrid)(?=\s|$)\s*/i);
   if (!match) return { text, matched: false };
   return { text: text.slice(match[0].length), matched: true };
@@ -24,18 +22,15 @@ export function consumeOperatorCommand(text: string): {
 
 const LEGACY_COMMAND = /^\s*\/(?:mono|vibegrid)(?=\s|$)\s*/i;
 
-/** A submitted /operator turn keeps CLI access available in later turns. */
 export function isOperatorUserTurn(block: Block): boolean {
   return (
     block.role === "user" &&
     !block.draft &&
     !block.internal &&
-    // This persisted field keeps its original name for saved session compatibility.
     (block.vibegrid === true || LEGACY_COMMAND.test(block.text))
   );
 }
 
-/** Old command messages remain enabled and render without their old prefix. */
 export function operatorUserPrompt(block: Block): string {
   const legacy = block.text.match(LEGACY_COMMAND);
   if (!legacy) return block.text;

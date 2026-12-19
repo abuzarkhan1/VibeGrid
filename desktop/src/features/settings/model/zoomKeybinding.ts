@@ -19,18 +19,12 @@ const ZOOM_BY_ACTION = new Map<string, string>(
 
 type ZoomKeyEvent = ShortcutEvent & { isComposing: boolean; key: string };
 
-/** The browser-standard chords, which the webview owns instead of the native menu. */
 function defaultZoomAction(event: ZoomKeyEvent): ZoomAction | null {
   if (!event.metaKey && !event.ctrlKey) return null;
   if (event.altKey || event.isComposing) return null;
   return uiScaleCommand(event);
 }
 
-/**
- * Which zoom command a key press runs, or null. A rebound chord is resolved
- * first and may be Option-only, so it must not sit behind the Cmd/Ctrl guard
- * that only the browser-standard defaults need.
- */
 export function resolveZoomKeybinding(event: ZoomKeyEvent): ZoomAction | null {
   const customCommand = event.isComposing ? null : matchCustomKeybinding(event);
   const customZoom = customCommand

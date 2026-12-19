@@ -2,57 +2,43 @@
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The native child webview is not part of the React tree, so the only thing
- * that controls its lifetime is this chrome's effect graph. The commands it
- * sends are therefore the contract: opening must happen once per pane, a tab
- * switch may only toggle visibility, and only unmounting may destroy the view
- * (destroying it throws away the page's history and form state).
- */
 const calls = vi.hoisted(
   () => [] as { cmd: string; args: Record<string, unknown> }[],
 );
 
-/** Every pane-state listener the chrome installs, so a test can emit one. */
 const paneListeners = vi.hoisted(
   () => [] as ((event: { payload: Record<string, unknown> }) => void)[],
 );
 
-/** The agent-activity channel is a second listener with its own payload. */
 const toolListeners = vi.hoisted(
   () => [] as ((event: { payload: Record<string, unknown> }) => void)[],
 );
 
 const TOOL_ACTIVITY_EVENT = "vibegrid://browser-tool-activity";
 
-/** The save-offer channel carries pane, origin and username — never a password. */
 const offerListeners = vi.hoisted(
   () => [] as ((event: { payload: Record<string, unknown> }) => void)[],
 );
 
 const OFFER_EVENT = "vibegrid://browser-vault-offer";
 
-/** List or consent changes the host reports for one pane's page tools. */
 const webmcpListeners = vi.hoisted(
   () => [] as ((event: { payload: Record<string, unknown> }) => void)[],
 );
 
 const WEBMCP_EVENT = "vibegrid://browser-webmcp";
 
-/** Download requests and provenance are scoped to the pane that owns them. */
 const downloadListeners = vi.hoisted(
   () => [] as ((event: { payload: Record<string, unknown> }) => void)[],
 );
 
 const DOWNLOAD_EVENT = "vibegrid://browser-download";
 
-/** What the vault commands answer; each test sets only what it reads. */
 const vault = vi.hoisted(() => ({
   status: undefined as unknown,
   fillReport: undefined as unknown,
 }));
 
-/** What the page-tools commands answer; a toggle reads `next`. */
 const pageTools = vi.hoisted(() => ({
   state: undefined as unknown,
   next: undefined as unknown,
@@ -175,7 +161,6 @@ function view(nextPane: BrowserPane, visible: boolean) {
   });
 }
 
-/** The open effect awaits the command, so settle the microtask queue. */
 async function settle() {
   await act(async () => {
     await Promise.resolve();
@@ -216,7 +201,6 @@ function lastVisible(): unknown {
   return sent.length ? sent[sent.length - 1].args.visible : undefined;
 }
 
-/** The last visibility sent for one native view, keyed by its tab id. */
 function visibleFor(paneId: string): unknown {
   const sent = cmds("browser_set_visible").filter(
     (call) => call.args.paneId === paneId,
@@ -273,7 +257,6 @@ function downloadEvent(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** The host's list payload for one tab, with both kinds of page tool. */
 function toolsState(overrides: Record<string, unknown> = {}) {
   return {
     pane: "tab-1",
@@ -307,11 +290,6 @@ type Frame = { left: number; top: number; width: number; height: number };
 
 let frame: Frame = { left: 0, top: 0, width: 0, height: 0 };
 
-/**
- * happy-dom has no layout, so the frame is given: a pane that is sliding in
- * reports a different rect on every animation frame while the content box it
- * was born with stays the same size.
- */
 function stubFrame(next: Frame) {
   frame = next;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
@@ -346,8 +324,6 @@ beforeEach(() => {
   for (const key of Object.keys(browserSnapshots)) delete browserSnapshots[key];
   for (const spy of Object.values(actions)) spy.mockClear();
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  // happy-dom has no layout and no observer loop; the component only needs the
-  // callback shape to install them.
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -446,10 +422,6 @@ describe("browser pane chrome", () => {
   });
 
   it("places the page in the settled frame after the entry slide ends", async () => {
-    // A pane enters with a slide. Its content is pinned to the final size for
-    // the duration, so only its position changes: a resize observer never
-    // fires, and a report taken while it moves is the one that sticks. The
-    // view must be revealed once, at the frame the pane ends on.
     const end = beginLayoutTransition();
     stubFrame({ left: 1302, top: 114, width: 849, height: 900 });
     await mount(pane, true);
@@ -471,15 +443,13 @@ describe("browser pane chrome", () => {
       (call) => call.args.visible,
     );
     expect(visibilities.at(-1)).toBe(true);
-    // The mid-slide frame is never shown, so only the settle may reveal it.
     expect(visibilities.filter((visible) => visible === true)).toHaveLength(1);
   });
 
   it("reports bounds in window points, so page zoom does not shrink the view", async () => {
-    // UI scale is the main webview's page zoom, so one CSS pixel is `scale`
-    // window points. getBoundingClientRect answers in CSS pixels; the host
-    // places child views in points. Reported raw, every rect lands at
-    // 1/scale of its pane and spills outside it.
+    // EXTERNAL(Tauri): DOM getBoundingClientRect() returns CSS pixels scaled by the main
+    // webview's page zoom, whereas Tauri positions native child webviews in logical window
+    // points.
     localStorage.setItem("vibegrid.uiScale", "1.1");
     try {
       stubFrame({ left: 1000, top: 120, width: 500, height: 800 });
@@ -510,8 +480,6 @@ describe("browser pane chrome", () => {
 
     await unmount();
 
-    // The stop command evaluates script inside the pane, and the pane close
-    // must never queue a round trip to the page it is tearing down.
     expect(cmds("browser_annotate_stop")).toHaveLength(0);
   });
 
@@ -669,7 +637,6 @@ describe("browser pane chrome", () => {
     expect(section?.textContent).toContain("https://shop.example");
     expect(section?.textContent).toContain("lookup");
     expect(section?.textContent).toContain("refund");
-    // A tool that may change state carries its badge, so consent is informed.
     expect(section?.textContent).toContain("Changes");
     expect(section?.textContent).toContain("2");
   });
@@ -1056,7 +1023,6 @@ describe("browser tab strip", () => {
       paneId: "tab-2",
       url: "https://three.example/",
     });
-    // The command resolves the final address; the tab model records it.
     expect(actions.onTabChange).toHaveBeenCalledWith("pane-1", "tab-2", {
       url: "https://example.com/",
     });

@@ -1,4 +1,3 @@
-/** Compact staleness label: now, 5m, 3h 15m, 2d, then a calendar date. */
 export function formatRelativeAgo(value: number, now: number): string {
   if (!Number.isFinite(value) || value <= 0) return "";
   const seconds = Math.max(0, Math.round((now - value) / 1000));
@@ -22,7 +21,6 @@ export function formatRelativeAgo(value: number, now: number): string {
   }
 }
 
-/** Compact relative label: now, 5m, 3h, 2d, 1w, 5mo, 1y. */
 export function formatRelativeCompact(value: number, now: number): string {
   if (!Number.isFinite(value) || value <= 0) return "";
   const diff = Math.max(0, now - value);

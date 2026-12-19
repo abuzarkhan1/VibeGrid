@@ -7,7 +7,6 @@ import {
 } from "../../sessions/model/usageLimit";
 import { enqueueVibeMessage } from "./vibeMessaging";
 
-/** Retry the existing outbox in order, or continue the stopped work once. */
 export function resumeVibeUsageLimit(session: Session): Session {
   if (!session.usageLimit || session.busy) return session;
   const resumed = resumeUsageLimitedSession(session);
@@ -20,8 +19,6 @@ export function resumeVibeUsageLimit(session: Session): Session {
       });
 }
 
-/** Continue under another account, carrying the native transcript when it
- * was copied there, otherwise through a transcript handoff. */
 export function switchVibeUsageLimitAccount(
   session: Session,
   accountId: string,

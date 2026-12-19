@@ -1,4 +1,3 @@
-//! Bounded file reads and atomic editor saves, extracted from Tauri's fs service.
 use super::*;
 use std::io::Read;
 
@@ -12,7 +11,6 @@ pub struct TextDocument {
     pub crlf: bool,
     pub cr: bool,
     pub bom: bool,
-    /// Original bytes are retained to detect an external edit before saving.
     pub disk: Vec<u8>,
 }
 #[derive(Debug)]
@@ -28,8 +26,6 @@ pub enum Document {
     Video {
         size: u64,
         modified: Option<std::time::SystemTime>,
-        /// Remote videos are downloaded within the host preview limit and
-        /// kept alive only while the native player needs their local bytes.
         source: Option<std::sync::Arc<TemporaryMedia>>,
     },
     Unsupported(String),
@@ -50,7 +46,6 @@ impl Drop for TemporaryMedia {
     }
 }
 
-/// Resolve an editor link against its workspace without touching disk.
 pub fn resolve_path(path: &Path, cwd: &Path) -> PathBuf {
     if super::remote::is_remote(path) {
         return path.to_path_buf();
@@ -303,7 +298,6 @@ impl TextDocument {
     }
 }
 
-/// Preserve permissions and symlinks, and refuse to overwrite a changed file.
 pub fn save_document(path: &Path, document: &TextDocument, text: &str) -> Result<Vec<u8>, String> {
     if text.len() > MAX_TEXT_BYTES || text.split('\n').any(|line| line.len() > MAX_LINE_BYTES) {
         return Err("Text exceeds the editor size limit.".into());
@@ -350,7 +344,6 @@ pub fn save_document(path: &Path, document: &TextDocument, text: &str) -> Result
             .map_err(|e| e.to_string())?
             .permissions();
         std::fs::set_permissions(&temporary, permissions).map_err(|e| e.to_string())?;
-        // Check again after writing, so an edit during the save is also caught.
         if !matches_disk(&destination, &document.disk)? {
             return Err("The file changed on disk. Reload it before saving your edits.".into());
         }

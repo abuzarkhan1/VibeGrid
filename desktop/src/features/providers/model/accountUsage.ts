@@ -20,10 +20,8 @@ import {
 import { identityKey } from "./providerAccountIdentity";
 
 const CLOCK_MS = 30_000;
-/** At or below this much headroom an account reads as "Running low". */
 export const LOW_HEADROOM_PERCENT = 20;
 
-/** Same `provider:id` key the identity cache uses. */
 export const accountUsageKey = identityKey;
 
 export type AccountStatusTone =
@@ -32,11 +30,9 @@ export type AccountStatusTone =
 export type AccountStatus = {
   tone: AccountStatusTone;
   label: string;
-  /** Extra context, e.g. "back in 31m" for an exhausted account. */
   detail: string | null;
 };
 
-/** Elapsed resets require a new provider reading, not an assumed refill. */
 export function accountHeadroom(
   limits: ProviderRateLimits | undefined,
   now: number,
@@ -52,7 +48,6 @@ export function accountHeadroom(
   return Math.min(...windows.map((window) => 100 - clampUsedPercent(window.usedPercent)));
 }
 
-/** Ready / Running low / Exhausted for an account, shared by every surface. */
 export function accountStatus(
   limits: ProviderRateLimits | undefined,
   now: number,
@@ -88,14 +83,12 @@ export function accountStatus(
   return { tone: "ready", label: "Ready", detail: null };
 }
 
-/** "back in 31m" for the used-up window that stays blocked longest. */
 function backIn(limits: ProviderRateLimits, now: number): string | null {
   const resetAt = exhaustedWindowResetAt(limits);
   if (resetAt == null || resetAt <= now) return null;
   return `back in ${formatResetDuration(resetAt - now)}`;
 }
 
-/** The account with the most headroom, if it is comfortably above "low". */
 export function bestAlternativeAccount(
   accounts: ProviderAccount[],
   usageFor: (account: ProviderAccount) => ProviderRateLimits | undefined,
@@ -123,13 +116,6 @@ export type AccountUsage = {
   refresh: () => void;
 };
 
-/**
- * Usage windows for every account of `provider` (or of every provider), so
- * Settings and the footer account picker can show which account has
- * headroom. `accountsVersion` should change when accounts are added or
- * removed. While `enabled`, accounts without a window snapshot load once;
- * `refresh` explicitly reloads every account.
- */
 export function useProviderAccountUsage(
   accountsVersion: unknown,
   {
@@ -152,8 +138,6 @@ export function useProviderAccountUsage(
 
   const load = useCallback(
     async (targets: ProviderAccount[], force = false) => {
-      // Providers without a usage reader still have accounts; they just do
-      // not produce meter snapshots, so never probe them as if they could.
       const readable = targets.flatMap((account) =>
         supportsRateLimitUsage(account.provider)
           ? [{ provider: account.provider, accountId: account.id }]
@@ -175,7 +159,6 @@ export function useProviderAccountUsage(
     [],
   );
 
-  // Renames also bump the version; the shared cache prevents repeat probes.
   useEffect(() => {
     if (!enabled) return;
     const cached = getAllRateLimits();

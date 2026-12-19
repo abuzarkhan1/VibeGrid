@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Leave room for all five tabs beside Linux's title and window controls.
 test.use({ viewport: { width: 1440, height: 800 } });
 
 type Fixture = Window & {
@@ -30,8 +29,6 @@ async function drag(
   const from = await center(page, fromId);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  // A new press commits any preceding drop animation before the destination
-  // is chosen, just as a person picks the target after pressing the tab.
   const to = await center(page, toId);
   await page.mouse.move(to.x, to.y + sag, { steps });
   await page.mouse.up();
@@ -39,7 +36,6 @@ async function drag(
 }
 
 test.beforeEach(async ({ page }) => {
-  // Exercise the Linux CI window-controls path even when running on macOS.
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "platform", { value: "Linux x86_64" });
   });
@@ -94,8 +90,9 @@ test("a fast release whose last moves report no button still drops", async ({
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 2 });
-  // macOS WebKit stamps queued moves with the live button state, so a quick
-  // release delivers them button-less just ahead of the pointerup.
+  // EXTERNAL(macOS WebKit): macOS WebKit stamps queued pointer/mouse move events with the live
+  // button state, so a fast release delivers preceding moves button-less right before
+  // pointerup.
   await page.evaluate(
     ({ x, y }) =>
       window.dispatchEvent(

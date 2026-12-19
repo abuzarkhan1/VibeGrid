@@ -75,8 +75,6 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
-  // Notes and Project instructions are opt-in by default (VibeGrid parity), so
-  // enable every section here and let the visibility tests narrow from there.
   localStorage.setItem(
     "vibegrid.environmentSectionVisibility",
     JSON.stringify(
@@ -637,7 +635,6 @@ describe("pinned messages", () => {
       sessionId: "pin-session-4",
       messageId: "reply-1",
     });
-    // The last pin is gone, so the section disappears — same as the reference card.
     expect(pinnedSection()).toBeNull();
   });
 
@@ -1019,7 +1016,6 @@ describe("background tasks", () => {
       expect(section.querySelector(".text-state-danger")?.textContent).toBe(
         "1 failed",
       );
-      // One row however many tasks run.
       expect(section.querySelectorAll("button")).toHaveLength(1);
       act(() => {
         section

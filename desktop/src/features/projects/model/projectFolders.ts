@@ -1,8 +1,3 @@
-// FILE: projectFolders.ts
-// Purpose: Validate, label, and describe the source folders of a multi-folder
-//          project, and grant providers native access to the extra folders.
-// Layer: Projects (pure model)
-
 import { isEqualOrInside, pathKey } from "../../../shared/lib/paths";
 import {
   REMOTE_PROJECTS_CHANGED,
@@ -13,14 +8,10 @@ import { providerSupportsAdditionalFolders } from "../../providers/model/provide
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { isRemoteProjectPath, normalizeProjectPath } from "./recents";
 
-/** Whether a provider can be granted a project's extra folders at all. A
- * provider that cannot is refused instead of silently losing them. */
 export function providerTakesExtraFolders(provider: string): boolean {
   return providerSupportsAdditionalFolders(provider);
 }
 
-/** Ordered folder list whose first entry is the primary folder, normalized and
- * deduplicated. A single-folder project yields just its primary path. */
 export function projectFolderPaths(
   primary: string,
   additional: readonly string[],
@@ -38,12 +29,6 @@ export function projectFolderPaths(
   return out;
 }
 
-/**
- * Why a chat in a multi-folder project cannot run, or null when it can. Providers that
- * cannot be granted the extra folders are refused instead of silently dropping them.
- * Worktree chats are allowed: the worktree isolates the primary folder while the
- * other folders stay live, and the preamble says so.
- */
 export function projectFoldersSessionIssue(input: {
   readonly provider: string;
 }): string | null {
@@ -63,11 +48,6 @@ function folderName(path: string): string {
   return parts[parts.length - 1] ?? path;
 }
 
-/**
- * Checks an ordered folder list whose first entry is the primary folder. Returns a
- * user-facing problem, or null when every folder is absolute, distinct, and not nested
- * inside another one (a nested folder adds no access its parent does not already grant).
- */
 export function findProjectFolderProblem(paths: readonly string[]): string | null {
   if (paths.length === 0) return "Add at least one folder.";
   for (const path of paths) {
@@ -91,7 +71,6 @@ export function findProjectFolderProblem(paths: readonly string[]): string | nul
   return null;
 }
 
-/** Shortest distinct trailing path for each folder: `api`, or `server/api` when two are named `api`. */
 export function deriveProjectFolderLabels(paths: readonly string[]): string[] {
   const segments = paths.map((path) => path.replace(/\\/g, "/").split("/").filter(Boolean));
   const labels = segments.map(
@@ -113,14 +92,9 @@ export function deriveProjectFolderLabels(paths: readonly string[]): string[] {
   return labels;
 }
 
-/**
- * Ambient context for a multi-folder project, prefixed to the provider input like the
- * project instructions. Null for a single-folder project.
- */
 export function buildProjectFoldersPreamble(input: {
   readonly primaryFolder: string;
   readonly additionalFolders: readonly string[];
-  /** The project's primary folder when `primaryFolder` is a worktree of it. */
   readonly worktreeOf?: string | null;
 }): string | null {
   if (input.additionalFolders.length === 0) return null;
@@ -185,7 +159,6 @@ function writeStore(store: FoldersStore): void {
     if (Object.keys(store).length === 0) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
-    /* storage unavailable */
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
@@ -200,8 +173,6 @@ function invalidateSnapshots(): void {
 
 if (typeof window !== "undefined") {
   window.addEventListener(CHANGE_EVENT, invalidateSnapshots);
-  // A remote project's folders live on the host, so a refreshed project entry
-  // is a folder change too.
   window.addEventListener(REMOTE_PROJECTS_CHANGED, invalidateSnapshots);
   window.addEventListener("storage", invalidateSnapshots);
 }
@@ -211,14 +182,7 @@ function getSnapshot(): FoldersStore {
   return cachedSnapshot;
 }
 
-/**
- * A remote project's extra folders as rail keys under that machine, so every
- * view that already understands `remote://` paths — the explorer's extra roots,
- * folder labels, the session preamble — works unchanged.
- */
 export function remoteFolderKeys(cwd: string): string[] {
-  // A tab can be aimed at a worktree of the project, which is still the same
-  // project and keeps the same folders.
   const project = remoteProjectContaining(cwd);
   if (!project) return [];
   return (project.folders ?? []).map((folder) =>
@@ -226,15 +190,11 @@ export function remoteFolderKeys(cwd: string): string[] {
   );
 }
 
-/** Additional folders saved for one project, excluding its primary folder.
- * A project on another computer answers from the host's own list. */
 export function loadProjectFolders(cwd: string): string[] {
   if (isRemoteProjectPath(cwd)) return remoteFolderKeys(cwd);
   return [...(getSnapshot()[pathKey(cwd)] ?? [])];
 }
 
-/** Stable per-project array for useSyncExternalStore; a new reference only
- * appears once the folders actually change. */
 export function projectFoldersSnapshot(cwd: string): readonly string[] {
   const key = pathKey(cwd);
   let snapshot = folderSnapshots.get(key);
@@ -260,9 +220,6 @@ export function subscribeProjectFolders(onChange: () => void): () => void {
   };
 }
 
-/** Validates and saves the additional folders, returning the normalized list.
- * Throws the user-facing problem when a folder is relative, nested, or repeated.
- * An empty list removes the project's entry. */
 export function saveProjectFolders(
   cwd: string,
   additional: readonly string[],
@@ -288,7 +245,6 @@ export function clearProjectFolders(cwd: string): void {
   writeStore(store);
 }
 
-/** Follow a project rename so its folders are not orphaned. */
 export function rebaseProjectFolders(from: string, to: string): void {
   const fromKey = pathKey(from);
   const toKey = pathKey(to);

@@ -37,9 +37,7 @@ type Props = {
   source: InboxSource;
   filters: InboxFilters;
   onChange: (filters: InboxFilters) => void;
-  /** Shared with Settings → Inbox → Linear; narrows the fetch, not just the list. */
   onLinearTeamsChange: (ids: string[]) => void;
-  /** Shared with Settings → Inbox → Jira; narrows the fetch, not just the list. */
   onJiraProjectsChange: (ids: string[]) => void;
   onClose: () => void;
 };

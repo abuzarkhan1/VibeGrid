@@ -1,11 +1,3 @@
-// Design Canvas export + measurement helpers (browser side).
-//
-// Frames are rendered off-screen through `CanvasRenderer` (the same renderer
-// the editor uses), measured with `getComputedStyle`, and rasterized by
-// serializing the rendered DOM into an SVG `<foreignObject>` image and drawing
-// it to a 2D canvas. All browser-only APIs are guarded so the module can be
-// imported in unit tests without a DOM.
-
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { CANVAS_ASSET_SCHEME } from "../model/canvasApi";
 import {
@@ -23,7 +15,6 @@ export const MEASURE_TIMEOUT_MS = 5_000;
 export const EXPORT_TIMEOUT_MS = 20_000;
 export const MAX_MEASURED_LAYERS = 200;
 
-/** Computed style properties reported by `measureCanvasFrameLayers` (49). */
 export const MEASURE_STYLE_PROPERTIES: readonly string[] = [
   "display",
   "position",
@@ -144,14 +135,9 @@ export interface MountedFrame {
 
 export interface MountFrameOptions {
   resolveAsset?: CanvasAssetResolver;
-  /** Container the off-screen host is appended to; defaults to document.body. */
   container?: HTMLElement | null;
 }
 
-/**
- * Renders `frame` into a hidden, off-screen host so layout and computed
- * styles are available without disturbing the visible editor.
- */
 export function mountFrameOffscreen(
   frame: DesignFrame,
   options: MountFrameOptions = {},
@@ -216,8 +202,8 @@ export async function waitForFrameReady(
       settled = true;
       resolve();
     };
-    // Hidden render-worker webviews suspend requestAnimationFrame, so the
-    // double-rAF settle wait is raced with a timer fallback.
+    // EXTERNAL(WebView): Hidden render-worker webviews suspend requestAnimationFrame, so
+    // waiting on rAF without a timer fallback can hang indefinitely.
     const timer = setTimeout(finish, 100);
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
@@ -228,12 +214,7 @@ export async function waitForFrameReady(
   });
 }
 
-// ---------------------------------------------------------------------------
-// Measurement
-// ---------------------------------------------------------------------------
-
 export interface MeasureCanvasFrameOptions extends MountFrameOptions {
-  /** Layers to measure; defaults to every layer in the frame. */
   layerIds?: readonly string[];
   includeStyles?: boolean;
   maxLayers?: number;
@@ -279,11 +260,6 @@ function measureNow(
   return output;
 }
 
-/**
- * Renders a frame off-screen and returns the layout boxes (and optionally the
- * computed styles) of its layers. Rejects with a timeout error after
- * `timeoutMs` (5 s by default) and always cleans up the off-screen host.
- */
 export async function measureCanvasFrameLayers(
   frame: DesignFrame,
   options: MeasureCanvasFrameOptions = {},
@@ -316,10 +292,6 @@ export async function measureCanvasFrameLayers(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Rasterization
-// ---------------------------------------------------------------------------
-
 export function supportsDisplayP3(): boolean {
   if (typeof document === "undefined") return false;
   try {
@@ -341,12 +313,9 @@ export function supportsDisplayP3(): boolean {
 
 let avifSupportPromise: Promise<boolean> | null = null;
 
-/**
- * Feature-detects AVIF encoding through `canvas.toBlob`. Engines that do not
- * support AVIF silently fall back to PNG, so the returned blob type is
- * checked rather than trusting a non-null result. Resolves false without a
- * DOM (unit tests) and caches the result per page.
- */
+// EXTERNAL(HTMLCanvasElement): HTMLCanvasElement.toBlob silently falls back to PNG on engines
+// that do not support AVIF encoding, so support must be checked via the returned blob's MIME
+// type.
 export function detectAvifExportSupport(): Promise<boolean> {
   if (avifSupportPromise) return avifSupportPromise;
   if (typeof document === "undefined") return Promise.resolve(false);
@@ -373,12 +342,9 @@ export interface CanvasRasterizeOptions {
   quality?: number;
   colorSpace?: CanvasExportColorSpace;
   maxSide?: number;
-  /** Frame-local crop rectangle; defaults to the whole frame. */
   crop?: CanvasCropRect | null;
-  /** Background fill; defaults to transparent (white for JPEG). */
   background?: string | null;
   resolveAsset?: CanvasAssetResolver;
-  /** Resolves `vg-asset:<id>` refs to inline data URLs for rasterization. */
   resolveAssetDataUrl?: (assetId: string) => Promise<string | null>;
   timeoutMs?: number;
 }
@@ -399,7 +365,6 @@ export interface RasterSize {
   crop: CanvasCropRect;
 }
 
-/** Resolves output size for a frame, crop, scale and optional `maxSide`. */
 export function resolveRasterSize(
   frame: Pick<DesignFrame, "width" | "height">,
   options: Pick<CanvasRasterizeOptions, "crop" | "scale" | "maxSide"> = {},
@@ -447,9 +412,6 @@ function serializeFrameForSvg(
   },
 ): string {
   const clone = frameElement.cloneNode(true) as HTMLElement;
-  // Layer visibility is stored as the `hidden` attribute; the editor's base
-  // stylesheet enforces `display: none !important` for it, but the exported
-  // frame is serialized without that stylesheet, so inline it here.
   for (const hidden of Array.from(clone.querySelectorAll("[hidden]"))) {
     const existing = hidden.getAttribute("style") ?? "";
     hidden.setAttribute("style", `${existing}${existing && !existing.trimEnd().endsWith(";") ? ";" : ""} display: none !important;`);
@@ -461,12 +423,9 @@ function serializeFrameForSvg(
   );
   const serialized = new XMLSerializer().serializeToString(clone);
   const { crop } = output;
-  // The crop is expressed by translating the full-size frame inside a
-  // clipping wrapper instead of offsetting the foreignObject: Chromium
-  // renders foreignObject content blank when x/y are non-zero. The SVG stays
-  // at the unscaled crop size and the canvas scales it on draw: WebKit clips
-  // foreignObject content to its intrinsic size instead of scaling it with
-  // the viewBox.
+  // EXTERNAL(Chromium / WebKit): Chromium renders SVG foreignObject content blank when x/y are
+  // non-zero, and WebKit clips foreignObject to its intrinsic size instead of scaling it with
+  // the SVG viewBox.
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${crop.width}" height="${crop.height}">`,
     `<foreignObject x="0" y="0" width="${crop.width}" height="${crop.height}">`,
@@ -508,9 +467,8 @@ export async function inlineFrameAssets(
 
 function loadSvgImage(svg: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    // A data URL keeps the SVG image same-origin so the export canvas stays
-    // untainted; Chromium taints canvases that draw foreignObject content
-    // from a blob: URL.
+    // EXTERNAL(Chromium): Chromium taints a 2D canvas when drawing an SVG containing
+    // foreignObject loaded from a blob: URL, whereas a data: URL keeps it untainted.
     const image = new Image();
     image.decoding = "sync";
     image.onload = () => resolve(image);
@@ -561,10 +519,6 @@ function createExportCanvas(
   return { canvas, context };
 }
 
-/**
- * Renders a frame (or a crop of it) to a canvas at the requested scale and
- * color space. The canvas is detached and safe to reuse for previews.
- */
 export async function canvasFrameToCanvas(
   frame: DesignFrame,
   options: CanvasRasterizeOptions = {},
@@ -606,7 +560,6 @@ export async function canvasFrameToCanvas(
     }
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
-    // The SVG viewBox already frames the crop region at the output size.
     context.drawImage(image, 0, 0, size.width, size.height);
     return { canvas, ...size };
   } finally {
@@ -614,12 +567,6 @@ export async function canvasFrameToCanvas(
   }
 }
 
-/**
- * Renders a frame to an encoded image blob (PNG/JPG/WebP/AVIF). Rejects with
- * a timeout error after `timeoutMs` (20 s by default). AVIF encoding is
- * feature-detected: engines that fall back to another type produce a clear
- * error instead of a mislabeled file.
- */
 export async function rasterizeCanvasFrame(
   frame: DesignFrame,
   options: CanvasRasterizeOptions = {},
@@ -652,7 +599,6 @@ export async function rasterizeCanvasFrame(
 }
 
 export interface CanvasSvgExportOptions {
-  /** Frame-local crop rectangle; defaults to the whole frame. */
   crop?: CanvasCropRect | null;
   resolveAsset?: CanvasAssetResolver;
   resolveAssetDataUrl?: (assetId: string) => Promise<string | null>;
@@ -665,11 +611,6 @@ export interface CanvasSvgResult {
   height: number;
 }
 
-/**
- * Serializes a frame (or a layer crop) to a standalone SVG document. The
- * frame renders inside a `foreignObject` so text stays selectable and layout
- * matches the editor; `vg-asset:` images are inlined as data URLs.
- */
 export async function serializeCanvasFrameSvg(
   frame: DesignFrame,
   options: CanvasSvgExportOptions = {},
@@ -724,10 +665,6 @@ export async function serializeCanvasFrameSvg(
 
 export { buildRasterPdf, buildVectorPdf } from "./canvasPdfVector";
 
-// ---------------------------------------------------------------------------
-// Output helpers
-// ---------------------------------------------------------------------------
-
 export function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -763,11 +700,9 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
-/** Copies a PNG blob to the system clipboard. */
 export async function copyPngBlobToClipboard(blob: Blob): Promise<void> {
-  // The desktop webview refuses `navigator.clipboard.write` for images ("not
-  // allowed by the user agent"), so inside Tauri the encoded PNG goes to the
-  // native pasteboard command. The web API stays as the browser fallback.
+  // EXTERNAL(Tauri / WebView): Desktop webviews reject navigator.clipboard.write for image
+  // blobs, requiring a native Tauri pasteboard command inside Tauri.
   if (isTauri()) {
     const dataUrl = await blobToDataUrl(blob);
     const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
@@ -782,7 +717,6 @@ export async function copyPngBlobToClipboard(blob: Blob): Promise<void> {
   ]);
 }
 
-/** Resolves a frame-local layer crop box from a measured layer box. */
 export function cropForLayerBox(box: CanvasLayerBox): CanvasCropRect {
   return {
     x: Math.round(box.x),
@@ -792,12 +726,10 @@ export function cropForLayerBox(box: CanvasLayerBox): CanvasCropRect {
   };
 }
 
-/** True when a URL is a data URL (safe to embed in SVG images). */
 export function isDataUrl(url: string): boolean {
   return url.startsWith("data:");
 }
 
-/** Builds a `vibegridcanvas://` URL for an asset id when outside Tauri. */
 export function fallbackAssetUrl(assetId: string): string {
   return `${CANVAS_ASSET_SCHEME}://${assetId}`;
 }

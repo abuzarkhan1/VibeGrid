@@ -18,7 +18,6 @@ import type {
   HookSettings,
 } from "./types";
 
-/** The session fields hook dispatch needs; keeps tests free of full sessions. */
 export type HookHarnessSession = {
   id: string;
   harness: string;
@@ -30,7 +29,6 @@ export type HookSeamEvent = {
   event: HookEventName;
   data: Record<string, unknown>;
   targets: string[];
-  /** Present when a gate veto can deny this approval request. */
   approvalRequestId?: number;
   canVeto: boolean;
 };
@@ -57,11 +55,6 @@ function compactTargets(values: Array<string | undefined | null>): string[] {
   );
 }
 
-/**
- * Map shared HarnessEvents onto workspace hook events. Every provider feeds
- * the same HarnessEvent seam, so hooks fire centrally without per-provider
- * code.
- */
 export function mapHarnessEventToHooks(
   event: HarnessEvent,
   provider: string,
@@ -136,10 +129,6 @@ type WorkspaceConfigCache = {
   issues: string[];
 };
 
-/**
- * Workspace hook runtime: loads effective config, runs matching hooks in order,
- * records recent runs/errors, and enforces the documented gate semantics.
- */
 export class HookRuntime {
   private readonly backend: HookBackend;
   private readonly now: () => number;
@@ -197,7 +186,6 @@ export class HookRuntime {
     }
   }
 
-  /** Wait for every queued hook dispatch to finish (tests and shutdown). */
   flush(): Promise<void> {
     return this.chain.then(() => undefined);
   }
@@ -261,10 +249,6 @@ export class HookRuntime {
     return effectiveHookDefinitions(workspace?.hooks ?? [], settings);
   }
 
-  /**
-   * Run every hook matching one lifecycle event, deterministically in config
-   * order. `gate` enables veto/modify semantics for gate-mode hooks only.
-   */
   dispatch(
     event: HookEventName,
     context: HookEventContext,
@@ -354,11 +338,6 @@ export class HookRuntime {
     };
   }
 
-  /**
-   * Observe one flushed HarnessEvent batch. Fires session.start, tool.request
-   * (started/approval phases), and session.end. Gate vetoes on approval
-   * requests deny the pending approval and surface a status line.
-   */
   observeHarnessEvents(
     session: HookHarnessSession,
     events: readonly HarnessEvent[],
@@ -399,7 +378,6 @@ export class HookRuntime {
     }
   }
 
-  /** `turn.before`: gate hooks may block the submission or append to the prompt. */
   runTurnBefore(context: {
     cwd: string;
     sessionId: string;
@@ -422,7 +400,6 @@ export class HookRuntime {
     );
   }
 
-  /** `turn.after`: observation only; fires when a turn settles. */
   runTurnAfter(context: {
     cwd: string;
     sessionId: string;
@@ -448,7 +425,6 @@ export class HookRuntime {
   }
 }
 
-/** Shared app runtime wired to the Tauri hook backend and settings store. */
 export const hookRuntime = new HookRuntime({
   backend: tauriHookBackend,
   getSettings: getHookSettings,

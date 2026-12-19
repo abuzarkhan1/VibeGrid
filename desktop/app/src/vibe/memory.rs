@@ -1,4 +1,3 @@
-//! Dated memory edits, secret redaction and budgeted prompt context.
 use super::files;
 use chrono::{Local, NaiveDate};
 use regex::Regex;

@@ -37,7 +37,6 @@ it("says the folder and its history stay on that computer", () => {
   expect(body).toContain("“studio-mac” forgets the project");
   expect(body).toContain("Files and Git history remain on disk");
   expect(body).toMatch(/Only a project with no conversations/);
-  // Nothing dangerous: the confirm is not a red delete.
   expect(button("Remove from this desktop")?.className).not.toContain(
     "state-danger",
   );
@@ -71,7 +70,6 @@ it("keeps the project when that computer refuses, and says why", async () => {
   expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(
     "This project still holds 2 conversations.",
   );
-  // The button is usable again, so a retry is possible after fixing the cause.
   expect(button("Remove from this desktop")?.disabled).toBe(false);
 });
 

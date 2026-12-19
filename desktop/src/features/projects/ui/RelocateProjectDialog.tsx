@@ -8,17 +8,11 @@ import { sameProjectPath } from "../model/recents";
 type Props = {
   name: string;
   path: string;
-  /** The menu already checked; the dialog never claims absence on its own. */
   missing: boolean;
   onCancel: () => void;
-  /** Resolves once the project points at `to`; rejects with what to show. */
   onRelocate: (to: string) => Promise<void>;
 };
 
-/**
- * Points a project at the folder's new home. The old folder is reported as
- * missing when it no longer exists; nothing on disk is renamed or deleted.
- */
 export function RelocateProjectDialog({
   name,
   path,

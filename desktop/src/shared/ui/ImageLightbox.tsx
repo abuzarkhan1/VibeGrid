@@ -57,7 +57,6 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       setViewState(clamped);
     };
 
-    // Zooms toward the pointer so the pixel under it stays put.
     const zoomAt = (scale: number, clientX: number, clientY: number) => {
       const current = viewRef.current;
       const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
@@ -73,7 +72,6 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       });
     };
 
-    // A pinch carries no position, so it zooms toward the last pointer spot.
     const rect = container.getBoundingClientRect();
     const pointer = {
       x: rect.left + rect.width / 2,
@@ -84,13 +82,12 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       pointer.y = event.clientY;
     };
 
-    // macOS pinches arrive from the native side; other platforms' webviews
-    // report a pinch as ctrl+wheel.
+    // EXTERNAL(macOS / WebView): Non-macOS webviews report trackpad pinches as ctrl+wheel DOM
+    // events, whereas macOS WKWebView requires native magnification events.
     const releaseMagnify = claimTrackpadMagnify((delta) =>
       zoomAt(viewRef.current.scale * (1 + delta), pointer.x, pointer.y),
     );
 
-    // Cmd/Ctrl +, -, and 0 zoom the image instead of the app while it is open.
     const onKeyDown = (event: KeyboardEvent) => {
       const zoom = resolveZoomKeybinding(event);
       if (!zoom) return;
@@ -233,8 +230,6 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
   );
 }
 
-// Keeps a zoomed image covering the viewport on each axis it overflows, and
-// centered on each axis it doesn't.
 function clampView(
   view: View,
   container: HTMLElement,

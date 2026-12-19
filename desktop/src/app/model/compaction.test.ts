@@ -254,7 +254,6 @@ describe("runCompaction", () => {
     expect(rig.flushes).toHaveLength(1);
     expect(rig.sessions()[0].busy).toBe(false);
     expect(onDone).toHaveBeenCalledOnce();
-    // First commit marks busy with the compaction status; the last clears it.
     expect(rig.committed[0][0].busy).toBe(true);
     expect(rig.committed.at(-1)![0].busy).toBe(false);
   });
@@ -440,7 +439,6 @@ describe("automatic compaction decisions", () => {
 
   it("resets the single-shot claim once usage falls below the hysteresis band", () => {
     const attempted = new Set(["s1"]);
-    // Still above the reset band (0.75): claim stays in place.
     expect(
       autoCompactionKey({
         enabled: true,
@@ -450,7 +448,6 @@ describe("automatic compaction decisions", () => {
       }),
     ).toBe("");
     expect(attempted.has("s1")).toBe(true);
-    // Below 0.75: the claim clears so a later crossing can trigger again.
     expect(
       autoCompactionKey({
         enabled: true,

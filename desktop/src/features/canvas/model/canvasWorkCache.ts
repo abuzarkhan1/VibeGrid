@@ -1,7 +1,3 @@
-// Pure Design Canvas cache helpers: applied-delta patching, newest-wins merging
-// and gap detection for `vibegrid:canvas-changed` events. Mirrors the delta
-// semantics in desktop/app/src/canvas/edit.rs.
-
 import { patchInlineStyle } from "./canvasGestures";
 import type {
   CanvasChangedEvent,
@@ -51,9 +47,6 @@ function cloneWork(work: CanvasWork): CanvasWork {
     ...work,
     pages: work.pages.map((page) => ({
       ...page,
-      // Frame objects are cloned too so in-place layout patches (x/y/hidden/
-      // locked/title) never mutate the previous snapshot and memoized frame
-      // views receive a new prop identity.
       frames: page.frames.map((frame) => ({ ...frame })),
     })),
   };
@@ -121,7 +114,6 @@ function collectSubtree(tree: DesignLayerTree, layerId: string): string[] {
   return ids;
 }
 
-/** Applies one delta batch to a frame's layer tree in place. */
 export function applyDeltaToFrame(
   frame: DesignFrame,
   delta: readonly CanvasLayerDelta[],
@@ -192,11 +184,6 @@ export interface CanvasDeltaApplyResult {
   applied: boolean;
 }
 
-/**
- * Applies a delta for one frame. Returns the original work unchanged with
- * `applied: false` when the page, frame or an operation does not line up; the
- * caller should refetch in that case.
- */
 export function applyLayerDeltaToWork(
   work: CanvasWork,
   pageId: string,
@@ -231,13 +218,6 @@ export type CanvasChangedOutcome =
   | { status: "refetch" }
   | { status: "ignore" };
 
-/**
- * Decides how a `vibegrid:canvas-changed` event for a cached work applies.
- * - `ignore`: stale or unrelated event.
- * - `delta`: the event carried a delta that patched the cached frame.
- * - `refetch`: the event cannot be applied locally (missing delta, gap in the
- *   frame revision, unknown page/frame); fetch the work again.
- */
 export function applyCanvasChangedEvent(
   work: CanvasWork,
   event: CanvasChangedEvent,
@@ -275,7 +255,6 @@ export function applyCanvasChangedEvent(
   };
 }
 
-/** Newest-wins merge for full work snapshots. */
 export function mergeCanvasWork(
   current: CanvasWork | undefined,
   incoming: CanvasWork,
@@ -285,7 +264,6 @@ export function mergeCanvasWork(
   return incoming;
 }
 
-/** Newest-wins comparison for work rows returned by mutations. */
 export function shouldAdoptWorkResult(
   current: CanvasWork | undefined,
   incoming: CanvasWork,
@@ -314,7 +292,6 @@ export function updateWorkFrame(
   return next;
 }
 
-/** Collects a frame's layer IDs in tree order (useful for selection cleanup). */
 export function frameLayerIds(frame: DesignFrame): string[] {
   const ids: string[] = [];
   const seen = new Set<string>();
@@ -330,10 +307,6 @@ export function frameLayerIds(frame: DesignFrame): string[] {
   for (const root of frame.layers.roots) visit(root);
   return ids;
 }
-
-// ---------------------------------------------------------------------------
-// Optimistic local application of edits (used while a write is in flight)
-// ---------------------------------------------------------------------------
 
 function applyEditToFrame(
   frame: DesignFrame,
@@ -398,15 +371,10 @@ function applyEditToFrame(
       return applyDeltaToFrame(frame, [{ op: "delete", layerId: edit.layerId }]);
     }
     default:
-      // duplicate / insert_html / replace_html need server-side ids or parsing.
       return false;
   }
 }
 
-/**
- * Optimistically applies layer edits to a cached work. Returns `applied: false`
- * (with the original work) when any edit needs server-side parsing or ids.
- */
 export function applyLayerEditsOptimistic(
   work: CanvasWork,
   pageId: string,
@@ -431,7 +399,6 @@ export function applyLayerEditsOptimistic(
   return { work: next, applied: true };
 }
 
-/** Optimistically applies frame layout patches (x/y/width/height/...). */
 export function applyLayoutOptimistic(
   work: CanvasWork,
   pageId: string,
@@ -461,7 +428,6 @@ export function applyLayoutOptimistic(
   return { work: next, applied: true };
 }
 
-/** Optimistically patches page-level settings (`exportSettings`). */
 export function applyPageSettingsOptimistic(
   work: CanvasWork,
   pageId: string,
@@ -485,7 +451,6 @@ export function applyPageSettingsOptimistic(
   return { work: next, applied: true };
 }
 
-/** Optimistically removes and/or upserts frames on a page. */
 export function applyFramesOptimistic(
   work: CanvasWork,
   pageId: string,

@@ -4,16 +4,7 @@ import { HARNESS_TITLE } from "../../sessions/model/session";
 import { fleetStatusCounts } from "../model/fleetLifecycle";
 import type { FleetState } from "../model/fleetTypes";
 
-/**
- * Full-tab cover for a fleet that is still spawning. It is opaque on purpose:
- * a fleet pane's first seconds are a raw shell receiving the launch command,
- * and that bootstrap (terminal, echoed command, prompt, CLI startup) must not
- * be what the user sees after pressing Launch.
- */
-
-/** Hold the cover after the last pane is ready so the CLI can paint first. */
 export const FLEET_COVER_GRACE_MS = 1000;
-/** Mirrors the `duration-300` fade below; the timer unmounts after it. */
 export const FLEET_COVER_FADE_MS = 300;
 
 type Stage = "covered" | "revealing" | "retired";
@@ -22,8 +13,6 @@ export function FleetLaunchCover({ fleet }: { fleet: FleetState }) {
   const counts = fleetStatusCounts(fleet.panes);
   const ready = counts.total - counts.ready;
   const done = counts.ready === 0;
-  // A tab that mounts an already-settled fleet (switching back later) must
-  // not flash the cover again.
   const [stage, setStage] = useState<Stage>(done ? "retired" : "covered");
 
   useEffect(() => {
@@ -56,9 +45,10 @@ export function FleetLaunchCover({ fleet }: { fleet: FleetState }) {
       role="status"
       aria-live="polite"
       aria-busy={!done}
-      className={`absolute inset-0 z-30 flex items-center justify-center bg-background-base px-8 transition-opacity duration-300 ease-out ${
+      className={`absolute inset-0 z-30 flex items-center justify-center bg-background-base px-8 transition-opacity ease-out ${
         stage === "revealing" ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
+      style={{ transitionDuration: `${FLEET_COVER_FADE_MS}ms` }}
     >
       <div className="flex w-full max-w-xs flex-col items-center text-center">
         <div className="relative mb-5 flex size-14 items-center justify-center rounded-2xl border border-stroke bg-content/5">

@@ -137,8 +137,6 @@ it("eases streamed IPC snapshots at the bottom and lets the reader scroll away",
   act(() => observer.resize());
   expect(top).toBe(200);
 
-  // Native events deserialize every block again, as opposed to reusing the
-  // main renderer's object references. Keep the same mounted transcript.
   const next: FloatingVibeView = JSON.parse(JSON.stringify(initial));
   next.session!.blocks[1].text += " keeps streaming";
   height += 80;
@@ -154,8 +152,6 @@ it("eases streamed IPC snapshots at the bottom and lets the reader scroll away",
   expect(offset()).toBeGreaterThan(0);
   expect(offset()).toBeLessThan(80);
 
-  // The status/stop controls now live in the header, whose height stays the
-  // same when the reply ends. Its final text and footer can keep easing.
   const finishing: FloatingVibeView = JSON.parse(JSON.stringify(next));
   finishing.session!.busy = false;
   finishing.session!.blocks[1].streaming = false;

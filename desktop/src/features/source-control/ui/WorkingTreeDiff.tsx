@@ -32,7 +32,6 @@ type Props = {
   visible?: boolean;
   focusPath?: string;
   focusKind?: GitFileDiffKind;
-  /** Read-only: compare the working tree against this reference. */
   compareRef?: string | null;
 };
 
@@ -199,7 +198,6 @@ export function WorkingTreeDiff({
     };
   }, [cwd, focusKind, visible, compareRef]);
 
-  // A review opened from the Changes or Staged Changes section shows only that side.
   const entries = useMemo(
     () =>
       workingTreeDiffEntries(
@@ -308,7 +306,6 @@ export function WorkingTreeDiff({
       if (!entry || entry.kind !== "unstaged") return;
       const loaded = diffsRef.current.get(id);
       if (!loaded) return;
-      // Same diff the view used to produce `pos`, so the same hunk is staged.
       const next = stageChunkText(
         loaded.original,
         loaded.current,

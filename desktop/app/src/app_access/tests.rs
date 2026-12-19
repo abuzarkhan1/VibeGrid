@@ -356,7 +356,6 @@ fn speed_control_labels_standard_and_gates_fast_on_the_models_tiers() {
         ]
     );
 
-    // Ultrafast-only models keep Standard but omit Fast.
     let mut solo = model();
     solo.tiers = vec![("ultrafast".into(), "Ultrafast".into())];
     let controls = model_controls(Kind::Codex, &solo);
@@ -369,7 +368,6 @@ fn speed_control_labels_standard_and_gates_fast_on_the_models_tiers() {
         ]
     );
 
-    // Without ultrafast the generic service-tier control is unchanged.
     let controls = model_controls(Kind::Codex, &model());
     let tier = controls.iter().find(|c| c.id == "serviceTier").unwrap();
     assert_eq!(tier.name, "Service tier");

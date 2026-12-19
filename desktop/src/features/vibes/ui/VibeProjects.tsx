@@ -15,7 +15,6 @@ import {
   type VibeProject,
 } from "../model/vibe";
 
-/** A project as the rail shows it: its color dot, then its name. */
 function ProjectFace({ path }: { path: string }) {
   const key = projectKey(path);
   const seed = projectName(path);
@@ -32,10 +31,6 @@ function ProjectFace({ path }: { path: string }) {
   );
 }
 
-/**
- * The projects a Mono works on, one row each in its settings: face, name and
- * folder. Each can be taken away; more are added from the projects on the rail.
- */
 export function VibeProjects({
   monoId,
   projects,

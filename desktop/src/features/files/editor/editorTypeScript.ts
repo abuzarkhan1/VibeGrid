@@ -1,10 +1,3 @@
-// FILE: editorTypeScript.ts
-// Purpose: Type-aware completion, hover types, signature help, inlay hints,
-//          navigation, rename, quick fixes and compiler diagnostics for
-//          JavaScript/TypeScript docs, backed by the shared language service
-//          worker. Syntax linting stays in editorLint; the two run side by side.
-// Layer: Editor extension composition
-
 import {
   autocompletion,
   type CompletionResult,
@@ -50,9 +43,9 @@ import {
   signatureTooltip,
   type TsMenuItem,
 } from "./typescript/tsEditorPresentation";
+import { MAX_FORMAT_CHARS } from "../../../shared/lib/format";
 
-/** Mirrors `MAX_FORMAT_CHARS` in lib/format: past this, skip type checking. */
-const MAX_CHECK_CHARS = 512 * 1024;
+const MAX_CHECK_CHARS = MAX_FORMAT_CHARS;
 const MAX_DIAGNOSTICS = 100;
 const LINT_DELAY_MS = 500;
 const SIGNATURE_DELAY_MS = 120;
@@ -69,8 +62,6 @@ const TYPESCRIPT_EXTENSIONS = new Set([
   ".cjs",
 ]);
 
-// Non-explicit completion only fires after something a member or identifier
-// can follow; otherwise every space would open a completion list.
 const TYPING_TRIGGER = /[\w$.]/;
 const WORD = /[A-Za-z0-9_$]/;
 
@@ -94,9 +85,7 @@ const COMPLETION_TYPES: Record<string, string> = {
 };
 
 export type TsEditorOptions = {
-  /** Called with the target of a go-to-definition or reference pick. */
   onNavigate?: (location: TsLocation) => void;
-  /** Called with text edits from rename, quick fixes and organize imports. */
   onApplyEdits?: (edits: readonly TsFileEdits[]) => void;
 };
 
@@ -114,7 +103,6 @@ export function tsCompletionSource(
     if (!context.explicit && !isTypingPosition(context.state, context.pos)) {
       return null;
     }
-    // Huge docs would ship megabytes per keystroke through postMessage.
     if (context.state.doc.length > MAX_CHECK_CHARS) return null;
     try {
       const result = await client.complete(
@@ -122,8 +110,6 @@ export function tsCompletionSource(
         context.state.doc.toString(),
         context.pos,
       );
-      // The doc moved on while the service was thinking; the offsets no
-      // longer describe this state.
       if (context.aborted) return null;
       return toCompletionResult(result);
     } catch {
@@ -154,7 +140,6 @@ export async function tsHoverAt(
   path: string,
   client: TsLanguageClient,
 ): Promise<Tooltip | null> {
-  // Same postMessage-size guard as completions and diagnostics.
   if (state.doc.length > MAX_CHECK_CHARS) return null;
   try {
     const info = await client.hover(path, state.doc.toString(), pos);
@@ -430,7 +415,6 @@ function renderMenu(items: readonly TsMenuItem[], view: EditorView): HTMLElement
     if (!item.run) {
       button.disabled = true;
     } else {
-      // Keep the editor selection while the pointer is on the menu.
       button.addEventListener("mousedown", (event) => event.preventDefault());
       button.addEventListener("click", (event) => {
         event.preventDefault();

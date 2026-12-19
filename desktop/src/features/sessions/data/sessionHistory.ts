@@ -45,12 +45,6 @@ export function mergeHistorySummary(
   );
 }
 
-/**
- * Swap in one project's freshly fetched rows while leaving every other
- * project's cached rows alone. `history` is keyed only by the `cwd` on each
- * row, so holding several projects at once costs nothing and lets a revisit
- * paint from cache instead of from an empty list.
- */
 export function replaceProjectHistory(
   current: SessionSummary[],
   cwd: string,
@@ -60,11 +54,6 @@ export function replaceProjectHistory(
   return [...others, ...rows];
 }
 
-/**
- * `mergeHistorySummary`, but scoped so persisting a session cannot drop the
- * other projects the cache is holding. A session that changed project is
- * removed from its old one so the id cannot appear twice.
- */
 export function mergeProjectHistorySummary(
   current: SessionSummary[],
   summary: SessionSummary,
@@ -142,11 +131,8 @@ export function summaryFromSession(
   };
 }
 
-/** Live summaries restamp `updatedAt` on every build; within this window a
- * row counts as unchanged, matching the sidebar's 30s relative-time tick. */
 const LIVE_SUMMARY_STALE_MS = 30_000;
 
-/** Same rows in the same order, ignoring a live row's restamped clock. */
 export function sameSessionSummaries(
   previous: readonly SessionSummary[],
   next: readonly SessionSummary[],
@@ -164,7 +150,6 @@ export function sameSessionSummaries(
   });
 }
 
-/** Prefer the project's persisted origin name, then the overlay / folder name. */
 export function projectGitHint(
   rows: SessionSummary[],
   overlay?: SessionGitHint,
@@ -213,7 +198,6 @@ export function historyWithLiveSessions(
   );
   const hint = projectGitHint(rows, gitOverlayForCwd(cwd, git));
   for (const session of sessions) {
-    // Ephemeral sessions are never chats of the project, even while busy.
     if (session.ephemeral || session.inboxAsk || workerIds.has(session.id))
       continue;
     if (!sameProjectPath(session.cwd, cwd)) continue;
@@ -224,7 +208,6 @@ export function historyWithLiveSessions(
       const stored = rows[storedIndex];
       const draft = !!sessionDraftBlock(session);
       const automationId = session.automationId || stored.automationId;
-      // Live title and work item land before the next persist, e.g. mid-turn.
       const linkedWorkItem = session.linkedWorkItem ?? stored.linkedWorkItem;
       if (
         !!stored.draft !== draft ||

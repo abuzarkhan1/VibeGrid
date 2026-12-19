@@ -1,10 +1,3 @@
-// Selection overlay for the Design Canvas editor, rendered in world
-// coordinates inside the transformed world element so pan/zoom move it for
-// free. Frame outlines come from the frame wrapper itself; this layer draws
-// frame labels, frame resize handles, layer selection boxes, the hover
-// outline, the W × H size badge and layer handles. Every size divides by the
-// zoom so chrome keeps its screen size at any camera scale.
-
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Lock } from "../../../../shared/ui/icons";
 import {
@@ -27,11 +20,9 @@ export interface OverlayLayerRect {
   layerId: string;
   rect: GestureRect;
   kind: "element" | "text";
-  /** Current layer rotation in degrees; omitted when the layer is unrotated. */
   rotation?: number;
 }
 
-/** A flex padding or gap handle in world coordinates. */
 export interface OverlaySpacingHandle {
   handle: SpacingHandle;
   x: number;
@@ -44,15 +35,10 @@ interface CanvasOverlayProps {
   selection: CanvasSelection;
   layerRects: OverlayLayerRect[];
   zoom: number;
-  /** Layer under the pointer on the canvas, outlined with the hover tint. */
   hoveredLayerId?: string | null;
-  /** The work's cover frame, marked in its label. */
   coverFrameId?: string | null;
-  /** Frame whose label is being renamed inline. */
   renamingFrameId?: string | null;
-  /** Flex padding and gap handles of the selected flex container. */
   spacingHandles?: readonly OverlaySpacingHandle[];
-  /** Alt held: measure from the selection to the hovered layer or its parent. */
   altHeld?: boolean;
   onSelectFrame?(frameId: string): void;
   onStartFrameRename?(frameId: string): void;
@@ -82,7 +68,6 @@ function handlePosition(handle: string, rect: GestureRect, size: number): CSSPro
   };
 }
 
-/** Places a handle on the layer box, rotated with the layer around its center. */
 function layerHandlePosition(
   handle: string,
   rect: GestureRect,
@@ -100,7 +85,6 @@ function layerHandlePosition(
   return { ...base, left: rotated.x, top: rotated.y };
 }
 
-/** Bounding box of several rects, used for multi-selection chrome. */
 function boundsOf(rects: readonly GestureRect[]): GestureRect | null {
   if (rects.length === 0) return null;
   let minX = Number.POSITIVE_INFINITY;
@@ -123,10 +107,6 @@ function formatSize(rect: GestureRect): string {
 const SPACING_HANDLE_MIN = 40;
 const MEASURE_COLOR = "var(--canvas-measure, #525252)";
 
-/**
- * True when a frame label would sit over another visible frame: a neighbour
- * close above it, or one reaching into its label row at the current zoom.
- */
 function labelOverlapsAnotherFrame(
   frame: DesignFrame,
   labelWidth: number,

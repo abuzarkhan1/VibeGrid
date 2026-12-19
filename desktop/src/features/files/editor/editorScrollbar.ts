@@ -66,7 +66,6 @@ const SEVERITY_PRIORITY: Record<Diagnostic["severity"], number> = {
   error: 3,
 };
 
-/** One marker per line, keeping the most important diagnostic on that line. */
 export function diagnosticOverviewTicks(
   state: EditorState,
 ): DiagnosticOverviewTick[] {

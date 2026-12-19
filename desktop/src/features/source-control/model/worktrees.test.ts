@@ -132,7 +132,6 @@ describe("working-copy context", () => {
   it("binds a session after the first user message even without a provider thread", () => {
     const source = {
       ...newSession("codex", "/repo"),
-      // Attachment-only messages count too.
       blocks: [{ id: "u", role: "user" as const, text: "" }],
     };
     const selected = sessionInWorktree(source, tree);
@@ -285,7 +284,6 @@ describe("worktrees removed outside the app", () => {
     expect(await worktreeDeletedExternally(tree.path)).toBe(false);
     dirs.delete(tree.path);
     expect(await worktreeDeletedExternally(tree.path)).toBe(true);
-    // An unmounted volume takes the parent with it; keep the session bound.
     dirs.delete("/repo-worktrees");
     expect(await worktreeDeletedExternally(tree.path)).toBe(false);
   });

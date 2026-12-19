@@ -12,8 +12,8 @@ import { isRecoverableThreadResumeError } from "./codexProtocol";
 
 type Thread = { id: string; path?: string | null };
 type PreparedContext = { config: Record<string, unknown>; hasThread: boolean };
-/** config/read includes unset options at every depth. Codex converts JSON null
- * overrides to empty TOML strings, which breaks typed tables and arrays. */
+// EXTERNAL(Codex CLI): Codex config/read returns null for unset options at every depth, and
+// Codex converts JSON null overrides to empty TOML strings, breaking typed tables and arrays.
 export function codexConfigOverrides(
   config: Record<string, unknown>,
   home: string,
@@ -40,8 +40,6 @@ const inFlight = new Map<
   { threadId?: string; migrationOnly?: boolean; task: Promise<PreparedContext> }
 >();
 
-/** Read account configuration in its original home, then retain exact native
- * rollouts privately. No inference or transcript summarization is involved. */
 export function prepareCodexMonoContext(input: {
   sessionId: string;
   path: string;
@@ -120,8 +118,9 @@ async function prepare(
       capabilities: { experimentalApi: true },
     });
     await rpc.notify("initialized", undefined);
-    // Codex resolves relative configuration paths against the original home.
-    // Passing these resolved values preserves profiles, agents and MCP paths.
+    // EXTERNAL(Codex CLI): Codex resolves relative config paths against the original home
+    // directory, requiring resolved values from config/read to preserve profiles, agents, and
+    // MCP paths.
     const settings = await request<{ config: Record<string, unknown> }>(
       "config/read",
       { cwd: input.cwd },
@@ -138,7 +137,6 @@ async function prepare(
           })
         ).thread;
       } catch (error) {
-        // Match normal Codex recovery for a thread that was already deleted.
         if (isRecoverableThreadResumeError(error))
           return { config, hasThread: false };
         throw error;
@@ -177,8 +175,8 @@ async function prepare(
         await request("thread/archive", { threadId: root.id });
         archivedByUs = true;
       }
-      // Archive closes/flushed writers and moves root + descendants. Read the
-      // final paths after that operation, then copy their unmodified files.
+      // EXTERNAL(Codex CLI): Codex thread/archive flushes/closes rollout writers and moves root
+      // and descendant files, so final file paths must be read after archiving.
       const paths: string[] = [];
       for (const thread of [root, ...descendants.values()]) {
         const retained = await request<{ thread: Thread }>("thread/read", {
@@ -202,7 +200,6 @@ async function prepare(
     return { config, hasThread: store.hasThread };
   } catch (error) {
     if (archivedByUs && input.threadId) {
-      // A failed copy leaves the original intact and restores its visibility.
       await request("thread/unarchive", { threadId: input.threadId }).catch(
         () => undefined,
       );

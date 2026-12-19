@@ -84,13 +84,6 @@ function AssignmentModel({
     selectedModel && selectedModel.harness === selected?.harness
       ? modelEffortLabel(selectedModel, task.modelSettings)
       : undefined;
-  // Two things fought this field for focus. The composer takes focus back
-  // unless a picker surface is in the DOM, which `data-model-picker` below
-  // now declares; and the popover measures itself with `visibility: hidden`
-  // on its first pass, where nothing can be focused. Placement flushes in a
-  // layout effect ahead of this one, so focus now for the pass that is
-  // already on screen and again next frame, once placement has landed.
-  // Re-focusing a focused field is a no-op.
   useEffect(() => {
     if (!open) return;
     search.current?.focus({ preventScroll: true });
@@ -141,9 +134,6 @@ function AssignmentModel({
     }
     pick(choice, settingsFor(choice));
   };
-  // Arrows walk the list from the search field, the way the app's other
-  // pickers work. The keys stop here so the transcript underneath does not
-  // scroll along with the highlight.
   const onSearchKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -421,9 +411,6 @@ function InstructionsField({
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const lockOverscroll = useLockOverscroll<HTMLTextAreaElement>();
-  // The same growth the composer uses: fit the text, stop at `max-h-40` and
-  // scroll from there. The value is controlled, so one layout effect covers
-  // typing and edits that arrive from the lead alike.
   useLayoutEffect(() => {
     if (ref.current) resizeComposer(ref.current);
   }, [value]);

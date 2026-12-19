@@ -22,21 +22,12 @@ import {
 
 export const HANDOFF_TITLE = "Handoff";
 
-/**
- * Whether this thread can continue under another account of its provider, in
- * place. The same guards the app applies before it touches a session: a live
- * turn owns the thread, and the provider has to be one Accounts lists.
- */
 export function canCreateThreadHandoff(
   session: Pick<Session, "busy" | "harness">,
 ): boolean {
   return !session.busy && supportsProviderAccounts(session.harness);
 }
 
-/**
- * The provider's other accounts, newest label order as Accounts lists them,
- * so a menu can offer exactly the targets a handoff can land on.
- */
 export function threadHandoffTargets(
   session: Pick<Session, "harness" | "providerAccountId">,
 ): ProviderAccount[] {
@@ -46,11 +37,6 @@ export function threadHandoffTargets(
   );
 }
 
-/**
- * Everything the app checks before handing a live thread to another account:
- * an idle thread, a provider Accounts covers, a target the provider really has,
- * and a target that is not the account already running this thread.
- */
 export function resolveThreadHandoffTarget(
   session: Pick<Session, "busy" | "harness" | "providerAccountId">,
   accountId: string,
@@ -63,18 +49,11 @@ export function resolveThreadHandoffTarget(
   );
 }
 
-/**
- * The account a handoff returns to when its first turn never lands. A recap
- * divider that never became ready is dropped too: the thread stayed where it
- * was, so the transcript must not claim it moved.
- */
 export function restoreAccountAfterFailedHandoff(
   session: Session,
   pending: PendingHarnessSwitch | null | undefined,
 ): Session | null {
   if (!pending) return null;
-  // A thread that never named an account belongs to the provider's default
-  // login, which is exactly the account a fallback handoff came from.
   const restore = pending.fromProviderAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
   if (sameProviderAccountId(session.providerAccountId, restore)) return null;
   const blocks = [...session.blocks];
@@ -94,7 +73,6 @@ export function restoreAccountAfterFailedHandoff(
   };
 }
 
-/** Composer chip: recap is injected on send so the user can add context first. */
 export type HandoffComposerCard = {
   from: HarnessId;
   to: HarnessId;
@@ -201,7 +179,6 @@ export function sessionChildHarnesses(session: Session): HarnessId[] {
   return [...ids];
 }
 
-/** Account switches also retire the old thread, even within one provider. */
 export function pendingComposerSwitch(
   session: Session,
 ): PendingHarnessSwitch | null {
@@ -216,13 +193,6 @@ export function pendingComposerSwitch(
     : null;
 }
 
-/**
- * Point a started session at another account of its provider, in place. When
- * the native transcript was carried to that account, the same provider session
- * resumes there. Otherwise the next turn starts a new provider thread from a
- * handoff brief; unlike a limited account, the outgoing one can still be asked
- * for a recap.
- */
 export function withAccountHandoff(
   session: Session,
   accountId: string,
@@ -259,7 +229,6 @@ export function withAccountHandoff(
   };
 }
 
-/** Session as of the end of this turn, so a later turn is not in the recap. */
 export function sessionThroughTurn(session: Session, turn: Block[]): Session {
   const lastId = turn[turn.length - 1]?.id;
   if (!lastId) return session;
@@ -294,7 +263,6 @@ export function pendingHandoff(session: Session): {
   return { from: last.handoff.from, to: last.handoff.to, text };
 }
 
-/** Account ids ride along so the divider can name the profiles involved. */
 export type HandoffAccounts = { from?: string; to?: string };
 
 export function appendPreparingHandoff(
@@ -344,7 +312,6 @@ export function completeHandoff(session: Session, text: string): Session {
   );
 }
 
-/** User messages already on the transcript after the last handoff divider. */
 export function userMessagesAfterHandoff(session: Session): string[] {
   const last = lastHandoffBlock(session.blocks);
   if (!last) return [];
@@ -477,7 +444,6 @@ function handoffParts(
     current && users[users.length - 1]?.text.trim() === current
       ? users.slice(0, -1)
       : users;
-  // The new request is sent separately and must not erase the prior turn's CI data.
   const ciContext = priorAll[priorAll.length - 1]?.ciContext ?? "";
   const priorTexts = priorAll.map((block) => block.text.trim()).filter(Boolean);
   const omitted = Math.max(0, priorTexts.length - MAX_PRIOR_USERS);
@@ -523,7 +489,6 @@ function formatHandoffBrief(brief: string, ciContext: string): string {
   );
   if (!ciContext) return recap;
   const header = `${recap ? "\n\n" : ""}## CI context\n`;
-  // The budget is soft: only evidence may be cut, never CI instructions or labels.
   return `${recap}${header}${compactCiRepairContext(
     ciContext,
     Math.max(0, BRIEF_LIMIT - recap.length - header.length),
@@ -619,7 +584,6 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/** Drop a Goal heading so the new message is not duplicated in the recap. */
 export function stripGoalSections(markdown: string): string {
   const trimmed = markdown.trim();
   if (!trimmed) return "";

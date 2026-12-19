@@ -28,7 +28,6 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 type MeterLevel = "normal" | "warn" | "danger";
 
-/** Ring and percentage turn amber then red as the window fills. */
 function meterLevel(ratio: number): MeterLevel {
   if (ratio >= 0.9) return "danger";
   if (ratio >= 0.75) return "warn";
@@ -49,7 +48,6 @@ const SEGMENTS = [
   { kind: "chat", label: "Chat" },
 ] as const;
 
-/** One line under the bar: how much room is left, and roughly how many turns that buys. */
 function remainingCopy(remaining: number, turnsLeft: number | null): string {
   const left = `${formatTokensShort(remaining)} tokens left`;
   if (turnsLeft === null) return `${left}.`;
@@ -57,7 +55,6 @@ function remainingCopy(remaining: number, turnsLeft: number | null): string {
   return `${left}, about ${turnsLeft} more ${turnsLeft === 1 ? "turn" : "turns"}.`;
 }
 
-/** Shows the provider's last context reading and any available actions. */
 export function ContextMeter({
   usage,
   blocks,
@@ -173,7 +170,6 @@ export function ContextMeter({
                 <span className="context-window__window">
                   of {formatTokensShort(windowTokens)} tokens
                 </span>
-                {/* The long form the provider tooltip uses, kept for screen readers. */}
                 {detail ? <span className="sr-only">{detail}</span> : null}
               </div>
               <div
@@ -232,11 +228,6 @@ export function ContextMeter({
   );
 }
 
-/**
- * Claude's prompt-cache reading for the last request. The state is an
- * estimate from the reported lifetimes, so the copy stays hedged and says
- * where the numbers come from.
- */
 function CacheBreakdown({ cache }: { cache: CacheObservation }) {
   const assessment = assessCache(cache, Date.now());
   const ttl = ttlLabel(assessment.ttlSeconds);
@@ -260,7 +251,6 @@ function CacheBreakdown({ cache }: { cache: CacheObservation }) {
   );
 }
 
-/** The open gauge from the context card: a bottom-open arc with a needle. */
 function GaugeGlyph({ className }: { className?: string }) {
   return (
     <svg
@@ -297,7 +287,7 @@ function MeterRing({ ratio }: { ratio: number }) {
         strokeWidth={STROKE}
         className="opacity-25"
       />
-      {/* A round cap would leave a dot on an empty ring. */}
+      {/* EXTERNAL(SVG): In SVG, `stroke-linecap="round"` renders a visible dot even when the dash length is zero (0% ring). */}
       {ratio > 0 ? (
         <circle
           cx={SIZE / 2}

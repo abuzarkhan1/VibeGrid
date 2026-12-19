@@ -57,7 +57,6 @@ describe("UsageCard", () => {
     expect(header.className).toContain("border-content/10");
     expect(header.className).not.toContain("border-stroke");
     expect(header.querySelector("h2")?.textContent).toBe("Quota & credits");
-    // The action slot wraps and right-aligns instead of clipping.
     const action = header.lastElementChild as HTMLElement;
     expect(action.className).toContain("ml-auto");
     expect(action.className).toContain("flex-wrap");

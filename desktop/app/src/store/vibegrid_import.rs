@@ -1,4 +1,3 @@
-//! One-time copies of saved desktop conversations into the native store.
 use super::Store;
 use crate::{
     agent::Settings,
@@ -13,7 +12,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Tauri's application-data location, keyed by its bundle identifier.
 pub fn vibegrid_database() -> PathBuf {
     #[cfg(target_os = "macos")]
     let base = crate::accounts::home()
@@ -41,8 +39,6 @@ pub struct ImportReport {
 }
 
 impl Store {
-    /// Import each source session once. Existing native conversations, including
-    /// previously imported copies, are never overwritten by a later launch.
     pub fn import_vibegrid(&mut self, path: &Path) -> Result<ImportReport, String> {
         let path = path
             .canonicalize()
@@ -52,8 +48,9 @@ impl Store {
         source
             .busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|e| e.to_string())?;
-        // A read transaction includes committed WAL records and holds a consistent
-        // snapshot even when the desktop app is still saving conversations.
+        // EXTERNAL(SQLite): Opening a SQLite read transaction in WAL mode includes committed
+        // WAL records and holds a consistent snapshot while another process is actively
+        // writing.
         let source = source.transaction().map_err(|e| e.to_string())?;
         let result = import_sessions(self, &source, &path);
         result.map_err(|e| format!("Cannot import {}: {e}", path.display()))
@@ -110,8 +107,6 @@ fn import_sessions(
             "NULL"
         });
     }
-    // Sort only small metadata rows. Sorting full transcripts can spill hundreds
-    // of megabytes to disk, and repeat launches shouldn't load imported bodies.
     let summaries = source
         .prepare("SELECT id,cwd FROM sessions ORDER BY updated_at DESC,id")?
         .query_map([], |row| {
@@ -137,8 +132,6 @@ fn import_sessions(
         let mut rows = sessions.query([&source_id])?;
         let session = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         let provider: String = session.get(2)?;
-        // Internal workers and remote connections need their own migration;
-        // don't expose them as ordinary local chats.
         if session.get::<_, Option<bool>>(16)?.unwrap_or(false)
             || session.get::<_, Option<String>>(17)?.is_some()
             || !Path::new(&cwd).is_absolute()
@@ -149,7 +142,6 @@ fn import_sessions(
         }
         let raw: String = session.get(8)?;
         let blocks: Vec<Value> = serde_json::from_str(&raw).map_err(invalid)?;
-        // Empty/Mono-only histories and unsent drafts aren't completed chats.
         if !blocks
             .iter()
             .any(|b| b["role"] == "user" && b["draft"] != true && b["internal"] != true)
@@ -295,7 +287,6 @@ fn transcript(blocks: &[Value]) -> rusqlite::Result<Transcript> {
                 output: tool["detail"].as_str().filter(|s| !s.is_empty()).or(preview["output"].as_str()).unwrap_or("").into(),
                 panel: crate::tool::tasks::from_desktop(block),
                 display: None,
-                // Imported activity is historical, never an active native job.
                 state: match tool["status"].as_str() {
                     Some("failed" | "error") => ToolState::Failed,
                     Some("cancelled" | "canceled" | "aborted") => ToolState::Cancelled,
@@ -325,7 +316,6 @@ fn transcript(blocks: &[Value]) -> rusqlite::Result<Transcript> {
             });
             transcript.append(text);
         }
-        // Imported history must not acquire today's send time.
         if let Some(row) = transcript.rows.iter_mut().rev().find(|r| r.first) {
             row.sent_at = block["sentAt"].as_u64().or(block["startedAt"].as_u64());
         }
@@ -450,7 +440,6 @@ mod tests {
                 .unwrap(),
             1
         );
-        // Reruns must preserve native edits and discover only newly saved chats.
         store.title(imported.id, "Edited in GPUI").unwrap();
         source
             .execute("UPDATE sessions SET title='Changed at source'", [])

@@ -1,4 +1,3 @@
-//! Two-phase edit: capture a revision, then trim only after provider confirmation.
 use super::*;
 use crate::provider::Kind;
 use serde_json::Value;
@@ -46,10 +45,6 @@ pub(super) fn codex_turn_start(
         .map(|(row, _)| row)
 }
 
-/// Native history previously rendered files as trailing local Markdown links,
-/// without retaining the attachment payload. Re-sending that text alone would
-/// silently drop images. Refuse ambiguous local-file tails until a manifest is
-/// available; rich desktop attachment lists are restored separately.
 pub(super) fn untracked_attachment_tail(prompt: &str) -> bool {
     let Some(tail) = prompt.rsplit("\n\n").next() else {
         return false;
@@ -68,7 +63,6 @@ pub(super) fn untracked_attachment_tail(prompt: &str) -> bool {
 }
 
 impl Store {
-    /// Durable guard for provider context that diverged after a confirmed edit.
     pub fn edit_recovery_reason(&self, id: i64) -> Result<Option<String>, String> {
         Ok(self
             .setting(&format!("edit-recovery:{id}"))?
@@ -80,7 +74,6 @@ impl Store {
     fn clear_edit_recovery(&self, id: i64) -> Result<(), String> {
         self.save_setting(&format!("edit-recovery:{id}"), "")
     }
-    /// `expected` is the visible transcript; never recall an unloaded revision.
     pub fn prepare_edit_last_turn(
         &self,
         id: i64,
@@ -169,8 +162,6 @@ impl Store {
         }
         Ok(())
     }
-    /// Checks again immediately before the external RPC, without retaining the
-    /// database mutex while waiting on provider I/O.
     pub fn validate_edit_last_turn(&self, id: i64, edit: &EditSnapshot) -> Result<(), String> {
         let session = self
             .sessions()?
@@ -201,16 +192,12 @@ impl Store {
         self.edit_queue_empty(id)?;
         Ok(())
     }
-    /// Call only after `rewind_last_turn` confirms. This is a compare-and-swap,
-    /// preserving an independently changed conversation instead of deleting it.
     pub fn finish_edit_last_turn(
         &mut self,
         id: i64,
         edit: &EditSnapshot,
         provider_id: &str,
     ) -> Result<(), String> {
-        // This API is called only after provider confirmation. A failed local
-        // transaction or crash must leave a durable guard against resuming it.
         self.mark_edit_recovery_required(id)?;
         if self.shared.is_some() {
             self.shared_finish_edit(id, edit, provider_id)?;

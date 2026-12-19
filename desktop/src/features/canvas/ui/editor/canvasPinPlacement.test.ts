@@ -91,7 +91,6 @@ describe("hit testing pins", () => {
   const layerBoxes = new Map([["card", { x: 100, y: 100, width: 80, height: 40 }]]);
 
   it("returns the topmost pin under the point", () => {
-    // t1 world anchor (120, 80); t2 anchored at (180+100, 100+50) = (280, 150).
     expect(hitTestCommentPins([frame], threads, layerBoxes, { x: 125, y: 85 })).toEqual({
       frameId: "frame-1",
       threadId: "t1",

@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-/** Keep short tab labels clear, fading only text that is actually clipped. */
 export function TabLabel({
   children,
   className = "",
@@ -19,8 +18,6 @@ export function TabLabel({
         label.clientWidth > 0 && label.scrollWidth > label.clientWidth,
       );
     };
-    // ResizeObserver delivers an initial size after layout, including when
-    // text changes. The cosmetic fade must not force layout during a switch.
     const observer = new ResizeObserver(measure);
     observer.observe(label);
     return () => observer.disconnect();

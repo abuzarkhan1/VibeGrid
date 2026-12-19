@@ -34,7 +34,6 @@ describe("provider accounts", () => {
     expect(supportsAccountProfiles("devin")).toBe(false);
     expect(supportsAccountProfiles("codex")).toBe(true);
     saveProviderAccount({ id: "account-work", provider: "devin", label: "Work" });
-    // Stale storage from elsewhere is ignored too.
     localStorage.setItem(
       "vibegrid.providerAccounts.v1",
       JSON.stringify({ devin: [{ id: "account-old", provider: "devin", label: "Old" }] }),

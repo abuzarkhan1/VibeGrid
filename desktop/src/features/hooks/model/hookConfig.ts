@@ -8,9 +8,7 @@ import {
   type HookSettings,
 } from "./types";
 
-/** Workspace-scoped hook config file, relative to the workspace root. */
 export const HOOK_CONFIG_RELATIVE_PATH = ".vibegrid/hooks.json";
-/** App-level hook settings live in localStorage under this key. */
 export const HOOK_SETTINGS_STORAGE_KEY = "vibegrid.hooks";
 
 export const HOOK_DEFAULT_TIMEOUT_MS = 5_000;
@@ -51,10 +49,6 @@ export function clampHookTimeout(timeoutMs: unknown): number {
   );
 }
 
-/**
- * Parse one hook definition. Invalid fields drop the hook and explain why
- * instead of running a half-configured command.
- */
 export function parseHookDefinition(
   value: unknown,
   label = "hook",
@@ -140,10 +134,6 @@ export function parseHookDefinition(
   };
 }
 
-/**
- * Parse a `.vibegrid/hooks.json` document. Valid hooks survive alongside
- * reported issues so one broken entry does not hide the rest of the file.
- */
 export function parseHookConfig(raw: unknown): HookConfigParseResult {
   let value = raw;
   if (typeof raw === "string") {
@@ -210,7 +200,6 @@ export function serializeHookConfig(config: HookConfigFile): string {
   return `${JSON.stringify({ version: 1, hooks: config.hooks }, null, 2)}\n`;
 }
 
-/** Parse the app-level hook settings stored in localStorage. */
 export function parseHookSettings(raw: unknown): HookSettings {
   let value = raw;
   if (typeof raw === "string") {
@@ -252,11 +241,6 @@ function globToRegExp(pattern: string): RegExp {
   return new RegExp(`^${source}$`, "i");
 }
 
-/**
- * Match a hook's matcher against target strings. Omitted or `*` matches
- * everything; `|` separates alternatives; each alternative is a case-insensitive
- * glob where `*` matches any run of characters and `?` matches one character.
- */
 export function hookMatcherMatches(
   matcher: string | undefined,
   targets: readonly string[],
@@ -275,7 +259,6 @@ export function hookMatcherMatches(
   });
 }
 
-/** Hooks that should run for one event, in deterministic declaration order. */
 export function selectMatchingHooks(
   hooks: readonly HookDefinition[],
   event: HookEventName,
@@ -289,12 +272,6 @@ export function selectMatchingHooks(
   );
 }
 
-/**
- * Merge workspace hooks and app hooks. Workspace hooks come first in file
- * order, then app hooks; a workspace hook id shadows an app hook with the same
- * id. Nothing is returned while the master switch is off, and workspace hooks
- * only participate when the user trusted the workspace config file.
- */
 export function effectiveHookDefinitions(
   workspaceHooks: readonly HookDefinition[],
   settings: HookSettings,

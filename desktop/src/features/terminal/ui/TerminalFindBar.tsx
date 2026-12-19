@@ -5,7 +5,6 @@ type Props = {
   query: string;
   caseSensitive: boolean;
   noResults: boolean;
-  /** The owner keeps the ref so the terminal shortcut can refocus the bar. */
   inputRef?: RefObject<HTMLInputElement | null>;
   onQueryChange: (query: string) => void;
   onToggleCase: () => void;
@@ -40,7 +39,6 @@ function FindButton({
   );
 }
 
-/** VibeGrid's in-terminal find bar: a small floating field over the grid. */
 export function TerminalFindBar({
   query,
   caseSensitive,
@@ -68,8 +66,6 @@ export function TerminalFindBar({
       role="search"
       aria-label="Find in terminal"
       className="absolute right-1 top-1 z-10 flex max-w-[calc(100%-0.5rem)] items-center gap-0.5 rounded-lg border border-content/10 bg-surface p-1 shadow-lg"
-      // The terminal behind refocuses on any press; presses in the bar must
-      // keep the caret where the user clicked.
       onMouseDown={(event) => event.stopPropagation()}
     >
       <Search className="ml-1 size-3.5 shrink-0 text-content/50" strokeWidth={1.75} />

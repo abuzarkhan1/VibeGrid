@@ -1,11 +1,5 @@
-//! First-run onboarding and the feature tour ledgers. Both are one-time
-//! experiences: the shell stores their JSON under versioned settings keys so a
-//! dismissed tour never returns and a replayed one can start clean.
-
-/// Versioned settings key for the onboarding completion marker.
 pub const ONBOARDING_SETTING_KEY: &str = "vibegrid.onboarding.v1";
 
-/// Versioned settings key for the feature tour ledger.
 pub const FEATURE_TOUR_SETTING_KEY: &str = "vibegrid.featureTour.v1";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

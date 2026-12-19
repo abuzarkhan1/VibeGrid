@@ -1,6 +1,3 @@
-// Performance fixture: a single frame holding 1000 absolutely positioned
-// layers, mounted in the real CanvasPane editor with the mock Tauri backend.
-
 import { Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";

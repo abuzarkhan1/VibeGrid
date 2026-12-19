@@ -41,9 +41,6 @@ import {
 } from "../../sessions/model/transcriptActivity";
 import { TranscriptTurnCache } from "../../sessions/model/transcriptTurnCache";
 
-// The phone renders what AgentTranscript would, from turns the desktop has
-// already grouped and folded, so both follow one set of rules.
-
 export type MobileStep = { id: string; label: string; failed?: boolean };
 export type MobilePhase = {
   id: string;
@@ -51,18 +48,14 @@ export type MobilePhase = {
   title: string;
   steps: MobileStep[];
 };
-/** A session a Mono started, as its card in the Mono's chat. */
 export type MobileLaunchedSession = {
   id: string;
-  /** The phone's ID for the project it runs in. */
   projectId: string;
-  /** The project's name, for the card's pill. */
   project: string;
   title: string;
   harness: HarnessId;
   state: LaunchedSessionState;
 };
-/** What an opened fold holds, in order: the agent's notes between its work. */
 export type MobileFoldEntry =
   | { type: "prose"; id: string; text: string }
   | ({ type: "phase" } & MobilePhase);
@@ -75,42 +68,32 @@ export type MobileTurnItem =
       reaction?: string;
       emojiOnly?: boolean;
       attachments?: number;
-      /** Another message follows straight on, so this one drops its time. */
       compact?: boolean;
     }
   | { type: "text"; id: string; text: string; streaming?: boolean }
-  /** The turn's status line: the fold line, or a Mono's signature. */
   | {
       type: "header";
       id: string;
       live: boolean;
-      /** Shown as is. Without one the phone formats the clock itself. */
       label?: string;
       waiting?: string;
       startedAt?: number;
       durationMs?: number;
       model?: string;
       harness?: HarnessId;
-      /** The work the line folds away; empty when there is none to open. */
       entries: MobileFoldEntry[];
     }
-  /** Work left open in the turn: live, or after the last answer. */
   | { type: "work"; id: string; live: boolean; phases: MobilePhase[] }
   | { type: "notice"; id: string; text: string; error?: boolean }
-  /** Sessions the Mono started, as cards under the reply after the launch. */
   | { type: "sessions"; id: string; sessions: MobileLaunchedSession[] };
 
 export type MobileTurn = {
   id: string;
-  /** A day stamp above the turn, for a Vibe's conversation kept over days. */
   stampAt?: number;
   items: MobileTurnItem[];
-  /** When the answer landed, for the line under a settled turn. */
   completedAt?: number;
   footer?: boolean;
-  /** What the footer's copy button copies: the turn's replies, as on desktop. */
   copyText?: string;
-  /** Token accounting for the footer's metrics button; Monos leave it out. */
   metrics?: TurnMetrics;
   durationMs?: number;
 };
@@ -123,13 +106,7 @@ type Options = {
   mono?: { name: string };
   pendingQuestion?: boolean;
   backgroundTasks?: string[];
-  /** A Mono's launched session as its card shows it: where it runs, and how it stands. */
   launch?: (launch: MonoSpawnedSession) => MobileLaunchedSession;
-  /**
-   * Which turns to build, as [start, end) over every turn's ID; the latest
-   * MAX_TURNS without one. Grouping covers the whole session, but building a
-   * turn's items is the costly part, so only the ones sent are built.
-   */
   range?: (turnIds: string[]) => [number, number];
 };
 
@@ -287,9 +264,6 @@ export function mobileTranscript(
       };
     };
 
-    // As AgentTranscript: a launch's card follows the reply after it, once
-    // that reply has finished streaming; one no reply followed waits for the
-    // turn to end.
     const launchCards = options.launch
       ? launchAnchors(items, inlineWork ? vibeSpawnedSessions(turn) : [])
       : undefined;
@@ -306,7 +280,6 @@ export function mobileTranscript(
       if (showHeader && itemIndex === headerAt) out.push(header());
       if (fold && itemIndex >= fold.start && itemIndex <= fold.end) return;
       if (item.type !== "block") {
-        // A Mono's process lives in its status line; only what needs you shows.
         if (inlineWork) {
           for (const block of item.blocks.filter(needsApproval))
             out.push({
@@ -337,7 +310,6 @@ export function mobileTranscript(
     });
     if (showHeader && headerAt >= items.length) out.push(header());
     if (settled) out.push(...launches(`${turn[0].id}:launches`, launchCards?.atEnd));
-    // Messages stacked one after another share the last one's time.
     out.forEach((entry, at) => {
       if (entry.type === "user" && out[at + 1]?.type === "user")
         entry.compact = true;
@@ -455,8 +427,6 @@ function phasesOf(blocks: Block[], cwd: string, live = false): MobilePhase[] {
         ? { failed: true }
         : {}),
     }));
-    // As ActivityPhaseGroup: a lone call the agent never introduced is not a
-    // group, just its own row.
     if (!phase.headline && rows.length === 1)
       return {
         id: phase.id,
@@ -473,14 +443,12 @@ function phasesOf(blocks: Block[], cwd: string, live = false): MobilePhase[] {
   });
 }
 
-/** As AgentTranscript: the turn's own prompt, past any app-written ones. */
 function turnUserBlock(blocks: Block[]): Block | undefined {
   return [...blocks]
     .reverse()
     .find((block) => block.role === "user" && !block.internal);
 }
 
-/** As AgentTranscript: the run's latest started prompt, hidden ones included. */
 function monoTurnUserBlock(blocks: Block[]): Block | undefined {
   return (
     [...blocks]

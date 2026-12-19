@@ -1,11 +1,6 @@
 import type { Block } from "./session";
 import type { CacheObservation } from "./claudeCache";
 
-/**
- * How the tokens currently in the context window divide up. Every provider
- * bills the window as a whole; the split is the app's best reading of what
- * occupies it, so the four parts always add up to `used`.
- */
 export type ContextBreakdown = {
   system: number;
   tools: number;
@@ -13,40 +8,25 @@ export type ContextBreakdown = {
   chat: number;
 };
 
-/**
- * How much of the model context window the session is currently occupying.
- *
- * This is a level, not a running total: every harness reports the size of the
- * prompt it just sent, so the newest reading replaces the previous one. That
- * keeps compaction free — once the harness compacts, its next report is simply
- * smaller.
- */
 export type ContextUsage = {
-  /** Tokens in the context window as of the last request. */
   used: number;
-  /** Context window for the active model, when the harness reports one. */
   window?: number;
-  /** Prompt-cache accounting of the last request, when the provider reports it. */
   cache?: CacheObservation;
-  /** Provider-reported split of the window, when one is available. */
   breakdown?: Partial<ContextBreakdown>;
 };
 
-/** Fraction of the window in use, or null when the window is unknown. */
 export function contextRatio(usage: ContextUsage | undefined): number | null {
   if (!usage || !usage.window || usage.window <= 0) return null;
   if (!Number.isFinite(usage.used) || usage.used < 0) return null;
   return Math.min(1, usage.used / usage.window);
 }
 
-/** Whole-percent context used, or null when the window is unknown. */
 export function contextPercent(usage: ContextUsage | undefined): number | null {
   const ratio = contextRatio(usage);
   if (ratio === null) return null;
   return Math.round(ratio * 100);
 }
 
-/** Compact token count for chrome: 980, 176K, 1.2M. */
 export function formatTokens(count: number): string {
   if (!Number.isFinite(count) || count < 0) return "0";
   if (count < 1000) return String(Math.round(count));
@@ -58,16 +38,13 @@ export function formatTokens(count: number): string {
   return `${millions < 10 ? millions.toFixed(1).replace(/\.0$/, "") : Math.round(millions)}M`;
 }
 
-/** Lower-case chrome count: 172k, 8k, 1.2m. Matches the context card's voice. */
 export function formatTokensShort(count: number): string {
   return formatTokens(count).replace(/K$/, "k").replace(/M$/, "m");
 }
 
-/** The fixed prompt overhead, as a share of the window, that most harnesses send. */
 const SYSTEM_WINDOW_SHARE = 0.04;
 const TOOLS_WINDOW_SHARE = 0.07;
 
-/** Tool kinds whose payload lands in the context as file content. */
 const FILE_TOOL_KINDS = new Set([
   "read",
   "read_file",
@@ -91,7 +68,6 @@ function wholeTokens(value: number | undefined): number {
   return Math.round(value);
 }
 
-/** User turns that actually entered the transcript; drafts and hidden prompts do not count. */
 export function countContextTurns(blocks: readonly Block[] | undefined): number {
   if (!blocks) return 0;
   let turns = 0;
@@ -102,7 +78,6 @@ export function countContextTurns(blocks: readonly Block[] | undefined): number 
   return turns;
 }
 
-/** File-content tokens visible in the transcript, at the usual four characters per token. */
 function fileTokensFromBlocks(blocks: readonly Block[] | undefined): number {
   if (!blocks) return 0;
   let characters = 0;
@@ -117,14 +92,6 @@ function fileTokensFromBlocks(blocks: readonly Block[] | undefined): number {
   return Math.ceil(characters / 4);
 }
 
-/**
- * Split the used window into the four buckets the context card shows.
- *
- * A provider-reported breakdown wins. Otherwise the fixed system/tool prompt
- * overhead is estimated from the window, file content is measured from file
- * tool payloads, and the conversation takes whatever remains. The parts always
- * add up to `used`, so the bar and the legend never disagree.
- */
 export function contextBreakdown(
   usage: ContextUsage | undefined,
   blocks?: readonly Block[],
@@ -175,10 +142,6 @@ export function contextBreakdown(
   };
 }
 
-/**
- * How many full turns the remaining window buys at the session's average
- * burn per user turn. Null until at least one turn has been recorded.
- */
 export function estimateTurnsLeft(
   used: number,
   window: number | undefined,
@@ -200,7 +163,6 @@ export function estimateTurnsLeft(
   return Math.max(0, Math.round(remaining / perTurn));
 }
 
-/** Two-line hover text: "69% context used" over "176K / 256K tokens". */
 export function contextTooltip(usage: ContextUsage): {
   headline: string;
   detail: string;
@@ -215,14 +177,9 @@ export function contextTooltip(usage: ContextUsage): {
   };
 }
 
-/**
- * Merge a fresh reading into what we already know.
- *
- * Harnesses split the two halves across different messages — Claude reports the
- * window only on the turn `result`, well after the first usage arrives — so a
- * reading without a window keeps the last known one. The cache observation
- * ages on its own clock, so a reading that omits it keeps the last one.
- */
+// EXTERNAL(Claude CLI): Claude CLI splits context metrics across stream messages, reporting the
+// context `window` size only on the final turn `result` event after initial token usage has
+// already arrived.
 export function mergeContextUsage(
   previous: ContextUsage | undefined,
   next: { used?: number; window?: number; cache?: CacheObservation },
@@ -234,13 +191,6 @@ export function mergeContextUsage(
   return cache ? { ...merged, cache } : merged;
 }
 
-/**
- * Forget the window while keeping the level.
- *
- * The window is a property of the model, so switching models invalidates it.
- * The level still roughly holds — it describes the transcript, not the model —
- * and the next turn re-reports both.
- */
 export function dropContextWindow(
   usage: ContextUsage | undefined,
 ): ContextUsage | undefined {
@@ -248,30 +198,12 @@ export function dropContextWindow(
   return { used: usage.used };
 }
 
-
-/**
- * How urgent the context window is, for the warning shown in the transcript.
- *
- * `warn` is the first point worth interrupting the user: a quarter of the
- * window left. `full` is where the next turn is likely to be refused. Both are
- * only levels — the harness still owns whether it can compact at all, so the
- * caller decides what action to offer.
- */
 export type ContextWarningLevel = "warn" | "full";
 
-/** The ratio at which the warning appears. */
 export const CONTEXT_WARN_RATIO = 0.75;
 
-/** The ratio at which the window is treated as full. */
 export const CONTEXT_FULL_RATIO = 0.9;
 
-/**
- * The warning level for a reading, or null when there is nothing to say.
- *
- * A reading without a window is silent rather than guessed at: an unknown window
- * cannot say how close it is, and a warning that fires on every Cursor session
- * regardless of size is worse than no warning.
- */
 export function contextWarningLevel(
   usage: ContextUsage | undefined,
 ): ContextWarningLevel | null {
@@ -282,10 +214,6 @@ export function contextWarningLevel(
   return null;
 }
 
-/**
- * One line for the banner. Says what happened and what to do, not the numbers:
- * the ring beside it already shows those.
- */
 export function contextWarningText(
   level: ContextWarningLevel,
   compactSupported: boolean,

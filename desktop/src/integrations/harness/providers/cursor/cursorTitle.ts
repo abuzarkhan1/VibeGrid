@@ -11,7 +11,6 @@ export function stopCursorTitleGeneration(_sessionId: string): Promise<void> {
   return Promise.resolve();
 }
 
-/** Cursor ACP turn that returns a sidebar title, or null on failure. */
 export async function generateCursorSessionTitle(input: {
   sessionId: string;
   cwd: string;

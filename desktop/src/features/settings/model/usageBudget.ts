@@ -10,12 +10,10 @@ export const USAGE_BUDGET_DEFAULT: UsageBudget = {
   monthlyBudgetUsd: 50,
 };
 export const USAGE_BUDGET_KEY = "vibegrid.usageBudget.v1";
-/** Fired on `window` whenever the budget changes (detail: UsageBudget). */
 export const USAGE_BUDGET_CHANGE_EVENT = "vibegrid:usagebudgetchange";
 
 const MAX_MONTHLY_BUDGET_USD = 1_000_000;
 
-/** Positive dollars rounded to cents, or null when the value cannot be a budget. */
 export function normalizeMonthlyBudgetUsd(value: unknown): number | null {
   if (
     typeof value !== "number" ||
@@ -55,8 +53,6 @@ function readRaw(): string | null {
   }
 }
 
-// useSyncExternalStore compares snapshots by identity, so the parsed value is
-// cached until the stored string changes.
 let cachedRaw: string | null | undefined;
 let cached: UsageBudget = USAGE_BUDGET_DEFAULT;
 
@@ -68,8 +64,6 @@ function readStored(): UsageBudget {
   return cached;
 }
 
-// Holds a saved value only while storage failed to keep it, so the switch
-// still moves for this window when localStorage is unavailable.
 let unsaved: UsageBudget | null = null;
 
 export function loadUsageBudget(): UsageBudget {
@@ -86,7 +80,6 @@ export function saveUsageBudget(next: UsageBudget): UsageBudget {
   try {
     localStorage.setItem(USAGE_BUDGET_KEY, JSON.stringify(value));
   } catch {
-    // private mode / quota
   }
   const stored = readStored();
   unsaved =

@@ -1,11 +1,5 @@
-//! Provider-native fork at a chosen turn. Never mutates the original session:
-//! the fork runs on a disposable process/connection resuming the original, and
-//! only the new forked binding is returned for a new VibeGrid thread.
 use super::*;
 
-/// How a provider forks. Native providers have a verified fork primitive in
-/// this codebase. Claude and Codex expose none, so their fork seeds a new
-/// thread from the prefix transcript plus a one-shot handoff recap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkMode {
     Native,
@@ -20,12 +14,10 @@ pub fn fork_mode(kind: Kind) -> Option<ForkMode> {
     }
 }
 
-/// Any fork at all, native or seeded; surfaces gate the action on this.
 pub fn supports_fork(kind: Kind) -> bool {
     fork_mode(kind).is_some()
 }
 
-/// The provider's own fork primitive; only the native path may call it.
 pub fn supports_native_fork(kind: Kind) -> bool {
     fork_mode(kind) == Some(ForkMode::Native)
 }
@@ -37,8 +29,6 @@ pub fn fork_disabled_reason(kind: Kind) -> Option<&'static str> {
     Some("Forking is not supported by this provider.")
 }
 
-/// Match the chosen user turn to a provider fork entry by text. The last
-/// matching entry wins, so a repeated prompt forks at its latest occurrence.
 pub(super) fn match_fork_entry<'a>(
     entries: &'a [(String, String)],
     turn_text: &str,
@@ -54,7 +44,6 @@ pub(super) fn match_fork_entry<'a>(
         .map(|(id, _)| id.as_str())
 }
 
-/// Pi exposes its forkable user messages as `{entryId, text}` rows.
 pub(super) fn fork_entries(data: &Value) -> Vec<(String, String)> {
     data["messages"]
         .as_array()
@@ -70,9 +59,6 @@ pub(super) fn fork_entries(data: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Fork the conversation at the chosen user turn and return the new provider
-/// binding. The original session is never mutated: Pi/Omp fork on a disposable
-/// process resuming the original, and OpenCode forks a copy then reverts it.
 pub fn fork_at_turn(request: Request, turn_text: &str) -> Result<String, String> {
     if request.settings.text_only {
         return Err("This conversation cannot fork".into());
@@ -104,8 +90,6 @@ pub fn fork_at_turn(request: Request, turn_text: &str) -> Result<String, String>
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     process::isolate(&mut command);
-    // Dropped at the end of this call, so the disposable child never lingers
-    // and the user's warm process for the original binding stays untouched.
     let mut wire = parked::Wire::spawn(&mut command, &request)?;
     let mut rpc = Rpc {
         wire: &mut wire,

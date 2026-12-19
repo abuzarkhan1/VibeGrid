@@ -20,8 +20,6 @@ export function useInputNotifications(
     for (const [key, { session, event }] of inputNotifications) {
       if (notified.has(key) || notifiedSessions.has(session.id)) continue;
       notifiedSessions.add(session.id);
-      // Coalesce this render's banners per session, but leave other requests
-      // eligible for the next update (including resolution of the first one).
       notified.add(key);
       void announceSessionInput(
         session,

@@ -1,37 +1,3 @@
-/**
- * Workspace keybindings:
- *   New session         cmd-n
- *   New tab             cmd-t
- *   Close other tabs    cmd-opt-t
- *   Close tab           cmd-w
- *   Close all tabs      shift-cmd-w
- *   Split pane right    cmd-d
- *   Split pane down     shift-cmd-d
- *   Next tab            shift-cmd-}
- *   Previous tab        shift-cmd-{
- *   Back in tab history cmd-[
- *   Forward in history  cmd-]
- *   Activate tab 1–8    cmd-1 … cmd-8
- *   Last tab            cmd-9
- *   Cycle next tab      ctrl-tab
- *   Cycle previous tab  ctrl-shift-tab
- *   Focus pane          cmd-opt-arrows
- *   New terminal        cmd-`
- *   New terminal tab    shift-cmd-`
- *   Toggle terminal     cmd-j
- *   Zoom in             cmd-= (cmd-+ on shift layouts)
- *   Zoom out            cmd--
- *   Reset zoom          cmd-0
- *   Previous session    shift-cmd-up
- *   Next session        shift-cmd-down
- *   Previous in tab     cmd-up
- *   Next in tab         cmd-down
- *   Archive session     shift-cmd-a
- *   Previous project    shift-cmd-left
- *   Next project        shift-cmd-right
- *   Stop focused turn   escape
- */
-
 import type { FocusDir } from "./layout";
 
 export type TabCommand =
@@ -260,8 +226,9 @@ export function focusedBusyAgentSessionId(
 export function deferUnhandledEscape(
   e: EscapeKeyEvent,
   run: () => void,
-  // A microtask can run between window keydown listeners, before a later
-  // surface (such as Settings) has prevented the same Escape event.
+  // EXTERNAL(DOM): Browsers can flush microtasks between window keydown listeners on the same
+  // target, so deferring with setTimeout(..., 0) is required to let later listeners
+  // preventDefault on the same event.
   defer: (callback: () => void) => void = (callback) => setTimeout(callback, 0),
 ): void {
   if (!isPlainEscape(e) || e.defaultPrevented) return;

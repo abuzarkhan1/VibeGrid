@@ -1,28 +1,16 @@
-// Frames in miniature on the canvas backdrop with their names above, the way
-// they sit on the canvas. Used by the library covers and the turn cards.
-
 import { useMemo } from "react";
 import type { DesignFrame } from "../model/types";
 import { CanvasFramePreview } from "./CanvasFramePreview";
 
-/** The canvas ground, so frames shown outside the editor sit on the same surface. */
 export const CANVAS_SURFACE_CLASS_NAME = "bg-[var(--canvas-backdrop)]";
 
 const THUMB_HEIGHT = 112;
 const FRAME_GAP = 18;
-/** A 300px card less the strip's 16px side padding. */
 const INNER_WIDTH = 268;
 const MAX_FRAMES = 4;
-/** Past MAX_FRAMES the last place shows "+N" for the rest, in a tile this wide. */
 const MORE_TILE_WIDTH = 36;
-/** Pages taller than a phone are fitted like one; the rest runs off the bottom, as on the canvas. */
 const MAX_FITTED_ASPECT = 2.2;
 
-/**
- * One scale for every frame, so their relative sizes read as they do on the
- * canvas; `reserved` px of the strip's width are taken by something else (the
- * "+N" tile and its gap).
- */
 export function canvasFrameStripScale(
   frames: readonly Pick<DesignFrame, "width" | "height">[],
   reserved = 0,
@@ -46,14 +34,11 @@ export function CanvasFrameStrip({
   className,
 }: {
   frames: readonly DesignFrame[];
-  /** Work that owns the frames' assets; when omitted, asset URLs resolve to null. */
   workId?: string;
   onOpenFrame?: (frame: DesignFrame) => void;
-  /** Accessible name of a frame button; defaults to the frame title. */
   frameLabel?: (frame: DesignFrame) => string;
   className?: string;
 }) {
-  // More frames than fit: the last place says how many more there are.
   const more = frames.length > MAX_FRAMES ? frames.length - (MAX_FRAMES - 1) : 0;
   const shown = frames.slice(0, more ? MAX_FRAMES - 1 : MAX_FRAMES);
   const scale = canvasFrameStripScale(shown, more ? MORE_TILE_WIDTH + FRAME_GAP : 0);
@@ -101,7 +86,6 @@ export function CanvasFrameStrip({
   );
 }
 
-/** "+N" for the frames past the strip's room, in a strip frame's place and outline. */
 function MoreFramesTile({
   count,
   height,
@@ -114,7 +98,6 @@ function MoreFramesTile({
   const label = count === 1 ? `${count} more frame` : `${count} more frames`;
   const content = (
     <>
-      {/* An empty title line, so the tile lines up with the frames' thumbnails. */}
       <span className="invisible text-[10px] leading-tight" aria-hidden>
         {"\u00a0"}
       </span>
@@ -161,7 +144,6 @@ function StripFrame({
   const width = frame.width * scale;
   const content = (
     <>
-      {/* The hidden semibold copy reserves the hover weight's width, so labels never shift. */}
       <span className="grid max-w-32 text-[10px] leading-tight">
         <span className="invisible col-start-1 row-start-1 truncate font-semibold" aria-hidden>
           {frame.title}

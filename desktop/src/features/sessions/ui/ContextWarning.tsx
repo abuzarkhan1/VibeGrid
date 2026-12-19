@@ -5,19 +5,6 @@ import {
   type ContextUsage,
 } from "../model/contextUsage";
 
-/**
- * A dismissible tip above the composer while the context window fills.
- *
- * The ring beside the composer already shows the level, but a gauge is easy to
- * ignore until the next turn is refused. This appears at the point where
- * compacting is still cheap, and disappears as soon as a compaction brings the
- * level back down.
- *
- * It stays silent when the harness has no compaction to offer *and* the level is
- * only a warning: there is no action to take and nothing lost yet, so the notice
- * would be noise. A full window still shows, because there the next turn loses
- * messages whether or not the user can prevent it.
- */
 export function ContextWarningNotice({
   usage,
   compactSupported,
@@ -26,9 +13,7 @@ export function ContextWarningNotice({
   onCompact,
 }: {
   usage?: ContextUsage;
-  /** The harness has a manual compaction this notice can offer. */
   compactSupported: boolean;
-  /** A turn is running, so compaction has to wait. */
   compactDisabled?: boolean;
   onDismiss?: () => void;
   onCompact: () => void;

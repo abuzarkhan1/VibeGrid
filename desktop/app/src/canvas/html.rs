@@ -1,12 +1,3 @@
-//! HTML import: parses untrusted HTML (with optional CSS) into the Design
-//! Canvas layer model.
-//!
-//! Parsing happens once, here, with `html5ever` through `dom_query`. Styles
-//! resolve into inline declarations before the tree is built, refused markup
-//! is dropped and reported, and inline SVG is reduced to its allowlisted
-//! subset with per-SVG scoped IDs. The web renderer consumes only the
-//! resulting layer tree and never sees raw HTML.
-
 use dom_query::{Document, NodeRef};
 
 use crate::canvas::css::resolve_styles;
@@ -19,14 +10,12 @@ use crate::canvas::sanitize::{
     sanitize_inline_span_attributes, sanitize_svg_attributes, text_flow_container,
 };
 
-/// Result of importing one frame source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportOutcome {
     pub layers: DesignLayerTree,
     pub dropped: Vec<String>,
 }
 
-/// Imports `html` (and an optional extra stylesheet) into a layer tree.
 pub fn import_html(html: &str, css: Option<&str>) -> Result<ImportOutcome, String> {
     if html.len() > MAX_SOURCE_BYTES {
         return Err(format!(
@@ -145,7 +134,6 @@ impl Builder {
             };
             let tag = tag.to_ascii_lowercase();
             if tag == "style" {
-                // Consumed as a stylesheet above.
                 continue;
             }
             if drops_subtree(&tag) {
@@ -321,8 +309,6 @@ fn collapse_whitespace(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Rewrites internal references (`href="#id"` and `url(#id)` paints) to the
-/// scoped IDs created for this SVG.
 fn rewrite_svg_references(
     nodes: &mut [DesignLayer],
     id_map: &std::collections::HashMap<String, String>,
@@ -509,7 +495,6 @@ mod tests {
             .iter()
             .any(|entry| entry.contains("data-name") && entry.contains("typography only")));
 
-        // A span inside a flex row is a box of its own and keeps its look.
         let (_, _, row_children) = find(&outcome, &children[1]).element().unwrap();
         let chip = find(&outcome, &row_children[0]);
         let (chip_tag, chip_attrs, _) = chip.element().unwrap();
@@ -537,7 +522,6 @@ mod tests {
         )
         .unwrap();
         let (_, _, children) = find(&outcome, "l1").element().unwrap();
-        // script and iframe are gone; marquee is unwrapped into its text child.
         let element_ids: Vec<&str> = children
             .iter()
             .filter(|id| find(&outcome, id).element().is_some())
@@ -607,7 +591,6 @@ mod tests {
         assert_eq!(tag, "svg");
         assert_eq!(attrs.get("viewBox").unwrap(), "0 0 24 24");
         assert!(!attrs.contains_key("onload"));
-        // defs, path, use — foreignObject and script dropped.
         assert_eq!(svg_children.len(), 3);
 
         let defs = find(&outcome, &svg_children[0]);

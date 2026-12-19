@@ -1,4 +1,3 @@
-/** Unwind a cancelled startup without treating lifecycle cancellation as a provider failure. */
 export function throwIfTurnAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) {
     throw signal.reason ?? new Error("Turn cancelled");

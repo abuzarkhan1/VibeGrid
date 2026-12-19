@@ -19,7 +19,6 @@ function reservedTarget(root: HTMLElement, target: EventTarget | null) {
       )
     )
       return true;
-    // Reserve horizontal scrollers for the entire gesture, even at an edge.
     if (
       node instanceof HTMLElement &&
       node.scrollWidth > node.clientWidth + 1 &&
@@ -31,7 +30,6 @@ function reservedTarget(root: HTMLElement, target: EventTarget | null) {
   return false;
 }
 
-/** Attach once so switching projects cannot reset the momentum guard. */
 export function attachProjectSwipe(
   root: HTMLElement,
   current: () => ProjectSwipeOptions,
@@ -63,7 +61,8 @@ export function attachProjectSwipe(
       axis = Math.abs(x) > Math.abs(y) * 1.5 ? "horizontal" : "reserved";
       if (axis === "reserved") return;
     }
-    // Also cancel momentum at a project boundary to avoid native navigation.
+    // EXTERNAL(WebKit): Horizontal trackpad wheel momentum at scroll boundaries triggers native
+    // back/forward swipe navigation in WebKit unless prevented.
     event.preventDefault();
     event.stopPropagation();
     if (consumed || Math.abs(x) < SWIPE_DISTANCE) return;
@@ -77,7 +76,6 @@ export function attachProjectSwipe(
   return () => root.removeEventListener("wheel", onWheel, true);
 }
 
-/** Keep the gesture listener attached across project switches, using committed options. */
 export function useProjectSwipe(
   enabled: boolean,
   options: ProjectSwipeOptions,

@@ -6,9 +6,6 @@ import {
 import { newTab } from "../../src/features/workspace/model/layout";
 import "../../src/styles/index.css";
 
-// The real workspace, menu bar and import dialog run; only native IPC is fake,
-// so the catalog and apply commands are served from fixtures and no provider
-// process is ever launched.
 const projectRoot = "/fixture/project";
 const commands = new Set<string>();
 let applyArgs: Record<string, unknown> | undefined;
@@ -169,8 +166,6 @@ const baseSession = {
   title: "Base chat",
   blocks: baseBlocks,
 };
-// The apply command resolves to this id; seeding it lets the real navigation
-// path open the imported conversation without a separate host load.
 const importedSession = {
   ...newSession("claude", projectRoot),
   id: "import-fixture",

@@ -1,5 +1,3 @@
-//! Desktop work references belong to conversation blocks, not the Mono roster.
-//! Keep projection separate from persistence so opening a Mono never rewrites it.
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -19,7 +17,6 @@ pub(crate) fn document_cards(block: &Value) -> Vec<Value> {
     }).collect()
 }
 
-/// A visual block's document, keyed by its visual id so republishing replaces it.
 pub(crate) fn visual_document(block: &Value) -> Option<super::Document> {
     if block["role"] != "visual" {
         return None;
@@ -51,7 +48,6 @@ fn launch(value: &Value) -> Option<Value> {
     let cwd = value["cwd"].as_str()?.trim();
     let model = value["model"].as_str()?.trim();
     let harness = value["harness"].as_str()?;
-    // Match desktop HARNESSES, including providers not yet executable natively.
     if cwd.is_empty()
         || model.is_empty()
         || ![
@@ -77,7 +73,6 @@ fn launch(value: &Value) -> Option<Value> {
     )
 }
 
-/// Conservative shell tokenization: a CLI mention in echo/output is not a call.
 fn words(command: &str) -> Option<Vec<String>> {
     let mut result = Vec::new();
     let mut word = String::new();
@@ -147,7 +142,6 @@ fn action(block: &Value) -> Option<String> {
     .or(block["text"].as_str())?;
     command_action(command)
 }
-/// Recognize the app CLI itself, including the desktop shell wrapper.
 pub fn command_action(command: &str) -> Option<String> {
     let mut parts = words(command.trim())?;
     if parts.len() == 3
@@ -176,8 +170,6 @@ pub fn command_action(command: &str) -> Option<String> {
     parts.get(2).cloned()
 }
 
-/// One receipt list per source block. Listings supply details for accepted sends
-/// but never create launch cards by themselves (monoSpawnedSessions.ts).
 pub(crate) fn block_launches(blocks: &[Value]) -> Vec<Vec<Value>> {
     let mut result = Vec::new();
     let mut known = HashMap::new();
@@ -242,8 +234,6 @@ pub(crate) fn block_launches(blocks: &[Value]) -> Vec<Vec<Value>> {
 }
 
 impl super::Mono {
-    /// Refresh references without discarding native-created documents or launch
-    /// monitoring state. Removed desktop references disappear on the next read.
     pub fn refresh_work(&mut self, store: &crate::store::Store) -> Result<bool, String> {
         let Some(session) = self.session_id else {
             return Ok(false);

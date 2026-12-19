@@ -9,7 +9,6 @@ import type {
   HookRunRecord,
 } from "./types";
 
-/** Extra time the JS guard allows the native runner before giving up on it. */
 export const HOOK_RUNNER_GRACE_MS = 1_000;
 
 export function buildHookEnvironment(
@@ -41,7 +40,6 @@ export function buildHookRequest(
   };
 }
 
-/** Parse a gate decision from stdout: whole output or the last JSON line. */
 export function parseHookDecision(stdout: string): HookDecision | null {
   const trimmed = stdout.trim();
   if (!trimmed) return null;
@@ -88,11 +86,6 @@ function failureMessage(result: HookCommandResult): string {
   return "Hook failed";
 }
 
-/**
- * Run one hook command through the injected backend with a JS-side timeout
- * guard, so a stuck backend can never hang a turn. Never throws: failures are
- * returned in the record and handled by the runtime's failure policy.
- */
 export async function runHookCommand(
   hook: HookDefinition,
   payload: HookPayload,

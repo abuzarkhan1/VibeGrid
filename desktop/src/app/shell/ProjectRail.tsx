@@ -144,12 +144,7 @@ const EMPTY_NEEDS_YOU: readonly NeedsYouItem[] = [];
 
 type Props = {
   visible?: boolean;
-  /** The inset layout's title bar carries the traffic lights and navigation. */
   headerless?: boolean;
-  /**
-   * A width shared with the pane this rail stands in for, as the inset
-   * layout's Settings does with the sidebar: shown at it, resized into it.
-   */
   sharedWidth?: {
     width: number;
     min: number;
@@ -217,9 +212,7 @@ type Props = {
   updateNotice?: InstalledUpdate | null;
   onOpenWhatsNew?: (version: string) => void;
   onDismissUpdate?: () => void;
-  /** The Monos section above the projects; absent while Monos are off. */
   monos?: MonoRailProps;
-  /** Every visited project's rows, for the chat trees under each project. */
   projectSessions?: readonly SessionSummary[];
   loadedProjects?: ReadonlySet<string>;
   historyErrors?: ReadonlySet<string>;
@@ -233,9 +226,7 @@ type Props = {
   now?: number;
   worktreeFocus?: WorktreeFocus;
   openSessions?: readonly SessionSummary[];
-  /** Parents whose nested subtree is folded away (shared with the sidebar). */
   collapsedChildParentIds?: ReadonlySet<string>;
-  /** Renders one project's chat tree from the data the rail mounts. */
   renderProjectChats?: (path: string, model: ProjectChatsModel) => ReactNode;
 };
 
@@ -319,7 +310,6 @@ export function ProjectRail({
   renderProjectChats,
 }: Props) {
   const trafficLightsVisible = useTrafficLightsVisible();
-  // Opt-in multi-level nesting, matching the sidebar's thread trees.
   const nestChildThreads = useNestAgentCreatedThreads();
   const resize = useDragResize({
     min: sharedWidth?.min ?? PROJECT_RAIL_WIDTH_MIN,
@@ -331,8 +321,6 @@ export function ProjectRail({
     initial: sharedWidth?.width ?? loadProjectRailWidth(),
     onCommit: sharedWidth?.onCommit ?? saveProjectRailWidth,
   });
-  // The rail stays mounted while hidden, so it picks the shared width up
-  // each time it is shown, before it paints.
   const sharedWidthValue = sharedWidth?.width;
   const { setPaneWidth } = resize;
   useLayoutEffect(() => {
@@ -419,7 +407,6 @@ export function ProjectRail({
     x: number;
     y: number;
   } | null>(null);
-  // useProjectMenu can read this count during its own render.
   const sessionsByProject = useMemo(() => {
     const map = new Map<string, number>();
     for (const session of [...projectSessions, ...openSessions]) {
@@ -435,9 +422,6 @@ export function ProjectRail({
     onOpen: () => setInboxMenu(null),
     activeSpaceId,
     onActivateSpace: activateSpace,
-    // A project only leaves another computer while it holds nothing, so the
-    // menu needs the live count rather than a stored one — and the host's own
-    // list for a remote project, which this machine cannot count by itself.
     projectThreadCount: (path) =>
       isRemoteProjectPath(path)
         ? remoteProjectThreadCount(path)
@@ -637,7 +621,6 @@ export function ProjectRail({
   }, [allProjects]);
 
   useEffect(() => {
-    // Saving announces the change, which reloads `pinnedPaths`.
     const pinned = loadPinnedProjects();
     const next = pinned.filter((path) => allProjects.has(path));
     if (next.length !== pinned.length) savePinnedProjects(next);
@@ -694,7 +677,6 @@ export function ProjectRail({
     saveProjectRailOrder(next);
   };
 
-  // Another view in the main area means no project row is the current one.
   const otherViewActive =
     searchActive ||
     hubsActive ||
@@ -722,7 +704,6 @@ export function ProjectRail({
   const [showMoreNavigation, setShowMoreNavigation] = useState(false);
   const generalIds = useMemo(() => new Set(generalSessions.map(s => s.id)), [generalSessions]);
   const [recentView, setRecentView] = useState(false);
-  // The tree loads history on expansion. Recent also needs unopened projects.
   const missingHistory = useMemo(() =>
     !recentView || !loadedProjects ? [] : [...allProjects.keys()].filter(path =>
       !isRemoteProjectPath(path) && !loadedProjects.has(normalizeProjectPath(path))),
@@ -946,7 +927,6 @@ export function ProjectRail({
                   <p className="mt-1 text-xs text-content-muted">Coming soon</p>
                 </section>
               ) : null}
-              {/* Keep the project tree mounted to preserve its scroll position. */}
               <div hidden={mode !== "Chat"} className="rail-view flex min-h-0 flex-1 flex-col">
                 {onNewGeneralSession ? (
                   <div className="shrink-0 px-2 pb-2 pt-1">
@@ -1258,7 +1238,6 @@ export function ProjectRail({
 
 type SortableHandle = ReturnType<typeof useAnimatedReorder>;
 
-/** Expansion and the chat tree a project row opens into. */
 type ProjectChatsSlot = {
   isExpanded: (path: string) => boolean;
   toggle: (path: string) => void;
@@ -1353,7 +1332,6 @@ function ProjectSectionHeader({
 }) {
   return (
     <div className="flex items-center gap-1 px-3 pb-1.5 pt-1">
-      {/* As tall as the header buttons, so every section header matches. */}
       <span className="min-w-0 flex-1 truncate px-1 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
         {label}
       </span>
@@ -1376,7 +1354,6 @@ function ProjectSectionHeader({
   );
 }
 
-/** One collapsible group in the rail; its header row is the drag handle for reordering groups. */
 function ProjectGroupSection({
   group,
   active = false,
@@ -1925,7 +1902,6 @@ function projectCardAriaLabel(
   return parts.join(", ");
 }
 
-/** Adds a folder on this computer, or one on a connected machine. */
 function AddProjectButton({ onOpenFolder }: { onOpenFolder: () => void }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);

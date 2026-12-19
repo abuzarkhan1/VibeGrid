@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { readProjectImage } from "../../../platform/tauri/fs";
 import { sniffDocumentImageMime } from "../../files/model/filePreview";
 
-/** The presentational attributes a document's `<img>` keeps. */
 export type DocumentImageAttributes = {
   alt?: string;
   title?: string;
@@ -11,16 +10,11 @@ export type DocumentImageAttributes = {
   align?: string;
 };
 
-/** A bare number is pixels, as in an HTML attribute; anything else is CSS. */
 function cssSize(value: number | string | undefined): string | undefined {
   if (value === undefined || value === "") return undefined;
   return /^\d+(?:\.\d+)?$/.test(String(value)) ? `${value}px` : String(value);
 }
 
-/**
- * Where a document's image cannot be shown, such as a remote badge or a file
- * that is missing, its alt text stands in, muted so it reads as a placeholder.
- */
 export function ImageAltText({ alt, title }: { alt?: string; title?: string }) {
   const text = alt?.trim();
   if (!text) return null;
@@ -41,12 +35,6 @@ function releaseBlob(ref: { current: string | null }) {
   ref.current = null;
 }
 
-/**
- * An image a Markdown document shows from its own project, at its natural or
- * declared size like on GitHub. The file loads once it scrolls near view and
- * is displayed only if its bytes are an image, through a blob URL that is
- * revoked when the image goes away. Anything unreadable shows its alt text.
- */
 export function DocumentImage({
   path,
   root,
@@ -57,7 +45,6 @@ export function DocumentImage({
   height,
   align,
 }: DocumentImageAttributes & {
-  /** Absolute path, for display and tests. */
   path: string;
   root: string;
   relative: string;
@@ -66,8 +53,6 @@ export function DocumentImage({
   const [near, setNear] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  // The blob URL this image holds, revoked once, whichever comes first: an
-  // image that fails to decode, a new path, or unmount.
   const blobRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -118,8 +103,9 @@ export function DocumentImage({
 
   if (failed) return <ImageAltText alt={alt} title={title ?? relative} />;
 
-  // Inline, as in GitHub, so `<p align="center">` centers it and badges sit in
-  // a row; the base stylesheet would otherwise make every image a block.
+  // EXTERNAL(Tailwind): Tailwind Preflight sets `img { display: block }`, which breaks inline
+  // badge rows and `<p align="center">` centering unless `display: inline` is explicitly
+  // restored.
   const style: CSSProperties = {
     display: "inline",
     maxWidth: "100%",

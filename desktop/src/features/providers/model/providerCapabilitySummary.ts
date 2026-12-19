@@ -1,19 +1,11 @@
 import { PROVIDER_PARITY } from "./providerParity";
 import type { HarnessId } from "../../sessions/model/session";
 
-/**
- * What a provider can do beyond holding a conversation, in words a picker can
- * show. The parity matrix already records this; without a summary the interface
- * hides it, so a feature the provider cannot do just looks missing.
- */
 export type CapabilitySummary = {
-  /** Short labels, in the order they matter when choosing a provider. */
   labels: string[];
-  /** No capability beyond a plain conversation. */
   bare: boolean;
 };
 
-/** The labels for a provider, or an empty summary for an unknown one. */
 export function capabilitySummary(harness: HarnessId): CapabilitySummary {
   const parity = PROVIDER_PARITY[harness];
   if (!parity) return { labels: [], bare: true };
@@ -27,7 +19,6 @@ export function capabilitySummary(harness: HarnessId): CapabilitySummary {
   return { labels, bare: labels.length === 0 };
 }
 
-/** One line for a provider tab's tooltip: "Codex — fork, steering, accounts". */
 export function capabilitySummaryText(
   harness: HarnessId,
   providerName: string,

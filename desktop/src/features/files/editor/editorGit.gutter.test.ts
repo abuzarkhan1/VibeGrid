@@ -55,7 +55,6 @@ describe("git decorations", () => {
   it("puts the glyph lane next to the code and tints the whole gutter row", () => {
     const parent = document.createElement("div");
     document.body.append(parent);
-    // Same order as FileEditor's diff tabs: git extension first.
     view = new EditorView({
       state: EditorState.create({
         doc: "alpha\nBETA\nepsilon\n",
@@ -104,15 +103,12 @@ describe("change overview", () => {
     const tick = dom.querySelector<HTMLElement>(".cm-gitOverviewTick");
     expect(tick).not.toBeNull();
 
-    // Ticks are at least 3px tall, so a click near a tick's bottom edge can
-    // sit over a later line on the rail's scale.
     const rail = dom.querySelector<HTMLElement>(".cm-gitOverview")!;
     rail.getBoundingClientRect = () => new DOMRect(0, 0, 18, 100);
     const dispatch = vi.spyOn(editor, "dispatch");
     tick!.dispatchEvent(
       new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 99 }),
     );
-    // Dragging on from the tick follows the pointer down the rail.
     window.dispatchEvent(new MouseEvent("mousemove", { clientY: 99 }));
     window.dispatchEvent(new MouseEvent("mouseup"));
 

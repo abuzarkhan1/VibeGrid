@@ -1,4 +1,3 @@
-/* Chat uses the app palette. A single edge defines the input and action panels. */
 :root {
   --composer-radius: 14px;
   --chat-line: color-mix(in srgb, var(--color-content) 12%, transparent);
@@ -216,7 +215,6 @@ button.chat-activity-step:hover {
   -webkit-text-fill-color: currentColor;
 }
 
-/* Picker panels stay compact while giving commands and options a consistent target. */
 :is(.chat-picker-panel, [data-mention-picker], [data-skill-picker], [data-mcp-picker], [data-session-folder-picker], [data-access-picker], [data-model-picker]) {
   border-radius: 10px;
 }
@@ -231,7 +229,6 @@ button.chat-activity-step:hover {
   }
 }
 
-/* A single moving mark carries the live state. Keep time and labels readable. */
 .activity-orb {
   display: inline-grid;
   flex: none;

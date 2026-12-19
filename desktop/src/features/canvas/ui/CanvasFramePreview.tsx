@@ -1,8 +1,3 @@
-// Lightweight read-only frame preview used for library covers and the
-// read-only pane. Renders through the same `CanvasRenderer` the editor uses,
-// scaled to fit its container, so untrusted layer trees never touch the main
-// document.
-
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { canvasAssetUrl } from "../model/canvasApi";
 import type { DesignFrame } from "../model/types";
@@ -10,11 +5,8 @@ import { createCanvasRenderer, type CanvasRenderer } from "./editor/canvasRender
 
 interface CanvasFramePreviewProps {
   frame: DesignFrame;
-  /** Work that owns the frame's assets; when omitted, asset URLs resolve to null. */
   workId?: string;
-  /** Caps the rendered height; width still constrains when it is smaller. */
   fitHeight?: number;
-  /** Renders at the frame's own size without fitting to the container (for scaled strips). */
   natural?: boolean;
   className?: string;
 }

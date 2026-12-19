@@ -1,6 +1,5 @@
 import type { HarnessId } from "../../sessions/model/session";
 
-/** Native adapters fork provider state; seeded forks start a fresh VibeGrid thread. */
 export type ProviderForkMode = "native" | "seeded";
 
 export type ProviderParity = {
@@ -11,12 +10,6 @@ export type ProviderParity = {
   readonly accountProfiles: boolean;
 };
 
-/**
- * Product-level provider capabilities verified against the checked-in adapters,
- * spawn arguments, and account-profile paths. This describes local VibeGrid
- * support, not remote provider APIs or any particular installed CLI version.
- * providerParity.test.ts keeps the registry and model consumers from drifting.
- */
 export const PROVIDER_PARITY = {
   claude: {
     forkMode: "seeded",
@@ -32,9 +25,8 @@ export const PROVIDER_PARITY = {
     accounts: true,
     accountProfiles: true,
   },
-  // Cursor stores its session in the shared cursor-agent config/OS keychain
-  // with no verified profile-directory override, so named accounts cannot
-  // isolate credentials; only the default login is offered.
+  // EXTERNAL(Cursor CLI): Cursor stores its session in the shared cursor-agent config and OS
+  // keychain without a verified profile-directory override, preventing isolated named accounts.
   cursor: {
     forkMode: "seeded",
     steering: true,
@@ -105,8 +97,8 @@ export const PROVIDER_PARITY = {
     accounts: true,
     accountProfiles: true,
   },
-  // Command Code keeps credentials in a shared home directory with no verified
-  // profile-directory override, so multiple accounts cannot be isolated.
+  // EXTERNAL(Command Code CLI): Command Code stores credentials in a shared home directory
+  // without a verified profile-directory override, preventing isolated multi-account profiles.
   commandcode: {
     forkMode: "seeded",
     steering: false,
@@ -131,12 +123,10 @@ export function providerForkMode(harness: HarnessId): ProviderForkMode | null {
   return parityFor(harness)?.forkMode ?? null;
 }
 
-/** Any session-level fork, including a transcript-seeded fork. */
 export function providerSupportsFork(harness: HarnessId): boolean {
   return providerForkMode(harness) !== null;
 }
 
-/** Only adapters with a provider-native turn-fork primitive can satisfy this. */
 export function providerSupportsNativeTurnFork(harness: HarnessId): boolean {
   return providerForkMode(harness) === "native";
 }
@@ -145,12 +135,10 @@ export function providerSupportsSteering(harness: HarnessId): boolean {
   return parityFor(harness)?.steering === true;
 }
 
-/** Unknown or future provider strings remain unsupported until verified. */
 export function providerSupportsAdditionalFolders(provider: string): boolean {
   return parityFor(provider)?.additionalFolders === true;
 }
 
-/** Provider-owned default login/account, whether or not named profiles exist. */
 export function providerSupportsAccounts(harness: HarnessId): boolean {
   return parityFor(harness)?.accounts === true;
 }
@@ -167,9 +155,6 @@ type ProvidersWith<Capability extends keyof ProviderParity> = {
     : never;
 }[HarnessId];
 
-// Ordered to match `accounts::PROVIDERS` in desktop/app/src/accounts.rs so the
-// settings list, shim assignment and native account book agree. The parity
-// test guards membership, order and the native roster.
 export const PROVIDER_ACCOUNT_PROVIDERS = [
   "claude",
   "codex",

@@ -254,8 +254,6 @@ describe("canAutoContinue", () => {
           ...interrupted.blocks,
           { id: "c1", role: "user", text: "Continue from where you left off." },
         ],
-        // The send commit moves the lifecycle on; the note alone no longer
-        // decides (a status ping after the note must not disarm resume).
         turnState: "starting",
       }),
     ).toBe(false);
@@ -274,7 +272,6 @@ describe("turn lifecycle authority", () => {
     );
     expect(interrupted.turnState).toBe("interrupted");
     expect(interrupted.turnStateAt).toBeGreaterThanOrEqual(before);
-    // Idempotent re-mark keeps the original dedup stamp.
     const again = markTurnInterrupted(interrupted);
     expect(again.turnStateAt).toBe(interrupted.turnStateAt);
     expect(
@@ -294,8 +291,6 @@ describe("turn lifecycle authority", () => {
     };
     const second = markTurnInterrupted(nextTurn);
     expect(second.turnState).toBe("interrupted");
-    // A fresh stamp is issued (not the running turn's stamp carried over);
-    // Date.now() resolution means it may equal the first stamp in a fast test.
     expect(second.turnStateAt).toBeGreaterThanOrEqual(first.turnStateAt ?? 0);
     expect(second.turnStateAt).not.toBe((first.turnStateAt ?? 0) + 10_000);
   });
@@ -397,7 +392,6 @@ describe("isQuitRiskSession", () => {
     expect(isQuitRiskSession(session)).toBe(false);
 
     beginThreadRecap(session.id, "recap-sig");
-    // The session still reads idle: a recap must not show a spinner.
     expect(isInFlightSession(session)).toBe(false);
     expect(isQuitRiskSession(session)).toBe(true);
 

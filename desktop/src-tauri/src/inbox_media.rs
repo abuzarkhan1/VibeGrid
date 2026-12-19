@@ -17,8 +17,6 @@ struct MediaUrl {
     url: String,
 }
 
-/// Fetch an issue/PR image or video through the host, as a blob the webview
-/// can render without opening `img-src` / `media-src` to GitHub's CDNs.
 #[tauri::command]
 pub async fn fetch_inbox_media(url: String) -> Result<tauri::ipc::Response, String> {
     let bytes = tauri::async_runtime::spawn_blocking(move || fetch_inbox_media_sync(&url))
@@ -52,7 +50,8 @@ fn fetch_inbox_media_sync(url: &str) -> Result<Vec<u8>, String> {
                 request = request.set("Authorization", &format!("Bearer {token}"));
             }
         }
-        // ureq with redirects(0) returns 3xx as Ok, not Err(Status).
+        // EXTERNAL(ureq): With `redirects(0)`, `ureq` returns HTTP 3xx responses as `Ok` rather
+        // than `Err(Status)`.
         let response = match request.call() {
             Ok(response) => response,
             Err(ureq::Error::Status(status, response)) if is_redirect(status) => response,
@@ -220,7 +219,6 @@ fn is_github_attachment_path(path: &str) -> bool {
     if path.starts_with("/user-attachments/") {
         return true;
     }
-    // /owner/repo/assets/<user-id>/<uuid>
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
     parts.len() >= 4 && parts[2] == "assets" && parts[3].bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -246,7 +244,8 @@ fn is_github_asset_s3(host: &str) -> bool {
 }
 
 fn github_auth_host(host: &str) -> bool {
-    // JWT-signed githubusercontent URLs reject an extra Authorization header.
+    // EXTERNAL(GitHub): JWT-signed `githubusercontent.com` URLs reject requests that include an
+    // extra `Authorization` header.
     is_github_site(host)
 }
 

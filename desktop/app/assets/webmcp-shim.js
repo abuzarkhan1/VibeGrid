@@ -1,8 +1,3 @@
-/* WebMCP compatibility shim. Injected at document start into VibeGrid's own
- * browser panes, top-level frame only. A page registers tools here; the host
- * lists them and invokes them over the dedicated vibegridWebMcp message
- * handler. Nothing in this file talks to any other app channel, and it never
- * shadows a native WebMCP implementation that loaded first. */
 (function () {
   "use strict";
   if (window.top !== window) {
@@ -24,7 +19,6 @@
         ready.postMessage(JSON.stringify(payload));
       }
     } catch (error) {
-      /* the host went away; page code must keep working */
     }
   }
 
@@ -244,8 +238,6 @@
     return new Error("The page tool timed out.");
   }
 
-  /* A tool that ignores its signal still gets answered on abort, so the host
-   * never waits on a call the page can no longer complete. */
   function watchAbort(controller) {
     return new Promise(function (_resolve, reject) {
       if (controller.signal.aborted) {
@@ -307,12 +299,9 @@
         },
       });
     } catch (error) {
-      /* a read-only navigator slot is fine; document.modelContext is the API */
     }
   }
 
-  /* Host bridge: the only entry points the native side calls. `cancel` aborts
-   * a call the host gave up on; the call id map is per document. */
   var inFlightByCall = new Map();
   Object.defineProperty(window, "__vibegridWebMcp", {
     configurable: true,

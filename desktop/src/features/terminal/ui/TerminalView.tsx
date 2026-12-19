@@ -50,15 +50,10 @@ type Props = {
   cwd: string;
   active: boolean;
   onMetaChange?: (patch: TerminalMetaPatch) => void;
-  /** Written once to the PTY as soon as the shell accepts input, verbatim. */
   initialInput?: string;
-  /** Stable session ID when the PTY lives outside the app process. */
   savedSessionId?: string;
-  /** The PTY is up, or the harness launched by `initialInput` painted. */
   onReady?: () => void;
-  /** The spawn or the initial-input write failed before any input landed. */
   onSpawnError?: () => void;
-  /** The PTY exited; null means the process was killed without a code. */
   onExit?: (code: number | null) => void;
 };
 
@@ -109,7 +104,6 @@ const ANSI_DARK = {
   brightWhite: "#f8fafc",
 };
 
-// One-Light-family palette tuned for a near-white canvas.
 const ANSI_LIGHT = {
   black: "#383a42",
   red: "#e45649",
@@ -152,18 +146,8 @@ function terminalFontFamily(): string {
   return fromCss || "ui-monospace, SFMono-Regular, Menlo, Monaco, monospace";
 }
 
-/**
- * Teardown still in flight per PTY id. A view that mounts with an id another
- * view (or a StrictMode replay of itself) is still stopping must wait, or the
- * late kill lands on the replacement shell and drops its data handler.
- */
 const stoppingPtys = new Map<string, Promise<void>>();
 
-/**
- * How long a launched harness may take to wipe the screen before the pane is
- * reported ready anyway. The wipe is the last thing the launch line does
- * before exec'ing the harness, so it is the earliest honest "painted" signal.
- */
 export const INITIAL_INPUT_PAINT_FALLBACK_MS = 4000;
 
 function oscColors() {
@@ -178,10 +162,6 @@ function oscColors() {
   };
 }
 
-/**
- * Open an HTTP(S) terminal link in the default browser, ignoring other schemes
- * and opener failures.
- */
 function openTerminalLink(uri: string) {
   if (!/^https?:\/\//i.test(uri)) return;
   void openUrl(uri).catch(() => undefined);
@@ -231,7 +211,6 @@ export function TerminalView({
       fontSize: loadTerminalFontSize(),
       lineHeight: 1,
       letterSpacing: 0,
-      // About 12 bytes per cell, retained for every open terminal.
       scrollback: 2000,
       allowTransparency: true,
       smoothScrollDuration: 0,
@@ -362,7 +341,6 @@ export function TerminalView({
         },
         (code) => {
           if (closed) return;
-          // A pane that dies before painting never becomes ready.
           readyFired = true;
           cancelPaintWatch();
           const status = code == null ? "" : ` (${code})`;
@@ -397,10 +375,8 @@ export function TerminalView({
       });
     void starting.catch(() => undefined);
 
-    // A launch with an initial command types it the moment the shell accepts
-    // input: the kernel TTY buffers it until the shell reads it, so no prompt
-    // sniffing or sleep is needed (same no-sleep write as the OSC replies).
-    // Write-once per mount — the effect only re-runs for a new PTY id.
+    // EXTERNAL(POSIX PTY): The OS kernel TTY input buffer queues writes until the shell reads
+    // them, avoiding prompt sniffing or arbitrary delays when sending initial commands.
     void starting
       .then(() =>
         closed || !initialInput || savedSessionId
@@ -413,9 +389,6 @@ export function TerminalView({
           fireReady();
           return;
         }
-        // The write only buffers the line. The shell still has to start, echo
-        // it, run the `clear` prefix and exec the harness — so readiness is
-        // the screen wipe the launch line itself triggers, not the write.
         awaitingPaint = true;
         paintFallback = window.setTimeout(
           fireReady,
@@ -504,8 +477,9 @@ export function TerminalView({
       });
     };
 
-    // xterm measures cells in JS, so a size or face change needs an explicit
-    // refit: the CSS variables other surfaces read never reach it.
+    // EXTERNAL(xterm.js): xterm.js measures glyph cells in JavaScript rather than observing CSS
+    // variables, so typography changes require updating terminal options and refitting
+    // explicitly.
     const unsubscribeTypography = subscribeTerminalTypography(() => {
       term.options.fontSize = loadTerminalFontSize();
       term.options.fontFamily = terminalFontFamily();
@@ -595,9 +569,6 @@ export function TerminalView({
     );
   };
 
-  // Identity-stable: the callers pass an inline arrow, so depending on the
-  // prop itself would tear down and re-arm the poll — and re-fork `ps` — on
-  // every parent render.
   const wantsMeta = !!onMetaChange;
 
   useEffect(() => {
@@ -606,7 +577,6 @@ export function TerminalView({
     let inFlight = false;
     const refresh = () => {
       if (!spawned.current) return;
-      // Each status read forks `ps`; an off-screen window has no title to paint.
       if (document.hidden) return;
       if (inFlight) return;
       inFlight = true;

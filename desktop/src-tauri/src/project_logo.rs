@@ -17,12 +17,7 @@ fn project_logos_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Projects are keyed by their full path, which sanitizing alone cannot keep
-/// apart: `a-b/c` and `a/b/c` both collapse to `a-b-c`, and a deep checkout can
-/// outgrow the filesystem's name limit. So every stem carries a hash of the
-/// whole key and keeps only as much of its readable tail as fits.
 const MAX_STEM_CHARS: usize = 96;
-/// `-` plus the hex hash.
 const HASH_CHARS: usize = 17;
 
 fn fnv1a(value: &str) -> u64 {
@@ -110,7 +105,6 @@ fn save_project_logo_sync(
     let dest = dir.join(format!("{stem}.{ext}"));
     let temp = dir.join(format!(".{stem}-upload"));
 
-    // Copy before removing the old logo so re-selecting the saved file still works.
     std::fs::copy(&source, &temp).map_err(|e| format!("{}: {e}", temp.display()))?;
     remove_existing_logos(&dir, project)?;
     std::fs::rename(&temp, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
@@ -135,9 +129,6 @@ pub async fn save_project_logo(
     .map_err(|e| e.to_string())?
 }
 
-/// Drops a logo file the app itself copied in. Logos saved before the key scheme
-/// changed live under a stem we can no longer derive, so the caller hands us the
-/// path it had stored; anything outside the logo directory is ignored.
 fn forget_logo_file_sync(app: &AppHandle, path: &str) -> Result<(), String> {
     let dir = project_logos_dir(app)?;
     let file = expand_home(path);
@@ -178,12 +169,10 @@ mod tests {
 
     #[test]
     fn sanitize_project_key_separates_paths_that_sanitize_alike() {
-        // `-` survives and `/` becomes `-`, so only the hash tells these apart.
         assert_ne!(
             sanitize_project_key("/Users/me/cortex-finance/agentbase"),
             sanitize_project_key("/Users/me/cortex/finance/agentbase"),
         );
-        // A sibling folder cannot be a filename prefix of its neighbour either.
         let stem = sanitize_project_key("/Users/me/proj");
         assert!(!sanitize_project_key("/Users/me/proj.old").starts_with(&format!("{stem}.")));
     }

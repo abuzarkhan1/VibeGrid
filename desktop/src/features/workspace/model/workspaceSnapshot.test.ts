@@ -327,8 +327,6 @@ describe("collectWorkspaceSnapshot", () => {
       new Map(),
     );
     const panes = snapshot.tabs[0]!.editorPanes;
-    // The agent-only pane is gone along with its leaf; the mixed one keeps its
-    // file and falls back to it as the active tab.
     expect(panes.map((pane) => pane.id)).toEqual(["e2"]);
     expect(panes[0]!.files.map((entry) => entry.path)).toEqual([
       "/tmp/a/README.md",

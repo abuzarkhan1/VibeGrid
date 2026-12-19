@@ -100,15 +100,12 @@ export type InboxActivity = {
   linkedSessionUpdates: ReadonlyMap<string, LinkedSessionUpdate>;
 };
 
-/** One background refresh supplies both the Inbox badge and linked sessions. */
 export function useInboxActivity(
   recents: RecentProject[],
   cwd: string,
   sessions: readonly SessionSummary[],
   options?: {
     onAppeared?: (items: InboxItem[]) => void;
-    /** Only this project's items (and project-less ones) light the badge.
-     * Polling, chimes and linked sessions still cover every project. */
     scopeProject?: string;
   },
 ): InboxActivity {
@@ -129,7 +126,6 @@ export function useInboxActivity(
 
   const applyUnseen = useCallback(() => {
     const preferences = loadNotificationPreferences();
-    // Category choices and mute affect badges, never the item's unread state.
     setUnseen(
       inboxHasUnseenItems(
         entriesRef.current.filter(
@@ -214,16 +210,12 @@ export function useInboxActivity(
           Object.keys(listed.errors) as InboxProvider[],
         );
         const changed = observed.changed;
-        // Invoke on every successful poll so retained automation claims can be
-        // retried even when the item is no longer newly appeared.
         onAppearedRef.current?.(observed.appeared);
         const selfAuthored = changed.filter((item) =>
           consumeInboxSelfActivity(item),
         );
         const selfAuthoredKeys = new Set(selfAuthored.map(inboxItemKey));
         const visibleKeys = new Set(visible.map(inboxItemKey));
-        // The whole batch is observed even when every cue is suppressed. At most
-        // one eligible project chimes; muted projects cannot consume that slot.
         for (const item of changed) {
           if (selfAuthoredKeys.has(inboxItemKey(item))) continue;
           if (!visibleKeys.has(inboxItemKey(item))) continue;
@@ -269,8 +261,6 @@ export function useInboxActivity(
         }
         applyUnseen();
 
-        // Linked badges reuse this list. Fetching every omitted historical
-        // item individually makes background traffic grow with session history.
         const snapshots: Array<readonly [string, GithubWorkItem]> = [];
         for (const item of listed.items) {
           const kind = item.kind;
@@ -293,7 +283,6 @@ export function useInboxActivity(
           setWorkItems((current) => mergeSnapshots(current, snapshots));
         }
       } catch {
-        // Leave the last known badges; a later poll can try again.
       } finally {
         pulling = false;
         if (!cancelled && pullAgain) {
@@ -305,8 +294,6 @@ export function useInboxActivity(
 
     void pull(false);
     const stopSelfActivity = subscribeInboxSelfActivity(() => void pull(true));
-    // Automation triggers still run in the tray, at a slower cadence. Resume
-    // events share the cadence so frequent focus changes cannot flood GitHub.
     const poll = () => {
       if (pulling) return;
       const interval = document.hidden ? HIDDEN_POLL_MS : POLL_MS;
@@ -357,7 +344,6 @@ export function useInboxActivity(
   };
 }
 
-/** Badge-only compatibility wrapper for consumers that do not render sessions. */
 export function useInboxUnseen(recents: RecentProject[], cwd: string): boolean {
   return useInboxActivity(recents, cwd, []).unseen;
 }

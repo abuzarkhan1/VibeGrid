@@ -72,11 +72,9 @@ describe("HostSettingsEditor", () => {
   it("edits the three values the host applies, with typed controls", async () => {
     settings.values = { defaultProvider: "codex", defaultModel: "codex:gpt-5" };
     await render();
-    // The provider is a picker over what the host can run, not free text.
     expect(field("defaultProvider").tagName).toBe("SELECT");
     expect(field("defaultProvider")).toHaveProperty("value", "codex");
     expect(field("defaultModel")).toHaveProperty("value", "codex:gpt-5");
-    // Announcement is a checkbox, because "true or false" typed by hand is a bug factory.
     expect(field("notifyOnFinish")).toHaveProperty("type", "checkbox");
     expect(field("notifyOnFinish")).toHaveProperty("checked", false);
   });
@@ -116,7 +114,6 @@ describe("HostSettingsEditor", () => {
     });
     const issue = container.querySelector('[data-host-settings-issue="m1"]');
     expect(issue?.textContent).toContain("does not support that computer's own defaults yet");
-    // Announcement still works on that host, so it stays live.
     expect(field("notifyOnFinish")).toHaveProperty("disabled", false);
   });
 

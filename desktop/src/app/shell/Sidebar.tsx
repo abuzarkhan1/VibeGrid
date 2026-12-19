@@ -267,7 +267,6 @@ const TAB_LABELS: Record<SidebarTab, string> = {
   background: "Background tasks",
 };
 
-/** The reference launcher names panes by surface, not by tab. */
 const LAUNCHER_LABELS: Record<SidebarTab, string> = {
   review: "Review",
   terminal: "Terminal",
@@ -278,9 +277,6 @@ const LAUNCHER_LABELS: Record<SidebarTab, string> = {
   background: "Background tasks",
 };
 
-/** VibeGrid's launcher order: diff, terminal, browser, explorer, sidechat, git.
- * Background tasks is context-only (opened from the Environment card), so it
- * trails the launcher panes and is filtered out of the launcher below. */
 const ALL_TABS: SidebarTab[] = [
   "review",
   "terminal",
@@ -303,27 +299,20 @@ const COMPACT_TAB_ICONS: Record<SidebarTab, typeof PanelLeft> = {
 
 type Props = {
   cwd: string;
-  /** Working copy for Changes / explorer git. Falls back to `cwd`. */
   gitCwd?: string;
-  /** Branch identity shown for a worktree whose folder has a temporary name. */
   explorerRootLabel?: string;
-  /** Open tabs per worktree path key, for the worktree switcher. */
   worktreeTabStats?: ReadonlyMap<string, { tabs: number; busy: boolean }>;
   onSelectWorkspace?: (focus?: WorktreeFocus) => void;
   workspaceSwitchPending?: boolean;
   workspaceSwitchError?: string;
   open: boolean;
   sessions: SessionSummary[];
-  /** Every visited project's rows, for the rail's nested chats. */
   history?: readonly SessionSummary[];
-  /** Projects whose listing has landed, keyed by normalized path. */
   loadedProjects?: ReadonlySet<string>;
-  /** Projects whose listing failed, keyed by normalized path. */
   historyErrors?: ReadonlySet<string>;
   onEnsureProjectHistory?: (path: string) => void;
   busySessionIds: Set<string>;
   approvalSessionIds: Set<string>;
-  /** Threads that wait on the user right now, most blocking first. */
   needsYou?: readonly NeedsYouItem[];
   onOpenNeedsYou?: (item: NeedsYouItem) => void;
   activeSessionId?: string;
@@ -331,15 +320,11 @@ type Props = {
   activeTerminalAgentSessionId?: string;
   onSelectTerminalAgentSession?: (session: TerminalAgentSession) => void;
   onEndTerminalAgentSession?: (session: TerminalAgentSession) => void;
-  /** Streamed record for the active session, backing the Side chats pane. */
   activeSession?: Session | null;
-  /** Open tabs, including blank ones not yet in history. */
   openSessions?: readonly SessionSummary[];
   status: "idle" | "error";
-  /** First listing for this project has not arrived yet. */
   pending: boolean;
   onSelectSession: (sessionId: string) => void;
-  /** Opens a chat of any project, selecting its project first. */
   onOpenAnySession?: (sessionId: string) => void;
   onSelectRemoteSession?: (project: string, sessionId: string) => void;
   onRemoteSessionDeleted?: (sessionId: string) => void;
@@ -433,19 +418,15 @@ type Props = {
   usageActive?: boolean;
   notesEnabled?: boolean;
   onToggleProjectRail?: () => void;
-  /** Classic layout: the panel's own header toggle, mirroring the rail's. */
   onToggleSessionSidebar?: () => void;
   projectRailOpen?: boolean;
   compactProjectRail?: boolean;
   titleBarAbove?: boolean;
-  /** Host for the right-docked workspace panel; attached after first paint. */
   panelHost?: HTMLElement | null;
-  /** The dock fills the window; the workspace surface steps aside. */
   maximized?: boolean;
   onToggleMaximized?: () => void;
   unseenFinishedIds?: Set<string>;
   inboxUnseen?: boolean;
-  /** Linked GitHub work changed after the session last advanced. */
   linkedSessionUpdateIds?: ReadonlySet<string>;
   settingsOpen?: boolean;
   settingsSection?: SettingsSectionId;
@@ -456,9 +437,7 @@ type Props = {
   updateNotice?: InstalledUpdate | null;
   onOpenWhatsNew?: (version: string) => void;
   onDismissUpdate?: () => void;
-  /** The Monos on the rail; absent while Monos are off. */
   monos?: MonoRailProps;
-  /** A Mono fills the main area, which has no project sidebar. */
   monoViewActive?: boolean;
 };
 
@@ -745,9 +724,6 @@ function SidebarComponent({
         : sessions,
     [remoteProject, remote.sessions, sessions, cwd],
   );
-  /** Live conversation counts, so a remote project is only offered removal
-   * while it holds none: a menu that guessed "empty" would offer to drop a
-   * project whose conversations this desktop cannot see. */
   const projectThreadCount = useCallback(
     (path: string) =>
       isRemoteProjectPath(path)
@@ -759,8 +735,6 @@ function SidebarComponent({
           ),
     [projectSessions],
   );
-  // The rail's trees read the app-wide history; the active project's live rows
-  // are merged in so a chat that has not reached history yet still paints.
   const railProjectSessions = useMemo(() => {
     if (history.length === 0) return projectSessions;
     const byId = new Map<string, SessionSummary>();
@@ -799,8 +773,6 @@ function SidebarComponent({
     onCommit: saveWorkspaceSidebarWidth,
   });
   const { setPaneWidth: setSidebarWidth, width: sidebarWidth } = resize;
-  // Maximized owns the width; the resize handle is unmounted, so the hook must
-  // not claim the element.
   const attachPane = useCallback(
     (el: HTMLElement | null) => {
       if (maximized) {
@@ -811,7 +783,6 @@ function SidebarComponent({
     },
     [maximized, resize.setPaneRef],
   );
-  // A width dragged on a wide window must not swallow a narrowed one.
   useEffect(() => {
     const clampToWindow = () => setSidebarWidth(sidebarWidth);
     window.addEventListener("resize", clampToWindow);
@@ -831,7 +802,6 @@ function SidebarComponent({
   const [linkingSession, setLinkingSession] = useState<SessionSummary | null>(
     null,
   );
-  // Session ids waiting on a remembered session until a custom time is picked.
   const [reminderUntil, setReminderUntil] = useState<string[] | null>(null);
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(
     () => new Set(),
@@ -859,31 +829,21 @@ function SidebarComponent({
   const [sessionDrop, setSessionDrop] = useState<SessionListDropTarget | null>(
     null,
   );
-  // Opt-in multi-level nesting of agent-created sessions under their creator.
   const nestChildThreads = useNestAgentCreatedThreads();
-  // Fold state is shared across every section (pinned, folders, reminders,
-  // loose) so one parent folds the same way wherever its row appears.
   const [collapsedChildParentIds, setCollapsedChildParentIds] = useState<
     ReadonlySet<string>
   >(loadCollapsedChildParentIds);
   const collapsedChildParentIdsRef = useRef(collapsedChildParentIds);
   collapsedChildParentIdsRef.current = collapsedChildParentIds;
   const toggleChildThreadsFold = useCallback((sessionId: string) => {
-    // The storage write stays out of the updater: a second click while React
-    // is still deciding must not replay a side effect.
     const next = toggleChildThreadFold(
       collapsedChildParentIdsRef.current,
       sessionId,
     );
     collapsedChildParentIdsRef.current = next;
     setCollapsedChildParentIds(next);
-    // Fold state is the reader's own layout choice, so it outlives the app.
     saveCollapsedChildParentIds(next);
   }, []);
-  // A fold whose parent is gone hides nothing, and keeping it would spend the
-  // cap on ids that can never matter again. Known ids come from the open and
-  // remembered threads together, so a project that is merely closed keeps its
-  // folds; an empty listing (still loading) prunes nothing.
   useEffect(() => {
     if (sessions.length === 0 && history.length === 0) return;
     const known = [
@@ -924,9 +884,6 @@ function SidebarComponent({
   const reminderSessionIds = upcomingReminderSessionIds(reminders, now);
   const reminderIds = new Set(reminderSessionIds);
   const overdueReminderIds = dueReminderIds(reminders, now);
-  // The selected project ships through the same projection the rail runs for
-  // every project, so navigation order, folder sort targets and the row slot
-  // all agree with what the tree renders.
   const activeChats = projectChatEntries({
     path: cwd,
     sessions: projectSessions,
@@ -969,8 +926,6 @@ function SidebarComponent({
     );
   }, [cwd, sessionNavigationKey]);
   const visibleTabs = tabOrder;
-  // A closed tab falls back to its neighbor so the panes and the highlighted
-  // tab keep agreeing with what the dock shows.
   const activeTab: SidebarTab | null = visibleTabs.includes(tab)
     ? tab
     : (visibleTabs[0] ?? null);
@@ -1000,11 +955,7 @@ function SidebarComponent({
     { axis: "y" },
   );
   const showProjectRail = Boolean(onSelectProject && onOpenProject);
-  // Settings live in the rail slot, so they keep it visible even when the
-  // project rail itself is collapsed.
   const railVisible = showProjectRail && (projectRailOpen || settingsOpen);
-  // Keep the full rail mounted after its first reveal so reopening does not
-  // recreate every project row and restart their Git-stat subscriptions.
   const railMounted = useRef(railVisible);
   if (railVisible) railMounted.current = true;
   const compactRailVisible =
@@ -1025,31 +976,23 @@ function SidebarComponent({
     pluginsActive ||
     usageActive ||
     settingsOpen;
-  // A remembered Mono sits underneath these views; select it only while visible.
   const railMonos = monos
     ? { ...monos, activeId: otherViewActive ? undefined : monos.activeId }
     : undefined;
-  // Likewise the session they cover stays current but isn't shown selected.
   const highlightedSessionId =
     otherViewActive || monoViewActive ? undefined : activeListedSessionId;
   const sidebarAvailable = !otherViewActive && !monoViewActive && inProject;
   const sidebarVisible = open && sidebarAvailable;
-  // With the sidebar collapsed beside the compact rail, its tab shortcuts
-  // open the sidebar temporarily until the user clicks away.
   const drawerMode = compactRailVisible && !open;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const drawerVisible = drawerMode && drawerOpen && sidebarAvailable;
-  // A dismissed drawer stays mounted while it slides shut. Anything that takes
-  // its place (the pinned sidebar, another view) drops it at once.
   const [drawerMounted, setDrawerMounted] = useState(false);
   const drawerClosing =
     drawerMounted && !drawerVisible && drawerMode && sidebarAvailable;
   const drawerRendered = drawerVisible || drawerClosing;
   const drawerAnimation = useRef<Animation | null>(null);
   const panelOpen = open || drawerVisible;
-  // Keep the hidden explorer intact when a chat tab changes worktrees. Its
-  // rows and file icons only need rebuilding when Files is actually shown.
   const panesOpen = panelOpen;
   const explorer = useRef<{ cwd: string; rootLabel?: string } | null>(null);
   if (panesOpen && tab === "files") {
@@ -1072,8 +1015,6 @@ function SidebarComponent({
     else if (!drawerClosing) setDrawerMounted(false);
   }, [drawerVisible, drawerClosing]);
 
-  // Grow the drawer's width so the workspace is pushed along with it. A
-  // reversal mid-slide starts from wherever the width currently is.
   useLayoutEffect(() => {
     const drawer = drawerRef.current;
     if (!drawerRendered || !drawer) {
@@ -1122,8 +1063,6 @@ function SidebarComponent({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       setDrawerOpen(false);
     };
-    // The rail's own shortcuts toggle the drawer, and menus opened from it
-    // stay usable; anything else dismisses it.
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       const el = target instanceof Element ? target : null;
@@ -1246,8 +1185,6 @@ function SidebarComponent({
       if (event.key !== "Escape") return;
       clear();
     };
-    // A pointer landing off the cards drops the selection; a menu acting on
-    // it stays open, and the cards handle their own clicks.
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       const el = target instanceof Element ? target : null;
@@ -1301,8 +1238,6 @@ function SidebarComponent({
     const session = sessionById.get(sessionId);
     return session ? [session] : [];
   });
-  // Folder membership lives in the selected project, so a chat of another
-  // project only gets the actions that work by session id.
   const menuSessionsInProject =
     menuSessionIds.length > 0 &&
     menuSessionIds.every((sessionId) => sessionById.has(sessionId)) &&
@@ -1709,8 +1644,6 @@ function SidebarComponent({
     onSelectSession(sessionId);
   };
 
-  // Cards are memoized. Their handlers go through one stable set that calls
-  // the latest version, so a sidebar render no longer re-renders every card.
   const cardHandlers = useRef({
     onSessionCardSelect,
     onOpenInboxItem,
@@ -1765,8 +1698,6 @@ function SidebarComponent({
     cwd: "",
     seen: new Set(),
   });
-  // Runs after the rows' mount effects: a project's first paint never animates,
-  // and rows that mount later (drawer opened, folder expanded) are not new.
   useLayoutEffect(() => {
     const motion = sessionInsertMotion.current;
     motion.cwd = cwd;
@@ -1972,8 +1903,6 @@ function SidebarComponent({
   const changeAdditions = changeStats?.additions ?? 0;
   const changeDeletions = changeStats?.deletions ?? 0;
   const hasChanges = (changeStats?.files ?? 0) > 0;
-  // The launcher offers a pane only when its surface has something to show.
-  // Files needs no gate: the dock itself only renders inside a project folder.
   const canReview = hasChanges;
   const canSourceControl = changeStats !== null;
   const canSideChats = Boolean(activeSessionId);
@@ -1981,7 +1910,6 @@ function SidebarComponent({
     if (itemId === "review") return canReview;
     if (itemId === "changes") return canSourceControl;
     if (itemId === "sidechats") return canSideChats;
-    // Context-only: the Environment card's background row opens this pane.
     if (itemId === "background") return false;
     return true;
   });
@@ -2016,8 +1944,6 @@ function SidebarComponent({
     if (fallback) onTabChange(fallback);
   };
 
-  // The Environment card requests dock tabs through a window event; the dock
-  // owns its tab order, so the request lands here (A3 background tasks).
   const openTabRef = useRef(openTab);
   openTabRef.current = openTab;
   useEffect(() => {
@@ -2093,9 +2019,7 @@ function SidebarComponent({
 
   const workspaceTabRow = (
     <div className="flex h-9 shrink-0 items-center gap-px overflow-visible border-b border-stroke px-2">
-      {/* The tablist owns the tab buttons through aria-owns so the close and
-          panel-action buttons can sit beside them without becoming children
-          of the tablist (which ARIA does not allow). */}
+      {/* EXTERNAL(WAI-ARIA): ARIA tablist semantics forbid non-tab buttons (such as close and panel actions) as children of role="tablist", requiring aria-owns to associate the tab buttons instead. */}
       <div
         role="tablist"
         aria-label="Workspace"
@@ -2178,7 +2102,6 @@ function SidebarComponent({
         )}
       </div>
       <WorkspaceTitleActions onSearch={onGoToFile} onNew={onNew} />
-      {/* The rail's toggle, mirrored: the docked panel folds itself away. */}
       {!onToggleSessionSidebar ? null : (
         <span data-session-sidebar-toggle className="flex">
           <button type="button" className="return-to-chat rounded-md px-2 text-ui-sm hover:bg-content/10"
@@ -2259,7 +2182,6 @@ function SidebarComponent({
         />
       </div>
     ) : null;
-  // The terminal stack keeps its PTYs alive while other dock tabs show.
   const terminalPane = visibleTabs.includes("terminal") ? (
     <div
       className={`flex min-h-0 flex-1 flex-col overflow-hidden ${
@@ -2273,7 +2195,6 @@ function SidebarComponent({
       />
     </div>
   ) : null;
-  // Mount the browser on first use and keep its page alive until the tab closes.
   const [browserVisited, setBrowserVisited] = useState(false);
   const browserOpen = visibleTabs.includes("browser");
   useEffect(() => {
@@ -2295,8 +2216,8 @@ function SidebarComponent({
         </div>
       ) : (
         <DockBrowserPane
-          // The native webview paints above DOM popovers, so it steps aside
-          // while the add menu is open.
+          // EXTERNAL(Tauri): Native child webviews render in an OS layer above DOM popovers, so
+          // the browser pane must be hidden while an overlapping menu is open.
           visible={panesOpen && activeTab === "browser" && !addPanelAnchor}
           ownerSessionId={activeSessionId}
           onClosePane={() => closeTab("browser")}
@@ -2304,7 +2225,6 @@ function SidebarComponent({
       )}
     </div>
   ) : null;
-  // Same keep-alive contract: hiding the pane keeps the last snapshot alive.
   const backgroundPane = visibleTabs.includes("background") ? (
     <div
       className={`flex min-h-0 flex-1 flex-col overflow-hidden ${
@@ -2707,7 +2627,6 @@ function SidebarComponent({
     <>
       {sidebarVisible ? sidebarContent : null}
       {drawerRendered ? (
-        // Pinned to the right edge, so the sidebar slides in as the width grows.
         <div
           ref={drawerRef}
           data-sidebar-drawer={drawerClosing ? "closing" : "open"}
@@ -2731,8 +2650,6 @@ function SidebarComponent({
       }`}
     >
       {rails}
-      {/* The docked panel waits for the host: rendering it inline first would
-          flash it on the wrong side for a frame. */}
       {panelHost ? createPortal(sidePanel, panelHost) : sidePanel}
     </div>
   );
@@ -2740,7 +2657,6 @@ function SidebarComponent({
 
 export const Sidebar = memo(SidebarComponent);
 
-/** Project picker whose rows open the shared project context menu. */
 function SearchableProjectPickerWithMenu({
   onRemoveProject,
   onProjectRelocated,
@@ -3073,9 +2989,7 @@ function CompactProjectRail({
   onTogglePanel?: () => void;
   onLeaveActive?: () => void;
   titleBarAbove: boolean;
-  /** Monos have no row here, so the project button lists them too. */
   monos?: MonoRailProps;
-  /** A Mono fills the main area: no workspace tab is the current one. */
   monoViewActive?: boolean;
 }) {
   const monosSnap = useSyncExternalStore(subscribeVibes, vibesSnapshot);
@@ -3087,12 +3001,10 @@ function CompactProjectRail({
       ...vibeLook(mono),
       status: monos.states.get(mono.id)?.status ?? "idle",
     }));
-    // The roster is read through its snapshot.
   }, [monos, monosSnap]);
   const pickerMonos = useMemo((): PickerMonos | undefined => {
     if (!monos) return undefined;
     return {
-      // Pinned Monos have their own buttons; the picker keeps "New Vibe".
       items: monosPinned ? [] : monoItems,
       activeId: monos.activeId,
       onOpen: monos.onOpen,
@@ -3349,7 +3261,6 @@ function CompactRailMono({
   color: string;
   status: VibeStatus;
   active: boolean;
-  /** Replies the user has not read. */
   unseen: number;
   onClick: () => void;
 }) {
@@ -3403,9 +3314,7 @@ function CompactRailAction({
   label: string;
   shortcut?: string;
   tooltip?: boolean;
-  /** The tooltip's name, when the accessible label carries more. */
   tipLabel?: string;
-  /** Colored +n -n beside the tooltip's name. */
   diff?: { additions: number; deletions: number };
   icon: typeof PanelLeft;
   tab?: boolean;
@@ -3572,9 +3481,7 @@ function FolderRow({
   onRename,
 }: {
   folder: Pick<SessionFolder, "name" | "colorIndex" | "customColor">;
-  /** A section label, as in the inset sidebar: the name and a caret. */
   label?: boolean;
-  /** Sized like the inset sidebar's session cards. */
   dense?: boolean;
   sessions: SessionSummary[];
   expanded: boolean;
@@ -3663,7 +3570,7 @@ function FolderRow({
         dropTarget
           ? "text-content"
           : dense
-            ? // Muted like the links above it, Search through Automations.
+            ?
               "text-content-muted hover:bg-content/10 hover:text-content"
             : expanded
               ? "text-content hover:bg-content/10"
@@ -3821,12 +3728,10 @@ function FolderRenameRow({
 }
 
 const SESSION_PREFETCH_DELAY_MS = 120;
-/** Rows created this recently slide in; older ones are just being listed. */
 const SESSION_INSERT_WINDOW_MS = 15_000;
 
 type SessionInsertMotion = { cwd: string; seen: Set<string> };
 
-/** Nesting annotation for one row while nestAgentCreatedThreads is on. */
 type ChildThreadsNesting = {
   depth: number;
   childCount: number;
@@ -3875,12 +3780,6 @@ type ProjectChatEntriesProps = {
   ) => ReactNode;
 };
 
-/**
- * One project's chats under its rail row: reminders, Pinned, folders, the
- * loose list and the sessions a row started. Every project renders through the
- * same component, so the rail reads the same for the selected project and the
- * rest.
- */
 function ProjectChatEntries({
   path,
   model,
@@ -3905,8 +3804,6 @@ function ProjectChatEntries({
   onToggleChildThreads,
   renderSession,
 }: ProjectChatEntriesProps) {
-  // What was already there when the project opened does not grow in; only a
-  // launch that lands later does.
   const knownStarted = useRef<Set<string> | null>(null);
   if (!model.loading && !model.error && knownStarted.current === null) {
     knownStarted.current = new Set(model.started.childIds);
@@ -3927,8 +3824,6 @@ function ProjectChatEntries({
     id === activeSessionId || selectedSessionIds.has(id) || busyIds.has(id);
 
   const nesting = model.started.nesting;
-  // A folded parent's chip takes the tint of the most urgent descendant it
-  // hides: approval waits, then working or unseen-finished news, then quiet.
   const childThreadsTone = (parentId: string): ChildThreadsTone =>
     resolveChildThreadsTone(
       collectSessionDescendants(
@@ -3957,8 +3852,6 @@ function ProjectChatEntries({
                 selectedSessionIds.has(child.session.id),
             ),
           })}
-          {/* Nested children show by default; the chip folds them away.
-              New launches still grow in under the rail. */}
           <RevealHeight
             className="ml-2.5"
             data-started-sessions={session.id}
@@ -4013,9 +3906,6 @@ function ProjectChatEntries({
               child.id === activeSessionId || selectedSessionIds.has(child.id),
           ),
         })}
-        {/* The rail drops from under the row's mark, as an orchestrator's
-            agents do. New launches grow in under it; the whole rail does
-            when it is the first. */}
         <RevealHeight
           className="ml-2.5"
           data-started-sessions={session.id}
@@ -4293,7 +4183,6 @@ function ProjectChatEntries({
   );
 }
 
-/** List row that grows open when a new session lands, pushing rows below it down. */
 function SessionListItem({
   session,
   cwd,
@@ -4306,8 +4195,6 @@ function SessionListItem({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLLIElement>(null);
-  // Decided once per row: effects can replay (StrictMode, reordering), and a
-  // row that already slid in must not do it again.
   const played = useRef(false);
   useLayoutEffect(() => {
     if (played.current) return;
@@ -4329,8 +4216,6 @@ function SessionListItem({
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
     )
       return;
-    // The card takes its place at once; everything below starts where it was
-    // and slides down, uncovering it as it fades in.
     const offset =
       el.offsetHeight +
       (parseFloat(getComputedStyle(el.parentElement ?? el).rowGap) || 0);
@@ -4351,7 +4236,6 @@ function SessionListItem({
         if (!(below instanceof HTMLElement)) continue;
         below.animate(
           [{ transform: `translateY(${-offset}px)` }, { transform: "none" }],
-          // Stack with a push already in flight instead of restarting it.
           { ...timing, composite: "add" },
         );
       }
@@ -4364,18 +4248,12 @@ function SessionListItem({
   return <li ref={ref}>{children}</li>;
 }
 
-/** Stem geometry: nested rows inset their content by 10px per level inside
- * the rail (which itself hangs 10px right of its creator), so a level's
- * hairline sits at the creator's glyph centre. The root's glyph centre is
- * 16px from its own row edge, i.e. 6px from the rail's edge. */
 const CHILD_THREADS_INDENT_PX = 10;
 const CHILD_THREADS_STEM_CLASS =
   "pointer-events-none absolute z-10 border-content/15";
 const childThreadsStemX = (level: number) =>
   level === 0 ? 6 : level * CHILD_THREADS_INDENT_PX + 13;
 
-/** A parent's stem guides: ancestor hairlines that run past this row, the
- * parent's hook into it, and its own stem down to its children. */
 function ChildThreadStems({ nesting }: { nesting: ChildThreadsNesting }) {
   const depth = nesting.depth;
   const stems: ReactNode[] = [];
@@ -4393,7 +4271,6 @@ function ChildThreadStems({ nesting }: { nesting: ChildThreadsNesting }) {
   if (depth > 0) {
     const parentX = childThreadsStemX(depth - 1);
     const glyphX = depth * CHILD_THREADS_INDENT_PX + 13;
-    // The hook stops 4px short of this row's glyph.
     const hookWidth = Math.max(0, glyphX - 4 - parentX);
     stems.push(
       nesting.isLastChild ? (
@@ -4435,10 +4312,6 @@ const CHILD_THREADS_CHIP_TONE_CLASS: Record<ChildThreadsTone, string> = {
   quiet: "border-content/15 text-content/55 hover:text-content",
 };
 
-/** Count chip that folds and unfolds a parent's nested child sessions.
- * Folded, it takes the tint of the most urgent child it hides; unfolded it
- * reads as pressed. Hover swaps the count for a chevron. Pressing it never
- * opens the thread. */
 function ChildThreadsChip({
   count,
   collapsed,
@@ -4529,38 +4402,21 @@ export const SessionCard = memo(function SessionCard({
   busy: boolean;
   done: boolean;
   linkedUpdate: boolean;
-  /** A reminder came due: the row keeps an outline until its session opens. */
   reminderOverdue?: boolean;
   needsApproval: boolean;
   dropTarget?: boolean;
-  /** Remote chats stay selectable but explain why pane splitting is disabled. */
   splitDisabled?: boolean;
   compact?: boolean;
-  /** One line: status dot, provider mark, title and time, for the inset
-   * layout's list. */
   dense?: boolean;
-  /** A session another one started, on the rail under it: a smaller, muted
-   * title like an orchestrator's agent rows. */
   nested?: boolean;
-  /** How many listed sessions this one started through /operator. */
   startedCount?: number;
-  /** Whether those sessions are showing on the rail below. */
   startedOpen?: boolean;
-  /** One of those sessions is the one in view or chosen, so this row keeps
-   * its hover fill as the group's head. */
   startedInView?: boolean;
-  /** Multi-level nesting annotation while nestAgentCreatedThreads is on. */
   nesting?: ChildThreadsNesting;
-  /** Most urgent state among the children; only drawn while folded. */
   childThreadsTone?: ChildThreadsTone;
-  /** Folds or unfolds this row's nested children. */
   onToggleChildThreads?: (sessionId: string) => void;
-  /** Shows the model as its provider's mark beside the branch, so the title
-   * shares its row with the time and the card is a line shorter. */
   modelInFooter?: boolean;
-  /** Stands in for the time, for a session with no state of its own to show. */
   statusLabel?: string;
-  /** Names its project before the branch, where sessions span several. */
   project?: string;
   now: number;
   onSelect: (
@@ -4607,7 +4463,6 @@ export const SessionCard = memo(function SessionCard({
   };
   const schedulePreviewClose = () => {
     cancelPreviewClose();
-    // Let the pointer cross the gap into the preview without closing it.
     previewCloseTimer.current = window.setTimeout(closePreview, 120);
   };
   useEffect(() => cancelPreviewClose, [cancelPreviewClose]);
@@ -4615,14 +4470,11 @@ export const SessionCard = memo(function SessionCard({
   const draft = !!session.draft;
   const orchestrationExpanded =
     !!orchestration && (isActive || isSelected || busy);
-  // An orchestrator or /operator thread opens a rail of work below it.
   const expandable =
     dense &&
     !nested &&
     ((!!orchestration && !orchestrationExpanded) ||
       (startedCount > 0 && !startedOpen));
-  // While nesting is on, the count chip replaces the auto-open rail's
-  // expand mark and the Operator badge: folding is explicit.
   const childChip =
     nesting && nesting.childCount > 0 && onToggleChildThreads ? (
       <ChildThreadsChip
@@ -4633,7 +4485,6 @@ export const SessionCard = memo(function SessionCard({
       />
     ) : null;
   const markHover = expandable ? " group-hover:hidden" : "";
-  // Marked on the right like a linked issue or PR, in its mode's colour.
   const modeStyle = orchestration
     ? MODE_COMMAND_STYLES[ORCHESTRATOR_COMMAND.name]
     : startedCount > 0
@@ -4658,7 +4509,6 @@ export const SessionCard = memo(function SessionCard({
         <modeStyle.Icon className="size-3" strokeWidth={1.75} />
       </span>
     ) : null;
-  // Set once the card has painted, so only later changes animate.
   const cardShown = useRef(false);
   useEffect(() => {
     cardShown.current = true;
@@ -4715,8 +4565,6 @@ export const SessionCard = memo(function SessionCard({
     </span>
   );
 
-  // A thread can mention several pull requests; the count rides in a small
-  // ledger so the rail never loads a transcript to draw a row.
   const pullRequests = useThreadPullRequests(session.id);
   const [pullRequestsAnchor, setPullRequestsAnchor] =
     useState<HTMLElement | null>(null);
@@ -4822,8 +4670,6 @@ export const SessionCard = memo(function SessionCard({
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    // Warm the transcript during the press. Opening stays on click so a
-    // drag-to-pane gesture does not switch conversations.
     if (prefetchTimer.current != null) {
       window.clearTimeout(prefetchTimer.current);
       prefetchTimer.current = null;
@@ -4903,7 +4749,6 @@ export const SessionCard = memo(function SessionCard({
       try {
         handle.releasePointerCapture(pointerId);
       } catch {
-        /* already released */
       }
       if (!active) return;
       skipClickUntil.current = performance.now() + 400;
@@ -4971,11 +4816,6 @@ export const SessionCard = memo(function SessionCard({
       <PanelRightToggle className="size-3.5" strokeWidth={1.75} />
     </button>
   ) : null;
-  // Expanding an orchestration card must not move its existing header. Keep
-  // the collapsed top inset and give only the new detail area extra room at
-  // the bottom.
-  // Dense rows match the project rail's 32px rows.
-  // Dense rows hang their agents on a rail below the card instead.
   const cardPaddingY = dense
     ? "py-[3px]"
     : orchestrationExpanded
@@ -5067,10 +4907,10 @@ export const SessionCard = memo(function SessionCard({
             onKeyDown={onKeyDown}
             onMouseDown={(event) => {
               if (event.button !== 0) return;
-              // Shift-click can trigger :focus-visible. Mouse selection should
-              // only highlight the card; Tab can still focus this button.
+              // EXTERNAL(Browser): Browser :focus-visible heuristics can trigger a focus ring
+              // on Shift-click unless default focus behavior is prevented on pointer/mouse
+              // interaction.
               event.preventDefault();
-              // Clear prior focus too, so shortcuts cannot target another card.
               const focused = event.currentTarget.ownerDocument.activeElement;
               if (focused instanceof HTMLElement) focused.blur();
             }}
@@ -5083,16 +4923,11 @@ export const SessionCard = memo(function SessionCard({
                 }`}
               >
                 {childChip}
-                {/* A collapsed orchestrator or /operator thread shows a
-                    chevron in its mark's place on hover: selecting it opens
-                    the rail below. */}
                 {expandable ? (
                   <span className="hidden size-4 shrink-0 place-items-center text-content/60 group-hover:grid">
                     <ChevronDown className="size-3.5" strokeWidth={1.75} />
                   </span>
                 ) : null}
-                {/* A working session spins in place of its provider's mark,
-                  then shows a check until it is seen. */}
                 {busy ? (
                   <span
                     className={`grid size-4 shrink-0 place-items-center${markHover}`}
@@ -5167,15 +5002,11 @@ export const SessionCard = memo(function SessionCard({
                         event.stopPropagation();
                         onArchive(session.id, !session.archived);
                       }}
-                      // Pulled right so its box sits as far from the card's
-                      // right edge as from its top.
                       className="-mr-[3px] hidden size-5 place-items-center rounded-md text-content/50 hover:bg-content/10 hover:text-content group-focus-within:grid group-hover:grid"
                     >
                       <Archive className="size-3 shrink-0" strokeWidth={1.75} />
                     </button>
                   ) : null}
-                  {/* A state worth noticing takes the time's place, as an icon
-                    so the row keeps its alignment. */}
                   <span
                     className={`flex items-center text-ui-xs tabular-nums text-content-muted ${
                       onArchive
@@ -5283,8 +5114,6 @@ export const SessionCard = memo(function SessionCard({
               )}
               <span className="relative flex shrink-0 items-center gap-px">
                 {splitDisabledAffordance}
-                {/* Just the provider's mark; the model's name slides out beside
-                it while the card is hovered or focused. */}
                 {modelInFooter && model ? (
                   <span
                     title={model}
@@ -5438,16 +5267,11 @@ export const SessionCard = memo(function SessionCard({
           </Popover>
         ) : null}
       </div>
-      {/* Under the row, outside its highlight and its hover actions, like a
-          tool step's rail. */}
       {orchestration && dense ? (
-        // Opening under a row already on screen grows in and pushes the
-        // list down; one the list loads with is simply there.
         <RevealHeight
           open={orchestrationExpanded}
           animateIn={cardShown.current}
         >
-          {/* One item, padding and all, for the reveal to grow. */}
           <div>
             <OrchestrationSidebarAgents
               leadId={session.id}
@@ -5557,9 +5381,6 @@ function DiffStat({
     let textWidth = 0;
     let fontSize = parseFloat(content.style.fontSize) || 11;
     let frame = 0;
-    // Observe both boxes after layout. Repeated font writes and synchronous
-    // measurements here used to force whole-workspace layout on navigation.
-    // The gap uses em units, so the complete label scales with its font size.
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         if (entry.target === container)

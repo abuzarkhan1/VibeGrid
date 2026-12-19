@@ -15,12 +15,8 @@ const CACHE_LIMIT = 8;
 
 type Listener = () => void;
 
-// Tabs in separate worktrees should not evict each other's file index.
 const cache = new Map<string, ProjectFile[]>();
 const inflight = new Map<string, Promise<ProjectFile[]>>();
-// Last listing per checkout, kept through invalidation: agents' shell and edit
-// tools rescan after every call, and an unchanged rescan must keep its array so
-// every composer's mention index is not rebuilt.
 const listings = new Map<string, ProjectFile[]>();
 let lastCwd: string | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -87,7 +83,6 @@ async function runIndexRefresh() {
   try {
     await loadProjectFiles(cwd, true);
   } catch {
-    /* next focus / dir change will retry */
   } finally {
     refreshing = false;
     if (refreshAgain) {
@@ -124,7 +119,6 @@ export function loadProjectFiles(
   lastCwd = cwd;
   const cached = cache.get(cwd);
   if (!refresh && cached) {
-    // Bound retained listings by least-recently-used worktree.
     cache.delete(cwd);
     cache.set(cwd, cached);
     return Promise.resolve(cached);
@@ -134,7 +128,6 @@ export function loadProjectFiles(
 
   const promise = listProjectFiles(cwd)
     .then((scanned) => {
-      // A refresh or invalidation supersedes only this checkout's scan.
       if (inflight.get(cwd) !== promise) return scanned;
       const previous = listings.get(cwd);
       const files =
@@ -210,7 +203,6 @@ export function rankProjectFiles(
   return scored.slice(0, limit);
 }
 
-/** Resolve a transcript or markdown file link to an existing project file. */
 export async function resolveOpenablePath(
   cwd: string,
   href: string,
@@ -222,8 +214,6 @@ export async function resolveOpenablePath(
   try {
     files = await loadProjectFiles(cwd);
   } catch {
-    // The index only disambiguates shortened paths. Let the editor read the
-    // direct path and show its own error if that file is unavailable too.
     return direct;
   }
   if (files.length === 0) return direct;
@@ -259,7 +249,6 @@ export async function resolveOpenablePath(
   return pickOpenableFile(byName, cwd, relHint).path;
 }
 
-/** Resolve shortened references while preserving paths selected from file UI. */
 export async function resolveFileOpenRequest(
   cwd: string,
   path: string,
@@ -322,8 +311,6 @@ subscribeDirsChanged(scheduleIndexRefresh);
 if (typeof document !== "undefined") {
   const resume = () => {
     if (document.hidden) return;
-    // Changes made outside VibeGrid have no checkout-scoped notification.
-    // Revalidate the active index and discard inactive snapshots on return.
     for (const cwd of new Set([...cache.keys(), ...inflight.keys()])) {
       if (cwd !== lastCwd) invalidateProjectFiles(cwd);
     }

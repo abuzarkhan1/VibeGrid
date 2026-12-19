@@ -39,10 +39,6 @@ const extension = {
   contextWindow: 200_000,
 };
 
-/**
- * Answer through the watched child output so tests exercise the real PiRpc
- * multiplexer, including request ID and command matching, rather than mocking it.
- */
 function reply(probeId: string, line: string, models: unknown[]) {
   const request = JSON.parse(line);
   const onLine = mocks.watchChild.mock.calls.find(([id]) => id === probeId)![1];
@@ -57,10 +53,6 @@ function reply(probeId: string, line: string, models: unknown[]) {
   );
 }
 
-/**
- * Check probe teardown and RPC/poll timer cleanup before afterEach clears timers
- * and could otherwise hide a leak from a successful or failed discovery.
- */
 function expectStopped() {
   const probeId = mocks.watchChild.mock.calls[0][0];
   expect(mocks.unwatchChild).toHaveBeenCalledExactlyOnceWith(probeId);
@@ -256,7 +248,6 @@ it("returns collected models at the deadline if a later request stalls", async (
   ]);
   expect(mocks.writeChild).toHaveBeenCalledTimes(2);
   expectStopped();
-  // A reply arriving after cleanup cannot restart discovery or leave RPC timers.
   const [probeId, line] = mocks.writeChild.mock.calls[1];
   reply(probeId, line, [builtin, extension]);
   await vi.advanceTimersByTimeAsync(5_000);
@@ -268,8 +259,6 @@ it("keeps collected models when the clock advances during timer setup", async ()
   let clock: ReturnType<typeof vi.spyOn> | undefined;
   mocks.writeChild.mockImplementation(async (id, line) => {
     if (mocks.writeChild.mock.calls.length === 1) {
-      // Model a millisecond passing between recording startup and installing
-      // the deadline timer. A per-RPC remaining-time timer would expire first.
       clock = vi
         .spyOn(Date, "now")
         .mockImplementation(() => vi.getMockedSystemTime()!.getTime() + 1);

@@ -1,9 +1,3 @@
-//! Persistent, delete-proof usage ledger. One row per submitted turn.
-//!
-//! Rows are keyed by `(source, session_id, block_id)` so save paths can write
-//! the same transcript repeatedly without double counting. Deleting a session
-//! deliberately leaves its rows behind; `usage_clear_history` is the only
-//! eraser.
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -235,8 +229,6 @@ ON CONFLICT(source, session_id, block_id) DO UPDATE SET
 
 pub(crate) fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA)?;
-    // Databases created before Phase 2 already have usage_events, so
-    // CREATE TABLE IF NOT EXISTS leaves them without the new column.
     if !has_column(conn, "usage_events", "reported_cost")? {
         conn.execute("ALTER TABLE usage_events ADD COLUMN reported_cost REAL", [])?;
     }
@@ -575,7 +567,8 @@ impl UsageTotals {
 }
 
 fn normalized_input_tokens(provider: &str, raw_input: i64, cache_read: i64) -> i64 {
-    // Codex input includes cached reads; keep the raw ledger intact.
+    // EXTERNAL(Codex CLI): Codex reports raw input token counts inclusive of cached reads,
+    // unlike other providers, so cache_read must be subtracted when computing non-cached input.
     if provider == "codex" {
         raw_input.saturating_sub(cache_read).max(0)
     } else {
@@ -773,8 +766,6 @@ pub(crate) fn query_breakdown(
         .collect())
 }
 
-/// Token totals per local time bucket and model. The page multiplies these
-/// raw counts by the pricing catalog, keeping price updates read-time.
 pub(crate) fn query_model_series(
     conn: &Connection,
     filter: &UsageFilter,
@@ -1069,9 +1060,9 @@ mod tests {
     use crate::session_store::{upsert_session, SessionUpsert};
     use serde_json::json;
 
-    const T1: i64 = 1_793_665_800_000; // 2026-11-03T00:30:00Z
-    const T2: i64 = 1_793_748_600_000; // 2026-11-03T23:30:00Z
-    const T3: i64 = 1_793_754_000_000; // 2026-11-04T01:00:00Z
+    const T1: i64 = 1_793_665_800_000;
+    const T2: i64 = 1_793_748_600_000;
+    const T3: i64 = 1_793_754_000_000;
 
     fn store() -> SessionStore {
         SessionStore::open_in_memory().unwrap()
@@ -1192,7 +1183,6 @@ mod tests {
     #[test]
     fn schema_adds_reported_cost_to_an_existing_usage_table() {
         let conn = Connection::open_in_memory().unwrap();
-        // Shape written by the first build, before provider-reported cost.
         conn.execute_batch(
             "CREATE TABLE usage_events (
                id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1471,7 +1461,6 @@ mod tests {
         )
         .unwrap();
 
-        // UTC+5: T1 -> Nov 3 05:30, T2 -> Nov 4 04:30, T3 -> Nov 4 06:00.
         let days = query_heatmap(&conn, &UsageFilter::default(), 300, "day", "turns").unwrap();
         assert_eq!(days.len(), 2);
         assert_eq!(days[0].date, "2026-11-03");
@@ -1524,7 +1513,6 @@ mod tests {
             .unwrap();
         assert_eq!(claude.totals.turns, 2);
         assert_eq!(claude.totals.total, 39);
-        // 39 tokens over 2s of wall clock.
         assert!((claude.avg_tokens_per_second - 19.5).abs() < 0.001);
         assert_eq!(claude.last_used, T2);
     }
@@ -1559,7 +1547,6 @@ mod tests {
         assert_eq!(rows[0].totals.input, 10);
         assert!((rows[0].totals.reported_cost - 0.5421).abs() < 1e-9);
 
-        // Re-saving a block without the cost keeps the provider-reported value.
         block["turnMetrics"] = json!({"inputTokens": 10, "outputTokens": 5});
         record_blocks(&conn, UsageSource::Session, "s1", &json!([block])).unwrap();
         let stored: f64 = conn
@@ -1603,7 +1590,6 @@ mod tests {
         )
         .unwrap();
 
-        // UTC+5: T1 -> Nov 3 05:30, T2 -> Nov 4 04:30, T3 -> Nov 4 06:00.
         let rows = query_model_series(&conn, &UsageFilter::default(), 300, "day").unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(
@@ -1710,7 +1696,6 @@ mod tests {
         let status = backfill_status(&conn).unwrap();
         assert_eq!(status.state, "complete");
 
-        // A completed one-time backfill must not resurrect cleared history.
         run_backfill(&conn).unwrap();
         assert_eq!(count(&conn), 0);
     }
@@ -1821,7 +1806,6 @@ mod tests {
 
         let all = query_turns(&conn, &UsageFilter::default(), 50).unwrap();
         assert_eq!(all.len(), 2);
-        // Newest turn first
         assert_eq!(all[0].session_id, "s-codex");
         assert_eq!(all[0].provider, "codex");
         assert_eq!(all[0].input_tokens, 400);
@@ -1897,7 +1881,6 @@ mod tests {
             "usage checkpoint: total={total} approximate={approximate} unreported={unreported} state={} processed={} total_sessions={} providers={providers:?}",
             status.state, status.processed, status.total
         );
-        // Phase 2: provider-reported cost column and the cost series.
         let reported_total: f64 = conn
             .query_row(
                 "SELECT COALESCE(SUM(reported_cost), 0) FROM usage_events",
@@ -1919,7 +1902,6 @@ mod tests {
             "usage checkpoint cost: reported_total={reported_total} series_rows={} first={first:?}",
             series.len()
         );
-        // Phase 3: durable quota snapshots in the same database.
         crate::quota_history::ensure_schema(&conn).unwrap();
         let quota_rows: i64 = conn
             .query_row("SELECT COUNT(*) FROM quota_snapshots", [], |row| row.get(0))

@@ -124,7 +124,6 @@ test("models, quota and data tabs render their real sections", async ({ page }) 
     .toHaveAttribute("aria-valuenow", "62");
   await expect(work.getByRole("progressbar", { name: "Weekly remaining" }))
     .toHaveAttribute("aria-valuenow", "36");
-  // 5h: 143 of 300 minutes elapsed at 38% used, weekly: 3 of 7 days at 64%.
   await expect(work).toContainText("10% in reserve");
   await expect(work).toContainText("Lasts until reset");
   await expect(work).toContainText("21% in deficit");

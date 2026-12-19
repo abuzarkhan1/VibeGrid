@@ -5,12 +5,10 @@ import {
 import { getMonoTranscriptPage } from "../../sessions/data/sessionStore";
 import type { Session } from "../../sessions/model/session";
 
-/** The Mono's CLI reads saved pages independently of the writable live window. */
 export async function readVibeConversation(
   session: Session,
   options: SessionReadOptions,
 ) {
-  // Validate limits before fetching an archived cursor.
   sessionConversationPage(
     { ...session, blocks: [] },
     { ...options, before: undefined },
@@ -27,8 +25,6 @@ export async function readVibeConversation(
     readOptions = { ...options, before: undefined };
   }
   let result = sessionConversationPage({ ...session, blocks }, readOptions);
-  // Habits and handoffs have their own transcript turns. Continue paging if
-  // the UI window contains fewer than the requested user exchanges.
   while (result.turns.length < (options.limit ?? 3) && before != null) {
     const page = await getMonoTranscriptPage(session.id, { before });
     blocks = [...page.blocks, ...blocks];

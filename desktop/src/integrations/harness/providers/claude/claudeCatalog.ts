@@ -115,7 +115,6 @@ function contextWindow(defaultValue: "200k" | "1m"): ModelSetting {
   };
 }
 
-/** Fallback catalog when `list_models` is unavailable. */
 export const CLAUDE_MODEL_CATALOG: AgentModel[] = [
   {
     id: "claude:fable-5",
@@ -341,7 +340,6 @@ function withTimeout<T>(
   });
 }
 
-/** Map a `list_models` payload into the picker catalog. */
 export function modelsFromClaudeListModels(raw: unknown): AgentModel[] {
   const rows = Array.isArray(raw)
     ? raw
@@ -461,12 +459,6 @@ function pickerName(
   return qualifyClaudeAliasName(picked, resolvedModel);
 }
 
-/**
- * Claude's live catalog can name a moving alias only as "Opus" while also
- * reporting its concrete target as `claude-opus-5-5`. Keep the alias for CLI
- * launches, but include the resolved version in the label so model releases do
- * not silently look like the previous generation.
- */
 function qualifyClaudeAliasName(name: string, resolvedModel: string): string {
   const resolved = resolvedClaudeModelName(resolvedModel);
   if (!resolved) return name;
@@ -476,8 +468,6 @@ function qualifyClaudeAliasName(name: string, resolvedModel: string): string {
   if (!match) return name;
 
   const suffix = match[3] ?? "";
-  // A catalog-supplied version is more authoritative than our interpretation
-  // of the concrete id. Otherwise, enrich any generic alias variation.
   if (/^\s+v?\d+(?:[.-]\d+)*/i.test(suffix)) return name;
   return `${match[1] ?? ""}${match[2]} ${resolved.version}${suffix}`;
 }
@@ -529,14 +519,9 @@ function claudeCatalogId(nativeId: string): string {
   return `claude:${slug}`;
 }
 
-/**
- * `--model` argument for a `list_models` row.
- *
- * Claude advertises family aliases (`opus`) that must stay bare, and concrete
- * ids that need the `claude-` prefix. A versioned `value` of `opus-5-5` is
- * not a valid CLI model name; prefer `resolvedModel` when it is the full id,
- * otherwise restore the prefix.
- */
+// EXTERNAL(Claude CLI): Claude's list_models returns family aliases (like opus) that must stay
+// bare for --model, while versioned value IDs (like opus-5-5) are invalid CLI args unless
+// resolvedModel or a claude- prefix is used.
 function claudeLaunchId(valueId: string, resolvedId: string): string {
   const nativeId = valueId || resolvedId;
   if (!nativeId) return "";

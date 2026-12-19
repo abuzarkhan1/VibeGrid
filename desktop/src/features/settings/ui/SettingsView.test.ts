@@ -124,7 +124,6 @@ function renderedSettingIds(): string[] {
 }
 
 beforeAll(async () => {
-  // Settings loads each page on demand; these tests render synchronously.
   await preloadSettingsPages();
 });
 
@@ -616,7 +615,6 @@ describe("settings pages", () => {
     expect(
       container.querySelector('[aria-label="Copy command codex-work"]'),
     ).not.toBeNull();
-    // The default account keeps the plain provider binary.
     expect(
       container.querySelector('[aria-label="Copy command claude"]'),
     ).toBeNull();
@@ -724,7 +722,6 @@ describe("settings pages", () => {
 
     expect(providerAccounts("claude")[1]?.label).toBe("Work");
     expect(document.body.textContent).not.toContain("Sign in to Claude Code");
-    // The pending account's shim went out before its login could run.
     expect(
       vi
         .mocked(invoke)
@@ -856,8 +853,6 @@ describe("settings pages", () => {
     expect(container.textContent).toContain("Kimi Work");
     expect(providerAccounts("grok")[1]?.label).toBe("Grok Work");
     expect(providerAccounts("kimi")[1]?.label).toBe("Kimi Work");
-    // Grok, OpenCode, Kimi, MiniMax, Claude and Codex each offer Add account;
-    // Devin keeps only its default CLI login.
     const addButtons = [
       ...container.querySelectorAll<HTMLButtonElement>("button"),
     ].filter((button) => button.textContent?.includes("Add account"));
@@ -1382,20 +1377,17 @@ describe("settings pages", () => {
   it("gives accounts their own page, away from the provider list", async () => {
     await render("accounts");
     expect(container.textContent).toContain("Every provider account this computer can run agents as");
-    // The account rows and the usage display live here now.
     expect(container.querySelector('[data-setting-id="provider-accounts"]')).not.toBeNull();
     expect(
       container.querySelector('[data-setting-id="mask-emails"]'),
     ).not.toBeNull();
 
-    // The providers page keeps the CLIs and points at the new page.
     await render("providers");
     expect(container.textContent).toContain("live on their own Accounts page");
     expect(container.querySelector('[data-setting-id="provider-accounts"]')).toBeNull();
     expect(container.querySelector('[data-setting-id="mask-emails"]')).toBeNull();
   });
 
-  // The search index is hand-maintained; this is what keeps it honest.
   it.each(
     [...new Set(SETTINGS_INDEX.map((entry) => entry.section))].map(
       (section) => ({ section }),
@@ -1468,8 +1460,6 @@ describe("settings pages", () => {
   });
 
   it("renders content for every section, not just a header", async () => {
-    // A page that renders nothing would otherwise pass every assertion here:
-    // there are no rows to check and no ids to index.
     for (const section of SETTINGS_SECTIONS.map((item) => item.id)) {
       await render(section);
       const body = document.body.textContent ?? "";
@@ -1544,8 +1534,6 @@ describe("settings search", () => {
     expect(section?.querySelector(".border-accent\\/60")).not.toBeNull();
   });
 
-  // A page whose name starts with the query beats a setting that merely
-  // mentions it; anything weaker loses to the settings themselves.
   it("ranks a page against the settings that mention it", async () => {
     await render("general");
     await type("archive");
@@ -1861,7 +1849,6 @@ describe("providers scope inheritance", () => {
 
     await selectScope("repo");
 
-    // A project with no overrides shows the inherited global default provider.
     const claudeRow = container
       .querySelector('[aria-label^="Claude Code model"]')!
       .closest(".settings-row")!;
@@ -1870,7 +1857,6 @@ describe("providers scope inheritance", () => {
     ).find((node) => node.textContent?.trim() === "Default");
     expect(claudeDefault).toBeTruthy();
 
-    // Picker visibility also inherits the global setting.
     expect(
       container
         .querySelector<HTMLButtonElement>(
@@ -1882,8 +1868,6 @@ describe("providers scope inheritance", () => {
       '[aria-label="Show Cursor in the model picker"]',
     )!;
     expect(cursorToggle.getAttribute("aria-checked")).toBe("false");
-    // Global precedence: the project toggle cannot turn a globally hidden
-    // provider back on, so it is locked and explained.
     expect(cursorToggle.hasAttribute("disabled")).toBe(true);
     expect(cursorToggle.closest(".settings-row")?.textContent).toContain(
       "Hidden globally",

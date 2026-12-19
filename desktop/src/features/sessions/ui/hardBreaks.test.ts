@@ -3,13 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AgentMarkdown } from "./AgentMarkdown";
 
-/**
- * https://github.com/hardbeat920/vibegrid/issues/591 - Markdown reads a single
- * newline as a soft break, which HTML collapses to a space, so consecutive
- * lines in a note ran together into one line of prose. A document is written
- * with hard-wrapped lines, so the preview shows each newline as a line break.
- */
-
 function render(text: string, hardBreaks = true): string {
   return renderToStaticMarkup(
     createElement(AgentMarkdown, { text, hardBreaks }),
@@ -47,8 +40,6 @@ describe("AgentMarkdown hard breaks", () => {
     );
   });
 
-  // The newline ends the text node that opens the line, so the break it holds
-  // belongs to the line the next element begins.
   it.each([
     ["emphasis", "*second*", "<em>"],
     ["inline code", "`second`", "<code"],
@@ -68,8 +59,6 @@ describe("AgentMarkdown hard breaks", () => {
     );
   });
 
-  // The line after a raw HTML <br> is not a continuation of the one before
-  // it, so only the newline it itself holds is dropped.
   it("keeps the line after a raw <br> that holds no newline of its own", () => {
     expect(render("first<br>second\nthird")).toContain(
       "<p>first<br/>second<br/>third</p>",

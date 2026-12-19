@@ -8,7 +8,6 @@ import type {
 const RESULT_MAX_CHARS = 12_000;
 const BATCH_RESULT_MAX_CHARS = 48_000;
 
-/** Freeze this turn's result before either conversation starts another turn. */
 type CompletionOptions = {
   requestId: string;
   sessionId: string;
@@ -72,7 +71,6 @@ export function vibeSessionCompletionMessage(
   ]);
 }
 
-/** One app turn containing the group's monitored outcomes. */
 function completionMessage(
   id: string,
   results: VibeSessionCompletionResult[],
@@ -85,7 +83,6 @@ function completionMessage(
       ? "cancelled"
       : "completed";
   const title = multiple ? `${results.length} session results` : first.title;
-  // Keep every session represented; inspect truncated reports with sessions.read.
   const budget = Math.floor(BATCH_RESULT_MAX_CHARS / results.length);
   const promptBudget = Math.min(2_000, Math.floor(budget / 4));
   const resultBudget = Math.min(RESULT_MAX_CHARS, Math.floor((budget * 3) / 4));
@@ -130,7 +127,6 @@ type CompletionBatch = {
   >;
 };
 
-/** Hold results until the launching turn ends and every monitored child settles. */
 export class VibeSessionCompletionBatches {
   private batches = new Map<string, CompletionBatch>();
   private deliveries = new Set<CompletionBatch>();
@@ -161,8 +157,6 @@ export class VibeSessionCompletionBatches {
       this.batches.set(key, batch);
     }
     let result = batch.results.get(requestId);
-    // A rejected submission can be retried with the same receipt before this
-    // launching turn ends. Wait for its new attempt, ignoring stale callbacks.
     if (!result || result.value) {
       result = { sessionId, accepted: !options.awaitAcceptance };
       batch.results.set(requestId, result);
@@ -177,14 +171,11 @@ export class VibeSessionCompletionBatches {
         this.release(key, group);
       },
       {
-        // A terminal event can arrive before the CLI knows whether a launch
-        // was accepted. Keep it pending until that decision is confirmed.
         accept: () => {
           if (group.results.get(requestId) !== entry) return;
           entry.accepted = true;
           this.release(key, group);
         },
-        // A rejected CLI launch was already reported in the calling turn.
         discard: () => {
           if (group.results.get(requestId) !== entry) return;
           group.results.delete(requestId);
@@ -194,7 +185,6 @@ export class VibeSessionCompletionBatches {
     );
   }
 
-  /** The calling Mono already knows the outcome of its own lifecycle command. */
   dismissSession(monoId: string, sessionId: string) {
     const groups = new Set([
       ...this.batches.values(),
@@ -224,7 +214,6 @@ export class VibeSessionCompletionBatches {
       )
     )
       return;
-    // Removing before delivery prevents reentrant or repeated callbacks from replaying it.
     if (this.batches.get(key) !== batch) return;
     this.batches.delete(key);
     const entries = [...batch.results.entries()];
@@ -249,7 +238,6 @@ export class VibeSessionCompletionBatches {
   }
 }
 
-/** Remove a session's report from a queued batch, including saved notifications. */
 function withoutSessionReport(
   message: QueuedMessage,
   sessionId: string,
@@ -259,7 +247,6 @@ function withoutSessionReport(
   if (!completion.sessionCount || completion.sessionCount === 1)
     return completion.sessionId === sessionId ? undefined : message;
 
-  // The bounded JSON payload is also the persisted source of a batch's reports.
   const separator = message.text.indexOf("\n\n");
   if (separator < 0) return message;
   try {
@@ -313,7 +300,6 @@ export function dismissQueuedVibeSessionCompletion(
   return changed ? { ...mono, queuedMessages } : mono;
 }
 
-/** Receipt IDs deduplicate both waiting notifications and already delivered ones. */
 export function enqueueVibeSessionCompletion(
   mono: Session,
   message: QueuedMessage,

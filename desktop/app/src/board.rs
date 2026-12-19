@@ -1,6 +1,3 @@
-//! Kanban board + attention derivation, mirroring the React board model
-//! (`src/features/board/model/board.ts`). One card per project session; the
-//! column and attention flags are derived from thread state, never stored.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +26,6 @@ impl Column {
         }
     }
 
-    /// Stable key used by per-column card ordering, matching the web board.
     pub fn id(self) -> &'static str {
         match self {
             Column::Draft => "draft",
@@ -89,7 +85,6 @@ pub struct BoardInput {
     pub last_activity_at: Option<u64>,
     pub worktree_removed: bool,
     pub latest_reply_preview: Option<String>,
-    /// Distinct pull requests the thread mentions, for the card's chip.
     pub pull_requests: usize,
 }
 
@@ -205,8 +200,6 @@ pub fn attention_cards(cards: &[BoardCard]) -> Vec<BoardCard> {
     out
 }
 
-/// Moves `id` to `to_index` inside `ids`, clamping the target. Unknown ids are
-/// returned unchanged; mirrors the web board's moveWithinColumn.
 pub fn move_within(ids: &[String], id: &str, to_index: usize) -> Vec<String> {
     let Some(from) = ids.iter().position(|value| value == id) else {
         return ids.to_vec();
@@ -223,9 +216,6 @@ fn activity_order(a: &BoardCard, b: &BoardCard) -> std::cmp::Ordering {
         .then_with(|| a.id.cmp(&b.id))
 }
 
-/// Applies a stored per-column order. Cards the order mentions come first in
-/// that order; everything else follows by recent activity, so a session the
-/// order has never seen still lands next to its peers.
 pub fn apply_order(cards: &[BoardCard], order: &[String]) -> Vec<BoardCard> {
     if order.is_empty() {
         let mut sorted = cards.to_vec();

@@ -136,7 +136,6 @@ it("keeps the color in a popover opened from its icon", async () => {
   act(() => face.click());
   const popover = document.querySelector('[aria-label="Color"]')!;
   expect(popover).not.toBeNull();
-  // Escape closes the popover first, then the dialog.
   escape();
   expect(document.querySelector('[aria-label="Color"]')).toBeNull();
   expect(onClose).not.toHaveBeenCalled();

@@ -119,11 +119,6 @@ function summarizeBlocks(blocks: readonly Block[] | undefined) {
   return { turns, totalTokens, totalCost };
 }
 
-/**
- * Evaluate a user-defined statusline template against the active session.
- * Empty tokens and adjacent separators (` · `, ` | `, ` / `, ` - `) collapse
- * cleanly so incomplete metadata never leaves trailing punctuation.
- */
 export function formatCustomStatusline(
   template: string,
   ctx: StatuslineContext,
@@ -161,8 +156,6 @@ export function formatCustomStatusline(
     return val.length > 0 ? val : EMPTY;
   });
 
-  // Only collapse separator punctuation adjacent to replaced empty tokens so
-  // hyphens/slashes inside model IDs, branch names, or paths stay intact.
   const SEP = "(?:·|\\||\\/|—|–|-)";
   let prev = "";
   while (output !== prev) {

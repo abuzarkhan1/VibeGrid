@@ -18,8 +18,6 @@ import "../../src/styles/index.css";
 saveTranscriptAnchor(false);
 saveTranscriptLayout("chat");
 
-// Settled plain text isolates layout during scrolling from streaming, image
-// loading and asynchronous syntax highlighting. Turns deliberately vary in size.
 const blocks: Block[] = Array.from({ length: 20 }, (_, index): Block[] => [
   {
     id: `user-${index}`,
@@ -37,7 +35,6 @@ const blocks: Block[] = Array.from({ length: 20 }, (_, index): Block[] => [
   },
 ]).flat();
 
-// Like the transcript pool, parking detaches the transcript from the page.
 const root = document.getElementById("root")!;
 const host = document.createElement("div");
 host.className = "contents";

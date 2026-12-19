@@ -8,9 +8,8 @@ use serde_json::Value;
 
 use crate::dirs_home;
 
-/// Skip huge blobs (reasoning dumps). Everything else is scanned newest-first
-/// until every requested id is found — Cursor writes many non-JSON rows that
-/// would push real tool-calls out of a small LIMIT window.
+// EXTERNAL(Cursor): Cursor writes large reasoning dumps and many non-JSON rows into its SQLite
+// `blobs` table, which would crowd out tool calls under a small `LIMIT`.
 const MAX_BLOB_BYTES: usize = 256 * 1024;
 
 static STORE_PATHS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
@@ -51,8 +50,8 @@ pub struct CursorSubagentStep {
     output: Option<String>,
 }
 
-/// Cursor's ACP transport omits child interaction updates. The child's own
-/// store identifies its parent and spawn call in meta[0].subagentInfo.
+// EXTERNAL(Cursor): Cursor's ACP transport omits child interaction updates; parent and
+// spawn-call links are only stored in the child SQLite store's `meta[0].subagentInfo`.
 #[tauri::command]
 pub async fn cursor_subagent_runs(
     session_id: String,
@@ -112,7 +111,6 @@ fn lookup_subagent_runs(
             let Some(info) = metadata.get("subagentInfo") else {
                 continue;
             };
-            // Never pair by creation order, description, or a shared workspace.
             if info.get("parentAgentId").and_then(Value::as_str) != Some(session_id) {
                 continue;
             }
@@ -168,7 +166,8 @@ fn read_cursor_metadata(connection: &Connection) -> Result<Value, String> {
     if raw.len() > 64 * 1024 {
         return Err("Cursor metadata is too large".into());
     }
-    // Current Cursor serializes the metadata JSON as hex; tolerate plain JSON.
+    // EXTERNAL(Cursor): Cursor serializes metadata JSON in its SQLite store as hex-encoded text
+    // while some entries may still be plain JSON.
     if raw.starts_with('{') {
         return serde_json::from_str(&raw).map_err(|e| e.to_string());
     }
@@ -187,7 +186,6 @@ fn read_subagent_steps(
     connection: &Connection,
     agent_id: &str,
 ) -> rusqlite::Result<(Option<String>, Vec<CursorSubagentStep>, Option<String>)> {
-    // Filter before reading bytes: stores also contain large binary snapshots.
     let mut statement = connection.prepare(
         "SELECT id, data FROM blobs WHERE length(data) <= ?1 AND substr(data, 1, 1) = x'7b' ORDER BY rowid DESC LIMIT 600",
     )?;
@@ -318,10 +316,8 @@ fn cap_text(value: &str, limit: usize) -> String {
     value.chars().take(limit).collect()
 }
 
-/// Recover tool arguments that Cursor currently omits from its ACP events.
-///
-/// Cursor persists the complete call in a per-session SQLite store before
-/// sending the corresponding result. VibeGrid only opens that store read-only.
+// EXTERNAL(Cursor): Cursor omits tool arguments from ACP events but persists the complete call
+// in its per-session SQLite store before emitting the corresponding result.
 #[tauri::command]
 pub async fn cursor_tool_calls(
     session_id: String,
@@ -348,7 +344,8 @@ fn validate_id(value: &str, label: &str) -> Result<(), String> {
     if trimmed.is_empty() || trimmed.len() > 240 {
         return Err(format!("Invalid {label} id"));
     }
-    // Cursor composites ACP ids as `call-…\nfc_…`. Reject path-like junk only.
+    // EXTERNAL(Cursor): Cursor's composite ACP tool call IDs contain an embedded newline
+    // (`call-...\nfc_...`), so validation cannot reject all control characters.
     if trimmed.bytes().any(|byte| matches!(byte, b'/' | b'\\' | 0)) {
         return Err(format!("Invalid {label} id"));
     }
@@ -420,11 +417,10 @@ fn open_cursor_store(path: &Path) -> Result<Connection, String> {
     let mut wal = path.as_os_str().to_os_string();
     wal.push("-wal");
     if Path::new(&wal).exists() {
-        // Live WAL files must stay visible. Never use immutable for a live store.
         return Connection::open_with_flags(path, flags).map_err(|e| e.to_string());
     }
-    // A checkpointed WAL-mode database otherwise tries to create a new -shm
-    // file even on a read-only connection. No sidecars are needed to read it.
+    // EXTERNAL(SQLite): A checkpointed WAL-mode database attempts to create a -shm file even on
+    // a read-only connection unless opened immutable.
     let name = path
         .to_str()
         .ok_or("Invalid Cursor store path")?
@@ -486,7 +482,6 @@ fn lookup_tool_calls(
                 continue;
             };
             found.push(CursorToolCall {
-                // Return the ACP id the client asked for so the JS map lookup hits.
                 tool_call_id: requested.to_owned(),
                 tool_name: tool_name.to_owned(),
                 args: args.clone(),
@@ -500,7 +495,8 @@ fn lookup_tool_calls(
     Ok(found)
 }
 
-/// Cursor stores `call-<uuid>-N\nfc_<uuid>_N`. ACP often sends only one half.
+// EXTERNAL(Cursor): Cursor stores composite `call-<uuid>-N\nfc_<uuid>_N` IDs in SQLite while
+// ACP events often send only one half.
 fn ids_match(stored: &str, wanted: &str) -> bool {
     if stored == wanted {
         return true;

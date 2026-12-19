@@ -13,7 +13,6 @@ async function openEditor(page: Page) {
       }),
     )
     .toBe(true);
-  // Let the initial render tick commit settle before counting commits.
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {
@@ -59,7 +58,6 @@ test("drags a frame without React commits per pointer move", async ({ page }) =>
   const start = { x: box.x + box.width - 15, y: box.y + box.height - 15 };
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  // Selection commit happens on pointerdown.
   await expect(page.locator('[data-canvas-frame-selected=""]')).toHaveCount(1);
   const beforeMoves = await commits(page);
   for (let index = 1; index <= 10; index += 1) {
@@ -153,7 +151,6 @@ test("draws a rectangle layer and creates a frame with the drawing tools", async
   });
   expect(editCall).toMatchObject({ op: "insert_layers" });
 
-  // Frame tool draws a new frame on empty canvas.
   await page.locator('[data-canvas-tool="frame"]').click();
   const viewport = await page.locator("[data-canvas-viewport]").boundingBox();
   if (!viewport) throw new Error("missing viewport");
@@ -207,8 +204,6 @@ test("rotates a layer with the rotation handle without commits while dragging", 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   const beforeMoves = await commits(page);
-  // Shift snaps the rotation to 15° steps; moving the pointer from above the
-  // layer to its right side rotates it exactly 90° clockwise.
   await page.keyboard.down("Shift");
   for (let index = 1; index <= 8; index += 1) {
     const angle = -Math.PI / 2 + (Math.PI / 2) * (index / 8);
@@ -255,7 +250,6 @@ test("rotates a layer with the rotation handle without commits while dragging", 
     layerId: "card",
     styles: { transform: "rotate(90deg)" },
   });
-  // The selection overlay follows the committed rotation.
   await expect(page.locator('[data-canvas-layer-box="card"]')).toHaveAttribute(
     "style",
     /rotate\(90deg\)/,
@@ -273,7 +267,6 @@ test("marquee selects every frame it touches", async ({ page }) => {
     8,
   );
   await expect(page.locator("[data-canvas-frame-selected]")).toHaveCount(2);
-  // Clicking empty canvas clears the selection.
   await page.mouse.click(viewport.x + viewport.width - 40, viewport.y + 400);
   await expect(page.locator("[data-canvas-frame-selected]")).toHaveCount(0);
 });
@@ -300,7 +293,6 @@ test("drags flex padding and gap handles on the canvas", async ({ page }) => {
   await expect(page.locator("[data-canvas-spacing]")).toHaveCount(5);
   await expect(page.locator('[data-canvas-spacing="gap"]')).toBeVisible();
 
-  // Drag the gap handle right by 10px: column-gap grows from 0 to 10.
   const gap = page.locator('[data-canvas-spacing="gap"]');
   const gapBox = await gap.boundingBox();
   if (!gapBox) throw new Error("missing gap handle");
@@ -327,7 +319,6 @@ test("drags flex padding and gap handles on the canvas", async ({ page }) => {
   await page.mouse.up();
   await expect.poll(() => cardStyle(page)).toContain("column-gap: 10px");
 
-  // Drag the left padding handle 4px outward: the shorthand expands to longhands.
   const pad = page.locator('[data-canvas-spacing="padding-left"]');
   const padBox = await pad.boundingBox();
   if (!padBox) throw new Error("missing padding handle");
@@ -363,7 +354,6 @@ test("double-clicking a resize handle fits or fills the layer", async ({ page })
   await expect.poll(() => cardStyle(page)).toContain("width: fit-content");
   expect(await cardStyle(page)).not.toContain("height: fit-content");
 
-  // Alt double-click on a corner fills both axes of the parent.
   const se = page.locator(
     '[data-canvas-handle="se"][data-canvas-handle-layer="card"]',
   );

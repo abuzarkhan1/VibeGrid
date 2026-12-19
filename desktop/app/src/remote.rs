@@ -1,6 +1,3 @@
-//! Remote host connections. The renderer receives machine metadata, never the
-//! saved bearer credential. Credentials live in the OS keyring, not the store
-//! file. Workspace requests never fall back to local calls.
 pub mod attachments;
 pub mod capabilities;
 pub mod defaults;
@@ -24,8 +21,6 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// Where a machine's bearer credential lives. The connection store file holds
-/// only metadata; tokens belong to the OS keyring, keyed by machine id.
 pub trait MachineTokens: Send + Sync {
     fn get(&self, machine_id: &str) -> Result<Option<String>, String>;
     fn set(&self, machine_id: &str, token: &str) -> Result<(), String>;
@@ -68,7 +63,6 @@ impl MachineTokens for KeyringMachineTokens {
     }
 }
 
-/// Process-local credentials, for tests and hosts without an OS keyring.
 #[derive(Clone, Default)]
 pub struct MemoryTokens {
     tokens: Arc<Mutex<HashMap<String, String>>>,
@@ -105,24 +99,15 @@ pub struct Connections {
     data_dir: PathBuf,
     store: Mutex<()>,
     tokens: Box<dyn MachineTokens>,
-    /// Device keys, kept apart from credentials so a re-pair or a rotation does
-    /// not have to touch the key that proves which device is asking.
     device_keys: Box<dyn device_key::DeviceKeys>,
-    /// Short-lived credentials, held in memory only and only once a host has
-    /// asked for one.
     sessions: session::SessionCache,
     tunnels: Tunnels,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
-    /// Per-machine link state, so a dropped tunnel is revived instead of
-    /// reported, and the host can show what happened.
     health: reconnect::Monitor,
-    /// Revive a dropped link without asking. The host sets this from the user's
-    /// preference; on by default, since the alternative is a dead session.
     auto_reconnect: std::sync::atomic::AtomicBool,
 }
 
 impl Connections {
-    /// Uses the same connection store as the Tauri desktop.
     pub fn new(data_dir: impl AsRef<Path>) -> Self {
         Self::with_parts(
             data_dir,
@@ -131,8 +116,6 @@ impl Connections {
         )
     }
 
-    /// Credentials come from `tokens` instead of the OS keyring. Device keys stay
-    /// in memory too: a test must never write to the real keychain.
     pub fn with_tokens(data_dir: impl AsRef<Path>, tokens: Box<dyn MachineTokens>) -> Self {
         Self::with_parts(
             data_dir,
@@ -159,7 +142,6 @@ impl Connections {
         }
     }
 
-    /// Turn automatic revival of a dropped link on or off.
     pub fn set_auto_reconnect(&self, on: bool) {
         self.auto_reconnect
             .store(on, std::sync::atomic::Ordering::Relaxed);
@@ -168,7 +150,6 @@ impl Connections {
         self.auto_reconnect
             .load(std::sync::atomic::Ordering::Relaxed)
     }
-    /// Every machine with a recorded link state, for the hosts' status dots.
     pub fn health(&self) -> HashMap<String, reconnect::MachineHealth> {
         self.health.all()
     }
@@ -221,7 +202,6 @@ impl Drop for Connections {
 
 static DEFAULT_CONNECTIONS: OnceLock<RwLock<Option<Arc<Connections>>>> = OnceLock::new();
 
-/// Installs the shared transport used by path-based workspace services.
 pub fn set_default_connections(connections: Arc<Connections>) {
     let slot = DEFAULT_CONNECTIONS.get_or_init(|| RwLock::new(None));
     *slot
@@ -246,7 +226,6 @@ pub struct RemotePath {
     pub host_path: String,
 }
 
-/// Qualifies a host path without losing Windows drive letters or UNC roots.
 pub fn remote_path(environment_id: &str, host_path: &str) -> String {
     let path = host_path.replace('\\', "/");
     let path = if path.starts_with("//") {
@@ -278,8 +257,6 @@ pub fn parse_remote_path(path: &str) -> Option<RemotePath> {
     })
 }
 
-/// How this desktop reaches the host. Only labeling changes: every kind uses
-/// the same bearer credential and RPC allowlist.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum MachineKind {
@@ -296,8 +273,6 @@ struct StoredMachine {
     name: String,
     endpoint: String,
     environment_id: String,
-    /// In memory only; persisted through [`MachineTokens`]. Older builds
-    /// wrote it here, so it is still read for migration.
     #[serde(default, skip_serializing)]
     token: String,
     #[serde(default)]
@@ -317,38 +292,23 @@ pub struct Machine {
     pub ssh: Option<SshTarget>,
 }
 
-/// Another computer's allowed devices, as this desktop reads them. Nothing here
-/// is a credential: a token never leaves the host.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteDevice {
     pub id: String,
     pub name: String,
-    /// Whether this device proves itself with a key, rather than its credential
-    /// alone.
     pub has_key: bool,
-    /// The key's fingerprint, short enough to compare by eye with the desktop
-    /// that holds it: this is how a person tells their own key from one that
-    /// appeared without them.
     pub key_id: Option<String>,
-    /// When the key was bound, in ms since the Unix epoch. Zero when it never
-    /// was.
     pub key_added: i64,
-    /// When it last made a request, in milliseconds since the Unix epoch. Zero
-    /// means it has never been seen.
     pub last_used: i64,
-    /// The device this desktop is using right now.
     pub current: bool,
 }
 
 impl RemoteDevice {
-    /// When it was last seen, in the words both shells show. Resolved to the
-    /// minute: the point is to recognise a device, not to audit it.
     pub fn last_used_label(&self, now_ms: i64) -> String {
         if self.last_used <= 0 {
             return "Never used".into();
         }
-        // A host clock ahead of ours should read as recent, not as the future.
         let minutes = ((now_ms - self.last_used).max(0)) / 60_000;
         match minutes {
             0 => "Just now".into(),
@@ -376,8 +336,6 @@ impl RemoteDevice {
 }
 
 impl RemoteDevice {
-    /// When the key was bound, in the words both shells show. Empty when the
-    /// device has never bound one.
     pub fn key_added_label(&self, now_ms: i64) -> String {
         if self.key_added <= 0 {
             return String::new();
@@ -447,9 +405,6 @@ fn endpoint(value: &str) -> Result<String, String> {
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
-/// Loads machine metadata and joins each row with its stored credential.
-/// A token found in an older store file moves into `tokens` and the file is
-/// rewritten without it, so plaintext credentials do not survive one read.
 fn read(path: &Path, tokens: &dyn MachineTokens) -> Result<Vec<StoredMachine>, String> {
     let mut machines: Vec<StoredMachine> = match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -497,13 +452,8 @@ fn write(path: &Path, machines: &[StoredMachine]) -> Result<(), String> {
     result
 }
 
-/// Hosts split large session syncs into pieces below this cap
-/// (`host/sync-transfer.ts`), so it bounds memory without limiting transcripts.
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// How one call travels: whether a resend is safe, the id a repeat carries, and
-/// the key that proves the device. Grouped so a request's transport inputs read
-/// as one decision rather than four positional arguments.
 struct Call<'a> {
     retry: crate::remote::retry::Retry,
     request_id: Option<&'a str>,
@@ -511,7 +461,6 @@ struct Call<'a> {
 }
 
 impl<'a> Call<'a> {
-    /// A read: resending it changes nothing.
     fn read() -> Self {
         Self {
             retry: crate::remote::retry::Retry::Idempotent,
@@ -521,7 +470,6 @@ impl<'a> Call<'a> {
     }
 }
 
-/// One attempt, classified. The retry loop below owns how many times this runs.
 fn rpc_once(
     endpoint: &str,
     token: &str,
@@ -538,8 +486,6 @@ fn rpc_once(
         .build();
     let mut payload = json!({ "version": 1, "environmentId": environment_id, "method": method, "params": params });
     if let Some(request_id) = call.request_id {
-        // The host replays the first answer for a repeated id, so a request
-        // whose answer was lost is resent without a second effect.
         payload["requestId"] = json!(request_id);
     }
     let body = payload.to_string();
@@ -548,8 +494,6 @@ fn rpc_once(
         .set("Authorization", &format!("Bearer {token}"))
         .set("Content-Type", "application/json");
     if let (Some(key), Some(environment_id)) = (call.key, environment_id) {
-        // The proof signs the exact bytes this attempt sends, so a body edited
-        // on the way is a body the host will refuse.
         request = request.set(
             "X-VibeGrid-Proof",
             &proof_header(key, method, &body, environment_id),
@@ -567,8 +511,6 @@ fn rpc_once(
         }
     };
     let status = response.status();
-    // Read the edge's identity before consuming the response for its body: a
-    // challenge page is only distinguishable from a host refusal by these.
     let edge = EdgeHeaders::new(
         response.header("cf-mitigated"),
         response.header("cf-ray"),
@@ -589,7 +531,6 @@ fn rpc_once(
     }
     let body = String::from_utf8_lossy(&bytes);
     if let Some(mut failure) = classify(status, &edge, &body) {
-        // The edge states its own wait; keep it when it does.
         if let RemoteFailure::RateLimited { retry_after: wait } = &mut failure {
             if wait.is_none() {
                 *wait = retry_after;
@@ -607,9 +548,6 @@ fn rpc_once(
     value.get("result").cloned().ok_or(RemoteFailure::Malformed)
 }
 
-/// Send one request, retrying only when the classification says a retry can
-/// help. An edge challenge or a rate-limit answer is retried with a bounded
-/// backoff; everything else surfaces its own message on the first try.
 fn rpc(
     endpoint: &str,
     token: &str,
@@ -631,8 +569,6 @@ fn rpc(
             call,
         ) {
             Ok(value) => return Ok(value),
-            // A failure the edge caused says nothing about whether the host saw
-            // the request, so it may only be resent when a resend is harmless.
             Err(failure)
                 if failure.retryable()
                     && call.retry.resendable()
@@ -640,15 +576,11 @@ fn rpc(
             {
                 std::thread::sleep(edge_backoff(attempt));
             }
-            // The category travels with the message: a rejected credential is
-            // answered by opening a session, not by giving up.
             Err(failure) => return Err((failure.clone(), failure.message())),
         }
     }
 }
 
-// Only a refused connection proves the local forwarding listener is gone.
-// A slow request or an interrupted response says nothing about SSH health.
 fn connection_refused(error: &ureq::Transport) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(error) = source {
@@ -664,15 +596,11 @@ fn connection_refused(error: &ureq::Transport) -> bool {
 }
 
 impl Connections {
-    /// The key that proves this device, for one machine. `None` when the machine
-    /// predates proofs or its key cannot be read: a request then carries no
-    /// proof, and the host decides what that means for that device.
     fn device_key(&self, machine_id: &str) -> Option<device_key::DeviceKey> {
         let secret = self.device_keys.get(machine_id).ok().flatten()?;
         device_key::DeviceKey::from_secret(&secret).ok()
     }
 
-    /// The key for a machine, generating and storing one on first use.
     fn ensure_device_key(&self, machine_id: &str) -> Result<device_key::DeviceKey, String> {
         if let Some(key) = self.device_key(machine_id) {
             return Ok(key);
@@ -703,10 +631,6 @@ impl Connections {
         {
             return Err("Enter the device token issued by vibegrid-host pair".into());
         }
-        // A machine this desktop already knows may still hold this device's key
-        // and may have opted into session credentials, so re-adding it has to
-        // present both. Its stored identity is what makes that possible before
-        // the host has answered anything.
         let remembered = {
             let _guard = self
                 .store
@@ -739,9 +663,6 @@ impl Connections {
         let (descriptor, session) = match describe(&token, environment) {
             Ok(descriptor) => (descriptor, None),
             Err((failure, message)) => {
-                // A host that has stopped taking the long-lived credential, or
-                // one that wants a session before anything else, is answered by
-                // opening a session with the credential this desktop holds.
                 if !matches!(
                     failure,
                     crate::remote::failure::RemoteFailure::Unauthorized { .. }
@@ -815,14 +736,8 @@ impl Connections {
         write(&path, &machines)?;
         drop(_guard);
         if let Some(credential) = session {
-            // The credential was opened before this machine had a row here; it
-            // is the one every later request on this connection will use.
             self.sessions.put(&machine.id, credential);
         }
-        // A token pasted in by hand is the one pairing path with no code to
-        // prove, so this device offers its key and the host binds the credential
-        // to it. A host that predates proofs does not advertise that it checks
-        // one, and is left exactly as it was.
         let proves = descriptor
             .get("capabilities")
             .and_then(Value::as_array)
@@ -837,9 +752,6 @@ impl Connections {
         Ok(machine.public())
     }
 
-    /// Bind this device's key to an existing credential. Best effort: a host
-    /// without the capability, or a refused enrolment, leaves the connection as
-    /// it was rather than failing it.
     fn enrol_device_key(&self, machine_id: &str) {
         let Ok(key) = self.ensure_device_key(machine_id) else {
             return;
@@ -851,8 +763,6 @@ impl Connections {
         );
     }
 
-    /// Pairs through a hostname published by a Cloudflare tunnel. The host
-    /// issues the device credential in exchange for a single-use code.
     pub fn pair_tunnel(
         &self,
         name: String,
@@ -875,8 +785,6 @@ impl Connections {
         } else {
             trimmed.clone()
         };
-        // The pairing call is the one place the host can learn this device's key
-        // before it issues a credential, so the key is generated here and sent.
         let device_key = device_key::DeviceKey::generate();
         let paired =
             tunnel::exchange_with_key(&endpoint, &device_name, &code, Some(device_key.public()))?;
@@ -913,11 +821,6 @@ impl Connections {
             kind: MachineKind::Tunnel,
             ssh: None,
         };
-        // Pairing issues a *new* device credential, so the old one would stay
-        // valid on the host with nobody holding it — an orphan row in the device
-        // list that only a manual revoke clears. It is revoked with the
-        // credential that still owns it, best effort: pairing has already
-        // succeeded, so a host that is slow to answer must not undo it.
         if let Some((old_id, old_token)) = previous {
             if old_id != machine.id || old_token != machine.token {
                 let key = self.device_key(&old_id);
@@ -947,7 +850,6 @@ impl Connections {
         Ok(machine.public())
     }
 
-    /// The devices allowed to reach one machine.
     pub fn devices(&self, machine_id: &str) -> Result<Vec<RemoteDevice>, String> {
         let result = self.request(machine_id, "devices.list", json!({}))?;
         let entries = result
@@ -979,8 +881,6 @@ impl Connections {
             .collect())
     }
 
-    /// Revokes one device's access to a machine. This asks the host, so it needs
-    /// the machine to be reachable; nothing here is decided locally.
     pub fn revoke_device(&self, machine_id: &str, device_id: &str) -> Result<bool, String> {
         let result = self.request(
             machine_id,
@@ -1010,9 +910,6 @@ impl Connections {
         Ok(())
     }
 
-    /// Record a link failure and decide whether to try again. `Some(wait)` when
-    /// the caller should sleep and retry, `None` when the machine is out of
-    /// revivals (already marked offline) or the user turned revival off.
     fn revive(&self, machine: &str, error: &str) -> Option<std::time::Duration> {
         if !self.auto_reconnect() {
             self.health.note_offline(machine, error);
@@ -1022,10 +919,6 @@ impl Connections {
         Some(reconnect::backoff(attempt))
     }
 
-    /// The connection record a remote path belongs to. A `remote://` key names
-    /// the environment, but a request is addressed to the connection, so the two
-    /// are not interchangeable: asking for a machine by environment id finds
-    /// nothing and fails as "no longer connected".
     pub fn machine_id_for_environment(&self, environment_id: &str) -> Result<String, String> {
         let _guard = self
             .store
@@ -1057,8 +950,6 @@ impl Connections {
         if !supported_remote_method(method) {
             return Err("Unsupported remote operation".into());
         }
-        // Decided once per call: a request id is minted before the first attempt
-        // so a retry is the same request, not a second one.
         let retry = crate::remote::retry::policy_for(method, &params);
         let request_id = retry
             .needs_request_id()
@@ -1076,7 +967,6 @@ impl Connections {
         if machine.token.is_empty() {
             return Err("The machine credential is missing. Add this machine again.".into());
         }
-        // One key per call, so every attempt proves the same device.
         let key = self.device_key(&machine.id);
         let attempt = Attempt {
             method,
@@ -1085,8 +975,6 @@ impl Connections {
             request_id: request_id.as_deref(),
             key: key.as_ref(),
         };
-        // A session credential is used when one is held; the device credential
-        // otherwise. A host that has never asked for a session costs nothing.
         let mut session = self.sessions.get(&machine.id, now_millis());
         let mut renewed = false;
         let result = loop {
@@ -1097,11 +985,6 @@ impl Connections {
             match self.send(&machine, credential, &attempt) {
                 Ok(value) => break Ok(value),
                 Err((failure, message)) => {
-                    // A rejected credential is answered by opening a session,
-                    // once. A rejection happens before the host dispatches
-                    // anything, so resending is safe even for a change that may
-                    // not be resent. A credential that is simply wrong opens
-                    // nothing and reports what the host said.
                     if !renewed
                         && matches!(
                             failure,
@@ -1129,9 +1012,6 @@ impl Connections {
         Ok(result)
     }
 
-    /// Ask the host for a session credential with the device's own. `None` when
-    /// the host does not offer them, which leaves the device credential in use:
-    /// an older host is never made to fail because of this.
     fn open_session(
         &self,
         machine: &StoredMachine,
@@ -1146,8 +1026,6 @@ impl Connections {
                 params: &params,
                 retry: crate::remote::retry::Retry::Idempotent,
                 request_id: None,
-                // The proof still has to be signed: the host checks it before it
-                // decides which credential was presented.
                 key: attempt.key,
             },
         );
@@ -1160,9 +1038,6 @@ impl Connections {
         credential
     }
 
-    /// One call on one credential. Owns the tunnel lease, the resend decision and
-    /// the health bookkeeping, so `request` can change the credential between two
-    /// attempts without repeating any of it.
     fn send(
         &self,
         machine: &StoredMachine,
@@ -1170,24 +1045,19 @@ impl Connections {
         attempt: &Attempt<'_>,
     ) -> Result<Value, (crate::remote::failure::RemoteFailure, String)> {
         use crate::remote::failure::RemoteFailure;
-        // Each attempt asks for a fresh lease: a revival replaces the dead
-        // tunnel, so the endpoint cannot be taken once and reused.
         loop {
             let tunnel_lease = match machine.ssh.as_ref() {
                 Some(target) => match self.tunnels.endpoint(&machine.id, target) {
                     Ok(lease) => Some(lease),
-                    Err(error) => {
-                        // The tunnel itself would not come up.
-                        match self.revive(&machine.id, &error) {
-                            Some(wait) => {
-                                std::thread::sleep(wait);
-                                continue;
-                            }
-                            None => {
-                                return Err((RemoteFailure::Unreachable, error));
-                            }
+                    Err(error) => match self.revive(&machine.id, &error) {
+                        Some(wait) => {
+                            std::thread::sleep(wait);
+                            continue;
                         }
-                    }
+                        None => {
+                            return Err((RemoteFailure::Unreachable, error));
+                        }
+                    },
                 },
                 None => None,
             };
@@ -1214,22 +1084,13 @@ impl Connections {
                 }
                 Err((failure, message)) => {
                     let rejected = matches!(failure, RemoteFailure::Unauthorized { .. });
-                    // A request that changes something and cannot be tied to the
-                    // host's own record of it is not sent twice: the answer that
-                    // was lost may already have been an effect. A rejected
-                    // credential is the exception — the host refused it before
-                    // dispatching anything.
                     if !attempt.retry.resendable() && !rejected {
                         return Err((failure, unknown_outcome(attempt.method, &message)));
                     }
-                    // A dead link is the only failure worth reviving; a rejected
-                    // credential or a host error would answer the same twice.
                     if !reconnect::revivable(&message) {
                         if let Some(lease) = &tunnel_lease {
                             self.tunnels.invalidate(&machine.id, lease);
                         }
-                        // A rejected credential says nothing about the machine's
-                        // health: the caller may renew and succeed.
                         if !rejected {
                             self.health.note_offline(&machine.id, &message);
                         }
@@ -1248,8 +1109,6 @@ impl Connections {
     }
 }
 
-/// One call's stable inputs, reused across the attempts that may change its
-/// credential.
 struct Attempt<'a> {
     method: &'a str,
     params: &'a Value,
@@ -1265,10 +1124,8 @@ fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-/// The header that carries a device's proof for one request.
 pub const PROOF_HEADER: &str = "X-VibeGrid-Proof";
 
-/// Sign one request for the wire: base64url of `{iat, jti, sig}`.
 fn proof_header(
     key: &device_key::DeviceKey,
     method: &str,
@@ -1291,8 +1148,6 @@ fn now_seconds() -> i64 {
         .unwrap_or(0)
 }
 
-/// What to say when a change may or may not have happened. Claiming it failed
-/// is how a user repeats work the host already did.
 fn unknown_outcome(method: &str, error: &str) -> String {
     format!(
         "{error} VibeGrid could not confirm whether {method} reached this computer. Check the result before trying again."
@@ -1585,7 +1440,6 @@ mod tests {
     struct ReceivedRequest {
         headers: String,
         payload: Value,
-        /// The exact bytes sent, which is what a device proof signs.
         body: String,
     }
 
@@ -1636,7 +1490,6 @@ mod tests {
         (endpoint, receiver, server)
     }
 
-    /// A host whose answers are scripted as (status, body) pairs.
     fn status_host_fixture(
         responses: Vec<(u16, Value)>,
     ) -> (
@@ -1692,8 +1545,6 @@ mod tests {
                 200,
                 json!({"result": {"protocolVersion": 1, "environmentId": "env"}}),
             ),
-            // The first attempt is refused for volume — the kind of failure that
-            // says nothing about whether the host saw the request.
             (429, json!({"error": "Too many requests"})),
             (200, json!({"result": {"ok": true}})),
             (200, json!({"result": []})),
@@ -1718,14 +1569,11 @@ mod tests {
         let read = requests.recv().unwrap().payload;
         server.join().unwrap();
         assert!(describe.get("requestId").is_none());
-        // A change is one request id across both attempts.
         assert_eq!(first["requestId"], second["requestId"]);
         assert_eq!(first["requestId"].as_str().unwrap().len(), 36);
-        // A read needs none: replaying it changes nothing.
         assert!(read.get("requestId").is_none());
     }
 
-    /// The header a proof travels in, read back out of the raw request text.
     fn proof_of(request: &ReceivedRequest) -> Option<device_key::DeviceProof> {
         use base64::Engine;
         let header = request
@@ -1753,8 +1601,6 @@ mod tests {
                 json!({"result": {
                     "protocolVersion": 1,
                     "environmentId": "env",
-                    // A host that checks a proof says so, which is what makes
-                    // the device offer a key at all.
                     "capabilities": [capabilities::DEVICE_PROOF],
                 }}),
             ),
@@ -1775,10 +1621,7 @@ mod tests {
         let read = requests.recv().unwrap();
         server.join().unwrap();
 
-        // Nothing to prove before the host has a key for this device.
         assert!(proof_of(&describe).is_none());
-        // The credential is bound to a key as soon as one exists, and every
-        // request from then on carries a proof over the bytes it sends.
         assert_eq!(
             enrol.payload["method"], "devices.registerKey",
             "the key is offered before it is used"
@@ -1797,7 +1640,6 @@ mod tests {
             )
             .unwrap();
         }
-        // Each request is its own proof: nothing is replayable.
         assert_ne!(proof_of(&enrol).unwrap().jti, proof_of(&read).unwrap().jti);
         assert_eq!(proof_of(&read).unwrap().jti.len(), 36);
     }
@@ -1816,8 +1658,6 @@ mod tests {
                     "capabilities": [capabilities::SESSION_CREDENTIAL],
                 }}),
             ),
-            // The host has stopped taking the long-lived credential for anything
-            // but opening a session.
             (
                 401,
                 json!({"error": "This desktop must use a session credential."}),
@@ -1838,8 +1678,6 @@ mod tests {
             .unwrap();
         let machine = connections.list().unwrap()[0].clone();
 
-        // A change, which may not be resent: the refusal is the one failure that
-        // proves nothing happened, so it is answered rather than reported.
         connections
             .request(&machine.id, "files.create", json!({"path": "/tmp/a.txt"}))
             .unwrap();
@@ -1856,13 +1694,10 @@ mod tests {
 
         assert_eq!(refused.payload["method"], "files.create");
         assert_eq!(opened.payload["method"], "session.open");
-        // The retry is the same request under the new credential, not a second
-        // one: the id minted for the call survives the refresh.
         assert_eq!(retried.payload["method"], "files.create");
         assert_eq!(refused.payload["requestId"], retried.payload["requestId"]);
         assert!(refused.headers.contains(&"a".repeat(43)));
         assert!(retried.headers.contains(&session_token));
-        // The next call needs no handshake at all: the session is held.
         assert_eq!(read.payload["method"], "files.list");
         assert!(read.headers.contains(&session_token));
     }
@@ -1872,8 +1707,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let session_token = "r".repeat(43);
         let (endpoint, requests, server) = status_host_fixture(vec![
-            // The first handshake is refused: this device has opted into
-            // session credentials, and its long-lived one no longer describes.
             (
                 401,
                 json!({"error": "This desktop must use a session credential."}),
@@ -1892,8 +1725,6 @@ mod tests {
             (200, json!({"result": []})),
         ]);
         let connections = Connections::with_tokens(dir.path(), Box::new(MemoryTokens::default()));
-        // Adding the machine again must not dead-end at "the host rejected this
-        // machine's credential", which would send the user round the same loop.
         let machine = connections
             .connect(String::new(), endpoint, "a".repeat(43))
             .unwrap();
@@ -1909,8 +1740,6 @@ mod tests {
         assert_eq!(refused.payload["method"], "environment.describe");
         assert_eq!(opened.payload["method"], "session.open");
         assert_eq!(described.payload["method"], "environment.describe");
-        // The connection keeps the session it opened, so the first real request
-        // does not spend another refusal to discover it.
         assert!(described.headers.contains(&session_token));
         assert!(read.headers.contains(&session_token));
     }
@@ -1926,7 +1755,6 @@ mod tests {
         .unwrap();
         use crate::remote::device_key::DeviceKeys;
         let device_keys = device_key::MemoryDeviceKeys::default();
-        // A key this desktop already bound on that host.
         device_keys
             .set(
                 "old",
@@ -1954,8 +1782,6 @@ mod tests {
             .unwrap();
         let describe = requests.recv().unwrap();
         server.join().unwrap();
-        // The proof is signed for the host this desktop remembered, which is the
-        // only identity it can know before the host has answered anything.
         let proof = proof_of(&describe).expect("a known device proves the handshake");
         let key = connections.device_key("old").unwrap();
         device_key::verify_proof(
@@ -1972,9 +1798,6 @@ mod tests {
     #[test]
     fn a_host_that_does_not_check_a_proof_is_left_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
-        // The old host advertises no capabilities at all, and has no
-        // `devices.registerKey`: offering a key would be a failed request that
-        // the health monitor counts against a perfectly healthy machine.
         let (endpoint, requests, server) = status_host_fixture(vec![
             (
                 200,
@@ -2001,10 +1824,6 @@ mod tests {
 
     #[test]
     fn the_committed_proof_is_one_this_desktop_signed_and_this_host_accepts() {
-        // `host/testdata/device-proof.json` holds a request this desktop signed.
-        // The host's verifier is asserted against the same file, so the two
-        // canonical strings — the one signed here and the one rebuilt there —
-        // cannot drift apart without one of the two tests failing.
         let fixture: Value = serde_json::from_slice(
             &std::fs::read(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -2023,8 +1842,6 @@ mod tests {
 
         assert_eq!(jwk.thumbprint(), fixture["jkt"].as_str().unwrap());
         device_key::verify_proof(&jwk, method, body, environment, &proof, proof.iat).unwrap();
-        // A body that changed after signing is still refused, which is what the
-        // signature is for.
         assert!(device_key::verify_proof(
             &jwk,
             method,
@@ -2036,11 +1853,6 @@ mod tests {
         .is_err());
     }
 
-    /// The real thing: this client against a real host, over the real wire.
-    ///
-    /// Every other test here fakes one side. `scripts/test-remote-e2e.py` starts
-    /// the packaged host on loopback, pairs a device through the host's own CLI,
-    /// and runs this. It is ignored by default because it needs a built host.
     #[test]
     #[ignore = "needs a built host: python3 scripts/test-remote-e2e.py"]
     fn e2e_against_a_real_host() {
@@ -2055,8 +1867,6 @@ mod tests {
         let machine = connections
             .connect("E2E laptop".into(), url, token)
             .unwrap();
-        // The handshake carries a proof signed for this host's identity, and the
-        // host verified it before answering.
         let descriptor = connections
             .request(&machine.id, "environment.describe", json!({}))
             .unwrap();
@@ -2065,24 +1875,17 @@ mod tests {
             Some(machine.environment_id.as_str())
         );
 
-        // Reads the real host answers without any project on it.
         let projects = connections
             .request(&machine.id, "projects.list", json!({}))
             .unwrap();
         assert!(projects.is_array(), "projects.list: {projects}");
 
-        // A paired device is one this client holds the key for, as the *host*
-        // sees it: same fingerprint, same "proves itself" answer.
         let devices = connections.devices(&machine.id).unwrap();
         assert_eq!(devices.len(), 1, "{devices:?}");
         assert!(devices[0].has_key, "{devices:?}");
         assert!(devices[0].current, "{devices:?}");
         assert!(devices[0].key_id.is_some(), "{devices:?}");
 
-        // Session credentials, over the real wire: the host issues one, and from
-        // then on refuses the long-lived credential for anything but another
-        // session. The next request therefore costs a refusal and a renewal
-        // inside this client, and still answers.
         let session = connections
             .request(&machine.id, "session.open", json!({}))
             .unwrap();
@@ -2095,8 +1898,6 @@ mod tests {
             Some(machine.environment_id.as_str())
         );
 
-        // And the revocation a desktop asks for itself, with whichever
-        // credential it is using — the short-lived one by now.
         assert!(connections
             .revoke_device(&machine.id, &devices[0].id)
             .unwrap_or_else(|error| panic!("revoke failed: {error}")));
@@ -2108,8 +1909,6 @@ mod tests {
         let path = dir.path().join("remote-machines.json");
         std::fs::write(&path, r#"[{"id":"old","name":"server","endpoint":"https://host.example","environmentId":"env","token":"private"}]"#).unwrap();
         let connections = Connections::with_tokens(dir.path(), Box::new(MemoryTokens::default()));
-        // A machine from a store written before proofs has no key, and adds
-        // none by itself: only pairing or enrolment does.
         assert!(connections.device_key("old").is_none());
     }
 
@@ -2313,8 +2112,6 @@ mod tests {
         };
         assert!(!connection_refused(&error));
         server.join().unwrap();
-        // A freed ephemeral port can be claimed by another parallel fixture.
-        // Exercise ureq's actual wrapped I/O source without that port race.
         let error = ureq::Error::from(std::io::Error::from(std::io::ErrorKind::ConnectionRefused));
         let ureq::Error::Transport(error) = error else {
             panic!("Expected a refused connection")
@@ -2341,9 +2138,6 @@ mod tests {
             assert!(supported_remote_method(method), "{method}");
         }
         assert!(!supported_remote_method("git.arbitrary"));
-        // A method a host implements but the desktop will not forward is a
-        // feature that looks built and never runs, so every method the web and
-        // native shells call has to be allowed here.
         for method in [
             "projects.list",
             "projects.browse",
@@ -2455,7 +2249,6 @@ mod tests {
                     "device": { "id": "device-2", "name": "New laptop", "token": token }
                 }}),
             ),
-            // The old credential is revoked with the credential that still owns it.
             (200, json!({ "result": { "revoked": true } })),
         ]);
         std::fs::write(
@@ -2472,8 +2265,6 @@ mod tests {
         let _pair = requests.recv().unwrap();
         let revoke = requests.recv().unwrap();
         server.join().unwrap();
-        // An orphan credential stays valid on the host with nobody holding it,
-        // and only a manual revoke clears it.
         assert_eq!(revoke.payload["method"], "devices.revokeSelf");
         assert!(revoke.headers.contains(&"b".repeat(43)));
         assert_eq!(connections.list().unwrap()[0].id, "old");

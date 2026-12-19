@@ -1,6 +1,5 @@
 import type { AgentModel } from "./models";
 
-/** Matches Opus 5.5 across catalog IDs (`opus-5-5`), names (`Opus 5.5`), and dated native IDs. */
 export function isOpus55Model(model: AgentModel): boolean {
   return [model.id, model.nativeId, model.name].some(
     (value) =>
@@ -11,10 +10,6 @@ export function isOpus55Model(model: AgentModel): boolean {
 const MIN_STAGE_BELOW = 140;
 const MAX_STAGE_ABOVE = 240;
 
-/**
- * Pane-relative band for the welcome scene: the free space under a centered
- * composer, or a band just above a docked one that leaves no room below.
- */
 export function opusStage(
   paneHeight: number,
   composer?: { top: number; bottom: number },

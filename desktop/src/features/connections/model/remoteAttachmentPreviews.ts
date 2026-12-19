@@ -3,8 +3,6 @@ import type { HostSession } from "./protocol";
 type Chunk = { data: string; offset: number; size: number };
 const downloads = new Map<string, Promise<string>>();
 
-/** Preview bytes live only in desktop snapshots, not in every host database
- * write. Unchanged attachments reuse their previous data across delta syncs. */
 export async function withRemoteAttachmentPreviews(
   machineId: string,
   snapshot: HostSession,
@@ -72,7 +70,6 @@ export async function withRemoteAttachmentPreviews(
             }
             return { ...file, data };
           } catch {
-            // Missing images must not hide the conversation or mark its host offline.
             return file;
           }
         }),

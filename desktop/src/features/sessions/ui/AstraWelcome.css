@@ -35,7 +35,6 @@
   animation: astra-nebula-fade var(--astra-duration) ease-in-out both;
 }
 
-/* Keep the solar focal point small and above the composer, even in splits. */
 .astra-solar-system {
   position: absolute;
   left: 82%;

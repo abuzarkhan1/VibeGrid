@@ -16,8 +16,6 @@ const COMMANDCODE_MODES = [
 
 describe("commandcode ACP protocol", () => {
   it("owns its own model identity rather than inheriting another provider's", () => {
-    // This module used to re-export kimi's protocol and rewrite the ids, so a
-    // kimi change silently changed commandcode. It now parses independently.
     const models = commandcode.modelsFromSessionNew({
       configOptions: [
         {

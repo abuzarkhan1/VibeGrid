@@ -112,7 +112,6 @@ describe("PDF builder", () => {
     expect(text).toContain("q 240 0 0 180 0 0 cm /Im0 Do Q");
     expect(text.trimEnd().endsWith("%%EOF")).toBe(true);
 
-    // Every xref offset points at the matching `n 0 obj` header.
     const xrefStart = text.lastIndexOf("\nxref\n") + 1;
     expect(xrefStart).toBeGreaterThan(0);
     const startxref = Number(/startxref\n(\d+)/.exec(text)?.[1]);
@@ -125,7 +124,6 @@ describe("PDF builder", () => {
       expect(text.slice(offset, offset + `${id} 0 obj`.length)).toBe(`${id} 0 obj`);
     }
 
-    // Binary JPEG bytes survive intact inside the stream.
     const streamStart = text.indexOf("stream\n", text.indexOf("5 0 obj")) + "stream\n".length;
     expect(Array.from(pdf.slice(streamStart, streamStart + jpeg.length))).toEqual(
       Array.from(jpeg),

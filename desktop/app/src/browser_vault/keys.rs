@@ -1,6 +1,3 @@
-//! The vault data key: created once, held by the OS key store and/or wrapped
-//! by a master password. Locking drops it; nothing here ever writes plaintext.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -14,8 +11,6 @@ pub const KEY_FILE_MAX_BYTES: usize = 16 * 1024;
 pub const MIN_PASSWORD_CHARS: usize = 12;
 pub const FAILURE_THROTTLE: Duration = Duration::from_secs(1);
 const FAILURE_THROTTLE_MAX: Duration = Duration::from_secs(30);
-/// A quiet stretch this long forgives earlier failures, so a user who
-/// mistyped days ago starts over at one second instead of the cap.
 const FAILURE_MEMORY: Duration = Duration::from_secs(5 * 60);
 
 fn failure_delay(failures: u32) -> Duration {
@@ -277,7 +272,6 @@ impl KeyProtection {
             .ok_or_else(|| "Unlock the browser vault first.".to_string())
     }
 
-    /// True only when the key survives a restart, so a save cannot strand it.
     pub fn protection_ready(&self) -> bool {
         self.envelope.is_some() && self.key.is_some()
     }
@@ -325,9 +319,6 @@ impl KeyProtection {
         result
     }
 
-    /// Re-wrap the same data key under a new master password. The current
-    /// password must verify first; the data key itself never changes, so saved
-    /// logins stay readable across the rotation.
     pub fn change_master(&mut self, current: &str, new: &str, now: Instant) -> Result<(), String> {
         if self.disposed || self.authenticating {
             return Err("Master password setup is unavailable.".into());
@@ -696,7 +687,6 @@ mod tests {
             .authenticate("wrong password!!", start + Duration::from_secs(3))
             .is_err());
 
-        // Far past the failures: the ladder starts over at one second, not eight.
         let later = start + Duration::from_secs(3 + 4 + 5 * 60);
         assert!(locked.authenticate("wrong password!!", later).is_err());
         let throttled = locked
@@ -746,8 +736,6 @@ mod tests {
 
         let mut reopened = open_with(&root, Some(&store), true).unwrap();
         assert!(reopened.status().configured);
-        // The keyring key is what this launch runs on; the master password
-        // still has to match it before it can replace anything.
         assert!(reopened
             .authenticate("long enough password", Instant::now())
             .is_err());

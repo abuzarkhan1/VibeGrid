@@ -1,6 +1,3 @@
-//! Cloudflare tunnel pairing for hosts published at a public hostname. The
-//! handshake carries a single-use code and returns the device credential the
-//! host issues; this desktop never sends one.
 use serde_json::{json, Value};
 use std::io::Read;
 use std::time::Duration;
@@ -15,8 +12,6 @@ pub struct Paired {
     pub token: String,
 }
 
-/// Mirrors the host's public hostname rules so a typo fails before the
-/// network request and the same value is stored on both sides.
 pub fn hostname(value: &str) -> Result<String, String> {
     let host = value.trim().to_ascii_lowercase();
     if host.is_empty() {
@@ -55,15 +50,10 @@ pub fn hostname(value: &str) -> Result<String, String> {
     Ok(host)
 }
 
-/// Exchanges a pairing code at an https endpoint. Host rejections keep the
-/// host's generic copy so an invalid code is indistinguishable from expiry.
 pub fn exchange(endpoint: &str, device_name: &str, code: &str) -> Result<Paired, String> {
     exchange_with_key(endpoint, device_name, code, None)
 }
 
-/// Pairing that also hands the host this device's public key, so every later
-/// request can be proved to come from the device that paired. A host that
-/// predates proofs ignores the field and keeps the bearer behaviour.
 pub fn exchange_with_key(
     endpoint: &str,
     device_name: &str,

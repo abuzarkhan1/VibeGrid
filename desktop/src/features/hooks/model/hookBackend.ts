@@ -10,7 +10,6 @@ import type {
   HookConfigFile,
 } from "./types";
 
-/** Injectable bridge to the native hook config store and command runner. */
 export type HookBackend = {
   loadWorkspaceConfig(cwd: string): Promise<string | null>;
   saveWorkspaceConfig(cwd: string, config: string): Promise<void>;

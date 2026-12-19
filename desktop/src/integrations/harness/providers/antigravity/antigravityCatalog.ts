@@ -25,7 +25,6 @@ export function refreshAntigravityCatalog(): Promise<void> {
       if (models.length > 0) setHarnessModels("antigravity", models);
     })
     .catch((error: unknown) => {
-      // Preserve the last live catalog (or startup seeds) when offline/logged out.
       console.debug("[vibegrid] antigravity catalog", error);
     })
     .finally(() => {
@@ -42,7 +41,6 @@ export async function discoverAntigravityModels(workingDirectory?: string) {
   );
 }
 
-/** Allocate native conversation IDs without sending any model prompts. */
 export async function createAntigravityTerminalConversations(
   path: string,
   cwd: string,
@@ -111,8 +109,8 @@ async function withAntigravityAcp<T>(
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
-          // Without this claim a compliant agent may omit configOptions from
-          // session/new, leaving the catalog with nothing to enumerate.
+          // EXTERNAL(ACP): Compliant ACP agents may omit configOptions from session/new unless
+          // the client advertises configOptions capability.
           session: { configOptions: { boolean: {} } },
         },
         clientInfo: { name: "vibegrid", version: "0.1.0" },

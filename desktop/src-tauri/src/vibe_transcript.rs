@@ -1,5 +1,3 @@
-//! Mono-only transcripts. Ordinary sessions continue to use blocks_json.
-//! Turn boundaries have their own index, so opening a chat never scans old blocks.
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -93,8 +91,6 @@ pub(crate) fn generated_image_paths(conn: &Connection, id: &str) -> rusqlite::Re
     Ok(paths)
 }
 
-/// A legacy Mono is converted once, transactionally, the first time it opens.
-/// No ordinary session is visited by this migration.
 pub(crate) fn migrate_transcript(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     if is_indexed(conn, id)? {
         return Ok(());
@@ -113,8 +109,6 @@ pub(crate) fn migrate_transcript(conn: &Connection, id: &str) -> rusqlite::Resul
             .as_array()
             .ok_or_else(|| invalid("Invalid transcript"))?,
     )?;
-    // The same turns move from the session blob into mono_blocks; the mono
-    // ledger rows replace their session rows instead of double counting them.
     tx.execute(
         "DELETE FROM usage_events WHERE session_id = ?1 AND source = 'session'",
         [id],
@@ -132,7 +126,6 @@ fn insert_blocks(
     let mut block_insert = conn.prepare("INSERT INTO mono_blocks(session_id, seq, block_id, block_json, search_text, is_user, is_draft) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
     let mut turn_insert =
         conn.prepare("INSERT INTO mono_turns(session_id, seq) VALUES (?1, ?2)")?;
-    // A handoff occupies its own turn, including when a suffix is edited.
     let mut after_handoff = conn.query_row("SELECT json_extract(block_json, '$.role') = 'handoff' FROM mono_blocks WHERE session_id = ?1 AND seq = ?2", params![id, after], |row| row.get::<_, bool>(0)).optional()?.unwrap_or(false);
     for (index, block) in blocks.iter().enumerate() {
         let cleaned = crate::artifacts::retain_existing_cards(conn, block)?;
@@ -334,8 +327,6 @@ pub fn vibe_session_find(
     Ok(ids)
 }
 
-/// Replace only the changed suffix. Anchors prevent a partially loaded client
-/// from ever deleting history outside its window. Missing anchors fail closed.
 fn upsert_with_mode(
     conn: &Connection,
     session: &SessionUpsert,

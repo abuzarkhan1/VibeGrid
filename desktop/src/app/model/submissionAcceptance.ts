@@ -1,7 +1,6 @@
 import type { ProjectLocationSync } from "../../features/projects/model/projectLocation";
 import { ProjectNotFoundError } from "../../features/projects/model/projectLocationError";
 
-/** Resolves when the user turn is accepted, not when the agent finishes. */
 export type SubmissionAcceptance = boolean | Promise<boolean>;
 
 export async function submitAfterProjectSync(options: {
@@ -25,7 +24,6 @@ export async function submitAfterProjectSync(options: {
     return await options.submit();
   } catch (error: unknown) {
     options.onError(error);
-    // Preserve permanent failures for callers that decide whether to retry.
     if (error instanceof ProjectNotFoundError) throw error;
     return false;
   }

@@ -77,7 +77,6 @@ describe("harness event queue", () => {
       paint();
       vi.advanceTimersByTime(16);
     }
-    // 60Hz frames, but the shell only re-renders on every other one.
     expect(
       apply.mock.calls.filter(([batch]) => batch.has("front")),
     ).toHaveLength(10);
@@ -187,7 +186,7 @@ describe("harness event queue", () => {
     const { queue, apply, frames } = controlledQueue(new Set(["front"]));
     queue.enqueue("front", { type: "message.delta", text: "Visible first" });
     vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    queue.flush(); // The visibilitychange handler flushes before WebKit suspends.
+    queue.flush();
     queue.enqueue("front", { type: "message.delta", text: "Now hidden" });
     expect(frames.size).toBe(0);
     vi.advanceTimersByTime(BACKGROUND_FLUSH_MS);

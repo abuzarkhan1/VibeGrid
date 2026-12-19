@@ -3,18 +3,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The browser tool surface runs in the page, so its contract is JS. This loads
- * the same file Rust ships with `include_str!` and drives it in a DOM instead
- * of trusting it by inspection.
- */
 const source = readFileSync(
   resolve(process.cwd(), "src-tauri/src/browser/agent_script.js"),
   "utf8",
 );
 
 function makeAgent() {
-  // Same wrapper tools.rs builds: one self-contained scope per call.
   return new Function(`${source}\n;return __vgRun;`)() as (
     tool: string,
     args: Record<string, unknown>,
@@ -42,8 +36,6 @@ function refFor(tree: string, needle: string): string {
 }
 
 beforeEach(() => {
-  // happy-dom does not lay out, so every rect is 0x0 and the visibility filter
-  // would hide the whole page. Give elements a box, as a real browser does.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
     width: 120,
     height: 24,
@@ -159,8 +151,9 @@ describe("browser agent script", () => {
   it("answers the wait probe synchronously, as wry's callback requires", () => {
     page();
     const agent = makeAgent();
-    // Not a Promise: eval_with_callback serializes the completion value and
-    // never awaits, so a deferred answer would reach Rust as `{}`.
+    // EXTERNAL(Tauri): Webview JS evaluation via eval_with_callback serializes completion
+    // values synchronously and never awaits Promises, so returning a Promise reaches Rust as
+    // '{}'.
     const raw = agent("wait_probe", { text: "illustrative" });
     expect(typeof raw).toBe("string");
     expect(JSON.parse(raw as string).ok).toBe(true);

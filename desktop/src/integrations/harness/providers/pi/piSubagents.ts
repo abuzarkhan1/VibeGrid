@@ -9,7 +9,8 @@ import {
   toolTitle,
 } from "./piProtocol";
 
-/** Pi extension results and omp TaskToolDetails are cumulative snapshots. */
+// EXTERNAL(Pi / omp CLI): Pi extension results and omp TaskToolDetails emit cumulative
+// snapshots rather than incremental deltas.
 export function piSubagentEvents(
   callId: string,
   input: Record<string, unknown>,
@@ -142,15 +143,14 @@ export function piSubagentEvents(
               : status === "in_progress"
                 ? "in_progress"
                 : status,
-            // Only a failure earns detail: a preview's output is never shown
-            // on the row, so this is the one place the error can be read.
             ...(outcome?.isError && output ? { detail: output } : {}),
             preview: previewFromTool(tool, args, output),
           });
         }
       });
     });
-    // omp reports newest-first bounded tails and an increasing toolCount.
+    // EXTERNAL(omp CLI): omp reports TaskToolDetails as newest-first bounded tails paired with
+    // an increasing toolCount.
     const count = typeof entry.toolCount === "number" ? entry.toolCount : 0;
     const current = stringField(entry, "currentTool");
     records(entry.recentTools)

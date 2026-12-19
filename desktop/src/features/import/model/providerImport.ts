@@ -25,7 +25,6 @@ export const IMPORT_PROVIDERS: { id: ImportProvider; label: string }[] = [
   { id: "codex", label: "Codex" },
 ];
 
-/** Case-insensitive match on the conversation title and project path. */
 export function filterImportCatalog(
   entries: ImportCatalogEntry[],
   query: string,
@@ -39,17 +38,12 @@ export function filterImportCatalog(
   );
 }
 
-/** Most recently active first; the input array is left untouched. */
 export function sortImportCatalog(
   entries: ImportCatalogEntry[],
 ): ImportCatalogEntry[] {
   return [...entries].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/**
- * One honest line for a finished import; `null` when nothing was left out.
- * Mirrors `provider_import::attachment_notice` in the shared core verbatim.
- */
 export function importAttachmentNotice(result: {
   attachmentsImported: number;
   attachmentsSkipped: number;

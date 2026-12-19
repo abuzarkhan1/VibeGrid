@@ -134,8 +134,6 @@ describe("sign-in terminal dialog", () => {
       });
       const terminal = terminals.at(-1);
       expect(terminal?.initialInput).toBe(initialInput);
-      // No provider auth-status polling for these CLIs; they wait for manual
-      // confirmation until the dialog timeout.
       expect(
         vi
           .mocked(invoke)

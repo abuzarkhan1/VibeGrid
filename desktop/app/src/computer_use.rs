@@ -1,6 +1,3 @@
-//! Platform-neutral Computer Use authorization. Grants and permits live only in
-//! memory; observations are untrusted data and never enter the policy as authority.
-
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard};
@@ -10,25 +7,13 @@ pub const MAX_GRANT_TTL_MS: u64 = 5 * 60_000;
 pub const MAX_ACTION_BUDGET: u32 = 100;
 pub const MAX_QUEUED_ACTIONS: usize = 32;
 pub const MAX_AUDIT_EVENTS: usize = 256;
-/// One inspection answers at most this many controls. A whole desktop of nodes
-/// is noise in a model's context and a slow answer for the user.
 pub const MAX_ELEMENTS_INSPECTED: usize = 512;
 const MAX_IDENTITY_BYTES: usize = 128;
 const MAX_BUNDLE_BYTES: usize = 256;
 const MAX_TEXT_INPUT_BYTES: usize = 16 * 1024;
 const MAX_SCROLL_DELTA: i32 = 1_000;
 
-/// Surfaces computer control refuses to drive or read, on every platform.
-///
-/// An agent that can click, type into, or read the accessibility tree of a
-/// password manager or an OS security prompt can reach credentials and privacy
-/// grants that nothing else on the desktop protects. The refusal has no
-/// override: no consent flow, no per-app allowlist, no tool flag, and it is
-/// matched before a grant is even minted. Entries are the identities each
-/// desktop actually reports — a macOS bundle id, a Windows executable name, a
-/// Linux process name — because one spelling must not launder another.
 pub const DENYLIST_IDS: &[&str] = &[
-    // Password managers.
     "com.1password.1password",
     "com.agilebits.onepassword",
     "com.agilebits.onepassword7",
@@ -44,7 +29,6 @@ pub const DENYLIST_IDS: &[&str] = &[
     "bitwarden",
     "lastpass.exe",
     "lastpass",
-    // OS security and privacy UI.
     "com.apple.keychainaccess",
     "keychainaccess",
     "keychainaccessui",
@@ -66,8 +50,6 @@ pub const DENYLIST_IDS: &[&str] = &[
     "seahorse",
 ];
 
-/// Variants too numerous to list by hand: every Dashlane build, and the
-/// password-store helpers that ship under an app-owned prefix.
 pub const DENYLIST_PREFIXES: &[&str] = &[
     "com.dashlane.",
     "com.1password.",
@@ -82,18 +64,11 @@ pub const DENYLIST_PREFIXES: &[&str] = &[
     "lastpass",
 ];
 
-/// Why a target may not be driven, or `None` when it may.
-///
-/// `app_name` is checked because a desktop may report only a process name for a
-/// window it refuses to identify further, and a refusal that a different
-/// spelling walks around is not a refusal.
 pub fn deny_reason(target: &TargetWindow, app_name: &str) -> Option<&'static str> {
     let bundle = target.bundle_id.trim().to_ascii_lowercase();
     if bundle.is_empty() {
         return None;
     }
-    // A Windows or Linux backend reports an executable path, so the last
-    // component is the identity worth matching.
     let bundle_name = bundle.rsplit(['/', '\\']).next().unwrap_or(bundle.as_str());
     let name = normalize_identity(app_name);
     let bundle_normalized = normalize_identity(bundle_name);
@@ -117,8 +92,6 @@ pub fn deny_reason(target: &TargetWindow, app_name: &str) -> Option<&'static str
     None
 }
 
-/// The same identity written three ways — `Keychain Access`, `keychain-access`
-/// and `keychainaccess` — is one surface, so matching ignores the difference.
 fn normalize_identity(value: &str) -> String {
     value
         .trim()
@@ -129,7 +102,6 @@ fn normalize_identity(value: &str) -> String {
 }
 
 fn candidate_label(bundle_name: &str) -> &'static str {
-    // The label names the *kind* of surface, never the user's document.
     if bundle_name.contains("key") || bundle_name.contains("pass") {
         "a password manager"
     } else {
@@ -159,11 +131,6 @@ impl TargetWindow {
     }
 }
 
-/// How the input reaches the app.
-///
-/// `Background` posts events to the target's process without moving the user's
-/// focus; `Foreground` raises the window first. Background is the default
-/// because an agent working in a chat has no standing to reorder the desktop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionDelivery {
@@ -177,7 +144,6 @@ pub enum ActionDelivery {
 pub enum ActionKind {
     Observe,
     Capture,
-    /// Read the target's accessibility tree as addressable elements.
     Inspect,
     Click,
     DoubleClick,
@@ -190,7 +156,6 @@ pub enum ActionKind {
 }
 
 impl ActionKind {
-    /// Actions that read the desktop and change nothing on it.
     pub fn is_read_only(self) -> bool {
         matches!(self, Self::Observe | Self::Capture | Self::Inspect)
     }
@@ -224,12 +189,9 @@ pub enum ActionInput {
         delta_x: i32,
         delta_y: i32,
     },
-    /// Address an element an `Inspect` returned, so an action targets a control
-    /// rather than a guessed pixel.
     Element {
         id: u64,
     },
-    /// Type into a named element: focus it, then set or insert the text.
     ElementText {
         id: u64,
         value: String,
@@ -351,8 +313,6 @@ pub struct ActionRequest {
     pub kind: ActionKind,
     pub target: TargetWindow,
     pub input: ActionInput,
-    /// Absent means `Background`: readers written before this field existed keep
-    /// their old, focus-neutral behaviour instead of silently raising windows.
     #[serde(default)]
     pub delivery: ActionDelivery,
 }
@@ -434,11 +394,6 @@ pub struct ObservedWindow {
     pub frontmost: bool,
 }
 
-/// One addressable control an inspection returned.
-///
-/// The model sees the shape of the app, not pixels: an id it can act on, the
-/// role and label it can match against what the user asked for, and where the
-/// control sits, so a fallback click still lands on it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiElement {
@@ -464,7 +419,6 @@ pub enum ObservationContent {
         #[serde(rename = "pngBase64")]
         png_base64: String,
     },
-    /// The target's accessibility tree, bounded to `MAX_ELEMENTS_INSPECTED`.
     Elements {
         target: TargetWindow,
         elements: Vec<UiElement>,
@@ -478,8 +432,6 @@ pub enum ObservationContent {
     },
 }
 
-/// Observations are output-only. There is deliberately no deserializer or
-/// setter that could turn screen/model data into a trusted authorization input.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Observation {
@@ -528,7 +480,6 @@ pub enum ComputerUseError {
     ProtectedWindow,
     ObservationTooLarge,
     ObservationFailed,
-    /// The element id named an inspection this backend no longer holds.
     ElementNotFound,
 }
 
@@ -622,8 +573,6 @@ pub enum AuditKind {
     KillSwitchRearmed,
 }
 
-/// Metadata-only audit record. It has no fields for pixels, OCR/model text,
-/// typed input, credentials, or window titles.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuditEvent {
@@ -738,8 +687,6 @@ impl Inner {
     }
 }
 
-/// A thread-safe, I/O-free policy state machine. The host supplies the clock
-/// and executor; no observation or model output is accepted as policy input.
 #[derive(Default)]
 pub struct AuthorizationState {
     inner: Mutex<Inner>,
@@ -1045,9 +992,6 @@ impl AuthorizationState {
         self.execute_with_clock(executor, action, caller, session_id, || now_ms)
     }
 
-    /// Execute with a fresh clock read after I/O. A result is returned only if
-    /// its permit can be atomically completed; kill, revocation, and expiry
-    /// during executor work therefore drop even a successful untrusted result.
     pub fn execute_with_clock(
         &self,
         executor: &impl ActionExecutor,
@@ -2175,8 +2119,6 @@ mod tests {
             id: 7,
             value: "hello".into()
         }));
-        // A typed element action without text, and text with no element, are
-        // both ambiguous enough to refuse rather than guess.
         assert!(!ActionKind::Type.accepts(&ActionInput::Element { id: 7 }));
         assert!(!ActionKind::Click.accepts(&ActionInput::ElementText {
             id: 1,
@@ -2271,7 +2213,6 @@ mod tests {
             state.begin_action(&request, "nobody", "session-a", 0),
             Err(ComputerUseError::WrongCaller)
         );
-        // The permit path accepts it once the caller matches.
         assert!(state.begin_action(&request, "main", "session-a", 0).is_ok());
         assert_eq!(
             ComputerUseError::ElementNotFound.as_str(),
@@ -2309,8 +2250,6 @@ mod tests {
                 deny_reason(&target, "").is_some(),
                 "{bundle} must be refused"
             );
-            // The refusal happens while the grant is minted, so no grant for a
-            // protected surface can exist to be spent later.
             let mut request = self::tests::request();
             request.target = target;
             assert_eq!(
@@ -2340,8 +2279,6 @@ mod tests {
                 "{bundle} must be allowed"
             );
         }
-        // A bare application name is matched too, because some desktops answer
-        // only that.
         let allowed = TargetWindow {
             window_id: 7,
             pid: 200,
@@ -2354,8 +2291,6 @@ mod tests {
 
     #[test]
     fn a_denied_target_cannot_spend_a_grant_minted_before_it_was_denied() {
-        // A grant for an ordinary window, then a permit request whose target is
-        // the same window but a protected identity: both checks run on it.
         let state = AuthorizationState::default();
         let grant = grant(&state, 0);
         let mut request = action(&grant, ActionKind::Click);
@@ -2365,8 +2300,6 @@ mod tests {
             state.begin_action(&request, "main", "session-a", 0),
             Err(ComputerUseError::WrongTarget)
         );
-        // With the grant itself naming the protected surface, the mint refuses
-        // first, which is the order that matters.
         let mut protected = self::tests::request();
         protected.target.bundle_id = "com.bitwarden.desktop".into();
         assert_eq!(

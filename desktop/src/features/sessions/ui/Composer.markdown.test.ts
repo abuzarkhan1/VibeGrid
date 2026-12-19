@@ -106,7 +106,6 @@ describe("Composer markdown styling", () => {
     expect(texts(".composer-md-code-lang")).toEqual(["ts"]);
     expect(texts(".composer-md-fence-line")).toEqual(["const a = 1;"]);
     expect(texts(".composer-md-hr")).toEqual(["---"]);
-    // Quoted text stays literal: no mention token styling inside the quote.
     expect(highlight().querySelector(".composer-md-quote .text-mention")).toBeNull();
   });
 

@@ -234,7 +234,6 @@ describe("AgentMarkdown image rows", () => {
     const row = markup.slice(rowStart, after);
     expect(row).toContain('data-local-media="/Users/me/a.png"');
     expect(row).toContain('data-local-media="/Users/me/b.png"');
-    // Image-only paragraphs already stand alone and keep their inline flow.
     expect(markup).toContain('<p><span data-local-media="/Users/me/c.png"');
     expect(
       markup.split('<span class="chat-markdown-image-row">').length - 1,

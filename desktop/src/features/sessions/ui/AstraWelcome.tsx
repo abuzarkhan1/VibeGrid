@@ -27,7 +27,6 @@ const SPARKLES = Array.from(
     }) as CSSProperties,
 );
 
-/** A decorative layer confined to the session, with no input interception. */
 export function AstraWelcome({ onDone }: { onDone: () => void }) {
   useEffect(() => {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");

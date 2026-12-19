@@ -1,9 +1,3 @@
-//! Tray icon: the way back to a window that closing hid.
-//!
-//! Windows only. Closing a window hides it so the harness children keep
-//! running, and a hidden window drops off the taskbar, so without this the
-//! windows would be unreachable.
-
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::AppHandle;
@@ -19,7 +13,6 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("VibeGrid")
         .menu(&menu)
-        // Left click reopens; the menu stays on the right button.
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             SHOW => {

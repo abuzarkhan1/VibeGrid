@@ -7,7 +7,6 @@ import { runCodexTextPrompt } from "./codexText";
 
 const TITLE_TIMEOUT_MS = 45_000;
 
-/** Codex app-server turn that returns a sidebar title, or null on failure. */
 export async function generateCodexSessionTitle(input: {
   sessionId: string;
   cwd: string;

@@ -1,6 +1,3 @@
-//! Local diagnostics: a capped, redacted error ring plus a bundle export.
-//! Nothing is uploaded; the bundle is written to a folder the user picks.
-
 use crate::harness::HarnessHost;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -30,7 +27,6 @@ pub(crate) fn record_error(code: &str, message: &str) {
     buffer.record(code, message, home.as_deref(), vibegrid_app::time::now_ms());
 }
 
-/// Frontend warnings and errors land in the same ring as host failures.
 #[tauri::command]
 pub fn diagnostics_record(code: String, message: String) {
     record_error(&code, &message);

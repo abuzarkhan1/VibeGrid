@@ -173,8 +173,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
           sessionId: session.id,
         });
         trackFeatureAction("automations", "automation_attempt_started");
-        // From here the settlement callback owns reservation cleanup, including
-        // a rejected submission that never starts an agent turn.
         releaseAfterSettle = true;
         await submitWithSettlement({
           submit: (onSettled) =>
@@ -272,7 +270,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
           getSessions: () => sessionsRef.current,
           updateSessions: (update) => {
             sessionsRef.current = update(sessionsRef.current);
-            // Compose with submission's queued transcript updates.
             setSessions(update);
           },
           appendTab,
@@ -414,8 +411,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
           );
         }
       } catch {
-        // Scheduling retries on the next tick; individual claimed runs record
-        // launch failures in launchAutomation.
       } finally {
         evaluating = false;
       }
@@ -606,7 +601,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
                   : {}),
               },
             );
-            // A preflight rejection must not repeatedly retry or hide the message.
             if (!accepted) {
               const current = sessionsRef.current.find(
                 (entry) => entry.id === session.id,
@@ -855,8 +849,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
       )
         return;
       const mono = isVibeSession(sessionId);
-      // Claim the switch before any await: a second click must not start a
-      // second copy, a second round of task stops, or a second handoff.
       accountHandoffSwitching.current.add(sessionId);
       let carried = false;
       if (
@@ -886,7 +878,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
         const latest = sessionsRef.current.find(
           (entry) => entry.id === sessionId,
         );
-        // The user moved on while the transcript was copied.
         if (
           !latest?.usageLimit ||
           latest.busy ||
@@ -925,8 +916,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
       const session = sessionsRef.current.find(
         (entry) => entry.id === sessionId,
       );
-      // Same guards as `resolveThreadHandoffTarget`, plus this app's own
-      // single-flight guard so a double click cannot hand off twice.
       if (
         !session ||
         !resolveThreadHandoffTarget(session, accountId) ||
@@ -936,8 +925,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
       if (remoteProjectFor(session.cwd)) return;
       accountHandoffSwitching.current.add(sessionId);
       const mono = isVibeSession(sessionId);
-      // Copy the native transcript so the other account resumes the very same
-      // provider session. Mono Codex threads live in a private store instead.
       let carried = false;
       try {
         if (
@@ -965,7 +952,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
           const latest = sessionsRef.current.find(
             (entry) => entry.id === sessionId,
           );
-          // The user moved on while the transcript was copied.
           if (
             !latest ||
             latest.busy ||
@@ -977,11 +963,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
           )
             return;
         }
-        // When the transcript could not travel, the other account starts a
-        // fresh provider thread, and the tasks the old thread backgrounded
-        // would run on with nothing left to collect them. Stop those first so
-        // their rows settle instead of leaking. A carried thread keeps them: it
-        // is still the same provider session, now read by the other account.
         if (!carried) {
           const running = normalizeBackgroundTasks(
             session.backgroundTaskInfos,
@@ -1000,8 +981,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
           ),
         );
       } finally {
-        // Released on every path, so a refusal or a failure never wedges the
-        // thread against later attempts.
         accountHandoffSwitching.current.delete(sessionId);
       }
     },
@@ -1041,7 +1020,8 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
       );
     }
     if (Number.isFinite(nextCheck)) {
-      // Re-check every minute at most: timers drift while the machine sleeps.
+      // EXTERNAL(DOM / OS timers): Browser setTimeout timers pause or drift while the machine
+      // is asleep, so reset checks cap their interval at one minute.
       timers.push(
         window.setTimeout(
           () => setUsageLimitTick((tick) => tick + 1),
@@ -1055,7 +1035,8 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
     };
   }, [onUsageLimitResume, sessions, usageLimitTick]);
 
-  // The stream does not always say when the limit resets; ask the provider.
+  // EXTERNAL(Agent providers): External provider streams do not always report when a usage
+  // limit resets, requiring an explicit query to the provider.
   useEffect(() => {
     for (const session of sessions) {
       const limit = session.usageLimit;
@@ -1657,8 +1638,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
     [removeBtwThread],
   );
 
-  // Stopping keeps whatever the side answer had streamed, like stopping a
-  // main turn, and leaves the thread ready for the next question.
   const onBtwStop = useCallback(
     (sessionId: string, turn: Block[], threadId: string) => {
       const sourceUserId = turn.find((block) => block.role === "user")?.id;

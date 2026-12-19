@@ -1,11 +1,3 @@
-// Injected into a browser pane's page per tool call by tools.rs. Nothing here
-// holds a token or touches Tauri IPC: it reads and drives the DOM and returns a
-// JSON string, which Rust receives through `eval_with_callback`.
-//
-// References have the shape `e12`. A snapshot rebuilds the element list, so a
-// ref whose element has left the document is reported as stale instead of
-// silently clicking whatever now sits at that position.
-
 var REF_KEY = '__vibegridRefs';
 
 function vgState() {
@@ -47,8 +39,6 @@ function vgRole(el) {
 }
 
 function vgLabel(el) {
-  // A <label> wrapping or naming the control is its accessible name; without
-  // this a plain "Search" field snapshots as an anonymous textbox.
   var labels = el.labels;
   if (labels && labels.length) {
     return vgText(labels[0].innerText || labels[0].textContent);
@@ -118,8 +108,6 @@ function vgDescribe(ref, el) {
 
 function vgSnapshot() {
   var state = vgState();
-  // Every element from the previous snapshot is retired before the new one, so
-  // a ref always names something this snapshot actually saw.
   for (var i = 0; i < state.els.length; i++) {
     if (state.els[i] && state.els[i].removeAttribute) {
       state.els[i].removeAttribute('data-vibegrid-ref');
@@ -193,8 +181,9 @@ function vgSetValue(el, text) {
       : window.HTMLInputElement.prototype;
   var descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
   if (typeof el.focus === 'function') el.focus();
-  // React and friends listen to the native setter's change, so the plain
-  // assignment path is only the fallback.
+  // EXTERNAL(React): React overrides the instance value property descriptor on controlled
+  // inputs, so calling the native prototype setter is required to trigger change listeners
+  // instead of plain assignment.
   if (descriptor && descriptor.set) descriptor.set.call(el, text);
   else el.value = text;
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -241,8 +230,6 @@ function __vgRun(tool, args) {
     }
 
     if (tool === 'back' || tool === 'forward' || tool === 'reload') {
-      // The pane's chrome follows `vibegrid://browser-pane-state`, so the URL
-      // in this answer is just the pre-navigation snapshot.
       if (tool === 'reload') location.reload();
       else if (tool === 'back') history.back();
       else history.forward();
@@ -358,10 +345,9 @@ function __vgRun(tool, args) {
     }
 
     if (tool === 'wait_probe') {
-      // Synchronous on purpose. wry's macOS `eval_with_callback` serializes the
-      // completion value of the script and never awaits a Promise, so a page
-      // that resolved on a later tick would answer `{}` and every wait would
-      // look satisfied. tools.rs polls this probe and owns the deadline.
+      // EXTERNAL(wry): wry's macOS eval_with_callback serializes only the synchronous
+      // completion value and never awaits a Promise, returning {} immediately for async
+      // scripts.
       var wantedText = args.text == null ? '' : String(args.text);
       var wantedRef = args.ref == null ? '' : String(args.ref);
       var bodyText = document.body
@@ -373,7 +359,6 @@ function __vgRun(tool, args) {
     }
 
     if (tool === 'target') {
-      // Where a click would land, used by tests and diagnostics.
       var targetRef = vgResolve(args.ref);
       return JSON.stringify({ ok: !!targetRef, url: location.href });
     }

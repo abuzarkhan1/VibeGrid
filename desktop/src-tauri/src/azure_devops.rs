@@ -12,9 +12,7 @@ use tauri::{AppHandle, Manager};
 const DEFAULT_LIMIT: u32 = 40;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
-/// Per-file content cap for hunk generation; larger files stay listed.
 const MAX_DIFF_FILE_BYTES: usize = 512 * 1024;
-/// Hunks render for the first N files; the rest stay listed without hunks.
 const MAX_DIFF_HUNK_FILES: usize = 40;
 const USER_AGENT: &str = "VibeGrid";
 const API_VERSION: &str = "7.1";
@@ -157,7 +155,6 @@ pub async fn azure_devops_set_config(
             });
         }
         let config = AzureDevOpsConfig { url, token };
-        // Validates the PAT and fails fast on 401/203 (non-visualstudio passthrough).
         let user_id = azure_current_user_id(&config)?;
         if user_id.trim().is_empty() {
             return Err("Azure DevOps did not return the current user".into());
@@ -231,8 +228,6 @@ pub async fn azure_devops_work_item_details(
 ) -> Result<AzureDevOpsWorkItemDetails, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let config = require_config(&app)?;
-        // Boards work items carry only the project name in `repo`, so per-kind
-        // validation happens inside the helper instead of here.
         azure_devops_work_item_details_for(&config, &repo, &kind, number)
     })
     .await
@@ -501,10 +496,7 @@ fn azure_devops_mr_diff_for(
             Ok(FileDiff::Skipped { too_large }) => {
                 truncated = truncated || too_large;
             }
-            Err(_) => {
-                // A single unreadable file must not fail the whole diff; the
-                // file stays listed without hunks.
-            }
+            Err(_) => {}
         }
     }
     Ok(AzureDevOpsMrDiff {
@@ -515,8 +507,6 @@ fn azure_devops_mr_diff_for(
         truncated,
     })
 }
-
-// ---- Pull requests ----
 
 fn azure_list_prs_for(
     config: &AzureDevOpsConfig,
@@ -547,7 +537,6 @@ fn azure_list_prs_for(
             limit * 2,
             reviewer,
         )?;
-        // Abandoned PRs surface through the "all" view too, like closed GitHub PRs.
         let mut abandoned = azure_fetch_prs(
             config,
             project,
@@ -626,8 +615,6 @@ fn azure_list_pr_reviews_for(
     }
     Ok(items)
 }
-
-// ---- Work items (Boards) ----
 
 fn azure_list_wit_for(
     config: &AzureDevOpsConfig,
@@ -722,8 +709,6 @@ fn azure_fetch_wit_batch(
     Ok(items)
 }
 
-// ---- Parsing ----
-
 fn parse_pr_list(
     value: &Value,
     repo: &str,
@@ -749,8 +734,9 @@ fn parse_pr(row: &Value, repo: &str, base_url: &str) -> Option<AzureDevOpsWorkIt
         kind: "pr".into(),
         number,
         title: string_field(row, "title").unwrap_or_default(),
-        // List responses often omit `_links.web` and even `remoteUrl`, so the
-        // last resort builds the standard web URL from request-side data.
+        // EXTERNAL(Azure DevOps API): Azure DevOps PR list responses frequently omit _links.web
+        // and remoteUrl, requiring fallback construction of the web URL from request-side
+        // parameters.
         url: pr_link(row)
             .or_else(|| pr_url_from_repository(row, number))
             .or_else(|| pr_url_from_parts(repo, base_url, number))
@@ -1012,8 +998,6 @@ fn parse_iteration_change_list(value: &Value) -> Vec<IterationChange> {
     changes
 }
 
-/// Outcome of rendering one changed file. `Skipped` keeps the file listed
-/// without hunks; only `too_large` marks the whole diff truncated.
 enum FileDiff {
     Ready {
         additions: i64,
@@ -1074,7 +1058,6 @@ fn diff_iteration_file(
     if base_bytes == target_bytes {
         return Ok(FileDiff::Unchanged);
     }
-    // Sides are already capped at MAX_DIFF_FILE_BYTES by azure_file_content.
     let is_add = base_bytes.is_none();
     let is_delete = target_bytes.is_none();
     let Some((additions, deletions, hunks)) =
@@ -1123,8 +1106,6 @@ fn is_binary_bytes(bytes: &[u8]) -> bool {
     bytes.iter().take(8000).any(|byte| *byte == 0)
 }
 
-/// Fetch one file version via the Items API. `Ok(None)` means the path does
-/// not exist at that commit (the other side of an add/delete).
 fn azure_file_content(
     config: &AzureDevOpsConfig,
     project: &str,
@@ -1151,8 +1132,6 @@ fn azure_file_content(
         Err(error) => return Err(error),
     };
     if bytes.len() > MAX_DIFF_FILE_BYTES {
-        // Oversized bodies stay listed without hunks; the caller marks the
-        // diff truncated.
         return Ok(Some(FileContent::TooLarge));
     }
     Ok(Some(sniff_content(&bytes)))
@@ -1188,9 +1167,6 @@ fn sniff_content(bytes: &[u8]) -> FileContent {
     FileContent::Text(bytes.to_vec())
 }
 
-/// Creates a temporary directory with an unpredictable name and, on Unix,
-/// owner-only permissions, so other local users on a shared machine cannot
-/// guess or read the diff scratch files.
 fn create_secure_tmp_dir() -> Option<PathBuf> {
     let dir = std::env::temp_dir().join(format!("vibegrid-ado-diff-{}", uuid::Uuid::new_v4()));
     if fs::create_dir(&dir).is_err() {
@@ -1207,10 +1183,6 @@ fn create_secure_tmp_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
-/// Unified hunks between two file versions via the local `git` binary (the
-/// provider already requires git for remote detection). Returns `None` when
-/// the sides are identical or git is unavailable/fails, so callers degrade to
-/// a hunk-less file entry instead of failing the whole diff.
 fn git_unified_hunks(old: Option<&[u8]>, new: Option<&[u8]>) -> Option<(i64, i64, String)> {
     let dir = create_secure_tmp_dir()?;
     let cleanup = || {
@@ -1230,9 +1202,8 @@ fn git_unified_hunks(old: Option<&[u8]>, new: Option<&[u8]>) -> Option<(i64, i64
             return None;
         }
     }
-    // Isolate the subprocess from user configuration: a global
-    // `diff.external`, textconv driver, or attributes file could otherwise
-    // replace the unified output this parser expects.
+    // EXTERNAL(Git): git diff consults user configuration (diff.external, textconv drivers, and
+    // gitattributes) unless explicitly isolated, and Windows uses NUL rather than /dev/null.
     let null_device = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let null_file: &Path = Path::new(null_device);
     let mut cmd = Command::new("git");
@@ -1273,7 +1244,8 @@ fn git_unified_hunks(old: Option<&[u8]>, new: Option<&[u8]>) -> Option<(i64, i64
         .output();
     cleanup();
     let output = output.ok()?;
-    // Exit 0 means identical; 1 means differences; anything else is a failure.
+    // EXTERNAL(Git): git diff --no-index uses exit code 0 for identical files, 1 when
+    // differences exist, and other exit codes for failures.
     if output
         .status
         .code()
@@ -1286,16 +1258,14 @@ fn git_unified_hunks(old: Option<&[u8]>, new: Option<&[u8]>) -> Option<(i64, i64
     if binary || !hunks.is_empty() {
         return Some((additions, deletions, hunks));
     }
-    // Exit 1 without hunks only happens for mode-only changes; surface the
-    // file without hunks rather than dropping it.
+    // EXTERNAL(Git): git diff exits with status 1 and emits no hunks for mode-only changes, so
+    // empty hunks with exit status 1 must not be treated as a failure.
     if output.status.code() == Some(1) {
         return Some((0, 0, String::new()));
     }
     None
 }
 
-/// Split `git diff` output into counts plus the `@@` hunks (or the binary
-/// marker). Header lines are regenerated by the caller with repo paths.
 fn parse_git_diff_hunks(output: &str) -> (i64, i64, String, bool) {
     let mut additions = 0_i64;
     let mut deletions = 0_i64;
@@ -1510,8 +1480,6 @@ fn latest_iteration_commits(value: &Value) -> Option<(i64, String, String)> {
     Some((id, source, base))
 }
 
-// ---- Validation ----
-
 fn validate_kind(kind: &str) -> Result<(), String> {
     if kind == "issue" || kind == "pr" {
         Ok(())
@@ -1528,8 +1496,6 @@ fn validate_item(kind: &str, number: i64) -> Result<(), String> {
     Ok(())
 }
 
-/// Boards work items carry only the project name in `repo` (e.g. `"platform"`
-/// instead of `"platform/web"`), so comment paths take the leading segment.
 fn wit_project(repo: &str) -> Result<String, String> {
     let project = repo.split('/').next().unwrap_or("").trim().to_string();
     if project.is_empty() || project == "." || project == ".." {
@@ -1562,8 +1528,6 @@ fn validate_repo(repo: &str) -> Result<String, String> {
     }
     Ok(repo.to_string())
 }
-
-// ---- HTTP ----
 
 struct AzureResponse {
     value: Value,
@@ -1608,7 +1572,8 @@ fn azure_post_json(
 }
 
 fn azure_current_user_id(config: &AzureDevOpsConfig) -> Result<String, String> {
-    // connectionData is still under preview and rejects stable api-versions.
+    // EXTERNAL(Azure DevOps API): The Azure DevOps connectionData endpoint remains in preview
+    // and rejects stable api-version values.
     let response = azure_get(
         config,
         &format!("/_apis/connectionData?api-version={CONNECTION_DATA_API_VERSION}"),
@@ -1651,7 +1616,6 @@ fn read_azure_response(
     Ok(AzureResponse { value, truncated })
 }
 
-/// Raw-bytes variant for file content, which is not necessarily UTF-8 JSON.
 fn azure_get_bytes(config: &AzureDevOpsConfig, path: &str) -> Result<(Vec<u8>, bool), String> {
     let url = format!("{}{}", config.url.trim_end_matches('/'), path);
     let agent = azure_agent();
@@ -1662,8 +1626,6 @@ fn azure_get_bytes(config: &AzureDevOpsConfig, path: &str) -> Result<(Vec<u8>, b
             .set("Accept", "application/json")
             .set("User-Agent", USER_AGENT)
             .call(),
-        // One byte past the cap is enough to flag the content as too large
-        // without buffering an unbounded blob.
         Some(MAX_DIFF_FILE_BYTES),
     )?;
     if !(200..300).contains(&status) {
@@ -1728,8 +1690,6 @@ fn string_field(value: &Value, key: &str) -> Option<String> {
         .map(|value| value.trim().to_string())
 }
 
-// ---- URLs / remotes ----
-
 fn normalize_azure_devops_url(raw: &str) -> Result<String, String> {
     let raw = raw.trim().trim_end_matches('/');
     if raw.is_empty() {
@@ -1740,7 +1700,6 @@ fn normalize_azure_devops_url(raw: &str) -> Result<String, String> {
     if raw.chars().any(char::is_whitespace) || raw.contains(['?', '#', '\\']) {
         return Err("Azure DevOps URL is invalid".into());
     }
-    // Bare `myorg` becomes the hosted organization URL.
     let with_scheme = if raw.contains("://") {
         raw.to_string()
     } else if raw.contains('.') || raw.contains('/') {
@@ -1748,8 +1707,6 @@ fn normalize_azure_devops_url(raw: &str) -> Result<String, String> {
     } else {
         format!("https://dev.azure.com/{raw}")
     };
-    // The PAT travels on every request as Basic auth, so cleartext HTTP is
-    // never accepted, including for on-premises hosts.
     if !with_scheme.starts_with("https://") {
         return Err("Azure DevOps URL must use HTTPS".into());
     }
@@ -1760,14 +1717,11 @@ fn normalize_azure_devops_url(raw: &str) -> Result<String, String> {
     if authority.contains('@') {
         return Err("Azure DevOps URL is invalid".into());
     }
-    // Accept on-premises authorities such as `tfs.contoso.com:8080` or a
-    // dotless `tfs` host; the port must be numeric when present.
     let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
     if host.is_empty() || (!port.is_empty() && port.parse::<u16>().is_err()) {
         return Err("Azure DevOps URL is invalid".into());
     }
     let mut segments: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
-    // Drop API/git suffixes pasted from the browser address bar.
     if let Some(index) = segments.iter().position(|segment| {
         segment.eq_ignore_ascii_case("_apis") || segment.eq_ignore_ascii_case("_git")
     }) {
@@ -1791,8 +1745,6 @@ fn normalize_azure_devops_url(raw: &str) -> Result<String, String> {
     if segments.is_empty() {
         return Err("Azure DevOps URL must include your organization or collection".into());
     }
-    // On-premises (e.g. https://host/tfs/collection): keep host plus the
-    // collection path so remotes match the same base.
     let kept = segments
         .iter()
         .take(2)
@@ -1873,7 +1825,6 @@ fn parse_azure_remote(remote: &str) -> Option<(String, String, String)> {
     if remote.is_empty() {
         return None;
     }
-    // SSH: git@ssh.dev.azure.com:v3/{org}/{project}/{repo} (no scheme).
     if !remote.contains("://") && remote.contains('@') {
         if let Some((_, path)) = remote.split_once(':') {
             let path = path.strip_prefix("v3/").unwrap_or(path);
@@ -1882,8 +1833,6 @@ fn parse_azure_remote(remote: &str) -> Option<(String, String, String)> {
                 let org = parts[0].to_string();
                 let project = percent_decode(parts[1]);
                 let repo = percent_decode(parts[2..].join("/").trim_end_matches(".git"));
-                // Repository names never contain `/`; extra segments belong to
-                // on-prem collection paths, which HTTPS remotes already cover.
                 let repo = repo.split('/').next_back().unwrap_or("").to_string();
                 return Some((
                     format!("https://dev.azure.com/{}", org.to_ascii_lowercase()),
@@ -1893,7 +1842,6 @@ fn parse_azure_remote(remote: &str) -> Option<(String, String, String)> {
             }
         }
     }
-    // HTTPS (credentials stripped first).
     let without_scheme = remote.split_once("://")?.1;
     let after_auth = without_scheme.rsplit('@').next().unwrap_or(without_scheme);
     let (authority, path) = after_auth.split_once('/')?;
@@ -1904,7 +1852,6 @@ fn parse_azure_remote(remote: &str) -> Option<(String, String, String)> {
         .map(percent_decode)
         .collect();
     if authority_lower == "dev.azure.com" {
-        // {org}/{project}/_git/{repo}
         if segments.len() >= 4 && segments[2].eq_ignore_ascii_case("_git") {
             let org_key = format!("https://dev.azure.com/{}", segments[0].to_ascii_lowercase());
             let repo = segments[3..]
@@ -1917,7 +1864,6 @@ fn parse_azure_remote(remote: &str) -> Option<(String, String, String)> {
         return None;
     }
     if let Some(org) = authority_lower.strip_suffix(".visualstudio.com") {
-        // {project}/_git/{repo}
         if segments.len() >= 3 && segments[1].eq_ignore_ascii_case("_git") {
             let org_key = format!("https://dev.azure.com/{}", org.to_ascii_lowercase());
             let repo = segments[2..]
@@ -1929,7 +1875,6 @@ fn parse_azure_remote(remote: &str) -> Option<(String, String, String)> {
         }
         return None;
     }
-    // On-premises or custom host: {collection...}/{project}/_git/{repo}
     let git_index = segments
         .iter()
         .position(|segment| segment.eq_ignore_ascii_case("_git"))?;
@@ -1995,8 +1940,6 @@ fn valid_repo_parts(project: &str, repo: &str) -> bool {
     }
     !project.contains('/') && !repo.contains('/')
 }
-
-// ---- Config storage ----
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app
@@ -2275,8 +2218,6 @@ mod tests {
 
     #[test]
     fn builds_unified_hunks_with_git() {
-        // git is a hard runtime requirement (remote detection shells out to
-        // it), so the test environment is expected to provide it.
         let Some((additions, deletions, hunks)) =
             git_unified_hunks(Some(b"one\ntwo\n"), Some(b"one\nTWO\nthree\n"))
         else {
@@ -2324,7 +2265,6 @@ mod tests {
 
     #[test]
     fn parses_boards_comments_with_comment_id() {
-        // Real shape of GET {project}/_apis/wit/workitems/{id}/comments.
         let value = json!({
             "count": 2,
             "totalCount": 2,
@@ -2383,7 +2323,6 @@ mod tests {
     fn decodes_utf8_percent_sequences() {
         assert_eq!(percent_decode("caf%C3%A9"), "café");
         assert_eq!(percent_decode("my%20project"), "my project");
-        // Malformed sequences pass through untouched.
         assert_eq!(percent_decode("100%"), "100%");
     }
 }

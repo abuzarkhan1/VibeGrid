@@ -136,8 +136,6 @@ describe("GitHub pull request actions", () => {
   });
 
   it("treats a merge whose follow-up read failed as done, not as an error", async () => {
-    // The mutation reached GitHub; only the read afterwards was refused. The
-    // dialog must not stay open, or the person merges the pull request twice.
     vi.mocked(githubPrAction).mockResolvedValue({
       acknowledged: true,
       outcome: "merged",

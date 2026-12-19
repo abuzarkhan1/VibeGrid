@@ -31,7 +31,6 @@ export function formatDiffComment(
   ].join("\n");
 }
 
-/** A comment anchored to a file location without quoting a diff line. */
 export function formatLocatedComment(
   location: string,
   comment: string,

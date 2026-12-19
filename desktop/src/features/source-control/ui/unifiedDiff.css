@@ -59,7 +59,6 @@
   bottom: 0;
   flex-shrink: 0;
   height: 14px;
-  /* Same font as the code lanes, so `--diff-code-min-width`'s ch matches. */
   font-size: var(--code-font-size);
   overflow-x: auto;
   overflow-y: hidden;
@@ -86,8 +85,6 @@
   overflow: visible;
 }
 .diff-review-code-lane .diff-review-fixed-row > span {
-  /* Pin the label within the wide canvas. Ordinary percentage widths avoid
-     a second container-query style pass on every pane-width change. */
   position: sticky;
   left: 0;
   flex-shrink: 0;

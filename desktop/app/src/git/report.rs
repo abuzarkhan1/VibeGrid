@@ -1,11 +1,7 @@
-//! What an agent's Stage, Commit or Push turn did, read back from the Git
-//! commands it ran and their output. Nothing here runs Git: commits are
-//! immutable, so a caller can look one up later by the hash found here.
 use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// One shell command of the turn and what it printed.
 #[derive(Clone, Copy, Debug)]
 pub struct Run<'a> {
     pub command: &'a str,
@@ -13,7 +9,6 @@ pub struct Run<'a> {
     pub ok: bool,
 }
 
-/// The step a command belongs to, for the live status line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Review,
@@ -35,21 +30,16 @@ pub struct Commit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StagedFile {
     pub path: String,
-    /// Changed lines from `--stat`; `None` for binary files or bare `git add` paths.
     pub changes: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Push {
     pub ok: bool,
-    /// Nothing new reached the remote.
     pub up_to_date: bool,
     pub branch: Option<String>,
-    /// `owner/repo` for hosted remotes.
     pub repo: Option<String>,
-    /// The repository's web page, for hosted remotes.
     pub web: Option<String>,
-    /// The "create a pull request" link the host printed.
     pub pull_request: Option<String>,
 }
 
@@ -57,12 +47,10 @@ pub struct Push {
 pub struct Report {
     pub commits: Vec<Commit>,
     pub staged: Vec<StagedFile>,
-    /// Files, insertions and deletions from the staged `--stat` summary.
     pub staged_totals: Option<(u64, u64, u64)>,
     pub push: Option<Push>,
 }
 
-/// The furthest step `command` takes.
 pub fn step(command: &str) -> Step {
     let mut step = Step::Review;
     for (sub, args) in invocations(command) {
@@ -148,13 +136,11 @@ pub fn report(runs: &[Run]) -> Report {
     report
 }
 
-/// Each `git <subcommand> <args…>` in a shell command, global options skipped.
 fn invocations(command: &str) -> Vec<(String, Vec<String>)> {
     let tokens = shlex::split(command)
         .unwrap_or_else(|| command.split_whitespace().map(str::to_owned).collect());
     let mut calls = Vec::new();
     let mut at = 0;
-    // Only a command's first word runs Git, not `echo git push`.
     let mut starts = true;
     while at < tokens.len() {
         let token = tokens[at].as_str();
@@ -196,18 +182,14 @@ fn invocations(command: &str) -> Vec<(String, Vec<String>)> {
     calls
 }
 
-/// Explicit paths of a `git add`, without its options.
 fn paths(args: &[String]) -> Vec<String> {
     let mut paths = Vec::new();
     let mut literal = false;
     for arg in args {
         if !literal && arg == "--" {
             literal = true;
-        } else if literal || !arg.starts_with('-') {
-            // Repository-wide forms name nothing in particular.
-            if arg != "." && arg != ":/" {
-                paths.push(arg.clone());
-            }
+        } else if (literal || !arg.starts_with('-')) && arg != "." && arg != ":/" {
+            paths.push(arg.clone());
         }
     }
     paths
@@ -303,7 +285,6 @@ fn push(run: &Run) -> Push {
     }
 }
 
-/// A hosted remote's web page and `owner/repo`, from its fetch URL.
 fn web_url(remote: &str) -> Option<(String, String)> {
     let remote = remote.trim().trim_end_matches('/');
     let remote = remote.strip_suffix(".git").unwrap_or(remote);

@@ -9,7 +9,6 @@ import type { HarnessId, Session } from "../../sessions/model/session";
 
 const PROVIDERS = ["claude", "codex"] as const;
 
-/** Only profile names and IDs cross the mobile link; credentials stay on desktop. */
 export function mobileProviderAccounts(project: string) {
   return {
     accounts: PROVIDERS.flatMap((provider) => providerAccounts(provider)),
@@ -32,7 +31,6 @@ export function mobileSessionAccountId(session: Session): string | undefined {
   );
 }
 
-/** Validate against the final provider, including when the phone changes models. */
 export function mobileAccountChoice(
   harness: HarnessId,
   project: string,

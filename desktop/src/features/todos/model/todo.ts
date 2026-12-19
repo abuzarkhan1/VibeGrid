@@ -28,7 +28,6 @@ export interface TodoPatch {
   expectedThreadId?: string | null;
 }
 
-/** The linked chat, normalized to the few facts a task row renders. */
 export interface TodoThreadState {
   exists: boolean;
   busy: boolean;
@@ -80,7 +79,6 @@ const TODO_STATUS: TodoStatus = {
   chatMissing: false,
 };
 
-/** How long a new link's chat may take to show up before it counts as missing. */
 const LINK_SETTLE_MS = 60_000;
 
 export function applyTodoPatch(
@@ -107,7 +105,6 @@ export function applyTodoPatch(
     ...(threadChanged
       ? { linkedAt: patch.threadId === null ? null : updatedAt }
       : {}),
-    // A new link without its own base turn has none: the old one described another chat.
     ...(patch.delegationBaseTurnId !== undefined
       ? { delegationBaseTurnId: patch.delegationBaseTurnId }
       : threadChanged
@@ -146,14 +143,11 @@ export function deriveTodoStatus(input: {
     return TODO_STATUS;
   }
   if (thread === null || !thread.exists) {
-    // Another window (or this one after a reload) may still be creating the chat.
     if (isLinkSettling(todo, input.now)) {
       return { ...TODO_STATUS, kind: "starting", label: "Starting" };
     }
     return { ...TODO_STATUS, chatMissing: true };
   }
-  // Handed to an existing chat whose delegated turn hasn't appeared yet: the chat's
-  // current state belongs to earlier work.
   if (
     todo.delegationBaseTurnId !== null &&
     thread.latestTurnId === todo.delegationBaseTurnId
@@ -227,7 +221,6 @@ function compareOpenRows(left: TodoRow, right: TodoRow): number {
   return left.todo.createdAt - right.todo.createdAt;
 }
 
-/** Open to-dos grouped by what they need from the user; empty sections are dropped. */
 export function groupTodos(rows: readonly TodoRow[]): {
   sections: TodoSection[];
   completed: TodoRow[];
@@ -257,12 +250,8 @@ export function groupTodos(rows: readonly TodoRow[]): {
 }
 
 export function newTodoId(): string {
-  // Bare uuid: the Rust side validates ids against [A-Za-z0-9_-] (validate_id
-  // in session_store.rs), so prefixes with separators fail todos_create.
   return crypto.randomUUID();
 }
-
-// ── Due dates ────────────────────────────────────────────────────────
 
 export function toLocalDueDate(date: Date): string {
   const year = date.getFullYear();
@@ -293,7 +282,6 @@ export const DUE_PRESET_OPTIONS: ReadonlyArray<{ value: DuePreset; label: string
 export function resolveDuePreset(preset: DuePreset, now: Date): string {
   if (preset === "today") return toLocalDueDate(now);
   if (preset === "tomorrow") return toLocalDueDate(addDays(now, 1));
-  // Next Monday, or a week out when today is already Monday.
   const daysUntilMonday = (8 - now.getDay()) % 7 || 7;
   return toLocalDueDate(addDays(now, daysUntilMonday));
 }

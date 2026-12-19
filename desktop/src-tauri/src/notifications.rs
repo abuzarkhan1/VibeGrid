@@ -1,18 +1,6 @@
-//! Desktop notifications for turns that end or stall while the window is in
-//! the background.
-//!
-//! macOS goes through `UNUserNotificationCenter` directly: the app already
-//! links it for the Dock badge, it reports the real authorization state, and
-//! a delegate turns a click into a jump back to the session. Linux uses the
-//! freedesktop notification bus, which has no permission model. Windows uses
-//! the WinRT toast API via `tauri-winrt-notification`, which likewise has no
-//! runtime permission prompt: toasts are controlled from Windows Settings.
-
 use serde::Serialize;
 use tauri::AppHandle;
 
-/// Emitted to every window when the user clicks a notification. Payload is
-/// the session id; the window that owns that session handles it.
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 pub const CLICK_EVENT: &str = "vibegrid:notification-click";
 
@@ -29,18 +17,13 @@ fn handle_click(app: &AppHandle, identifier: &str) {
 #[cfg(target_os = "macos")]
 pub use platform::install_delegate;
 
-/// Each platform constructs only the variants it can reach, so the lint is
-/// silenced for the whole enum rather than per target.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Permission {
-    /// Never asked, or not yet answered.
     Prompt,
     Granted,
-    /// Declined at the prompt, or alerts switched off in System Settings.
     Denied,
-    /// No notification backend on this platform.
     Unsupported,
 }
 
@@ -54,9 +37,6 @@ pub async fn request_notification_permission(app: AppHandle) -> Permission {
     platform::request_permission(&app).await
 }
 
-/// Resolves only once the platform reports the banner as scheduled: the
-/// frontend skips its own turn-finished cue on success, so returning early
-/// would silence a turn that never got a notification.
 #[tauri::command]
 pub async fn show_notification(
     app: AppHandle,
@@ -69,8 +49,6 @@ pub async fn show_notification(
     platform::show(&app, &session_id, &title, &subtitle, &body, sound).await
 }
 
-/// Opens the app's page in the OS notification settings, where the user can
-/// re-enable alerts after declining the prompt.
 #[tauri::command]
 pub fn open_notification_settings(app: AppHandle) -> Result<(), String> {
     platform::open_settings(&app)
@@ -99,10 +77,8 @@ mod platform {
 
     use super::Permission;
 
-    /// Request identifiers carry the session so a click can find it without
-    /// touching `userInfo`. Each request gets a fresh suffix: reusing one
-    /// replaces the previous banner, and macOS drops replacements that land
-    /// while the app is frontmost.
+    // EXTERNAL(macOS): Reusing a `UNNotificationRequest` identifier replaces the previous
+    // banner, and macOS drops replacement banners delivered while the app is frontmost.
     const ID_PREFIX: &str = "session:";
 
     fn request_identifier(session_id: &str) -> String {
@@ -118,8 +94,6 @@ mod platform {
         Some(rest.split('/').next().unwrap_or(rest))
     }
 
-    /// Category with a single "Show" button, so the banner offers the jump
-    /// explicitly instead of relying on a click on the body.
     const CATEGORY: &str = "vibegrid.session";
     const SHOW_ACTION: &str = "vibegrid.session.show";
 
@@ -137,8 +111,9 @@ mod platform {
         match authorization {
             UNAuthorizationStatus::NotDetermined => Permission::Prompt,
             UNAuthorizationStatus::Denied => Permission::Denied,
-            // Authorization alone does not guarantee a visible alert on
-            // macOS: users can leave alerts enabled but select no alert style.
+            // EXTERNAL(macOS): `UNNotificationSettings` authorization alone does not guarantee
+            // visible alerts on macOS because users can enable alerts with `alertStyle` set to
+            // `None` or alerts disabled.
             _ if alert_setting == UNNotificationSetting::Disabled
                 || alert_style == UNAlertStyle::None =>
             {
@@ -156,9 +131,6 @@ mod platform {
         )
     }
 
-    /// Completion handlers run on a UN background queue. The ObjC objects
-    /// are released before any `.await` so the command future stays `Send`;
-    /// only the channel crosses into the async runtime.
     fn query_permission() -> mpsc::Receiver<Permission> {
         let (tx, rx) = mpsc::channel();
         let handler = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
@@ -180,12 +152,8 @@ mod platform {
         rx
     }
 
-    /// A dispatch still unanswered by now has already lost to the in-app cue,
-    /// so the caller gives up rather than leaving the turn silent.
     const DISPATCH_TIMEOUT: Duration = Duration::from_secs(5);
 
-    /// `None` waits indefinitely, which is what the permission prompt needs:
-    /// its handler does not run until the user answers the system dialog.
     async fn wait<T: Send + 'static>(
         rx: mpsc::Receiver<T>,
         timeout: Option<Duration>,
@@ -210,9 +178,6 @@ mod platform {
         permission(app).await
     }
 
-    /// Hands the request to the center and reports what its completion
-    /// handler says. Authorization is settled before this runs, so an
-    /// undetermined status never turns a finished turn into a system prompt.
     fn start_show(
         session_id: &str,
         title: &str,
@@ -257,9 +222,6 @@ mod platform {
         body: &str,
         sound: bool,
     ) -> Result<(), String> {
-        // Asked here rather than trusted from the frontend, whose cached
-        // permission goes stale when alerts are switched off in System
-        // Settings and whose badge-only case the center accepts silently.
         if wait(query_permission(), Some(DISPATCH_TIMEOUT)).await != Some(Permission::Granted) {
             return Err("notifications are not authorized".into());
         }
@@ -296,8 +258,9 @@ mod platform {
         unsafe impl NSObjectProtocol for Delegate {}
 
         unsafe impl UNUserNotificationCenterDelegate for Delegate {
-            /// Without this macOS drops banners while the app is frontmost,
-            /// and a finished background session deserves one either way.
+            // EXTERNAL(macOS): macOS drops notification banners while the app is frontmost
+            // unless the `willPresentNotification` delegate explicitly allows banner
+            // presentation.
             #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
             fn will_present(
                 &self,
@@ -330,8 +293,8 @@ mod platform {
         static DELEGATE: RefCell<Option<Retained<Delegate>>> = const { RefCell::new(None) };
     }
 
-    /// Must run on the main thread once the app is ready; the center keeps a
-    /// weak reference, so the delegate is retained here for the app lifetime.
+    // EXTERNAL(macOS): `UNUserNotificationCenter` keeps only a weak reference to its delegate,
+    // so the delegate must be retained for the app lifetime on the main thread.
     pub fn install_delegate(app: &AppHandle) {
         if MainThreadMarker::new().is_none() {
             return;
@@ -448,10 +411,10 @@ mod platform {
         notification
             .appname("VibeGrid")
             .summary(&format!("{title}: {subtitle}"))
-            // The body is agent output; servers render it as markup.
             .body(&escape_markup(body))
             .icon("vibegrid")
-            // Servers only report the click when a "default" action exists.
+            // EXTERNAL(freedesktop): Freedesktop notification servers only report body-click
+            // activation when an action named `"default"` is registered.
             .action("default", "Show");
         if sound {
             notification.sound_name("message-new-instant");
@@ -459,7 +422,6 @@ mod platform {
         let handle = notification.show().map_err(|err| err.to_string())?;
         let app = app.clone();
         let session_id = session_id.to_string();
-        // `wait_for_action` blocks until the notification closes.
         std::thread::spawn(move || {
             handle.wait_for_action(|action| {
                 if action == "default" {
@@ -470,7 +432,8 @@ mod platform {
         Ok(())
     }
 
-    /// The freedesktop spec parses the body as a subset of HTML.
+    // EXTERNAL(freedesktop): The freedesktop Desktop Notifications specification parses
+    // notification bodies as a subset of HTML markup, requiring escaping of untrusted text.
     fn escape_markup(text: &str) -> String {
         let mut out = String::with_capacity(text.len());
         for ch in text.chars() {
@@ -508,41 +471,29 @@ mod platform {
 
     use super::{handle_click, Permission};
 
-    /// Action payload for the explicit "Show" button. The body click carries
-    /// no arguments, so the session id is also captured in the activation
-    /// closure; the payload is a fallback for routing, not the primary path.
-    /// Reminder identifiers (`reminder:<session>:<due>`) flow through the
-    /// same path and are routed by `handle_click`.
     const SHOW_ACTION_PREFIX: &str = "show:";
 
-    /// Wraps the session id in the "Show" button's activation payload.
     fn show_action(session_id: &str) -> String {
         format!("{SHOW_ACTION_PREFIX}{session_id}")
     }
 
-    /// Reads the session id back out of a "Show" button payload.
     fn session_from_action(action: &str) -> Option<&str> {
         action.strip_prefix(SHOW_ACTION_PREFIX)
     }
 
-    /// Collapses the WinRT setting onto the frontend's decision. Only
-    /// `Enabled` is unblocked; `None` is "could not ask" and defers to the
-    /// dispatch.
     fn blocked_from_setting(
         setting: Option<windows::UI::Notifications::NotificationSetting>,
     ) -> Option<bool> {
         use windows::UI::Notifications::NotificationSetting;
         match setting {
             Some(NotificationSetting::Enabled) => Some(false),
-            // DisabledForApplication / ForUser / ByGroupPolicy / ByManifest.
             Some(_) => Some(true),
             None => None,
         }
     }
 
-    /// Whether Windows blocks toasts for this AppUserModelID. `None` means the
-    /// system could not be asked — an unknown ID (`tauri dev` before the
-    /// shortcut exists) or a WinRT failure — and the dispatch itself decides.
+    // EXTERNAL(WinRT): Querying Windows toast blocks requires a registered `AppUserModelID`
+    // Start Menu shortcut, which is absent in `tauri dev` and returns unknown (`None`).
     fn toasts_blocked(app_id: &str) -> Option<bool> {
         use windows::core::HSTRING;
         use windows::UI::Notifications::ToastNotificationManager;
@@ -551,9 +502,6 @@ mod platform {
         blocked_from_setting(notifier.Setting().ok())
     }
 
-    /// Asks the toast system, which reflects the per-app toggle, the user-wide
-    /// switch and group policy. There is no prompt to show, so a request just
-    /// re-reads the same state.
     pub(super) async fn permission(app: &AppHandle) -> Permission {
         let app_id = app.config().identifier.clone();
         let blocked = tauri::async_runtime::spawn_blocking(move || toasts_blocked(&app_id))
@@ -568,7 +516,6 @@ mod platform {
     }
 
     pub(super) async fn request_permission(app: &AppHandle) -> Permission {
-        // Windows has no authorization dialog; Settings owns the decision.
         permission(app).await
     }
 
@@ -580,8 +527,6 @@ mod platform {
         body: &str,
         sound: bool,
     ) -> Result<(), String> {
-        // `Toast` is `!Send`, so construct and dispatch it inside the blocking
-        // thread; only owned `Send` data crosses into the closure.
         let app = app.clone();
         let app_id = app.config().identifier.clone();
         let session_id = session_id.to_string();
@@ -595,8 +540,6 @@ mod platform {
         .map_err(|err| err.to_string())?
     }
 
-    /// Dispatches on the blocking thread a `Toast` needs, honouring a Windows
-    /// block first so the caller's in-app cue stands in when no banner shows.
     fn show_blocking(
         app: &AppHandle,
         app_id: &str,
@@ -612,10 +555,9 @@ mod platform {
             return Err("notifications are disabled in Windows settings".into());
         }
 
-        // Installed NSIS builds resolve the bundle identifier through the
-        // Start Menu shortcut's AppUserModelID. `tauri dev` has no shortcut,
-        // so fall back to the PowerShell host ID (wrong branding, but visible)
-        // when the real ID fails.
+        // EXTERNAL(WinRT): WinRT toast notifications require a Start Menu shortcut's
+        // `AppUserModelID` (present in NSIS installs, absent in `tauri dev`), so dev builds
+        // fall back to the PowerShell host ID when the app ID fails.
         match show_with_app_id(app, app_id, session_id, title, subtitle, body, sound) {
             Ok(()) => Ok(()),
             Err(first) if app_id != Toast::POWERSHELL_APP_ID => show_with_app_id(
@@ -632,8 +574,6 @@ mod platform {
         }
     }
 
-    /// Builds and shows one toast under `app_id`, wiring the "Show" button to
-    /// the shared click router.
     fn show_with_app_id(
         app: &AppHandle,
         app_id: &str,
@@ -648,8 +588,6 @@ mod platform {
         let app = app.clone();
         let owned_session = session_id.to_string();
         let sound = if sound { Some(Sound::Default) } else { None };
-        // The default icon comes from the AppUserModelID registration; an
-        // explicit icon needs an absolute non-UNC path and is left out for v1.
         Toast::new(app_id)
             .title(title)
             .text1(subtitle)
@@ -669,7 +607,6 @@ mod platform {
             .map_err(|err| err.to_string())
     }
 
-    /// Opens Settings > System > Notifications, where the per-app toggle lives.
     pub(super) fn open_settings(_app: &AppHandle) -> Result<(), String> {
         let mut cmd = std::process::Command::new("cmd");
         cmd.args(["/C", "start", "", "ms-settings:notifications"]);

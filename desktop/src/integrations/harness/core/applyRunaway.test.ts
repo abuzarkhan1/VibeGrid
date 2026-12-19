@@ -6,10 +6,6 @@ import {
 } from "../../../features/sessions/model/session";
 import { RUNAWAY_REPEATS } from "../../../features/sessions/model/runawayGuard";
 
-/**
- * One finished tool call. The applier keys a tool block by `callId`, so each
- * call needs its own id — that is what a provider sends too.
- */
 function call(index: number, title: string, detail: string) {
   const callId = `call-${index}`;
   return [
@@ -34,8 +30,6 @@ function repeat(count: number, title = "Read file", detail = "src/app.ts") {
 
 describe("runaway guard through the batch applier", () => {
   it("reports one line once the agent repeats the same call", () => {
-    // The applier recomposes the title from the call's kind and detail, so the
-    // notice names the title the transcript shows rather than the raw one.
     expect(statusLines(repeat(RUNAWAY_REPEATS))).toEqual([
       `Repeated Read ${RUNAWAY_REPEATS} times with the same input. It may be looping.`,
     ]);

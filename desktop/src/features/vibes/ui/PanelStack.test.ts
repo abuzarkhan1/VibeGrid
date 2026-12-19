@@ -42,7 +42,6 @@ it("stacks pages, with only the top one in reach, and lets them slide away", () 
   act(() => void vi.advanceTimersByTime(50));
   expect(reachable()).toEqual(["habit"]);
   expect(container.textContent).toBe("panelsettingshabit");
-  // Back: the habit page slides out, staying mounted until it is gone.
   render(["settings"]);
   expect(container.textContent).toBe("panelsettingshabit");
   expect(reachable()).toEqual(["settings"]);

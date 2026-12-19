@@ -1,12 +1,18 @@
 export const FEATURE_TOUR_STORAGE_KEY = "vibegrid:feature-tour:v1";
 
+export type TourAnchorId =
+  | "rail"
+  | "composer"
+  | "changes"
+  | "browser"
+  | "inbox";
+
 export type TourSpot = {
-  id: string;
+  id: TourAnchorId;
   title: string;
   body: string;
 };
 
-/** Anchor ids match `data-tour` attributes on the live shell. */
 export const TOUR_SPOTS: readonly TourSpot[] = [
   {
     id: "rail",
@@ -76,7 +82,6 @@ export function markTourSeen(id: string) {
       JSON.stringify({ seen: [...ledger.seen, id] }),
     );
   } catch {
-    // private mode / quota
   }
 }
 
@@ -84,6 +89,5 @@ export function resetTourSeen() {
   try {
     localStorage.removeItem(FEATURE_TOUR_STORAGE_KEY);
   } catch {
-    // private mode / quota
   }
 }

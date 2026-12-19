@@ -61,7 +61,6 @@ export function UsageLatencyChart({
     return () => observer.disconnect();
   }, []);
 
-  // Compute average TPS from models
   const totalTurnsWithTps = modelRows.reduce(
     (acc, m) => acc + (m.avgTokensPerSecond > 0 ? m.totals.turns : 0),
     0,
@@ -268,7 +267,6 @@ export function UsageLatencyChart({
               onKeyDown={onKeyDown}
               className="select-none focus-visible:outline-2 focus-visible:outline-ring cursor-crosshair"
             >
-              {/* Y Grid Ticks & Left Labels (Latency) */}
               {[0, 0.5, 1].map((pct) => {
                 const y = PAD_TOP + plotHeight * (1 - pct);
                 const ms = maxLatencyMs * pct;
@@ -283,7 +281,6 @@ export function UsageLatencyChart({
                       stroke="currentColor"
                       strokeOpacity="0.08"
                     />
-                    {/* Left Latency Tick */}
                     <text
                       x={PAD_LEFT - 6}
                       y={y + 3}
@@ -292,7 +289,6 @@ export function UsageLatencyChart({
                     >
                       {formatDurationMs(ms)}
                     </text>
-                    {/* Right TPS Tick */}
                     <text
                       x={PAD_LEFT + plotWidth + 6}
                       y={y + 3}
@@ -305,7 +301,6 @@ export function UsageLatencyChart({
                 );
               })}
 
-              {/* TPS Background Vertical Bars */}
               {buckets.map((b, i) => {
                 const x = xFor(i);
                 const barWidth = Math.max(3, (plotWidth / buckets.length) * 0.45);
@@ -324,7 +319,6 @@ export function UsageLatencyChart({
                 );
               })}
 
-              {/* Tool Execution Duration (Slate/Indigo Dashed) */}
               {toolPath ? (
                 <path
                   d={toolPath}
@@ -335,7 +329,6 @@ export function UsageLatencyChart({
                 />
               ) : null}
 
-              {/* TTFT Line (Cyan) */}
               {ttftPath ? (
                 <path
                   d={ttftPath}
@@ -345,7 +338,6 @@ export function UsageLatencyChart({
                 />
               ) : null}
 
-              {/* p50 Median Turn Duration (Blue) */}
               {p50Path ? (
                 <path
                   d={p50Path}
@@ -355,7 +347,6 @@ export function UsageLatencyChart({
                 />
               ) : null}
 
-              {/* p95 Tail Latency (Amber) */}
               {p95Path ? (
                 <path
                   d={p95Path}
@@ -367,7 +358,6 @@ export function UsageLatencyChart({
                 />
               ) : null}
 
-              {/* Scrubber Crosshair */}
               {inspectedBucket && inspected != null ? (
                 <g data-usage-crosshair>
                   <line
@@ -403,7 +393,6 @@ export function UsageLatencyChart({
               ) : null}
             </svg>
 
-            {/* Boundary-Clamped Tooltip */}
             {inspectedBucket && inspected != null ? (
               <div
                 data-usage-tooltip
@@ -462,7 +451,6 @@ export function UsageLatencyChart({
           </>
         )}
 
-        {/* Screen Reader Table */}
         <span className="sr-only">
           <table>
             <caption>Turn latency and speed percentiles by bucket</caption>

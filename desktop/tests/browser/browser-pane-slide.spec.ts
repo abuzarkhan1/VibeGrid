@@ -23,8 +23,6 @@ test("a pane that slides in is placed and revealed at its settled frame", async 
     )
     .toBe(true);
 
-  // The view was created while the frame was still moving: this is the rect an
-  // early report would freeze it in.
   const opened = (await callsFor(page, "browser_open_pane"))[0];
   const createdX = (opened.args?.rect as { x: number }).x;
   expect(createdX).toBeGreaterThan(0);
@@ -57,8 +55,6 @@ test("a pane that slides in is placed and revealed at its settled frame", async 
     )
     .toBe(true);
 
-  // The frame moved while it slid in, so the created rect must differ from the
-  // settled one; otherwise this test could pass without catching the drift.
   expect(createdX).not.toBe(
     await page.evaluate(() => {
       const target = document.querySelector<HTMLElement>(
@@ -68,7 +64,6 @@ test("a pane that slides in is placed and revealed at its settled frame", async 
     }),
   );
 
-  // Revealed once, at the settled frame — never mid-slide.
   const visibilities = (await callsFor(page, "browser_set_visible")).map(
     (call) => call.args?.visible,
   );

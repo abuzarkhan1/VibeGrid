@@ -22,66 +22,45 @@ import {
   updateVibeRun,
 } from "./vibeRuns";
 
-/**
- * What a Mono does on its own, on a schedule. Each run happens in a hidden
- * session of its own, so the work never piles up in the Vibe's conversation;
- * only what it decides to tell the user is posted to the chat, and a run with
- * nothing worth saying posts nothing at all.
- */
 export type HabitSchedule = {
   scheduleKind: AutomationScheduleKind;
-  /** Minute past the hour, for hourly habits. */
   minute: number;
-  /** "HH:MM", local time. */
   time: string;
-  /** 0 is Sunday, for weekly habits. */
   dayOfWeek: number;
 };
 
 export type Habit = {
   id: string;
   name: string;
-  /** What to do and when it is worth telling the user. */
   instructions: string;
   schedule: HabitSchedule;
   enabled: boolean;
   createdAt: number;
   nextRunAt: number;
   lastRunAt?: number;
-  /** "posted" told the user something; "quiet" found nothing worth saying. */
   lastOutcome?: "posted" | "quiet" | "failed";
   lastError?: string;
-  /** Recent runs, newest first. The runs' sessions are not kept. */
   runs?: HabitRun[];
-  /** Run once as soon as possible, paused or not, leaving the schedule alone. */
   runRequested?: boolean;
-  /** The suggestion card in the chat it was started from. */
   fromCard?: string;
 };
 
 export type HabitOutcome = "posted" | "quiet" | "failed";
 
-/** One run as the habit remembers it: when, how long, and what came of it. */
 export type HabitRun = {
   at: number;
   durationMs: number;
   outcome: HabitOutcome;
-  /** What it told the user, when it did. */
   report?: string;
   error?: string;
 };
 
-/** Runs kept per habit. */
 export const HABIT_RUNS_KEPT = 20;
 const REPORT_KEPT_CHARS = 4_000;
 
-/** A run's whole reply when it has nothing worth telling the user. */
 export const QUIET_MARKER = "NOTHING_TO_REPORT";
-/** A run that was due longer ago than this is skipped, not caught up. */
 export const MISSED_RUN_GRACE_MS = 2 * 60 * 60 * 1000;
-/** Allow one hour of work per run; time waiting on the user is not counted. */
 export const HABIT_RUN_TIMEOUT_MS = 60 * 60 * 1000;
-/** An approval the user has not answered in this long is turned down. */
 export const HABIT_APPROVAL_WAIT_MS = 12 * 60 * 60 * 1000;
 export const HABITS_MAX = 20;
 
@@ -104,7 +83,6 @@ const isString = (v: unknown): v is string => typeof v === "string";
 const isNumber = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v);
 
-/** habits.json as written by the app; anything malformed is left out. */
 export function parseHabits(text: string | null | undefined): Habit[] {
   if (!text?.trim()) return [];
   let parsed: unknown;
@@ -178,7 +156,6 @@ export function serializeHabits(habits: Habit[]): string {
   return `${JSON.stringify(habits, null, 2)}\n`;
 }
 
-/** Validates a schedule from the CLI; times are local. */
 export function habitSchedule(value: unknown): HabitSchedule {
   if (!value || typeof value !== "object")
     throw new Error(
@@ -218,10 +195,8 @@ export function habitSchedule(value: unknown): HabitSchedule {
   };
 }
 
-/** What it takes to start a habit, from the CLI or the panel. */
 export type HabitDraft = Pick<Habit, "name" | "instructions" | "schedule">;
 
-/** A new, enabled habit first due at its next time after `now`. */
 export function newHabit(draft: HabitDraft, now: number): Habit {
   return {
     id: crypto.randomUUID(),
@@ -232,7 +207,6 @@ export function newHabit(draft: HabitDraft, now: number): Habit {
   };
 }
 
-/** Adds a habit to the Mono's list, up to HABITS_MAX. */
 export function addHabit(monoId: string, draft: HabitDraft): Promise<Habit> {
   return updateHabits(monoId, (list) => {
     if (list.length >= HABITS_MAX)
@@ -242,11 +216,6 @@ export function addHabit(monoId: string, draft: HabitDraft): Promise<Habit> {
   });
 }
 
-/**
- * Habits to run now. One that came due while the app was closed or the
- * computer asleep runs once if it is recent; older ones just move on to
- * their next time, so waking the laptop does not set off a burst.
- */
 export function dueHabits(
   habits: Habit[],
   now: number,
@@ -257,7 +226,6 @@ export function dueHabits(
     activeVibeRuns().flatMap((entry) => (entry.habitId ? [entry.habitId] : [])),
   );
   for (const habit of habits) {
-    // One run of a habit at a time; it comes due again once this one ends.
     if (running.has(habit.id)) continue;
     if (habit.runRequested) {
       run.push(habit);
@@ -269,7 +237,6 @@ export function dueHabits(
   return { run, skipped };
 }
 
-/** The habit as it stands after a run, or a skip, at `now`. */
 export function afterRun(
   habit: Habit,
   now: number,
@@ -283,7 +250,6 @@ export function afterRun(
   const { runRequested, ...scheduled } = habit;
   const next: Habit = {
     ...scheduled,
-    // A requested run leaves the schedule where it was.
     nextRunAt:
       runRequested && habit.nextRunAt > now
         ? habit.nextRunAt
@@ -329,9 +295,6 @@ export function setHabitRunning(habitId: string, startedAt?: number): void {
   } else if (Number.isFinite(startedAt) && startedAt >= 0) {
     const running =
       runningHabit(habitId) ??
-      // The scheduler marks its session immediately before this call. Linking
-      // that unclaimed run preserves the existing call order without a second
-      // in-memory association map; direct callers simply get their own record.
       unclaimedHabitRun();
     if (running) updateVibeRun(running.id, { habitId, startedAt });
     else startVibeRun({ habitId, startedAt });
@@ -345,7 +308,6 @@ export function habitRunningSince(habitId: string): number | undefined {
 
 const CHECK_NOW = "vibegrid:mono-habits-check-now";
 
-/** Ask the scheduler to look for due habits now rather than at its next minute. */
 export function checkHabitsNow(): void {
   window.dispatchEvent(new CustomEvent(CHECK_NOW));
 }
@@ -355,7 +317,6 @@ export function subscribeCheckHabitsNow(onCheck: () => void): () => void {
   return () => window.removeEventListener(CHECK_NOW, onCheck);
 }
 
-/** Due and waiting for the scheduler to pick it up: Run now, or a missed minute. */
 export function habitStarting(habit: Habit, now = Date.now()): boolean {
   return !!habit.runRequested || (habit.enabled && habit.nextRunAt <= now);
 }
@@ -365,7 +326,6 @@ export function subscribeHabitsRunning(onChange: () => void): () => void {
   return () => window.removeEventListener(ACTIVE_CHANGED, onChange);
 }
 
-/** The first message of a habit's hidden run. */
 export function habitRunPrompt(
   look: VibeLook,
   files: VibeFiles,
@@ -393,17 +353,14 @@ Do the work now with your tools and the app CLI. Then reply with exactly the mes
 </habit_run>`;
 }
 
-/** What to post, or nothing when the run chose to stay quiet. */
 export function habitReport(text: string): string | undefined {
   const trimmed = text.trim();
   if (!trimmed) return undefined;
   if (trimmed.replace(/[`*.\s]/g, "") === QUIET_MARKER) return undefined;
-  // A run that narrated before deciding to stay quiet ends on the marker.
   if (trimmed.endsWith(QUIET_MARKER) && trimmed.length < 400) return undefined;
   return trimmed.replace(new RegExp(`\\s*${QUIET_MARKER}\\s*$`), "").trim();
 }
 
-/** The habit posts that the Mono's own session has not seen yet. */
 export function unseenHabitPosts(blocks: readonly Block[]): Block[] {
   const posts: Block[] = [];
   for (let i = blocks.length - 1; i >= 0; i--) {
@@ -414,7 +371,6 @@ export function unseenHabitPosts(blocks: readonly Block[]): Block[] {
   return posts;
 }
 
-/** Tells the Mono's session what its habits posted since the user last wrote. */
 export function habitPostsContext(posts: readonly Block[]): string {
   if (!posts.length) return "";
   const lines = posts.map((post) => {
@@ -426,12 +382,10 @@ export function habitPostsContext(posts: readonly Block[]): string {
   return `<while_you_were_away>\nYour habits posted these to this chat on their own since the user's last message. The user has seen them; build on them rather than repeating them.\n${lines.join("\n")}\n</while_you_were_away>`;
 }
 
-/** The Mono's habits from its folder. */
 export async function loadHabits(monoId: string): Promise<Habit[]> {
   return parseHabits((await readAgentFile(monoId, "habits.json")).text);
 }
 
-/** Claim one currently due habit; another window's claim forces a fresh check. */
 export function claimHabit(
   monoId: string,
   habitId: string,
@@ -454,10 +408,6 @@ export function claimHabit(
   });
 }
 
-/**
- * Change habits.json over the version that was read, retrying when the panel
- * or another run saved in between.
- */
 export async function updateHabits<T>(
   monoId: string,
   change: (habits: Habit[]) => { habits: Habit[]; result: T },
@@ -497,7 +447,6 @@ export function isHabitRun(sessionId: string): boolean {
   return !!activeHabitSession(sessionId);
 }
 
-/** The Mono a currently running habit works for. */
 export function habitRunVibe(sessionId: string): string | undefined {
   return activeHabitSession(sessionId)?.monoId;
 }
@@ -515,16 +464,10 @@ export function noteHabitRunLaunch(
   if (run) addVibeRunLaunch(run.id, launched);
 }
 
-/** Accepted launches remain on the settled run for its report and history. */
 export function habitRunLaunches(sessionId: string): MonoSpawnedSession[] {
   return vibeRunForSession(sessionId)?.launches ?? [];
 }
 
-/**
- * An approval a hidden run asked for, put to the user in the Mono's chat
- * under an id of its own: the run's request ids would collide with the
- * Mono's. In memory only; a relay outlives neither its run nor the app.
- */
 export type ApprovalRelay = {
   monoId: string;
   runId: string;
@@ -541,7 +484,6 @@ export function relayApproval(relay: ApprovalRelay): number {
   return id;
 }
 
-/** The relay behind a request in the Mono's chat, removed once answered. */
 export function takeRelayedApproval(
   monoId: string,
   requestId: number,
@@ -552,14 +494,12 @@ export function takeRelayedApproval(
   return relay;
 }
 
-/** Whether a run's request has already been put to the user. */
 export function isRelayed(runId: string, requestId: number): boolean {
   for (const relay of relays.values())
     if (relay.runId === runId && relay.requestId === requestId) return true;
   return false;
 }
 
-/** Relays still open when their run ended, to withdraw from the chat. */
 export function dropRelays(runId: string): ApprovalRelay[] {
   const dropped: ApprovalRelay[] = [];
   for (const [id, relay] of relays)
@@ -570,13 +510,10 @@ export function dropRelays(runId: string): ApprovalRelay[] {
   return dropped;
 }
 
-/** A habit's place in today: what it did, is doing, or is about to do. */
 export type HabitToday = {
   habit: Habit;
   state: "running" | "starting" | "upcoming" | "done";
-  /** When it started, starts, or ran. */
   at: number;
-  /** How the run went, for one that already ran today. */
   outcome?: HabitOutcome;
 };
 
@@ -584,11 +521,6 @@ function sameDay(a: number, b: number): boolean {
   return new Date(a).toDateString() === new Date(b).toDateString();
 }
 
-/**
- * Today at a glance, one row per habit: running or starting first, then the
- * day in order. A habit that ran and will run again today shows what is next;
- * one with nothing today is left out.
- */
 export function habitsToday(
   habits: Habit[],
   now: number,
@@ -629,7 +561,6 @@ export function habitsToday(
   return items.sort((a, b) => rank[a.state] - rank[b.state] || a.at - b.at);
 }
 
-/** The next run after today, for a day with nothing planned. */
 export function nextHabitAfterToday(
   habits: Habit[],
   now: number,

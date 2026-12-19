@@ -1,5 +1,3 @@
-//! OpenSSH calls the desktop executable in a small, non-GUI askpass mode.
-//! Answers travel over a nonce-authenticated loopback socket, never argv/files.
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -99,7 +97,9 @@ impl Askpass {
             while !shutdown.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        // Accepted sockets can inherit the listener's nonblocking mode.
+                        // EXTERNAL(POSIX): Accepted sockets on Unix/macOS can inherit
+                        // `O_NONBLOCK` from a non-blocking listener, requiring an explicit
+                        // `set_nonblocking(false)` call.
                         let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
                         let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));

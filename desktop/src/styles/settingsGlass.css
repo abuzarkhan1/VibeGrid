@@ -1,5 +1,3 @@
-/* Frost the fixed reading surface once, outside the scrolling settings content.
-   The wallpaper can be at full strength independently of the sidebar. */
 html.theme-glass {
   & :is([data-app-settings], .settings-nav) {
     --color-content-muted: rgb(

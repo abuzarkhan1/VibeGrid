@@ -20,17 +20,12 @@ export type InboxStatusFilter = {
 export type InboxFilters = {
   assignedToMe: boolean;
   hiddenProjects: string[];
-  /** Linear project ids to hide. `LINEAR_NO_PROJECT` stands for issues outside every project. */
   hiddenLinearProjects: string[];
   hiddenKinds: InboxKind[];
   time: InboxTimeFilter;
   status: InboxStatusFilter;
 };
 
-/**
- * Stands in for "issue belongs to no Linear project" so that bucket is as
- * hideable as a real one. Not a valid Linear id, so it can never collide.
- */
 export const LINEAR_NO_PROJECT = "~none";
 
 export type LinearProjectOption = {
@@ -58,7 +53,6 @@ export type InboxSource = InboxProvider;
 
 export type ConnectableInboxSource = InboxSource;
 
-/** `null` means the status check has not resolved yet. */
 export type InboxSourceConnections = Record<
   ConnectableInboxSource,
   boolean | null
@@ -96,7 +90,6 @@ export function connectableInboxSources(
   return sources;
 }
 
-/** Account-wide issue trackers: no local repos, no PRs, no draft/merged states. */
 export function isTrackerSource(source?: InboxSource): boolean {
   return source === "linear" || source === "jira";
 }
@@ -139,7 +132,6 @@ export function saveInboxSource(source: InboxSource) {
   try {
     localStorage.setItem(SOURCE_KEY, source);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -147,10 +139,6 @@ function connectFlag(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
 
-/**
- * Seeded from the last known answer so a returning user does not watch every
- * tab paint and then drop two. A wrong guess corrects itself on the read.
- */
 export function loadInboxConnections(): InboxSourceConnections {
   try {
     const raw = localStorage.getItem(CONNECTIONS_KEY);
@@ -173,7 +161,6 @@ export function saveInboxConnections(connections: InboxSourceConnections) {
   try {
     localStorage.setItem(CONNECTIONS_KEY, JSON.stringify(connections));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -215,7 +202,6 @@ export function saveInboxFilters(filters: InboxFilters) {
   try {
     localStorage.setItem(FILTERS_KEY, JSON.stringify(filters));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -236,9 +222,7 @@ export function pruneInboxFilters(
 export function hasActiveInboxFilters(
   filters: InboxFilters,
   source?: InboxSource,
-  /** Teams live outside InboxFilters — they narrow the fetch and are shared with Settings. */
   hiddenLinearTeamIds: readonly string[] = [],
-  /** Same for Jira projects. */
   hiddenJiraProjectIds: readonly string[] = [],
 ): boolean {
   const statusActive = isTrackerSource(source)
@@ -260,7 +244,6 @@ export function hasActiveInboxFilters(
   );
 }
 
-/** No status box checked means "no restriction", so the fetch has to widen with it. */
 export function inboxFetchState(filters: InboxFilters): "open" | "all" {
   const { open, draft, closed, merged } = filters.status;
   if (closed || merged) return "all";
@@ -282,11 +265,6 @@ export function filterInboxByProject(
   });
 }
 
-/**
- * Every distinct Linear project across `items`, name-sorted, with a trailing
- * "No project" row when any issue sits outside a project. Derived from the
- * fetched issues because Linear projects are not fetched separately.
- */
 export function linearProjectOptions(
   items: readonly InboxItem[],
 ): LinearProjectOption[] {

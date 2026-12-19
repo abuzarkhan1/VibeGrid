@@ -74,8 +74,6 @@ describe("editorDebug", () => {
     const dom = mount(onToggle);
     const gutterElement = dom.querySelector(".cm-breakpointGutter");
     expect(gutterElement).toBeTruthy();
-    // With no layout in happy-dom every coordinate maps to the first line,
-    // so a click lands on line 1.
     gutterElement!.dispatchEvent(
       new MouseEvent("mousedown", { bubbles: true, button: 0, clientY: 0 }),
     );

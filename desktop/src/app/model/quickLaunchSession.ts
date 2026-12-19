@@ -21,7 +21,6 @@ import {
 } from "../../features/workspace/model/layout";
 import type { SubmissionAcceptance } from "./submissionAcceptance";
 
-/** Complete the workspace handoff before the receiver acknowledges the launch. */
 export async function acceptQuickLaunch(
   launch: QuickLaunch,
   deliveryId: string,
@@ -51,10 +50,8 @@ export async function acceptQuickLaunch(
     ) => SubmissionAcceptance;
   },
   placement?: { direction: SplitDir; besideSessionId: string },
-  /** Off for a session followed elsewhere, such as from the Mono that ran it. */
   openTab = true,
 ): Promise<void> {
-  // Rehydrate image previews in this webview; the floating panel sends paths.
   const attachments = await prepareAttachments(launch.attachments ?? []);
   const existing = workspace
     .getSessions()
@@ -80,8 +77,6 @@ export async function acceptQuickLaunch(
     );
   session.id = deliveryId;
   if (!existing && launch.sidebarHidden) session.sidebarHidden = true;
-  // Agent-app launches record their creator so the sidebar can nest them
-  // under it; the legacy app-<caller>-<request> id stays as the fallback.
   if (!existing && launch.sourceSessionId) {
     session.sourceSessionId = launch.sourceSessionId;
     if (launch.creationSource) session.creationSource = launch.creationSource;
@@ -94,8 +89,6 @@ export async function acceptQuickLaunch(
   }
   if (!existing) {
     const tab = newTab(session.id);
-    // Resolve the target before adding the session, so a closed pane cannot
-    // leave behind an orphaned launch if placement fails.
     const tabId = placement
       ? workspace.placeSession?.(session.id, placement, launch.cwd)
       : tab.id;
@@ -103,7 +96,6 @@ export async function acceptQuickLaunch(
     workspace.updateSessions((sessions) => [...sessions, session]);
     if (!placement && openTab) workspace.appendTab(tab, launch.cwd);
     if (launch.reveal && (placement || openTab)) {
-      // The title bar filters tabs by this project. Select it before the tab.
       workspace.setProjectCwd(launch.cwd);
       workspace.setRecents(rememberProject(launch.cwd));
       workspace.revealTab(tabId, launch.cwd);

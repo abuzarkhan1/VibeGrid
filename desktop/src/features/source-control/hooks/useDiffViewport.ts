@@ -9,13 +9,8 @@ import { UNIFIED_OVERSCAN_PX } from "../model/unifiedDiffWindow";
 
 export type DiffViewport = { top: number; bottom: number };
 
-/** How far the viewport's bottom edge may move before React re-renders. The
- * row window's overscan already mounts rows past it, so a window drag that
- * only changes the height commits once per this many pixels, not per frame. */
 export const DIFF_VIEWPORT_SLACK_PX = UNIFIED_OVERSCAN_PX / 3;
 
-/** A single observer and scroll subscription for the whole review. Horizontal
- * movement stays native and does not trigger a React render. */
 export function useDiffViewport(
   content: RefObject<HTMLDivElement | null>,
   scroller: RefObject<HTMLDivElement | null>,
@@ -26,7 +21,6 @@ export function useDiffViewport(
     top: 0,
     bottom: 768,
   });
-  // `current` is exact; `rendered` is what the last committed window used.
   const current = useRef(viewport);
   const rendered = useRef(viewport);
   const root = useRef<HTMLElement | null>(null);
@@ -36,8 +30,6 @@ export function useDiffViewport(
     const surface = scroller.current;
     if (!body || !surface) return;
     root.current = fill ? surface : verticalScrollParent(surface);
-    // The filled review starts at the scrollport's origin. Reading its scroll
-    // offset avoids walking layout just to subtract two identical origins.
     const top = fill
       ? surface.scrollTop
       : (root.current?.getBoundingClientRect().top ?? 0) -
@@ -83,9 +75,9 @@ export function useDiffViewport(
         schedule();
         return;
       }
-      // Width-only drags are handled entirely by CSS. ResizeObserver already
-      // supplies the height after layout; do not queue a geometry read in the
-      // following frame, where it could flush the next width write.
+      // EXTERNAL(ResizeObserver): ResizeObserver already delivers post-layout height; deferring
+      // a geometry read into the following frame would force a synchronous layout flush against
+      // pending CSS width writes during resize drags.
       const resized = entries.find(
         (entry) => entry.target === scroller.current,
       );

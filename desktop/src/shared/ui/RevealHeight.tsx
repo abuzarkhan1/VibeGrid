@@ -1,11 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-/**
- * Grows its contents open from nothing, pushing what follows down, and folds
- * them away again before unmounting. Opening later always grows; on mount it
- * grows only with `animateIn`, so content that is simply there on load does
- * not animate.
- */
 export function RevealHeight({
   open = true,
   animateIn = false,
@@ -20,7 +14,6 @@ export function RevealHeight({
 } & Record<`data-${string}`, string | undefined>) {
   const [growIn, setGrowIn] = useState(animateIn);
   const [wasOpen, setWasOpen] = useState(open);
-  // Settled during render, so the first frame of a reopen already grows.
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) setGrowIn(true);
@@ -33,7 +26,6 @@ export function RevealHeight({
       setRendered(true);
       return;
     }
-    // Without motion there is no animation to end, so leave at once.
     if (document.documentElement.dataset.motion === "reduced" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
       setRendered(false);
   }, [open]);

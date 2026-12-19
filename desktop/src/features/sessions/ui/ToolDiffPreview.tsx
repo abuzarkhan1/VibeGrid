@@ -15,7 +15,6 @@ type Props = {
   children: ReactNode;
 };
 
-/** A quiet file chip that reveals the tool's own edit, independent of git. */
 export function ToolDiffPreview({
   preview,
   label,
@@ -46,7 +45,6 @@ export function ToolDiffPreview({
 
   function dismiss(restoreFocus = false) {
     clearTimer();
-    // Restore before closing so focus does not reopen the preview.
     if (restoreFocus && surface.current?.contains(document.activeElement)) {
       trigger.current?.focus();
     }

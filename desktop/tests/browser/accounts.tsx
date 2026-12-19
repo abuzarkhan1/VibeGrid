@@ -5,10 +5,6 @@ import { setCachedRateLimits } from "../../src/features/providers/model/rateLimi
 import { unavailableRateLimits } from "../../src/features/providers/model/rateLimits";
 import "../../src/styles/index.css";
 
-// Exercises the real Accounts settings page against mocked Tauri commands so
-// the added profile-backed providers, their terminal sign-in dialogs, and the
-// absence of usage probes for providers without a usage reader stay isolated
-// from the desktop host.
 type InvokeCall = { command: string; args?: Record<string, unknown> };
 const calls: InvokeCall[] = [];
 
@@ -27,11 +23,7 @@ saveProviderAccount({
   provider: "minimax",
   label: "MiniMax Work",
 });
-// Kimi starts with only its default account so the spec can add a named one.
 
-// Warm every readable account's usage cache so the page never starts a
-// provider usage fetch during this UI test. Any fetch recorded below is then
-// an unexpected probe (notably for grok, kimi, or minimax).
 for (const [provider, accountId] of [
   ["claude", "default"],
   ["codex", "default"],

@@ -54,7 +54,6 @@ type Props = {
   customColor: string | null;
   currentColor: string;
   logoPath: string | null;
-  /** Original project directory for the logo picker. */
   logoProject?: string | null;
   onRename: (groupId: string, label: string) => void;
   onColorChange: (groupId: string, colorIndex: number | null) => void;
@@ -63,12 +62,9 @@ type Props = {
   onPick: (action: TabGroupMenuAction) => void;
   onClose: () => void;
   ariaLabel?: string;
-  /** When false, only name / logo / color controls are shown. */
   showActions?: boolean;
-  /** Active state action shown before the name and appearance controls. */
   leadingAction?: Pick<TabGroupMenuExtraItem, "id" | "label" | "description" | "icon">;
   extraItems?: TabGroupMenuExtraItem[];
-  /** Return false to keep the menu open after validation or persistence errors. */
   onExtraPick?: (id: string) => void | boolean;
   footer?: ReactNode;
 };

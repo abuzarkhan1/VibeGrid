@@ -271,7 +271,6 @@ export function UsageSpendTrajectoryChart({
                 </linearGradient>
               </defs>
 
-              {/* Y Grid Ticks */}
               {[0, 0.5, 1].map((pct) => {
                 const y = PAD_TOP + plotHeight * (1 - pct);
                 const value = maxCost * pct;
@@ -297,7 +296,6 @@ export function UsageSpendTrajectoryChart({
                 );
               })}
 
-              {/* Budget Limit Reference Line */}
               {budgetLimit && yFor(budgetLimit) >= PAD_TOP ? (
                 <g>
                   <line
@@ -320,20 +318,16 @@ export function UsageSpendTrajectoryChart({
                 </g>
               ) : null}
 
-              {/* Savings Cross-over Area */}
               {savingsArea ? (
                 <path d={savingsArea} fill="url(#savings-fill)" />
               ) : null}
 
-              {/* Surcharge Cross-over Area */}
               {surchargeArea ? (
                 <path d={surchargeArea} fill="url(#surcharge-fill)" />
               ) : null}
 
-              {/* Billed Spend Gradient Fill */}
               {actualArea ? <path d={actualArea} fill="url(#spend-grad)" /> : null}
 
-              {/* Baseline Cost Line (Dotted Slate) */}
               {baselinePath ? (
                 <path
                   d={baselinePath}
@@ -344,7 +338,6 @@ export function UsageSpendTrajectoryChart({
                 />
               ) : null}
 
-              {/* Actual Billed Spend Line (Solid Cyan) */}
               {actualPath ? (
                 <path
                   d={actualPath}
@@ -356,7 +349,6 @@ export function UsageSpendTrajectoryChart({
                 />
               ) : null}
 
-              {/* Scrubber Crosshair */}
               {inspectedPoint && inspected != null ? (
                 <g data-usage-crosshair>
                   <line
@@ -388,7 +380,6 @@ export function UsageSpendTrajectoryChart({
               ) : null}
             </svg>
 
-            {/* Boundary-Clamped Tooltip */}
             {inspectedPoint && inspected != null ? (
               <div
                 data-usage-tooltip
@@ -445,7 +436,6 @@ export function UsageSpendTrajectoryChart({
           </>
         )}
 
-        {/* Screen Reader Table */}
         <span className="sr-only">
           <table>
             <caption>Cumulative spend trajectory vs counterfactual baseline</caption>

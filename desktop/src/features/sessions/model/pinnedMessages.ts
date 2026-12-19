@@ -9,10 +9,7 @@ export type PinnedMessage = {
   createdAt: number;
 };
 
-/** Labels are one-line rows in the environment panel. */
-/** Auto-labels truncate shorter than the backend's rename cap (Rust 200). */
 const LABEL_MAX = 80;
-/** Matches LABEL_MAX in the Rust pinned_messages table. */
 export const PINNED_LABEL_MAX_LENGTH = 200;
 const EMPTY: PinnedMessage[] = [];
 
@@ -127,7 +124,6 @@ export async function setPinnedMessageLabel(
   return pinned;
 }
 
-/** One readable line from a reply, for the pin's default label. */
 export function pinLabelFor(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
   if (!line) return "";

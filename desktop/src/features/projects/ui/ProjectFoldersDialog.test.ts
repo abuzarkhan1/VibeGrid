@@ -223,8 +223,6 @@ describe("a project on another computer", () => {
           method?: string;
           params?: Record<string, unknown>;
         };
-        // A project key names the environment; the request is addressed to the
-        // connection record, so the machine list has to answer.
         if (command === "remote_machines")
           return [
             {
@@ -279,7 +277,6 @@ describe("a project on another computer", () => {
       ...document.body.querySelectorAll<HTMLElement>("[data-folder-row]"),
     ].map((row) => row.dataset.folderRow);
     expect(rows).toEqual([KEY, "remote://env-1/home/me/lib"]);
-    // The copy says the grant happens on that machine, not here.
     expect(document.body.textContent).toContain("granted on env-1 itself");
   });
 
@@ -313,10 +310,7 @@ describe("a project on another computer", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(requests.some((call) => call.method === "projects.browse")).toBe(true);
-    // The heading names the machine, not its environment id.
     expect(document.body.textContent).toContain("Choose a folder on Studio");
-    // A subfolder is browsed into, and the folder being browsed is what "Add
-    // this folder" adds, as a rail key under that machine.
     await act(async () => {
       [...document.body.querySelectorAll("button")]
         .find((element) => element.textContent === "shared")!
@@ -342,8 +336,6 @@ it("says up front when that computer cannot store folders", async () => {
   const { rememberRemoteProject } = await import(
     "../../connections/model/remoteProjects"
   );
-  // The machine list is cached per module, so this reuses the machine the
-  // earlier test registered and only changes what that host advertises.
   rememberRemoteProject("env-1", {
     id: "old-host-project",
     cwd: "/home/me/old",
@@ -364,7 +356,6 @@ it("says up front when that computer cannot store folders", async () => {
             ssh: null,
           },
         ];
-      // An older host advertises sessions and nothing about project folders.
       if (method === "environment.describe") return { capabilities: ["sessions"] };
       return null;
     },

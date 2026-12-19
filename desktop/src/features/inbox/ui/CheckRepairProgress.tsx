@@ -56,7 +56,6 @@ export function findCheckRepair(
       item.attempt.headOid === current.headOid && item.check.url === check.url,
   );
   if (exact) return exact;
-  // A new commit changes job URLs. Match by name only when both sides are unique.
   if (
     candidates.length !== 1 ||
     candidates[0].attempt.headOid === current.headOid
@@ -92,7 +91,6 @@ function repairState(
   );
   if (matches.length !== 1 || originals.length !== 1) return "waiting";
   const latest = matches[0];
-  // Only a distinct, newer job can verify a completed repair attempt.
   if (
     (githubActionsJobId(check.url, attempt.repo) && latest.url === check.url) ||
     !latest.startedAt ||

@@ -87,7 +87,6 @@ describe("sessionRunsRemotely", () => {
     expect(
       sessionRunsRemotely({ ...LOCAL, worktreeCwd: REMOTE.cwd }),
     ).toBe(true);
-    // A session that has not picked a folder yet is not a remote one.
     expect(sessionRunsRemotely({ id: "s3", cwd: "" })).toBe(false);
   });
 });

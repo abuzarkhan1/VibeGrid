@@ -221,7 +221,6 @@ export type AppSnapHandlers = {
   onLevel?: (level: AppSnapLevel) => void;
 };
 
-/** Shortcut captures report through these events; direct captures return the outcome. */
 export function subscribeAppSnap(handlers: AppSnapHandlers): () => void {
   if (!isTauri()) return () => {};
   let active = true;

@@ -6,9 +6,6 @@ import {
   parseOpenCodeVersion,
 } from "../../../integrations/harness/providers/opencode/opencodeProtocol";
 
-/**
- * Harnesses with an npm version feed and a self-updater VibeGrid can run.
- */
 export const UPDATABLE_HARNESSES: ReadonlySet<HarnessId> = new Set([
   "claude",
   "codex",
@@ -23,13 +20,11 @@ export type HarnessUpdate = {
 };
 
 export type HarnessUpdateDeps = {
-  /** Installed harnesses the user has not hidden. */
   harnesses: HarnessId[];
   installedVersion: (harness: HarnessId) => Promise<string | undefined>;
   latestVersion: (harness: HarnessId) => Promise<string>;
 };
 
-/** Every window keeps its own model catalog, so each has to hear about it. */
 const HARNESS_UPDATED_EVENT = "harness-updated";
 const updateEventSource = crypto.randomUUID();
 
@@ -46,7 +41,6 @@ export function onHarnessUpdated(
   handler: (harness: HarnessId) => void,
 ): Promise<UnlistenFn> {
   return listen<HarnessUpdatedEvent>(HARNESS_UPDATED_EVENT, (event) => {
-    // The sender awaited its local refresh before announcing the update.
     if (event.payload.source === updateEventSource) return;
     handler(event.payload.harness);
   });
@@ -60,12 +54,6 @@ export function fetchLatestHarnessVersion(harness: HarnessId): Promise<string> {
   return invoke<string>("harness_latest_version", { provider: harness });
 }
 
-/**
- * A failed lookup, offline or otherwise, drops that harness silently: this
- * runs unprompted at launch and must never surface an error of its own.
- * Nothing is remembered between launches: a harness still behind is offered
- * again, at whatever release is newest by then.
- */
 export async function findHarnessUpdates({
   harnesses,
   installedVersion,

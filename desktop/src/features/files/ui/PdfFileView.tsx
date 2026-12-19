@@ -24,7 +24,6 @@ import {
 } from "../model/pdf";
 import { FileCard } from "./FileCard";
 
-/** The scroller's p-4 padding on both sides, which fit-width must ignore. */
 const PAGE_PADDING = 32;
 
 type Props = {
@@ -34,7 +33,6 @@ type Props = {
   visible?: boolean;
 };
 
-/** Canvas PDF preview with page navigation, zoom and an external fallback. */
 export function PdfFileView({ path, cwd, bytes, visible = true }: Props) {
   const [document, setDocument] = useState<PdfDocument | null>(null);
   const [failure, setFailure] = useState<{
@@ -80,7 +78,6 @@ export function PdfFileView({ path, cwd, bytes, visible = true }: Props) {
     };
   }, [bytes, reloadKey]);
 
-  // A fitted page follows the pane when it is resized.
   useEffect(() => {
     if (zoom !== "fit") return;
     const scroller = scrollerRef.current;

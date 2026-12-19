@@ -1,4 +1,3 @@
-// Usage: node gen.mjs <react-material-icon-theme dir> <out.json>
 import { pathToFileURL } from "node:url";
 import { writeFileSync } from "node:fs";
 const [dir, out] = process.argv.slice(2);

@@ -11,22 +11,13 @@ import { reorderMotion } from "../lib/motion";
 import { moveItem } from "../lib/reorder";
 
 export type ReorderExternalDrop<T extends string> = {
-  /** Return true while the pointer is over an external drop target. */
   onMove: (id: T, event: globalThis.PointerEvent) => boolean;
-  /** Return true when the external target consumed the drop. */
   onDrop: (id: T, event: globalThis.PointerEvent) => boolean;
   onEnd?: (id: T) => void;
 };
 
-/** How long a button-less move waits for a late pointerup before cancelling. */
 const LOST_POINTERUP_GRACE = 150;
 
-/**
- * Direct manipulation for a row or column of items. Items may differ in size
- * and margins; the container is assumed to space them with a uniform gap and
- * non-collapsing margins (flex or grid), so slots can be laid out from measured
- * sizes.
- */
 export function useAnimatedReorder<T extends string>(
   ids: T[],
   onReorder: (ids: T[], movedId: T) => void,
@@ -56,7 +47,6 @@ export function useAnimatedReorder<T extends string>(
       if (event.button !== 0) return;
       finishSettling.current?.();
       if (cleanup.current) return;
-      // A new press is a click candidate, even immediately after a previous drag.
       suppressClickUntil.current = 0;
       const items = latest.current.ids;
       const from = items.indexOf(id);
@@ -64,16 +54,12 @@ export function useAnimatedReorder<T extends string>(
       const elements = items.map((item) => nodes.current.get(item));
       if (elements.some((element) => !element)) return;
       const tabs = elements as HTMLElement[];
-      // Measure once: animated positions must not affect the drop calculation.
       const rects = tabs.map((element) => {
         const rect = element.getBoundingClientRect();
         const start = axis === "x" ? rect.left : rect.top;
         const size = axis === "x" ? rect.width : rect.height;
         return { start, size, end: start + size };
       });
-      // Margins travel with their item, so an item with its own trailing
-      // spacing keeps it in every slot, including the last one. Whatever
-      // spacing remains between the first pair is the container's gap.
       const margins = tabs.map((element) => {
         const style = window.getComputedStyle(element);
         const margin = (value: string) => parseFloat(value) || 0;
@@ -90,7 +76,6 @@ export function useAnimatedReorder<T extends string>(
       const gap =
         rects[1].start - rects[0].end - margins[0].after - margins[1].before;
       const origin = rects[0].start - margins[0].before;
-      /** Start position of each item when the dragged item is moved to index `to`. */
       const layout = (to: number) => {
         const starts: number[] = [];
         let position = origin;
@@ -105,9 +90,6 @@ export function useAnimatedReorder<T extends string>(
         }
         return starts;
       };
-      // Offsets at which the dragged item sits exactly in each destination
-      // slot. Choosing the nearest slot, rather than the nearest original item,
-      // keeps every position reachable when items differ in size.
       const slots = items.map((_, to) => layout(to)[from] - rects[from].start);
       const transform = (offset: number) =>
         axis === "x"
@@ -178,7 +160,6 @@ export function useAnimatedReorder<T extends string>(
         setDraggingId(null);
       }
 
-      /** Shifts every other item to where it sits when the dragged item occupies slot `to`. */
       function preview(to: number) {
         const starts = layout(to);
         for (let index = 0; index < tabs.length; index++) {
@@ -191,7 +172,6 @@ export function useAnimatedReorder<T extends string>(
 
       function paint(moveHandle = true) {
         frame = 0;
-        // Scroll moves the original slots without changing their layout order.
         const scrollOffset = scrollParents.reduce(
           (offset, { element, start }) =>
             offset + element[scrollProperty] - start,
@@ -227,11 +207,9 @@ export function useAnimatedReorder<T extends string>(
 
       function onMove(ev: globalThis.PointerEvent) {
         if (ev.pointerId !== pointerId || settling) return;
-        // The button is already up but its pointerup never reached us: drop
-        // the drag instead of leaving the item stuck to the cursor. WebKit
-        // reads the live button state, so a quick release also reports no
-        // buttons on the moves queued ahead of its pointerup; give that
-        // pointerup a moment to arrive before giving up.
+        // EXTERNAL(WebKit): WebKit reads the live OS mouse button state on queued pointermove
+        // events, so a quick release reports no buttons pressed on moves arriving ahead of
+        // pointerup.
         if (
           ev.type === "pointermove" &&
           ev.pointerType === "mouse" &&
@@ -269,7 +247,6 @@ export function useAnimatedReorder<T extends string>(
           preview(from);
           return;
         }
-        // Keep the newest position when several input events arrive in one frame.
         if (!frame) frame = window.requestAnimationFrame(() => paint());
       }
 
@@ -296,7 +273,6 @@ export function useAnimatedReorder<T extends string>(
         handle.style.transition = transition;
         handle.style.transform = transform(slots[to]);
         const finish = () => {
-          // Clear the preview and commit the order before the next browser paint.
           flushSync(() => {
             reset();
             if (commit && to !== from)
@@ -306,7 +282,6 @@ export function useAnimatedReorder<T extends string>(
         finishSettling.current = finish;
         if (duration === 0) finish();
         else {
-          // Commit before a new press can change the list, including close buttons.
           window.addEventListener("pointerdown", onNextPointerDown, true);
           finishTimer = setTimeout(finish, duration);
         }

@@ -2,7 +2,6 @@ import type { InboxItem } from "./githubTasks";
 import { jiraIssueDetails, peekJiraIssueDetails } from "./jira";
 import { linearIssueDetails, peekLinearIssueDetails } from "./linear";
 
-/** Load tracker context before opening a session, including from list actions. */
 export async function inboxTrackerDescription(
   item: InboxItem,
   body?: string,

@@ -253,8 +253,6 @@ describe("a project on another computer", () => {
       name: "app",
       folders: ["/home/me/lib", "C:/work/shared"],
     });
-    // The host stores host paths; every view here works in rail keys, so the
-    // explorer's extra roots and the folder labels come out the same as local.
     expect(loadProjectFolders("remote://env-1/home/me/app")).toEqual([
       "remote://env-1/home/me/lib",
       "remote://env-1/C:/work/shared",
@@ -279,8 +277,6 @@ describe("a project on another computer", () => {
 
 describe("the explorer's extra roots for a remote project", () => {
   it("keeps rail keys intact through normalization", () => {
-    // FileTree normalizes every root it is given; a key that loses its machine
-    // part would point at a folder on this computer that does not exist.
     expect(
       projectFolderPaths("remote://env-1/home/me/app", [
         "remote://env-1/home/me/lib",

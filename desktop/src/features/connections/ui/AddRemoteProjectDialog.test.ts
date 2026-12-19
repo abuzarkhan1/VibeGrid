@@ -68,7 +68,6 @@ afterEach(() => {
 });
 
 async function render() {
-  // The app runs in StrictMode, which remounts components in development.
   await act(async () =>
     root.render(
       createElement(
@@ -107,10 +106,8 @@ it("browses a machine's folders and adds the chosen one as a project", async () 
     environmentId: "env",
     projectId: "host-project",
     cwd: "/home/me/code/app",
-    // A host that sends no folders is a single-folder project.
     folders: [],
   });
-  // It is a rail project, but never a folder on this computer.
   expect(looksLikeProject(opened[0])).toBe(true);
   expect(isLocalProject(opened[0])).toBe(false);
 });
@@ -143,16 +140,12 @@ it("offers Reconnect when the machine stops answering, and recovers on retry", a
   vi.mocked(invoke).mockImplementation((command, input) => {
     if ((input as { method?: string } | undefined)?.method === "projects.browse") {
       attempts += 1;
-      // StrictMode mounts twice, so the machine has to stay down for both
-      // opening attempts before the retry is the thing that recovers it.
       if (attempts <= 2) throw new Error("connection refused");
     }
     return original(command, input);
   });
   await render();
 
-  // The transport's own words are replaced with a sentence about the machine,
-  // because "connection refused" tells the person nothing they can act on.
   expect(document.body.textContent).toContain("“Home server” is not answering");
   const retry = document.body.querySelector<HTMLButtonElement>(
     "[data-retry-browse]",

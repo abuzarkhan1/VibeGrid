@@ -18,7 +18,6 @@ export function loadQuickProjectAppearance() {
   };
 }
 
-/** Project paths identify appearance settings; only saved logo files are images. */
 export function QuickProjectIcon({
   projectPath,
   appearance,
@@ -33,7 +32,6 @@ export function QuickProjectIcon({
   const logoPath = resolveTabGroupLogo(key, appearance.logos);
   const src = projectLogoSrc(logoPath);
   const [failed, setFailed] = useState(false);
-  // Reopening reloads appearance and retries a logo that may have been replaced.
   useEffect(() => setFailed(false), [src, appearance]);
 
   if (src && !failed)

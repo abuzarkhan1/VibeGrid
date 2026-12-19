@@ -1,4 +1,3 @@
-//! The same live model catalogs the React model picker queries. No inference.
 mod claude;
 use crate::{
     process,
@@ -16,8 +15,6 @@ use std::{
 
 const CATALOG_BYTES: usize = 2 * 1024 * 1024;
 
-/// Installed providers and their project-specific catalogs on a remote host.
-/// The host owns discovery, credentials, catalog caching, and model defaults.
 pub struct RemoteCatalog {
     pub providers: Vec<Kind>,
     pub models: std::collections::HashMap<Kind, Vec<Model>>,
@@ -177,7 +174,6 @@ fn remote_catalog_response(value: &Value, providers: Vec<Kind>) -> Result<Remote
 pub struct Model {
     pub id: String,
     pub name: String,
-    /// Concrete id behind a moving provider alias, retained for comparisons.
     #[serde(default)]
     pub alias_target: Option<String>,
     pub efforts: Vec<String>,
@@ -204,13 +200,11 @@ static FAST_MODEL_PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLo
     .unwrap()
 });
 
-/// True when a catalog model is a provider's small/fast helper model.
 pub fn is_fast_helper_model(model: &Model) -> bool {
     let alias = model.alias_target.as_deref().unwrap_or("");
     FAST_MODEL_PATTERN.is_match(&format!("{} {} {}", model.id, model.name, alias))
 }
 
-/// The provider's dedicated fast model from its catalog, when it has one.
 pub fn fast_model_id(models: &[Model]) -> Option<String> {
     models
         .iter()
@@ -218,7 +212,6 @@ pub fn fast_model_id(models: &[Model]) -> Option<String> {
         .map(|model| model.id.clone())
 }
 
-/// VibeGrid's speed-tier labels; unknown tiers keep their catalog name/id.
 pub fn tier_label(id: &str) -> &str {
     match id {
         "ultrafast" => "Ultrafast",
@@ -227,8 +220,6 @@ pub fn tier_label(id: &str) -> &str {
     }
 }
 
-/// A tier row's display hint (`{ id, description }` objects carry it; plain
-/// string tiers do not). VibeGrid reads `description` for the Speed menu.
 pub fn tier_description(tier: &Value) -> Option<String> {
     tier["description"]
         .as_str()
@@ -237,7 +228,6 @@ pub fn tier_description(tier: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// VibeGrid's locale fallbacks for the Speed menu (chat:speed*Description).
 pub fn tier_fallback_description(id: &str) -> &'static str {
     match id {
         "default" => "Default speed",
@@ -247,18 +237,6 @@ pub fn tier_fallback_description(id: &str) -> &'static str {
     }
 }
 
-/// Pure Codex service-tier normalization, adapted from a reference implementation
-/// (codexServiceTier.ts + codexAppServerManager.ts's model-switch reset +
-/// composerProviderRegistry's unsupported downgrade):
-/// - an unsupported `ultrafast` downgrades to Standard (`"default"`);
-/// - a model switch away from ultrafast resets an inherited ultrafast to
-///   Standard, even when the new model also advertises the tier;
-/// - an omitted tier preserves the provider's current speed (`None`), except
-///   when the model-switch reset applies;
-/// - every other tier passes through untouched.
-///
-/// `model_changed` must only be true when the requested value is inherited
-/// from a previous model, not when the user explicitly re-picked the tier.
 pub fn normalize_tier(
     requested: Option<&str>,
     model_tiers: &[String],
@@ -281,9 +259,6 @@ pub fn normalize_tier(
     None
 }
 
-/// Parse a Codex model row's speed tiers: modern `serviceTiers` first, the
-/// legacy `additionalSpeedTiers` list second. Entries may be plain ids or
-/// `{ id, name?, description? }` objects; Standard is implicit and excluded.
 pub fn parse_codex_tiers(row: &Value) -> Vec<(String, String)> {
     row["serviceTiers"]
         .as_array()
@@ -307,9 +282,6 @@ pub fn parse_codex_tiers(row: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Tier ids a cached catalog advertises for one model, without querying the
-/// CLI. `None` while the account's catalog or the model is unknown, so callers
-/// must not downgrade tiers they cannot validate yet.
 pub fn cached_tiers(
     kind: Kind,
     account: &crate::accounts::Profile,
@@ -335,8 +307,6 @@ pub fn invalidate(kind: Kind, account: &crate::accounts::Profile) {
         .entries
         .retain(|(k, p, _, _)| *k != kind || p != account);
 }
-/// Test seam: seed an account's cached catalog without a CLI probe. Models
-/// upsert by id so several calls can build one account's catalog.
 #[cfg(test)]
 pub fn cache_test_entry(kind: Kind, account: crate::accounts::Profile, models: Vec<Model>) {
     let mut cache = cache().lock().unwrap_or_else(|e| e.into_inner());
@@ -354,7 +324,6 @@ pub fn cache_test_entry(kind: Kind, account: crate::accounts::Profile, models: V
         cache.entries.push((kind, account, models, Instant::now()));
     }
 }
-/// A model's catalog name from any account's cached catalog, without querying.
 pub fn cached_name(kind: Kind, id: &str) -> Option<String> {
     let cache = cache().lock().unwrap_or_else(|e| e.into_inner());
     cache
@@ -363,7 +332,6 @@ pub fn cached_name(kind: Kind, id: &str) -> Option<String> {
         .filter(|(k, ..)| *k == kind)
         .find_map(|(_, _, rows, _)| rows.iter().find(|m| m.id == id).map(|m| m.name.clone()))
 }
-/// Account-scoped catalog for immediate display while a refresh runs.
 pub fn cached_models_for(kind: Kind, account: &crate::accounts::Profile) -> Option<Vec<Model>> {
     cache()
         .lock()
@@ -711,8 +679,6 @@ fn fx_models(value: &Value) -> Vec<Model> {
         })
         .collect()
 }
-/// Read-only CLI catalog probes bound output and clean up their processes,
-/// with an absolute deadline even for noisy children.
 fn cli_json(kind: Kind, args: &[&str]) -> Result<Value, String> {
     let binary =
         provider::resolve(kind).ok_or_else(|| format!("{} CLI not installed", kind.label()))?;
@@ -789,7 +755,6 @@ fn send(out: &mut impl Write, v: Value) -> Result<(), String> {
         .and_then(|_| out.flush())
         .map_err(|e| e.to_string())
 }
-/// Read-only account probes use the same bounded, supervised app-server transport.
 pub fn codex_request(
     account: &crate::accounts::Profile,
     method: &str,
@@ -1117,7 +1082,6 @@ mod tests {
     #[test]
     fn normalize_tier_resets_inherited_ultrafast_on_a_model_switch() {
         let advertised = tiers(&["fast", "ultrafast"]);
-        // Even a model that also advertises ultrafast must not inherit it.
         assert_eq!(
             normalize_tier(Some("ultrafast"), &advertised, true, Some("ultrafast")),
             Some("default".into())
@@ -1197,12 +1161,10 @@ mod tests {
                 ("ultrafast".into(), "Ultrafast".into())
             ]
         );
-        // An empty modern list falls back to the legacy tiers.
         assert_eq!(
             parse_codex_tiers(&data[3]),
             [("fast".into(), "Fast".into())]
         );
-        // Standard is implicit and never listed twice.
         assert_eq!(
             parse_codex_tiers(&data[4]),
             [("fast".into(), "Fast".into())]
@@ -1251,7 +1213,6 @@ mod tests {
                 "{id} must not be treated as a fast helper model"
             );
         }
-        // A catalog alias pointing at a fast model counts as a fast helper.
         assert!(is_fast_helper_model(&model(
             "claude-latest",
             "Claude Latest",

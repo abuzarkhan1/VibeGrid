@@ -1,7 +1,3 @@
-// A canvas work's page list as one ordered run of pages and dividers, and
-// back. Works store pages in their order plus each divider's anchor, so page
-// order stays where every reader looks for it.
-
 import type {
   CanvasPage,
   CanvasPageDivider,
@@ -15,11 +11,6 @@ export type CanvasPageListItem<P extends { readonly id: string } = CanvasPage> =
   | { readonly kind: "page"; readonly id: string; readonly page: P }
   | { readonly kind: "divider"; readonly id: string };
 
-/**
- * The page list in display order: pages in their order, each divider right
- * above the page it names (dividers naming one page keep their order). A
- * divider naming no page, or no existing page, goes after the last page.
- */
 export function canvasPageList<
   P extends { readonly id: string },
 >(work: {
@@ -47,7 +38,6 @@ export function canvasPageList<
   ];
 }
 
-/** The pages in list order and every divider anchored to the page after it. */
 export function canvasPageListParts<P extends { readonly id: string }>(
   items: readonly CanvasPageListItem<P>[],
 ): { pages: P[]; dividers: CanvasPageDivider[] } {
@@ -69,10 +59,6 @@ export function canvasPageListParts<P extends { readonly id: string }>(
   return { pages, dividers };
 }
 
-/**
- * The list with `id` moved right before `beforeId` (null: last). Moving an
- * item before itself changes nothing. Throws when either ID is not listed.
- */
 export function moveCanvasPageListItem<P extends { readonly id: string }>(
   items: readonly CanvasPageListItem<P>[],
   id: string,
@@ -91,7 +77,6 @@ export function moveCanvasPageListItem<P extends { readonly id: string }>(
   return rest;
 }
 
-/** Applies one page operation to a work document for optimistic updates. */
 export function applyPageOperationOptimistic(
   work: CanvasWork,
   operation: CanvasPageOperation,

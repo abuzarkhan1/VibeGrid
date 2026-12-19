@@ -14,7 +14,6 @@ async function boot(page: Page) {
 }
 
 async function openImportDialog(page: Page) {
-  // The in-app menu bar reveals on a lone Alt tap (fixture presents as Linux).
   await page.keyboard.press("Alt");
   await page.getByRole("button", { name: "File", exact: true }).click();
   const menu = page.getByRole("menu", { name: "file menu" });
@@ -34,7 +33,6 @@ test("imports a conversation from the File menu and opens it", async ({
   await expect(dialog).toContainText("Refactor the parser");
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
 
-  // Applying closes the dialog and opens the imported conversation.
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('[data-title-tab-active="true"]')).toContainText(
     "Imported chat",

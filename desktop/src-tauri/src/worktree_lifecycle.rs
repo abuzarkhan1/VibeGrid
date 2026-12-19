@@ -12,8 +12,6 @@ static LIFECYCLE: Lifecycle = Lifecycle {
     reservations: Mutex::new(Vec::new()),
 };
 
-/// Held from before process creation through host registration, or across the
-/// entire removal. The registry mutex is only held while acquiring/releasing.
 pub(crate) struct Reservation<'a> {
     lifecycle: &'a Lifecycle,
     path: PathBuf,
@@ -24,7 +22,8 @@ impl Lifecycle {
     fn reserve(&self, path: &Path, removing: bool) -> Result<Reservation<'_>, String> {
         let path = match path.canonicalize() {
             Ok(path) => path,
-            // Git can remove a registered worktree whose folder is missing.
+            // EXTERNAL(Git): git worktree remove can unregister a registered worktree even when
+            // its directory on disk is already missing.
             Err(_) if removing => path.to_path_buf(),
             Err(error) => return Err(format!("Cannot open working directory: {error}")),
         };

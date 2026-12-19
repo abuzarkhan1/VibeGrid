@@ -389,7 +389,8 @@ test("keyboard focus is visible on the collapsed strip", async ({
   browserName,
 }) => {
   await openPane(page, [user, mixed], true);
-  // WebKit uses Option-Tab to include buttons in the keyboard focus order.
+  // EXTERNAL(WebKit): WebKit excludes buttons from standard Tab keyboard focus navigation
+  // unless Option+Tab (Alt+Tab) is pressed.
   const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
   await toggle(page).focus();
   await page.keyboard.press(tab);

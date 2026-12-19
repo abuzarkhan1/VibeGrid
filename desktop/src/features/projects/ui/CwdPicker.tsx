@@ -24,9 +24,7 @@ import { MOD } from "../../../platform/tauri/platform";
 type Props = {
   cwd: string;
   recents: RecentProject[];
-  /** Moving an item offers the full project rail in a single list. */
   mode?: "switch" | "move";
-  /** Active app project, which can differ from the item's current project. */
   activeCwd?: string;
   renderProjectLabel?: (path: string) => ReactNode;
   projectLogoPath?: string | null;
@@ -34,7 +32,6 @@ type Props = {
   placement?: "above" | "below";
   className?: string;
   buttonClassName?: string;
-  /** Chevron on the trailing edge; flips when the menu is open. */
   chevron?: boolean;
   children?: ReactNode;
   onCwdChange: (path: string) => void;
@@ -48,7 +45,6 @@ const SUBMENU_MAX_HEIGHT = 320;
 const PREVIEW = 5;
 const SUBMENU_GAP = 4;
 const HOVER_CLOSE_MS = 100;
-/* Both menus sit outside the trigger, so neither counts as a click-away. */
 const SELF = "[data-cwd-picker],[data-cwd-submenu]";
 
 type Row =
@@ -86,7 +82,6 @@ export function CwdPicker({
 
   const inProject = looksLikeProject(cwd);
   const label = prettyCwd(cwd);
-  // Read the saved rail order on opening, including changes made while Notes is open.
   const projects =
     mode === "move" ? projectRailItems(recents, activeCwd ?? "") : recents;
   const otherRecents = projects.filter(

@@ -29,7 +29,6 @@ export function saveSelected(cwd: string, path: string | null) {
   selectedByProject.set(cwd, path);
 }
 
-/** Cached `listDir` — same path stays instant when the tree remounts. */
 export function peekDir(path: string): FsEntry[] | null {
   return dirs.get(path) ?? null;
 }
@@ -54,7 +53,6 @@ export function forgetDir(path: string) {
   }
 }
 
-/** Re-list every cached folder. Agent writes and window focus use this. */
 export async function refreshCachedDirs(): Promise<void> {
   const paths = [...dirs.keys()];
   if (paths.length === 0) return;
@@ -74,7 +72,6 @@ export function subscribeDirsChanged(listener: () => void): () => void {
   };
 }
 
-/** Reload the explorer cache after an agent/shell write (debounced). */
 export function notifyDirsChanged() {
   if (typeof document !== "undefined" && document.hidden) return;
   scheduleRefresh();
@@ -106,7 +103,6 @@ async function runRefresh() {
   }
 }
 
-/** Folder to create into, given the explorer selection. */
 export function createParentOf(cwd: string, selectedPath: string | null): string {
   if (!selectedPath || selectedPath === cwd) return cwd;
   const parent = parentPath(selectedPath);
@@ -117,7 +113,6 @@ export function createParentOf(cwd: string, selectedPath: string | null): string
   return parent;
 }
 
-/** Directories whose children change when creating `name` under `parent`. */
 export function dirsTouchedByCreate(parent: string, name: string): string[] {
   const segments = pathSegments(name);
   const out = [parent];

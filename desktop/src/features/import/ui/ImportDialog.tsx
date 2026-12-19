@@ -17,16 +17,10 @@ import {
 
 type Props = {
   onClose: () => void;
-  /** Called with the desktop session id once a conversation is imported or opened. */
   onImported: (sessionId: string) => void;
   accountId?: string;
 };
 
-/**
- * Browse a provider's local conversation history and bring a chosen chat into
- * the desktop store. Discovery and parsing stay in the host; this only lists
- * what the catalog returns and applies the selection.
- */
 export function ImportDialog({ onClose, onImported, accountId }: Props) {
   const [provider, setProvider] = useState<ImportProvider>("claude");
   const [entries, setEntries] = useState<ImportCatalogEntry[]>([]);

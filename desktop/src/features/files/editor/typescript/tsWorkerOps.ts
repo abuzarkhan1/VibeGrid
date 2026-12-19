@@ -1,8 +1,3 @@
-// FILE: tsWorkerOps.ts
-// Purpose: The request switch the worker runs, kept pure so every operation is
-//          covered in unit tests instead of only inside a bundled worker.
-// Layer: Editor language intelligence
-
 import type { TsLanguageService } from "./tsService";
 import type { TsDocumentRequest, TsWorkerSuccess } from "./tsServiceProtocol";
 

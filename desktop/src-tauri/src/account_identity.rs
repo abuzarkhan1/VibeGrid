@@ -16,8 +16,6 @@ pub struct ProviderAccountIdentity {
     pub organization: Option<String>,
 }
 
-/// Read the signed-in identity a provider CLI already cached on disk, so
-/// no token is sent anywhere. Returns `None` when the profile is not signed in.
 #[tauri::command]
 pub async fn provider_account_identity(
     app: AppHandle,
@@ -28,8 +26,6 @@ pub async fn provider_account_identity(
     tauri::async_runtime::spawn_blocking(move || match provider.as_str() {
         "claude" => Ok(claude_identity(dir)),
         "codex" => Ok(codex_identity(dir)),
-        // Providers whose cached identity is not read yet report signed-out
-        // rather than failing the account list.
         _ => Ok(None),
     })
     .await
@@ -69,10 +65,8 @@ fn claude_identity(dir: Option<PathBuf>) -> Option<ProviderAccountIdentity> {
     parse_claude_identity(&read_json(&path)?)
 }
 
-/// Parse the `oauthAccount` block Claude Code writes to `.claude.json`.
 fn parse_claude_identity(config: &Value) -> Option<ProviderAccountIdentity> {
     let account = config.get("oauthAccount")?;
-    // organizationType is e.g. "claude_max", "claude_pro", "claude_team".
     let plan = text(account, "organizationType")
         .map(|kind| capitalize(kind.strip_prefix("claude_").unwrap_or(&kind)));
     Some(ProviderAccountIdentity {
@@ -93,7 +87,6 @@ fn codex_identity(dir: Option<PathBuf>) -> Option<ProviderAccountIdentity> {
     parse_codex_identity(&read_json(&dir.join("auth.json"))?)
 }
 
-/// Parse the claims of the `id_token` in Codex's `auth.json`.
 fn parse_codex_identity(auth: &Value) -> Option<ProviderAccountIdentity> {
     let id_token = auth.get("tokens")?.get("id_token")?.as_str()?;
     let payload = id_token.split('.').nth(1)?;

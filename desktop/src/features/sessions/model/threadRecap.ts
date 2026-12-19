@@ -1,9 +1,3 @@
-// FILE: threadRecap.ts
-// Purpose: Compact per-thread recaps for the environment panel: the transcript
-//          slice a recap is written from, its prompt, the panel's text budget,
-//          idle scheduling guards, and the persisted cache.
-// Layer: Sessions model (pure)
-
 import type { Block } from "./session";
 
 const MAX_RECAP_MESSAGES = 6;
@@ -23,7 +17,6 @@ export const THREAD_RECAP_STORAGE_KEY = "vibegrid.threadRecaps.v1";
 export type ThreadRecapSource = {
   hasNewMaterial: boolean;
   latestBlockId: string | null;
-  /** Changes whenever the material or the thread state does. */
   signature: string;
   newMaterial: string;
   currentState: string;
@@ -173,7 +166,6 @@ export function sanitizeThreadRecap(raw: string, previousRecap?: string): string
   return `${candidate.slice(0, MAX_RECAP_CHARS - 3).trimEnd()}...`;
 }
 
-/** First recaps should feel responsive; refreshes wait longer to avoid token churn. */
 export function resolveThreadRecapIdleMs(input: {
   hasExistingRecap: boolean;
 }): number {
@@ -276,6 +268,5 @@ export function persistThreadRecapCache(cache: ThreadRecapCache): void {
     }
     localStorage.setItem(THREAD_RECAP_STORAGE_KEY, JSON.stringify(pruned));
   } catch {
-    /* best-effort cache; quota failures must not affect chat */
   }
 }

@@ -7,7 +7,6 @@ import {
 import { refreshHarnessCatalogs } from "../../../integrations/harness/core/registry";
 import { validateOrchestrationSettings } from "./orchestrationPlan";
 
-/** Discover worker choices only when the user sends an orchestration request. */
 export async function discoverOrchestrationSettings() {
   await probeHarnessAvailability();
   const installed = HARNESSES.filter(isHarnessAvailable);

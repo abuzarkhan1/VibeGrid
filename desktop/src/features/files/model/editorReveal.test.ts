@@ -24,7 +24,6 @@ describe("editorReveal", () => {
     const handler = vi.fn();
     registerEditorReveal("/repo/b.ts", handler);
     expect(handler).toHaveBeenCalledWith(7, undefined);
-    // A held request is consumed once.
     expect(requestEditorReveal("/repo/b.ts", 9)).toBe(true);
   });
 

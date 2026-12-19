@@ -1,6 +1,3 @@
-//! Tauri commands for the per-project, git-versioned Library. All storage and
-//! git logic lives in `vibegrid_app::library`; these commands only resolve the
-//! app-data root for a project and forward. Secrets never leave the host.
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,7 +48,6 @@ fn cancel_search(cwd: &str, search_id: &str) {
     }
 }
 
-/// Resolve (and on first use seed) the library root for a project cwd.
 fn root_for(app: &AppHandle, cwd: &str) -> Result<PathBuf, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let root = core::library_root(&data_dir, cwd);

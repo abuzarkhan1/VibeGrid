@@ -42,7 +42,6 @@ describe("AnnouncementSheet", () => {
     const band = document.body.querySelector(
       '[data-hero-band="announcement"]',
     )!;
-    // The quiet presentation is the 64px strip, not the launch illustration.
     expect(band.getAttribute("data-hero-tall")).toBeNull();
     expect(
       document.body.querySelector('[data-announcement-presentation="sheet"]'),
@@ -61,7 +60,6 @@ describe("AnnouncementSheet", () => {
       '[data-hero-band="announcement"]',
     )!;
     expect(band.getAttribute("data-hero-tall")).toBe("true");
-    // The launch band carries a close button because the panel's own is hidden.
     expect(
       document.body.querySelector<HTMLButtonElement>('[aria-label="Close"]'),
     ).not.toBeNull();

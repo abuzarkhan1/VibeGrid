@@ -1,9 +1,3 @@
-// FILE: ThreadPullRequestsMenu.tsx
-// Purpose: The list behind a thread's pull-request count: open one, or hide a
-//          link the thread only mentioned in passing.
-// Layer: Sessions UI
-// Exports: ThreadPullRequestsMenu
-
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { CompactPopover } from "../../../shared/ui/CompactPopover";
 import type { PopoverAnchor } from "../../../shared/ui/Popover";
@@ -21,7 +15,6 @@ type Props = {
 
 const ITEM = "compact-popover__item min-w-0 flex-1";
 
-/** A thread's pull requests, newest mention first. */
 export function ThreadPullRequestsMenu({ sessionId, badge, anchor, onDismiss }: Props) {
   const items = [...badge.items].reverse();
   return (

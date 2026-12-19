@@ -1,14 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-/**
- * A native browser webview floats above the React surface and cannot be
- * z-ordered by CSS. Every React overlay that must be drawn over a pane — the
- * access popover, titlebar tab menus, app dialogs — reports itself here, and
- * the workspace hides the native view while any of them is open.
- *
- * A counter rather than a flag: two overlays can be open at once, and closing
- * one must not reveal the page underneath the other.
- */
+// EXTERNAL(Tauri): Native child webviews sit in their own OS layer above the DOM and cannot be
+// z-ordered with CSS, so they must be hidden while React overlays are open.
 const listeners = new Set<() => void>();
 let holders = 0;
 
@@ -25,7 +18,6 @@ export function browserOverlayOpen(): boolean {
   return holders > 0;
 }
 
-/** Hold the overlay for as long as the returned release has not been called. */
 export function holdBrowserOverlay(): () => void {
   holders += 1;
   emit();

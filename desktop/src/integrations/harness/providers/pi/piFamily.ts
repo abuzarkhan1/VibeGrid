@@ -83,7 +83,6 @@ type InFlightTool = {
   input: Record<string, unknown>;
   partialJson: string;
   title: string;
-  /** Set on `tool_execution_end`; later progress updates are stale. */
   finished?: boolean;
 };
 
@@ -121,7 +120,6 @@ type Live = {
   activeTurn: boolean;
   emittedAssistant: string;
   emittedReasoning: string;
-  /** Reason the turn failed, held until we know it is not being retried. */
   turnError: string | null;
   turnUsage: PiTurnUsage;
 };
@@ -143,10 +141,6 @@ type FlavorState = {
   commandListeners: Map<string, Set<(commands: NativeCommand[]) => void>>;
 };
 
-/**
- * Pi and omp each get their own child processes and resume tables, so a live
- * session on one never collides with the other.
- */
 const stateByFlavor = new Map<string, FlavorState>();
 
 function stateFor(flavor: PiFlavor): FlavorState {
@@ -209,7 +203,6 @@ export const ompCommandProvider: NativeCommandProvider = {
   },
 };
 
-/** Test seam. */
 export function setPiBinaryResolver(
   flavor: PiFlavor,
   fn: () => Promise<{ path: string }>,
@@ -217,11 +210,6 @@ export function setPiBinaryResolver(
   stateFor(flavor).resolveBinary = fn;
 }
 
-/**
- * Live Pi adapter. Spawns `pi --mode rpc` with the user's config and extensions
- * loaded (no `--no-extensions`). Todos/subagents packages in `~/.pi/agent`
- * keep working; TUI-only widgets do not appear in VibeGrid.
- */
 export async function sendTurn(
   flavor: PiFlavor,
   input: SendTurnInput,
@@ -330,12 +318,6 @@ export async function rewindLastTurn(
 
 let forkSerial = 0;
 
-/**
- * Fork a new provider session at the chosen user turn without touching the
- * original. A disposable child resumes the original session, forks at the
- * matched entry, and is killed afterwards; the user's warm process and binding
- * for the original are never mutated.
- */
 export async function forkFromTurn(
   flavor: PiFlavor,
   input: ForkFromTurnInput,
@@ -741,12 +723,8 @@ async function runTurn(
   }
 }
 
-/**
- * OMP's advisor and extensions interject mid-turn. Frames marked display:true
- * exist so clients can show them: structured advisor notes replace the raw
- * advisory envelope when present, and even a blank body stays a labeled
- * boundary so the segments around it never silently merge.
- */
+// EXTERNAL(omp CLI): OMP extensions and advisor frames with display: true wrap structured
+// advisor notes in an advisory envelope mid-turn.
 function customMessageText(value: unknown): string {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return "";
@@ -775,7 +753,6 @@ function interjectionFromCustomMessage(
         const body = stringField(note, "note");
         if (!body) continue;
         bodies.push(body);
-        // Keep the highest severity the retained notes actually carry.
         const level = note?.severity;
         if (level === "blocker") severity = "blocker";
         else if (level === "concern" && severity !== "blocker") {
@@ -813,7 +790,6 @@ function handleFrame(
       );
       for (const listener of listeners ?? []) listener(live.availableCommands);
     } catch {
-      // Preserve the last valid inventory when a runtime emits a malformed update.
     }
     return;
   }
@@ -836,9 +812,8 @@ function handleFrame(
 
   const type = stringField(rec, "type");
   if (flavor.id === "omp") {
-    // OMP emits persisted custom_message entries on the live RPC stream as a
-    // message_start/message_end pair. Render the start once; consume the end
-    // and hidden custom messages so none can leak through a generic path.
+    // EXTERNAL(omp CLI): OMP emits persisted custom_message entries on the live RPC stream as a
+    // message_start/message_end pair.
     if (type === "message_start" || type === "message_end") {
       const message = asRecord(rec.message);
       if (message?.role === "custom") {
@@ -920,7 +895,8 @@ function handleFrame(
       }
       return;
     }
-    // OMP can acknowledge a prompt and later report an asynchronous error.
+    // EXTERNAL(omp CLI): OMP can acknowledge a prompt RPC and later emit an asynchronous error
+    // response.
     if (
       type === "response" &&
       rec.command === "prompt" &&
@@ -1000,8 +976,8 @@ function handleFrame(
   const execUpdate = toolExecutionUpdateFromEvent(rec);
   if (execUpdate) {
     const tool = live.toolsById.get(execUpdate.id);
-    // omp can deliver an update after the tool's end (omp#12875, steer during
-    // bash); replaying it would flip the finished card back to "running".
+    // EXTERNAL(omp CLI): Upstream omp#12875 bug can deliver a tool update after
+    // tool_execution_end when steering during a bash call.
     if (tool && !tool.finished) {
       if (Object.keys(execUpdate.input).length > 0) {
         tool.input = mergeToolInput(tool.input, execUpdate.input);
@@ -1062,7 +1038,6 @@ function handleFrame(
     return;
   }
   const willRetry = agentEndWillRetry(rec);
-  // The retry carries the real answer, so the attempt it replaces stays quiet.
   if (willRetry === true) live.turnError = null;
   if (willRetry === false && !live.compacting && !live.retrying) {
     flushTurnError(flavor, live);
@@ -1095,7 +1070,6 @@ async function settleTurn(live: Live): Promise<void> {
       if (context) live.onEvent({ type: "context", ...context });
     }
   } catch {
-    // meter stays on the last streamed usage
   }
   if (live.settleToken === token && !live.cancelled) {
     finishActiveTurn(live, [

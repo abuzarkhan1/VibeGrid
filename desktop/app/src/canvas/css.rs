@@ -1,10 +1,3 @@
-//! Import-time CSS cascade resolution.
-//!
-//! Agent stylesheets are resolved once, when a frame is imported, into inline
-//! declarations on the layer model. Rules that only make sense in a live
-//! browser (dynamic pseudo-classes, pseudo-elements, at-rules) are dropped and
-//! reported; declarations pass the sanitizer before they can win the cascade.
-
 use std::collections::{HashMap, HashSet};
 
 use dom_query::{Document, Matcher, NodeId};
@@ -44,15 +37,12 @@ fn pack_specificity((ids, classes, tags): (u32, u32, u32)) -> u64 {
     u64::from(ids) * 1_000_000 + u64::from(classes) * 1_000 + u64::from(tags)
 }
 
-/// Parses a stylesheet into flat rules. At-rules and unsupported selectors are
-/// reported and skipped; declarations are kept raw until they are matched.
 fn parse_rules(source: &str, dropped: &mut Vec<String>) -> Vec<Rule> {
     let cleaned = strip_comments(source);
     let bytes = cleaned.as_bytes();
     let mut rules = Vec::new();
     let mut index = 0usize;
     while index < bytes.len() {
-        // Skip whitespace between rules.
         while index < bytes.len() && bytes[index].is_ascii_whitespace() {
             index += 1;
         }
@@ -87,7 +77,6 @@ fn parse_rules(source: &str, dropped: &mut Vec<String>) -> Vec<Rule> {
             cursor += 1;
         }
         if cursor >= bytes.len() {
-            // Trailing text without a block: nothing can match it.
             break;
         }
         let selector_list = cleaned[selector_start..cursor].trim();
@@ -154,7 +143,6 @@ fn preview(selector: &str) -> String {
     selector.chars().take(60).collect()
 }
 
-/// Index just past the `}` matching the `{` at `open`, respecting strings.
 fn skip_block(source: &str, open: usize) -> usize {
     let bytes = source.as_bytes();
     let mut depth = 0i32;
@@ -232,9 +220,6 @@ fn strip_comments(source: &str) -> String {
     output
 }
 
-/// Selectors with pseudo-classes or pseudo-elements are dynamic (`:hover`,
-/// `:focus`, `::before`, `:nth-child(...)`) and cannot be resolved to one
-/// static inline style.
 fn contains_dynamic_selector(selector: &str) -> bool {
     let bytes = selector.as_bytes();
     let mut quote: Option<u8> = None;
@@ -263,9 +248,6 @@ fn contains_dynamic_selector(selector: &str) -> bool {
     false
 }
 
-/// Specificity `(ids, classes/attributes, tags)` for simple selectors with
-/// descendant, child and sibling combinators. Returns `None` for syntax this
-/// resolver does not understand, so the rule is reported instead of guessed.
 fn selector_specificity(selector: &str) -> Option<(u32, u32, u32)> {
     let mut ids = 0u32;
     let mut classes = 0u32;
@@ -364,8 +346,6 @@ fn is_ident_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'
 }
 
-/// Resolves `sheets` (in order) onto `doc`'s elements as inline `style`
-/// attributes. The caller then walks the DOM into the layer model.
 pub fn resolve_styles(doc: &Document, sheets: &[String], dropped: &mut Vec<String>) {
     let mut candidates: HashMap<NodeId, Vec<Candidate>> = HashMap::new();
     let mut order = 0usize;
@@ -522,7 +502,6 @@ mod tests {
         );
         assert!(dropped.is_empty(), "{dropped:?}");
         let style = style_of(&doc, "p").unwrap();
-        // The important tag rule beats the more specific normal rules.
         assert!(style.contains("color: yellow"), "{style}");
         assert!(!style.contains("blue"));
     }

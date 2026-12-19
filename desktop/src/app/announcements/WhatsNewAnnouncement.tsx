@@ -12,8 +12,6 @@ type Props = {
   changelog?: string;
 };
 
-// Short, hand-edited introductions are optional. Releases without one use
-// the bundled Markdown, including links and any upgrade instructions.
 const highlights: Partial<Record<string, readonly [string, string][]>> = {
   "0.17.6": [
     [

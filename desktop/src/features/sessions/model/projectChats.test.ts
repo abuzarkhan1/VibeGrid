@@ -180,7 +180,6 @@ describe("projectChatEntries", () => {
       sessions: [row("p", A), row("app-p-1", A), row("app-app-p-1-2", A)],
     });
     expect(result.started.nesting).toBeUndefined();
-    // Legacy: the grandchild joins the topmost caller, single level.
     expect(
       result.started.byParent.get("p")?.map((s) => s.id).sort(),
     ).toEqual(["app-app-p-1-2", "app-p-1"]);
@@ -272,7 +271,6 @@ describe("projectChatEntries", () => {
       activeSessionId: "app-s39-1",
       sessions: [...roots, row("app-s39-1", A)],
     });
-    // s39 is the 40th loose row; the window grows to keep the creator shown.
     expect(result.shown).toBe(40);
     expect(result.hasMore).toBe(false);
   });

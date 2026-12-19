@@ -1,5 +1,3 @@
-//! Persistent Mono identities and app-owned context, shared by native views,
-//! scheduled runs and the local app CLI. React's monos/model is the reference.
 pub mod api;
 pub mod bridge;
 pub mod cards;
@@ -28,7 +26,6 @@ pub const COLORS_MONO: [u32; 9] = [
     COLORS[1], COLORS[2], COLORS[3], COLORS[4], COLORS[5], COLORS[6], COLORS[7], COLORS[8],
     0x8b63e9,
 ];
-/// The colors' names, which seed a Mono's default label.
 const COLOR_NAMES: [&str; 9] = [
     "Blue", "Coral", "Yellow", "Green", "Pink", "Purple", "Teal", "Orange", "Indigo",
 ];
@@ -42,8 +39,6 @@ pub fn new_id() -> String {
 pub struct Mono {
     pub id: String,
     pub session_id: Option<i64>,
-    /// Keep a missing desktop association visible instead of silently starting
-    /// a replacement conversation when its saved UUID cannot be resolved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unavailable_session: Option<String>,
     pub name: String,
@@ -54,7 +49,6 @@ pub struct Mono {
     pub background: Option<Background>,
     pub launches: Vec<Launch>,
     pub documents: Vec<Document>,
-    /// References last projected from desktop blocks, to reconcile deletions.
     #[serde(default)]
     pub desktop_document_ids: Vec<String>,
     #[serde(default)]
@@ -63,7 +57,6 @@ pub struct Mono {
     pub pending_reports: Vec<String>,
     pub habit_sessions: Vec<i64>,
     pub seen_rows: usize,
-    /// Minutes of inactivity before a heartbeat; zero turns heartbeats off.
     pub heartbeat_minutes: u32,
 }
 impl Default for Mono {
@@ -193,8 +186,6 @@ pub struct Message {
 pub struct Roster {
     pub monos: Vec<Mono>,
     pub hidden_sessions: Vec<i64>,
-    /// Last observed desktop identities, for reconciling later desktop edits
-    /// without discarding deliberate native edits or resurrecting deletions.
     #[serde(skip_serializing_if = "Option::is_none")]
     desktop_source: Option<Vec<Mono>>,
 }
@@ -321,7 +312,6 @@ pub fn context(mono: &Mono, files: &files::AgentFiles, executable: &Path) -> Str
     )
 }
 
-/// A fresh provider session gets a bounded brief; the saved chat stays whole.
 pub fn rotation_brief(rows: &[Row]) -> String {
     let mut exchanges: Vec<(String, String)> = Vec::new();
     for row in rows {

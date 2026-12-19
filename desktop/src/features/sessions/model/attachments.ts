@@ -27,22 +27,9 @@ export type PromptContentBlock =
 
 const SKIP_NAMES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
 
-/**
- * Stands in for a turn that arrived with files but no words.
- *
- * Sent on the wire only. The transcript keeps the empty text and shows the
- * attachments on their own, so this never reaches the user's own message.
- */
 export const ATTACHMENT_ONLY_PROMPT =
   "The user attached these files without saying anything. Use the conversation above to work out what they want done with them, then do that. If the conversation gives you nothing to go on, ask.";
 
-/**
- * The turn's text, or a stand-in when files arrived without any.
- *
- * A turn carrying only attachments never says what to do with them, leaving a
- * model to guess or to ask what the files are for. The conversation so far is
- * the only clue the user left behind, so point the model at it instead.
- */
 export function promptText(
   text: string,
   attachments: Attachment[] = [],
@@ -52,10 +39,8 @@ export function promptText(
   return ATTACHMENT_ONLY_PROMPT;
 }
 
-/** A copied folder. No harness can open one, so it travels as its path. */
 const FOLDER_MIME = "inode/directory";
 
-/** MIME types providers typically send as vision input. */
 const VISION_MIME = new Set([
   "image/png",
   "image/jpeg",
@@ -195,7 +180,8 @@ type ClipboardFileItem = {
   getAsFile: () => File | null;
 };
 
-/** Clipboard files plus items. WebKit's FileList is often truncated to the first file. */
+// EXTERNAL(WebKit): WebKit's DataTransfer.files FileList is often truncated to only the first
+// pasted file, requiring clipboard extraction to read items as well.
 export function filesFromClipboard(
   data:
     | {
@@ -220,7 +206,8 @@ function arrayLike<T>(list: ArrayLike<T> | null | undefined): T[] {
   return list ? Array.from(list) : [];
 }
 
-/** macOS often exposes the same screenshot as PNG and an unnamed TIFF. */
+// EXTERNAL(macOS): macOS clipboard often exposes a single copied screenshot simultaneously as
+// both a PNG and an unnamed TIFF.
 function dropMacScreenshotTwins(files: File[]): File[] {
   const unnamedTiff = (file: File) => {
     const type = file.type.toLowerCase();
@@ -312,7 +299,6 @@ export function promptBlocks(
   return blocks;
 }
 
-/** Require a deliverable source instead of silently dropping an attachment. */
 export function attachmentPath(file: Attachment): string {
   if (!file.path?.trim()) {
     throw new Error(
@@ -322,7 +308,6 @@ export function attachmentPath(file: Attachment): string {
   return file.path;
 }
 
-/** Native harnesses without file blocks can ask their tools to read this path. */
 export function attachmentPathText(file: Attachment): string {
   if (isAttachmentFolder(file)) {
     return `Attached folder (list or read the files inside from this path): ${JSON.stringify(attachmentPath(file))}`;
@@ -335,8 +320,6 @@ export function isAttachmentFolder(file: Attachment): boolean {
 }
 
 function contentBlockFor(file: Attachment): PromptContentBlock {
-  // No harness can open a folder, so it travels as a path for the agent's own
-  // tools rather than a resource link nothing can read.
   if (isAttachmentFolder(file)) {
     return { type: "text", text: attachmentPathText(file) };
   }
@@ -359,8 +342,6 @@ function contentBlockFor(file: Attachment): PromptContentBlock {
 
 async function attachmentFromPath(info: PathInfo): Promise<Attachment | null> {
   if (skipName(info.name)) return null;
-  // A folder's name says nothing about its contents, and a harness handed a
-  // resource_link for a directory has nothing to open.
   const mimeType = info.isDir ? FOLDER_MIME : mimeFromName(info.name);
   const kind = kindFromMime(mimeType);
   const file: Attachment = {
@@ -379,7 +360,6 @@ async function attachmentFromPath(info: PathInfo): Promise<Attachment | null> {
     try {
       file.data = await invoke<string>("read_file_base64", { path: info.path });
     } catch {
-      // Fall back to a resource_link so the agent can still read the file.
     }
   }
   return file;

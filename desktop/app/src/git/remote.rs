@@ -1,4 +1,3 @@
-//! Branch and worktree RPCs shared with the original remote project pickers.
 use super::{Branch, Snapshot, Worktree};
 use crate::remote::{default_connections, parse_remote_path, remote_path, Connections};
 use serde::Deserialize;
@@ -66,7 +65,6 @@ fn context(cwd: &Path) -> Result<Context, String> {
         .iter()
         .find(|project| key(&project.cwd) == key(&remote.host_path))
         .map(|project| project.id.clone());
-    // Worktrees commonly live beside, rather than under, their main checkout.
     if project.is_none() {
         for candidate in &projects {
             let listed =

@@ -1,6 +1,5 @@
 import { useRef } from "react";
 
-/** Structural equality for plain data: primitives, arrays, objects, Maps and Sets. */
 export function plainEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (
@@ -35,11 +34,6 @@ export function plainEqual(a: unknown, b: unknown): boolean {
   return keys.every((key) => key in right && plainEqual(left[key], right[key]));
 }
 
-/**
- * The previous value while `equal` says nothing changed, so values derived
- * from fast-changing state (streaming sessions) keep their identity and
- * memoized consumers can skip the render.
- */
 export function useStableValue<T>(
   value: T,
   equal: (previous: T, next: T) => boolean = plainEqual,

@@ -1,8 +1,3 @@
-//! Lists local development servers listening on TCP ports and stops one after
-//! re-validating it is still a listener. The scanning shells out to `lsof` and
-//! `ps`; classification and ignore rules live in the frontend model, so this
-//! module only parses process tables and reports raw candidates.
-
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(any(windows, test))]
@@ -11,16 +6,12 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-/// One candidate listener pid with its command context, before classification.
 #[derive(Debug, Clone, Serialize)]
 pub struct LocalServerCandidate {
     pub pid: u32,
     pub ppid: Option<u32>,
     pub command: String,
-    /// This process's own command line, capped to keep payloads bounded.
     pub args: String,
-    /// Ancestor command lines joined, so a generic child that owns the port can
-    /// still be classified from the dev tool that spawned it.
     pub lineage_command: String,
     pub cwd: Option<String>,
     pub ports: Vec<u16>,
@@ -70,8 +61,6 @@ fn run_windows_text(program: &str, args: &[&str]) -> Result<String, String> {
     use std::time::Instant;
 
     const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
-    // PowerShell and the CIM service can take well over five seconds to answer
-    // on a cold or busy machine, so leave room before treating the scan as hung.
     const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
     let deadline = Instant::now() + COMMAND_TIMEOUT;
 
@@ -81,7 +70,7 @@ fn run_windows_text(program: &str, args: &[&str]) -> Result<String, String> {
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
-        .creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        .creation_flags(0x0800_0000);
     let mut child = command
         .spawn()
         .map_err(|error| format!("Could not run {program}: {error}"))?;
@@ -110,8 +99,6 @@ fn run_windows_text(program: &str, args: &[&str]) -> Result<String, String> {
             return Err(format!("{program} timed out"));
         }
     };
-    // The output pipe can close before the process exits. Use the same deadline
-    // to reap the process without killing a successful helper mid-exit.
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -174,10 +161,8 @@ fn parse_lsof_listeners(output: &str) -> Vec<Listener> {
     listeners
 }
 
-/// `n*:3000 (LISTEN)`, `n127.0.0.1:3000`, `n[::]:3000` → host + port.
 fn parse_lsof_endpoint(name: &str) -> Option<(String, u16)> {
     let cleaned = name.trim().trim_end_matches("(LISTEN)").trim();
-    // IPv6 literal: [::]:3000
     if let Some(bracket_end) = cleaned.find(']') {
         let host = cleaned
             .get(..=bracket_end)?
@@ -242,12 +227,6 @@ fn sensitive_flag(flag: &str) -> bool {
     )
 }
 
-/// Redacts credentials that ride on a command line before the text reaches
-/// the UI. Compact port of the reference's processArgumentRedaction intent:
-/// `scheme://user:pass@host` loses its credentials, sensitive flag values
-/// (`--api-key …`) become `[redacted]`, and a `SECRET=…` assignment fails
-/// closed at the value start — a process table may have flattened the quotes,
-/// so the value boundary is unknowable.
 pub fn redact_sensitive_process_args(args: &str) -> String {
     let without_url_credentials = redact_url_credentials(args);
 
@@ -259,13 +238,11 @@ pub fn redact_sensitive_process_args(args: &str) -> String {
             pending_value = false;
             continue;
         }
-        // `NAME=value` with a sensitive name: the remainder is secret.
         if let Some(eq) = word.find('=') {
             let dashes = word[..eq].len() - word[..eq].trim_start_matches('-').len();
             let name = word[..eq].trim_start_matches('-');
             let name = name.rsplit('/').next().unwrap_or(name);
             if !name.is_empty() && sensitive_env_name(name) {
-                // Fail closed: nothing after the assignment survives.
                 let mut result = words.join(" ");
                 if !result.is_empty() {
                     result.push(' ');
@@ -273,13 +250,11 @@ pub fn redact_sensitive_process_args(args: &str) -> String {
                 result.push_str(&format!("{}{}=[redacted]", &word[..dashes], name));
                 return result;
             }
-            // `--flag=value` with a sensitive flag.
             if sensitive_flag(name) {
                 words.push(format!("{}{}=[redacted]", &word[..dashes], name));
                 continue;
             }
         }
-        // `--flag value` with a sensitive flag.
         if word.starts_with('-') && word.len() > 2 && sensitive_flag(word) {
             words.push(word.to_string());
             pending_value = true;
@@ -290,13 +265,10 @@ pub fn redact_sensitive_process_args(args: &str) -> String {
     words.join(" ")
 }
 
-/// Replaces `user:password@` inside every scheme authority with `[redacted]`.
 fn redact_url_credentials(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(separator) = rest.find("://") {
-        // The scheme is the word right before `://` — only that segment (not
-        // the whole prefix) must be scheme-shaped.
         let scheme_start = rest[..separator]
             .rfind(char::is_whitespace)
             .map(|space| space + 1)
@@ -311,7 +283,6 @@ fn redact_url_credentials(input: &str) -> String {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'));
         if !scheme_ok {
-            // Not a scheme; keep scanning after this occurrence.
             let boundary = separator + 3;
             out.push_str(&rest[..boundary]);
             rest = &rest[boundary..];
@@ -326,7 +297,6 @@ fn redact_url_credentials(input: &str) -> String {
         out.push_str(&rest[..authority_start]);
         match authority.rfind('@') {
             Some(at) if !authority[..at].is_empty() => {
-                // Only the credentials vanish; the host part stays visible.
                 out.push_str("[redacted]");
                 out.push('@');
                 out.push_str(&authority[at + 1..]);
@@ -366,9 +336,6 @@ fn parse_ps_processes(output: &str) -> BTreeMap<u32, ProcessRow> {
             ProcessRow {
                 ppid,
                 name: None,
-                // Redact credentials first, then cap like the frontend
-                // contract: the process table can carry very long tool
-                // invocation lines with secrets on them.
                 command_line: redact_sensitive_process_args(command_line)
                     .chars()
                     .take(1_000)
@@ -460,8 +427,6 @@ fn parse_windows_processes(output: &str) -> BTreeMap<u32, ProcessRow> {
             ProcessRow {
                 ppid,
                 name,
-                // CIM can flatten quoting just like `ps`; redact before the
-                // existing 1,000-character payload cap.
                 command_line: redact_sensitive_process_args(&command_line)
                     .chars()
                     .take(1_000)
@@ -576,7 +541,6 @@ fn build_local_server_candidates(
             .map(|row| row.command_line.clone())
             .unwrap_or_else(|| command.clone());
 
-        // Ancestor lineage, joined for classification (depth 4).
         let mut lineage_parts: Vec<String> = Vec::new();
         let mut seen = BTreeSet::new();
         let mut current = Some(pid);
@@ -612,7 +576,6 @@ fn build_local_server_candidates(
     candidates
 }
 
-/// Collect listener candidates using each platform's native process tools.
 pub fn scan_local_servers() -> Result<Vec<LocalServerCandidate>, String> {
     #[cfg(windows)]
     {
@@ -629,8 +592,6 @@ fn scan_windows_local_servers() -> Result<Vec<LocalServerCandidate>, String> {
     scan_windows_local_servers_with(
         run_windows_text("netstat", &["-ano", "-p", "tcp"]),
         |pids| {
-            // PIDs are numeric, so the WQL filter cannot contain process-supplied
-            // text. Small batches keep the PowerShell command line bounded.
             let filter = pids
                 .iter()
                 .map(|pid| format!("ProcessId = {pid}"))
@@ -668,8 +629,8 @@ fn scan_windows_local_servers_with(
     let pending: BTreeSet<u32> = listeners.iter().map(|listener| listener.pid).collect();
     let process_rows = collect_windows_process_rows(pending, &mut query)?;
 
-    // Win32_Process does not expose cwd. Keep the optional schema field rather
-    // than guessing a directory from a possibly quoted command line.
+    // EXTERNAL(Win32): WMI/CIM's `Win32_Process` does not expose a process's current working
+    // directory (`cwd`).
     Ok(build_local_server_candidates(
         &listeners,
         &process_rows,
@@ -688,8 +649,6 @@ fn scan_unix_local_servers() -> Vec<LocalServerCandidate> {
         return Vec::new();
     }
 
-    // Group addresses per pid, then walk ancestor lineages so classification
-    // can see the dev tool behind a generic child.
     let mut grouped: BTreeMap<u32, Vec<&Listener>> = BTreeMap::new();
     for listener in &listeners {
         grouped.entry(listener.pid).or_default().push(listener);
@@ -728,8 +687,6 @@ fn scan_unix_local_servers() -> Vec<LocalServerCandidate> {
         }
     }
 
-    // Resolve cwd across the full lineage: a generic port-holding child falls
-    // back to its dev-tool parent's directory (the reference does the same).
     let mut cwd_targets: BTreeSet<u32> = grouped.keys().copied().collect();
     for pid in grouped.keys() {
         let mut current = Some(*pid);
@@ -769,15 +726,10 @@ fn scan_unix_local_servers() -> Vec<LocalServerCandidate> {
     build_local_server_candidates(&listeners, &process_rows, &cwd_by_pid, std::process::id())
 }
 
-/// Stop one server after re-validating it still listens, then report whether it
-/// exited within the settle window.
 pub fn stop_local_server(pid: u32, port: u16) -> Result<LocalServerStopResult, String> {
     if pid == 0 {
         return Err("Invalid pid".to_string());
     }
-    // Re-validate against BOTH the pid and the port, like the reference: a
-    // dead dev server whose pid got recycled to another listener must not be
-    // signalled off a stale row.
     let still_listening = scan_local_servers()?
         .iter()
         .any(|candidate| candidate.pid == pid && candidate.ports.contains(&port));
@@ -795,7 +747,6 @@ pub fn stop_local_server(pid: u32, port: u16) -> Result<LocalServerStopResult, S
     })
 }
 
-/// SIGTERM the listener; the settle window decides whether it left.
 #[cfg(not(windows))]
 fn request_stop(pid: u32) -> bool {
     let mut command = Command::new("kill");
@@ -806,8 +757,6 @@ fn request_stop(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-/// Windows offers a console process no SIGTERM equivalent, so the stop is
-/// forced; `/T` takes the dev server's own workers with it.
 #[cfg(windows)]
 fn request_stop(pid: u32) -> bool {
     let mut command = Command::new("taskkill");
@@ -835,7 +784,6 @@ fn process_alive(pid: u32) -> bool {
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    // STILL_ACTIVE: the process has not exited yet.
     const STILL_ACTIVE: u32 = 259;
     unsafe {
         let raw = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -920,7 +868,6 @@ nnot-a-port
             redact_sensitive_process_args("serve DB_PASSWORD=hunter2"),
             "serve DB_PASSWORD=[redacted]"
         );
-        // Non-sensitive assignments survive.
         assert_eq!(
             redact_sensitive_process_args("vite --port PORT=3000"),
             "vite --port PORT=3000"

@@ -1,6 +1,3 @@
-//! Native app updates. Uses the same Minisign keys and package signatures as
-//! Tauri. The native feed is additionally signed, binding version, channel and
-//! platform to the package; it cannot dispatch a production Tauri update.
 mod install;
 #[cfg(test)]
 mod tests;
@@ -180,8 +177,6 @@ pub enum Installed {
     InstallerStarted,
 }
 
-/// Launch after the old process has completed its normal persistence/shutdown
-/// hooks. Values are positional arguments, never interpolated into shell code.
 pub fn schedule_relaunch(executable: &Path) -> Result<(), String> {
     if !executable.is_file() {
         return Err("The updated executable could not be found".into());
@@ -369,8 +364,8 @@ impl Update {
         let signature =
             Signature::decode(&decoded(&self.artifact.signature)?).map_err(|e| e.to_string())?;
         let key = decode_key(&self.public_key)?;
-        // Tauri's signer emits prehashed Minisign signatures, allowing bounded
-        // memory verification even for large app bundles.
+        // EXTERNAL(Tauri): Tauri's updater signer emits prehashed Minisign signatures,
+        // requiring streaming prehashed verification rather than raw-file verification.
         let mut verifier = key.verify_stream(&signature).map_err(|e| e.to_string())?;
         let mut file = File::open(path).map_err(|e| e.to_string())?;
         let mut buffer = [0u8; 64 * 1024];
@@ -390,7 +385,6 @@ impl Update {
         download: Download,
         installation: &Installation,
     ) -> Result<Installed, String> {
-        // Reverify immediately before installation, including cached downloads.
         self.verify_file(&download.path)?;
         install::install(self, download, installation)
     }

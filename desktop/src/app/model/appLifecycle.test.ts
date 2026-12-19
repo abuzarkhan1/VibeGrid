@@ -374,7 +374,6 @@ describe("coordinated quit", () => {
   it("opens the dialog once and answers through it", async () => {
     await askQuitConfirmation(4, 5, ["cursor"]);
     await askQuitConfirmation(5, 1, ["other"]);
-    // The second request arrives while the first dialog is open: one dialog.
     expect(peekQuitDialogRequest()?.id).toBe(4);
     await answerQuitConfirmation(4, true);
     expect(invokedWith("quit_decision")).toEqual({ id: 4, confirmed: true });
@@ -397,7 +396,6 @@ describe("coordinated quit", () => {
     }
   });
 
-  // The whole point of the handshake: no window exits on its own.
   it("persists and reports ready without exiting the app", async () => {
     const release = busyWorkspace();
     try {
@@ -445,8 +443,6 @@ describe("confirming reload", () => {
 });
 
 describe("remembering the terminal dock side across restarts", () => {
-  // The lifecycle caches its boot resume in module state, and the suites
-  // above have already consumed it — reset for a clean quit/restore cycle.
   beforeEach(() => {
     vi.resetModules();
   });

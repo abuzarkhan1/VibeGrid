@@ -20,7 +20,6 @@ export function setGrabbing(on: boolean) {
   document.body.style.cursor = on ? "grabbing" : "";
 }
 
-/** Block native text selection for the duration of a reorder gesture. */
 export function suppressTextSelection() {
   const onSelectStart = (event: Event) => {
     event.preventDefault();

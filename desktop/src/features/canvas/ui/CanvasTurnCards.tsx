@@ -1,9 +1,3 @@
-// Turn cards for Design Canvas writes: shown under the user turn in chat,
-// with the frames the turn changed on the canvas backdrop, Open (beside this
-// chat) and Restore (put the frames back as they were before the turn, with a
-// confirmation popover), plus an inline before/after visual diff viewer backed
-// by `canvas_turn_visual`.
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LoaderCircle, RefreshCw } from "../../../shared/ui/icons";
 import { useWorkAgentActive } from "../model/canvasActivity";
@@ -23,7 +17,6 @@ import {
   type DesignFrame,
 } from "../model/types";
 
-/** Restore names the frames it puts back while the list stays readable. */
 const MAX_NAMED_FRAMES = 3;
 
 function joinNames(names: string[]): string {

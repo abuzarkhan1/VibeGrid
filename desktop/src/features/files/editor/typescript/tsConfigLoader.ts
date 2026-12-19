@@ -1,9 +1,3 @@
-// FILE: tsConfigLoader.ts
-// Purpose: Finds the nearest project tsconfig/jsconfig for an open file and
-//          reads it through an injected reader, so the walk is testable without
-//          the host and the worker keeps its no-disk boundary.
-// Layer: Editor language intelligence
-
 import { readTextFile } from "../../../../platform/tauri/fs";
 import {
   isEqualOrInside,
@@ -25,7 +19,6 @@ async function tryRead(
   try {
     return await read(path);
   } catch {
-    // A missing or unreadable config is the same as no config at all.
     return null;
   }
 }
@@ -51,7 +44,6 @@ export async function findNearestTsConfig(
   return null;
 }
 
-/** Reads the nearest config through the host's workspace file API. */
 export function loadNearestTsConfig(
   filePath: string,
   projectRoot: string,

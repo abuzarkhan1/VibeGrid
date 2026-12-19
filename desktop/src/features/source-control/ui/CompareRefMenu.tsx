@@ -27,7 +27,6 @@ function GroupLabel({ children }: { children: string }) {
   );
 }
 
-/** Picks the tree the Changes review compares the working tree against. */
 export function CompareRefMenu({ cwd, current, onApply }: Props) {
   const [branches, setBranches] = useState<GitBranchInfo[]>([]);
   const [commits, setCommits] = useState<GitHistoryCommit[]>([]);

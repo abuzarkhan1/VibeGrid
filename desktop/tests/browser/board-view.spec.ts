@@ -61,7 +61,6 @@ test("opens the board from the rail and projects the project's chats", async ({
   );
   await expect(column(page, "done")).toHaveAttribute("aria-label", "Completed");
 
-  // The six fixture chats have a user turn and are idle, so they settle in Completed.
   await expect(column(page, "done").locator("[data-board-card-id]")).toHaveCount(
     6,
   );
@@ -83,7 +82,6 @@ test("switches between Classic and Attention modes", async ({ page }) => {
   await mode(page, "Attention").click();
   await expect(mode(page, "Attention")).toHaveAttribute("aria-checked", "true");
 
-  // No fixture chat needs attention, so the Attention lane is empty.
   await expect(board(page).locator("[data-board-empty]")).toHaveText(
     "Nothing needs you right now",
   );
@@ -117,7 +115,6 @@ test("leaves the board with the rail Back button", async ({ page }) => {
   await boot(page);
   await openBoard(page);
 
-  // With the rail open the board header omits its own Back; the rail leaves it.
   await expect(
     board(page).locator("[data-app-view-header]").getByRole("button", {
       name: /^Back/,

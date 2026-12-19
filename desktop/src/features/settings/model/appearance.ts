@@ -83,10 +83,8 @@ export const THEME_PREFERENCE_DEFAULT: ThemePreference = "dark";
 
 export const ACCENT_COLOR_DEFAULT = null;
 
-/** Fired on `window` whenever the color scheme flips (detail: ColorScheme). */
 export const SCHEME_CHANGE_EVENT = "vibegrid:schemechange";
 
-/** Fired on `window` whenever the user's accent color changes (detail: string | null). */
 export const ACCENT_COLOR_CHANGE_EVENT = "vibegrid:accentcolorchange";
 
 export const TRANSCRIPT_LAYOUT_DEFAULT: TranscriptLayout = "chat";
@@ -97,26 +95,21 @@ export const DIFF_PALETTE_DEFAULT: DiffPalette = "default";
 
 export const TRANSCRIPT_ANCHOR_DEFAULT = true;
 
-/** Fired on `window` whenever prompt-to-top anchoring flips (detail: boolean). */
 export const TRANSCRIPT_ANCHOR_CHANGE_EVENT = "vibegrid:transcriptanchorchange";
 
-/** Fired on `window` whenever the transcript layout flips (detail: TranscriptLayout). */
 export const TRANSCRIPT_LAYOUT_CHANGE_EVENT = "vibegrid:transcriptlayoutchange";
 
 export const SHOW_EXCLUDED_FILES_DEFAULT = false;
 
-/** Fired on `window` whenever the explorer excluded-files setting flips (detail: boolean). */
 export const SHOW_EXCLUDED_FILES_CHANGE_EVENT =
   "vibegrid:showexcludedfileschange";
 
 export const COMPOSER_FROST_DEFAULT = true;
 
-/** Fired on `window` whenever the winter composer frost setting flips (detail: boolean). */
 export const COMPOSER_FROST_CHANGE_EVENT = "vibegrid:composerfrostchange";
 
 export const COMPANION_PET_DEFAULT = true;
 
-/** Fired on `window` whenever the companion pet visibility flips (detail: boolean). */
 export const COMPANION_PET_CHANGE_EVENT = "vibegrid:companionpetchange";
 
 export type SidebarTabId =
@@ -146,7 +139,6 @@ export const PROJECT_RAIL_WIDTH_MIN = 220;
 export const PROJECT_RAIL_WIDTH_MAX = 360;
 export const PROJECT_RAIL_WIDTH_DEFAULT = 302;
 
-/** Wide enough for the inset one-line rows, tall enough for the classic panel. */
 export const WORKSPACE_SIDEBAR_WIDTH_MIN = 200;
 export const WORKSPACE_SIDEBAR_WIDTH_MAX = 560;
 export const WORKSPACE_SIDEBAR_WIDTH_DEFAULT = 380;
@@ -179,7 +171,6 @@ function writeNumber(key: string, value: number) {
   try {
     localStorage.setItem(key, String(value));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -201,7 +192,6 @@ function accentForeground(color: string): "#000000" | "#ffffff" {
   return luminance > 0.179 ? "#000000" : "#ffffff";
 }
 
-/** The accent colour currently in effect, including the default scheme accent. */
 export function resolveAccentColor(): string {
   return loadAccentColor() ?? (isLightScheme() ? "#0d0d0d" : "#fcfcfc");
 }
@@ -220,7 +210,6 @@ export function saveAccentColor(value: string | null) {
     if (next == null) localStorage.removeItem(ACCENT_COLOR_KEY);
     else localStorage.setItem(ACCENT_COLOR_KEY, next);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -340,9 +329,6 @@ export function initAppearance() {
   document.documentElement.classList.toggle("is-mac", IS_MAC);
   applyStoredTheme();
   watchSystemColorScheme();
-  // Settings applies a theme change only to its own window. Other windows
-  // hear about it through the storage event, which never fires in the
-  // window that wrote the value.
   window.addEventListener("storage", (event) => {
     if (event.key === null || THEME_KEYS.has(event.key)) applyStoredTheme();
   });
@@ -377,7 +363,6 @@ export function saveThemePreference(value: ThemePreference) {
     localStorage.setItem(SCHEME_KEY, value);
     window.dispatchEvent(new CustomEvent(THEME_PREFERENCE_CHANGE_EVENT, { detail: value }));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -422,7 +407,6 @@ export function applyThemePreference(value: ThemePreference): ColorScheme {
   return next;
 }
 
-/** Keeps the "system" preference in sync when the OS flips appearance. */
 export function watchSystemColorScheme() {
   const query = systemQuery();
   if (!query) return;
@@ -445,7 +429,6 @@ export function saveChatBackgroundPath(value: string | null) {
     if (value) localStorage.setItem(CHAT_BACKGROUND_PATH_KEY, value);
     else localStorage.removeItem(CHAT_BACKGROUND_PATH_KEY);
   } catch {
-    // private mode / quota
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event(CHAT_BACKGROUND_PATH_CHANGE_EVENT));
@@ -502,7 +485,6 @@ export function saveNewThreadBackgroundEffect(
   try {
     localStorage.setItem(NEW_THREAD_BACKGROUND_EFFECT_KEY, effect);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -633,7 +615,6 @@ export function saveChatBackgroundScope(value: ChatBackgroundScope) {
   try {
     localStorage.setItem(CHAT_BACKGROUND_SCOPE_KEY, value);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -664,11 +645,9 @@ export function saveDiffPalette(value: DiffPalette) {
   try {
     localStorage.setItem(DIFF_PALETTE_KEY, value);
   } catch {
-    // private mode / quota
   }
 }
 
-/** Swaps the diff color tokens in index.css via an html class. */
 export function applyDiffPalette(value: DiffPalette) {
   const root = document.documentElement.classList;
   root.toggle("diff-palette-colorblind", value === "colorblind");
@@ -735,7 +714,6 @@ export function saveSidebarTabOrder(order: SidebarTabId[]) {
   try {
     localStorage.setItem(SIDEBAR_TAB_ORDER_KEY, JSON.stringify(order));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -798,7 +776,6 @@ export function saveTranscriptLayout(value: TranscriptLayout) {
   try {
     localStorage.setItem(TRANSCRIPT_LAYOUT_KEY, next);
   } catch {
-    // private mode / quota
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -825,7 +802,6 @@ export function saveChangesView(value: ChangesView) {
   try {
     localStorage.setItem(CHANGES_VIEW_KEY, value);
   } catch {
-    // private mode / quota
   }
 }
 

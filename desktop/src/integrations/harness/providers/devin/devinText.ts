@@ -22,11 +22,6 @@ const DELETE_TIMEOUT_MS = 5_000;
 const activeChildren = new Set<string>();
 let turns: Promise<void> = Promise.resolve();
 
-/**
- * Isolated, read-only prompt for side questions. Each run gets its own
- * throwaway `devin acp` session in Ask mode, deleted once it answers, so the
- * main conversation and `devin list` stay untouched.
- */
 export function runDevinTextPrompt(input: TextPromptInput): Promise<string> {
   const run = turns.catch(() => undefined).then(() => promptOnce(input));
   turns = run.then(
@@ -63,7 +58,6 @@ async function promptOnce(input: TextPromptInput): Promise<string> {
         input.onEvent?.({ type: "message.delta", text });
       },
       onRequest: (id, method, params) => {
-        // Side questions are read-only: refuse every tool permission.
         const response =
           method === "session/request_permission"
             ? (() => {
@@ -129,7 +123,8 @@ async function promptOnce(input: TextPromptInput): Promise<string> {
       const advertised =
         Array.isArray(options) &&
         options.some((option) => asRecord(option)?.id === "model");
-      // Efforts belong to the model: read them after switching to it.
+      // EXTERNAL(Devin CLI): Devin CLI scopes available reasoning efforts to the selected
+      // model, so effort options must be read after switching the model.
       let config: unknown = created;
       if (model && model !== "default" && advertised) {
         const switched = await rpc
@@ -141,7 +136,8 @@ async function promptOnce(input: TextPromptInput): Promise<string> {
           .catch(() => undefined);
         if (Array.isArray(asRecord(switched)?.configOptions)) config = switched;
       }
-      // Newer CLIs take effort as the session-wide `thought_level` select.
+      // EXTERNAL(Devin CLI): Newer Devin CLIs expose reasoning effort as a session-wide
+      // thought_level select config option.
       const thought = devinThoughtLevel(config);
       const effort =
         thought && input.modelSettings?.effort
@@ -171,7 +167,6 @@ async function promptOnce(input: TextPromptInput): Promise<string> {
     return await Promise.race([run(), ...(abort.promise ? [abort.promise] : [])]);
   } finally {
     collecting = false;
-    // Failed and aborted prompts must not leave their session in `devin list`.
     const created = sessionId;
     if (created && !rpc.isClosed) {
       await rpc

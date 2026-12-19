@@ -1,9 +1,3 @@
-// Camera controller for the Design Canvas viewport.
-//
-// Pan and wheel-zoom update the world transform imperatively (no React state
-// per pointer move or wheel tick); React only learns the camera when a gesture
-// settles so the zoom field and persisted viewport stay in sync.
-
 import {
   useCallback,
   useEffect,
@@ -68,13 +62,9 @@ export interface UseCanvasCameraArgs {
 
 export interface CanvasCameraController {
   cameraRef: { current: CanvasCamera };
-  /** Committed camera used by React consumers (zoom field, handles). */
   camera: CanvasCamera;
-  /** Applies a camera imperatively (no React commit). */
   applyCamera(next: CanvasCamera): void;
-  /** Commits the current imperative camera to React + storage. */
   commitCamera(next?: CanvasCamera): void;
-  /** Schedules a debounced commit (wheel bursts). */
   scheduleCommit(): void;
   panBy(dx: number, dy: number): void;
   zoomAtScreen(point: CanvasPoint, nextZoom: number): void;
@@ -227,7 +217,6 @@ export function useCanvasCamera({
     [applyCamera],
   );
 
-  // Reset the camera when the work or page changes.
   useEffect(() => {
     cancelAnimation();
     if (commitTimerRef.current !== null) {
@@ -245,8 +234,6 @@ export function useCanvasCamera({
     setCamera(next);
   }, [key, applyCamera, cancelAnimation]);
 
-  // Re-apply the imperative transform after every React render; JSX never
-  // sets `transform` on the world element, so this is the single writer.
   useLayoutEffect(() => {
     applyCamera(cameraRef.current);
   });

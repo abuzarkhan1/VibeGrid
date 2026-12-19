@@ -100,9 +100,6 @@ describe("fleetLastLaunch", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  // useSyncExternalStore compares snapshots by identity: a fresh object from
-  // JSON.parse on every call makes React re-render until it throws
-  // "Maximum update depth exceeded", which unmounted the whole Workspace.
   it("returns an identity-stable snapshot while storage is unchanged", () => {
     saveFleetLastLaunch(prefs);
     expect(loadFleetLastLaunch()).toBe(loadFleetLastLaunch());

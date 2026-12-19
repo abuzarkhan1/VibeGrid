@@ -71,7 +71,6 @@ export function setCachedRateLimits(
   publish(keyFor(provider, accountId), value);
 }
 
-/** Fetch an account once per window lifetime, or again on explicit refresh. */
 export function loadRateLimits(
   provider: RateLimitProvider,
   accountId = "default",
@@ -122,7 +121,6 @@ export function loadRateLimits(
   return run;
 }
 
-/** Also used when an account is removed and by tests that need a clean cache. */
 export function clearCachedRateLimits(
   provider?: RateLimitProvider,
   accountId?: string,

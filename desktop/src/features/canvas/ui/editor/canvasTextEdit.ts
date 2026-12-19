@@ -1,7 +1,3 @@
-// Pure helpers for inline text editing of Design Canvas text blocks.
-// Formatting lives in rich text runs; the inline editor edits plain text and
-// keeps run formatting in sync through `applyRichTextTextChange`.
-
 import type { CanvasCamera, CanvasRect } from "../../model/canvasCamera";
 import { screenToWorld, worldToScreen } from "../../model/canvasCamera";
 import type {
@@ -20,23 +16,18 @@ import type { DesignFrame, DesignLayerTree } from "../../model/types";
 
 export interface CanvasTextEditState {
   frameId: string;
-  /** Text layer id the edit started from (kept for the editor attribute). */
   layerId: string;
-  /** Element layer that owns the inline children being edited. */
   blockId: string;
   text: string;
   runs: RichTextRun[];
   base: RichTextFormat;
-  /** Screen-space box relative to the viewport element. */
   rect: CanvasRect;
   fontSizePx: number;
   selectionStart: number;
   selectionEnd: number;
-  /** Armed formatting for the next typed text when the caret is collapsed. */
   pendingFormat: RichTextStylePatch | null;
 }
 
-/** Finds the first text layer inside `elementLayerId` (double-click target). */
 export function findEditableTextLayer(
   tree: DesignLayerTree,
   elementLayerId: string,
@@ -103,7 +94,6 @@ export function worldRectToScreen(
   };
 }
 
-/** Best-effort font size of the rendered element, clamped for the editor. */
 export function fontSizeForElement(element: Element): number {
   const view = element.ownerDocument.defaultView;
   if (!view) return 16;
@@ -120,7 +110,6 @@ export function textLayerIdsForFrame(frame: DesignFrame): string[] {
     .map((node) => node.id);
 }
 
-/** Layer ids in the dragged subtree, used to ignore self hits while dragging. */
 export function draggedSubtreeIds(
   tree: DesignLayerTree,
   layerId: string,

@@ -81,8 +81,6 @@ export function cursorSubagentEvents(
         ? {
             toolKind: kind,
             status: step.status,
-            // A preview's output is not shown on the row, so a failure has to
-            // carry its own text to be readable at all.
             ...(step.status === "failed" && step.output
               ? { detail: step.output }
               : {}),
@@ -99,7 +97,6 @@ export function cursorSubagentEvents(
   return events;
 }
 
-/** Reopen older Cursor rows with the work already saved in their child stores. */
 export async function recoverCursorSubagents(
   session: Session,
 ): Promise<Session> {

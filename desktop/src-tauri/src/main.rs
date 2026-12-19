@@ -18,8 +18,7 @@ fn main() {
             std::env::args().skip(2).collect(),
         ));
     }
-    // Design Canvas bridge modes run before GUI initialization: `canvas-mcp`
-    // speaks MCP JSON-RPC over stdio and `canvas ...` is the CLI fallback.
+    #[cfg(canvas_feature)]
     match std::env::args().nth(1).as_deref() {
         Some("canvas-mcp") => {
             if let Err(error) = vibegrid_app::canvas::bridge::mcp_stdio() {

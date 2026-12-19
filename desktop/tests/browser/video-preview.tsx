@@ -7,7 +7,6 @@ import {
 } from "../../src/features/workspace/model/layout";
 import "../../src/styles/index.css";
 
-// Keep the real file pane and binary loader, replacing only native IPC.
 Object.assign(window, {
   __TAURI_INTERNALS__: {
     invoke: async (command: string) => {

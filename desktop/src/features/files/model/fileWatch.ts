@@ -11,7 +11,6 @@ const unobserved = new Set<string>();
 let inFlight = false;
 let queued: string[] | "all" | null = null;
 
-/** Watch a currently open file and reconcile it after the first mtime sample. */
 export function watchFile(path: string, onChange: Listener): () => void {
   let set = listeners.get(path);
   if (!set) {
@@ -33,7 +32,6 @@ export function watchFile(path: string, onChange: Listener): () => void {
   };
 }
 
-/** Re-stat watched paths now (agent edit / shell / window focus). */
 export function nudgeWatchedFiles(paths?: string[]) {
   if (listeners.size === 0) return;
   if (typeof document !== "undefined" && document.hidden) return;
@@ -41,17 +39,13 @@ export function nudgeWatchedFiles(paths?: string[]) {
   if (watched.length > 0) void poll(paths ? watched : "all");
 }
 
-/**
- * Reload open editors even when mtime looks unchanged (git restore can
- * rewrite a file in the same second as the last save).
- */
+// EXTERNAL(Git): `git restore` can rewrite a file within the same mtime second as the prior
+// save, so mtime-based polling alone misses the modification.
 export function invalidateWatchedFiles(paths?: string[]) {
   if (listeners.size === 0) return;
   const watched = watchedPaths(paths);
   for (const path of watched) {
     mtimes.set(path, undefined);
-    // The direct notification below already reconciles the editor. The poll
-    // only needs to establish its new baseline, not notify a second time.
     unobserved.delete(path);
     listeners.get(path)?.forEach((listener) => listener());
   }
@@ -76,7 +70,6 @@ function watchedPaths(paths?: string[]): string[] {
   return watched;
 }
 
-/** Update the mtime baseline after our own save so we do not reload it. */
 export async function syncWatchedMtime(path: string): Promise<void> {
   if (!listeners.has(path)) return;
   try {
@@ -86,7 +79,6 @@ export async function syncWatchedMtime(path: string): Promise<void> {
       unobserved.delete(path);
     }
   } catch {
-    /* next nudge will retry */
   }
 }
 
@@ -117,9 +109,6 @@ async function poll(paths: string[] | "all") {
         const previous = mtimes.get(stat.path);
         const firstObservation = unobserved.delete(stat.path);
         mtimes.set(stat.path, stat.mtimeMs);
-        // The file may have changed after its initial read but before the
-        // watcher established this baseline. Reconcile on the first sample so
-        // that race cannot leave an open editor permanently stale.
         if (
           !firstObservation &&
           (previous === undefined || previous === stat.mtimeMs)
@@ -129,7 +118,6 @@ async function poll(paths: string[] | "all") {
       }
     }
   } catch {
-    /* next nudge will retry */
   } finally {
     inFlight = false;
     const next = queued;

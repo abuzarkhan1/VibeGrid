@@ -187,7 +187,6 @@ export function useDialogFocusScope<T extends HTMLElement>(
       window.removeEventListener("keydown", onKeyDown, true);
       unregisterFocusScope();
       for (const release of releaseInert) release();
-      // StrictMode replays effects while the panel is still mounted.
       if (panel.isConnected) return;
       const active = document.activeElement;
       if (

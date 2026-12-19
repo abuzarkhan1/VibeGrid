@@ -1,4 +1,3 @@
-// TEMPORARY: traces what scrolls the Mono chat. Remove once found.
 const CHAT = "[data-mono-view] .agent-transcript";
 const inChat = (el: unknown) => el instanceof Element && !!el.closest(CHAT);
 const trace = (what: string, el?: Element) =>
@@ -28,7 +27,6 @@ HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOption
   if (inChat(this) && !options?.preventScroll) trace("focus", this);
   return originalFocus.call(this, options);
 };
-// Anything else (layout, browser focus) shows up as a jump with no trace above.
 const last = new WeakMap<Element, number>();
 document.addEventListener(
   "scroll",

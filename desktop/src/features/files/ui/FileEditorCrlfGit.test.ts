@@ -16,7 +16,6 @@ const bridge = vi.hoisted(() => ({
   invoke: (_command: string, _args?: Record<string, unknown>): unknown =>
     undefined,
 }));
-// Keep the editor and Git behavior real; replace only native transport.
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof TauriCore>()),
   invoke: async (command: string, args?: Record<string, unknown>) =>

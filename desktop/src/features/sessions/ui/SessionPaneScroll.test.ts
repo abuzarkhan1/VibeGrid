@@ -370,7 +370,6 @@ it.each([
     expect(probes.composer).toHaveBeenCalledTimes(composerRenders);
     expect(probes.review).toHaveBeenCalledTimes(reviewRenders);
 
-    // An idle chat follows directly; revisiting history doesn't ease its layout.
     height += 40;
     act(() => {
       for (const observer of observers) {

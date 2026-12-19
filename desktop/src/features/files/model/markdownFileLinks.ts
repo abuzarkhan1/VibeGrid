@@ -6,7 +6,6 @@ type MarkdownNode = {
   children?: MarkdownNode[];
 };
 
-/** Normalize local file links before URL sanitizing; keep all other URLs intact. */
 export function remarkWorkspaceFileLinks({ cwd }: { cwd?: string }) {
   function visit(node: MarkdownNode) {
     if ((node.type === "link" || node.type === "definition") && node.url) {
@@ -14,7 +13,9 @@ export function remarkWorkspaceFileLinks({ cwd }: { cwd?: string }) {
       if (file) {
         const path = file.path.startsWith("/") ? file.path : `/${file.path}`;
         let href = path.split("/").map(encodeURIComponent).join("/");
-        // Preserve a UNC path as a path, not a protocol-relative web origin.
+        // EXTERNAL(RFC 3986): URL parsers treat a leading `//` in `href` as a protocol-relative
+        // web origin rather than a UNC path unless the second slash is percent-encoded
+        // (`/%2F`).
         if (href.startsWith("//")) href = `/%2F${href.slice(2)}`;
         const target = file.navigation;
         node.url =

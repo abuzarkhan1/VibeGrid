@@ -18,7 +18,6 @@ export type InboxObservation = {
   appeared: InboxItem[];
 };
 
-/** Tracks fetched revisions separately from the user's read/unread state. */
 export class InboxNotificationTracker {
   private revisions = new Map<string, number>();
   private primed = new Set<InboxProvider>();

@@ -32,7 +32,6 @@ describe("agent tabs", () => {
       "Audit the engine",
       "Audit the UI",
     ]);
-    // The pane sits beside the lead, which keeps its own leaf.
     expect(leafIds(tab.layout)).toEqual(["lead", paneId]);
     expect(tab.focusedId).toBe(paneId);
   });
@@ -73,8 +72,6 @@ describe("a worker's own transcript", () => {
       ["u1", "a1"],
       ["u2", "a2"],
     ]);
-    // Without it the prompts vanish and the replies fold into one turn, which
-    // is what left the worker's answers with nothing above them.
     expect(groupTurns(blocks).map((turn) => turn.map((b) => b.id))).toEqual([
       ["a1", "a2"],
     ]);

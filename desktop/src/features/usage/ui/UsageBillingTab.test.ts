@@ -63,9 +63,7 @@ describe("billing rows", () => {
     const claude = rows.find((row) => row.provider === "claude")!;
     expect(claude.tokens).toBe(1_000_000);
     expect(claude.estimatedUsd).toBeGreaterThan(0);
-    // The provider's own price page comes from a verified catalog row.
     expect(claude.pricingUrl).toBe("https://claude.com/pricing");
-    // A plan note exists because subscription plans are not billed per token.
     expect(claude.planNote).toContain("not billed per token");
   });
 
@@ -75,7 +73,6 @@ describe("billing rows", () => {
       modelRow("claude", "some-unlisted-model", 2_000, 0),
     ]);
     const claude = rows.find((row) => row.provider === "claude")!;
-    // The priced part still estimates; the unpriced part is counted, not hidden.
     expect(claude.estimatedUsd).toBeGreaterThan(0);
     expect(claude.unpricedTokens).toBe(2_000);
     expect(claude.unpricedModels).toBe(1);
@@ -112,7 +109,6 @@ describe("UsageBillingTab", () => {
     expect(
       container.querySelector('[data-billing-row="claude"]'),
     ).not.toBeNull();
-    // No checkout: this page is information, not a purchase.
     expect(container.textContent).not.toContain("Upgrade");
   });
 
@@ -143,8 +139,6 @@ describe("UsageBillingTab", () => {
   });
 
   it("leaves the headline numbers empty when nothing could be priced", async () => {
-    // The rows already refuse to invent a cost; the tiles must not print $0.00
-    // for the same tokens, which is the number a reader looks at first.
     await render(
       createElement(UsageBillingTab, {
         models: [modelRow("claude", "unlisted-model", 5_000, 0)],
@@ -155,7 +149,6 @@ describe("UsageBillingTab", () => {
     );
     expect(tiles.join(" | ")).not.toContain("$0.00");
     expect(tiles.join(" | ")).toContain("—");
-    // The token count is still true, so it is still shown.
     expect(tiles.join(" | ")).toContain("5K");
   });
 
@@ -172,7 +165,6 @@ describe("UsageBillingTab", () => {
       ...container.querySelectorAll<HTMLButtonElement>("[data-billing-price-link]"),
     ];
     const names = links.map((link) => link.getAttribute("aria-label"));
-    // Every plan gets its own accessible name instead of eleven "Prices".
     expect(names).toHaveLength(2);
     expect(new Set(names).size).toBe(2);
     for (const name of names) expect(name).toMatch(/^Prices for \S/);

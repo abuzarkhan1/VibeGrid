@@ -29,17 +29,17 @@ const ALLOWED_EXEC_ARGS: readonly (readonly string[])[] = [
   ["status", "--json"],
   ["agent", "list"],
 ];
-// OpenCode 2.x runs as a background service; other providers' CLIs may give
-// these subcommands unrelated meanings, so they stay OpenCode-only.
+// EXTERNAL(OpenCode): OpenCode 2.x runs as a background service probed via subcommands that
+// have unrelated meanings in other provider CLIs.
 const OPENCODE_EXEC_ARGS: readonly (readonly string[])[] = [
   ["service", "status"],
   ["service", "start"],
   ["service", "get", "password"],
 ];
-// Devin reads its login location from `auth status`.
 const DEVIN_EXEC_ARGS: readonly (readonly string[])[] = [["auth", "status"]];
 
-/** The installed `agy` CLI serves ACP over a subcommand; the legacy .par does not. */
+// EXTERNAL(Antigravity CLI): The installed agy CLI serves ACP via the "acp" subcommand, whereas
+// the legacy .par binary does not take that subcommand.
 function antigravityArgs(path: string): string[] {
   if (basename(path) === "agy") return ["acp"];
   return process.platform === "linux" ? ["--uid="] : [];
@@ -62,18 +62,12 @@ function execArgsAllowed(provider: RemoteProvider, args: string[]): boolean {
   );
 }
 
-/** The user config file Devin itself reads. */
 function devinUserConfigPath(): string {
   if (process.platform === "win32")
     return join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "devin", "config.json");
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "devin", "config.json");
 }
 
-/**
- * Supervised `devin acp` runs with a copy of the user's config plus an ask
- * rule for every write (see devin_config.rs). Named by content so a running
- * child's file is never rewritten.
- */
 async function devinAskEditsArgs(): Promise<string[]> {
   let user: string | null = null;
   try {
@@ -104,7 +98,6 @@ function loopbackUrl(value: unknown): string {
   return url.href;
 }
 
-/** Native process implementation for the headless execution proof. */
 export class HostChildBackend implements ChildBackend {
   private events = new EventEmitter();
   private children = new Map<string, ChildProcessWithoutNullStreams>();
@@ -343,7 +336,8 @@ export class HostChildBackend implements ChildBackend {
         commandArgs[0] !== "acp"
       )
         throw new Error("Edit approvals are only supported for `devin acp`");
-      // `--config` is a global option, so it precedes the subcommand.
+      // EXTERNAL(Devin CLI): Devin CLI parses --config as a global option that must precede the
+      // subcommand.
       commandArgs = [...(await devinAskEditsArgs()), ...commandArgs];
     }
     const launch = await providerLaunch(String(args.command), commandArgs);
@@ -369,7 +363,6 @@ export class HostChildBackend implements ChildBackend {
     );
     this.children.set(id, child);
     child.stdin.on("error", () => {
-      /* write callbacks report failures */
     });
     this.lines(child, id, "stdout");
     this.lines(child, id, "stderr");
@@ -422,7 +415,6 @@ export class HostChildBackend implements ChildBackend {
       if (process.platform === "win32") child.kill(signal);
       else if (child.pid) process.kill(-child.pid, signal);
     } catch {
-      /* already exited */
     }
   }
 
@@ -431,8 +423,8 @@ export class HostChildBackend implements ChildBackend {
     if (!child) return;
     this.children.delete(id);
     if (process.platform === "win32") {
-      // Kill descendants while the leader still exists. Closing stdin first
-      // can let the leader exit, making its remaining children untraceable.
+      // EXTERNAL(POSIX): Closing stdin before signaling the process group leader can let it
+      // exit first and orphan its descendants, making them untraceable.
       if (child.pid && child.exitCode === null && child.signalCode === null) {
         try {
           await exec(
@@ -465,8 +457,6 @@ export class HostChildBackend implements ChildBackend {
       const timer = setTimeout(() => {
         this.signal(child, "SIGKILL");
         resolve();
-        // The guard needs a full second to escalate against the provider's
-        // separate process group before we may kill the guard itself.
       }, 3_000);
       child.once("close", () => {
         clearTimeout(timer);

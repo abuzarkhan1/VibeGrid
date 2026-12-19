@@ -117,9 +117,9 @@ export function useTabCloseMotion<T extends { id: string }>(
     observersRef.current.delete(id);
     if (!node) return;
     if (typeof ResizeObserver === "undefined") return;
-    // Ref callbacks run in React's mutation phase. Reading a rect here forced
-    // WebKit to lay out the newly selected conversation before its portal had
-    // updated, then lay it out again. The observer already supplies the size.
+    // EXTERNAL(React / WebKit): React ref callbacks run during the mutation phase before
+    // portals update, so reading layout geometry there forces an extra WebKit layout pass;
+    // ResizeObserver supplies the size safely.
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const width =

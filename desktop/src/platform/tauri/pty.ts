@@ -12,16 +12,8 @@ const dataHandlers = new Map<string, DataHandler>();
 const exitHandlers = new Map<string, ExitHandler>();
 const dataBuffer = new Map<string, Uint8Array[]>();
 const dataBufferBytes = new Map<string, number>();
-/** PTYs this window opened. Global `pty-data` still fires for every terminal
- * in the process; decoding those in a window that never mounted them was
- * megabytes of base64 work and a 256KB replay buffer per stranger id. */
 const openedPtys = new Set<string>();
 
-/**
- * Replay budget for a PTY whose view is not mounted. Chunks arrive at up to
- * 32KB each, so a count-based cap let one unsubscribed terminal retain
- * megabytes; bound the bytes instead. Whole chunks are dropped oldest-first.
- */
 const MAX_BUFFERED_BYTES = 256 * 1024;
 const MAX_BUFFERED = 200;
 let bridge: Promise<UnlistenFn[]> | null = null;
@@ -37,11 +29,6 @@ function decodeBase64(data: string): Uint8Array {
   return bytes;
 }
 
-/**
- * Same as decodeBase64, but a payload the backend never actually sends
- * malformed should not throw inside the pty-data listener and lose the
- * chunk (and whatever else was queued behind it). Returns null instead.
- */
 export function decodePtyChunk(data: string): Uint8Array | null {
   try {
     return decodeBase64(data);
@@ -50,11 +37,6 @@ export function decodePtyChunk(data: string): Uint8Array | null {
   }
 }
 
-/**
- * Leading chunks to drop to bring a replay buffer back within budget, and the
- * byte total that remains. Never drops the newest chunk, even when that chunk
- * alone exceeds the budget — replaying something beats replaying nothing.
- */
 export function trimReplay(
   sizes: number[],
   bytes: number,

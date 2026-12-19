@@ -1,5 +1,5 @@
 import { registerBrowserSession } from "../../../../platform/tauri/browser";
-import { canvasRegisterSession } from "../../../../features/canvas/model/canvasApi";
+import { CANVAS_INCLUDED } from "../../../../features/canvas/model/canvasFeature";
 import { loadCanvasEnabled } from "../../../../features/settings/model/settings";
 import { execChild, type HarnessAccount } from "../../core/child";
 
@@ -84,12 +84,8 @@ export async function resolveOpenCodeV2Service(
   return { url, password };
 }
 
-/**
- * The v2 service runs outside VibeGrid's process tree and never inherits this
- * session's browser environment, so the host writes the browser into the
- * project config instead and the running service rereads it on `reload`.
- * Best effort: a turn still runs without the browser tools.
- */
+// EXTERNAL(OpenCode): OpenCode v2 runs as a standalone service outside the app's process tree
+// and never inherits per-session env vars, requiring project config writes and a reload call.
 export async function registerOpenCodeBrowser(
   path: string,
   cwd: string,
@@ -102,12 +98,15 @@ export async function registerOpenCodeBrowser(
     console.debug("[vibegrid] opencode browser registration", error);
     return;
   }
-  if (loadCanvasEnabled()) {
-    try {
-      await canvasRegisterSession(sessionId, "opencode", cwd);
-    } catch (error: unknown) {
-      // The canvas entry is best effort; the turn still runs without it.
-      console.debug("[vibegrid] opencode canvas registration", error);
+  if (CANVAS_INCLUDED) {
+    if (loadCanvasEnabled()) {
+      try {
+        const { canvasRegisterSession } =
+          await import("../../../../features/canvas/model/canvasApi");
+        await canvasRegisterSession(sessionId, "opencode", cwd);
+      } catch (error: unknown) {
+        console.debug("[vibegrid] opencode canvas registration", error);
+      }
     }
   }
   try {

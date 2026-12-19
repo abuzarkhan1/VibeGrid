@@ -1,22 +1,3 @@
-//! Each Mono keeps its files in the app's data folder, never in a repo: it
-//! works in repos with full file access, so a soul kept there could be
-//! rewritten outside the app's controlled CLI or by a pull request.
-//!
-//! ```text
-//! <app data>/monos/
-//! ├── index.json            from when each project had its own Mono:
-//! │                         folder id → the project keys it answered for
-//! └── <mono id>/
-//!     ├── SOUL.md           who it is; edited by the user or at their request
-//!     ├── MEMORY.md         what it has learned; loads into every turn
-//!     ├── habits.json       what it does on its own, on a schedule
-//!     └── memory/           topic notes read on demand, and archive.md
-//! ```
-//!
-//! A Mono is not tied to a project, so its folder is named by its own id. One
-//! that was a project's Mono passes that project along until its old folder
-//! has moved under its id.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -25,24 +6,17 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
 
 const MONOS_DIR: &str = "monos";
-/// Where Monos lived before they had their name; moved on first use.
 const LEGACY_DIR: &str = "agents";
 const INDEX_FILE: &str = "index.json";
 const SOUL_FILE: &str = "SOUL.md";
 const MEMORY_FILE: &str = "MEMORY.md";
 const MEMORY_DIR: &str = "memory";
 const HABITS_FILE: &str = "habits.json";
-/// Larger than anything that would load: the soul and memory both have far
-/// smaller prompt budgets, this only stops a runaway write.
 const FILE_MAX: usize = 256 * 1024;
 pub const CONFLICT: &str = "conflict";
 
-/// Serializes index updates, so two Monos opening at once cannot both read
-/// the old index and drop each other's entry.
 static INDEX_LOCK: Mutex<()> = Mutex::new(());
 
-/// All windows share this store. Keep initialization and hash-checked writes
-/// serialized so only one caller can save over a version of a file.
 static FILES_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -54,16 +28,13 @@ struct AgentIndex {
 #[derive(Debug, Serialize, Deserialize)]
 struct AgentEntry {
     id: String,
-    /// Project keys (normalized paths) its project's Mono answered for.
     projects: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentFile {
-    /// Absent when the file does not exist yet.
     pub text: Option<String>,
-    /// Hash of the text, or of "" for a missing file.
     pub hash: String,
 }
 
@@ -72,19 +43,14 @@ pub struct AgentFile {
 pub struct AgentFiles {
     pub id: String,
     pub dir: String,
-    /// Absent until the app seeds it; the seed needs the user's old settings.
     pub soul: Option<String>,
     pub soul_hash: String,
     pub memory: String,
     pub memory_hash: String,
     pub memory_path: String,
-    /// Topic notes under memory/, by name without `.md`; not the archive.
     pub topics: Vec<String>,
 }
 
-/// The files the app reads and writes for an agent, relative to its folder:
-/// SOUL.md, MEMORY.md, habits.json, or one `memory/<name>.md`. Nothing nested, nothing
-/// hidden, so a path from the agent's CLI can never leave the folder.
 fn resolve_file(dir: &Path, relative: &str) -> Result<PathBuf, String> {
     if relative == SOUL_FILE || relative == MEMORY_FILE || relative == HABITS_FILE {
         return Ok(dir.join(relative));
@@ -140,8 +106,6 @@ pub fn content_hash(text: &str) -> String {
         .collect()
 }
 
-/// Write beside the target and rename over it, so a crash mid-write leaves
-/// the old file whole. Owner-only, since memory can hold personal details.
 fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     use std::io::Write;
 
@@ -159,7 +123,6 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        // A temporary file left by an older version may have wider permissions.
         file.set_permissions(std::fs::Permissions::from_mode(0o600))
             .map_err(|e| format!("{}: {e}", temp.display()))?;
     }
@@ -191,8 +154,6 @@ fn valid_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-/// The Mono's folder, created with an empty memory on first use. A Mono that
-/// was a project's own takes over that project's folder the first time.
 fn agent_dir(root: &Path, mono: &str, legacy_project: Option<&str>) -> Result<PathBuf, String> {
     if !valid_id(mono) {
         return Err("Not a Vibe id".into());
@@ -210,8 +171,6 @@ fn agent_dir(root: &Path, mono: &str, legacy_project: Option<&str>) -> Result<Pa
     Ok(dir)
 }
 
-/// Moves the folder the project's Mono had to `dir`, once, and drops it from
-/// the index so no other Mono can take it too.
 fn adopt_legacy_folder(root: &Path, dir: &Path, project: &str) -> Result<(), String> {
     let _guard = INDEX_LOCK.lock().map_err(|e| e.to_string())?;
     let mut index = read_index(root);
@@ -267,8 +226,6 @@ fn read(
     })
 }
 
-/// Saves only over the text the editor opened, so the user never overwrites
-/// what the agent wrote while they were typing. No hash means overwrite.
 fn save(
     root: &Path,
     mono: &str,
@@ -384,7 +341,6 @@ mod tests {
         let adopted = load(&root, "mono-a", Some("/code/app")).unwrap();
         assert_eq!(adopted.memory, "- kept");
         assert!(!old.exists());
-        // Another Mono naming the same project starts fresh.
         let other = load(&root, "mono-b", Some("/code/app")).unwrap();
         assert_eq!(other.memory, "");
         std::fs::remove_dir_all(root).unwrap();

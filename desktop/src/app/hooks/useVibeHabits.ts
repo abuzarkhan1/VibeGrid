@@ -37,25 +37,15 @@ import {
 
 const TICK_MS = 60_000;
 
-/**
- * Only the newest scheduler runs habits. A hot reload in development can
- * leave an older copy of this hook running beside the new one, with its own
- * idea of what is running; the newest claims the window and the rest stop.
- */
 const OWNER = "__monoHabitsScheduler";
 type OwnedWindow = Window & { [OWNER]?: symbol };
 
 export type MonoHabitHost = {
   sessions(): Session[];
-  /** Loads a session into the app if it is not open. */
   open(sessionId: string): Promise<Session | undefined>;
-  /** Adds a hidden session to the app's state. */
   add(session: Session): void;
-  /** Sends a turn and resolves once it settles. */
   run(sessionId: string, prompt: string): Promise<ControlOutcome>;
-  /** Stops a session if it is busy, then deletes it. */
   remove(sessionId: string): Promise<void>;
-  /** Adds a message to the Mono's chat and lets the user know. */
   post(
     monoSessionId: string,
     habit: Habit,
@@ -64,20 +54,17 @@ export type MonoHabitHost = {
     artifacts?: ArtifactCard[],
     launches?: MonoSpawnedSession[],
   ): void;
-  /** Puts an approval the run is waiting on to the user, in the Mono's chat. */
   askApproval(
     monoSessionId: string,
     habit: Habit,
     runId: string,
     block: Block,
   ): void;
-  /** Withdraws the run's unanswered approvals from the chat once it ends. */
   endApprovals(runId: string): void;
 };
 
 const POLL_MS = 2_000;
 
-/** The last thing the run said, which is its message to the user. */
 function finalReply(session: Session | undefined): string {
   if (!session) return "";
   for (let i = session.blocks.length - 1; i >= 0; i--) {
@@ -89,11 +76,6 @@ function finalReply(session: Session | undefined): string {
   return "";
 }
 
-/**
- * Sends the run's turn and waits for it, relaying any approval it asks for to
- * the Mono's chat. Only time spent working counts toward the timeout; time
- * waiting on the user has its own, much longer limit.
- */
 async function watchRun(
   host: MonoHabitHost,
   monoId: string,
@@ -140,12 +122,6 @@ async function watchRun(
   return settled;
 }
 
-/**
- * Runs each Mono's habits on schedule while the app is open: in a hidden
- * session of its own, posting to the Mono's chat only when the run has
- * something to say. One run at a time across all Monos keeps a wake from
- * sleep from starting several agents at once.
- */
 export function useMonoHabits(host: MonoHabitHost, enabled = true) {
   const hostRef = useRef(host);
   hostRef.current = host;
@@ -156,7 +132,6 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
     (window as OwnedWindow)[OWNER] = owner;
     let stopped = false;
     let running = false;
-    // A check asked for mid-run happens as soon as that run ends.
     let checkAgain = false;
 
     const runHabit = async (
@@ -170,15 +145,11 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
       const files = await loadVibeFiles(monoId);
       if (stopped || !findVibe(monoId)) return;
       const now = Date.now();
-      // Claim after preparation, from the latest definition. A queued habit
-      // may have been removed, paused, rescheduled or claimed in another window.
       const habit = await claimHabit(monoId, habitId, now);
       const record = findVibe(monoId);
       if (!habit || stopped || !record) return;
       const look = vibeLook(record);
       const run: Session = {
-        // Nobody is watching a habit's run, so it cannot stop to ask before
-        // each step. Anything the harness still asks goes to the user below.
         ...newSession(
           mono.harness,
           mono.cwd,
@@ -194,7 +165,6 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
       host.add(run);
       let outcome: ControlOutcome;
       try {
-        // /operator gives the run the same app access the Mono has.
         const prompt = `/operator ${habitRunPrompt(look, files, habit, now)}`;
         outcome = await watchRun(host, mono.id, habit, run.id, () =>
           host.run(run.id, prompt),
@@ -220,8 +190,6 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
 
       const report =
         outcome.status === "completed" ? habitReport(reply) : undefined;
-      // Sessions it started are listed only through the Mono's chat, so a
-      // run that started one posts even when it has nothing else to say.
       if (report || launches.length)
         host.post(
           monoSessionId,
@@ -268,7 +236,6 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
       try {
         for (const { id, sessionId } of listVibes()) {
           if (stopped) return;
-          // Habits are set up in its chat, so one never opened has none.
           if (!sessionId) continue;
           const now = Date.now();
           const { run, skipped } = dueHabits(await loadHabits(id), now);

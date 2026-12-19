@@ -7,23 +7,12 @@ import {
   videoMimeForPath,
 } from "../../files/model/filePreview";
 
-/** Whether a path names a file `LocalMedia` can show. */
 export function isLocalMediaPath(path: string): boolean {
   return isImagePath(path) || videoMimeForPath(path) !== null;
 }
 
 type Media = { url: string; kind: "image" | "video" };
 
-/**
- * A local image or video, shown in place of the reply's link to it. Files load
- * once they scroll near view, so a long history doesn't read every file up
- * front. Local videos stream through the asset protocol, which allows just that
- * file, so their size doesn't matter; images, and files on a connected
- * machine, are read whole within the preview limit. Images are sniffed and
- * videos take only an explicit video MIME, as in the file viewer, so neither
- * can become a document. Anything unreadable falls back to the link it
- * replaced.
- */
 export function LocalMedia({
   path,
   label,
@@ -93,8 +82,6 @@ export function LocalMedia({
   }, [near, path]);
 
   if (failed) return <>{fallback}</>;
-  // One fixed 16:9 box from placeholder to playback, so loading never moves
-  // the chat; media fits inside it, letterboxed.
   return (
     <span
       ref={boxRef}

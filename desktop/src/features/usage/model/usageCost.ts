@@ -21,7 +21,6 @@ export type CostSummary = {
   models: ModelCost[];
   estimatedTotalUsd: number;
   reportedTotalUsd: number;
-  /** Models with a positive provider-reported cost; 0 means none reported. */
   reportedModels: number;
   pricedModels: number;
   unpricedModels: number;

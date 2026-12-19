@@ -8,16 +8,14 @@ import {
 } from "../../../shared/ui/icons";
 import { BTW_COMMAND } from "../model/btw";
 import { DRAFT_COMMAND } from "../model/draftCommand";
-import { DESIGN_COMMAND } from "../../canvas/model/designCommand";
+import { DESIGN_COMMAND } from "../../canvas/model/designSkill";
 import { OPERATOR_COMMAND } from "../model/operatorCommand";
 import { ORCHESTRATOR_COMMAND } from "../model/orchestratorCommand";
 import { PLAN_COMMAND } from "../model/plan";
 
 type ModeCommandStyle = {
   Icon: typeof AiIdea;
-  /** Text color of the command inside the prompt. */
   className: string;
-  /** Rows that list the mode, such as a + menu or command list. */
   menu?: { label: string; description: string; iconClassName: string };
 };
 
@@ -99,7 +97,6 @@ export const COMPOSER_MODES = {
 
 export type ComposerMode = keyof typeof COMPOSER_MODES;
 
-/** First-line indent that, with the `/`, makes room for a mode icon. */
 export const MODE_COMMAND_INDENT = "13px";
 
 export type ModeCommandToken = {
@@ -108,7 +105,6 @@ export type ModeCommandToken = {
   style: ModeCommandStyle;
 };
 
-/** Mode commands only take effect at the start of a prompt. */
 export function leadingModeCommand(
   text: string,
   names: ReadonlySet<string>,
@@ -121,11 +117,6 @@ export function leadingModeCommand(
   return { name, end: match[0].length, style };
 }
 
-/**
- * The leading command inside a prompt's highlight layer. The `/` keeps its
- * width so the textarea underneath stays in lockstep; the shared first-line
- * indent widens its slot to fit the icon, like the `@` of a file mention.
- */
 export function ModeCommandText({
   text,
   mode,

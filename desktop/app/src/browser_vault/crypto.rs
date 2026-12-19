@@ -1,6 +1,3 @@
-//! AES-256-GCM sealing and the scrypt master-password derivation. AAD is
-//! constant per file kind so a key envelope can never decrypt vault data.
-
 use aes_gcm::aead::{rand_core::RngCore, Aead, OsRng, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::engine::general_purpose::STANDARD;
@@ -88,8 +85,6 @@ pub fn encode_b64(value: &[u8]) -> String {
     STANDARD.encode(value)
 }
 
-/// Rejects anything but the one canonical encoding of a value of `length`
-/// bytes, so a malformed envelope cannot smuggle a shorter or re-encoded key.
 pub fn decode_b64(value: &str, length: usize) -> Result<Vec<u8>, String> {
     let bytes = decode_b64_bytes(value)?;
     if bytes.len() != length {
@@ -190,9 +185,6 @@ mod tests {
         assert_ne!(random_bytes::<KEY_LEN>(), random_bytes::<KEY_LEN>());
     }
 
-    /// NIST / McGrew-Viega AES-256-GCM known-answer: all-zero key and nonce,
-    /// empty plaintext and AAD. Pins the cipher to the published tag rather
-    /// than to our own round-trip.
     #[test]
     fn aes_gcm_matches_the_published_zero_vector() {
         let key = [0u8; KEY_LEN];
@@ -218,7 +210,6 @@ mod tests {
         assert!(open(&key, b"", &bad).is_err());
     }
 
-    /// RFC 7914 §12 scrypt known-answer (P="", S="", N=16, r=1, p=1, dkLen=64).
     #[test]
     fn scrypt_matches_rfc_7914_vector() {
         let params = scrypt::Params::new(4, 1, 1, 64).unwrap();

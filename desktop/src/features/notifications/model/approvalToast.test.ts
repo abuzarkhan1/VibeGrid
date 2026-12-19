@@ -32,7 +32,6 @@ describe("pendingApprovalForSession", () => {
     const tabs = [leadTab, otherTab];
     for (const active of [leadTab, otherTab])
       expect(hiddenApprovalNotices([worker], active.id, tabs, true)).toEqual([]);
-    // The same approval on an ordinary session still reaches the user.
     const solo = { ...worker, orchestrationLeadId: undefined };
     expect(
       hiddenApprovalNotices([solo], otherTab.id, tabs, true)[0].sessionId,

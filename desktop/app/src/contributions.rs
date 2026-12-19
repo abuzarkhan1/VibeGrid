@@ -1,6 +1,3 @@
-//! A session's code contributions, found in the tool calls its agent ran:
-//! commits, and pull requests it opened, merged or reviewed. Each is told
-//! apart by its commit or pull request, so seeing a call twice counts once.
 use crate::tool::{ToolCall, ToolState};
 use regex::Regex;
 use std::{
@@ -14,8 +11,6 @@ pub enum Kind {
     Review,
     Opened,
     Merged,
-    /// A pull request the agent opened that has since merged, by anyone. It
-    /// counts toward merged pull requests, not toward contributions.
     Landed,
 }
 impl Kind {
@@ -38,21 +33,16 @@ impl Kind {
             _ => return None,
         })
     }
-    /// Whether it fills the contribution graph.
     pub fn counts(self) -> bool {
         self != Self::Landed
     }
 }
 
-/// A contribution seen in one tool call, before Git fills in its details.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub kind: Kind,
-    /// A commit's id as printed, or a pull request as `owner/repo#123`.
     pub reference: String,
-    /// The commit replaced the session's previous one.
     pub amend: bool,
-    /// Checkouts used by commit commands, relative to the session unless absolute.
     pub checkouts: Vec<PathBuf>,
 }
 
@@ -60,9 +50,7 @@ pub struct Found {
 pub struct Contribution {
     pub session: i64,
     pub kind: Kind,
-    /// A full commit id, a pull request, or a review of one.
     pub reference: String,
-    /// Unix milliseconds.
     pub at: u64,
     pub additions: u64,
     pub deletions: u64,
@@ -70,7 +58,6 @@ pub struct Contribution {
 
 static GIT_COMMAND: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|[\s;&|(])(?P<git>git)\s+").unwrap());
-/// `git commit`'s summary: `[main 3f2a91c] Fix…`, `[main (root-commit) 3f2a91c] …`.
 static COMMIT_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\[[^\]\n]* ([0-9a-f]{7,40})\] ").unwrap());
 static GH_PR: LazyLock<Regex> =
@@ -78,11 +65,9 @@ static GH_PR: LazyLock<Regex> =
 static PR_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/(\d+)").unwrap()
 });
-/// How `gh` names a pull request in its confirmations: `owner/repo#123`.
 static PR_NAME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(\d+)\b").unwrap());
 
-/// The pull request a URL or `gh` confirmation in `text` names.
 fn pull_request(text: &str) -> Option<String> {
     PR_URL
         .captures(text)
@@ -90,9 +75,6 @@ fn pull_request(text: &str) -> Option<String> {
         .map(|c| format!("{}#{}", &c[1], &c[2]))
 }
 
-/// The contributions a finished tool call made. Only successful calls whose
-/// output confirms the work count: a commit's summary line, or `gh` naming
-/// the pull request it acted on.
 pub fn found(tool: &ToolCall) -> Vec<Found> {
     if tool.state != ToolState::Completed {
         return Vec::new();
@@ -114,7 +96,6 @@ pub fn found(tool: &ToolCall) -> Vec<Found> {
         }));
     }
     if let Some(action) = GH_PR.captures(&command).map(|c| c[1].to_owned()) {
-        // An auto-merge only queues the pull request.
         let queued = command.contains("--auto") || tool.output.contains("automatically merge");
         let kind = match action.as_str() {
             "create" => Some(Kind::Opened),
@@ -145,8 +126,8 @@ fn raw_input(tool: &ToolCall) -> serde_json::Value {
     }
 }
 
-/// Git applies each -C relative to the previous one. Parse only its literal
-/// arguments; never execute the recorded shell command to recover a checkout.
+// EXTERNAL(Git): Git resolves each -C flag sequentially relative to the previous -C directory
+// rather than the original working directory.
 fn commit_checkouts(tool: &ToolCall, command: &str) -> Option<Vec<PathBuf>> {
     let input = raw_input(tool);
     let base = ["workdir", "cwd", "workingDirectory", "working_directory"]
@@ -187,7 +168,6 @@ fn commit_checkouts(tool: &ToolCall, command: &str) -> Option<Vec<PathBuf>> {
     (!checkouts.is_empty()).then_some(checkouts)
 }
 
-/// Each review is its own contribution, even on the same pull request.
 fn review_reference(kind: Kind, pr: String, call: &str) -> String {
     if kind == Kind::Review {
         format!("{pr}@{call}")
@@ -196,7 +176,6 @@ fn review_reference(kind: Kind, pr: String, call: &str) -> String {
     }
 }
 
-/// GitHub's own tools, as MCP servers name them.
 fn github_tool(tool: &ToolCall) -> Option<Found> {
     let name = tool.name.to_lowercase();
     if !name.contains("github") {
@@ -249,8 +228,6 @@ fn github_tool(tool: &ToolCall) -> Option<Found> {
     })
 }
 
-/// A commit's full id, time and line counts, from the repository it was made
-/// in. A commit Git no longer has still counts, without its lines.
 pub fn resolve(found: &Found, session: i64, cwd: &Path, at: u64) -> Contribution {
     let mut contribution = Contribution {
         session,
@@ -268,8 +245,6 @@ pub fn resolve(found: &Found, session: i64, cwd: &Path, at: u64) -> Contribution
     } else {
         found.checkouts.iter().map(|path| cwd.join(path)).collect()
     };
-    // A batched command can commit in several checkouts. The confirmed hash
-    // identifies which one contains each commit, even if another command failed.
     let Some(out) = checkouts.iter().find_map(|checkout| {
         crate::git::git(
             checkout,
@@ -295,7 +270,6 @@ pub fn resolve(found: &Found, session: i64, cwd: &Path, at: u64) -> Contribution
     }
     for line in lines {
         let mut parts = line.split('\t');
-        // Binary files report `-` and have no lines to count.
         if let (Some(a), Some(d)) = (parts.next(), parts.next()) {
             contribution.additions += a.parse::<u64>().unwrap_or(0);
             contribution.deletions += d.parse::<u64>().unwrap_or(0);
@@ -304,8 +278,6 @@ pub fn resolve(found: &Found, session: i64, cwd: &Path, at: u64) -> Contribution
     contribution
 }
 
-/// When a pull request named `owner/repo#123` merged, if it has (Unix ms).
-/// Asks GitHub through `gh`, so it is for background checks only.
 pub fn merged_at(pull_request: &str) -> Result<Option<u64>, String> {
     let (repo, number) = pull_request.split_once('#').ok_or("Not a pull request")?;
     let binary = crate::scm::shell::resolve_gui_binary("gh").ok_or("GitHub CLI not found")?;
@@ -572,7 +544,6 @@ mod tests {
         assert_eq!(resolved.reference, id);
         assert_eq!((resolved.additions, resolved.deletions), (2, 0));
         assert!(resolved.at > 0);
-        // A commit the repository lost still counts.
         let lost = resolve(
             &Found {
                 reference: "deadbee".into(),

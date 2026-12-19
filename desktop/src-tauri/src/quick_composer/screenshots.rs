@@ -34,7 +34,6 @@ pub fn register(app: &AppHandle, path: &str) {
 fn release(owned: &mut HashSet<PathBuf>, paths: &[String]) {
     for path in paths {
         let path = PathBuf::from(path);
-        // Never unlink uploads, persistent session attachments, or arbitrary IPC paths.
         if owned.remove(&path) {
             remove(&path);
         }
@@ -60,7 +59,6 @@ pub fn quick_composer_release_capture(
     Ok(())
 }
 
-// Stage copies first. If any copy fails the draft's originals remain usable.
 fn persist_to(
     owned: &mut HashSet<PathBuf>,
     files: &mut [QuickAttachment],
@@ -111,8 +109,6 @@ pub(super) fn persist(app: &AppHandle, files: &mut [QuickAttachment]) -> Result<
 }
 
 pub fn cleanup_abandoned() {
-    // Discard captures left by crashed/quit processes after 24 hours. A live
-    // process owns its drafts regardless of their age. Never follow symlinks.
     sweep(&root(), SystemTime::now(), |pid| unsafe {
         libc::kill(pid as i32, 0) == 0
     });

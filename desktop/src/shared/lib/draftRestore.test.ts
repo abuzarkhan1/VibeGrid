@@ -6,7 +6,6 @@ import {
   insertRestoredText,
 } from "./draftRestore";
 
-/** Selection is only honoured on an attached field, as in a real document. */
 const attached: HTMLTextAreaElement[] = [];
 
 function field(value = "", start?: number, end?: number) {
@@ -70,12 +69,10 @@ describe("insertRestoredText", () => {
   it("inserts at the caret rather than clobbering a later selection", () => {
     const el = field("hello world", 6, 11);
     const captured = captureDraft(el)!;
-    // The draft moved on while the clipboard read was in flight.
     el.value = "hello brave world";
     el.setSelectionRange(6, 11);
     insertRestoredText(captured, "URI");
 
-    // "brave" survives: reusing the current range would have eaten it.
     expect(el.value).toBe("hello URIbrave world");
   });
 

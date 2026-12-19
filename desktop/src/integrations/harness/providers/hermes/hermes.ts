@@ -72,7 +72,6 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
 
-/** Live Hermes Agent adapter. Spawns `hermes acp` over standard ACP. */
 export async function sendHermesTurn(input: SendTurnInput): Promise<void> {
   if (input.signal?.aborted) return;
   let live: Live;
@@ -117,7 +116,6 @@ export async function sendHermesTurn(input: SendTurnInput): Promise<void> {
   }
 }
 
-/** Hermes redirects a concurrent text prompt, or queues it when redirect is unavailable. */
 export async function steerHermesTurn(input: SteerTurnInput): Promise<void> {
   const live = liveByThread.get(input.sessionId);
   if (!live) throw new TurnNotReadyError("No active Hermes Agent session");
@@ -287,8 +285,6 @@ async function ensureLive(
     }
     throwIfTurnAborted(input.signal);
 
-    // Browser + Design Canvas MCP servers ride in with the session so no
-    // project file or token leaves the app.
     const mcpServers = await acpBrowserServers(input.sessionId);
     throwIfTurnAborted(input.signal);
 
@@ -410,8 +406,6 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
       }
       await pending;
       if (live.cancelled) return;
-      // Close this assistant bubble without ending VibeGrid's busy turn. A
-      // background handoff opens a fresh assistant bubble after it arrives.
       live.onEvent({ type: "message.completed" });
       live.onEvent({ type: "reasoning.completed" });
 
@@ -502,8 +496,9 @@ async function backgroundFinished(
           })
         );
       } catch {
-        // The manifest is created just before dispatch and rewritten at
-        // completion. A missing or half-written snapshot simply means retry.
+        // EXTERNAL(Hermes CLI): Hermes creates the delegation manifest right before dispatch
+        // and rewrites it on completion, so missing or half-written reads during polling must
+        // be retried.
         return false;
       }
     }),
@@ -545,8 +540,6 @@ async function backgroundHandoff(
           const transcript = await readHarnessTextFile(path);
           tail = transcript.slice(-TRANSCRIPT_TAIL_CHARS);
         } catch {
-          // Hermes can still read the path itself if the desktop file bridge
-          // briefly loses a race with the final transcript flush.
         }
         return { delegationId: dispatch.delegationId, path, tail };
       }),

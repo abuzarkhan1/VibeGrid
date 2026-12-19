@@ -180,9 +180,6 @@ describe("selectNextSplitTarget", () => {
   it("grows a 3-pane grid in the short column to stay balanced", () => {
     seq = 0;
     const plan = planFleetTree(3, makeId);
-    // Columns: [id-1, id-2] (2/3 wide) and [id-3] (1/3 wide). All leaves tie
-    // on area, so the shallower leaf in the short column wins and the split
-    // runs down, perpendicular to the right-split root.
     expect(selectNextSplitTarget(plan.layout)).toEqual({
       leafId: "id-3",
       dir: "down",
@@ -209,7 +206,6 @@ describe("selectNextSplitTarget", () => {
     expect(selectNextSplitTarget(null)).toBeNull();
   });
 });
-
 
 describe("terminal fleet provider identity", () => {
   it.each(["kimi", "commandcode"] as const)("keeps %s on each terminal tab", (harnessId) => {

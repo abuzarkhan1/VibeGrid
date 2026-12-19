@@ -17,8 +17,6 @@ export type OnboardingGateInput = {
   completed: boolean;
 };
 
-/** `pending` means the gate cannot decide yet; the overlay stays unmounted so a
- * slow-hydrating install never flashes onboarding at a returning user. */
 export function resolveOnboardingGate({
   hydrated,
   projectCount,
@@ -48,7 +46,6 @@ export function completeOnboarding() {
   try {
     localStorage.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify({ completed: true }));
   } catch {
-    // private mode / quota
   }
 }
 

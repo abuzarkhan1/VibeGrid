@@ -42,9 +42,6 @@ it("passes an already-remote session work path through untouched", () => {
 });
 
 it("diffs the worktree a remote tab picked before its session starts", () => {
-  // A pending worktree pick is stored as a host path while the git cwd still
-  // sits on the `remote://` project root; the sidebar's Changes panel lists
-  // the pick, so the diff must run in it too.
   const root = remotePath("env", "/home/dev/repo");
   expect(
     remoteSessionGitCwd(

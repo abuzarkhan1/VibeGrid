@@ -54,9 +54,7 @@ describe("nestSessionEntries", () => {
       true,
       undefined,
     ]);
-    // g sits under c1, which has a later sibling (c2), so p's stem runs past g.
     expect(entries[2]?.guideContinues).toEqual([true]);
-    // c2 is a direct child of the root: no ancestor stems above its parent's.
     expect(entries[3]?.guideContinues).toEqual([]);
   });
 
@@ -71,7 +69,6 @@ describe("nestSessionEntries", () => {
   });
 
   it("prefers explicit provenance over the id convention", () => {
-    // The id names `other` as caller, but the recorded creator is `p`.
     const entries = nestSessionEntries(
       [mk("p"), mk("other"), mk("app-other-1", "p")],
       new Set(),
@@ -141,7 +138,6 @@ describe("nestSessionEntries", () => {
   it("survives cycles by surfacing them top-level", () => {
     const entries = nestSessionEntries([mk("a", "b"), mk("b", "a")], new Set());
     expect(ids(entries).sort()).toEqual(["a", "b"]);
-    // The cycle has no root; the fallback surfaces it rather than losing it.
     expect(entries[0]?.depth).toBe(0);
   });
 

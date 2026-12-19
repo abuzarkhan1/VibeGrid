@@ -37,7 +37,6 @@ describe("AgentTranscript running turn clock", () => {
         ],
         true,
       );
-      // Started 90s ago; without the joined turn's start it read from mount.
       expect(markup).toContain("Writing reply");
       expect(markup).toContain('data-orb="composing"');
       expect(markup).toContain("data-work-elapsed=\"true\">1m 30s</span>");
@@ -266,7 +265,7 @@ describe("AgentTranscript collapsed work", () => {
         startedAt: 1000,
         durationMs: 500,
       },
-      card, // Existing records have the card before the work.
+      card,
       tool("inspection"),
       {
         id: "answer",
@@ -525,8 +524,6 @@ describe("AgentTranscript collapsed work", () => {
         },
         { id: "answer", role: "assistant", text: "I could not finish." },
       ],
-      // Live keeps the run pinned on its own row; settled keeps it there too —
-      // a run that died parks under the fold line, already open on the reason.
       true,
     );
 
@@ -594,23 +591,18 @@ describe("AgentTranscript collapsed work", () => {
       true,
     );
 
-    // A row each, named, hopping while the run is live — no grouped header.
     expect(markup).toContain("Correctness review");
     expect(markup).toContain("Quality review");
     expect(markup).toContain("Haiku 4.5");
     expect(markup).toContain("custom-review-model");
     expect(markup).toContain("data-project-dot");
     expect(markup).not.toContain("are working");
-    // A row counts its agent's work; it does not echo the call in flight,
-    // which put a second scrolling command line on every row.
     expect(markup).toContain("1 step");
     expect(markup).not.toContain("Read src/App.tsx");
     expect(markup).not.toContain("starting up");
-    // The main orb carries motion while each agent name stays readable.
     expect(markup).toContain('data-orb="weaving"');
     expect(markup).not.toContain("shimmer-text");
     expect(markup).toContain("Show Correctness review&#x27;s work");
-    // The rows sit outside the fold, so they stay put as the work collapses.
     expect(markup).toContain("Both reviewers agree.");
   });
 
@@ -633,17 +625,12 @@ describe("AgentTranscript collapsed work", () => {
       true,
     );
 
-    // The line the work folds behind sits above everything it folds, and a
-    // stack of delegated runs no longer pushes it down the turn.
     const statusAt = markup.indexOf("Show the work");
     const stackAt = markup.indexOf("Independently review");
     expect(statusAt).toBeGreaterThan(-1);
     expect(stackAt).toBeGreaterThan(statusAt);
-    // The work around it is collapsed away, and the stack is still on screen:
-    // it is pinned outside the fold's body, not inside it.
     expect(markup).not.toContain("hidden-detail-t1");
     expect(markup).not.toContain("Splitting the review in two.");
-    // A row-length name is capped, and the whole brief stays on the hover.
     expect(markup).toContain(
       "Independently review the current repository&#x27;s recent…",
     );
@@ -657,8 +644,6 @@ describe("AgentTranscript collapsed work", () => {
         {
           id: "a1",
           role: "tool",
-          // A failed run opens itself, which is the only way to see an open
-          // panel without a click.
           text: "Correctness review",
           tool: { callId: "agent-1", kind: "agent", status: "failed" },
           agentRun: {
@@ -675,20 +660,12 @@ describe("AgentTranscript collapsed work", () => {
       true,
     );
 
-    // The run's own words title a group, with the calls they introduced under
-    // it — not one flat dump of every step it took.
     expect(markup).toContain("Reading the diff first.");
     expect(markup).toContain("Show the steps for Reading the diff first.");
-    // An open row holds its wash, so the panel reads as hanging off it.
     expect(markup).toContain("hover:bg-content/8 bg-content/8");
-    // The panel opens straight onto its phases. A scroll window of its own
-    // here would nest one 17.5rem scroller inside the window each phase
-    // already keeps, and the inner one could never reach its last row.
     expect(markup).toContain(
       'data-open="true"><div class="flex min-w-0 flex-col pb-1">',
     );
-    // A settled group stays folded behind its header, so opening a long run
-    // no longer dumps every call it made on screen at once.
     expect(markup).toContain('class="zen-phase-body" data-open="false"');
     expect(markup).not.toContain("src/lib/session.ts");
   });
@@ -727,7 +704,6 @@ describe("AgentTranscript collapsed work", () => {
         id: "agent",
         role: "tool",
         text: "Run tests",
-        // The run itself finished; only one of its steps did not.
         tool: { callId: "agent-1", kind: "agent", status: "completed" },
         agentRun: {
           name: "Run tests",
@@ -776,7 +752,6 @@ describe("AgentTranscript collapsed work", () => {
       true,
     );
 
-    // One agent needs no stack header: its own row is the row.
     expect(markup).not.toContain("Show every subagent");
     expect(markup).toContain("Correctness review");
     expect(markup).toContain("1 step");
@@ -809,8 +784,6 @@ describe("AgentTranscript collapsed work", () => {
   });
 
   it("renders an advisor interjection between answered work phases", () => {
-    // Live: the interjection lands on its own labeled row. Once the turn
-    // settles it folds into the work trail — covered below.
     const markup = render(
       [
         tool("before"),
@@ -865,14 +838,11 @@ describe("AgentTranscript collapsed work", () => {
     ];
 
     const settled = render(blocks);
-    // One fold line for the whole trail: the calls, and the notes they
-    // absorbed. The dividers themselves stay behind the fold until opened.
     expect(settled).toContain("Ran 2 commands · 3 notes");
     expect(settled).toContain("The investigation is complete.");
     expect(settled).not.toContain('aria-label="Interjection:');
     expect(settled).not.toContain("ping from #general");
 
-    // While the turn is live the same notes still land as their own rows.
     const live = render(blocks, true);
     expect(live.match(/aria-label="Interjection: irc:incoming"/g)).toHaveLength(
       3,

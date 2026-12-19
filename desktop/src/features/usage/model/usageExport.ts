@@ -43,7 +43,6 @@ function costField(value: number | null): string {
   return value == null ? "" : String(Number(value.toFixed(6)));
 }
 
-/** Blank when a provider did not report spend, never a claimed $0.00. */
 function reportedField(value: number): string {
   return value > 0 ? costField(value) : "";
 }

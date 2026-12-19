@@ -1,4 +1,3 @@
-//! OS-backed storage for integration credentials, with safe legacy migration.
 use fs2::FileExt;
 use std::fs;
 use std::path::Path;
@@ -17,8 +16,8 @@ fn remove_legacy(path: &Path) -> Result<(), String> {
     }
 }
 
-// A stable sibling lock coordinates migration, writes and deletion across windows
-// and app processes. Never remove the lock file while another process may use it.
+// EXTERNAL(POSIX): Unlinking a POSIX `flock` lock file while another process may open or hold
+// it breaks mutual exclusion across separate inodes.
 fn with_lock<T>(path: &Path, operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     let parent = path.parent().ok_or("Invalid credential storage path")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;

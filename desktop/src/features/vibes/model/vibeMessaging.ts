@@ -20,7 +20,6 @@ export type MessageDelivery = {
   error?: string;
 };
 
-/** Show the message now; the outbox only controls its delivery. */
 export function enqueueVibeMessage(
   session: Session,
   message: QueuedMessage,
@@ -47,7 +46,6 @@ export function enqueueVibeMessage(
   };
 }
 
-/** Acknowledgement updates the existing bubble instead of appending it again. */
 export function acknowledgeVibeMessage(
   session: Session,
   message: QueuedMessage,
@@ -104,7 +102,6 @@ export function vibeMessageDeliveries(
   );
 }
 
-/** Ready reports deliver in the background; only waiting or failed ones need a queue row. */
 export function visibleVibeCompletionMessages(
   session: Session,
 ): QueuedMessage[] {
@@ -115,7 +112,6 @@ export function visibleVibeCompletionMessages(
 }
 
 const legacyBubbles = new WeakMap<QueuedMessage, Block>();
-/** Older queues had no bubble; pending pasted images also need their saved bytes. */
 export function vibePendingTranscriptBlocks(
   session: Session,
   blocks: Block[],

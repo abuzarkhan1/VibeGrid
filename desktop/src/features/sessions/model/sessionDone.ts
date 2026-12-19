@@ -1,5 +1,3 @@
-/** Sessions that finished while unfocused, until the user looks at them. */
-
 export function nextUnseenFinishedSessions({
   previousBusyIds,
   busyIds,
@@ -11,9 +9,6 @@ export function nextUnseenFinishedSessions({
   busyIds: ReadonlySet<string>;
   previousUnseenIds: ReadonlySet<string>;
   focusedSessionId?: string;
-  /** Sessions the user cannot focus or see as done, such as orchestration
-   * workers and inbox discussions. An unseen session stays loaded until it
-   * is looked at, so marking one of these would keep it in memory for good. */
   untrackedIds?: ReadonlySet<string>;
 }): Set<string> {
   const next = new Set(previousUnseenIds);
@@ -26,11 +21,6 @@ export function nextUnseenFinishedSessions({
   return next;
 }
 
-/**
- * How many replies each session finished while unfocused, until the user
- * looks at it. Unlike the done set, a count survives the session working
- * again, so replies keep adding up while the user is away.
- */
 export function nextUnseenReplyCounts({
   previousBusyIds,
   busyIds,
@@ -42,7 +32,6 @@ export function nextUnseenReplyCounts({
   busyIds: ReadonlySet<string>;
   previousCounts: ReadonlyMap<string, number>;
   focusedSessionId?: string;
-  /** Only these sessions are counted; others are dropped. */
   trackedIds: ReadonlySet<string>;
 }): Map<string, number> {
   const next = new Map(previousCounts);

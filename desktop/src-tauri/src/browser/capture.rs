@@ -1,10 +1,3 @@
-//! The macOS capture channel for a Tauri browser pane.
-//!
-//! A native WKScriptMessageHandler receives the submitted sign-in the fixed
-//! capture script posts. The origin is the webview's own URL — never a value
-//! the page chose — and the password goes straight to the vault host, never
-//! into the React frontend. The frontend only ever sees pane, origin, username.
-
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
@@ -18,8 +11,6 @@ use crate::browser_vault::commands::VaultHost;
 pub const OFFER_EVENT: &str = "vibegrid://browser-vault-offer";
 pub const HANDLER_NAME: &str = "vaultCapture";
 
-/// The save prompt the frontend sees: which pane, site and username — never
-/// the password. The host holds the captured password until accept or dismiss.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OfferPayload {
@@ -28,9 +19,6 @@ pub struct OfferPayload {
     pub username: String,
 }
 
-/// Where a captured sign-in goes. The Tauri app hands it to the vault host and
-/// emits the redacted offer; the runtime probe records it so the live WebKit
-/// boundary can be exercised without an app handle.
 pub trait CaptureSink: Send + 'static {
     fn captured(&self, origin: &str, username: &str, password: &str);
 }
@@ -47,9 +35,6 @@ define_class!(
     struct CaptureHandler;
     unsafe impl NSObjectProtocol for CaptureHandler {}
     unsafe impl WKScriptMessageHandler for CaptureHandler {
-        // The page handed us a submitted sign-in. The origin is the webview's
-        // own URL and the password goes straight to the host; only the redacted
-        // offer is emitted to the frontend.
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         unsafe fn captured(&self, _: &WKUserContentController, message: &WKScriptMessage) {
             let body = unsafe { message.body() };
@@ -74,8 +59,6 @@ define_class!(
     }
 );
 
-/// The host's sink: the vault decides whether to offer saving, and only the
-/// redacted offer reaches the frontend.
 struct TauriSink {
     app: AppHandle,
     pane: String,
@@ -98,10 +81,8 @@ impl CaptureSink for TauriSink {
     }
 }
 
-/// Register the capture handler on a live pane's webview. WKWebView copies its
-/// configuration at init, so the handler is added to the webview's own live
-/// controller here; the capture script itself is injected by the builder before
-/// init. The controller retains the handler for the webview's lifetime.
+// EXTERNAL(WebKit): WKWebView copies its configuration at initialization time, so message
+// handlers must be registered on the live webview's own WKUserContentController.
 pub fn register(webview: &tauri::Webview, app: &AppHandle, pane: &str) {
     let sink = Box::new(TauriSink {
         app: app.clone(),
@@ -116,9 +97,6 @@ pub fn register(webview: &tauri::Webview, app: &AppHandle, pane: &str) {
     });
 }
 
-/// Add the capture handler to a controller on the main thread. Kept separate
-/// from `register` so the runtime probe can drive the same handler on a
-/// webview it owns.
 pub fn register_on_controller(controller: &WKUserContentController, sink: Box<dyn CaptureSink>) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -130,8 +108,6 @@ pub fn register_on_controller(controller: &WKUserContentController, sink: Box<dy
             ProtocolObject::from_ref(&*handler),
             &NSString::from_str(HANDLER_NAME),
         );
-        // The controller holds its own retain; dropping ours here would
-        // release the handler while the page can still post to it.
         std::mem::forget(handler);
     }
 }

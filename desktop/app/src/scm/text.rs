@@ -1,5 +1,3 @@
-//! Commit-message and PR prompts, ported from gitText.ts and jsonText.ts.
-//! Lengths count UTF-16 code units, like the JavaScript originals.
 use serde_json::{Map, Value};
 
 use super::RangeContext;
@@ -8,7 +6,6 @@ type Record = Map<String, Value>;
 
 const GIT_TEXT_KEYS: [&str; 5] = ["subject", "title", "message", "body", "branch"];
 
-/// Prompt asking a model for `{subject, body}` describing the staged change.
 pub fn commit_message_prompt(
     branch: Option<&str>,
     staged_summary: &str,
@@ -34,7 +31,6 @@ pub fn commit_message_prompt(
     .join("\n")
 }
 
-/// Prompt asking a model for `{title, body}` describing a branch range.
 pub fn pr_content_prompt(range: &RangeContext) -> String {
     [
         "You write source control change request content.",
@@ -61,7 +57,6 @@ pub fn pr_content_prompt(range: &RangeContext) -> String {
     .join("\n")
 }
 
-/// The model's commit message formatted as `subject\n\nbody`, or the subject alone.
 pub fn parse_commit_message(raw: &str) -> Option<String> {
     let rec = parse_json_object(raw)?;
     let subject = [
@@ -84,7 +79,6 @@ pub fn parse_commit_message(raw: &str) -> Option<String> {
     })
 }
 
-/// The model's PR `(title, body)`; `None` without a usable title.
 pub fn parse_pr_content(raw: &str) -> Option<(String, String)> {
     let rec = parse_json_object(raw)?;
     let title = sanitize_pr_title(string_field(&rec, "title"));
@@ -128,7 +122,6 @@ fn sanitize_pr_title(raw: &str) -> String {
     first_line(js_trim(raw)).to_string()
 }
 
-/// First line of `/\r?\n/`, trimmed.
 fn first_line(text: &str) -> &str {
     let line = text.split('\n').next().unwrap_or("");
     js_trim(line.strip_suffix('\r').unwrap_or(line))
@@ -173,7 +166,6 @@ fn extract_json_object(raw: &str) -> Option<&str> {
     None
 }
 
-/// First JSON object with a git text key, else the first object at all.
 pub(crate) fn parse_json_object(raw: &str) -> Option<Record> {
     let trimmed = js_trim(raw);
     let mut search_from = 0;
@@ -187,7 +179,9 @@ pub(crate) fn parse_json_object(raw: &str) -> Option<Record> {
             break;
         };
         search_from = start + 1;
-        // Models often mention `{` in preamble; keep scanning for real JSON.
+        // EXTERNAL(LLM output): Models frequently include literal `{` characters in
+        // conversational preamble before JSON, so the parser must keep scanning past failed
+        // candidates rather than stopping at the first brace.
         let Ok(Value::Object(rec)) = serde_json::from_str::<Value>(json) else {
             continue;
         };
@@ -208,7 +202,6 @@ pub(crate) fn string_field<'a>(rec: &'a Record, key: &str) -> &'a str {
     rec.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-/// JavaScript `\s`: Unicode white space plus the BOM.
 pub(crate) fn js_space(ch: char) -> bool {
     ch.is_whitespace() || ch == '\u{feff}'
 }
@@ -221,7 +214,6 @@ pub(crate) fn js_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// Longest prefix of at most `units` UTF-16 code units, without splitting a pair.
 pub(crate) fn js_slice(text: &str, units: usize) -> &str {
     let mut count = 0;
     for (index, ch) in text.char_indices() {

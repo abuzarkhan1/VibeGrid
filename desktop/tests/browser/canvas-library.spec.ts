@@ -34,7 +34,6 @@ test("deletes archived canvases and folders only after confirmation", async ({
   await page.locator('[data-canvas-library-section="archive"]').click();
   await expect(page.locator('[data-canvas-work-card="work-archived"]')).toBeVisible();
 
-  // Cancel keeps the archived canvas and makes no backend call.
   await openWorkMenu(page, "work-archived");
   await page.locator('[data-canvas-menu-item="delete"]').click();
   await expect(page.locator("[data-canvas-delete-dialog]")).toBeVisible();
@@ -46,7 +45,6 @@ test("deletes archived canvases and folders only after confirmation", async ({
   await expect(page.locator('[data-canvas-work-card="work-archived"]')).toBeVisible();
   expect(await callsOf(page, "canvas_delete")).toHaveLength(0);
 
-  // Confirming deletes the work and refreshes the archived list.
   await openWorkMenu(page, "work-archived");
   await page.locator('[data-canvas-menu-item="delete"]').click();
   await page.locator("[data-canvas-delete-confirm]").click();
@@ -56,7 +54,6 @@ test("deletes archived canvases and folders only after confirmation", async ({
   expect(deleteCalls).toHaveLength(1);
   expect(deleteCalls[0].args.id).toBe("work-archived");
 
-  // Archived folders expose the same confirmed delete action.
   await page.locator('[data-canvas-folder-menu="folder-archived"]').click();
   await page.locator('[data-canvas-menu-item="delete"]').click();
   await page.locator("[data-canvas-delete-confirm]").click();
@@ -74,7 +71,6 @@ test("imports HTML into a new frame and reports dropped items", async ({
   await page.locator('button[aria-label="Import HTML or JSX"]').click();
   await expect(page.locator("[data-canvas-import-dialog]")).toBeVisible();
 
-  // Empty HTML is rejected locally.
   await page.locator("[data-canvas-import-submit]").click();
   await expect(page.locator("[data-canvas-import-error]")).toHaveText(
     "Paste some HTML to import",
@@ -111,7 +107,6 @@ test("imports HTML into a new frame and reports dropped items", async ({
   await expect(page.locator("[data-canvas-editor]")).toBeVisible();
   await expect(page.locator('[data-canvas-frame-view="frame-imported"]')).toBeVisible();
 
-  // The new work appears in the library.
   await page.locator("[data-canvas-back-to-library]").click();
   await expect(page.locator("[data-canvas-work-card]")).toHaveCount(2);
   await expect(page.locator("[data-canvas-work-card]")).toContainText([
@@ -119,7 +114,6 @@ test("imports HTML into a new frame and reports dropped items", async ({
     "Imported hero",
   ]);
 
-  // Importing with an active work selected adds the frame to that work.
   await page
     .locator('[data-canvas-work-card="work-active"] button[aria-label^="Open "]')
     .click();
@@ -147,7 +141,6 @@ test("filters by the open project and links or unlinks works", async ({ page }) 
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(alpha).toHaveAttribute("aria-pressed", "false");
 
-  // Filtering sends projectId to the backend and shows the project empty state.
   await alpha.click();
   await expect(alpha).toHaveAttribute("aria-pressed", "true");
   await expect
@@ -158,7 +151,6 @@ test("filters by the open project and links or unlinks works", async ({ page }) 
     "No canvases linked to this project",
   );
 
-  // New canvases created while filtered belong to the open project.
   await page.locator('button[aria-label="New canvas"]').click();
   await expect(page.locator("[data-canvas-resource-dialog]")).toBeVisible();
   await page.locator("[data-canvas-dialog-name]").fill("Alpha board");
@@ -176,7 +168,6 @@ test("filters by the open project and links or unlinks works", async ({ page }) 
     page.locator(`[data-canvas-work-card="${createdId}"] [data-canvas-work-project="/work/alpha"]`),
   ).toHaveText("· alpha");
 
-  // Linking from the unfiltered view attaches the work to the current project.
   await all.click();
   await expect(page.locator('[data-canvas-work-card="work-active"]')).toBeVisible();
   await openWorkMenu(page, "work-active");
@@ -189,11 +180,9 @@ test("filters by the open project and links or unlinks works", async ({ page }) 
     page.locator('[data-canvas-work-card="work-active"] [data-canvas-work-project="/work/alpha"]'),
   ).toHaveText("· alpha");
 
-  // The linked work now shows up under the project filter.
   await alpha.click();
   await expect(page.locator('[data-canvas-work-card="work-active"]')).toBeVisible();
 
-  // Unlinking removes it from the filtered list without dropping the filter.
   await openWorkMenu(page, "work-active");
   await page.locator('[data-canvas-menu-item="project"]').click();
   await page.locator('[data-canvas-menu-item="project-standalone"]').click();
@@ -220,7 +209,6 @@ test("imports JSX by converting it to inline-styled HTML", async ({ page }) => {
     "Import HTML or JSX",
   );
 
-  // Empty and malformed JSX are rejected locally without a backend call.
   await page.locator("[data-canvas-import-submit]").click();
   await expect(page.locator("[data-canvas-import-error]")).toHaveText(
     "Paste some JSX to import",
@@ -264,8 +252,6 @@ test("imports JSX by converting it to inline-styled HTML", async ({ page }) => {
       "</section>",
     css: ".hero-copy { font-size: 14px; }",
   });
-  // The fixture's sanitizer stub reports one dropped <script>; the converter
-  // contributes the dropped handler and dynamic expression warnings.
   await expect(page.locator("[data-canvas-import-notice]")).toContainText(
     "3 dropped items",
   );
@@ -290,7 +276,6 @@ test("archives with undo, toggles list view and moves works into folders", async
 }) => {
   await openLibrary(page);
 
-  // Archiving removes the work from Recent and offers an undo toast.
   await openWorkMenu(page, "work-active");
   await page.locator('[data-canvas-menu-item="archive"]').click();
   await expect(page.locator('[data-canvas-archive-undo]')).toBeVisible();
@@ -305,7 +290,6 @@ test("archives with undo, toggles list view and moves works into folders", async
     .poll(async () => (await callsOf(page, "canvas_update")).at(-1)?.args.input)
     .toMatchObject({ id: "work-active", archived: false });
 
-  // Grid/list toggle swaps the layout and remembers the choice.
   await page.locator('button[aria-label="List view"]').click();
   await expect(page.locator('ul[aria-label="Canvases"]')).toBeVisible();
   await expect(page.locator('button[aria-label="List view"]')).toHaveAttribute(
@@ -318,7 +302,6 @@ test("archives with undo, toggles list view and moves works into folders", async
     "true",
   );
 
-  // Files section creates folders and moves works into them.
   await page.locator('[data-canvas-library-section="files"]').click();
   await page.locator('button[aria-label="New folder"]').click();
   await expect(page.locator("[data-canvas-resource-dialog]")).toBeVisible();
@@ -337,7 +320,6 @@ test("archives with undo, toggles list view and moves works into folders", async
     .toEqual({ id: "work-active", folderId });
   await expect(page.locator('[data-canvas-work-card="work-active"]')).toHaveCount(0);
 
-  // Opening the folder lists the moved work.
   await page.locator(`[data-canvas-folder="${folderId}"] button`).first().click();
   await expect(page.locator('[data-canvas-work-card="work-active"]')).toBeVisible();
   await expect(page.locator('nav[aria-label="Folder"]')).toContainText("Campaigns");

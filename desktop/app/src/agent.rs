@@ -1,4 +1,3 @@
-//! Composer settings and approval decisions shared by the native view and transports.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -40,7 +39,6 @@ impl AccessMode {
             _ => Self::Supervised,
         }
     }
-    /// codexProtocol.ts::runtimeModeToCodexConfig.
     pub fn codex(self) -> (Value, &'static str, Value, &'static str) {
         match self {
             Self::ReadOnly => (
@@ -88,33 +86,24 @@ impl AccessMode {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Native remote control invocation, never saved as provider configuration.
     #[serde(skip)]
     pub remote_action: Option<serde_json::Value>,
     pub account: crate::accounts::Profile,
     pub usage_limit: Option<crate::usage::Limit>,
-    /// The provider's approaching-limit reading, live and in memory only.
     #[serde(skip)]
     pub usage_warning: Option<crate::usage::Warning>,
-    /// The dismissed warning's episode key, in memory only.
     #[serde(skip)]
     pub dismissed_usage_warning: Option<String>,
-    /// Isolated background text jobs; never persisted as conversation settings.
     #[serde(skip)]
     pub text_only: bool,
-    /// Transport-only context (for example selected MCP servers). The raw user
-    /// message remains the transcript and queue label.
     #[serde(skip)]
     pub prepared_prompt: Option<String>,
-    /// Immutable identity captured for this newly submitted turn.
     #[serde(skip)]
     pub turn_model: Option<TurnInfo>,
     #[serde(skip)]
     pub disable_claude_hooks: bool,
-    /// "Keep VibeGrid responsive" turned off; captured when the turn launches.
     #[serde(skip)]
     pub run_at_normal_priority: bool,
-    /// Claude Code artifacts (/design, /slides); captured when the turn launches.
     #[serde(skip)]
     pub claude_artifacts: bool,
     #[serde(skip)]
@@ -129,8 +118,6 @@ pub struct Settings {
     pub internal_message: bool,
     #[serde(skip)]
     pub attachments: Vec<std::path::PathBuf>,
-    /// Extra source folders of a multi-folder project, granted to the provider
-    /// for this turn. Transport-only: loaded fresh from the project on send.
     #[serde(skip)]
     pub additional_folders: Vec<String>,
     pub revision: u64,
@@ -140,11 +127,9 @@ pub struct Settings {
     pub fast: bool,
     pub service_tier: Option<String>,
     pub thinking: Option<bool>,
-    /// Provider-advertised controls beyond the common effort/speed switches.
     pub model_settings: std::collections::HashMap<String, String>,
     pub plan: bool,
     pub operator: bool,
-    /// A submitted /operator grants this thread access independently of its next draft.
     pub operator_enabled: bool,
     pub orchestrator: bool,
     pub new_worktree: bool,
@@ -159,7 +144,6 @@ pub struct Settings {
 #[serde(default)]
 pub struct ProviderSwitch {
     pub from: String,
-    /// The outgoing model's display name, for the transfer status.
     pub model_label: String,
     pub cwd: String,
     pub model: Option<String>,
@@ -181,7 +165,6 @@ pub struct MonoContext {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TurnInfo {
-    /// An accepted steer belongs to the provider run that opened this receipt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined_turn: Option<usize>,
     pub provider_turn_id: Option<String>,
@@ -189,7 +172,6 @@ pub struct TurnInfo {
     pub model: String,
     pub model_id: Option<String>,
     pub duration_ms: u64,
-    /// Distinguishes a measured zero from a legacy turn without timing.
     pub duration_known: bool,
     pub started_at: Option<u64>,
     pub completed_at: Option<u64>,
@@ -204,10 +186,8 @@ impl TurnInfo {
 pub struct Handoff {
     pub from: String,
     pub brief: String,
-    /// The outgoing account id, when the handoff names profiles.
     #[serde(default)]
     pub from_account: Option<String>,
-    /// The incoming account id, filled where the new account is known.
     #[serde(default)]
     pub to_account: Option<String>,
 }
@@ -249,7 +229,6 @@ pub enum Decision {
     Deny,
     Answer(Vec<Vec<String>>),
     KeepOpen,
-    /// Stop one background task by id, leaving the turn alone.
     StopTask(String),
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -277,8 +256,6 @@ pub struct Control {
     pub id: String,
     pub decision: Decision,
 }
-/// Display form of a choice label: a trailing "(Recommended)" suffix becomes a
-/// badge, and the reply still sends the raw label.
 pub fn split_recommended_label(label: &str) -> (String, bool) {
     let trimmed = label.trim();
     if let Some(open) = trimmed.rfind('(') {

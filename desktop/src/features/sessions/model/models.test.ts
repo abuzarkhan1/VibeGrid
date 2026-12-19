@@ -322,6 +322,88 @@ describe("provider defaults", () => {
   });
 });
 
+describe("opencode default model", () => {
+  const deepseekFree = "opencode:opencode/deepseek-v4.1-flash-free";
+  const liveModel = (
+    providerID: string,
+    modelID: string,
+    name: string,
+  ): AgentModel => ({
+    id: `opencode:${providerID}/${modelID}`,
+    harness: "opencode",
+    name,
+    nativeId: `${providerID}/${modelID}`,
+    provider: { id: providerID, name: providerID },
+  });
+
+  beforeEach(() => {
+    mockLocalStorage();
+    resetHarnessModelOverlays();
+  });
+
+  afterEach(() => {
+    resetHarnessModelOverlays();
+    mockLocalStorage();
+  });
+
+  it("defaults to the DeepSeek free model from the bundled catalog", () => {
+    expect(defaultModelId("opencode")).toBe(deepseekFree);
+    const resolved = resolveModel("opencode");
+    expect(resolved.id).toBe(deepseekFree);
+    expect(resolved.nativeId).toBe("opencode/deepseek-v4.1-flash-free");
+    expect(modelsFor("opencode").some((model) => model.id === deepseekFree)).toBe(
+      true,
+    );
+  });
+
+  it("keeps the DeepSeek free default when live discovery replaces the bundled list", () => {
+    setHarnessModels("opencode", [
+      liveModel("opencode", "big-pickle", "Big Pickle"),
+      liveModel("opencode", "muse-ember-1.1-free", "Muse Ember 1.1 Free"),
+      liveModel(
+        "opencode",
+        "deepseek-v4.1-flash-free",
+        "DeepSeek V4.1 Flash 1214 Free",
+      ),
+    ]);
+    expect(defaultModelId("opencode")).toBe(deepseekFree);
+    expect(resolveModel("opencode").id).toBe(deepseekFree);
+  });
+
+  it("finds the DeepSeek free model under another provider prefix", () => {
+    setHarnessModels("opencode", [
+      liveModel("opencode", "big-pickle", "Big Pickle"),
+      liveModel(
+        "deepseek",
+        "deepseek-v4.1-flash-free",
+        "DeepSeek V4.1 Flash 1214 Free",
+      ),
+    ]);
+    expect(defaultModelId("opencode")).toBe(
+      "opencode:deepseek/deepseek-v4.1-flash-free",
+    );
+  });
+
+  it("replaces a saved GLM 5 default with the DeepSeek free model", () => {
+    saveDefaultModel("opencode", "opencode:glm-5");
+    expect(preferredModelId("opencode")).toBe("opencode:glm-5");
+    expect(resolveModel("opencode", preferredModelId("opencode")).id).toBe(
+      deepseekFree,
+    );
+    setHarnessModels("opencode", [
+      liveModel("opencode", "big-pickle", "Big Pickle"),
+      liveModel(
+        "opencode",
+        "deepseek-v4.1-flash-free",
+        "DeepSeek V4.1 Flash 1214 Free",
+      ),
+    ]);
+    expect(resolveModel("opencode", preferredModelId("opencode")).id).toBe(
+      deepseekFree,
+    );
+  });
+});
+
 describe("model picker tabs", () => {
   const available = (id: HarnessId) =>
     id === "claude" || id === "fx" || id === "cursor";
@@ -443,7 +525,6 @@ describe("live catalog overlays", () => {
     expect(saved.id).toBe("claude:opus-5-5");
     expect(nativeModelId(saved)).toBe("claude-opus-5-5");
 
-    // A relaunch starts with the built-in catalog until discovery completes.
     resetHarnessModelOverlays();
     const alias = resolveModel("claude", "claude:opus");
     expect(alias.id).toBe("claude:opus");
@@ -454,9 +535,6 @@ describe("live catalog overlays", () => {
   });
 
   it("keeps Opus 5.5 when the live catalog drops it", () => {
-    // The CLI no longer advertises claude-opus-5-5, so every lookup for the
-    // saved id misses. `opus-5-5` prefix-matches both `opus` and `opus-5`;
-    // it must not settle for the alias, which silently ran Opus 5.
     setHarnessModels("claude", [
       {
         id: "claude:opus",
@@ -486,8 +564,6 @@ describe("live catalog overlays", () => {
   });
 
   it("gives a saved version the settings of the alias that launches it", () => {
-    // Claude lists Opus 5.5 only as the `opus` alias. The saved concrete id
-    // must keep its effort and fast options in the picker.
     const effort = {
       id: "effort",
       label: "Reasoning",
@@ -513,9 +589,6 @@ describe("live catalog overlays", () => {
   });
 
   it("prefers the bundled versioned model over a singleton fuzzy match", () => {
-    // Live catalog has only Opus 5, so `opus-5-5` prefix-matches that one
-    // row. Returning it would give ModelSettings the wrong AgentModel for a
-    // session saved on 5.5.
     setHarnessModels("claude", [
       {
         id: "claude:opus-5",
@@ -655,11 +728,6 @@ describe("live catalog overlays", () => {
   });
 });
 
-/**
- * A bundled entry may omit `nativeId`, which means "the key minus the harness
- * prefix is the native id" (`opencode:glm-5` → `glm-5`). An explicit `""` means
- * "omit --model and let the CLI choose", which is a real value.
- */
 function expectedNative(id: string, nativeId?: string): string {
   if (nativeId !== undefined) return nativeId;
   const colon = id.indexOf(":");
@@ -806,7 +874,6 @@ describe("codex service tier reset", () => {
     expect(
       mergeModelSettings(plain, { serviceTier: "ultrafast" }, sol.id),
     ).toEqual({ serviceTier: "default" });
-    // Even without a known previous model the unsupported value cannot pass.
     expect(mergeModelSettings(plain, { serviceTier: "ultrafast" })).toEqual({
       serviceTier: "default",
     });
@@ -821,17 +888,14 @@ describe("codex service tier reset", () => {
 
   it("preferredModelSettings resets sticky ultrafast when the model changes", () => {
     setHarnessModels("codex", [sol, terra]);
-    // The user ran ultrafast on sol; the sticky store remembers it.
     saveLastModelSettings({ serviceTier: "ultrafast" }, "overwrite", sol.id);
     expect(preferredModelSettings(terra)).toEqual({ serviceTier: "default" });
-    // Re-picking the same model keeps the explicit tier.
     saveLastModelSettings({ serviceTier: "ultrafast" }, "overwrite", sol.id);
     expect(preferredModelSettings(sol)).toEqual({ serviceTier: "ultrafast" });
   });
 
   it("preferredModelSettings detects the switch from the last preferred model", () => {
     setHarnessModels("codex", [sol, terra]);
-    // No explicit stamp: the provenance comes from the previous merge.
     expect(
       preferredModelSettings(sol, { serviceTier: "ultrafast" }),
     ).toEqual({ serviceTier: "ultrafast" });
@@ -880,7 +944,6 @@ describe("per-account model catalogs", () => {
     );
     expect(defaultModelId("codex", "account-work")).toBe("codex:gpt-5.6-work");
     expect(defaultModelId("codex")).toBe("codex:gpt-5.6-sol");
-    // The work model is invisible to the default account's resolution.
     expect(
       resolveModel("codex", "codex:gpt-5.6-work").id,
     ).not.toBe("codex:gpt-5.6-work");
@@ -975,7 +1038,6 @@ describe("per-provider model memory", () => {
     saveModelForProvider("codex", "codex:gpt-5.1-codex");
     expect(loadModelForProvider("claude")).toBe("claude-opus-4-5");
     expect(loadModelForProvider("codex")).toBe("codex:gpt-5.1-codex");
-    // Picking again replaces that provider's entry and leaves the other alone.
     saveModelForProvider("claude", "claude-sonnet-4-5");
     expect(loadModelForProvider("claude")).toBe("claude-sonnet-4-5");
     expect(loadModelForProvider("codex")).toBe("codex:gpt-5.1-codex");
@@ -987,7 +1049,6 @@ describe("per-provider model memory", () => {
     expect(loadModelForProvider("claude")).toBeUndefined();
     localStorage.setItem("vibegrid.lastModelByProvider", "not json");
     expect(loadModelForProvider("claude")).toBeUndefined();
-    // A corrupt store is replaced rather than left broken.
     saveModelForProvider("claude", "claude-opus-4-5");
     expect(loadModelForProvider("claude")).toBe("claude-opus-4-5");
   });

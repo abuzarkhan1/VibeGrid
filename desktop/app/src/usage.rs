@@ -1,5 +1,3 @@
-//! Subscription usage, ported from rateLimits.ts and src-tauri/rate_limits.rs.
-//! Blocking probes belong on a worker. Credentials are read only, never rotated.
 pub(crate) mod claude;
 mod devin;
 mod opencode;
@@ -74,8 +72,8 @@ pub struct Limit {
 }
 impl Limit {
     pub fn from_error(message: &str) -> Option<Self> {
-        // Claude's synthetic assistant errors use this code before the result
-        // frame arrives. Ordinary transient HTTP 429s must remain retryable.
+        // EXTERNAL(Claude CLI): Claude CLI emits synthetic assistant error frames with
+        // `"rate_limit"` before the result frame, distinct from retryable transient HTTP 429s.
         if message.trim().eq_ignore_ascii_case("rate_limit") {
             return Some(Self::default());
         }
@@ -83,7 +81,6 @@ impl Limit {
         let pattern=PATTERN.get_or_init(||regex::Regex::new(r"(?i)(?:usage|spending|monthly|weekly|daily)[ _]limit[ _](?:reached|exceeded)|(?:quota|credits?) (?:exceeded|exhausted|depleted)|insufficient[_ ](?:quota|credits)|hit your (?:(?:usage|session) )?limit|credit balance is too low|reached (?:its|your) usage limit").unwrap());
         pattern.is_match(message).then(Self::default)
     }
-    /// Extra-usage refusals fall back to the subscription and do not stop a turn.
     pub fn from_claude_info(info: &Value) -> Option<Self> {
         (info["status"] == "rejected"
             && info["isUsingOverage"] != true
@@ -101,18 +98,14 @@ impl Limit {
                 .is_some_and(|at| now >= at.saturating_add(30_000))
     }
 }
-/// The provider reports the account nearing a limit, not yet refused.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Warning {
-    /// Used share of the window, 0–100, normalized from the provider's figure.
     pub used_percent: Option<f64>,
-    /// Unix milliseconds when the provider's window resets, once known.
     pub resets_at: Option<i64>,
 }
 impl Warning {
-    /// `allowed_warning` is the provider's own "approaching" status. A refused
-    /// window is the limit, not a warning, and extra-usage-only refusals never
-    /// concern the session. Utilization arrives as a 0–1 share or a percent.
+    // EXTERNAL(Claude CLI): Claude usage warning payloads report `allowed_warning` and encode
+    // utilization inconsistently as either a 0–1 share or a 0–100 percentage.
     pub fn from_claude_info(info: &Value) -> Option<Self> {
         if info["status"] != "allowed_warning"
             || info["isUsingOverage"] == true
@@ -129,7 +122,6 @@ impl Warning {
             resets_at: timestamp(&info["resetsAt"]),
         })
     }
-    /// "91% used", or a plain label when the provider gave no share.
     pub fn label(&self) -> String {
         self.used_percent
             .map(|p| format!("{:.0}% used", p.round()))
@@ -400,10 +392,7 @@ pub struct Pace {
     pub amount_text: Option<String>,
     pub eta_text: Option<String>,
 }
-/// A projection from the first minutes of a window says nothing useful.
 const MIN_PACE_ELAPSED_FRACTION: f64 = 0.05;
-/// OpenUsage-style quota pace: how far usage runs from the elapsed share of a
-/// rate-limit window, with a projected run-out when it is behind.
 pub fn pace(
     remaining_percent: f64,
     resets_at: Option<i64>,
@@ -533,7 +522,6 @@ fn window(value: &Value, minutes: u64, percent_keys: &[&str]) -> Option<Window> 
 fn parse_codex(value: &Value) -> Snapshot {
     let wrapper = value.get("rateLimits").unwrap_or(value);
     let mut windows: Vec<Window> = Vec::new();
-    // An explicitly identified window always wins over a positional fallback.
     for fallback_pass in [false, true] {
         for (key, fallback) in [("primary", 300), ("secondary", 10_080)] {
             let raw = &wrapper[key];

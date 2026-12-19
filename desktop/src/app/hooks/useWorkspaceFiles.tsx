@@ -56,7 +56,6 @@ import type { useWorkspaceTabsOutput } from "./useWorkspaceTabs";
 export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput) {
   const { monoViewIdRef, activateTab, activeTabIdRef, tabsRef, tabVisitRef, tabVisitFromHistoryRef, commitTabVisit, deckProjectTabs, sessionNavigationEpoch, setMonoShownSessionFocused, setProjectTerminalFocused, setComposerFocused, shownMonoSessionIdRef, closeMonoView, workspaceNavigation, inboxAskPortal, setTabs, sessionsRef, gitCwdRef, sidebarCwdRef, openSurfaceTabFromFleet, setSidebarTab, setMonoShownSession, setMonoOverviewDocument, setMonoChangesRequest, setMonoOverviewTab, setMonoOverviewOpen, activeTabId, projectOfTab, loadedSessionCache, setActiveTabId, lastPersisted, setSessions, openingSessionIds, sessionLoads, sessionLoadEpochs, removingSessionIds, refreshHistory, sidebarCwd, activeSessionPrefetch, linkedWorkItemActivityFetches, setLinkedWorkItemUpdateCard, linkedSessionUpdatesRef, openingInboxSessions, stopSessionForRemoval, setInboxAskPortal, inboxViewOpen, setMonoActivity, monoViewRequest, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, setMonoViewId, setComposerFocusToken, windowTransfer, monosEnabled, setMonoSettingsFor, pendingPersist, lastPersistedUserBlock, lastBoundProvider, setHistory, setStoredLinkedSessions, setInspectedWorkerId, setSettingsOpen, setProjectCwd, appendTab, setFilePickerOpen, setRecents, sessions, activeSessionId, tabCloseScope, projectCwdRef, persistSession, projectTerminalsRef, removingWorktreePaths, switchingWorktrees, removalConfirmationPending, history, setSessionRemovalDialog, dirtyFilesRef, setDirtyFiles } = input;
 
-
   const onVisitForward = useCallback(() => {
     if (monoViewIdRef.current) {
       activateTab(activeTabIdRef.current);
@@ -101,9 +100,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
         setComposerFocused(true);
         return;
       }
-      // Over the Mono, only its sidebar holds panes outside the workspace: a
-      // launched session sliding away as another opens. Its late focus must
-      // not close the Mono and send that session to its project.
       if (
         monoViewIdRef.current &&
         !tabsRef.current.some((tab) => leafIds(tab.layout).includes(paneId))
@@ -235,8 +231,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     [openSurfaceTabFromFleet, setSidebarTab],
   );
 
-  // A Mono view covers the workspace, so its session changes open on the
-  // overview's Changes tab instead of in a project tab hidden behind it.
   const openMonoChanges = useCallback((request: VibeChangesRequest) => {
     setMonoShownSession(null);
     setMonoOverviewDocument(null);
@@ -265,7 +259,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     [onOpenDiff],
   );
 
-  /** Stack one section's working-tree changes in one review, whatever the diff-view setting. */
   const onOpenAllChanges = useCallback(
     (kind: GitFileDiffKind) => {
       const cwd = gitCwdRef.current;
@@ -465,12 +458,8 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     return true;
   }, []);
 
-  // A workspace screenshot routes to the chat interacted with in the last
-  // minute; with nothing recent it hands the capture to the quick composer.
   const captureInFlight = useRef(false);
 
-  // Screenshots and AppSnap captures share one route: whichever chat the user
-  // touched in the last minute wins, otherwise the quick composer adopts it.
   const routeCapturedImage = useCallback(
     async (captured: string) => {
       const routed = resolveScreenshotTarget(Date.now());
@@ -511,8 +500,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
   }, [routeCapturedImage]);
   const onCaptureScreenshot = useCallback(async () => {
     if (!IS_MAC) return;
-    // One `screencapture -i` picker at a time, and never while a modal owns
-    // the screen — the capture would land behind it and focus would jump.
     if (captureInFlight.current) return;
     if (peekQuitDialogRequest()) return;
     if (document.querySelector("[role='dialog'][aria-modal='true']")) return;
@@ -599,8 +586,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     (sessionId: string): Promise<Session | null> => {
       const cached = loadedSessionCache.current.get(sessionId);
       if (cached) {
-        // The cache owns closed sessions only. Transfer this reference into
-        // live state instead of retaining a stale duplicate while it changes.
         loadedSessionCache.current.delete(sessionId);
         return Promise.resolve(cached);
       }
@@ -670,9 +655,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
         const next = [...sessionsRef.current, restored];
         sessionsRef.current = next;
         setSessions(next);
-        // Provider log reads (old shell labels, subagent trails, interjections)
-        // must not sit between the hotkey and the saved conversation. Apply
-        // them later only if this transcript has not advanced in the meantime.
         void repairSession(restored, { persist: false })
           .then((repaired) => {
             if (repaired.blocks === restored.blocks) return;
@@ -747,9 +729,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
       }
       const pending = pendingLinkedWorkItemUpdateCard(update);
       linkedWorkItemActivityFetches.current.set(sessionId, update.updatedAt);
-      // A stale/error card should not remain visible while fresh details load.
-      // The session itself is already open; this request stays fully detached
-      // from the navigation path.
       setLinkedWorkItemUpdateCard(sessionId, (current) =>
         current?.updatedAt === update.updatedAt && current.status === "ready"
           ? current
@@ -929,10 +908,8 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     setComposerFocused(true);
   }, [inboxAskPortal, inboxViewOpen]);
 
-  /** The last Mono opened, which the shortcut brings back. */
   const lastMonoIdRef = useRef<string | undefined>(undefined);
 
-  /** A Mono's conversation is a view over the existing workspace tabs. */
   const onOpenMono = useCallback(
     async (monoId: string) => {
       setMonoActivity(null);
@@ -949,8 +926,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
         },
       });
       if (!session || request !== monoViewRequest.current) return;
-      // What the last Mono had open over its overview is its own; another
-      // Mono opens on its list.
       if (monoViewIdRef.current !== session.id) {
         setMonoShownSession(null);
         setMonoShownSessionFocused(false);
@@ -958,8 +933,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
       }
       monoViewIdRef.current = session.id;
       saveOpenVibe(monoId);
-      // App views close with the Mono's arrival, not before the await, so
-      // the workspace tab never shows between them.
       setHubsViewOpen(false);
       setSearchViewOpen(false);
       setInboxViewOpen(false);
@@ -979,8 +952,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     [ensureOpenSession, workspaceNavigation.cancel],
   );
 
-  // A Mono open when the app last closed opens again; a moved window keeps
-  // what it carried.
   const reopenedMono = useRef(false);
   useEffect(() => {
     if (reopenedMono.current) return;
@@ -991,7 +962,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     else if (monoId) saveOpenVibe(undefined);
   }, [monosEnabled, onOpenMono, windowTransfer]);
 
-  /** The shortcut opens the last Mono, or the first on the rail. */
   const onToggleMono = useCallback(() => {
     if (monoViewIdRef.current) {
       closeMonoView();
@@ -1005,7 +975,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     if (monoId) void onOpenMono(monoId);
   }, [closeMonoView, monosEnabled, onOpenMono]);
 
-  /** A new Mono opens straight away, ready to be told what it works on. */
   const onCreateMono = useCallback(
     (projects?: readonly string[]) => {
       const monoId = createVibe(projects).id;
@@ -1158,23 +1127,17 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     [ensureOpenSession, closeMonoView, setSidebarTab, onSelectHistorySession],
   );
 
-  // A launched session opens over the overview, where it can be followed,
-  // answered or stopped without leaving the chat. Back lands on every session
-  // the Mono started; opening the one already shown hides it again.
   const showMonoLaunchedSession = useCallback(
     async (monoSessionId: string, launchedId: string) => {
       if (shownMonoSessionIdRef.current === launchedId) {
         setMonoShownSession(null);
         return;
       }
-      // Load it first, then switch in one step: the overview goes straight
-      // from what it shows to this session, never through the list.
       const session = await ensureOpenSession(launchedId).catch(() => null);
       if (monoViewIdRef.current !== monoSessionId) return;
       setMonoOverviewTab("sessions");
       setMonoOverviewDocument(null);
       setMonoOverviewOpen(true);
-      // One that is gone leaves the sessions list open, which says so.
       if (!session) {
         setMonoShownSession(null);
         return;
@@ -1245,9 +1208,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
       .map((session) => session.id),
   );
 
-  // A due reminder is acknowledged when its session is open: switching to it,
-  // or the reminder arriving while it is already on screen. Startup is not a
-  // visit, so a restored session keeps its reminder until the user acts.
   const acknowledgedReminderSessionRef = useRef<string | null>(null);
   const activeDueReminder = sessionReminders.reminders.find(
     (reminder) =>
@@ -1453,7 +1413,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     async (cwd: string, path: string, force: boolean) => {
       checkOpenWorktreeFiles(path);
       await checkWorktreeRemoval(cwd, path, force);
-      // Re-read UI state after the native check, before deleting sessions.
       checkOpenWorktreeFiles(path);
     },
     [checkOpenWorktreeFiles],
@@ -1556,8 +1515,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
         setStoredLinkedSessions((current) => current.map(patchSummary));
         for (const id of affected) notifyReviewChanged(id);
       } catch (error) {
-        // Removal may fail after idle agent processes were stopped. Rebind
-        // their saved threads so the unchanged working copy can still resume.
         const kept = sessionsRef.current.filter(
           (session) => forgottenIds.has(session.id) && !session.worktreeRemoved,
         );
@@ -1626,7 +1583,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
               sessionsRef.current,
             );
           } catch {
-            // A failed lookup must never offer filesystem cleanup.
           }
         }
         if (!unusedWorktree) {
@@ -1691,7 +1647,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
                   )
                     invalidateLoadedSession(id);
                 }
-                // Pending reads may still carry the deleted lead's ownership.
                 for (const id of sessionLoads.current.keys()) {
                   invalidateLoadedSession(id);
                 }
@@ -1784,8 +1739,6 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
         const removed = await remover.remove(sessionId);
         if (removed && deleteWorktreePath && seed) {
           try {
-            // An archived record still references its worktree, so it is
-            // detached rather than treated as a blocker.
             await onRemoveWorktree(
               seed.cwd,
               deleteWorktreePath,

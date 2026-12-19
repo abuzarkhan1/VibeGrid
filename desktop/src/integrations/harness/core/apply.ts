@@ -28,7 +28,6 @@ import { usageLimitFromError } from "../../../features/sessions/model/usageLimit
 import { normalizeBackgroundTasks } from "../../../features/sessions/model/backgroundTasks";
 import { runawayNotice, runawayVerdict } from "../../../features/sessions/model/runawayGuard";
 
-/** Apply one delivery batch without copying the transcript for every token. */
 export function applyHarnessEvents(
   session: Session,
   events: readonly HarnessEvent[],
@@ -38,8 +37,6 @@ export function applyHarnessEvents(
   for (let index = 0; index < events.length; index++) {
     const event = events[index];
     if (event.type !== "message.delta" && event.type !== "reasoning.delta") {
-      // Evaluate once comparable arguments arrive or a tool call finishes/fails,
-      // skipping token-only batches where nothing in the tool trail changed.
       const hasPreviewTarget = Boolean(
         event.type === "tool.updated" || event.type === "tool.started"
           ? event.preview?.path ||
@@ -78,15 +75,8 @@ export function applyHarnessEvents(
   return toolFinished ? reportRunaway(next) : next;
 }
 
-/** The status key the guard owns, so a repeat replaces one line, not many. */
 export const RUNAWAY_STATUS_KEY = "runaway-guard";
 
-/**
- * Say once that the agent may be looping, and say nothing once it stops.
- *
- * It warns rather than interrupts: a heuristic that killed the turn would throw
- * away real work, and a repeated poll is often legitimate.
- */
 function reportRunaway(session: Session): Session {
   const verdict = runawayVerdict(session);
   return applyHarnessEvent(session, {
@@ -102,9 +92,6 @@ export function applyHarnessEvent(
 ): Session {
   switch (event.type) {
     case "session.ended":
-      // The provider process is gone: settle whatever it left streaming so a
-      // crashed or killed run cannot hold the session busy forever. turnState
-      // is owned by the app-level lifecycle fold, not here.
       return stopStreaming(session);
     case "message.delta":
       return patchStreaming(session, "assistant", event.text, true);
@@ -214,9 +201,6 @@ export function applyHarnessEvent(
         } = session;
         return rest;
       }
-      // The legacy view keeps its pre-enrichment meaning — running work only
-      // (resume gating and "waiting for N tasks" read it). Settled history
-      // lives in backgroundTaskInfos alone.
       const running = tasks.filter((task) => task.status === "running");
       const { backgroundTasks: _legacy, ...rest } = session;
       return {
@@ -234,7 +218,6 @@ export function applyHarnessEvent(
         failStreaming({
           ...session,
           usageLimit: session.usageLimit ?? usageLimitFromError(event.message),
-          // Do not drain remaining messages into the same failed connection.
           queueStatus: session.queuedMessages?.length
             ? "paused"
             : session.queueStatus,
@@ -296,8 +279,6 @@ export function applyHarnessEvent(
       }
       return { ...session, rateLimitWarning: event.warning };
     case "interjection":
-      // A visible boundary the user must not miss, so unlike status it never
-      // deduplicates and never reads as turn lifecycle.
       return appendBlock(session, {
         id: crypto.randomUUID(),
         role: "system",
@@ -405,8 +386,6 @@ function upsertTaskList(
   event: Extract<HarnessEvent, { type: "tasks.updated" }>,
 ): Session {
   const key = event.key?.trim() || undefined;
-  // Match the selector's active-turn boundary: steers, internal prompts and
-  // optimistic queue bubbles do not start a new provider turn.
   const lastUser = lastMatchingBlock(session.blocks, (block) =>
     isUserTurnStart(block, session.queuedMessages),
   );
@@ -414,7 +393,6 @@ function upsertTaskList(
     if (block.role !== "tasks") return false;
     if (key) {
       if (block.taskList?.key !== key) return false;
-      // A list from another provider conversation stays as history.
       return (
         !event.providerSessionId ||
         block.taskList?.providerSessionId === event.providerSessionId
@@ -436,8 +414,6 @@ function upsertTaskList(
         : event.items;
 
   if (items.length === 0) {
-    // Empty streaming frames are not authoritative. Only an explicit clear of
-    // an empty snapshot removes the list, even when the event also requests a merge.
     if (existing < 0 || !event.clear || event.items.length > 0) return session;
     return {
       ...session,
@@ -499,8 +475,6 @@ function mergeTaskListItems(
     const current = items[index];
     items[index] = {
       ...(current.id || update.id ? { id: current.id ?? update.id } : {}),
-      // A merge update changes state. Full snapshots remain responsible for
-      // intentional task renames or reordered lists.
       text: current.text,
       status: update.status,
     };
@@ -591,7 +565,6 @@ export function appendUser(
   );
 }
 
-/** Append a follow-up user message during an active turn without sealing streams. */
 export function appendSteerUser(
   session: Session,
   text: string,
@@ -636,12 +609,6 @@ export function stopStreaming(session: Session, endedAt = Date.now()): Session {
   };
 }
 
-/**
- * Approval request ids are live only for the turn that produced them. Once
- * that turn has stopped (or a later turn is about to start), leaving one
- * undecided makes its old Allow/Deny controls and notification actionable
- * even though the harness can no longer receive the response.
- */
 function settlePendingApprovals(session: Session): Session {
   let changed = false;
   const blocks = session.blocks.flatMap((block) => {
@@ -670,11 +637,6 @@ function settlePendingApprovals(session: Session): Session {
   return changed ? { ...session, blocks } : session;
 }
 
-/**
- * A terminal provider failure also settles work whose final tool event was
- * lost with the transport. Leaving those calls `in_progress` hides the real
- * failure behind a neutral completed-turn summary.
- */
 function failStreaming(session: Session): Session {
   const openTools = new Set(
     session.blocks.flatMap((block) => {
@@ -709,12 +671,6 @@ function failStreaming(session: Session): Session {
   };
 }
 
-/**
- * Harnesses without a structured plan event return their plan as the final
- * assistant message. Convert only that final message after the turn has
- * actually ended; progress commentary earlier in the turn must stay normal
- * assistant text.
- */
 export function promoteLastAssistantToPlan(
   session: Session,
   key?: string,
@@ -764,8 +720,6 @@ export function promoteLastAssistantToPlan(
 
 function stopBlockProgress(block: Block): Block {
   let stopped = block.streaming ? { ...block, streaming: false } : block;
-  // A call whose terminal event never arrived was cut off by the stop; a
-  // tool left `in_progress` would spin the activity trail forever.
   const status = stopped.tool?.status?.toLowerCase() ?? "";
   if (
     stopped.tool &&
@@ -821,7 +775,6 @@ function stampTurnDuration(blocks: Block[], endedAt: number): Block[] {
   let lastUser = -1;
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i];
-    // A message sent mid-turn joined it; the turn is timed from its start.
     if (block.role === "user" && block.sentAt != null) continue;
     if (block.role === "user") {
       lastUser = i;
@@ -839,7 +792,6 @@ function stampTurnDuration(blocks: Block[], endedAt: number): Block[] {
   return next;
 }
 
-/** Status pings repeat; keep one row per run instead of stacking identical lines. */
 function appendStatus(session: Session, text: string): Session {
   const trimmed = text.trim();
   if (!trimmed) return session;
@@ -862,7 +814,6 @@ function upsertKeyedStatus(
   const trimmed = text.trim();
   const turnStart = lastMatchingBlock(
     session.blocks,
-    // Mono outbox bubbles and mid-turn follow-ups do not start a new turn.
     (block) =>
       block.role === "user" &&
       (block.sentAt == null || block.startedAt != null) &&
@@ -918,7 +869,6 @@ function appendBlock(session: Session, block: Block): Session {
   };
 }
 
-/** Only ordinary status rows leave an open prose stream intact. */
 function patchStreaming(
   session: Session,
   role: "assistant" | "reasoning",
@@ -938,12 +888,7 @@ function patchStreaming(
   )
     index--;
   const last = session.blocks[index];
-  // A completion closes one provider message. The next delta is a new message
-  // even when no tool or status row landed between them; joining the two can
-  // turn separate Markdown blocks into text such as `commitConnect`.
   if (last?.role === role && last.streaming) {
-    // Fold against the existing text in order: providers can mix tokens and
-    // full snapshots, so concatenating the incoming chunks would duplicate text.
     const nextText =
       typeof input === "string"
         ? joinStreamText(last.text, input)
@@ -1213,20 +1158,10 @@ function fillPreview(
   return undefined;
 }
 
-/**
- * How much of a subagent's trail the parent keeps. A delegated run can be
- * thousands of calls long; the transcript only ever shows a window of it, and
- * an unbounded array would grow the saved session without bound.
- */
 const MAX_AGENT_STEPS = 300;
 
 const MAX_AGENT_STEP_CHARS = 2_000;
 
-/**
- * Mirrors one subagent action onto its parent Agent tool block. Steps merge by
- * provider id, so a call that starts pending and later completes stays one row
- * instead of appearing twice.
- */
 function recordAgentStep(
   session: Session,
   event: Extract<HarnessEvent, { type: "agent.step" }>,
@@ -1237,8 +1172,6 @@ function recordAgentStep(
   if (index < 0) return session;
   const prev = session.blocks[index];
   const text = capAgentStepText(event.text);
-  // A tool step earns a row on its label alone; prose with nothing in it does
-  // not.
   if (!text && event.kind !== "tool") return session;
 
   const run = prev.agentRun;
@@ -1261,8 +1194,6 @@ function recordAgentStep(
     steps[at] = {
       ...existing,
       ...step,
-      // A completion carries the result, not the request: keep the label the
-      // call announced itself with rather than letting the result rename it.
       text: text || existing.text,
       preview: mergeToolPreview(event.preview, existing.preview),
     };
@@ -1408,7 +1339,6 @@ function preferLabel(...parts: (string | undefined)[]): string {
   const compactStrong = strong.filter((part) => compactLabel(part) === part);
   compactStrong.sort((a, b) => b.length - a.length);
   if (compactStrong[0]) return compactStrong[0];
-  // A long command is still more useful than an earlier "Shell" placeholder.
   if (strong[0]) return strong[0];
   const compact = filled.filter((part) => compactLabel(part) === part);
   compact.sort((a, b) => b.length - a.length);

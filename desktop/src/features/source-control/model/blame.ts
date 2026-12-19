@@ -1,6 +1,5 @@
 import { formatRelativeTime } from "../../inbox/model/githubTasks";
 
-/** Mirrors the host's `GitBlameLine`. */
 export type BlameLine = {
   sha: string;
   shortSha: string;

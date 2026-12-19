@@ -125,7 +125,6 @@ describe("due dates", () => {
     expect(toLocalDueDate(now)).toBe("2026-11-07");
     expect(resolveDuePreset("today", now)).toBe("2026-11-07");
     expect(resolveDuePreset("tomorrow", now)).toBe("2026-11-08");
-    // Next Monday: today is Saturday.
     expect(resolveDuePreset("nextWeek", now)).toBe("2026-11-09");
   });
 

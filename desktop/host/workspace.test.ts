@@ -288,7 +288,6 @@ it("stages and unstages a folder subtree without affecting other changes", async
   }
   expect(await readHostFile(root, "src/app.ts")).toBe("after\n");
 
-  // A folder can still appear in the Changes tree after it was deleted on disk.
   await hostGitAction(root, "stage", "src/nested");
   expect(
     (await hostGitIndex(root)).files.find(
@@ -456,7 +455,6 @@ it("supports search modes, paging, brace globs, and regex diagnostics on the hos
     searchHostContent(root, { query: "(", regex: true }),
   ).rejects.toThrow("Invalid regular expression");
 
-  // Non-git folders fall back to the bounded scan with identical semantics.
   const plain = realpathSync.native(
     mkdtempSync(join(tmpdir(), "vibegrid-workspace-search-plain-")),
   );

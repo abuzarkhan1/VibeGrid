@@ -1,4 +1,3 @@
-//! Provider-owned sign-ins. Metadata never contains credentials.
 mod desktop;
 mod identity;
 pub(crate) use desktop::DesktopOverrides;
@@ -23,18 +22,14 @@ use std::{
 
 pub const DEFAULT: &str = "default";
 static CLAUDE_ENTRYPOINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Opt-in: label spawned Claude processes as VibeGrid instead of the default
-/// `sdk-cli`, which is metered at a higher subscription rate
-/// (anthropics/claude-code#97074).
+// EXTERNAL(Claude CLI): Claude Code meters processes labeled with the default sdk-cli
+// entrypoint at a higher subscription rate (anthropics/claude-code#97074).
 pub fn set_claude_entrypoint(on: bool) {
     CLAUDE_ENTRYPOINT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 pub fn claude_entrypoint() -> bool {
     CLAUDE_ENTRYPOINT.load(std::sync::atomic::Ordering::Relaxed)
 }
-/// Providers whose accounts VibeGrid lists. Named profiles require a verified
-/// config/data-dir override (see `profile_env`); the rest offer only the
-/// provider's own default login.
 pub const PROVIDERS: [Kind; 7] = [
     Kind::Claude,
     Kind::Codex,
@@ -45,21 +40,10 @@ pub const PROVIDERS: [Kind; 7] = [
     Kind::Minimax,
 ];
 
-/// The environment variables that scope a provider profile, and the credential
-/// variables cleared so the profile's own login wins over an inherited key.
-///
-/// Verified sources:
-/// - Claude: `CLAUDE_CONFIG_DIR` + `CLAUDE_SECURESTORAGE_CONFIG_DIR` (macOS Keychain).
-/// - Codex: `CODEX_HOME`.
-/// - Grok: `GROK_HOME` (`~/.grok/README.md`, default `~/.grok`; auth in `auth.json`).
-/// - OpenCode: XDG base dirs (`$XDG_DATA_HOME/opencode/auth.json`,
-///   `$XDG_CONFIG_HOME/opencode`, state/cache), as read by the installed CLI.
-///   Each XDG variable points at its own subdirectory of the profile root so
-///   data, config, cache and state cannot collide.
-/// - Kimi Code: `KIMI_CODE_HOME` relocates the data root including OAuth credentials.
-/// - MiniMax Code: `MINIMAX_DATA_DIR` (legacy `MAVIS_DATA_DIR`), auth under `<data>/auth`.
-///   `mcode acp` also reads a BYOK key from `MCODE_PROVIDER_API_KEY`; the older
-///   `MINIMAX_API_KEY` stays cleared for compatibility with existing wrappers.
+// EXTERNAL(Provider CLIs): Documents the external environment variables each provider CLI reads
+// for config/auth isolation (e.g., CLAUDE_CONFIG_DIR, CLAUDE_SECURESTORAGE_CONFIG_DIR for macOS
+// Keychain, CODEX_HOME, GROK_HOME, XDG dirs for OpenCode, KIMI_CODE_HOME,
+// MINIMAX_DATA_DIR/MCODE_PROVIDER_API_KEY).
 pub fn profile_env(kind: Kind) -> Option<(&'static [&'static str], &'static [&'static str])> {
     match kind {
         Kind::Claude => Some((
@@ -92,9 +76,6 @@ pub fn profile_env(kind: Kind) -> Option<(&'static [&'static str], &'static [&'s
         _ => None,
     }
 }
-/// The directory a profile environment variable scopes. Most providers keep
-/// everything in the profile root; OpenCode's XDG variables get separate
-/// subdirectories so its data, config, cache and state stay distinct.
 pub fn profile_env_dir(kind: Kind, name: &str, root: &Path) -> PathBuf {
     let subdir = match (kind, name) {
         (Kind::OpenCode, "XDG_DATA_HOME") => "data",
@@ -131,7 +112,6 @@ pub(crate) fn request_id() -> String {
 #[serde(default)]
 pub struct Profile {
     pub id: String,
-    /// Supplied by the native store, never accepted from persisted settings.
     #[serde(skip)]
     pub root: Option<PathBuf>,
 }
@@ -280,7 +260,6 @@ pub struct Account {
     pub id: String,
     pub provider: String,
     pub label: String,
-    /// Portable terminal command for this profile, when the user chose one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli_alias: Option<String>,
 }
@@ -378,8 +357,6 @@ impl Book {
         }
         Ok(())
     }
-    /// Stores the portable command for a profile. A blank value clears it; the
-    /// default account keeps its provider binary.
     pub fn set_alias(&mut self, kind: Kind, id: &str, alias: Option<&str>) -> Result<(), String> {
         if !supports_profiles(kind) {
             return Err("Provider account profiles are not supported for this provider".into());

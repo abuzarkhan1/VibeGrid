@@ -21,8 +21,6 @@ export function EditorSelectionMenu({
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
-  // A rect captured from CodeMirror is in viewport coordinates. Once the
-  // editor moves, dismiss the action instead of leaving it over stale text.
   useEffect(() => {
     if (!selection) return;
     const dismiss = () => onDismissRef.current();

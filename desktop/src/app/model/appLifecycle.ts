@@ -64,7 +64,6 @@ export { hasInFlightSessions };
 export type BootWorkspace = {
   windowTransfer: WindowTransferPayload | null;
   resumed: ResumedWorkspace | null;
-  /** Sidebar rows listed before first paint, so the rail is not empty. */
   history: SessionSummary[];
   historyCwd: string | null;
 };
@@ -118,10 +117,6 @@ export function setQuitWorkspace(
   };
 }
 
-/**
- * Persist this window for a quit the coordinator has already confirmed.
- * Exiting is `confirm_quit`'s job, once every window has reported ready.
- */
 export async function handleQuitRequested(): Promise<boolean> {
   if (liveWorkspace) {
     liveWorkspace.flush();
@@ -157,15 +152,11 @@ export async function handleQuitRequested(): Promise<boolean> {
   }
 }
 
-/** Each window counts its own live turns; Rust sums them into one decision. */
 export async function reportQuitPoll(id: number): Promise<void> {
   let inFlight = 0;
   let chats: string[] = [];
   if (liveWorkspace) {
     liveWorkspace.flush();
-    // Every running turn, not just the resumable ones `inFlightRefs` keeps:
-    // an Inbox Ask still counts as work nobody agreed to throw away, and so
-    // does a hidden recap turn billed to the session.
     const running = liveWorkspace.sessions().filter(isQuitRiskSession);
     inFlight = running.length;
     chats = running.map((session) => session.title.trim() || "Untitled chat");
@@ -178,14 +169,12 @@ export async function reportQuitPoll(id: number): Promise<void> {
 export type QuitDialogRequest = {
   id: number;
   inFlight: number;
-  /** Running-chat titles from every window, in poll order. */
   chats: string[];
 };
 
 let quitDialogRequest: QuitDialogRequest | null = null;
 const quitDialogListeners = new Set<() => void>();
 
-/** The one quit dialog, shown by whichever window the coordinator picked. */
 export async function askQuitConfirmation(
   id: number,
   inFlight: number,
@@ -198,7 +187,6 @@ export async function askQuitConfirmation(
   }
 }
 
-/** The dialog's answer: quit anyway, or stay. */
 export async function answerQuitConfirmation(
   id: number,
   confirmed: boolean,
@@ -223,15 +211,10 @@ export async function commitQuit(id: number): Promise<void> {
   await invoke("quit_ready", { id, persisted }).catch(() => undefined);
 }
 
-/**
- * A quit that stopped part-way because another window could not save. This
- * window is staying open, so it must go back to persisting on unload.
- */
 export function abortQuit(): void {
   quitting = false;
 }
 
-/** Confirm and stop this window's work without terminating other windows. */
 export async function closeBusyWindow(): Promise<void> {
   if (!liveWorkspace) return;
   liveWorkspace.flush();
@@ -251,7 +234,6 @@ export function loadResumedWorkspace(): Promise<ResumedWorkspace | null> {
   return resumedPromise;
 }
 
-/** Transfer and restore run once; callers share the same promise. */
 export function loadBootWorkspace(): Promise<BootWorkspace> {
   if (!bootPromise) {
     bootPromise = (async () => {
@@ -332,8 +314,6 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
 
   const deletedIds = await hydrateNativeDeletedSessions(ids);
   const wanted = [...ids].filter((id) => !isSessionDeleted(id));
-  // One round trip for the whole workspace; a single bad row still falls back
-  // to reading each chat so one corrupt record cannot hide every tab.
   const sessions = await readSessions(wanted).catch(() =>
     Promise.all(wanted.map((id) => getSession(id).catch(() => null))).then(
       (rows) => rows.filter((row): row is Session => !!row),
@@ -364,8 +344,6 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
   if (workspace) {
     await Promise.all(
       workspace.sessions
-        // Idle transcripts already came from disk. Rewriting every open chat
-        // here serialized/indexed the entire workspace before first paint.
         .filter(
           (session) =>
             interrupted.has(session.id) && shouldPersistSession(session),
@@ -437,9 +415,6 @@ export async function persistQuitState(
 ): Promise<void> {
   const refs = inFlightRefs(sessions, tabs);
   const interrupted = new Set(refs.map((ref) => ref.sessionId));
-  // A quit ends the process, so a swallowed write is work that never comes
-  // back: let it reject and let the caller call the quit off. An unload is a
-  // reload, where best effort is enough and failing loudly helps nobody.
   const write = <T>(pending: Promise<T>): Promise<T | null> =>
     mode === "quit" ? pending : pending.catch(() => null);
 
@@ -466,8 +441,6 @@ export async function persistQuitState(
       ),
     ),
   );
-  // Vite/webview reload must not wipe a restored snapshot: those chats are idle
-  // in this process until Continue runs.
   if (mode === "quit" || refs.length > 0) {
     await write(replaceInFlightSessions(refs));
   }
@@ -568,8 +541,6 @@ export async function reapWindowRuntime(
       (id) => killPty(id),
     ),
   );
-  // Catalog probes, title generators, and usage scrapers are not session
-  // children. Drop them so an unused Pi/Codex probe cannot outlive the window.
   if (includeAllChildren) await killAllChildren().catch(() => undefined);
 }
 

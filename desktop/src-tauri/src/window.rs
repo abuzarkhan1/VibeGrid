@@ -9,9 +9,6 @@ use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewWindowBuilder, Wind
 
 static WINDOW_COUNTER: AtomicU32 = AtomicU32::new(1);
 
-/// The floating quick composer. It is a webview window but not a workspace:
-/// it has no sessions, takes no part in quitting, and is never shown by the
-/// paths that bring workspace windows back.
 pub const QUICK_COMPOSER_LABEL: &str = "quick-composer";
 pub const QUICK_COMPOSER_GIT_LABEL: &str = "quick-composer-git";
 pub const MONO_CHAT_PREFIX: &str = "mono-chat-";
@@ -22,14 +19,8 @@ const QUIT_CONFIRM: &str = "quit_confirm";
 const QUIT_COMMIT: &str = "quit_commit";
 const QUIT_ABORTED: &str = "quit_aborted";
 
-/// A wedged webview must not strand the app. Missing the poll deadline is safe
-/// because silence counts as busy, so it can be short.
 const POLL_TIMEOUT: Duration = Duration::from_secs(2);
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Confirming waits on a person, so this is a backstop rather than a deadline:
-/// a dialog that never arrives, or an answer that never gets back, would
-/// otherwise leave Quit dead for the life of the process. Expiring only abandons
-/// the run, so a later Quit starts a fresh one.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy, PartialEq)]
@@ -39,20 +30,13 @@ enum Stage {
     Committing,
 }
 
-/// One quit at a time, decided in one place. Quit events reach every window, so
-/// letting each answer for itself let an idle window exit the app while a busy
-/// one was still asking - killing agents nobody agreed to stop.
 struct QuitRun {
     id: u32,
     stage: Stage,
-    /// Windows still owing a reply for the current stage.
     pending: HashSet<String>,
-    /// Windows that answered the poll, so their listeners are known to be live.
     replied: HashSet<String>,
     in_flight: u32,
-    /// Running-chat titles reported with the replies, for the quit dialog.
     chats: Vec<String>,
-    /// The window showing the dialog, so its close can abort the quit.
     prompt: Option<String>,
 }
 
@@ -108,9 +92,8 @@ pub fn open_session_window(app: &AppHandle, reveal: bool) -> Result<Window, Stri
     };
     #[cfg(not(target_os = "macos"))]
     let built = build()?;
-    // The command-facing handle is the window itself, not the webview: a
-    // workspace that hosts browser panes has child webviews, and only the
-    // window handle stays resolvable then.
+    // EXTERNAL(Tauri): When a workspace window hosts child webviews (such as browser panes),
+    // only the Window handle remains resolvable rather than WebviewWindow.
     let window = app
         .get_window(built.label())
         .ok_or_else(|| "missing session window".to_string())?;
@@ -130,14 +113,13 @@ pub fn open_session_window(app: &AppHandle, reveal: bool) -> Result<Window, Stri
     Ok(window)
 }
 
-/// Close with a running chat hides the webview so the harness child keeps going.
 #[tauri::command]
 pub fn hide_window(window: Window) -> Result<(), String> {
     window.hide().map_err(|err| err.to_string())
 }
 
-/// Finish an idle close. `destroy` skips CloseRequested so the JS handler
-/// does not loop; `close` would fire it again.
+// EXTERNAL(Tauri): Calling Window::close re-emits CloseRequested and would loop inside a close
+// handler, whereas Window::destroy bypasses it.
 #[tauri::command]
 pub fn destroy_window(window: Window) -> Result<(), String> {
     window.destroy().map_err(|err| err.to_string())
@@ -150,7 +132,6 @@ pub fn is_workspace_window(label: &str) -> bool {
         && !label.starts_with(MONO_CHAT_PREFIX)
 }
 
-/// Every workspace window, sorted by label.
 pub fn workspace_windows(app: &AppHandle) -> Vec<Window> {
     let mut windows: Vec<Window> = app
         .windows()
@@ -168,7 +149,6 @@ fn workspace_labels(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
-/// Dock click / Cmd-click with no visible windows: bring hidden ones back.
 pub fn show_hidden_or_open_new(app: &AppHandle) -> Result<(), String> {
     let windows = workspace_windows(app);
     if windows.is_empty() {
@@ -185,7 +165,8 @@ pub fn show_hidden_or_open_new(app: &AppHandle) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
-/// window-state can restore a window as hidden after a quit-while-hidden.
+// EXTERNAL(tauri-plugin-window-state): tauri-plugin-window-state can restore a window as hidden
+// on launch if the app previously quit while hidden.
 pub fn ensure_launch_window_visible(app: &AppHandle) {
     let windows = workspace_windows(app);
     if windows.is_empty() {
@@ -204,7 +185,6 @@ pub fn allow_exit() -> bool {
     ALLOW_EXIT.load(Ordering::SeqCst)
 }
 
-/// What the coordinator should do once a stage's bookkeeping is settled.
 #[derive(Debug, PartialEq)]
 enum Next {
     Wait,
@@ -213,8 +193,6 @@ enum Next {
     Abort,
 }
 
-/// A quit already under way owns the decision. Starting a second one would
-/// orphan the open dialog: its answer arrives for a run that no longer exists.
 fn begin_run(slot: &mut Option<QuitRun>, id: u32, labels: Vec<String>) -> bool {
     if slot.is_some() {
         return false;
@@ -236,9 +214,6 @@ fn record_reply(
     id: u32,
     label: &str,
     in_flight: u32,
-    // Titles are snapshotted at poll time; a chat that settles between the
-    // poll and the dialog can still appear as running. Informational only —
-    // the resume flow re-reads live session state on the next launch.
     chats: Vec<String>,
 ) -> Next {
     let Some(run) = slot.as_mut() else {
@@ -258,11 +233,6 @@ fn record_reply(
     }
 }
 
-/// Silence counts as busy. A window that never answered may well have a turn
-/// running, and guessing idle is what killed agents in the first place.
-///
-/// Closes once: a final reply and the poll timeout can land together, and
-/// asking twice would send a second dialog that cancels the first.
 fn close_poll(slot: &mut Option<QuitRun>, id: u32) -> Option<u32> {
     let run = slot
         .as_mut()
@@ -319,7 +289,6 @@ fn drop_window(slot: &mut Option<QuitRun>, label: &str) -> Next {
     }
 }
 
-/// Ask every window what it has running, then decide once for all of them.
 pub fn request_quit(app: &AppHandle) {
     let labels = workspace_labels(app);
     if labels.is_empty() {
@@ -331,14 +300,10 @@ pub fn request_quit(app: &AppHandle) {
         resurface_prompt(app);
         return;
     }
-    // One webview tearing down fails the whole emit, and exiting on that would
-    // kill every other window's work without asking. Let the poll time out
-    // instead: silence counts as busy, so the user is still asked.
     let _ = app.emit(QUIT_POLL, id);
     watch_stage(app, id, Stage::Polling, POLL_TIMEOUT);
 }
 
-/// One window's live turn count, counted before anything is killed.
 #[tauri::command]
 pub fn quit_poll_reply(
     app: AppHandle,
@@ -359,8 +324,6 @@ pub fn quit_poll_reply(
     }
 }
 
-/// Bring a parked dialog back into view. The run cannot be restarted, and with
-/// close-to-tray the user cannot close that window to clear it either.
 fn resurface_prompt(app: &AppHandle) {
     let label = {
         let guard = QUIT_RUN.lock().unwrap();
@@ -378,7 +341,6 @@ fn resurface_prompt(app: &AppHandle) {
     let _ = window.set_focus();
 }
 
-/// The answer to the one dialog the whole app gets to show.
 #[tauri::command]
 pub fn quit_decision(app: AppHandle, window: Window, id: u32, confirmed: bool) {
     {
@@ -387,7 +349,6 @@ pub fn quit_decision(app: AppHandle, window: Window, id: u32, confirmed: bool) {
         if run.id != id || run.stage != Stage::Confirming {
             return;
         }
-        // Only the window that was asked gets to answer for everyone.
         if run.prompt.as_deref() != Some(window.label()) {
             return;
         }
@@ -399,13 +360,8 @@ pub fn quit_decision(app: AppHandle, window: Window, id: u32, confirmed: bool) {
     }
 }
 
-/// One window has persisted. The last one out turns the lights off, so a slow
-/// window cannot lose its workspace to a faster window's exit.
 #[tauri::command]
 pub fn quit_ready(app: AppHandle, window: Window, id: u32, persisted: bool) {
-    // A window that could not save its workspace keeps the app open, the way a
-    // failed persist did before the handshake existed. The windows that did
-    // save are staying too, so take them back out of quitting.
     if !persisted {
         clear_run(id);
         let _ = app.emit(QUIT_ABORTED, ());
@@ -417,7 +373,6 @@ pub fn quit_ready(app: AppHandle, window: Window, id: u32, persisted: bool) {
     }
 }
 
-/// A window that closes mid-quit must not be waited on forever.
 pub fn forget_quit_window(app: &AppHandle, label: &str) {
     let (id, next) = {
         let mut guard = QUIT_RUN.lock().unwrap();
@@ -447,8 +402,6 @@ fn start_confirm(app: &AppHandle, id: u32) {
         confirm_quit(app.clone());
         return;
     }
-    // Tray Quit arrives with every window hidden, and a dialog parented to a
-    // hidden window cannot be answered.
     let _ = show_hidden_or_open_new(app);
     let (replied, chats) = {
         let guard = QUIT_RUN.lock().unwrap();
@@ -493,17 +446,10 @@ fn start_commit(app: &AppHandle, id: u32) {
         confirm_quit(app.clone());
         return;
     }
-    // Same here: the windows that did receive it still deserve their save, so
-    // the commit timeout is the backstop rather than exiting on the spot.
     let _ = app.emit(QUIT_COMMIT, id);
     watch_stage(app, id, Stage::Committing, COMMIT_TIMEOUT);
 }
 
-/// Prefer the window the user is looking at; any window beats none.
-///
-/// Only among windows that answered the poll, though: replying proves their
-/// listeners are live. A window still booting would swallow the dialog, and
-/// confirming has nothing to time out on.
 fn prompt_window(app: &AppHandle, replied: &HashSet<String>) -> Option<String> {
     let windows = app.windows();
     let labels = workspace_labels(app);
@@ -536,7 +482,6 @@ fn prompt_window(app: &AppHandle, replied: &HashSet<String>) -> Option<String> {
     pool.first().cloned()
 }
 
-/// Nothing waits forever: a webview that never answers still lets the app quit.
 fn watch_stage(app: &AppHandle, id: u32, stage: Stage, wait: Duration) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -564,16 +509,16 @@ fn clear_run(id: u32) {
     }
 }
 
-/// Persist already happened in JS. Show windows so window-state doesn't save hidden.
+// EXTERNAL(tauri-plugin-window-state): Windows must be shown before quitting so
+// tauri-plugin-window-state does not persist them as hidden for the next launch.
 pub fn confirm_quit(app: AppHandle) {
     *QUIT_RUN.lock().unwrap() = None;
     ALLOW_EXIT.store(true, Ordering::SeqCst);
     for window in workspace_windows(&app) {
         let _ = window.show();
     }
-    // Belt and braces. `RunEvent::Exit` reaps too, and it also runs before the
-    // process is gone, but a macOS terminate that skips the run loop would not
-    // reach it — and `kill_all`'s SIGKILL wait only works while we're alive.
+    // EXTERNAL(macOS / Tauri): A macOS terminate path that skips the run loop will not reach
+    // Tauri's RunEvent::Exit, requiring explicit child reaping before exit.
     if let Some(host) = app.try_state::<crate::harness::HarnessHost>() {
         host.kill_all();
     }
@@ -587,9 +532,8 @@ pub fn confirm_quit(app: AppHandle) {
 mod tests {
     use super::*;
 
-    /// Tauri's `WebviewWindow` command argument fails its downcast once the
-    /// calling window hosts a child webview — which every workspace does while
-    /// a browser pane is open. `Window` is the same handle without that check.
+    // EXTERNAL(Tauri): Tauri's WebviewWindow command argument fails its downcast once a window
+    // hosts child webviews, so commands must accept Window instead.
     #[test]
     fn commands_ask_for_a_window_not_a_webview_window() {
         fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -691,7 +635,6 @@ mod tests {
     fn a_window_that_never_answers_counts_as_busy() {
         let mut slot = polling(&["main", "window-2"]);
         record_reply(&mut slot, 1, "main", 0, vec![]);
-        // The poll timed out with window-2 still owing an answer.
         assert_eq!(close_poll(&mut slot, 1), Some(1));
     }
 
@@ -722,8 +665,6 @@ mod tests {
     fn only_windows_that_answered_are_offered_the_dialog() {
         let mut slot = polling(&["main", "window-2"]);
         record_reply(&mut slot, 1, "window-2", 1, vec![]);
-        // main never answered, so it is still booting or wedged: asking it
-        // would leave the dialog unshown and the quit with nothing to await.
         let replied = slot.as_ref().map(|run| run.replied.clone());
         assert_eq!(replied, Some(HashSet::from(["window-2".to_string()])));
     }

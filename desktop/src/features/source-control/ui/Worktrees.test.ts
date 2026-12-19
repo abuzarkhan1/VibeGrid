@@ -612,8 +612,6 @@ it("uses the shared project picker without leaking late worktree responses", asy
   expect(picker.parentElement?.className).not.toContain("flex-1");
   expect(picker.className.split(/\s+/)).not.toContain("w-full");
   expect(picker.className).toContain("h-7.5");
-  // The switcher draws a project dot rather than a second glyph, so the only
-  // svg left is its chevron.
   expect(picker.querySelector("[data-project-dot]")).not.toBeNull();
   expect(picker.querySelectorAll("svg").length).toBeGreaterThanOrEqual(1);
   const create = button("Create worktree");

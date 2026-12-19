@@ -1,6 +1,3 @@
-//! Native metadata lives separately from the desktop schema. Updating one key
-//! must not clone, serialize and fsync every cached app result under the Store
-//! mutex. SQLite commits only the changed key and retains durable receipts.
 use super::{parse, sql};
 use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::{collections::BTreeMap, path::Path};
@@ -29,7 +26,6 @@ pub(super) fn open(
         return Ok((legacy(&old_path)?, None));
     }
     if !read_only {
-        // Match the old metadata file's permissions before storing any values.
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -55,14 +51,11 @@ pub(super) fn open(
         return Err(format!("Unsupported native settings version: {version}"));
     }
     if read_only && version == 0 {
-        // An interrupted initial import has not replaced the legacy snapshot.
         return Ok((legacy(&old_path)?, None));
     }
     if !read_only {
         sql(conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;"))?;
         if version == 0 {
-            // Another native window may have finished the import while this
-            // connection waited. Acquire the writer before checking its marker.
             let tx = sql(Transaction::new_unchecked(
                 &conn,
                 TransactionBehavior::Immediate,
@@ -80,8 +73,6 @@ pub(super) fn open(
                         sql(insert.execute(params![key, value]))?;
                     }
                 }
-                // The marker and all imported keys commit together. Keep the old
-                // file untouched as a backup, but never re-import stale values.
                 sql(tx.execute_batch("PRAGMA user_version=1;"))?;
                 sql(tx.commit())?;
                 return Ok((values, Some(conn)));
@@ -106,7 +97,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vibegrid.db");
         drop(Store::open_vibegrid(&path).unwrap());
-        // Exercise a legacy installation, before the sidecar existed.
         std::fs::remove_file(dir.path().join("vibegrid.db.gpui.sqlite3")).unwrap();
         let old = dir.path().join("vibegrid.db.gpui.json");
         let receipt = "large result".repeat(100_000);

@@ -104,7 +104,6 @@ describe("UsageAttributionPanel", () => {
     expect(container.textContent).toContain("session-");
     expect(container.textContent).toContain("claude-3-7-sonnet");
 
-    // Click on a session
     const firstSession = container.querySelector(".group");
     expect(firstSession).not.toBeNull();
     await act(async () => {
@@ -112,7 +111,6 @@ describe("UsageAttributionPanel", () => {
     });
     expect(onSelectSession).toHaveBeenCalled();
 
-    // Switch to Models tab
     const modelsBtn = Array.from(container.querySelectorAll("button")).find(
       (b) => b.textContent?.trim() === "Models",
     );
@@ -122,14 +120,12 @@ describe("UsageAttributionPanel", () => {
     expect(container.textContent).toContain("anthropic");
     expect(container.textContent).toContain("75 tok/s");
 
-    // Click on a model
     const firstModel = container.querySelector(".group");
     await act(async () => {
       firstModel?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(onSelectModel).toHaveBeenCalled();
 
-    // Switch to Projects tab
     const projectsBtn = Array.from(container.querySelectorAll("button")).find(
       (b) => b.textContent?.trim() === "Projects",
     );
@@ -159,7 +155,6 @@ describe("UsageAttributionPanel", () => {
       sortSelect!.dispatchEvent(new Event("change", { bubbles: true }));
     });
 
-    // When sorted by latency, session-xyz with 85s should be first
     const sessionNames = Array.from(container.querySelectorAll(".font-mono.font-medium")).map(
       (el) => el.textContent,
     );

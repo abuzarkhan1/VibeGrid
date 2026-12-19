@@ -1,7 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Block, Session } from "../sessions/model/session";
 
-/** Extend this union when a renderer and storage support for a new kind exist. */
 export type ArtifactKind = "document" | "html";
 export const ARTIFACT_KINDS: readonly ArtifactKind[] = ["document", "html"];
 export type Artifact = {
@@ -30,7 +29,6 @@ export function artifactLabel(kind: ArtifactKind): string {
   }
 }
 
-/** Where the app's own scheme serves an `html` artifact to its sandboxed frame. */
 export function htmlArtifactUrl(id: string): string {
   return convertFileSrc(id, "vibegridartifact");
 }
@@ -58,7 +56,6 @@ export function artifactCards(blocks: readonly Block[]): ArtifactCard[] {
   return [...cards.values()];
 }
 
-/** Retries and edits update the existing reference instead of adding a card. */
 export function recordArtifactCard(
   session: Session,
   turnId: string,
@@ -82,7 +79,6 @@ export function recordArtifactCard(
   };
 }
 
-/** Preserve other cards and the reply, and leave untouched sessions intact. */
 export function removeArtifactCard(session: Session, id: string): Session {
   let changed = false;
   const blocks = session.blocks.map((block) => {

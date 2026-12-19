@@ -97,6 +97,8 @@ jobs:
           npm-ci: 'true'
       - run: npm run check:web
       - run: npm run build:web
+      - name: Verify release bundle excludes Design Canvas
+        run: npm run verify:release-bundle
       - run: npm run test:host
 
   browser:
@@ -129,6 +131,9 @@ jobs:
       TAURI_CONFIG: '{"bundle":{"externalBin":[]}}'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
+      # The probe exercises the hidden canvas render worker, so this job builds
+      # the web bundle and Rust with Design Canvas included.
+      VIBEGRID_INCLUDE_CANVAS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,6 +183,8 @@ jobs:
           npm-ci: 'false'
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Clippy with Design Canvas compiled out
+        run: VIBEGRID_INCLUDE_CANVAS=0 cargo clippy --locked --workspace --all-targets -- -D warnings
 
   test:
     name: Rust tests (${{ matrix.os }})
@@ -254,6 +261,8 @@ jobs:
     env:
       VIBEGRID_TELEMETRY_URL: ${{ vars.VIBEGRID_TELEMETRY_URL || 'https://collector.thevibegrid.com/api/telemetry' }}
       VIBEGRID_FEEDBACK_ENDPOINT: ${{ vars.VIBEGRID_FEEDBACK_ENDPOINT || 'https://collector.thevibegrid.com/api/feedback' }}
+      # Release packages ship without Design Canvas.
+      VIBEGRID_INCLUDE_CANVAS: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -331,6 +340,8 @@ jobs:
     env:
       VIBEGRID_TELEMETRY_URL: ${{ vars.VIBEGRID_TELEMETRY_URL || 'https://collector.thevibegrid.com/api/telemetry' }}
       VIBEGRID_FEEDBACK_ENDPOINT: ${{ vars.VIBEGRID_FEEDBACK_ENDPOINT || 'https://collector.thevibegrid.com/api/feedback' }}
+      # Release packages ship without Design Canvas.
+      VIBEGRID_INCLUDE_CANVAS: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -84,7 +84,6 @@ test("nudges frames with arrow keys and undoes/redoes from keyboard and toolbar"
   await page.keyboard.press("Shift+ArrowLeft");
   await expect.poll(async () => (await frameState(page)).x).toBe(33);
 
-  // Undo/redo through the keyboard.
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await frameState(page)).x).toBe(41);
   await page.keyboard.press("Control+z");
@@ -94,7 +93,6 @@ test("nudges frames with arrow keys and undoes/redoes from keyboard and toolbar"
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await frameState(page)).y).toBe(40);
 
-  // Undo/redo through the toolbar buttons.
   await expect(page.locator("[data-canvas-undo]")).toBeEnabled();
   await page.locator("[data-canvas-undo]").click();
   await expect.poll(async () => (await frameState(page)).x).toBe(40);
@@ -151,7 +149,6 @@ test("switches tools with letter shortcuts and cancels with Escape", async ({ pa
   await page.keyboard.press("v");
   await expect(tool("select")).toHaveAttribute("aria-pressed", "true");
 
-  // Escape cancels the active tool and clears the selection.
   await page.keyboard.press("r");
   await expect(tool("rect")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
@@ -166,8 +163,6 @@ test("zooms with shortcuts and the zoom field while ignoring shortcuts in inputs
   page,
 }) => {
   await openEditor(page);
-  // Fit-all depends on the viewport width; close the inspector column so the
-  // fixture frames fit at 100%.
   await page.locator("[data-canvas-inspector-toggle]").click();
   await focusViewport(page);
   const field = page.locator("[data-canvas-zoom-field]");
@@ -190,7 +185,6 @@ test("zooms with shortcuts and the zoom field while ignoring shortcuts in inputs
   await expect(field).toHaveValue("50%");
   await expect.poll(worldTransform).toContain("scale(0.5)");
 
-  // Zoom-to-fit and zoom-100 via keyboard.
   await focusViewport(page);
   await page.keyboard.press("Shift+Digit1");
   await expect(field).toHaveValue("100%");
@@ -199,7 +193,6 @@ test("zooms with shortcuts and the zoom field while ignoring shortcuts in inputs
   await page.keyboard.press("Control+0");
   await expect(field).toHaveValue("100%");
 
-  // Typing in the title input never triggers canvas shortcuts.
   await selectFrameOne(page);
   await focusViewport(page);
   await page.keyboard.press("ArrowRight");
@@ -217,7 +210,6 @@ test("zooms with shortcuts and the zoom field while ignoring shortcuts in inputs
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await frameState(page)).x).toBe(40);
 
-  // Typing in the zoom field never triggers canvas shortcuts either.
   await field.click();
   await page.keyboard.press("r");
   await expect(page.locator('[data-canvas-tool="rect"]')).toHaveAttribute(
@@ -239,8 +231,6 @@ test("edits text inline on double-click, commits with a shortcut and undoes", as
   await expect(editor).toHaveValue("Fixture title");
   await expect(editor).toHaveAttribute("data-canvas-text-layer", "title-text");
 
-  // Shortcuts are ignored while the inline editor is focused: letters type
-  // text and Delete does not remove the layer.
   await page.keyboard.press("r");
   await expect(editor).toHaveValue("Fixture titler");
   await expect(page.locator('[data-canvas-tool="select"]')).toHaveAttribute(
@@ -262,12 +252,10 @@ test("edits text inline on double-click, commits with a shortcut and undoes", as
     { op: "set_text", layerId: "title-text", text: "Updated title" },
   ]);
 
-  // Undo restores the original text.
   await focusViewport(page);
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await frameState(page)).text).toBe("Fixture title");
 
-  // Escape cancels without writing.
   await page.mouse.dblclick(center.x, center.y);
   await expect(editor).toHaveValue("Fixture title");
   await editor.fill("Discarded");
@@ -291,7 +279,6 @@ test("frames a selection, toggles flex layout and adjusts text with keys", async
   await openEditor(page);
   const menu = page.locator("[data-canvas-context-menu]");
 
-  // Frame selection: Shift+F moves the selected layer into a new frame.
   const center = await titleCenter(page);
   await page.mouse.click(center.x, center.y);
   await expect(page.locator('[data-canvas-layer-row="title"]')).toHaveAttribute(
@@ -316,7 +303,6 @@ test("frames a selection, toggles flex layout and adjusts text with keys", async
   await page.keyboard.press("Control+z");
   await expect.poll(() => frameCount(page)).toBe(2);
 
-  // Add flex / remove flex on the card container.
   await page.locator('[data-canvas-layer-row="card"]').click();
   await focusViewport(page);
   await page.keyboard.press("Shift+A");
@@ -344,7 +330,6 @@ test("frames a selection, toggles flex layout and adjusts text with keys", async
     )
     .not.toContain("display: flex");
 
-  // Wrap in flex (Mod+Alt+G) on the title layer.
   const titleAgain = await titleCenter(page);
   await page.mouse.click(titleAgain.x, titleAgain.y);
   await focusViewport(page);
@@ -367,7 +352,6 @@ test("frames a selection, toggles flex layout and adjusts text with keys", async
     .toContain("display: flex");
   await page.keyboard.press("Control+z");
 
-  // Text keys: bold, align left and font size step on the selected text block.
   const titleForText = await titleCenter(page);
   await page.mouse.click(titleForText.x, titleForText.y);
   await focusViewport(page);
@@ -410,7 +394,6 @@ test("frames a selection, toggles flex layout and adjusts text with keys", async
     )
     .toContain("font-size: 17px");
 
-  // The context menu exposes nested Paste and Copy as submenus.
   const rightClick = await titleCenter(page);
   await page.mouse.click(rightClick.x, rightClick.y, { button: "right" });
   await expect(menu).toBeVisible();
@@ -428,7 +411,6 @@ test("opens a context menu for layers, frames and empty canvas", async ({ page }
   await openEditor(page);
   const menu = page.locator("[data-canvas-context-menu]");
 
-  // Right-clicking a layer selects it and offers layer actions.
   const center = await titleCenter(page);
   await page.mouse.click(center.x, center.y, { button: "right" });
   await expect(menu).toBeVisible();
@@ -450,8 +432,6 @@ test("opens a context menu for layers, frames and empty canvas", async ({ page }
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
 
-  // Right-clicking a frame offers frame actions; shortcuts stay disabled
-  // while the menu is open.
   const box = await page.locator('[data-canvas-frame-view="frame-1"]').boundingBox();
   if (!box) throw new Error("missing frame-1");
   const frameCorner = { x: box.x + box.width - 12, y: box.y + box.height - 12 };
@@ -464,7 +444,6 @@ test("opens a context menu for layers, frames and empty canvas", async ({ page }
   await menu.locator('[data-canvas-context-action="delete"]').click();
   await expect.poll(() => frameCount(page)).toBe(1);
 
-  // Right-clicking empty canvas offers canvas actions.
   const viewport = await page.locator("[data-canvas-viewport]").boundingBox();
   if (!viewport) throw new Error("missing viewport");
   await page.mouse.click(viewport.x + viewport.width - 40, viewport.y + 400, {

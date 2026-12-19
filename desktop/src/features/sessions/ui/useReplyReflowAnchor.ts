@@ -8,7 +8,6 @@ type Anchor = {
   top: number;
 };
 
-/** Keep the reader's character in view through file reflow and reply completion. */
 export function useReplyReflowAnchor(
   scroller: HTMLDivElement | null,
   visible: boolean,
@@ -16,8 +15,6 @@ export function useReplyReflowAnchor(
   remember: (element: HTMLElement) => void,
   adjustments: RefObject<number | undefined>,
 ) {
-  // The cached transcript can detach while hidden, and its width or reply can
-  // change before it returns. Keep the character as well as the scroll offset.
   const retained = useRef<Anchor | undefined>(undefined);
   useLayoutEffect(() => {
     if (!visible || !scroller) return;
@@ -26,9 +23,6 @@ export function useReplyReflowAnchor(
     let frame = 0;
     let settleFrame = 0;
     let reflowUntil = 0;
-    // The activation effect restores the cached native offset before this
-    // hook runs. Its queued scroll event must not replace the retained glyph
-    // before the first resize delivery can restore that glyph's position.
     let adjustedTop: number | undefined = scroller.scrollTop;
     let measuredTop = scroller.scrollTop;
     let manualUntil = 0;
@@ -39,11 +33,8 @@ export function useReplyReflowAnchor(
         anchor = undefined;
         return;
       }
-      // A pending width change must use the position from before reflow.
       if (!scroller.isConnected || scroller.clientWidth !== width) return;
       const viewport = scroller.getBoundingClientRect();
-      // A point can fall between list items or paragraphs. Try the next
-      // nearby line before giving up on a reader's visible text.
       for (const offsetY of [32, 48, 64]) {
         for (const fraction of [0.25, 0.5, 0.75]) {
           const range = document.caretRangeFromPoint?.(
@@ -58,9 +49,9 @@ export function useReplyReflowAnchor(
           );
           if (!message || !scroller.contains(message) || !node.length) continue;
           const offset = Math.min(range.startOffset, node.length - 1);
-          // A space can have a rectangle now and collapse after wrapping.
-          // Bookmark a painted character, or a later zero rectangle can send
-          // the transcript scrolling repeatedly toward the wrong position.
+          // EXTERNAL(DOM / CSS): Whitespace characters can have a bounding rect before CSS line
+          // wrapping and collapse to a zero rect afterward, causing Range-based scroll
+          // anchoring to jump to the wrong position.
           if (/\s/.test(node.data[offset])) continue;
           range.setStart(node, offset);
           range.setEnd(node, offset + 1);
@@ -99,9 +90,6 @@ export function useReplyReflowAnchor(
       }
       adjustedTop = undefined;
       const now = performance.now();
-      // Starting a pane slide can briefly clamp the native offset before
-      // resize observers see its animated width. Keep the saved character
-      // unless input identifies this scroll as the reader's own movement.
       if (
         anchor &&
         (settleFrame || now < reflowUntil || layoutTransitionActive()) &&
@@ -111,22 +99,13 @@ export function useReplyReflowAnchor(
       )
         return;
       if (draggingScroll || waitingForScroll || now < manualUntil) {
-        // Momentum can outlast the wheel event that began it. Keep the
-        // gesture active until scrolling itself has been quiet, otherwise
-        // completion restores a character from partway through that scroll.
         manualUntil = now + 180;
         waitingForScroll = false;
       }
-      // A handoff from eased motion can precede the native wheel movement by
-      // more than one quiet window. Every unacknowledged scroll refreshes the
-      // bookmark, while explicit layout corrections retain its character.
       schedule();
     };
     const manualScroll = () => {
       manualUntil = performance.now() + 180;
-      // The first native scroll can arrive after the wheel's quiet window.
-      // Keep that input pending without treating later layout corrections as
-      // a new gesture once the input has settled.
       waitingForScroll = true;
       schedule();
     };
@@ -155,9 +134,6 @@ export function useReplyReflowAnchor(
     };
     const restoreCharacter = () => {
       if (!following.current && anchor?.message.isConnected) {
-        // Markdown can merge text into a surviving node during word-fade
-        // cleanup. Resolve the saved character even if that node stayed
-        // connected: its former offset may now point at different text.
         let offset = anchor.character;
         const walker = document.createTreeWalker(
           anchor.message,
@@ -191,10 +167,7 @@ export function useReplyReflowAnchor(
       if (!next || !scroller.isConnected) return;
       const reflow = next !== width;
       if (reflow && anchor) {
-        // Scroll events can trail the last frame of an editor slide.
         reflowUntil = performance.now() + 180;
-        // A wheel's pending capture must not choose a different character
-        // after the divider has already changed the line wrapping.
         manualUntil = 0;
         waitingForScroll = false;
         if (frame) cancelAnimationFrame(frame);
@@ -207,16 +180,15 @@ export function useReplyReflowAnchor(
           Math.abs(scroller.scrollTop - adjustments.current) > 0.5) &&
         Math.abs(scroller.scrollTop - measuredTop) > 0.5
       ) {
-        // Only an offset change belongs to the gesture. Streaming can reflow
-        // after the reader stops, while the input's quiet window is still open.
         capture();
         width = next;
         return;
       }
       restoreCharacter();
       if (reflow && anchor && !following.current && !settleFrame) {
-        // WebKit can clamp the native scroll position *after* resize delivery.
-        // Recheck once after layout, unless the reader has taken control.
+        // EXTERNAL(WebKit): WebKit can clamp an element's scrollTop after ResizeObserver
+        // delivery, requiring a post-layout requestAnimationFrame recheck to restore the
+        // anchored character.
         settleFrame = requestAnimationFrame(() => {
           settleFrame = 0;
           if (
@@ -227,25 +199,16 @@ export function useReplyReflowAnchor(
             performance.now() < manualUntil
           )
             return;
-          // Line wrapping can change even when the scroll offset does not.
           restoreCharacter();
           measuredTop = scroller.scrollTop;
         });
       }
       width = next;
       measuredTop = scroller.scrollTop;
-      // Other transcript observers can also adjust the offset in this resize
-      // delivery. Their queued scroll event must preserve the same character
-      // through subsequent reflows, even when our own shift was zero.
       adjustedTop = scroller.scrollTop;
-      // Keep this character for the whole drag. Picking another word at the
-      // same x coordinate after each reflow would gradually drift by lines.
       if (!anchor) capture();
     });
     resize.observe(scroller);
-    // Completion can remove a status row inside the reply's own turn. The
-    // whole-turn observer only corrects turns above the reader, so retain the
-    // character here even when the viewport width itself has not changed.
     if (scroller.firstElementChild) resize.observe(scroller.firstElementChild);
     scroller.addEventListener("scroll", onScroll, { passive: true });
     scroller.addEventListener("wheel", onWheel, { passive: true });

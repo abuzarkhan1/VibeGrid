@@ -28,7 +28,6 @@ function action(overrides: Partial<ProjectAction> = {}): ProjectAction {
 describe("projectActions", () => {
   beforeEach(() => {
     window.localStorage.clear();
-    // Drop the module snapshot cache so each test reads fresh storage.
     window.dispatchEvent(new Event("vibegrid:project-actions-changed"));
   });
 

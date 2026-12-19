@@ -11,8 +11,6 @@ const mock = vi.hoisted(() => {
     exits,
     sent: [] as { thread: string; id?: number; method?: string; params?: Record<string, unknown>; result?: unknown }[],
     spawn: vi.fn(async () => undefined),
-    // killChild unwatches in the real bridge; mirror that so a killed
-    // generation can never deliver output again.
     kill: vi.fn(async (id: string) => {
       listeners.delete(id);
       exits.delete(id);
@@ -113,7 +111,6 @@ vi.mock("../../../platform/tauri/browser", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../platform/tauri/browser")>()),
   browserMcpServer: browserMcp.descriptor,
 }));
-
 
 const kimi = await import("./kimi/kimi");
 const commandcode = await import("./commandcode/commandcode");
@@ -411,7 +408,6 @@ describe.each([
       );
       await provider.stop(sessionId);
 
-      // Another account starts a fresh provider session, never the old one.
       mock.spawn.mockClear();
       mock.sent.length = 0;
       await provider.send({ ...input, providerAccountId: "account-personal" });
@@ -435,7 +431,6 @@ describe.each([
       ).toBe(true);
       await provider.stop(sessionId);
 
-      // A bound provider session resumes under the account it belongs to.
       provider.bind(sessionId, "provider-session", "/repo", "account-work");
       mock.sent.length = 0;
       await provider.send({ ...input, providerAccountId: "account-work" });
@@ -445,7 +440,6 @@ describe.each([
       ).toMatchObject({ sessionId: "provider-session" });
       await provider.stop(sessionId);
 
-      // The same binding is ignored under a different account.
       provider.bind(sessionId, "provider-session", "/repo", "account-work");
       mock.sent.length = 0;
       await provider.send({ ...input, providerAccountId: "account-personal" });

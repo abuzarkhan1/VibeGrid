@@ -16,8 +16,6 @@ import {
 import type { TodoDraft } from "../../src/features/todos/model/todoStore";
 import "../../src/styles/index.css";
 
-// Exercise the real workspace and its shortcut handler. Native services are
-// isolated so this benchmark never launches agents or touches saved sessions.
 const commands = new Set<string>();
 const commandCalls: [string, Record<string, unknown>][] = [];
 const params = new URLSearchParams(location.search);
@@ -434,8 +432,6 @@ const fixtureInvoke = async (
         monthly: { status: "ok", percent: 10 },
       }),
     };
-  // Rail and search specs seed history through these keys; benchmarks leave
-  // them empty and see the live sessions alone.
   if (command === "session_list_general") {
     return JSON.parse(localStorage.getItem("vibegrid.fixtureGeneralSessions") ?? "[]");
   }
@@ -480,8 +476,6 @@ const fixtureInvoke = async (
     command === "cancel_project_search"
   )
     return;
-  // Dock panes: the shell and the native browser are Rust-owned in the app.
-  // The browser fixture only needs their React side to mount cleanly.
   if (command === "pty_status") return { foreground: null };
   if (command.startsWith("pty_")) return;
   if (command === "browser_navigate" || command === "browser_open_external")
@@ -638,8 +632,8 @@ Object.assign(window, {
       ),
     ),
 });
-// Tauri's native IPC properties are read-only. The benchmark build aliases
-// the public invoke import; browser-only tests install a normal mock bridge.
+// EXTERNAL(Tauri): Tauri attaches read-only native IPC properties on window, preventing runtime
+// Object.assign replacement when the native bridge is present.
 if (!nativeInvoke)
   Object.assign(window, {
     __TAURI_EVENT_PLUGIN_INTERNALS__: {
@@ -795,8 +789,6 @@ if (params.has("boot")) {
   );
 }
 
-// Drive the same queue, reducer and per-session subscriptions as provider output.
-// A disposable new/closed tab first captures the real workspace store.
 const { HarnessEventQueue } = await import("../../src/app/model/harnessFlush");
 const { applyHarnessEvents } = await import("../../src/integrations/harness");
 const { noteStreamApplied } =
@@ -825,9 +817,6 @@ const queue = new HarnessEventQueue(foreground, (batches) => {
     ),
   );
 });
-// App flushes its real provider queue in a layout effect on activation. This
-// synthetic queue must follow that boundary too, rather than leave the newly
-// visible session waiting for its old 250ms background timer.
 const activationObserver = new MutationObserver((records) => {
   if (
     records.some((record) =>
@@ -899,7 +888,6 @@ const finishStreams = () => {
     queue.enqueue(session.id, { type: "session.ended", code: 0 });
   }
   queue.flush();
-  // The real host clears busy in its exit callback after applying final output.
   store?.update((current) =>
     current.map((session) =>
       sessions.some((entry) => entry.id === session.id)
@@ -967,8 +955,6 @@ Object.assign(window, {
   readerAnchorTop,
 });
 if (nativeInvoke) {
-  // Native automation can finish a run before inspecting its accessibility
-  // tree. Inspecting a continuously changing tree can itself stall the test.
   const actions = [
     beginStreams,
     finishStreams,

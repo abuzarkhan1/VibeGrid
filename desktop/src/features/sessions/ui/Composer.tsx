@@ -195,7 +195,7 @@ import {
   ORCHESTRATOR_COMMAND,
 } from "../model/orchestratorCommand";
 import { consumeDraftCommand, DRAFT_COMMAND } from "../model/draftCommand";
-import { DESIGN_COMMAND } from "../../canvas/model/designCommand";
+import { DESIGN_COMMAND } from "../../canvas/model/designSkill";
 import {
   leadingModeCommand,
   MODE_COMMAND_INDENT,
@@ -276,7 +276,6 @@ import { usePromptEnhance } from "./usePromptEnhance";
 type Props = {
   enabled?: boolean;
   focused: boolean;
-  /** Bump to force a refocus even when `focused` was already true (e.g. window regains OS focus). */
   focusToken?: number;
   shell?: boolean;
   compact?: boolean;
@@ -296,7 +295,6 @@ type Props = {
   hideProjectPicker?: boolean;
   hideBranchPicker?: boolean;
   hideTopBar?: boolean;
-  /** Keeps local file mentions, skills, and app modes off for host sessions. */
   remoteSession?: boolean;
   remoteFeatures?: { attachments: boolean; plan: boolean; draft: boolean };
   context?: ContextUsage;
@@ -308,28 +306,20 @@ type Props = {
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;
   question?: UserQuestionPrompt;
-  /** "local" when another pane owns the keyboard, so one keypress cannot answer two panes. */
   questionShortcuts?: "global" | "local";
-  /** Ghost text the empty composer can take with Tab or Right Arrow. */
   prediction?: string | null;
   onPredictionAccepted?: () => void;
-  /** The suggestion was dismissed (Escape, or typing over it) and must not show again. */
   onPredictionDismissed?: () => void;
-  /** Fires when the ghost could show or stop showing, so the owner can gate requests. */
   onPredictionVisibilityChange?: (visible: boolean) => void;
-  /** The live prediction the accept keys check at key time, past any stale render. */
   readPrediction?: () => VisibleComposerPrediction | null;
-  /** The store entry for a prediction key, so acceptance never trusts render state. */
   readPredictionEntry?: (key: string) => ComposerPredictionEntry | undefined;
   busy?: boolean;
-  /** Allow typed text to replace Stop with Send while a turn is running. */
   allowBusySubmit?: boolean;
   editLastTurnSupported?: boolean;
   lastTurnRecall?: LastTurnRecall | null;
   queuedMessages?: QueuedMessage[];
   queueStatus?: MessageQueueStatus;
   usageLimit?: UsageLimit;
-  /** The provider reports the account nearing its limit; the provider clears it. */
   rateLimitWarning?: RateLimitWarning;
   hotkeys?: boolean;
   onFocus: () => void;
@@ -358,7 +348,6 @@ type Props = {
     attachments: Attachment[],
     options?: ComposerTurnOptions,
   ) => boolean | void | Promise<boolean | void>;
-  /** `draft` opens the side question with the text unsent, for a typed `/btw `. */
   onBtwCommand?: (
     text: string,
     options?: { draft?: boolean },
@@ -379,16 +368,12 @@ type Props = {
   onMoveQueuedMessage?: (messageId: string, direction: -1 | 1) => void;
   queueSendingId?: string;
   queueWaitingForApproval?: boolean;
-  /** Resume the interrupted turn (hidden provider-only continuation). */
   onResume?: () => void;
-  /** The session currently offers a composer resume (pure predicate result). */
   resumeOffered?: boolean;
-  /** The latest turn failed: show the banner's Continue task affordance. */
   failedTurn?: boolean;
   onUsageLimitResume?: () => void;
   onUsageLimitResumeAtReset?: (enabled: boolean) => void;
   onUsageLimitDismiss?: () => void;
-  /** Continue this session under another account of its provider. */
   onUsageLimitAccountChange?: (accountId: string) => void;
   providerAccountId?: string;
   onOpenFile?: (path: string) => void;
@@ -551,7 +536,6 @@ export function Composer({
     if (next.value === field.value) return;
     field.value = next.value;
     field.setSelectionRange(next.caret, next.caret);
-    // The textarea owns its draft through onInput; let React see the edit.
     field.dispatchEvent(new Event("input", { bubbles: true }));
   }, []);
   const dictation = useDictation(insertDictation);
@@ -577,19 +561,15 @@ export function Composer({
   const consumedQuoteId = useRef<number | null>(null);
   const draftRevisionRef = useRef(0);
   const draftResetTokenRef = useRef(draftResetToken);
-  /** Bumped when the draft is cleared, so a late file read cannot land on the next one. */
   const pasteGenerationRef = useRef(0);
-  /** Pasted and dropped files still reading when Send is pressed. */
   const pasteFlightRef = useRef<Promise<void> | null>(null);
   const submitLockRef = useRef(false);
   const positionedInitialDraft = useRef(false);
   const slashRef = useRef<SlashToken | null>(null);
   const mentionRef = useRef<MentionToken | null>(null);
   const [draft, setDraft] = useState(initialDraft ?? "");
-  // React rewrites a textarea's text node whenever defaultValue changes, and
-  // WebKit then resets the field, committing any IME composition. Parents
-  // re-render with the latest draft (remote sessions on every poll), so keep
-  // the mount-time value; the effect below applies later changes.
+  // EXTERNAL(WebKit): When React updates a textarea's `defaultValue`, it rewrites the text node
+  // and causes WebKit to reset the field and prematurely commit active IME compositions.
   const [mountDraft] = useState(initialDraft);
   const { branches: draftBranches } = useProjectBranchesState(
     executionCwd,
@@ -622,10 +602,6 @@ export function Composer({
       !!noteCard ||
       !!handoffCard,
   );
-  // A pending question owns the composer area. While the draft is empty the
-  // full composer collapses to one pill and the card is the only input; a
-  // typed or attached draft expands the composer again. The body stays mounted
-  // (hidden), so its draft, attachments and picker state survive the toggle.
   const [questionExpanded, setQuestionExpanded] = useState(false);
   useEffect(() => {
     if (!question) setQuestionExpanded(false);
@@ -635,8 +611,6 @@ export function Composer({
     onHasAttachmentsChange?.(attachments.length > 0);
   }, [attachments.length, onHasAttachmentsChange]);
   const [pasteError, setPasteError] = useState<string | null>(null);
-  // Attachments routed to this session from outside the composer (a captured
-  // screenshot today): consume whatever is queued, whenever it arrives.
   const routedAttachments = useSyncExternalStore(
     subscribePendingComposerAttachments,
     () => peekPendingComposerAttachments(sessionId),
@@ -674,10 +648,7 @@ export function Composer({
   const [createError, setCreateError] = useState<string | null>(null);
   const [createBusy, setCreateBusy] = useState(false);
   const remote = remoteSession;
-  // Local indexes (files, skills) must never read a remote session's path.
   const localCwd = remote ? "" : executionCwd;
-  // Inactive tabs stay mounted. Their composers let go of the project listing
-  // and pick it up again when shown.
   const fileCwd = enabled ? localCwd : "";
   const [files, setFiles] = useState<ProjectFile[]>(
     () => peekProjectFiles(fileCwd) ?? [],
@@ -703,9 +674,7 @@ export function Composer({
     if (!box || modelControls !== "beside" || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
-      // An unlaid-out box reports 0; keep the wide default until it measures.
       if (width <= 0) return;
-      // Leave room for small layout changes while a picker is open.
       setWideToolbar((wide) => width >= (wide ? 600 : 632));
     });
     observer.observe(box);
@@ -719,9 +688,6 @@ export function Composer({
   const autocorrect = useComposerAutocorrect();
   const showRateLimitWarnings = useShowRateLimitWarnings();
   const promptEnhanceEnabled = usePromptEnhanceEnabled();
-  // B11 per-account catalog: the pickers, helper requests and predictions read
-  // the session's account, falling back to the project's selection exactly as
-  // the send path resolves it.
   const pickerAccountId =
     providerAccountId ??
     (supportsProviderAccounts(harness)
@@ -734,26 +700,20 @@ export function Composer({
     modelSettings,
     providerAccountId: pickerAccountId,
   });
-  // The draft the current enhancement replaced, kept until the user edits or
-  // restores it, so "Restore original" can put it back in one click.
   const [enhancedOriginal, setEnhancedOriginal] = useState<{
     original: string;
     enhanced: string;
   } | null>(null);
-  /** Invalidate any in-flight enhancement before a programmatic draft edit. */
   const invalidateEnhancement = useCallback(() => {
     draftRevisionRef.current += 1;
     promptEnhance.cancel();
     promptEnhance.clearError();
     setEnhancedOriginal(null);
   }, [promptEnhance.cancel, promptEnhance.clearError]);
-  // Memory-only: a dismissal lasts until the warning's episode key changes.
   const [dismissedWarningKey, setDismissedWarningKey] = useState<string | null>(
     null,
   );
   const warningKey = rateLimitWarningKey(sessionId, rateLimitWarning);
-  // The context tip escalates by level, so a dismissal at "warn" still shows
-  // again once the window is full.
   const contextWarning = contextWarningLevel(context);
   const contextWarningKey = contextWarning
     ? `${sessionId ?? ""}:${contextWarning}`
@@ -777,8 +737,6 @@ export function Composer({
     !inboxCard &&
     !noteCard &&
     !handoffCard;
-  // A suggestion that was accepted or dismissed stays gone for this turn, even when
-  // the owner keeps passing it or the draft is cleared later. A new suggestion resets it.
   const [settledPrediction, setSettledPrediction] = useState<string | null>(null);
   const settledPredictionRef = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -800,9 +758,6 @@ export function Composer({
     },
     [onPredictionDismissed, settlePrediction],
   );
-  // The ghost belongs to an empty, idle, writable composer with no menu open.
-  // This half is reported upstream so the session knows it may ask for a
-  // suggestion before one exists; the cards the helper does not model stay here.
   const predictionTargetOpen =
     navigationEmpty &&
     canShowComposerPrediction({
@@ -825,9 +780,6 @@ export function Composer({
     prediction !== null &&
     prediction.length > 0 &&
     prediction !== settledPrediction;
-  // Read the live ghost and store entry at key time: a commit right before this
-  // keydown has not reached the rendered props yet, and a stale ghost must never
-  // be accepted or dismissed.
   const readLivePrediction = (): {
     visible: VisibleComposerPrediction | null;
     entry: ComposerPredictionEntry | undefined;
@@ -953,7 +905,6 @@ export function Composer({
   const leadingMode = leadingModeCommand(draft, skillNames);
   const modeIndent = leadingMode ? MODE_COMMAND_INDENT : undefined;
   useLayoutEffect(() => {
-    // The indent can rewrap the first line after the input already resized.
     if (ref.current) resizeComposer(ref.current);
   }, [modeIndent]);
   const mentionIndex = useMemo(
@@ -992,7 +943,6 @@ export function Composer({
     [inboxCard, noteCard, handoffCard],
   );
 
-  // Slash commands and picker selections share the same visible mode.
   const operatorActive =
     operatorSelected || leadingMode?.name === OPERATOR_COMMAND.name;
   const orchestrationActive =
@@ -1000,7 +950,6 @@ export function Composer({
   const draftActive = draftSelected || leadingMode?.name === DRAFT_COMMAND.name;
   const planActive = planSelected || leadingMode?.name === PLAN_COMMAND.name;
 
-  /** Turning a mode off also drops its leading command from the text. */
   const clearLeadingMode = (name: string) => {
     const el = ref.current;
     if (!el || leadingModeCommand(el.value, skillNames)?.name !== name) return;
@@ -1105,8 +1054,6 @@ export function Composer({
     },
     [harness, syncHasValue],
   );
-  // Native listener registration crosses several IPC hops. Keep changing
-  // composer callbacks and capabilities out of its subscription dependencies.
   const fileDropStateRef = useRef({
     attachmentsSupported,
     remote,
@@ -1277,19 +1224,26 @@ export function Composer({
     resizeComposer(el);
   }, [initialDraft]);
 
-  // Measure once the browser has laid out the activated pane. A synchronous
-  // read here forces layout before the pooled transcript has been attached,
-  // then forces it again when that transcript restores its scroll position.
-  // ResizeObserver also handles inbox portals and drafts resized while hidden.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !enabled) return;
+    let frame = 0;
     const observer = new ResizeObserver((entries) => {
-      if (entries.some((entry) => entry.contentRect.width > 0))
+      if (!entries.some((entry) => entry.contentRect.width > 0)) return;
+      // EXTERNAL(ResizeObserver): Mutating an observed element's height synchronously inside a
+      // ResizeObserver callback triggers browser ResizeObserver loop errors, requiring deferral
+      // to `requestAnimationFrame`.
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
         restoreComposerSize(el);
+      });
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [enabled]);
 
   useEffect(() => {
@@ -1322,9 +1276,6 @@ export function Composer({
     setMention(null);
     setCreatingSkill(false);
     setCreateError(null);
-    // The app sends the reset after it accepted a turn on the user's behalf
-    // (cold-cache resume), so the files travelling with that turn must leave
-    // the composer too or they would be sent a second time.
     borrowedAttachmentIdsRef.current.clear();
     attachmentsRef.current = [];
     setAttachments([]);
@@ -1342,9 +1293,6 @@ export function Composer({
     const el = ref.current;
     if (!el) return;
 
-    // The textarea can scroll itself to keep the caret visible before React
-    // commits the updated highlight text. Sync again after that commit, when
-    // the overlay has enough scrollable content to accept the same offset.
     syncHighlightScroll(el);
     const frame = requestAnimationFrame(() => {
       if (ref.current === el) syncHighlightScroll(el);
@@ -1391,8 +1339,6 @@ export function Composer({
     onQuoteRequestConsumed?.(quoteRequest.id);
   }, [invalidateEnhancement, onQuoteRequestConsumed, quoteRequest, syncHasValue]);
 
-  // `/btw ` opens the side conversation as soon as it is typed, carrying any
-  // text after it over as the unsent side question.
   const enterBtwFromPrefix = useCallback(
     (el: HTMLTextAreaElement) => {
       if (!onBtwCommand || inboxCard || noteCard || handoffCard) return false;
@@ -1574,9 +1520,6 @@ export function Composer({
     const activeComposerHidden = activeComposer?.closest(
       '[aria-hidden="true"], [inert]',
     );
-    // Inactive workspace tabs stay mounted, so focus can still be sitting in
-    // their composer when a new session becomes active. Only preserve focus
-    // for another composer that is still visible (for example, a split pane).
     if (activeComposer && activeComposer !== composer && !activeComposerHidden)
       return;
 
@@ -1586,17 +1529,12 @@ export function Composer({
       )
     )
       return;
-    // Model/access/branch/settings/file pickers render through a portal into
-    // document.body (see Popover.tsx), so they never appear under this
-    // composer's own DOM subtree — check the whole document for those.
     if (
       document.querySelector(
         "[data-model-picker], [data-access-picker], [data-model-settings], [data-file-picker], [data-branch-picker]",
       )
     )
       return;
-    // Pane activation already positions the composer. Native focus scrolling
-    // otherwise walks the entire workspace and can move transcript ancestors.
     if (ref.current && document.activeElement !== ref.current)
       ref.current.focus({ preventScroll: true });
   }, [disabled, focused, question, busy, focusToken]);
@@ -1663,7 +1601,6 @@ export function Composer({
     [onDraftChange, syncHasValue],
   );
 
-  /** Splits a leading mode command off the text the enhancer rewrites. */
   const splitEnhanceDraft = useCallback(
     (value: string) => {
       const mode = leadingModeCommand(value, skillNames);
@@ -1685,7 +1622,6 @@ export function Composer({
     const revision = draftRevisionRef.current;
     void promptEnhance.enhance(body).then((outcome) => {
       if (outcome.kind !== "enhanced") return;
-      // The user typed or cleared the draft while the model ran: keep their text.
       if (draftRevisionRef.current !== revision) return;
       if (!ref.current) return;
       const next = command ? `${command} ${outcome.text}` : outcome.text;
@@ -1786,7 +1722,6 @@ export function Composer({
     const generation = pasteGenerationRef.current;
     while (pending) {
       await pending;
-      // A reset or an earlier send retired this draft while the read was out.
       if (pasteGenerationRef.current !== generation) return;
       pending = pasteFlightRef.current;
     }
@@ -1928,10 +1863,6 @@ export function Composer({
         : text;
     const files = attachmentsRef.current;
     if (!text && files.length === 0 && !noteCard && !handoffCard) return;
-    // Clear the visible and parent draft before onSubmit. The app can
-    // synchronously remount the composer when the first message leaves an empty
-    // session. Keep attachments owned until acceptance so a failed async send
-    // can restore the exact draft.
     const resendDraftRevision = draftRevisionRef.current;
     const resendBorrowedAttachmentIds = new Set(
       borrowedAttachmentIdsRef.current,
@@ -1983,9 +1914,6 @@ export function Composer({
       setPasteError(error instanceof Error ? error.message : String(error));
       return;
     }
-    // The app can reject a turn before it is recorded (for example while an
-    // orchestration is paused). Keep the user's text, files and selected mode
-    // intact so resolving the blocker never destroys their work.
     if (accepted === false) {
       if (draftRevisionRef.current === resendDraftRevision) {
         restoreDraft(text, files, resendBorrowedAttachmentIds);
@@ -1998,9 +1926,6 @@ export function Composer({
       setHistoryRevision((rev) => rev + 1);
     }
     if (draftRevisionRef.current !== resendDraftRevision) {
-      // Async acceptance can finish after the user starts another draft. The
-      // submitted files belong to the accepted turn; keep any newer text and
-      // attachments rather than clearing the whole composer a second time.
       const submittedIds = new Set(files.map((file) => file.id));
       for (const id of submittedIds)
         borrowedAttachmentIdsRef.current.delete(id);
@@ -2163,8 +2088,6 @@ export function Composer({
         onPredictionAccepted?.();
         return;
       }
-      // A declined accept or dismiss (modifier, draft, IME) falls through so
-      // the key keeps its own meaning, e.g. Shift+Tab for the runtime mode.
     }
     const defaultCycleAccess =
       e.key === "Tab" &&
@@ -2173,8 +2096,6 @@ export function Composer({
       !e.ctrlKey &&
       !e.metaKey;
     if (
-      // Compact and fx hide the access picker, so backward tab keeps its
-      // browser meaning there; an open mention/skill menu already owns Tab.
       !compact &&
       harness !== "fx" &&
       !mentionOpen &&
@@ -2322,8 +2243,6 @@ export function Composer({
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      // Enter on an empty draft resumes the interrupted turn, exactly like
-      // the Play button (VibeGrid ChatView's empty-submit intercept).
       if (
         onResume &&
         resumeOffered &&
@@ -2384,18 +2303,12 @@ export function Composer({
     }
     const files = filesFromClipboard(e.clipboardData);
     if (files.length === 0) {
-      // A webview reports a paste as text only, so a screenshot or a file
-      // copied in a file manager arrives with nothing to attach; both live on
-      // the native clipboard.
+      // EXTERNAL(WebView): Desktop webviews omit copied files and screenshots from DOM `paste`
+      // `clipboardData`, requiring a fallback read of the native OS clipboard.
       if (!attachmentsSupported) return;
       const text = e.clipboardData.getData("text/plain");
-      // Prose and whitespace alike are the webview's to insert.
       if (text && !isFileReferenceText(text)) return;
-      // A file URI becomes a chip, so it is kept out of the draft; with no text
-      // at all the paste carried an image the webview cannot see.
       e.preventDefault();
-      // Captured before the read crosses an IPC hop. Send and draft reset bump
-      // the generation, so a finished read cannot attach onto a draft that is gone.
       const generation = pasteGenerationRef.current;
       const captured = isFileReferenceText(text)
         ? captureDraft(e.currentTarget)
@@ -2408,8 +2321,9 @@ export function Composer({
               return;
             }
             if (pasted.length) {
-              // WebKit can insert the URI after preventDefault. The chip
-              // replaces it, so the draft must not keep that text.
+              // EXTERNAL(WebKit): WebKit can still insert a pasted file URI into the textarea
+              // after `preventDefault()` is called on `paste`, so the inserted text must be
+              // stripped afterward.
               if (captured) dropPastedText(captured, text);
               addAttachments(pasted);
             } else if (captured) insertRestoredText(captured, text);
@@ -2454,7 +2368,6 @@ export function Composer({
     });
   };
 
-  // Compact pill padding keeps a balanced two-row silhouette.
   const fieldPadding = "pt-3.5 pb-1.5";
   const enhanceSplit = splitEnhanceDraft(draft);
   const enhanceCards = !!inboxCard || !!noteCard || !!handoffCard;
@@ -3012,8 +2925,6 @@ export function Composer({
                 onSelect={(e) => syncTokensFromTextarea(e.currentTarget)}
                 onInput={(e) => {
                   const el = e.currentTarget;
-                  // Typing over a visible ghost dismisses it for this turn; clearing
-                  // the draft afterwards must not bring the same suggestion back.
                   if (predictionVisible && prediction !== null && el.value.length > 0) {
                     dismissPrediction(prediction);
                   }
@@ -3364,8 +3275,6 @@ function TokenRuns({
             {part.text}
           </span>
         ) : (
-          // Skill tokens always end on whitespace, so each remaining run still
-          // starts on a boundary `@mention` matching can rely on.
           <MentionRuns
             key={index}
             text={part.text}
@@ -3422,12 +3331,8 @@ function FileMentionRuns({
             key={index}
             className="text-mention underline decoration-content/30 underline-offset-2"
           >
-            {/* The `@` keeps its width so the textarea underneath stays in
-                lockstep; the file icon sits on top of it. */}
             <span className="relative text-transparent">
               {"@"}
-              {/* `indent-0`: a leading mode command indents the first line,
-                  and this box would otherwise inherit that indent. */}
               <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 indent-0">
                 {part.file && isNoteMentionPath(part.file.path) ? (
                   <StickyNote className="size-3.5" strokeWidth={1.75} />
@@ -3450,9 +3355,6 @@ function FileMentionRuns({
   );
 }
 
-// Resume takes Stop's place, so it ignores clicks this long after Stop
-// leaves: a repeated Stop click must not resume the task it just stopped
-// (VibeGrid ChatComposerFooter STOP_LANDED_RESUME_GUARD_MS).
 export const STOP_LANDED_RESUME_GUARD_MS = 500;
 
 export function ComposerAction({
@@ -3472,8 +3374,6 @@ export function ComposerAction({
   label?: string;
   onSend: () => void;
   onStop: () => void;
-  /** Set while the latest turn was interrupted: an empty composer's send
-   *  button becomes Resume (filled play) and continues that task. */
   onResume?: () => void;
 }) {
   const showStop = busy && !(hasValue && allowBusySubmit);

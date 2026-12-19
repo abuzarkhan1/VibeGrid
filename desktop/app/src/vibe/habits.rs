@@ -1,4 +1,3 @@
-//! The React Mono habit schedule, claiming and run-history policy.
 use super::files;
 use chrono::{DateTime, Datelike, Duration, Local, Timelike};
 use serde::{Deserialize, Serialize};
@@ -77,8 +76,8 @@ impl Schedule {
             .with_timezone(&Local);
         let hour = self.time[..2].parse::<u32>().unwrap();
         let minute = self.time[3..].parse::<u32>().unwrap();
-        // Iterate real minutes across DST transitions. Wall-clock predicates
-        // avoid invalid or duplicated local-time arithmetic.
+        // EXTERNAL(chrono): Stepping by real `Duration::minutes(1)` instants avoids
+        // `chrono::Local` invalid or ambiguous wall-clock arithmetic across DST transitions.
         let mut at =
             start.with_second(0).unwrap().with_nanosecond(0).unwrap() + Duration::minutes(1);
         for _ in 0..8 * 24 * 60 {
@@ -200,8 +199,6 @@ fn parse(text: Option<&str>) -> Result<Vec<Habit>, String> {
     Ok(values
         .into_iter()
         .filter_map(|mut value| {
-            // The desktop parser accepts each recent run independently. A bad
-            // history item must not make the habit (and its controls) disappear.
             if let Some(items) = value.get_mut("runs") {
                 let runs: Vec<Run> = items
                     .as_array()

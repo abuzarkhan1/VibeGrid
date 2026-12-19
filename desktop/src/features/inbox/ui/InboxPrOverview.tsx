@@ -16,14 +16,9 @@ const GLANCE_FILES = 6;
 type DescriptionExcerpt = {
   text: string;
   images: number;
-  /** True when the excerpt drops anything the full render would show. */
   truncated: boolean;
 };
 
-/**
- * Plain-text lead of a markdown body. Rendering this instead of the full
- * markdown keeps images, embeds and code blocks unloaded until asked for.
- */
 export function descriptionExcerpt(body: string): DescriptionExcerpt {
   const images =
     (body.match(/!\[[^\]]*\]\([^)]*\)/g)?.length ?? 0) +

@@ -1,7 +1,6 @@
 import type { MonoSpawnedSession } from "../../sessions/model/session";
 import { sanitizeVibeSpawnedSessions } from "./vibeSpawnedSessions";
 
-/** Durable app-owned run records, not provider background-task telemetry. */
 export const VIBE_RUNS_KEY = "vibegrid:mono-runs";
 export const VIBE_RUNS_VERSION = 1;
 
@@ -14,9 +13,7 @@ export type VibeRunLaunch = MonoSpawnedSession;
 
 export type VibeRunRecord = {
   id: string;
-  /** Absent on legacy habit records. */
   kind?: VibeRunKind;
-  /** Absent only while a habit has been claimed but its session is not marked. */
   monoId?: string;
   sessionId?: string;
   habitId?: string;
@@ -25,7 +22,6 @@ export type VibeRunRecord = {
   finishedAt?: number;
   actor?: string;
   branch?: string;
-  /** Accepted app launches; provider BackgroundTaskInfo never belongs here. */
   launches: VibeRunLaunch[];
 };
 
@@ -35,7 +31,6 @@ export type VibeRunsState = {
 };
 
 export type StartVibeRunInput = {
-  /** Supply a stable id to make a retried start idempotent. */
   id?: string;
   kind?: VibeRunKind;
   monoId?: string;
@@ -188,10 +183,8 @@ function readState(): VibeRunsState {
 
 function writeState(state: VibeRunsState): void {
   try {
-    // Canonical field order keeps repeated reads and no-op retries byte-stable.
     localStorage.setItem(VIBE_RUNS_KEY, JSON.stringify(parseState(state)));
   } catch {
-    // Match the roster's behavior when storage is unavailable or full.
   }
 }
 
@@ -211,22 +204,16 @@ function compareHistory(a: VibeRunRecord, b: VibeRunRecord): number {
   );
 }
 
-/** A run by its durable id. Reads always reflect the latest stored version. */
 export function getVibeRun(id: string): VibeRunRecord | undefined {
   return readState().runs.find((run) => run.id === id);
 }
 
-/** A run by the app session it owns, including settled history. */
 export function vibeRunForSession(
   sessionId: string,
 ): VibeRunRecord | undefined {
   return readState().runs.find((run) => run.sessionId === sessionId);
 }
 
-/**
- * Starts a run, or returns the existing record without restarting it. Missing
- * actor/branch/launch metadata may be filled in, but identity and timing stay.
- */
 export function startVibeRun(input: StartVibeRunInput): VibeRunRecord {
   const state = readState();
   const id = text(input.id) ?? newRunId();
@@ -282,7 +269,6 @@ export function startVibeRun(input: StartVibeRunInput): VibeRunRecord {
   return run;
 }
 
-/** Updates known metadata; repeated identical updates do not rewrite storage. */
 export function updateVibeRun(
   id: string,
   change: UpdateVibeRunInput,
@@ -318,7 +304,6 @@ export function updateVibeRun(
   return next;
 }
 
-/** Adds an accepted launch once, identified by its session id. */
 export function addVibeRunLaunch(
   id: string,
   launch: VibeRunLaunch,
@@ -339,7 +324,6 @@ export function addVibeRunLaunch(
   return next;
 }
 
-/** Settles a running run once; later finish requests cannot rewrite history. */
 export function finishVibeRun(
   id: string,
   finish: FinishVibeRunInput = {},
@@ -362,7 +346,6 @@ export function finishVibeRun(
   return next;
 }
 
-/** Only the primary process owns restart recovery; transferred work stays live. */
 export function shouldReconcileVibeRuns(
   windowLabel: string,
   windowTransfer: unknown,
@@ -373,10 +356,6 @@ export function shouldReconcileVibeRuns(
   );
 }
 
-/**
- * App-restart boundary: persisted work was not resumed, so every running
- * record becomes interrupted. Already settled records are left untouched.
- */
 export function reconcileVibeRuns(now = Date.now()): VibeRunRecord[] {
   const state = readState();
   const interruptedAt = Math.max(0, timestamp(now) ?? Date.now());
@@ -397,10 +376,6 @@ export function reconcileVibeRuns(now = Date.now()): VibeRunRecord[] {
   return interrupted.sort(compareHistory);
 }
 
-/**
- * Running habit/legacy records by default, so conversation turns cannot be
- * claimed by the habit scheduler. Lifecycle callers can opt into all runs.
- */
 export function activeVibeRuns(
   monoId?: string,
   options: { includeConversations?: boolean } = {},
@@ -416,7 +391,6 @@ export function activeVibeRuns(
     .sort(compareActive);
 }
 
-/** Settled records, newest first with stable timestamp and id tie-breakers. */
 export function vibeRunHistory(monoId?: string): VibeRunRecord[] {
   return readState()
     .runs.filter(

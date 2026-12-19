@@ -142,7 +142,6 @@ it("shows persisted mute status on the project and in its reopened menu", async 
   act(() => button("Resume notifications").click());
   expect(container.querySelector('[role="img"][aria-label="Muted until resumed"]')).toBeNull();
   expect(project.getAttribute("aria-label")).not.toContain("Muted");
-  // Changes made elsewhere and automatic expiry update an already mounted rail.
   vi.useFakeTimers();
   const until = new Date(2030, 0, 15, 16, 30).getTime();
   vi.setSystemTime(until - 1000);

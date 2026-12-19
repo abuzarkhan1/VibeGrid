@@ -7,7 +7,6 @@ import {
   type ComponentType,
 } from "react";
 
-/** Keep optional surfaces out of the composer's startup dependency graph. */
 export function lazySurface<Props extends object>(
   load: () => Promise<{ default: ComponentType<Props> }>,
   { suspense = true }: { suspense?: boolean } = {},
@@ -37,9 +36,9 @@ export function lazySurface<Props extends object>(
   };
   const Surface = lazy(preload);
   function ReadySurface(props: Props) {
-    // Import completion must commit even when streaming updates keep React's
-    // lower-priority Suspense retry work busy. The store publishes readiness
-    // synchronously; the loaded component keeps its identity on later renders.
+    // EXTERNAL(React): Continuous streaming state updates can starve React Suspense retry
+    // commits for newly resolved lazy components, requiring useSyncExternalStore for
+    // synchronous readiness.
     const Component = useSyncExternalStore(subscribe, snapshot, snapshot);
     const [error, setError] = useState<{ value: unknown } | null>(null);
     useEffect(() => {
@@ -60,8 +59,6 @@ export function lazySurface<Props extends object>(
     );
   }
   function LazySurface(props: Props) {
-    // Navigation uses the app's existing boundary so a transition keeps the
-    // current screen visible until the destination has loaded.
     return suspense ? <ReadySurface {...props} /> : <Surface {...props} />;
   }
   return Object.assign(LazySurface, { preload });

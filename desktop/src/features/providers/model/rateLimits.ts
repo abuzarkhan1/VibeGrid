@@ -2,7 +2,6 @@ import { asRecord } from "../../../integrations/harness/providers/codex/codexPro
 
 export type RateLimitProvider = "claude" | "codex" | "opencode" | "devin";
 
-/** Providers whose usage windows VibeGrid can read from a CLI or API. */
 export const RATE_LIMIT_PROVIDERS: readonly RateLimitProvider[] = [
   "claude",
   "codex",
@@ -20,11 +19,8 @@ export type RateLimitStatus =
   "idle" | "fetching" | "ok" | "error" | "unavailable";
 
 export type RateLimitWindow = {
-  /** Percentage of the window consumed (0–100). */
   usedPercent: number;
-  /** Window duration in minutes: 300 (5h) or 10080 (7d). */
   windowMinutes: number;
-  /** Unix ms timestamp when the window resets, if known. */
   resetsAt: number | null;
 };
 
@@ -40,7 +36,6 @@ export type RateLimitResetCredit = {
 
 export type RateLimitResetCredits = {
   availableCount: number;
-  /** Optional detail rows; the backend can report only the aggregate count. */
   credits: RateLimitResetCredit[] | null;
 };
 
@@ -49,9 +44,7 @@ export type ProviderRateLimits = {
   session: RateLimitWindow | null;
   weekly: RateLimitWindow | null;
   monthly: RateLimitWindow | null;
-  /** Codex-only banked rate-limit reset rewards, when supplied by app-server. */
   resetCredits: RateLimitResetCredits | null;
-  /** Devin-only extra (overage) usage balance in US dollars; negative once billed. */
   extraUsageBalance?: number | null;
   updatedAt: number;
   error: string | null;
@@ -162,10 +155,6 @@ export function formatUsagePercent(usedPercent: number): string {
   return `${Math.round(clampUsedPercent(usedPercent))}%`;
 }
 
-/**
- * Compact window-size label. 10080 minutes stays "wk" to match the
- * original status-bar copy.
- */
 export function formatWindowLabel(windowMinutes: number): string {
   if (windowMinutes === WEEKLY_WINDOW_MINUTES) return "wk";
   if (windowMinutes === MONTHLY_WINDOW_MINUTES) return "mo";
@@ -182,10 +171,6 @@ export function formatWindowLabel(windowMinutes: number): string {
   return `${windowMinutes}m`;
 }
 
-/**
- * Compact remaining duration, flooring to whole units: "47m", "3h 54m",
- * "6d 7h". Returns "now" once the window has already reset.
- */
 export function formatResetDuration(ms: number): string {
   if (ms <= 0) return "now";
   const totalMins = Math.floor(ms / 60_000);
@@ -205,10 +190,6 @@ export function formatResetCountdown(ms: number): string {
   return duration === "now" ? "Resets now" : `Resets in ${duration}`;
 }
 
-/**
- * Status-bar chip label. Prefer remaining time when resetsAt is known;
- * fall back to the fixed window size otherwise.
- */
 export function formatRateLimitWindowChipLabel(
   window: RateLimitWindow,
   now = Date.now(),
@@ -232,7 +213,6 @@ export function rateLimitWindowTooltip(
   return `${usage} · ${formatResetCountdown(window.resetsAt - now)}`;
 }
 
-/** When a used-up window resets; the later one when several are spent. */
 export function exhaustedWindowResetAt(
   limits: ProviderRateLimits,
 ): number | null {
@@ -260,7 +240,6 @@ export function parseResetTimestamp(value: unknown): number | null {
 
 function normalizeEpochMs(value: number): number | null {
   if (!Number.isFinite(value) || value <= 0) return null;
-  // 1e10 sits between seconds-epoch (<2286) and millisecond-epoch (>2001).
   return value > 10_000_000_000 ? value : value * 1000;
 }
 
@@ -341,7 +320,6 @@ export function parseCodexRateLimits(result: unknown): ProviderRateLimits {
   };
 }
 
-/** What the `fetch_devin_usage` command reads from Devin's user status. */
 export type DevinUsage = {
   name?: string | null;
   email?: string | null;
@@ -353,12 +331,12 @@ export type DevinUsage = {
   extraUsageBalanceMicros?: number | null;
 };
 
-/** "$-1.67", the way Devin's own plan panel writes the balance. */
 export function formatExtraUsageBalance(dollars: number): string {
   return `$${dollars.toFixed(2)}`;
 }
 
-/** Devin reports remaining quota; VibeGrid meters show the share used. */
+// EXTERNAL(Devin API): Devin's usage API reports remaining quota rather than quota used, so it
+// must be inverted for VibeGrid's meters.
 export function parseDevinUsage(usage: DevinUsage): ProviderRateLimits {
   const window = (
     remaining: number | null | undefined,
@@ -388,12 +366,8 @@ export function parseDevinUsage(usage: DevinUsage): ProviderRateLimits {
   };
 }
 
-/**
- * Parse the official OpenCode Go usage payload:
- * { usage: { rolling: { status, percent, resetsAt },
- *            weekly: {...}, monthly: {...} } }
- * `percent` is percent used, matching the dashboard.
- */
+// EXTERNAL(OpenCode): Documents the OpenCode Go usage API payload structure and confirms that
+// its percent field represents percent used.
 export function parseOpencodeGoUsage(result: unknown): ProviderRateLimits {
   const rec = asRecord(result);
   const usage = asRecord(rec?.usage) ?? rec;
@@ -415,8 +389,6 @@ function mapOpencodeGoWindow(
 ): RateLimitWindow | null {
   const rec = asRecord(raw);
   if (!rec) return null;
-  // Require an explicit valid status; unknown shapes are dropped so the
-  // caller can treat a fully empty payload as an error, not a snapshot.
   const status = rec.status;
   if (status !== "ok" && status !== "rate-limited") return null;
   const usedPercent =
@@ -542,7 +514,6 @@ function classifyWindowDuration(
   ) {
     return "weekly";
   }
-  // Free plans get a single 30-day window.
   if (
     Math.abs(duration - MONTHLY_WINDOW_MINUTES) <=
     WINDOW_DURATION_TOLERANCE_MINUTES

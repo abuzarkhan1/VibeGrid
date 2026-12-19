@@ -1,4 +1,3 @@
-//! The same mid-turn wire messages used by the React provider adapters.
 use super::*;
 use crate::follow_up::Message;
 
@@ -47,8 +46,6 @@ impl Protocol {
             &request.cwd.to_string_lossy(),
             &message.attachments,
         )?;
-        // A retained message can be retried after its acknowledgement deadline.
-        // Never let a late reply from that attempt acknowledge the retry.
         let wire = format!(
             "native-steer-{}-{}",
             message.id,
@@ -82,8 +79,8 @@ impl Protocol {
                 if images.as_array().is_some_and(|images| !images.is_empty()) {
                     command["images"] = images;
                 }
-                // OMP routes slash commands through prompt even in flight.
-                // A steer command would deliver the slash text as user prose.
+                // EXTERNAL(OMP CLI): OMP routes slash commands through `prompt` even while a
+                // turn is in flight because `steer` delivers slash text as plain user prose.
                 if request.kind == Kind::Omp && request.prompt.trim_start().starts_with('/') {
                     command["type"] = "prompt".into();
                     command["streamingBehavior"] = "steer".into();
@@ -93,8 +90,6 @@ impl Protocol {
             Kind::Cursor => {
                 let params =
                     json!({"sessionId":self.acp_active_session(),"prompt":request.acp_content()?});
-                // Match Cursor's adapter: retry the older notification name
-                // only when writing the current one fails.
                 if write_json(
                     stdin,
                     json!({"jsonrpc":"2.0","method":"session/steer","params":params}),
@@ -129,8 +124,6 @@ impl Protocol {
         if !response {
             return None;
         }
-        // A timed-out request can answer later. It must never be interpreted as
-        // a fatal error for the unrelated turn still running.
         if wire.starts_with("native-steer-") && !self.steering.contains_key(wire) {
             return Some(Vec::new());
         }
@@ -150,8 +143,8 @@ impl Protocol {
         }
     }
     pub(super) fn expire_steering(&mut self) -> Vec<Event> {
-        // These are acknowledgement deadlines, not turn deadlines. Codex's
-        // JSON-RPC steer request deliberately waits without a response timer.
+        // EXTERNAL(Codex CLI): Codex's JSON-RPC steer request deliberately waits without an
+        // acknowledgement response timer, unlike Pi and OMP.
         let timeout = match self.request.kind {
             Kind::Pi | Kind::Omp => Duration::from_secs(15),
             Kind::Hermes => Duration::from_secs(20),

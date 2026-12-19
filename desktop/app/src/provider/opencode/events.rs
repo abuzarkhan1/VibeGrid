@@ -1,4 +1,3 @@
-//! OpenCode v1 snapshots and v2 durable events share one native transcript.
 use super::*;
 use crate::agent::{Question, QuestionItem, QuestionOption};
 use crate::tool::tasks::{AgentRun, AgentStep, Panel};
@@ -271,9 +270,9 @@ impl State {
         let child = session != self.session;
         let interaction = matches!(kind, "permission.asked" | "question.asked" | "form.created");
         if child {
-            // The service broadcasts unrelated sessions too. Only blocking
-            // interactions need an HTTP ancestry lookup; a foreign transcript
-            // or terminal event must never fail or finish this conversation.
+            // EXTERNAL(OpenCode): OpenCode's event stream broadcasts unrelated sessions too, so
+            // consumers must check ownership and ignore foreign events rather than failing or
+            // finishing the active conversation.
             let owned = if interaction {
                 self.descendant(client, &session)?
             } else {

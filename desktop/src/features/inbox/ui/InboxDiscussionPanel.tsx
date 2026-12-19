@@ -8,7 +8,6 @@ import { inboxAskKey } from "../model/inboxAsk";
 export type InboxSessionPortal = { sessionId: string; host: HTMLElement };
 let rememberedWidth = 440;
 
-/** Only a destination for the regular session pane; it owns no chat state. */
 export function InboxDiscussionPanel({
   item,
   onClose,
@@ -54,7 +53,6 @@ export function InboxDiscussionPanel({
       active = false;
       onMount(null);
     };
-    // Metadata refreshes for the same item must not remount its composer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, onOpen, onMount]);
 

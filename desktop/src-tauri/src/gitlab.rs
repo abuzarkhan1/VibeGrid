@@ -380,8 +380,8 @@ fn gitlab_mr_diff_for(
         encode_path_component(repo)
     );
     match gitlab_get_request(config, &path).call() {
-        // Older self-hosted GitLab versions expose /changes but not /diffs.
-        // Match the HTTP status so permission and transport errors still surface.
+        // EXTERNAL(GitLab API): Older self-hosted GitLab versions expose /changes instead of
+        // /diffs and return HTTP 404 on /diffs, so only 404 triggers the /changes fallback.
         Err(ureq::Error::Status(404, _)) => {
             let path = format!("{}/changes", item_path(repo, "pr", number));
             let response = gitlab_get(config, &path)?;

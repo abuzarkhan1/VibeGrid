@@ -103,8 +103,6 @@ fn delete_artifact(conn: &Connection, id: &str) -> rusqlite::Result<()> {
         "DELETE FROM notes WHERE id = ?1 AND content_kind = 'artifact'",
         [id],
     )?;
-    // Update paginated Mono history and older full-session transcripts in the
-    // same transaction. Reply text and all unrelated metadata stay intact.
     tx.execute(
         "UPDATE mono_blocks SET block_json = json_set(block_json, '$.artifactCards',
            (SELECT json_group_array(json(card.value))
@@ -133,7 +131,6 @@ fn delete_artifact(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-/// A late save from another window must not bring deleted cards back.
 pub(crate) fn retain_existing_cards<'a>(
     conn: &Connection,
     value: &'a Value,
@@ -174,8 +171,6 @@ pub fn artifacts_upsert(
     artifact: ArtifactUpsert,
 ) -> Result<Artifact, String> {
     let kind = artifact.kind;
-    // Reuse the content store while keeping the public artifact contract free
-    // of note-specific tags and slugs. The category cannot be reclassified.
     let note = NoteUpsert {
         id: artifact.id,
         title: artifact.title,
@@ -189,23 +184,15 @@ pub fn artifacts_upsert(
         .map(|saved| Artifact::from_saved(saved, kind))
 }
 
-/// Scheme that serves `html` artifacts to the sandboxed frames that show them.
 pub const HTML_SCHEME: &str = "vibegridartifact";
 
-/// The page may run inline scripts and load public styles, scripts, images and
-/// fonts, but it cannot fetch, frame, submit forms or leave its sandbox, even
-/// if something opens its URL outside a sandboxed frame.
 const HTML_CSP: &str = "sandbox allow-scripts; default-src 'none'; \
     script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; \
     img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; \
     worker-src blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
-/// Runs first in every page: applies the theme the app posts, reports the
-/// content height so the frame can fit it, and hands web links to the app.
 const HTML_BOOTSTRAP: &str = r#"<script>(function(){var s=document.createElement("style"),c=document.currentScript,h;c.parentNode.insertBefore(s,c.nextSibling);var base="html{background:var(--background);color:var(--foreground);font-family:var(--font-sans)}body{margin:0}";s.textContent=base;function post(m){if(parent!==window)parent.postMessage(m,"*");}window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.type!=="vibegrid:theme"||!d.vars)return;var css=":root{color-scheme:"+(d.scheme==="light"?"light":"dark")+";";for(var k in d.vars)if(/^--[a-z0-9-]+$/.test(k))css+=k+":"+String(d.vars[k]).replace(/[;{}<>]/g,"")+";";s.textContent=css+"}"+base;});document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!a)return;try{u=new URL(a.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();if(e.isTrusted)post({type:"vibegrid:open-link",url:u.href});},true);function size(){var r=document.documentElement,v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h)return;h=v;post({type:"vibegrid:height",height:v});}if(window.ResizeObserver){var o=new ResizeObserver(size);o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body);});}window.addEventListener("load",size);document.addEventListener("DOMContentLoaded",size);post({type:"vibegrid:ready"});})();</script>"#;
 
-/// Serves `<scheme>://localhost/<id>`. Only `html` artifacts are served, so a
-/// frame can never show a document's Markdown as a page.
 pub fn serve_html<R: tauri::Runtime>(
     app: &AppHandle<R>,
     request: &tauri::http::Request<Vec<u8>>,
@@ -243,10 +230,12 @@ pub fn serve_html<R: tauri::Runtime>(
         .unwrap_or_else(|_| not_found())
 }
 
-/// Inserts the bootstrap at the start of `<head>`, else after `<html>` or the
-/// doctype. Never before the doctype, which would switch to quirks mode.
+// EXTERNAL(HTML spec): Injecting a script before the HTML doctype switches browsers into quirks
+// mode, so the bootstrap script must be inserted inside <head> or after <html> or the doctype.
 fn with_bootstrap(body: &str) -> String {
-    // ASCII lowercasing keeps byte offsets, so they index into `body`.
+    // EXTERNAL(UTF-8): Full Unicode lowercasing can alter UTF-8 byte lengths, whereas
+    // to_ascii_lowercase() preserves byte offsets so indices found in the lowercased string can
+    // safely slice the original HTML.
     let lower = body.to_ascii_lowercase();
     let at = tag_end(&lower, "<head")
         .or_else(|| tag_end(&lower, "<html"))
@@ -265,8 +254,6 @@ fn with_bootstrap(body: &str) -> String {
     page
 }
 
-/// The byte just past the first opening `name` tag, skipping longer names
-/// such as `<header>` for `<head`.
 fn tag_end(lower: &str, name: &str) -> Option<usize> {
     let mut from = 0;
     while let Some(found) = lower[from..].find(name) {
@@ -471,8 +458,6 @@ mod tests {
         assert_eq!(blocks[1], session.blocks[1]);
         let raw: String = conn.query_row("SELECT block_json FROM mono_blocks WHERE session_id = 'mono' AND block_id = 'turn'", [], |row| row.get(0)).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(), blocks[0]);
-        // An older client save still contains both references, but the deleted
-        // card is filtered before it reaches storage again.
         upsert_session(&conn, &session).unwrap();
         assert_eq!(
             get_session(&conn, "normal").unwrap().unwrap().blocks,

@@ -49,7 +49,7 @@ it("cancels running and queued obsolete work and gives the visible file priority
   expect(previous.terminate).toHaveBeenCalledOnce();
   const worker = TestWorker.instances[1];
   expect(worker.sent[0].current).toBe("visible");
-  previous.finish(); // A late response from the terminated worker is obsolete.
+  previous.finish();
   previous.onerror?.();
   expect(worker.sent).toHaveLength(1);
   expect(worker.terminate).not.toHaveBeenCalled();

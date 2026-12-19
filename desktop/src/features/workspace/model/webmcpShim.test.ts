@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * The WebMCP shim is injected into the page by both webview hosts, so its
- * contract is JS. This loads the exact file Rust ships with `include_str!` and
- * drives it in a DOM with a fake message handler.
- */
 const source = readFileSync(
   resolve(process.cwd(), "app/assets/webmcp-shim.js"),
   "utf8",
@@ -82,7 +77,6 @@ describe("webmcp shim", () => {
     const [posted] = posts[0].tools as Post[];
     expect(posted.name).toBe("lookup");
     expect(posted.signature).toMatch(/^[0-9a-f]{8}$/);
-    // The post is one JSON string on the named handler, nothing else.
     expect(typeof raw[0]).toBe("string");
     expect(raw[0]).toContain("lookup");
   });

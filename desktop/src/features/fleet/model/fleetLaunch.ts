@@ -172,7 +172,6 @@ function paneStatus(session: Session, aborted: boolean): FleetPaneStatus {
   return "ready";
 }
 
-/** Rebuild restored fleets and mirror every managed session's turn lifecycle. */
 export function syncFleetSessions(
   sessions: readonly Session[],
   terminalIds?: ReadonlySet<string>,

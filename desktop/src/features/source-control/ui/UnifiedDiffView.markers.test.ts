@@ -45,8 +45,6 @@ it("marks added and removed lines with a glyph, not only color", async () => {
     ),
   );
 
-  // The code span holds only the line text, so copying it skips the marker
-  // column and its screen-reader cue.
   const gutters = new Map(
     [...container.querySelectorAll("[data-diff-gutter-row]")].map((row) => [
       row.getAttribute("data-diff-gutter-row"),

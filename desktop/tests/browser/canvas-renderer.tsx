@@ -24,7 +24,6 @@ function buildFrame(): DesignFrame {
     width: 320,
     height: 240,
     revision: 1,
-    // Frame-root declarations; unsafe declarations are dropped by the renderer.
     style:
       "letter-spacing: 3px; background-color: #112233; cursor: pointer; position: fixed; width: 100vw",
     layers: {

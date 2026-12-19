@@ -34,7 +34,6 @@ type Props = {
   onClose?: () => void;
   onOpenChange?: (open: boolean) => void;
   popoverSide?: "top" | "bottom";
-  /** Composer chip (default) or a full-width Environment panel row. */
   variant?: "composer" | "panel";
 };
 
@@ -116,9 +115,9 @@ export function BranchPicker({
   }, [open]);
 
   useEffect(() => {
-    // Popover measures itself off-screen behind `visibility: hidden` before
-    // placing it; focusing during that pass is a no-op in real browsers, so
-    // wait a frame for the popover to actually be visible.
+    // EXTERNAL(Browser): Calling .focus() on a visibility: hidden element is a no-op in real
+    // browsers, so focusing must wait a frame until the popover finishes its hidden measurement
+    // pass and becomes visible.
     if (!open) return;
     const id = requestAnimationFrame(() => search.current?.focus());
     return () => cancelAnimationFrame(id);
@@ -277,9 +276,6 @@ export function BranchPicker({
     }
   };
 
-  // Always keep the control mounted so the composer's toolbar does not resize
-  // when a folder isn't a git repo. The loading skeleton, "No repo" label, and
-  // real branch all share the same icon + 12px line box.
   const awaitingBranch = inProject && !current && !branchesSettled;
   const missingGit = !current && !awaitingBranch;
   const label = current

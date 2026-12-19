@@ -1,5 +1,3 @@
-//! Working-copy operations used by the native composer. Git protects dirty files;
-//! these operations never force a checkout, stash, or discard changes.
 pub mod naming;
 mod remote;
 pub mod report;
@@ -50,12 +48,9 @@ pub(crate) fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
     }
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
-/// Where a session's own paths stand against `HEAD`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SessionChanges {
-    /// Some of the changes are in the index.
     pub staged: bool,
-    /// Some of the changes, or untracked files, are only in the working tree.
     pub unstaged: bool,
 }
 impl SessionChanges {
@@ -63,12 +58,9 @@ impl SessionChanges {
         self.staged || self.unstaged
     }
 }
-/// Whether any of `paths` has uncommitted changes, staged or not. Paths
-/// outside the checkout count as clean. Never takes Git's index lock.
 pub fn uncommitted(cwd: &Path, paths: &[String]) -> bool {
     session_changes(cwd, paths).uncommitted()
 }
-/// Which of `paths`' uncommitted changes are staged, as `uncommitted` reads them.
 pub fn session_changes(cwd: &Path, paths: &[String]) -> SessionChanges {
     let mut changes = SessionChanges::default();
     if paths.is_empty() {
@@ -83,8 +75,8 @@ pub fn session_changes(cwd: &Path, paths: &[String]) -> SessionChanges {
         .iter()
         .filter(|path| !path.is_empty())
         .map(|path| crate::files::document::resolve_path(Path::new(path), cwd))
-        // Resolve directory aliases even for deleted files, without following
-        // a final symlink that Git tracks as a file in its own right.
+        // EXTERNAL(Git): Git tracks a final symlink as a file object in its own right, so only
+        // parent directories may be canonicalized without resolving the leaf symlink.
         .map(|path| {
             path.parent()
                 .and_then(|parent| std::fs::canonicalize(parent).ok())
@@ -119,7 +111,6 @@ pub fn session_changes(cwd: &Path, paths: &[String]) -> SessionChanges {
     }
     changes
 }
-/// `commit` is on the current branch but on no remote-tracking branch yet.
 pub fn unpushed(cwd: &Path, commit: &str) -> bool {
     if commit.is_empty() || commit.starts_with('-') {
         return false;
@@ -133,15 +124,12 @@ pub fn unpushed(cwd: &Path, commit: &str) -> bool {
         )
         .is_ok_and(|out| out.trim().is_empty())
 }
-/// One file of a commit, as `git show --numstat` counts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitFile {
     pub path: String,
-    /// `None` for binary files.
     pub additions: Option<u64>,
     pub deletions: Option<u64>,
 }
-/// The files `commit` changed against its first parent.
 pub fn commit_files(cwd: &Path, commit: &str) -> Result<Vec<CommitFile>, String> {
     if commit.is_empty() || commit.starts_with('-') {
         return Err("Not a commit".into());
@@ -230,7 +218,6 @@ pub fn snapshot(cwd: &Path) -> Result<Snapshot, String> {
     })
 }
 
-/// Listing working copies does not require reading every local/remote branch.
 pub fn worktrees(cwd: &Path) -> Result<Vec<Worktree>, String> {
     if crate::files::remote::is_remote(cwd) {
         return remote::worktrees(cwd);
@@ -337,9 +324,6 @@ pub fn create_worktree(cwd: &Path, base: &str, session: i64) -> Result<PathBuf, 
     Ok(path)
 }
 
-/// SidebarWorktreeSwitcher: create a named copy from the selected checkout's
-/// HEAD, alongside the main project's other worktrees. Existing files and
-/// branches are never replaced.
 pub fn create_named_worktree(cwd: &Path, branch: &str) -> Result<Worktree, String> {
     create_project_worktree(cwd, branch, None, false)
 }
@@ -434,9 +418,6 @@ pub fn create_project_worktree(
         })
 }
 
-/// Attribution for one line of a working-tree file. A line Git cannot resolve
-/// to a commit — untracked file, unborn repository, unsaved hunk — comes back
-/// with an all-zero id and `uncommitted` set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlameLine {
     pub sha: String,
@@ -496,8 +477,6 @@ fn parse_blame_porcelain(stdout: &str) -> Option<BlameLine> {
         uncommitted: false,
     })
 }
-/// Git blames a signature line against `HEAD`; paths must stay inside the
-/// checkout and line numbers start at one.
 pub fn blame_line(cwd: &Path, relative: &str, line: u32) -> Result<BlameLine, String> {
     let relative = relative.replace('\\', "/");
     if relative.is_empty()

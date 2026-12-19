@@ -1,13 +1,9 @@
-//! External MCP model: integrations, pairing, credentials, tool policy and
-//! audit. The host service and both UI surfaces share these rules.
-
 pub mod host;
 
 use aes_gcm::aead::rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// A pairing code is short-lived because it is typed by hand on another device.
 pub const PAIRING_TTL_MS: i64 = 9 * 60 * 1000;
 pub const PAIRING_MAX_ATTEMPTS: u32 = 5;
 pub const DEFAULT_EXPIRY_DAYS: i64 = 30;
@@ -18,7 +14,6 @@ pub const READ_MAX_MESSAGES: usize = 32;
 pub const READ_MAX_BYTES: usize = 16 * 1024;
 pub const WAIT_BUDGET_MS: u64 = 25_000;
 pub const STORE_VERSION: u32 = 1;
-/// No 0/O, 1/I/L: pairing codes are read aloud and typed by hand.
 pub const PAIRING_ALPHABET: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,8 +112,6 @@ impl Tool {
         }
     }
 
-    /// Tools for one project take its ID and are checked against the
-    /// integration's allowlist; the rest act across the allowed set.
     pub fn requires_project(self) -> bool {
         !matches!(self, Tool::Overview | Tool::ListProjects)
     }
@@ -436,8 +429,6 @@ pub fn pair_integrations(
         constant_time_eq(record.pairing.code_hash.as_bytes(), expected.as_bytes())
     });
     let Some(index) = found else {
-        // Attempts are rate-limited at the endpoint; spending one on every
-        // live pairing here would let a single wrong code close them all.
         return Err(PairError::Invalid);
     };
     let record = &mut integrations[index];
@@ -540,7 +531,6 @@ impl AuditEntry {
     }
 }
 
-/// Requests and answers only: never prompt text and never credentials.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct AuditLog {
     pub entries: Vec<AuditEntry>,
@@ -639,8 +629,6 @@ fn take_prefix(text: &str, max_bytes: usize) -> String {
     text[..end].to_string()
 }
 
-/// Thread content is provider output. Control characters are stripped so it
-/// cannot move the terminal, and the length is capped before it is relayed.
 pub fn sanitize_untrusted(text: &str, max_bytes: usize) -> String {
     let mut cleaned = String::with_capacity(text.len().min(max_bytes));
     for ch in text.chars() {

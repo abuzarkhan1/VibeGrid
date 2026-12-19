@@ -66,8 +66,6 @@ describe("FeatureTour", () => {
   it("opens each card with the tour's own band, not an announcement's", () => {
     anchorAll();
     render();
-    // The band is shared with the announcement sheets, so the marker says who
-    // opened it: a selector looking for an announcement must not find the tour.
     const band = document.querySelector('[data-hero-band="tour"]');
     expect(band).not.toBeNull();
     expect(document.querySelector('[data-hero-band="announcement"]')).toBeNull();
@@ -90,7 +88,6 @@ describe("FeatureTour", () => {
 
   it("centers its cards when no target is mounted instead of vanishing", () => {
     render();
-    // No anchors at all: every card still shows, centered, so the tour runs.
     expect(document.querySelector("[data-tour-side]")?.getAttribute("data-tour-side")).toBe(
       "center",
     );
@@ -103,8 +100,6 @@ describe("FeatureTour", () => {
   });
 
   it("skips a step whose control is not on screen", () => {
-    // Only the composer has a box on screen, so the rail step is skipped rather
-    // than pointing a highlight at nothing.
     const el = document.createElement("div");
     el.setAttribute("data-tour", "composer");
     document.body.append(el);

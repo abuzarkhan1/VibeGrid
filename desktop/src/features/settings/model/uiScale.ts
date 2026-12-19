@@ -11,7 +11,6 @@ export const UI_SCALE_PERCENTS = Array.from(
   (_, i) => Math.round((UI_SCALE_MIN + i * UI_SCALE_STEP) * 100),
 );
 
-/** Fired on `window` whenever the UI scale changes (detail: number). */
 export const UI_SCALE_CHANGE_EVENT = "vibegrid:uiscalechange";
 
 function clamp(value: number, min: number, max: number) {
@@ -38,31 +37,21 @@ export function loadUiScale(): number {
   }
 }
 
-/** Persist first: `applyUiScale` dispatches synchronously, so listeners that
- * read the store must already see the new value. */
 export function saveUiScale(value: number) {
   const next = normalizeUiScale(value);
   try {
     localStorage.setItem(UI_SCALE_KEY, String(next));
   } catch {
-    // private mode / quota
   }
   return next;
 }
 
-/**
- * App-wide scaling via the native webview zoom (Chromium page zoom /
- * WebView2 zoom), so menu anchors, drag-resize deltas, and terminal layout —
- * all computed from getBoundingClientRect / clientX — stay consistent.
- * Outside Tauri (plain `vite dev` in a browser) it falls back to CSS zoom.
- */
 export async function applyUiScale(value: number) {
   const next = normalizeUiScale(value);
   try {
     await getCurrentWebview().setZoom(next);
     document.documentElement.style.removeProperty("zoom");
   } catch {
-    // No Tauri runtime (browser dev): fall back to CSS zoom.
     document.documentElement.style.setProperty("zoom", String(next));
   }
   if (typeof window !== "undefined") {
@@ -81,11 +70,6 @@ export function zoomOutUiScale(current: number = loadUiScale()) {
   return normalizeUiScale(current - UI_SCALE_STEP);
 }
 
-/**
- * Ctrl/Cmd + +, -, 0 — the browser-standard zoom keys. `+` arrives as `=`
- * (unshifted) or `+` (shifted) depending on layout; `-` arrives as `-`
- * (unshifted) or `_` (shifted). Numpad keys report via `code`.
- */
 export function uiScaleCommand(e: {
   key: string;
   code: string;

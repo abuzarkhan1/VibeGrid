@@ -60,8 +60,6 @@ function ProjectApprovalToast(props: {
   onApproval: Props["onApproval"];
 }) {
   const path = props.notice.session.cwd;
-  // The keyed gate stays mounted even while hidden. Resuming notifications
-  // must not turn a pending request into a new popup.
   const [occurredAt] = useState(Date.now);
   const project = knownNotificationProject(path);
 

@@ -1,10 +1,5 @@
-//! One-time announcements: which announcement ids have already been dismissed.
-//! The ledger is stored as JSON under [`SETTING_KEY`] by each shell.
-
-/// Versioned settings key for the ledger.
 pub const SETTING_KEY: &str = "vibegrid.announcements.v1";
 
-/// Id of the one-time What's new announcement for a release.
 pub fn whats_new_id(version: &str) -> String {
     format!("whats-new:{version}")
 }

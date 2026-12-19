@@ -35,22 +35,14 @@ import { SessionCard } from "../../../app/shell/Sidebar";
 import type { VibeLook } from "../model/vibe";
 import { EmptyState, PageHeader } from "./vibePanelParts";
 
-/** A launched session open over the overview, live and fully usable. */
 export type ShownVibeSession = {
   sessionId: string;
   title: string;
-  /** The session's pane. */
   pane: ReactNode;
 };
 
-/**
- * Saved sessions already looked up, kept across lists. Switching Monos
- * remounts the overview, and its cards should come back as they were rather
- * than reload from blank.
- */
 const storedSessions = new Map<string, SessionSummary>();
 
-/** Cards for launched sessions, with where each stands, open or saved. */
 export function VibeSessionList({
   agent,
   launches,
@@ -64,7 +56,6 @@ export function VibeSessionList({
   launches: readonly MonoSpawnedSession[];
   sessions: readonly Session[];
   history?: readonly SessionSummary[];
-  /** Narrows the cards as the sidebar's session search does. */
   query?: string;
   filters?: SessionSidebarFilters;
   onOpenSession: (sessionId: string) => void | Promise<void>;
@@ -72,7 +63,6 @@ export function VibeSessionList({
   const launchesKey = JSON.stringify(
     launches.map((entry) => [entry.sessionId, entry.cwd]),
   );
-  // Refresh saved status when a launched session closes, archives or moves.
   const liveSessionsKey = JSON.stringify(
     launches.map((launch) => {
       const session = sessions.find((entry) => entry.id === launch.sessionId);
@@ -114,7 +104,6 @@ export function VibeSessionList({
         loaded.add(projects[index]);
         result.value.forEach((session) => byId.set(session.id, session));
       });
-      // Project membership can change after launch; the session id stays stable.
       const missing = refs.filter(
         ([id, cwd]) => !byId.has(id) && loaded.has(cwd),
       );
@@ -155,8 +144,6 @@ export function VibeSessionList({
   const projectLabel = (cwd: string) =>
     agent.projects.find((project) => project.path === cwd)?.name ??
     projectName(cwd);
-  // Each launch as the sidebar would list it, so its search and filters
-  // apply as they do there. One not yet looked up stands in from its launch.
   const rows = launches.map((launch): SessionSummary => {
     const live = sessions.find((entry) => entry.id === launch.sessionId);
     const saved =
@@ -181,8 +168,6 @@ export function VibeSessionList({
       }
     );
   });
-  // Launched, then deleted: its project's sessions are known, and it is not
-  // among them.
   const unavailableIds = new Set(
     launches
       .filter(
@@ -207,8 +192,6 @@ export function VibeSessionList({
   const filtered = filterSessionsByStatus(
     filterSessionsByTime(
       filterSessionsByHarness(
-        // Archived launches stay with the rest; the filter narrows to them.
-        // Deleted ones are hidden unless the filter asks for just them.
         (filters.showArchived
           ? filterSessionsByArchive(rows, true)
           : rows
@@ -225,7 +208,6 @@ export function VibeSessionList({
     approvalIds,
     doneIds,
   );
-  // The project a session runs in is on its card, so it is searched too.
   const needle = query.trim();
   const matched = new Set(
     needle
@@ -238,9 +220,6 @@ export function VibeSessionList({
       : filtered.map((row) => row.id),
   );
   const matching = launches.filter((launch) => matched.has(launch.sessionId));
-  // A page of cards mounts at a time, as in the sidebar; the sentinel below
-  // asks for the next one as it nears the panel's bottom. Searching or
-  // filtering starts over from the first page.
   const [limit, setLimit] = useState(LIST_PAGE_SIZE);
   const list = useRef<HTMLDivElement>(null);
   const loadMore = useRef<HTMLDivElement>(null);
@@ -273,7 +252,7 @@ export function VibeSessionList({
           ? "No sessions match this search."
           : hasActiveSessionFilters(filters)
             ? "No sessions match these filters."
-            : // Every one it started is gone; the filter still lists them.
+            :
               `The sessions ${agent.name} started have since been deleted.`}
       </EmptyState>
     );
@@ -286,8 +265,6 @@ export function VibeSessionList({
           const saved =
             history.find((entry) => entry.id === launch.sessionId) ??
             stored.byId.get(launch.sessionId);
-          // Once it is known, it gets the sidebar's own card: model, status,
-          // title, branch or worktree, and any linked PR or issue.
           const summary: SessionSummary | undefined = live
             ? {
                 ...saved,
@@ -322,8 +299,6 @@ export function VibeSessionList({
                 />
               </div>
             );
-          // Not known, either deleted or not looked up: the sidebar's card
-          // still, from what the launch recorded.
           const unavailable = unavailableIds.has(launch.sessionId);
           const failed = !unavailable && stored.failed.has(launch.cwd);
           const loading = !unavailable && !failed;
@@ -333,8 +308,6 @@ export function VibeSessionList({
               data-mono-session={loading ? undefined : launch.sessionId}
               data-mono-session-loading={loading ? launch.sessionId : undefined}
               data-mono-session-unavailable={unavailable ? "" : undefined}
-              // Until it is known, hold its place without a card of another
-              // look that the real one would replace a moment later.
               aria-hidden={loading || undefined}
               aria-disabled={unavailable || undefined}
               inert={loading || unavailable}
@@ -389,7 +362,6 @@ export function VibeSessionList({
   );
 }
 
-/** The nearest ancestor that scrolls, which the list pages against. */
 function scrollParent(node: HTMLElement | null): HTMLElement | null {
   for (let el = node?.parentElement; el; el = el.parentElement) {
     const { overflowY } = getComputedStyle(el);
@@ -398,7 +370,6 @@ function scrollParent(node: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-/** A launched session open over the overview, live and fully usable. */
 export function LaunchedSessionPage({
   title,
   onBack,

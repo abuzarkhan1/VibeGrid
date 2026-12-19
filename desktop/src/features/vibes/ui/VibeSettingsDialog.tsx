@@ -44,9 +44,7 @@ const SECTIONS: {
 type Props = {
   monoId: string;
   agent: VibeLook;
-  /** Its soul and memory reload when a turn ends. */
   status: VibeState["status"];
-  /** Its conversation's folder, which the model picker reads settings from. */
   cwd: string;
   harness: HarnessId;
   model: string;
@@ -61,10 +59,6 @@ type Props = {
   onClose: () => void;
 };
 
-/**
- * Who the Mono is and how it works, in a dialog of its own: its name, face,
- * model and projects under General, then its soul and memory.
- */
 export function VibeSettingsDialog({
   monoId,
   agent,
@@ -82,12 +76,10 @@ export function VibeSettingsDialog({
       minimalHeader
       fitViewport
       onClose={onClose}
-      // Centre the close button in the section header's 40px row.
       className="h-[min(680px,calc(100dvh-32px))] [&>.modal-panel>header]:top-1.5"
     >
       <div
         className="flex h-full min-h-0 font-sans"
-        // Section headers leave room for the dialog's close button.
         style={{ "--mono-window-controls-width": "2rem" } as CSSProperties}
         data-mono-settings
       >
@@ -227,7 +219,6 @@ function GeneralSection({
             }))
           }
         />
-        {/* Hidden sessions have no sidebar folder to go in. */}
         <SwitchRow
           label="Group in a folder"
           description={`Sessions it starts go in a “${agent.name}” folder in your project sidebar.`}
@@ -276,7 +267,6 @@ function GeneralSection({
   );
 }
 
-/** A titled group of settings, with what it covers under the title. */
 function GroupHeading({
   title,
   description,
@@ -294,7 +284,6 @@ function GroupHeading({
   );
 }
 
-/** Settings that belong together, in one card with a line between rows. */
 function SettingGroup({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-col divide-y divide-stroke rounded-xl border border-stroke bg-content/[0.02]">
@@ -303,10 +292,6 @@ function SettingGroup({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * A setting's name and what it does on the left, its control on the right.
- * Controls get a column of their own, wide enough that a value is never cut.
- */
 function SettingRow({
   label,
   description,
@@ -333,7 +318,6 @@ function SettingRow({
   );
 }
 
-/** The Mono's color, which opens its palette in a popover. */
 function LookButton({ monoId, agent }: { monoId: string; agent: VibeLook }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -379,12 +363,10 @@ function LookButton({ monoId, agent }: { monoId: string; agent: VibeLook }) {
   );
 }
 
-/** The Mono's name, edited in place; empty goes back to its default name. */
 function NameField({ monoId, fallback }: { monoId: string; fallback: string }) {
   const saved = () => findVibe(monoId)?.name ?? "";
   const [draft, setDraft] = useState(saved);
   const editing = useRef(false);
-  // A reset clears the name while this dialog is open.
   useEffect(
     () =>
       subscribeVibes(() => {

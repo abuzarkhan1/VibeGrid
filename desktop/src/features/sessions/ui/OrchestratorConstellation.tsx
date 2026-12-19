@@ -1,7 +1,6 @@
 import { useMemo, useRef, type CSSProperties } from "react";
 import { useCelebrationBox, useTurnCelebration } from "./turnCelebration";
 
-// The hub must make it beyond the bubble's top edge before cleanup.
 const CELEBRATE_MS = 3100;
 const FIRST_EDGE_MS = 280;
 const EDGE_GAP_MS = 80;
@@ -12,9 +11,7 @@ const INSET = 8;
 type Point = { x: number; y: number };
 
 export type ConstellationNode = Point & {
-  /** Where its edge starts: the hub, or the node it branched from. */
   from: Point;
-  /** When its edge starts drawing. */
   delay: number;
   draw: number;
   child: boolean;
@@ -26,11 +23,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/**
- * A lead at the bottom center fans work out to a few agents across the
- * bubble, and a couple of them hand off again. Everything stays inside the
- * bubble so its clipping never cuts a node in half.
- */
 export function makeConstellation(
   width: number,
   height: number,
@@ -40,7 +32,6 @@ export function makeConstellation(
   const maxY = Math.max(INSET, height - INSET);
   const hub = { x: width / 2, y: maxY };
   const count = clamp(Math.round(width / 90), 3, 6);
-  // Short single-line bubbles still leave the agents a little above the lead.
   const top = Math.min(maxY, Math.max(INSET, height * 0.35));
   const bottom = Math.max(top, Math.min(maxY - 10, height * 0.7));
   const agents: ConstellationNode[] = Array.from({ length: count }, (_, i) => ({
@@ -51,7 +42,6 @@ export function makeConstellation(
     draw: EDGE_DRAW_MS,
     child: false,
   }));
-  // Fan out from the center so the lead reads as reaching both ways at once.
   agents.sort((a, b) => Math.abs(a.x - hub.x) - Math.abs(b.x - hub.x));
   agents.forEach((agent, i) => {
     agent.delay = FIRST_EDGE_MS + i * EDGE_GAP_MS;
@@ -72,12 +62,6 @@ export function makeConstellation(
   return { hub, nodes: [...agents, ...children] };
 }
 
-/**
- * A one-shot burst inside a freshly sent Orchestrator turn: the lead lights
- * up at the base of the bubble, edges race out to a constellation of agents
- * that pop in and hand off again, then the whole network rises beyond the
- * bubble's top edge.
- */
 export function OrchestratorConstellation({
   blockId,
   startedAt,

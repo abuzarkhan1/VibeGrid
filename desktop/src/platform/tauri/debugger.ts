@@ -1,8 +1,3 @@
-// FILE: debugger.ts
-// Purpose: Tauri wrappers for the Node.js debug adapter sessions in the Rust
-//          shell (launch/attach, DAP actions, poll snapshots).
-// Layer: Platform bridge
-
 import { invoke } from "@tauri-apps/api/core";
 
 export type DebugBreakpoint = {

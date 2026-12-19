@@ -45,7 +45,6 @@ describe("project instructions", () => {
   });
 
   it("caps instructions at the character limit, counting code points", () => {
-    // 4001 emoji are 8002 UTF-16 units but 4001 characters.
     saveProjectInstructions(CWD, "😀".repeat(PROJECT_INSTRUCTIONS_MAX_LENGTH + 1));
     expect([...loadProjectInstructions(CWD)].length).toBe(
       PROJECT_INSTRUCTIONS_MAX_LENGTH,

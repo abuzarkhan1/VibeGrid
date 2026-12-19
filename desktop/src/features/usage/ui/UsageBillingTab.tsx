@@ -1,12 +1,3 @@
-// FILE: UsageBillingTab.tsx
-// Purpose: The Billing tab: one row per provider plan this machine used, with
-//          the list-price estimate for its tokens, what the provider itself
-//          reported, and a link to that provider's own price page. VibeGrid
-//          bills nothing, so the tab never shows an invoice or a checkout.
-// Layer: Usage UI
-// Exports: UsageBillingTab
-// Depends on: the billing model, formatting helpers, house usage primitives.
-
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ExternalLink } from "../../../shared/ui/icons";
 import { COST_DISCLAIMER, formatUsd } from "../model/modelPricing";
@@ -77,11 +68,6 @@ function BillingTableRow({ row }: { row: BillingRow }) {
   );
 }
 
-/**
- * Billing: what the logged tokens would cost at list price, per provider plan.
- * A range with no turns says so; a provider whose models have no verified rate
- * keeps its tokens visible and its estimate empty instead of showing $0.00.
- */
 export function UsageBillingTab({
   models,
   loading = false,
@@ -91,7 +77,6 @@ export function UsageBillingTab({
 }) {
   const rows = billingRows(models);
   const totals = billingTotals(rows);
-  // Nothing priced is not the same as costing nothing.
   const estimate =
     loading || totals.pricedProviders === 0 ? "—" : formatUsd(totals.estimatedUsd);
   const reported =

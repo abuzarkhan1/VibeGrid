@@ -124,7 +124,6 @@ it("recovers accepted follow-ups to existing sessions without linking every list
   });
   expect(vibeSpawnedSessions([listing])).toEqual([]);
   expect(vibeSpawnedSessions([listing, send, send])).toEqual([other]);
-  // The listing can be in a different folded work group from the follow-up.
   expect(vibeSpawnedSessions([send], [other])).toEqual([other]);
   expect(vibeSpawnedSessions([send])).toEqual([]);
   expect(
@@ -229,7 +228,6 @@ it("reads a launched session's state for its card", () => {
     launchedSessionState({ ...session, blocks, ...extra });
   const prompt: Block = { id: "u", role: "user", text: "Fix it" };
   expect(ran([prompt], { busy: true })).toBe("working");
-  // Waiting on the user outranks working, so the card asks for attention.
   expect(
     ran(
       [

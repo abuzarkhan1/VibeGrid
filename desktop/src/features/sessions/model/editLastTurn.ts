@@ -12,21 +12,14 @@ import {
 } from "./handoff";
 import { isOperatorUserTurn, operatorUserPrompt } from "./operatorCommand";
 
-/**
- * Every provider can edit its last turn: native adapters rewind provider state
- * directly, and providers without a rewind RPC use VibeGrid's seeded rewind
- * (a fresh provider thread seeded from the remaining transcript).
- */
 export function harnessSupportsEditLastTurn(harness: HarnessId): boolean {
   return providerForkMode(harness) !== null;
 }
 
-/** Providers whose rewind is owned by VibeGrid rather than the adapter. */
 export function harnessUsesSeededRewind(harness: HarnessId): boolean {
   return providerForkMode(harness) === "seeded";
 }
 
-/** Index of the user block that starts the latest turn. */
 export function lastUserTurnStartIndex(blocks: Block[]): number {
   for (let index = blocks.length - 1; index >= 0; index -= 1) {
     const block = blocks[index];
@@ -86,12 +79,6 @@ export function prepareEditedResend(
   };
 }
 
-/**
- * Drop the last editable turn. Native-rewind providers keep their provider
- * binding; seeded-rewind providers get a fresh provider thread: the old
- * binding is cleared and a ready handoff recapping the remaining transcript is
- * appended, so the next send starts with that context.
- */
 export function replaceEditedResend(session: Session): Session {
   const truncated: Session = {
     ...session,
@@ -117,7 +104,6 @@ export type EditedResendAttempt = EditedResendPreparation & {
   reject(): void;
 };
 
-/** State for one edit-and-resend attempt, including its failure recovery. */
 export function createEditedResendAttempt(
   session: Session,
   onRejected?: (recovery: EditedResendRejection) => void,
@@ -159,7 +145,6 @@ export type EditedResendCoordinator = {
   finish(sessionId: string): void;
 };
 
-/** Keeps concurrent submissions out while a provider rewind is in progress. */
 export function createEditedResendCoordinator(): EditedResendCoordinator {
   const active = new Set<string>();
   return {

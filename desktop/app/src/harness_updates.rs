@@ -1,5 +1,3 @@
-//! Launch-only harness update detection. All I/O runs on a worker; installation
-//! occurs only when the user chooses Update. Nothing is persisted.
 use crate::{
     catalog, cli,
     provider::{self, Kind},
@@ -74,7 +72,6 @@ pub fn latest_version(kind: Kind) -> Result<String, String> {
     parse_version(body["version"].as_str().unwrap_or(""))
         .ok_or("npm registry returned no version".into())
 }
-/// Hidden and unresolved providers are excluded; failures are deliberately silent.
 pub fn find_updates(hidden: &[String]) -> Vec<Update> {
     std::thread::scope(|scope| {
         let jobs = Kind::ALL
@@ -97,8 +94,6 @@ pub fn find_updates(hidden: &[String]) -> Vec<Update> {
             .collect()
     })
 }
-/// Use exactly the resolved CLI's own updater, then verify its actual version
-/// and refresh models before reporting success (exit status alone is insufficient).
 pub fn run_update(update: &Update) -> Result<String, String> {
     let args: &[&str] = match update.harness {
         Kind::Claude | Kind::Codex => &["update"],

@@ -1,5 +1,3 @@
-/** Visual-only: turn a bash argv into Read / Find / List when the intent is obvious. */
-
 export type ShellIntent = {
   verb: "Read" | "Find" | "List" | "Edit" | "Write";
   path?: string;
@@ -7,16 +5,11 @@ export type ShellIntent = {
   startLine?: number;
 };
 
-/** Long scripts stay as the command. This runs on every transcript row. */
 const MAX_COMMAND_CHARS = 2000;
 
 const READABLE_BIN =
   /\b(?:cat|bat|batcat|nl|less|more|tac|head|tail|sed|grep|egrep|fgrep|rgrep|rg|ag|ack|find|ls|tree|tee)\b/;
 
-/**
- * Best-effort label for a shell command. Returns undefined when the command
- * should stay as typed (git, npm, scripts, mixed opaque work).
- */
 export function inferShellIntent(command: string): ShellIntent | undefined {
   const text = unwrapShellCommand(command);
   if (!text || text.length > MAX_COMMAND_CHARS) return undefined;
@@ -53,12 +46,6 @@ export function inferShellIntent(command: string): ShellIntent | undefined {
   );
 }
 
-/**
- * Codex may expose a command through the argv used to launch the user's shell,
- * for example `/bin/zsh -lc "cat package.json"` or
- * `pwsh.exe -Command "Get-Content package.json"`. The launcher is transport
- * noise for this visual-only classifier; inspect the script it was given.
- */
 export function unwrapShellCommand(command: string): string {
   let current = command.trim();
   for (let depth = 0; depth < 2; depth += 1) {
@@ -145,7 +132,6 @@ export function formatShellIntent(
   return `${intent.verb} ${target}`;
 }
 
-/** Re-apply a stored Read/Find/List/Edit title when the row already went through ingest. */
 export function rewriteReadableTitle(
   title: string,
   path?: string,
@@ -616,7 +602,6 @@ function tokenize(stage: string): ShellToken[] | null {
   const tokens: ShellToken[] = [];
   let i = 0;
   while (i < stage.length) {
-    // Treat redirects (`2>&1`) as separators so `&` cannot stall the scan.
     while (i < stage.length && /[ \t|&;<>()]/.test(stage[i])) i += 1;
     if (i >= stage.length) break;
     if (stage[i] === "#") break;

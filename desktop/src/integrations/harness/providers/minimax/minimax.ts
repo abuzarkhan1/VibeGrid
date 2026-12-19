@@ -29,9 +29,8 @@ const harness = createAcpHarness({
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      // MiniMax rejects steering when the prompt turn ended, changed, is still
-      // settling, or is waiting for a permission/question decision. Retrying
-      // now cannot succeed; defer the queued follow-up until the turn settles.
+      // EXTERNAL(MiniMax CLI): MiniMax (mcode acp) rejects steering when the turn is settling,
+      // has ended/changed, or is blocked on a permission or question prompt.
       if (
         /Steering requires an admitted, active ACP prompt Turn/i.test(message) ||
         /active ACP prompt Turn changed/i.test(message) ||
@@ -44,7 +43,6 @@ const harness = createAcpHarness({
   },
 });
 
-/** Live MiniMax Code adapter. Spawns the installed `mcode acp` server. */
 export const sendMinimaxTurn = harness.sendTurn;
 export const steerMinimaxTurn = harness.steerTurn;
 export const respondMinimaxApproval = harness.respondApproval;

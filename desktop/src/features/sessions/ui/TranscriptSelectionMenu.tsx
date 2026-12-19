@@ -19,8 +19,6 @@ export function TranscriptSelectionMenu({
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
-  // Scrolling or resizing moves the text out from under the menu, so the
-  // selection it acts on is gone; drop it rather than chase the range.
   useEffect(() => {
     if (!selection) return;
     const dismiss = () => onDismissRef.current();

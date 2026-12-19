@@ -174,8 +174,6 @@ it("an empty settled chat asks for a prediction and Tab takes the ghost", async 
   textPrompt.mockResolvedValue('{"suggestion":"Commit it."}');
   act(() => root.render(createElement(SessionPane, props())));
 
-  // The composer reports an askable state before any suggestion exists, so the
-  // request may start; nothing spawns before the parity start delay.
   await advance(999);
   expect(textPrompt).not.toHaveBeenCalled();
   await advance(1);
@@ -206,7 +204,6 @@ it("an empty settled chat asks for a prediction and Tab takes the ghost", async 
   expect(field().value).toBe("Commit it.");
   expect(ghost()).toBeNull();
 
-  // The taken suggestion settles the turn: no further request, ever.
   await advance(60_000);
   expect(textPrompt).toHaveBeenCalledTimes(1);
   expect(field().value).toBe("Commit it.");

@@ -95,7 +95,6 @@ function pendingRetryItems(): Map<string, InboxItem> {
       }
     }
   } catch {
-    // A malformed retry cache should not block new Inbox events.
   }
   return retryItems;
 }
@@ -109,7 +108,6 @@ function saveRetryItems(items: ReadonlyMap<string, InboxItem>) {
         JSON.stringify([...items.values()]),
       );
   } catch {
-    // The in-memory queue still retries while storage is unavailable.
   }
 }
 
@@ -224,8 +222,6 @@ function triggerMatchesInboxItem(
 }
 
 function matchesInboxProject(item: InboxItem, cwd: string): boolean {
-  // Linear and Jira issues have no git path. The automation's own
-  // project is the workspace the agent should run in.
   if (
     (item.provider === "linear" || item.provider === "jira") &&
     !item.projectPath.trim()

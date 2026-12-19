@@ -1,9 +1,3 @@
-// FILE: localServers.ts
-// Purpose: Turns raw scanner candidates into panel rows — ignores non-dev
-//          listeners (databases, app helpers, system ports), names the dev
-//          tool behind a port, and sorts rows by port.
-// Layer: Environment panel (pure model)
-
 import type { LocalServerCandidate } from "../../../platform/tauri/localServers";
 
 export type LocalServerRow = {
@@ -19,8 +13,9 @@ export type LocalServerRow = {
 
 const MAX_PORTS_PER_ROW = 8;
 
-// Chromium/Electron child markers — they can hold a localhost port yet are app
-// internals, never dev servers.
+// EXTERNAL(Chromium): Chromium and Electron internal child processes (identified by --type=
+// flags) can hold localhost ports for internal IPC and must be filtered out as non-dev-server
+// listeners.
 const CHROMIUM_CHILD_ARGS =
   /--type=(?:renderer|gpu-process|gpu|utility|zygote|plugin|ppapi|broker|crashpad-handler)\b/i;
 const APP_HELPER_COMMAND = /\bhelper\s*\((?:renderer|gpu|plugin|alerts)\)/i;
@@ -93,7 +88,6 @@ function devScriptNameFromArgs(args: string): string | null {
   return match?.[1] ?? null;
 }
 
-/** Rows with every port below 1024 are system listeners, not dev servers. */
 export function isIgnoredLocalServerCandidate(
   candidate: LocalServerCandidate,
 ): boolean {
@@ -108,10 +102,6 @@ export function isIgnoredLocalServerCandidate(
   return EXCLUDED_PROCESS_PATTERNS.some((pattern) => text.includes(pattern));
 }
 
-/**
- * Best display name for a listener: the dev tool that owns the port, from the
- * process or its ancestor lineage ("sh -c npm run dev" → the child's script).
- */
 export function detectLocalServerName(
   candidate: LocalServerCandidate,
 ): string | null {
@@ -161,7 +151,6 @@ export function detectLocalServerName(
   return null;
 }
 
-/** Raw scanner candidates → panel rows, sorted by primary port. */
 export function buildLocalServerRows(
   candidates: readonly LocalServerCandidate[],
 ): LocalServerRow[] {
@@ -187,7 +176,6 @@ export function buildLocalServerRows(
   );
 }
 
-/** `vite :5173`, or `Next.js :3000 :3001` when a tool listens twice. */
 export function localServerRowTitle(row: LocalServerRow): string {
   if (row.ports.length <= 1) return `${row.name} :${row.port}`;
   return `${row.name} ${row.ports.map((port) => `:${port}`).join(" ")}`;

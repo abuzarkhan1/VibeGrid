@@ -61,7 +61,6 @@ const DEFAULT_WIDTH = 280;
 let rememberedWidth = DEFAULT_WIDTH;
 let rememberedNoteId: string | null = null;
 
-// Keep pending saves ordered across editor unmounts and reopened notes.
 const noteSaveQueues = new Map<
   string,
   { pending: Promise<void>; saved?: Note }
@@ -90,7 +89,6 @@ type Props = {
   besideRail?: boolean;
   compactRail?: boolean;
   cwd?: string;
-  /** Lists only this project's notes, plus project-less ones. */
   scopeProject?: string;
   recents: RecentProject[];
   onClose: () => void;
@@ -201,8 +199,6 @@ export function NotesView({
     });
   }, [scoped, query]);
 
-  // A note from another project stays remembered, but a scoped list opens on
-  // its own first note instead.
   const selected =
     visible.find((note) => note.id === selectedId) ??
     scoped.find((note) => note.id === selectedId) ??
@@ -212,7 +208,6 @@ export function NotesView({
     if (creating) return;
     setCreating(true);
     try {
-      // A blank title marks the note's generated slug as pending.
       const note = await createNote({
         title: "",
         body: "",
@@ -579,7 +574,6 @@ function NoteEditor({
   const title = edits.title ?? note.title;
   const body = edits.body ?? note.body;
   const tags = edits.tags ?? note.tags;
-  // Keep only an unsaved choice locally so completed moves survive reopening.
   const [projectChange, setProjectChange] = useState<{ path: string } | null>(
     null,
   );
@@ -597,8 +591,6 @@ function NoteEditor({
   const lastDropAt = useRef(0);
   const skipSave = useRef(false);
   const saveTimer = useRef<number | null>(null);
-  // Title the user finished typing (blur/close). Any later title edit drops
-  // it; a save clears it only if the same request is still current.
   const finalizeRef = useRef<{ title: string } | null>(null);
   const onSavedRef = useRef(onSaved);
   bodyRef.current = body;
@@ -608,7 +600,6 @@ function NoteEditor({
 
   useEffect(() => {
     if (blank) setMode("source");
-    // New untitled notes open in source so typing isn't behind the preview.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -632,10 +623,7 @@ function NoteEditor({
     const nextProject = projectChangeRef.current;
     const acceptSaved = (saved: Note) => {
       noteRef.current = saved;
-      // A completed save only clears the edits included in that request.
       const remaining = { ...editsRef.current };
-      // Keep the focused draft, including blanks and spaces, until blur.
-      // Leave the draft for a queued blur or unmount save to commit as well.
       if (
         remaining.title === changes.title &&
         !titleFocused &&
@@ -654,7 +642,6 @@ function NoteEditor({
       }
       setSaveError(null);
     };
-    // Bound to the finished title so a newer partial edit never finalizes.
     const finalizeRequest = finalizeRef.current;
     const finalizeSlug = finalizeRequest?.title === nextTitle;
     if (
@@ -808,7 +795,6 @@ function NoteEditor({
 
   useEffect(() => {
     return () => {
-      // Only notes whose slug is still pending need a finalizing save.
       if (noteRef.current.slugPending) {
         finalizeRef.current = {
           title:

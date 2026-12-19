@@ -42,7 +42,6 @@ import type { useWorkspaceCoreOutput } from "./useWorkspaceCore";
 export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOutput) {
   const { setTabs, insertBeside, activeTabIdRef, tabsRef, sessionsRef, setActiveTabId, setComposerFocused, setWhatsNewVersion, setFeedbackContext, activeSessionRecord, sessionDefaults, setSessions, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, sidebarCwd, closeMonoView, setSettingsOpen, activateTab, active, projectCwd, activeTab, setProjectTerminalFocused, projectCwdRef, setProjectTerminals, lastDockSideRef, terminalCwd, lastPersisted, tabs, sessions, workspaceNavigation, setFilePickerOpen, setProjectCwd, setRecents, leaveCoveringMono, projectTerminalsRef, setLastDockSide, tabCloseScope, tabWorktreeOf, dirtyFilesRef, persistSession, setDirtyFiles, refreshHistory, activeTabId, tabWorkspace, monoViewIdRef, projectTerminalFocusedRef, setImportDialogOpen, projectWorktree, tabVisitRef, tabVisitFromHistoryRef, commitTabVisit } = input;
 
-
   const appendTab = useCallback(
     (tab: WorkspaceTab, cwd?: string, anchorId?: string) => {
       setTabs((prev) =>
@@ -84,8 +83,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     setWhatsNewVersion(version.trim() || null);
   }, []);
 
-  // Context is captured when the dialog opens so a turn finishing mid-report
-  // cannot change what the diagnostics describe.
   const onOpenFeedback = useCallback(() => {
     setFeedbackContext(threadContextFor(activeSessionRecord));
   }, [activeSessionRecord]);
@@ -130,8 +127,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     return session.id;
   }, [appendTab, sessionDefaults?.runtimeMode, sidebarCwd]);
 
-  // A general chat starts without a project; chatWorkspaceCwd allocates its
-  // private working directory before the first message is sent.
   const onNewGeneralSession = useCallback(() => {
     closeMonoView();
     setHubsViewOpen(false);
@@ -178,8 +173,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
         activateTab(existing.tab.id, existing.shellId);
         return;
       }
-      // Reserve a dedicated tab immediately. An apparently blank remote tab
-      // may hold composer text or a create/upload that the host has not accepted.
       const session = newDefaultSession(project, sessionDefaults?.runtimeMode);
       const tab = newTab(session.id);
       rememberRemoteSession(session.id, remoteSessionId);
@@ -386,8 +379,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     setComposerFocused(false);
   }, []);
 
-  // Terminal panes type their launch command the moment their shell accepts
-  // input; the map is drained on the first start report.
   const terminalInitialInputs = useRef(new Map<string, string>());
 
   const openProjectTerminal = useCallback(
@@ -496,8 +487,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     onOpenTerminal(terminalCwd);
   }, [terminalCwd, onOpenTerminal]);
 
-  // A saved project action runs in a fresh dock terminal labeled with its
-  // name; the command is typed into the shell as soon as it accepts input.
   const onRunProjectAction = useCallback(
     (cwd: string, action: ProjectAction) => {
       if (!canRunProjectActions(cwd)) return;
@@ -1190,7 +1179,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
         void refreshHistory(sidebarCwd);
       };
 
-      // The caller already confirmed unsaved files.
       if (opts?.confirmed) {
         finishClose();
         return;
@@ -1427,8 +1415,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
           rememberRemotePendingWorktree(shellId);
         }
 
-        // The blank replacement stays in the tab's worktree, so clearing the
-        // last tab there does not switch the workspace back to the project.
         const workspace = tabWorkspace(tab, sessionsRef.current);
         const focus = worktreeFocus(oldSession.cwd);
         const session = {
@@ -1480,7 +1466,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
         void refreshHistory(sidebarCwd);
       };
 
-      // The caller already confirmed unsaved files.
       if (unsaved.length === 0 || opts?.confirmed) {
         clear();
         return;
@@ -1558,10 +1543,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     );
   }, []);
 
-  // The workspace always keeps one tab, so close every other tab and reset
-  // the active one to a blank session. `scope` limits this to those tabs,
-  // such as the ones the title bar shows. Every confirmation runs before
-  // any tab changes, so a cancelled prompt leaves all tabs.
   const onCloseEveryTab = useCallback(
     (scope?: readonly string[]) => {
       const inScope = scope ? new Set(scope) : null;
@@ -1608,7 +1589,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
           onClearTabSession(tab.id, { confirmed: true });
           return;
         }
-        // The tab held no session: seed one so the workspace stays usable.
         const session = seedSession(keptFiles[0]?.cwd || projectCwd);
         setSessions((prev) => [...prev, session]);
         setDirtyFiles((prev) => {
@@ -1634,8 +1614,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     );
     if (!tab) return;
 
-    // Stage one: files open in the active tab's editor panes close first.
-    // Only when none are open does the command close every workspace tab.
     const editorFiles = tab.editorPanes.flatMap((pane) => pane.files);
     if (editorFiles.length > 0) {
       const remaining = closeSurfacePanes(tab, "editor");
@@ -1665,7 +1643,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
             (session) => session.id === remaining.focusedId,
           );
         } else {
-          // The tab held only editor panes and must stay: seed a session.
           const session = seedSession(editorFiles[0].cwd || projectCwd);
           setSessions((prev) => [...prev, session]);
           nextTab = resetTabToSession(tab, session.id);
@@ -1694,7 +1671,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
       return;
     }
 
-    // Stage two: no files are open, so close every workspace tab.
     onCloseEveryTab();
   }, [onCloseEveryTab, onCloseTab, projectCwd, seedSession, tabCloseScope]);
 
@@ -1705,9 +1681,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
         setComposerFocused(true);
         return;
       }
-      // The project terminal is shared by every workspace tab in the project,
-      // so pane and title-bar close buttons stay scoped to workspace tabs and
-      // panes. ⌘W / Ctrl+W goes through onCloseFocused to reach the dock.
       if (!activeTab) return;
       const focusedSurface = findSurfacePane(activeTab, activeTab.focusedId);
       if (sessionId === undefined && focusedSurface) {
@@ -1767,10 +1740,7 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     ],
   );
 
-  /** The dock terminal that ⌘T / ⌘W act on while the keyboard is in the dock. */
   const focusedDockTerminal = useCallback(() => {
-    // Require DOM focus as well as the dock flag: the flag outlives clicks on
-    // chrome that does not clear it, and the shortcuts must follow the keyboard.
     const dockFocused =
       projectTerminalFocusedRef.current &&
       Boolean(document.activeElement?.closest("[data-project-terminal-dock]"));
@@ -1780,13 +1750,11 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     );
   }, []);
 
-  /** ⌘T / Ctrl+T: add a dock terminal while the dock has focus, else a tab. */
   const onNewFocused = useCallback(() => {
     if (focusedDockTerminal()) onNewTerminal();
     else onNew();
   }, [focusedDockTerminal, onNew, onNewTerminal]);
 
-  /** ⌘N / Ctrl+N: start a fresh chat session in the active project regardless of focus. */
   const onNewSession = useCallback(() => {
     closeMonoView();
     setSettingsOpen(false);
@@ -1796,7 +1764,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     onNew();
   }, [closeMonoView, onNew]);
 
-  /** ⌘W / Ctrl+W: close the focused dock terminal, else the focused pane. */
   const onCloseFocused = useCallback(() => {
     const fileId = focusedDockTerminal();
     if (fileId) onCloseProjectTerminal(fileId);
@@ -1822,8 +1789,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     [onClosePane, onCloseTab, tabCloseScope],
   );
 
-  /** Open tabs per workspace in the sidebar's project, keyed by worktree
-   * path, so the switcher can show what each worktree still has open. */
   const worktreeTabStats = useMemo(() => {
     const stats = new Map<string, { tabs: number; busy: boolean }>();
     if (!sidebarCwd || sidebarCwd === "~" || isRemoteProjectPath(sidebarCwd))
@@ -1841,11 +1806,8 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     return stats;
   }, [tabs, sessions, sidebarCwd, tabWorkspace, workspaceNavigation.revision]);
   const deckProjectTabs = useMemo(() => {
-    // A projectless session belongs to no project, so it stands on its own
-    // rather than trailing the last project's tabs.
     const active = tabs.find((tab) => tab.id === activeTabId);
     if (active && !workspaceTabCwd(active, sessions)) return [active];
-    // Each worktree keeps its own tabs; the others stay open, just hidden.
     const worktree = projectWorktree?.path ?? projectCwd;
     return filterTabsForProject(tabs, sessions, projectCwd).filter((tab) => {
       if (tab.id === activeTabId) return true;

@@ -27,10 +27,6 @@ const MINUTES = [0, 15, 30, 45].map((value) => ({
   label: `:${String(value).padStart(2, "0")}`,
 }));
 
-/**
- * A habit written by hand rather than set up in the chat, laid out like the
- * habit's own page: its name, when it runs, and what it does.
- */
 export function NewHabitPage({
   monoId,
   onBack,
@@ -51,8 +47,6 @@ export function NewHabitPage({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const nameRef = useRef<HTMLInputElement>(null);
-  // The page mounts offscreen to slide in; autoFocus would scroll the panel
-  // over to it first, so the slide would jump.
   useEffect(() => nameRef.current?.focus({ preventScroll: true }), []);
   const ready = !!name.trim() && !!instructions.trim() && !saving;
 
@@ -198,7 +192,6 @@ function ScheduleFields({
   );
 }
 
-/** The habit's instructions, growing with what is typed. ⌘↵ creates it. */
 function Instructions({
   value,
   onChange,

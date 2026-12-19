@@ -15,8 +15,6 @@ impl Store {
         Ok(())
     }
     pub(in crate::store) fn shared_edit_queue_empty(&self, id: i64) -> Result<(), String> {
-        // Validation must not refresh the optimistic queue/history revision:
-        // a failed edit leaves the visible revision old and still guarded.
         let field = self.shared_field("queued_messages_json", "'[]'");
         let raw: String = sql(self.conn.query_row(
             &format!("SELECT {field} FROM sessions WHERE id=?1"),
@@ -194,8 +192,6 @@ impl Store {
         )?;
         if let Some(mut settings) = self.agent_settings(id)? {
             settings.turns.retain(|&row, _| row < edit.start);
-            // The validated prefix already retains its original rich turn
-            // receipts. Save only the trimmed sidecar/preferences in this tx.
             self.shared_save_agent_preferences(id, &settings)?;
         }
         self.save_context_usage(id, &Default::default())?;

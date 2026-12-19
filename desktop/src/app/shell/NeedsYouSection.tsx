@@ -28,12 +28,6 @@ const NEEDS_YOU_LOOK: Record<
   unread: { icon: MessageSquare, color: "text-content/55" },
 };
 
-/**
- * The threads that wait on the user, most blocking first. Its order holds
- * while the user works through it: a row keeps its place as its activity
- * changes and only a newly waiting thread leads. Dismissing a row hides that
- * occurrence until the thread needs the user again.
- */
 export function NeedsYouSection({
   items,
   onOpen,
@@ -48,8 +42,6 @@ export function NeedsYouSection({
     () => items.filter((item) => !dismissed.has(item.key)),
     [items, dismissed],
   );
-  // The full hold state carries between renders: slots keep rows in place and
-  // absentAt drives the grace window that releases genuinely resolved rows.
   const orderRef = useRef<NeedsYouOrder>({ slots: [], absentAt: null });
   const ordered = useMemo(() => {
     const order = resolveNeedsYouOrder(visible, orderRef.current);

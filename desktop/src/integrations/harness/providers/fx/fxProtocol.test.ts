@@ -16,8 +16,6 @@ import {
 import { harnessSupportsAttachments } from "../../../../features/sessions/model/session";
 
 describe("fx protocol", () => {
-  // fx's "ask" mode stops for every read and command, and we surface none of
-  // those prompts, so a turn would park forever. Always use fx's auto mode.
   it("always runs fx in its own code (auto) mode", () => {
     expect(fxModeId("supervised")).toBe("code");
     expect(fxModeId("auto-accept-edits")).toBe("code");
@@ -252,7 +250,6 @@ describe("fx protocol", () => {
     expect(extractModelConfigId(options)).toBe("model");
   });
 
-  // Payloads below are verbatim from an `fx acp` 0.0.5 wire capture.
   it("recovers a read target from the fx result blob", () => {
     const [event] = eventsFromAcpUpdate({
       update: {

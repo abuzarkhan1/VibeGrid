@@ -37,8 +37,8 @@ export function transcriptMutationNeedsRepaint(
   const seen = new Set<HTMLElement>();
   for (const record of records) {
     if (record.removedNodes.length) return true;
-    // A match can span multiple text nodes, so a character edit may remove part
-    // of a match even when neither the old node nor the new item contains it.
+    // EXTERNAL(DOM): DOM MutationObserver characterData records report edits per individual
+    // Text node, whereas a highlight match can span multiple adjacent Text nodes.
     if (record.type === "characterData") return true;
     const target =
       record.target.nodeType === Node.TEXT_NODE

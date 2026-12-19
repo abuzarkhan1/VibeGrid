@@ -3,7 +3,6 @@ type TerminalKeyEvent = Pick<
   "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey"
 >;
 
-/** Translate macOS editing shortcuts into sequences understood by common shells. */
 export function macTerminalShortcutData(
   event: TerminalKeyEvent,
 ): string | null {
@@ -24,10 +23,6 @@ export function macTerminalShortcutData(
   return null;
 }
 
-/**
- * Whether a key press is the macOS Cmd+K clear. It only reaches the terminal
- * when "App: Search" is disabled or rebound, since the app claims it first.
- */
 export function isMacTerminalClearShortcut(event: TerminalKeyEvent): boolean {
   return (
     event.metaKey &&

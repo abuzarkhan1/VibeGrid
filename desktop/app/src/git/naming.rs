@@ -1,4 +1,3 @@
-//! Descriptive names for worktrees created on a session's first send.
 use super::{git, valid_branch, worktrees, Snapshot};
 use crate::session_title::TextModel;
 use crate::{
@@ -11,8 +10,6 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-/// Recover the original branch from the directory created by `create_worktree`.
-/// A selected existing worktree must never be named by a different session.
 pub fn temporary_branch(path: &Path, session: i64) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let stamp = name.strip_prefix(&format!("mc-native-{session}-"))?;
@@ -38,7 +35,6 @@ fn prompt(message: &str) -> String {
     .join("\n")
 }
 
-/// Tauri's parseBranchName and namedWorktreeBranch, with one `mc/` prefix.
 pub fn parse(raw: &str) -> Option<String> {
     let record = parse_json_object(raw);
     let raw = record.as_ref().map_or(raw, |r| string_field(r, "branch"));
@@ -72,7 +68,6 @@ pub fn parse(raw: &str) -> Option<String> {
     (!fragment.is_empty()).then(|| format!("mc/{fragment}"))
 }
 
-/// Uses an isolated text request on the given provider account.
 pub fn generate(
     text: TextModel,
     cwd: &Path,
@@ -90,9 +85,6 @@ fn request(
     message: &str,
     resolve: impl FnOnce(Kind) -> Option<PathBuf>,
 ) -> Option<Request> {
-    // Branch naming must never disclose a message to a provider or account
-    // other than the one given. Unsupported/unavailable providers keep the
-    // temporary name.
     if !crate::session_title::supports(text.kind) {
         return None;
     }
@@ -110,8 +102,6 @@ fn request(
     })
 }
 
-/// A late name may replace only the original temporary branch, never a manual
-/// rename, another checkout, or an existing destination branch.
 pub fn rename(cwd: &Path, path: &Path, expected: &str, branch: &str) -> Result<Snapshot, String> {
     valid_branch(cwd, branch)?;
     let path = std::fs::canonicalize(path).map_err(|error| error.to_string())?;
@@ -123,8 +113,6 @@ pub fn rename(cwd: &Path, path: &Path, expected: &str, branch: &str) -> Result<S
     {
         return Err("The worktree no longer uses its temporary branch".into());
     }
-    // Naming the source explicitly also protects a rename between the check
-    // above and Git's ref transaction. `-m` never overwrites a destination.
     git(cwd, &["branch", "-m", expected, branch])?;
     super::snapshot(&path)
 }

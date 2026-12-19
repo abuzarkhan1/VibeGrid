@@ -39,7 +39,6 @@ Protect-VibeGridDirectory $base
 $lock = $null
 $temporary = $null
 try {
-  # File sharing locks serialize separate SSH logons, too.
   for ($attempt = 0; $attempt -lt 120; $attempt++) {
     try {
       $lock = [IO.File]::Open((Join-Path $base 'install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
@@ -80,15 +79,16 @@ try {
     $bin = Join-Path $base 'bin'
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
     $runtimeName = Split-Path -Leaf $runtime
-    # Keep the batch file ASCII; cmd's set /p would misread a UTF-8 profile path.
+    # EXTERNAL(cmd.exe): Windows `cmd.exe` `set /p` misreads UTF-8 batch files, requiring the
+    # launcher `.cmd` script to be encoded as ASCII.
     $launcher = "@echo off`r`nsetlocal DisableDelayedExpansion`r`n`"%~dp0..\runtime\$runtimeName\node.exe`" `"%~dp0..\runtime\$runtimeName\host.mjs`" %*`r`nexit /b %errorlevel%`r`n"
     [IO.File]::WriteAllText((Join-Path $bin 'vibegrid-host.cmd'), $launcher, [Text.Encoding]::ASCII)
     $nextPointer = Join-Path $temporary 'runtime-path'
     [IO.File]::WriteAllText($nextPointer, $runtime, (New-Object Text.UTF8Encoding($false)))
     if (Test-Path -LiteralPath $pointer) {
-      # Windows PowerShell coerces $null to an empty backup path here, which
-      # .NET Framework rejects. Keep the previous pointer in this temporary
-      # directory; the install's finally block removes it after replacement.
+      # EXTERNAL(Windows PowerShell): Windows PowerShell coerces `$null` to an empty string for
+      # `[IO.File]::Replace` backup paths, which .NET Framework rejects unless a non-empty
+      # temporary path is supplied.
       [IO.File]::Replace($nextPointer, $pointer, (Join-Path $temporary 'previous-runtime-path'))
     } else {
       [IO.File]::Move($nextPointer, $pointer)

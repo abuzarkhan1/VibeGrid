@@ -1,6 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
 
-// Longest mark delay plus duration, with a little slack for the fade.
 const BURST_MS = 1900;
 const MARK_COUNT = 16;
 
@@ -27,7 +26,6 @@ function makeMarks(): Mark[] {
     const glyph = i % 4 !== 3;
     return {
       glyph,
-      // Spread across the composer with jitter so it never reads as a grid.
       x: Math.min(95, Math.max(5, ((i + Math.random()) / MARK_COUNT) * 100)),
       size: glyph ? 11 + Math.random() * 9 : 4 + Math.random() * 3,
       delay: 120 + Math.random() * 520,
@@ -39,11 +37,6 @@ function makeMarks(): Mark[] {
   }).sort(() => Math.random() - 0.5);
 }
 
-/**
- * A one-shot burst for opening a side question: question marks drift up out
- * of the composer into the panel as it opens, while the composer box glows
- * and a sheen crosses it. The /operator sparkles' cousin, in the accent color.
- */
 export function BtwQuestionBurst({
   rect,
   onDone,
@@ -56,7 +49,6 @@ export function BtwQuestionBurst({
   useEffect(() => {
     const timer = setTimeout(onDone, BURST_MS);
     return () => clearTimeout(timer);
-    // One burst per mount; a new open remounts with a new key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -14,8 +14,6 @@ use windows_sys::Win32::System::{
 
 static MANAGED_JOB: OnceLock<Result<OwnedHandle, i32>> = OnceLock::new();
 
-/// Restrict DLL lookup before the first PTY is opened. VibeGrid itself stays
-/// outside the job so relaunches and external applications do not inherit it.
 pub(crate) fn initialize() -> io::Result<()> {
     unsafe {
         if SetDefaultDllDirectories(
@@ -57,8 +55,6 @@ fn create_job() -> io::Result<OwnedHandle> {
     }
 }
 
-/// The app owns the only job handle. OS handle cleanup kills registered trees
-/// after a crash; unrelated children are never enrolled in this job.
 pub(crate) fn assign_child(process: RawHandle) -> io::Result<()> {
     if unsafe { AssignProcessToJobObject(managed_job()?.as_raw_handle(), process) } == 0 {
         return Err(io::Error::last_os_error());
@@ -85,9 +81,9 @@ pub(crate) fn spawn_managed(
         BELOW_NORMAL_PRIORITY_CLASS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED,
     };
     managed_job()?;
-    // Probes can exit or create descendants before spawn returns. Enroll them
-    // while suspended, then let the first thread run. `creation_flags`
-    // replaces the earlier set, so the priority class must ride along here.
+    // EXTERNAL(Win32 / Rust std): Win32 processes must be spawned with CREATE_SUSPENDED to
+    // enroll in a Job object before spawning descendants, and Rust's creation_flags replaces
+    // earlier flags so priority class must be included together.
     let mut flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED;
     if keep_responsive {
         flags |= BELOW_NORMAL_PRIORITY_CLASS;
@@ -110,8 +106,9 @@ fn resume_child(pid: u32) -> io::Result<()> {
         },
         Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME},
     };
-    // Stable Rust does not expose Child's primary-thread handle. The suspended
-    // process has not run user code, so find that thread in the OS snapshot.
+    // EXTERNAL(Rust std / Win32): Stable Rust's Child does not expose the primary thread
+    // handle, so resuming a suspended child requires locating its thread via
+    // CreateToolhelp32Snapshot.
     unsafe {
         let raw = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
         if raw == INVALID_HANDLE_VALUE {
@@ -170,7 +167,6 @@ mod tests {
         let pair = portable_pty::native_pty_system()
             .openpty(portable_pty::PtySize::default())
             .unwrap();
-        // A valid handle of the wrong object type must fail process creation.
         let file = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
         let mut command = portable_pty::CommandBuilder::new("cmd.exe");
         command.args(["/D", "/C", "exit", "7"]);
@@ -181,14 +177,11 @@ mod tests {
     }
 
     #[test]
-    // This subprocess deliberately dies before it can wait; the parent verifies cleanup.
     #[allow(clippy::zombie_processes)]
     fn abrupt_exit_kills_children() {
         const MARKER: &str = "VIBEGRID_JOB_TEST_CHILD";
         const PID_FILE: &str = "VIBEGRID_JOB_TEST_DESCENDANT_FILE";
         if std::env::var(MARKER).as_deref() == Ok("terminal") {
-            // This is the terminal's startup code. Launch a detached child
-            // immediately, before the supervisor can do any post-spawn work.
             let mut command = Command::new("ping.exe");
             crate::hide_window_console(&mut command);
             let mut child = command
@@ -227,8 +220,8 @@ mod tests {
             ]);
             terminal.env(MARKER, "terminal");
             terminal.env(PID_FILE, &pid_file);
-            // Act as the missing terminal UI: answer ConPTY's cursor query and
-            // drain output so startup and shutdown cannot block on these pipes.
+            // EXTERNAL(ConPTY): ConPTY sends a cursor query at startup and blocks startup and
+            // shutdown unless the host answers it and drains the output pipes.
             let mut reader = pair.master.try_clone_reader().unwrap();
             let mut writer = pair.master.take_writer().unwrap();
             let terminal_output = Arc::new(Mutex::new(Vec::new()));
@@ -277,7 +270,6 @@ mod tests {
             };
             std::fs::remove_file(pid_file).unwrap();
             unsafe {
-                // Check our specific job, since CI may already have its own job.
                 let raw = OpenProcess(PROCESS_QUERY_INFORMATION, 0, descendant_pid);
                 assert!(!raw.is_null());
                 let descendant = OwnedHandle::from_raw_handle(raw);
@@ -299,7 +291,6 @@ mod tests {
             println!("DESCENDANT_PID={descendant_pid}");
             println!("EXTERNAL_PID={}", external.id());
             std::io::stdout().flush().unwrap();
-            // Skip every Rust destructor, as a forced termination would.
             unsafe {
                 TerminateProcess(GetCurrentProcess(), 0);
             }
@@ -315,8 +306,6 @@ mod tests {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        // Stop at the explicit marker: an ordinary child may still hold an
-        // inherited pipe handle after the helper process has exited.
         let mut stdout = String::new();
         for line in BufReader::new(parent.stdout.take().unwrap()).lines() {
             let line = line.unwrap();
@@ -333,15 +322,17 @@ mod tests {
             .expect("external process was started")
             .parse()
             .unwrap();
+        const PROCESS_TERMINATE: u32 = 0x0000_0001;
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        const WAIT_TIMEOUT: u32 = 258;
         unsafe {
-            // The relaunch/external-app spawn path must survive parent exit.
-            let raw = OpenProcess(0x0010_0001, 0, external_pid); // SYNCHRONIZE | TERMINATE
+            let raw = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, 0, external_pid);
             assert!(!raw.is_null());
             let external = OwnedHandle::from_raw_handle(raw);
             let status = WaitForSingleObject(external.as_raw_handle(), 0);
             TerminateProcess(external.as_raw_handle(), 0);
             WaitForSingleObject(external.as_raw_handle(), 5000);
-            assert_eq!(status, 258); // WAIT_TIMEOUT: still running
+            assert_eq!(status, WAIT_TIMEOUT);
         }
         for prefix in ["CHILD_PID=", "TERMINAL_PID=", "DESCENDANT_PID="] {
             let pid: u32 = stdout
@@ -351,7 +342,7 @@ mod tests {
                 .parse()
                 .unwrap();
             unsafe {
-                let raw = OpenProcess(0x0010_0000, 0, pid); // SYNCHRONIZE
+                let raw = OpenProcess(SYNCHRONIZE, 0, pid);
                 if raw.is_null() {
                     assert_eq!(io::Error::last_os_error().raw_os_error(), Some(87));
                 } else {

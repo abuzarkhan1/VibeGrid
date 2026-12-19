@@ -85,11 +85,6 @@ import {
 
 export const mobileProjectId = (path: string) => encodeURIComponent(path);
 
-/**
- * A session the phone starts in `cwd`, as a new desktop tab would start it:
- * the project's or the last chosen provider and model, and the permission mode
- * of the desktop's active session.
- */
 export function mobileNewSession(cwd: string, runtimeMode?: RuntimeMode): Session {
   return newDefaultSession(cwd, runtimeMode);
 }
@@ -161,7 +156,6 @@ export async function mobileCatalog(
           [...session.blocks].reverse().find((block) => block.startedAt)
             ?.startedAt ?? 0,
         busy: !!session.busy,
-        // What it waits on the user for, so the phone can notify of it.
         ...(hasPendingApproval(session.blocks)
           ? { waiting: "approval" as const }
           : session.pendingQuestion
@@ -206,8 +200,6 @@ export async function mobileCatalog(
     sessions: [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt),
   };
 }
-/** The worktree a session works in, so the phone shows its changes and files
- *  rather than the checkout's; none once the worktree is gone. */
 function mobileSessionWorktree(session: {
   worktreeCwd?: string;
   worktreeRemoved?: boolean;
@@ -243,10 +235,6 @@ export function mobileMessages(session: Session) {
     .slice(-200)
     .map((block) => ({ id: block.id, role: block.role, text: block.text }));
 }
-/**
- * A session a Mono started, as its card shows it. One the desktop no longer
- * has open cannot be running, so it reads as done, as on the desktop.
- */
 function mobileLaunch(launch: MonoSpawnedSession, live: readonly Session[]) {
   const session = live.find((entry) => entry.id === launch.sessionId);
   return {
@@ -258,11 +246,6 @@ function mobileLaunch(launch: MonoSpawnedSession, live: readonly Session[]) {
     state: session ? launchedSessionState(session) : ("done" as const),
   };
 }
-/**
- * A conversation as the phone shows it. A session the desktop does not have
- * open is read from disk once into `saved` and reused from there: it cannot
- * change until it opens, and then the live copy wins.
- */
 export async function mobileConversation(
   id: string,
   live: readonly Session[],
@@ -295,7 +278,6 @@ export async function mobileConversation(
         })
       : [],
     busy: !!session?.busy,
-    // What the agent asks, for the phone to answer as the desktop's card does.
     question: session?.pendingQuestion
       ? {
           requestId: session.pendingQuestion.requestId,
@@ -307,12 +289,6 @@ export async function mobileConversation(
   };
 }
 
-/**
- * What the phone's model sheet offers: each provider the desktop's model
- * picker shows, its models with their settings (effort, fast mode and the
- * rest come as each model's own settings), the permission modes, and what a
- * conversation, or a new session in a project, would run with now.
- */
 export async function mobileModels(
   params: { projectId?: string; conversationId?: string },
   live: readonly Session[],
@@ -369,7 +345,6 @@ export async function mobileModels(
   };
 }
 
-/** A model sheet choice from the phone, keeping only what is well formed. */
 export function mobileChoice(params: Record<string, unknown>): {
   harness?: HarnessId;
   model?: string;
@@ -399,11 +374,6 @@ export function mobileChoice(params: Record<string, unknown>): {
   };
 }
 
-/**
- * The phone's answers to a question, keeping only the questions and options it
- * asked, and rebuilt as the desktop's card builds them. Undefined when malformed,
- * including answers that leave nothing answered: only an explicit skip skips.
- */
 export function mobileQuestionReply(
   value: unknown,
   prompt: UserQuestionPrompt,
@@ -434,7 +404,6 @@ export function mobileQuestionReply(
   return rebuilt.kind === "answered" ? rebuilt : undefined;
 }
 
-/** A new session from the phone, set to the model sheet's choice if it made one. */
 export function applyMobileChoice(
   session: Session,
   params: Record<string, unknown>,
@@ -456,8 +425,6 @@ export function applyMobileChoice(
   };
 }
 
-/** The other working copies a phone can start a session in, as the desktop
- *  composer's workspace picker lists them. */
 export async function mobileProjectWorktrees(projectId: string) {
   const cwd = mobileProjectPaths().find((path) => mobileProjectId(path) === projectId);
   if (!cwd) throw new Error("Project is no longer available");
@@ -469,11 +436,6 @@ export async function mobileProjectWorktrees(projectId: string) {
   };
 }
 
-/**
- * Where a phone's new session works: a new worktree off HEAD, made on the
- * first send as automations do, or one of the project's existing worktrees,
- * checked against its list rather than trusted. Else the project's checkout.
- */
 export async function mobileWorkspaceChoice(
   cwd: string,
   params: Record<string, unknown>,
@@ -485,7 +447,6 @@ export async function mobileWorkspaceChoice(
   return { worktreeCwd: tree.path, branch: tree.branch ?? undefined };
 }
 
-/** One of the project's other worktrees, by a path the phone named. */
 async function mobileWorktree(cwd: string, path: string) {
   const wanted = pathKey(path);
   const tree = (await listWorktrees(cwd)).worktrees.find(
@@ -516,14 +477,12 @@ async function readSaved(sessionId: string, saved?: Map<string, Session>) {
   return session;
 }
 
-/** The project's checkout, or one of its worktrees when the phone names it. */
 async function mobileRoot(projectId: string, worktreePath?: string) {
   const cwd = mobileProjectPaths().find((path) => mobileProjectId(path) === projectId);
   if (!cwd) throw new Error("Project is no longer available");
   return worktreePath ? (await mobileWorktree(cwd, worktreePath)).path : cwd;
 }
 
-/** One folder of a working copy, by its path relative to the root. */
 export async function mobileProjectFiles(
   projectId: string,
   relative: string,
@@ -540,8 +499,6 @@ export async function mobileProjectFiles(
   };
 }
 
-/** Files whose paths match a phone's search, best first, from the same index
- *  and ranking as the desktop's quick open. */
 export async function mobileProjectSearch(
   projectId: string,
   query: string,
@@ -549,7 +506,6 @@ export async function mobileProjectSearch(
 ) {
   const root = await mobileRoot(projectId, worktreePath);
   if (!query.trim()) return { results: [] };
-  // Files only: a folder has nothing for the phone to open.
   const files = (await loadProjectFiles(root)).filter((file) => !file.isDir);
   return {
     results: rankProjectFiles(files, query, [], 50).map((file) => ({
@@ -559,16 +515,8 @@ export async function mobileProjectSearch(
   };
 }
 
-/** Enough of a file to read on a phone, at most this many characters: tens of
- *  thousands of lines, well inside a reply's 8MB. Its colours, being larger,
- *  come separately a chunk at a time. */
 const MOBILE_FILE_CHARS = 1024 * 1024;
 
-/** One text file of a working copy, by its path relative to the root or as a
- *  transcript names it, with the path it was found at and its syntax colours
- *  when the desktop can highlight it. A large file comes
- *  plain with a background highlight's ID, for the phone to collect its
- *  colours from `mobileFileHighlight` as they are ready. */
 export async function mobileProjectFile(
   projectId: string,
   relative: string,
@@ -580,8 +528,6 @@ export async function mobileProjectFile(
   try {
     full = await invoke<string>("mobile_read_text_file", { root, relative });
   } catch (error) {
-    // A file named in a transcript may be shortened (`Composer.tsx`) or carry
-    // a line (`app.ts:12`); find it as the desktop's transcript links do.
     const resolved = await resolveOpenablePath(root, relative).catch(() => undefined);
     if (!resolved || resolved === relative) throw error;
     full = await invoke<string>("mobile_read_text_file", { root, relative: resolved });
@@ -599,13 +545,10 @@ export async function mobileProjectFile(
   };
 }
 
-/** The colours a background highlight has finished, from line `from` on. */
 export function mobileFileHighlight(job: string, from: number) {
   return highlightProgress(job, Math.max(0, from));
 }
 
-/** The uncommitted changes in the project's checkout, or in one of its
- *  worktrees when the phone names it. */
 export async function mobileProjectChanges(projectId: string, worktreePath?: string) {
   const path = await mobileRoot(projectId, worktreePath);
   const index = await gitDiffFiles(path);
@@ -630,7 +573,6 @@ export async function mobileProjectChanges(projectId: string, worktreePath?: str
       ) {
         budget -= diff.original.length + diff.current.length;
         lines = buildUnifiedFile(diff.original, diff.current).lines;
-        // Its syntax colours too; the diff is still worth sending without them.
         const highlighted = await highlightDiffForMobile(
           file.relative,
           diff.original,
@@ -653,13 +595,9 @@ export async function mobileProjectChanges(projectId: string, worktreePath?: str
       ...(palette ? { palette } : {}),
     });
   }
-  // Echoes the worktree, so the phone can tell these changes are the ones it asked for.
   return { branch: index.branch ?? "", files, ...(worktreePath ? { worktreePath } : {}) };
 }
 
-/** What the phone's commit sheet needs to offer what the desktop's Changes
- *  panel would: whether there is a remote, how the branch stands against it
- *  and the default branch, and its open pull request. */
 export async function mobileProjectGit(projectId: string, worktreePath?: string) {
   const cwd = await mobileRoot(projectId, worktreePath);
   const [index, pr] = await Promise.all([
@@ -680,18 +618,12 @@ export async function mobileProjectGit(projectId: string, worktreePath?: string)
   };
 }
 
-/**
- * A Changes page action from the phone, as the desktop's Changes panel runs
- * it: staging, then committing what is staged, pushing and pull requests.
- */
 export async function mobileProjectGitAction(
   projectId: string,
   worktreePath: string | undefined,
   params: Record<string, unknown>,
 ): Promise<{ message?: string; url?: string }> {
   const cwd = await mobileRoot(projectId, worktreePath);
-  // The harness picked in the phone's composer writes the commit message and
-  // pull request, as the desktop's panel uses its session's.
   const harness = HARNESSES.find((id) => id === params.harness);
   const paths = Array.isArray(params.paths)
     ? params.paths.filter((path): path is string => typeof path === "string")

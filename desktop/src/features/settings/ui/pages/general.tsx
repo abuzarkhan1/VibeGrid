@@ -1,9 +1,3 @@
-// FILE: pages/general.tsx
-// Purpose: One Settings page, split out of SettingsView so the shell owns the
-//          navigation, the header and search, and each page owns its own rows.
-// Layer: Settings UI
-// Exports: GeneralPage
-
 import {
   ArrowDownCircle,
   Loader,
@@ -58,7 +52,7 @@ import {
   saveTabAnimationsEnabled,
   type FileTabMode,
 } from "../../model/settings";
-import { canvasSetQaStrict } from "../../../canvas/model/canvasApi";
+import { CANVAS_INCLUDED } from "../../../canvas/model/canvasFeature";
 import { loadSoundsEnabled, saveSoundsEnabled } from "../../model/sounds";
 import { Group, Row, Toggle } from "../settingsPrimitives";
 import { setQuickComposerShortcut } from "../../../quick-composer/model/quickComposer";
@@ -101,7 +95,6 @@ export function GeneralPage({
       .then(setAnalyticsReady)
       .catch(() => setAnalyticsReady(false));
   }, []);
-  // Crash sharing is separate from analytics, so it is read on its own.
   const [crashSharing, setCrashSharing] = useState(false);
   const [crashError, setCrashError] = useState<string | null>(null);
   useEffect(() => {
@@ -161,8 +154,6 @@ export function GeneralPage({
     }
   };
 
-  // The user may flip the switch in System Settings and come back: re-read
-  // the OS state whenever the window regains focus while the toggle is on.
   useEffect(() => {
     if (!notificationsEnabled) return;
     const refresh = () => {
@@ -196,9 +187,13 @@ export function GeneralPage({
   };
 
   const onCanvasQaStrict = (next: boolean) => {
-    saveCanvasQaStrict(next);
-    setCanvasQaStrict(next);
-    void canvasSetQaStrict(next).catch(() => undefined);
+    if (CANVAS_INCLUDED) {
+      saveCanvasQaStrict(next);
+      setCanvasQaStrict(next);
+      void import("../../../canvas/model/canvasApi")
+        .then((module) => module.canvasSetQaStrict(next))
+        .catch(() => undefined);
+    }
   };
 
   const onQuickComposerEnabled = (next: boolean) => {
@@ -206,8 +201,6 @@ export function GeneralPage({
     setQuickComposerEnabled(next);
     setQuickComposerError(null);
     void setQuickComposerShortcut(next).catch((error: unknown) => {
-      // Another app already owns the combination. Leave the switch where the
-      // user put it so the next launch tries again, but say why it is dead.
       setQuickComposerError(String(error));
     });
   };
@@ -293,29 +286,33 @@ export function GeneralPage({
         >
           <Toggle label="Notes" on={notesEnabled} onChange={onNotesEnabled} />
         </Row>
-        <Row
-          id="canvas-enabled"
-          label="Design Canvas"
-          description="Design surfaces the agent can create and edit beside the chat, with a visual editor, comments and code export."
-        >
-          <Toggle
-            label="Design Canvas"
-            on={canvasEnabled}
-            onChange={onCanvasEnabled}
-          />
-        </Row>
-        {canvasEnabled ? (
-          <Row
-            id="canvas-qa-strict"
-            label="Strict design QA"
-            description="Design Canvas write results carry a notice when contrast, overflow, tap-target or focus issues are found, so the agent fixes them before continuing."
-          >
-            <Toggle
-              label="Strict design QA"
-              on={canvasQaStrict}
-              onChange={onCanvasQaStrict}
-            />
-          </Row>
+        {CANVAS_INCLUDED ? (
+          <>
+            <Row
+              id="canvas-enabled"
+              label="Design Canvas"
+              description="Design surfaces the agent can create and edit beside the chat, with a visual editor, comments and code export."
+            >
+              <Toggle
+                label="Design Canvas"
+                on={canvasEnabled}
+                onChange={onCanvasEnabled}
+              />
+            </Row>
+            {canvasEnabled ? (
+              <Row
+                id="canvas-qa-strict"
+                label="Strict design QA"
+                description="Design Canvas write results carry a notice when contrast, overflow, tap-target or focus issues are found, so the agent fixes them before continuing."
+              >
+                <Toggle
+                  label="Strict design QA"
+                  on={canvasQaStrict}
+                  onChange={onCanvasQaStrict}
+                />
+              </Row>
+            ) : null}
+          </>
         ) : null}
         {IS_MAC && (
           <Row
@@ -576,7 +573,6 @@ function UpdateRow({
   );
 }
 
-/** macOS keeps the decision after the first prompt; only System Settings can flip it. Windows toasts are governed by Settings > Notifications. */
 function NotificationsBlocked() {
   return (
     <span className="flex items-center gap-2 text-[12px] text-content-muted">

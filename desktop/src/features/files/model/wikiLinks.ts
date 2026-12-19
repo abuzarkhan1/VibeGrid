@@ -1,16 +1,9 @@
-/** Pure `[[target|label]]` parsing shared by the chat renderer and its tests. */
-
 export type WikiLink = {
-  /** Offset of the opening `[[` in the scanned source. */
   start: number;
-  /** Offset just past the closing `]]`. */
   end: number;
-  /** Target as written, e.g. `dir/a#H2`. */
   target: string;
-  /** Workspace-relative path with the Markdown default applied, `dir/a.md`. */
   path: string;
   anchor?: string;
-  /** Display text: the label when present, otherwise the target as written. */
   label: string;
 };
 
@@ -19,7 +12,6 @@ const ESCAPED_SYNTAX = /\\[\[\]|]/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const DRIVE = /^[a-z]:[\\/]/i;
 
-/** Resolve the target inside `[[...]]`; URLs and empty targets stay literal. */
 export function parseWikiTarget(
   raw: string,
 ): { path: string; anchor?: string } | undefined {
@@ -37,7 +29,6 @@ export function parseWikiTarget(
   return anchor ? { path, anchor } : { path };
 }
 
-/** Wiki links in a Markdown source, skipping code, escapes, embeds and URLs. */
 export function findWikiLinks(source: string): WikiLink[] {
   const links: WikiLink[] = [];
   let fence: { marker: string; length: number } | undefined;

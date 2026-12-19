@@ -21,8 +21,6 @@ export type ProjectReturnDecision =
   | { action: "create" };
 
 export function isBlankSession(session: Session | undefined): boolean {
-  // Remote transcripts may not have loaded yet, and a shell can hold an
-  // unfinished create or composer text. Local blocks cannot prove it is blank.
   if (
     !session ||
     session.busy ||

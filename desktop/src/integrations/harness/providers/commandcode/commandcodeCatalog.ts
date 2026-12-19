@@ -25,7 +25,6 @@ export function refreshCommandcodeCatalog(): Promise<void> {
       if (models.length > 0) setHarnessModels("commandcode", models);
     })
     .catch((error: unknown) => {
-      // Preserve the last live catalog (or startup seeds) when offline/logged out.
       console.debug("[vibegrid] commandcode catalog", error);
     })
     .finally(() => {
@@ -42,7 +41,6 @@ export async function discoverCommandcodeModels(workingDirectory?: string) {
   );
 }
 
-/** Allocate native conversation IDs without sending any model prompts. */
 export async function createCommandcodeTerminalConversations(
   path: string,
   cwd: string,
@@ -111,8 +109,8 @@ async function withCommandcodeAcp<T>(
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
-          // Without this claim a compliant agent may omit configOptions from
-          // session/new, leaving the catalog with nothing to enumerate.
+          // EXTERNAL(ACP): ACP-compliant agents may omit configOptions from session/new unless
+          // the client advertises the session.configOptions.boolean capability.
           session: { configOptions: { boolean: {} } },
         },
         clientInfo: { name: "vibegrid", version: "0.1.0" },

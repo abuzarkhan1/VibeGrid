@@ -31,15 +31,12 @@ describe("normalizeServiceTier", () => {
     expect(normalizeServiceTier("ultrafast", [], false, undefined)).toBe(
       "default",
     );
-    // A model switch onto an unsupported model downgrades too.
     expect(normalizeServiceTier("ultrafast", [], true, "ultrafast")).toBe(
       "default",
     );
   });
 
   it("resets an inherited ultrafast to Standard when the model changes", () => {
-    // Ultrafast is model-scoped: a new model must not silently inherit it,
-    // even when the new model also advertises the tier.
     expect(normalizeServiceTier("ultrafast", tiers, true, "ultrafast")).toBe(
       "default",
     );
@@ -60,7 +57,6 @@ describe("normalizeServiceTier", () => {
     expect(normalizeServiceTier(undefined, tiers, false, "ultrafast")).toBeUndefined();
     expect(normalizeServiceTier(undefined, tiers, false, undefined)).toBeUndefined();
     expect(normalizeServiceTier("  ", tiers, true, "fast")).toBeUndefined();
-    // A model switch without a previous ultrafast keeps the omission.
     expect(normalizeServiceTier(undefined, tiers, true, "fast")).toBeUndefined();
     expect(normalizeServiceTier(undefined, tiers, true, undefined)).toBeUndefined();
   });

@@ -10,7 +10,6 @@ import { extractToolPreview, titleFromToolInput } from "../../core/preview";
 import { upstreamProviderName } from "../../core/providerNames";
 import { streamTextDelta } from "../../core/streamText";
 
-/** Images Pi RPC accepts on `prompt` / `steer`. */
 export const SUPPORTED_PI_IMAGE_MIME_TYPES = new Set([
   "image/gif",
   "image/jpeg",
@@ -109,7 +108,8 @@ function parseArgBag(value: unknown): Record<string, unknown> | null {
   return asRecord(value);
 }
 
-/** Later execution updates can be partial; keep keys we already have. */
+// EXTERNAL(Pi CLI): Pi RPC tool execution updates can send partial input objects omitting keys
+// sent in earlier updates.
 export function mergeToolInput(
   current: Record<string, unknown>,
   next: Record<string, unknown>,
@@ -133,21 +133,15 @@ export function parsePiVersion(output: string): string | null {
   return match?.[0] ?? null;
 }
 
-/**
- * Spawn args for a live session. Intentionally omits `--no-extensions` so the
- * user's global Pi packages (todos, subagents, custom tools) still load.
- * Project-local `.pi` resources follow Pi's saved trust.json; RPC never prompts.
- */
+// EXTERNAL(Pi CLI): Pi RPC never prompts for project-local .pi trust (following trust.json) and
+// requires omitting --no-extensions for global packages to load.
 export function buildPiSpawnArgs(
   flavor: PiFlavor,
   input: {
     model?: string;
     resume?: string;
-    /** Catalog probes and isolated jobs: do not write a session file. */
     noSession?: boolean;
-    /** Throwaway text jobs — never for live chat or catalog probes. */
     noExtensions?: boolean;
-    /** Titles and other one-shot prompts: no tools, skills, or project context. */
     isolated?: boolean;
     plan?: boolean;
   },
@@ -239,11 +233,6 @@ export function forkMessagesFromRpcData(data: unknown): PiForkMessage[] {
   return parsed;
 }
 
-/**
- * Match the chosen user turn to a fork entry by text. The last match wins, so a
- * repeated prompt forks at its latest occurrence; blank or absent turns match
- * nothing.
- */
 export function forkEntryForTurn(
   messages: PiForkMessage[],
   turnText: string,
@@ -357,9 +346,8 @@ export function extensionUiTitle(request: PiExtensionUiRequest): string {
     request.method === "confirm"
       ? [request.title, request.message].filter(Boolean).join(" — ")
       : (request.title ?? "Pi extension");
-  // Pi's theme helpers emit ANSI even in RPC mode (e.g. Ponytail setStatus).
-  // These labels use native UI styling. Strip CSI and OSC sequences only at
-  // the display boundary: select replies must retain the original option.
+  // EXTERNAL(Pi CLI): Pi theme helpers emit ANSI CSI/OSC escape codes even in RPC mode, while
+  // select replies must return the original unstripped option string.
   return text
     .replace(
       /(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g,
@@ -392,24 +380,17 @@ export function sessionFromState(data: unknown): {
   };
 }
 
-/**
- * Session-store ids may only be ASCII letters, digits, `-`, and `_`.
- * Pi's `sessionFile` is a filesystem path, so persist would reject the whole
- * upsert (and the sidebar would never get a git snapshot). `--session` accepts
- * the UUID `sessionId` as well, so that's what we bind.
- */
+// EXTERNAL(Pi CLI): Pi's sessionFile is a filesystem path incompatible with alphanumeric
+// session ids, whereas --session also accepts the UUID sessionId.
 export function providerSessionIdFromState(data: unknown): string | undefined {
   const sessionId = sessionFromState(data).sessionId?.trim();
   if (!sessionId || !/^[A-Za-z0-9_-]+$/.test(sessionId)) return undefined;
   return sessionId;
 }
 
-/**
- * Current Pi puts streaming usage on the frame. 0.80.x put a finished
- * assistant total on `message` and a live total on `assistantMessageEvent.partial`.
- * Tool-result messages can carry nested LLM usage for a sub-call; that is not
- * the context-window level, so only assistant `message.usage` counts.
- */
+// EXTERNAL(Pi CLI): Pi 0.80.x and current versions differ on where streaming vs settled usage
+// lives, and tool-result messages can carry nested sub-call usage unrelated to the context
+// window.
 export function contextFromUsage(
   rec: Record<string, unknown>,
   window?: number,
@@ -449,7 +430,6 @@ export function turnMetricsFromUsage(
   };
 }
 
-/** What the current Pi turn has spent, summed response by response. */
 export type PiTurnUsage = {
   done: Record<string, number>;
   open: Record<string, number>;
@@ -457,12 +437,8 @@ export type PiTurnUsage = {
 
 const PI_USAGE_KEYS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 
-/**
- * Pi reports usage per assistant response: streaming frames restate that
- * response's running count, `message_end` settles it, and `turn_end` repeats
- * it. A turn with tool calls makes several responses, so add each settled one
- * to the turn instead of letting the latest replace it.
- */
+// EXTERNAL(Pi CLI): Pi reports usage per assistant response across streaming frames,
+// message_end, and turn_end rather than cumulative turn totals.
 export function addPiTurnUsage(
   spent: PiTurnUsage,
   rec: Record<string, unknown>,
@@ -617,11 +593,8 @@ export function toolExecutionEndFromEvent(rec: Record<string, unknown>): {
   };
 }
 
-/**
- * A failed turn is reported inside the assistant message, not as an error
- * frame: `stopReason: "error"` with the reason in `errorMessage`. Empty string
- * means "failed, no reason".
- */
+// EXTERNAL(Pi CLI): Pi reports failed turns inside the assistant message (stopReason: "error"
+// and errorMessage) rather than as RPC error frames.
 export function turnErrorFromEvent(
   rec: Record<string, unknown>,
 ): string | null {
@@ -774,11 +747,8 @@ export function summarizeToolRequest(
   }
 }
 
-/**
- * Copilot's /models endpoint also returns internal agents and dated legacy
- * snapshots that never appear in its own model picker. omp drops the
- * picker/policy flags, so hide those ids by name.
- */
+// EXTERNAL(omp CLI / Copilot): Copilot's /models endpoint returns internal agents and dated
+// legacy snapshots, and omp strips the picker/policy flags that distinguish them.
 const COPILOT_HIDDEN_MODELS = [
   /^(exec-agent|copilot-search)-/,
   /^trajectory-compaction$/,
@@ -796,7 +766,6 @@ export function isHiddenCopilotModel(provider: string, modelId: string) {
   );
 }
 
-/** Build the Pi/omp picker catalog with provider labels, sorted by model name. */
 export function modelsFromRpcData(
   flavor: PiFlavor,
   data: unknown,

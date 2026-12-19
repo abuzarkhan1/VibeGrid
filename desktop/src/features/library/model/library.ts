@@ -1,6 +1,3 @@
-// Pure helpers for the Library panel — sort/filter/flatten of the per-directory
-// entry listing the `library_*` commands return. Framework-free so the display
-// order is unit-tested without React or the host.
 export type LibraryKind = "file" | "directory";
 
 export type LibraryEntry = {
@@ -26,11 +23,9 @@ export type LibraryCommit = {
 export type LibraryStatus = {
   root: string;
   remoteConfigured: boolean;
-  /** The origin URL with any credentials replaced by `***`. */
   remoteUrl: string | null;
   lastPushAt: string | null;
   lastPushError: string | null;
-  /** Earliest time a push may be retried after repeated failures. */
   retryAt: string | null;
 };
 
@@ -42,7 +37,6 @@ export function librarySyncState(status: LibraryStatus | null): LibrarySyncState
   return "synced";
 }
 
-// Manual retries and the post-mutation auto push both honor the same window.
 export function pushRetryPending(status: LibraryStatus | null, nowMs: number): boolean {
   if (!status?.retryAt) return false;
   const retryAt = Date.parse(status.retryAt);
@@ -66,9 +60,6 @@ export type LibraryRow = {
   readonly depth: number;
 };
 
-// The Material icon pack loads asynchronously, so buckets are derived from the
-// extension directly rather than the icon table; the categories match the icons
-// rows render (documents / images / code / other).
 const IMAGE_EXTENSIONS = new Set([
   "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "svg", "avif", "tiff",
 ]);
@@ -103,8 +94,6 @@ export function libraryEntryTypeBucket(
   return "other";
 }
 
-// Name/directory-first compare, mirroring the core listing order so an untouched
-// column keeps directories above files.
 export function compareLibraryEntries(
   a: LibraryEntry,
   b: LibraryEntry,
@@ -141,7 +130,6 @@ export function entryMatchesLibraryFilters(
   return true;
 }
 
-// Click-to-sort: same key flips direction, a new key starts ascending.
 export function nextLibrarySort(current: LibrarySortState, key: LibrarySortKey): LibrarySortState {
   if (current.key !== key) return { key, direction: "asc" };
   return { key, direction: current.direction === "asc" ? "desc" : "asc" };
@@ -157,7 +145,6 @@ export function toggleLibraryDirectory(
   return next;
 }
 
-// Directory contents keyed by directory relative path ("" is the root).
 export type LibraryEntriesByDirectory = ReadonlyMap<string, readonly LibraryEntry[]>;
 
 type FlattenLibraryInput = {
@@ -166,7 +153,6 @@ type FlattenLibraryInput = {
   readonly sort: LibrarySortState;
   readonly typeFilter: LibraryTypeFilter;
   readonly query: string;
-  /** Completed host search matches; unloaded ancestors are synthesized below. */
   readonly searchEntries?: readonly LibraryEntry[];
 };
 
@@ -220,13 +206,9 @@ function flattenInto(
   const filtering = input.typeFilter !== "all";
   for (const entry of sortLibraryEntries(entries, input.sort)) {
     if (entry.kind === "directory") {
-      // Descend when expanded, or when a search/type filter is active so matching
-      // (loaded) descendants still surface.
       const descend = searching || filtering || input.expandedDirectories.has(entry.relativePath);
       const childRows: LibraryRow[] = [];
       if (descend) flattenInto(childRows, entry.relativePath, depth + 1, input);
-      // Under a type filter a directory is only a container: show it iff it yields
-      // visible children. While searching, also keep directories whose name matches.
       const visible = filtering
         ? childRows.length > 0
         : searching
@@ -242,9 +224,6 @@ function flattenInto(
   }
 }
 
-// Flatten the loaded tree, or the completed on-demand host search when one is
-// supplied for a non-empty query. Search matches can therefore include folders
-// that have never been listed by the per-directory cache.
 export function flattenLibraryRows(input: FlattenLibraryInput): LibraryRow[] {
   const rows: LibraryRow[] = [];
   const searching = input.query.trim().length > 0;
@@ -256,5 +235,4 @@ export function flattenLibraryRows(input: FlattenLibraryInput): LibraryRow[] {
   return rows;
 }
 
-// The seeded folder is expanded by default so first-open shows the structure.
 export const DEFAULT_EXPANDED_DIRECTORIES: ReadonlySet<string> = new Set(["Artifacts"]);

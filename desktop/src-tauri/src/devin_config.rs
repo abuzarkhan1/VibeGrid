@@ -1,8 +1,6 @@
-//! Supervised Devin sessions. Devin's ACP server has no mode that asks before
-//! workspace edits, but its permission rules can: the child runs with a copy of
-//! the user's config whose `ask` list also covers every write. `--config`
-//! replaces the user config rather than layering on it, so the copy keeps the
-//! user's own settings.
+// EXTERNAL(Devin CLI): Devin's ACP server has no ask-before-edits mode flag and `--config`
+// replaces rather than layers onto the user's config, requiring a merged copy with write-`ask`
+// rules.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -16,7 +14,6 @@ use crate::{dirs_home, jsonc::strip_jsonc_comments};
 
 pub(crate) const ASK_EDITS_RULE: &str = "Write(**)";
 
-/// The `--config` arguments for a supervised `devin acp` child.
 pub(crate) fn supervised_args(app: &AppHandle) -> Result<Vec<String>, String> {
     let config = ask_before_edits(read_user_config()?.as_deref())?;
     let dir = app
@@ -28,7 +25,6 @@ pub(crate) fn supervised_args(app: &AppHandle) -> Result<Vec<String>, String> {
     Ok(vec!["--config".into(), path.to_string_lossy().into_owned()])
 }
 
-/// The user config file Devin itself reads.
 fn user_config_path() -> Option<PathBuf> {
     let env = |key: &str| {
         std::env::var_os(key)
@@ -55,8 +51,6 @@ fn read_user_config() -> Result<Option<String>, String> {
     }
 }
 
-/// The user's config with an `ask` rule for every write. Anything it cannot
-/// extend safely is an error: Supervised must not start without the rule.
 pub(crate) fn ask_before_edits(user: Option<&str>) -> Result<String, String> {
     const HELP: &str = "Supervised mode needs it to make Devin ask before edits.";
     let mut config = match user.map(str::trim).filter(|text| !text.is_empty()) {
@@ -86,7 +80,6 @@ pub(crate) fn ask_before_edits(user: Option<&str>) -> Result<String, String> {
     serde_json::to_string_pretty(&config).map_err(|e| e.to_string())
 }
 
-/// Named by content so a running child's file is never rewritten in place.
 fn write_once(dir: &Path, contents: &str) -> Result<PathBuf, String> {
     let mut hasher = DefaultHasher::new();
     contents.hash(&mut hasher);
@@ -100,7 +93,6 @@ fn write_once(dir: &Path, contents: &str) -> Result<PathBuf, String> {
         .map(|elapsed| elapsed.as_nanos())
         .unwrap_or_default();
     let temp = dir.join(format!(".{}-{stamp}.tmp", std::process::id()));
-    // The copy can hold whatever the user keeps in config.json: owner-only.
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -114,7 +106,6 @@ fn write_once(dir: &Path, contents: &str) -> Result<PathBuf, String> {
         .map_err(|e| format!("{}: {e}", temp.display()))?;
     if let Err(error) = std::fs::rename(&temp, &path) {
         let _ = std::fs::remove_file(&temp);
-        // Another spawn wrote the same content first.
         if !path.is_file() {
             return Err(format!("{}: {error}", path.display()));
         }
@@ -146,7 +137,6 @@ mod tests {
         assert_eq!(value["theme_mode"], "dark");
         assert_eq!(value["permissions"]["allow"], json!(["Exec(python3)"]));
         assert_eq!(ask_rules(&merged), vec!["exec", ASK_EDITS_RULE]);
-        // Idempotent: the rule is not added twice.
         assert_eq!(
             ask_rules(&ask_before_edits(Some(&merged)).unwrap()),
             vec!["exec", ASK_EDITS_RULE]

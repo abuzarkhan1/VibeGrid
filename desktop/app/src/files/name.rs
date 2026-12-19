@@ -1,4 +1,3 @@
-//! Unix file-name checks for the explorer, ported from fileName.ts.
 use serde::{Deserialize, Serialize};
 
 use crate::scm::text::{js_len, js_space};
@@ -23,12 +22,10 @@ pub enum Severity {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct NameIssue {
     pub kind: NameIssueKind,
-    /// The well-formed name that was checked.
     pub name: String,
     pub severity: Severity,
 }
 
-/// Strip surrounding tabs and trailing slashes.
 pub fn well_formed_file_name(raw: &str) -> String {
     raw.trim_matches('\t')
         .trim_end_matches(['/', '\\'])
@@ -56,8 +53,6 @@ fn is_valid_basename(name: &str) -> bool {
         || js_len(name) > 255)
 }
 
-/// First problem with a new or renamed entry's name, if any. `siblings`
-/// compare case-insensitively. `/` in `raw` nests.
 pub fn validate_file_name(raw: &str, siblings: &[String]) -> Option<NameIssue> {
     let name = well_formed_file_name(raw);
     let issue = |kind, severity| {
@@ -93,7 +88,6 @@ pub fn validate_file_name(raw: &str, siblings: &[String]) -> Option<NameIssue> {
     None
 }
 
-/// Last path segment of `raw`, or empty.
 pub fn leaf_name(raw: &str) -> String {
     path_segments(raw).pop().unwrap_or_default()
 }

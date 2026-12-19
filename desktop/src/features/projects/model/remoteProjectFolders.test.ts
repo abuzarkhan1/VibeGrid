@@ -7,9 +7,6 @@ let saved: string[] = [];
 let failure: Error | null = null;
 
 vi.mock("../../connections/model/connections", () => ({
-  // The key names an environment; the request needs its connection record.
-  // Like the real resolver, an id that is not an environment (a connection's
-  // own uuid, say) is refused rather than silently used.
   machineIdForEnvironment: vi.fn(async (environmentId: string) => {
     if (!environmentId.startsWith("env-")) {
       throw new Error(
@@ -93,7 +90,6 @@ describe("remote project folders", () => {
       cwd: "/home/me/app",
       folders: ["/home/me/lib"],
     });
-    // The desktop now answers from the host's list, not from a local copy.
     expect(remoteProjectFolders(KEY)).toEqual(["/home/me/lib"]);
   });
 
@@ -138,16 +134,11 @@ describe("remote project folders", () => {
   });
 
   it("addresses the environment, never the connection it reached", async () => {
-    // An environment id and a connection id are different strings: a caller
-    // that passes the connection's id gets nothing back, which is exactly the
-    // bug this function's name has to keep from coming back.
     await expect(refreshRemoteProjectFolders("machine-uuid")).rejects.toThrow(
       /no longer connected/,
     );
     await refreshRemoteProjectFolders("env-1");
     expect(remoteProjectFolders(KEY)).toEqual(["/home/me/lib"]);
-    // The list is asked from the machine behind that environment, not from a
-    // connection id the caller happened to have.
     expect(calls[0]).toMatchObject({
       machineId: "machine-for-env-1",
       method: "projects.list",

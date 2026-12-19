@@ -1,6 +1,3 @@
-//! Tauri glue for saved logins. The vault opens lazily and retries after a
-//! failed open, so a locked OS key store never stops VibeGrid from starting.
-
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -39,15 +36,12 @@ impl VaultHost {
         }
     }
 
-    /// Periodic idle sweep driven by the host timer, so the vault locks even
-    /// when no command runs. Returns whether it locked.
     fn sweep(&self) -> bool {
         self.with_open(|vault| vault.sweep_idle(Instant::now()))
             .and_then(Result::ok)
             .unwrap_or(false)
     }
 
-    /// Lock at once for system sleep. Returns whether it locked.
     #[cfg(any(target_os = "macos", test))]
     fn lock_for_sleep(&self) -> bool {
         self.with_open(|vault| vault.lock_now())
@@ -55,9 +49,8 @@ impl VaultHost {
             .unwrap_or(false)
     }
 
-    /// Housekeeping must never open a closed vault: opening it reads the OS
-    /// key store, and at launch that read raises a Keychain prompt before the
-    /// user has asked for any saved login.
+    // EXTERNAL(macOS Keychain): Reading the OS key store at launch raises a macOS Keychain
+    // authorization prompt before the user has asked for any saved login.
     fn with_open<T>(
         &self,
         f: impl FnOnce(&BrowserVault) -> Result<T, String>,
@@ -69,8 +62,6 @@ impl VaultHost {
         }
     }
 
-    /// Offer a captured sign-in for saving. The password stays in the host;
-    /// the returned offer carries only origin and username.
     #[cfg(target_os = "macos")]
     pub fn offer_capture(
         &self,
@@ -110,8 +101,6 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Sweep the idle lock on a timer so a walked-away session locks without any
-/// command running, and lock immediately when macOS is about to sleep.
 pub fn start_idle_guard(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -159,8 +148,8 @@ fn observe_sleep(app: &AppHandle) {
             &block,
         )
     };
-    // The observer lives for the whole process; forgetting the retain keeps it
-    // registered without needing a Send/Sync home for a main-thread-only object.
+    // EXTERNAL(macOS): NSWorkspace notification observers are main-thread-only (!Send + !Sync)
+    // objects, so forgetting the retain keeps the observer registered for the process lifetime.
     std::mem::forget(observer);
 }
 

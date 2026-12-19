@@ -1,10 +1,3 @@
-//! Ephemeral, session-scoped Design Canvas tool bridge. No user MCP settings
-//! are changed. A loopback listener carries MCP (`vibegrid_canvas`) and CLI
-//! tool calls from the provider process to the live turn that owns the canvas.
-//!
-//! Mirrors `visual_bridge.rs`: per-session capability token, live-turn check,
-//! request-id receipts and env injection into the provider process.
-
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
@@ -34,12 +27,10 @@ const ENV_EXECUTABLE: &str = "VIBEGRID_CANVAS_EXECUTABLE";
 
 const ENV_KEYS: [&str; 4] = [ENV_ENDPOINT, ENV_TOKEN, ENV_SESSION, ENV_EXECUTABLE];
 
-/// The system-prompt rule for when to reach for the canvas. The full method
-/// stays behind `canvas_guide`.
 const USAGE: &str = "### Design Canvas\n\nWhen the user asks for a design, screen, page, layout, mockup, component design or visual edit, build it in Design Canvas with the `vibegrid_canvas` tools instead of writing HTML files or starting a server: read `canvas_guide` once, post a short brief before the first write, then `canvas_list` or `canvas_open`, `canvas_read`, `canvas_put_view` for the first version, `canvas_edit_layers` for refinements, and `canvas_screenshot` to review (send a one-line `verdict` on your next write). Keep existing layer ids and describe what you changed in prose.";
 
-/// Usage guidance for a provider that received the canvas MCP server. Claude
-/// Code may defer MCP tools behind ToolSearch, so it is told how to load them.
+// EXTERNAL(Claude CLI): Claude Code may defer MCP tools behind ToolSearch, so instructions must
+// tell it how to load them.
 pub fn instructions(environment: &HashMap<String, String>, deferred: bool) -> Option<String> {
     configured(environment).then(|| {
         if deferred {
@@ -50,7 +41,6 @@ pub fn instructions(environment: &HashMap<String, String>, deferred: bool) -> Op
     })
 }
 
-/// Claude permission rule that pre-approves every canvas tool.
 pub const CLAUDE_ALLOWED_TOOLS: &str = "mcp__vibegrid_canvas";
 
 #[derive(Serialize, Deserialize)]
@@ -62,7 +52,6 @@ struct Wire {
     input: Value,
 }
 
-/// One tool call forwarded from the loopback listener to the live turn.
 pub struct ToolInvocation {
     pub tool: String,
     pub input: Value,
@@ -94,8 +83,6 @@ struct Hub {
     sessions: Mutex<HashMap<String, SessionCapability>>,
 }
 
-/// One process-owned listener serves stable session capabilities. Only the
-/// currently attached turn receiver can accept tool calls.
 fn hub() -> Result<Arc<Hub>, String> {
     static HUB: OnceLock<Mutex<Option<Arc<Hub>>>> = OnceLock::new();
     let mut slot = HUB
@@ -137,7 +124,6 @@ fn hub() -> Result<Arc<Hub>, String> {
     Ok(hub)
 }
 
-/// App-side handle for one live canvas turn. Dropping it ends the turn.
 pub struct Server {
     hub: Arc<Hub>,
     token: String,
@@ -152,9 +138,13 @@ impl Drop for Server {
     }
 }
 
+pub enum RecvOutcome {
+    Invocation(ToolInvocation),
+    Idle,
+    Ended,
+}
+
 impl Server {
-    /// Ends the live turn: pending and future calls are refused until the
-    /// next `start` bumps the generation.
     pub fn stop(&self) {
         if let Ok(mut sessions) = self.hub.sessions.lock() {
             if let Some(session) = sessions.get_mut(&self.session) {
@@ -230,18 +220,16 @@ impl Server {
         ])
     }
 
-    /// Waits for the next tool call, or returns `None` when the timeout
-    /// elapses or the turn is no longer active.
-    pub fn recv_timeout(&self, timeout: Duration) -> Option<ToolInvocation> {
+    pub fn recv_timeout(&self, timeout: Duration) -> RecvOutcome {
         let started = Instant::now();
         loop {
             if !self.is_active() {
-                return None;
+                return RecvOutcome::Ended;
             }
             let remaining = timeout.saturating_sub(started.elapsed());
             let received = {
                 let Ok(calls) = self.calls.lock() else {
-                    return None;
+                    return RecvOutcome::Ended;
                 };
                 calls.recv_timeout(remaining)
             };
@@ -251,15 +239,20 @@ impl Server {
                         invocation.respond(Err("The session turn has ended".into()));
                         continue;
                     }
-                    return Some(invocation);
+                    return RecvOutcome::Invocation(invocation);
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => return None,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return if self.is_active() {
+                        RecvOutcome::Idle
+                    } else {
+                        RecvOutcome::Ended
+                    };
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return RecvOutcome::Ended,
             }
         }
     }
 
-    /// Drains every pending call without waiting.
     pub fn drain(&self) -> Vec<ToolInvocation> {
         let Ok(calls) = self.calls.lock() else {
             return Vec::new();
@@ -280,9 +273,6 @@ impl Server {
     }
 }
 
-/// The environment a provider child receives for one session. The capability
-/// token is minted on first use and stays stable across turns; tool calls are
-/// still refused until a turn attaches a [`Server`].
 pub fn session_environment(
     session: &str,
     executable: &std::path::Path,
@@ -356,7 +346,6 @@ fn serve(mut stream: TcpStream, hub: &Hub) -> Result<(), String> {
         return Err("Invalid canvas request".into());
     }
     let wire: Wire = serde_json::from_str(&line).map_err(|_| "Invalid canvas request")?;
-    // Authenticate and capture the active generation before executing.
     let generation = {
         let sessions = hub
             .sessions
@@ -416,8 +405,6 @@ fn serve(mut stream: TcpStream, hub: &Hub) -> Result<(), String> {
                 .as_mut()
                 .filter(|active| active.generation == generation)
                 .ok_or("The session turn has ended")?;
-            // A concurrent retry may have reserved this request while we
-            // waited for the lock.
             if capability.receipts.contains_key(&wire.request_id) {
                 return Err("Canvas tool call is in progress; retry the same request id".into());
             }
@@ -486,7 +473,6 @@ fn serve(mut stream: TcpStream, hub: &Hub) -> Result<(), String> {
     writeln!(stream, "{response}").map_err(|e| e.to_string())
 }
 
-/// Sends one tool call over the loopback listener using the capability env.
 pub fn call_with_environment(
     tool: &str,
     input: Value,
@@ -550,8 +536,6 @@ fn current_environment() -> HashMap<String, String> {
         .collect()
 }
 
-/// CLI fallback: `vibegrid-canvas tool --name NAME --input FILE` or
-/// `vibegrid-canvas tool --input FILE` with `{"tool": ..., "input": {...}}`.
 pub fn client(args: &[String]) -> Result<Value, String> {
     let usage = "Usage: vibegrid-canvas tool --name NAME --input FILE\n       vibegrid-canvas tool --input FILE (JSON with tool/name and input/arguments)\n       vibegrid-canvas tools\nFILE is a JSON arguments object, or - for stdin.";
     let Some(action) = args
@@ -610,7 +594,6 @@ pub fn client(args: &[String]) -> Result<Value, String> {
         }
     }
     let mut input = input.unwrap_or_else(|| json!({}));
-    // A single JSON file may carry both the tool name and its input.
     if let Some(object) = input.as_object_mut() {
         let carried_tool = object
             .remove("tool")
@@ -640,7 +623,6 @@ pub fn configured(environment: &HashMap<String, String>) -> bool {
     ENV_KEYS.iter().all(|key| environment.contains_key(*key))
 }
 
-/// Provider-specific adapters use this ephemeral stdio server definition.
 pub fn mcp_server(environment: &HashMap<String, String>) -> Option<Value> {
     configured(environment).then(|| {
         json!({
@@ -655,7 +637,8 @@ pub fn acp_servers(environment: &HashMap<String, String>) -> Value {
     let Some(mut server) = mcp_server(environment) else {
         return json!([]);
     };
-    // ACP's stdio server shape omits the transport discriminator.
+    // EXTERNAL(ACP): ACP's stdio MCP server schema omits the "type" transport discriminator
+    // field.
     server.as_object_mut().unwrap().remove("type");
     server["name"] = tools::SERVER_NAME.into();
     server["env"] = ENV_KEYS
@@ -675,7 +658,6 @@ pub fn configure_codex(command: &mut std::process::Command, environment: &HashMa
         ("args", json!(["canvas-mcp"])),
         ("env_vars", json!(ENV_KEYS)),
     ] {
-        // JSON's strings and arrays are valid TOML literals for these values.
         command.args([
             "-c",
             &format!("mcp_servers.{}={key}={value}", tools::SERVER_NAME),
@@ -721,7 +703,6 @@ fn mcp_response(request: Value, environment: &HashMap<String, String>) -> Option
     })
 }
 
-/// Runs before GUI initialization. stdout contains MCP JSON-RPC frames only.
 pub fn mcp_stdio() -> Result<(), String> {
     let environment = current_environment();
     let mut input = std::io::stdin().lock();
@@ -752,9 +733,6 @@ pub fn mcp_stdio() -> Result<(), String> {
     }
 }
 
-/// Serves one live turn: receives tool invocations, runs them through the
-/// gateway and replies. Returns when the server is dropped or `max_calls`
-/// calls have been answered (tests pass a small cap).
 pub fn serve_turn(
     server: &Server,
     gateway: &ToolGateway,
@@ -763,11 +741,10 @@ pub fn serve_turn(
 ) -> usize {
     let mut served = 0usize;
     while max_calls.is_none_or(|cap| served < cap) {
-        let Some(invocation) = server.recv_timeout(Duration::from_millis(200)) else {
-            if !server.is_active() {
-                break;
-            }
-            continue;
+        let invocation = match server.recv_timeout(Duration::from_millis(200)) {
+            RecvOutcome::Invocation(invocation) => invocation,
+            RecvOutcome::Idle => continue,
+            RecvOutcome::Ended => break,
         };
         let session = server.session().to_string();
         let tool = invocation.tool.clone();
@@ -832,7 +809,6 @@ mod tests {
                 .contains("Unknown canvas tool")
         );
 
-        // A retried request id with the same input replays the stored receipt.
         let wire = Wire {
             session: "thread-1".into(),
             token: environment[ENV_TOKEN].clone(),
@@ -931,7 +907,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(unknown["result"]["isError"], true);
-        // The guide runs inside the gateway and never reaches the backend.
         let guide = mcp_response(
             json!({"id": 6, "method": "tools/call", "params": {"name": "canvas_guide", "arguments": {}}}),
             &environment,

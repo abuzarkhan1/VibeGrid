@@ -32,7 +32,6 @@ const STATUS_TEXT: Record<AccountStatusTone, string> = {
   unknown: "text-content-muted",
 };
 
-/** Dot + word, e.g. "● Ready" or "● Exhausted back in 31m". */
 export function AccountStatusLabel({
   status,
   className = "",
@@ -81,14 +80,12 @@ export function AccountUsageRefresh({ usage }: { usage: AccountUsage }) {
   );
 }
 
-/** Titled 5h / weekly / monthly windows an account has data for. */
 export function meterWindows(
   limits: ProviderRateLimits | undefined,
 ): { title: string; window: RateLimitWindow }[] {
   return [
     limits?.session
       ? {
-          // Devin's short window is a day, not five hours.
           title: limits.session.windowMinutes === DAILY_WINDOW_MINUTES ? "Daily" : "5h",
           window: limits.session,
         }
@@ -98,7 +95,6 @@ export function meterWindows(
   ].filter((entry) => entry != null);
 }
 
-/** Compact 5h / weekly meters for one account row. */
 export function AccountUsageMeters({
   limits,
   now,
@@ -119,7 +115,6 @@ export function AccountUsageMeters({
             <MeterSkeleton />
           </>
         ) : (
-          // The row's status line already explains why there is no data.
           <span className="w-[19rem]" aria-hidden />
         )}
       </div>
@@ -159,7 +154,6 @@ export function UsageMeter({
   window: RateLimitWindow;
   now: number;
   className?: string;
-  /** Reset-line text for sources that report no fixed window length. */
   fallbackLabel?: string;
 }) {
   const showRemaining = useShowRemainingUsage();
@@ -222,7 +216,6 @@ function MeterSkeleton() {
   );
 }
 
-/** Bar colour by percent used; shared with the footer usage chip. */
 export function barClass(pct: number): string {
   if (pct >= 90) return "bg-state-danger";
   if (pct >= 80) return "bg-warn-fg";

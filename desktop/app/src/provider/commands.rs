@@ -1,4 +1,3 @@
-//! Provider-owned commands. Local composer commands never become ordinary prompts.
 use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,8 +40,9 @@ pub fn native_prompt(kind: Kind, text: &str) -> String {
     text.into()
 }
 
-/// OMP and Devin own slash arguments, including @file-like text. Expanding a
-/// local skill or mention ahead of them would turn a command into normal text.
+// EXTERNAL(OMP / Devin CLI): OMP and Devin interpret slash-command arguments (including
+// @file-like tokens) themselves, so expanding local skills or mentions beforehand turns
+// commands into plain text.
 pub fn prepare_prompt(
     kind: Kind,
     text: &str,
@@ -75,7 +75,6 @@ pub(super) fn parse_commands(kind: Kind, rows: &Value) -> Vec<NativeCommand> {
             {
                 return None;
             }
-            // Pi's command API advertises only skill commands to the shared picker.
             if kind == Kind::Pi && (row["source"] != "skill" || !name.starts_with("skill:")) {
                 return None;
             }
@@ -136,7 +135,6 @@ pub fn supports_compact(kind: Kind) -> bool {
     )
 }
 
-/// Compaction owns the provider transport, but creates no user or assistant turn.
 pub fn compact(
     mut request: Request,
     cancel: Arc<AtomicBool>,
@@ -156,8 +154,6 @@ pub fn compact(
     run_operation(request, cancel, None, false, true, false, emit).map(|_| ())
 }
 
-/// Pi-family command discovery is an isolated no-session RPC, matching
-/// piSkills.ts. It never submits an empty prompt or resumes the main session.
 pub fn discover_commands(
     mut request: Request,
     cancel: Arc<AtomicBool>,

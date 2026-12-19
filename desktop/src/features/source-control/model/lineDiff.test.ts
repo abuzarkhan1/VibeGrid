@@ -5,7 +5,6 @@ import { stageChunkText } from "../../files/editor/editorGit";
 import { LINE_DIFF_CONFIG, lineDiff } from "./lineDiff";
 import { buildUnifiedFile } from "./unifiedDiff";
 
-/** A large file: many distinct lines, like real source. */
 function bigFile(lines: number): string {
   return Array.from(
     { length: lines },
@@ -13,7 +12,6 @@ function bigFile(lines: number): string {
   ).join("\n") + "\n";
 }
 
-/** Edits spread through the whole file, the case char-level diff gives up on. */
 function scatterEdits(text: string): { next: string; changed: number } {
   let changed = 0;
   const next = text

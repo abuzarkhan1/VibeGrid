@@ -42,7 +42,6 @@ fn account_aliases_round_trip_and_clear_with_a_blank_value() {
     assert_eq!(work.cli_alias, None);
     book.set_alias(Kind::Codex, &work.id, Some("cwx")).unwrap();
     assert_eq!(book.list(Kind::Codex)[1].cli_alias.as_deref(), Some("cwx"));
-    // Reserved provider binaries are refused, never stored.
     assert!(book
         .set_alias(Kind::Codex, &work.id, Some("claude"))
         .is_err());
@@ -50,12 +49,10 @@ fn account_aliases_round_trip_and_clear_with_a_blank_value() {
         .set_alias(Kind::Codex, &work.id, Some("9 bad name"))
         .is_err());
     assert_eq!(book.list(Kind::Codex)[1].cli_alias.as_deref(), Some("cwx"));
-    // A rename keeps the alias; a blank value clears it.
     book.rename(Kind::Codex, &work.id, "Pixel").unwrap();
     assert_eq!(book.list(Kind::Codex)[1].cli_alias.as_deref(), Some("cwx"));
     book.set_alias(Kind::Codex, &work.id, Some("  ")).unwrap();
     assert_eq!(book.list(Kind::Codex)[1].cli_alias, None);
-    // The default account keeps its provider binary.
     assert!(book.set_alias(Kind::Codex, DEFAULT, Some("cwx")).is_err());
     assert!(book.set_alias(Kind::Devin, &work.id, None).is_err());
 }

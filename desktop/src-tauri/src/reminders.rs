@@ -141,9 +141,6 @@ fn clear(
     tx.commit().map_err(|error| error.to_string())
 }
 
-/// Claim in the database before dispatch, so restarts and multiple windows
-/// cannot repeatedly announce the same reminder. Due items remain until handled,
-/// including when OS delivery fails or the process exits during dispatch.
 fn take_due(
     conn: &mut Connection,
     now: i64,
@@ -253,8 +250,6 @@ pub fn reminder_take_open(
     Ok(None)
 }
 
-/// A notification can outlive its window. Keep the request until the chosen
-/// window has mounted and attached its listeners, then let only that window act.
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 pub(crate) fn open_from_notification(app: &AppHandle, identifier: &str) {
     let Some((session_id, due_at)) = identifier.rsplit_once(':') else {
@@ -323,9 +318,36 @@ fn queue_open(app: &AppHandle, session_id: String, due_at: i64) -> Result<(), St
 pub(crate) fn init(app: &AppHandle) {
     app.manage(ReminderService::default());
     let app = app.clone();
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_secs(5));
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(5));
+        let preferences = app
+            .state::<ReminderService>()
+            .preferences
+            .lock()
+            .ok()
+            .and_then(|value| value.clone());
+        let Some(preferences) = preferences else {
+            continue;
+        };
+        let store = app.state::<SessionStore>();
+        let due = store.lock_conn().and_then(|mut conn| {
+            take_due(&mut conn, now_millis(), |reminder| {
+                preferences.project_rules.contains_key(&reminder.session_id)
+            })
+            .map_err(|error| error.to_string())
+        });
+        let due = match due {
+            Ok(due) => due,
+            Err(error) => {
+                eprintln!("Could not check reminders: {error}");
+                continue;
+            }
+        };
+        if due.is_empty() {
+            continue;
+        }
+        let _ = app.emit(CHANGED, ());
+        for reminder in due {
             let preferences = app
                 .state::<ReminderService>()
                 .preferences
@@ -335,63 +357,28 @@ pub(crate) fn init(app: &AppHandle) {
             let Some(preferences) = preferences else {
                 continue;
             };
-            let store = app.state::<SessionStore>();
-            let due = store.lock_conn().and_then(|mut conn| {
-                // Resolve project preferences before claiming a reminder, including
-                // during launch and immediately after a reminder is scheduled.
-                take_due(&mut conn, now_millis(), |reminder| {
-                    preferences.project_rules.contains_key(&reminder.session_id)
-                })
-                .map_err(|error| error.to_string())
-            });
-            let due = match due {
-                Ok(due) => due,
-                Err(error) => {
-                    eprintln!("Could not check reminders: {error}");
-                    continue;
-                }
-            };
-            if due.is_empty() {
+            if !preferences.allows(&reminder) {
                 continue;
             }
-            let _ = app.emit(CHANGED, ());
-            for reminder in due {
-                // A prior platform notification may have blocked while preferences
-                // changed. Take a fresh snapshot without holding the lock for delivery.
-                let preferences = app
-                    .state::<ReminderService>()
-                    .preferences
-                    .lock()
-                    .ok()
-                    .and_then(|value| value.clone());
-                let Some(preferences) = preferences else {
-                    continue;
-                };
-                if !preferences.allows(&reminder) {
-                    continue;
-                }
-                // Cancellation or rescheduling may happen while another banner is
-                // being delivered. Do not announce a stale snapshot of the queue.
-                let current = store.lock_conn().and_then(|conn| conn.query_row(
+            let current = store.lock_conn().and_then(|conn| conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM session_reminders WHERE session_id = ?1 AND due_at = ?2 AND fired_at IS NOT NULL)",
                 params![reminder.session_id, reminder.due_at], |row| row.get::<_, bool>(0),
             ).map_err(|error| error.to_string())).unwrap_or(false);
-                if !current {
-                    continue;
-                }
-                let identifier = format!(
-                    "{NOTIFICATION_PREFIX}{}:{}",
-                    reminder.session_id, reminder.due_at
-                );
-                let _ = tauri::async_runtime::block_on(crate::notifications::show_notification(
-                    app.clone(),
-                    identifier,
-                    "VibeGrid".into(),
-                    reminder.title,
-                    "Reminder: continue this conversation.".into(),
-                    preferences.sound,
-                ));
+            if !current {
+                continue;
             }
+            let identifier = format!(
+                "{NOTIFICATION_PREFIX}{}:{}",
+                reminder.session_id, reminder.due_at
+            );
+            let _ = tauri::async_runtime::block_on(crate::notifications::show_notification(
+                app.clone(),
+                identifier,
+                "VibeGrid".into(),
+                reminder.title,
+                "Reminder: continue this conversation.".into(),
+                preferences.sound,
+            ));
         }
     });
 }

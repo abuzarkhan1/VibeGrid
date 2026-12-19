@@ -1,8 +1,3 @@
-// Command table for the Design Canvas editor: one function per user action.
-// Commands are pure over `CanvasCommandContext` so the same table drives the
-// toolbar, keyboard shortcuts and context menus, and can be unit tested with
-// a fake context.
-
 import {
   cloneFramesForClipboard,
   extractLayersForClipboard,
@@ -63,10 +58,8 @@ import { CANVAS_LIMITS } from "./types";
 export interface CanvasClipboardPort {
   readText(): Promise<string>;
   writeText(text: string): Promise<void>;
-  /** Optional HTML flavour carrying the embedded canvas payload. */
   readHtml?(): Promise<string>;
   writeHtml?(html: string, text: string): Promise<void>;
-  /** Optional image file on the clipboard, pasted before text and HTML. */
   readImage?(): Promise<File | null>;
 }
 
@@ -90,7 +83,6 @@ export interface CanvasCommandContext {
   tool: CanvasTool;
   history: CanvasHistory;
   clipboard: CanvasClipboardPort | null;
-  /** Measured layer boxes in world coordinates (align, distribute, resize, zoom). */
   layerRects?: readonly CanvasCommandLayerRect[];
   createId(): string;
   execute(input: CanvasCommandExecuteInput): Promise<void>;
@@ -163,10 +155,6 @@ function layerDocOrder(frame: DesignFrame, ids: readonly string[]): string[] {
     (a, b) => (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER),
   );
 }
-
-// ---------------------------------------------------------------------------
-// Action builders
-// ---------------------------------------------------------------------------
 
 export function buildDeleteLayersAction(
   frame: DesignFrame,
@@ -410,12 +398,6 @@ export function buildTextEditAction(
   };
 }
 
-/**
- * Builds the single-step action for a rich text edit. Plain text edits on a
- * block with one text child keep emitting `set_text`; formatted edits replace
- * the block's inline children in one `delete` + `insert_layers` batch whose
- * inverse restores the original subtrees.
- */
 export function buildRichTextEditAction(
   frame: DesignFrame,
   blockId: string,
@@ -486,7 +468,6 @@ export function buildRichTextEditAction(
   };
 }
 
-/** One style edit batch across several layers (inspector, align/distribute). */
 export function buildStyleEditsAction(
   frame: DesignFrame,
   changesByLayer: Map<string, Record<string, string | null>>,
@@ -513,7 +494,6 @@ export function buildStyleEditsAction(
   };
 }
 
-/** Frame-root style edit via `set_frame_styles`. */
 export function buildFrameStyleEditAction(
   frame: DesignFrame,
   changes: Record<string, string | null>,
@@ -598,11 +578,6 @@ export function buildLayoutAction(
   };
 }
 
-/**
- * Builds an attribute edit (`set_attributes`) with an inverse that restores
- * the previous values. Used for layer rename (`data-name`) and visibility
- * (`hidden`); returns null when the layer is not an element or nothing changes.
- */
 export function buildLayerAttributeAction(
   frame: DesignFrame,
   layerId: string,
@@ -639,7 +614,6 @@ export function buildLayerAttributeAction(
   };
 }
 
-/** Hides or shows the selected element layers in one batch. */
 export function buildHideLayersAction(
   frame: DesignFrame,
   layerIds: readonly string[],
@@ -685,10 +659,6 @@ function invertMoveEdits(
   return undo;
 }
 
-/**
- * Brings selected layers to the front or back of their parent (keeping their
- * relative order) or moves them one step forward/backward.
- */
 export function buildArrangeLayersAction(
   frame: DesignFrame,
   layerIds: readonly string[],
@@ -784,7 +754,6 @@ function layerRectEntries(
   return entries;
 }
 
-/** Aligns two or more selected layers within their shared bounds. */
 export function buildAlignLayersAction(
   frame: DesignFrame,
   layerIds: readonly string[],
@@ -804,7 +773,6 @@ export function buildAlignLayersAction(
   return buildStyleEditsAction(frame, map);
 }
 
-/** Distributes three or more selected layers evenly between the outer two. */
 export function buildDistributeLayersAction(
   frame: DesignFrame,
   layerIds: readonly string[],
@@ -824,7 +792,6 @@ export function buildDistributeLayersAction(
   return buildStyleEditsAction(frame, map);
 }
 
-/** Aligns two or more selected frames along an edge or centre line. */
 export function buildAlignFramesAction(
   page: CanvasPage,
   frameIds: readonly string[],
@@ -870,7 +837,6 @@ export function buildAlignFramesAction(
   return buildLayoutAction(page.frames, next);
 }
 
-/** Evenly distributes three or more selected frames between the outer two. */
 export function buildDistributeFramesAction(
   page: CanvasPage,
   frameIds: readonly string[],
@@ -897,7 +863,6 @@ export function buildDistributeFramesAction(
   return buildLayoutAction(page.frames, next);
 }
 
-/** Frame-root style edit across one or more frames as a single undo step. */
 export function buildFrameStyleEditsAction(
   page: CanvasPage,
   frameIds: readonly string[],
@@ -921,7 +886,6 @@ export function buildFrameStyleEditsAction(
   };
 }
 
-/** Sets opacity on selected layers and/or frames as one undo step. */
 export function buildOpacityAction(
   page: CanvasPage,
   selection: CanvasSelection,
@@ -961,10 +925,6 @@ function styleDimension(
   return Number.isFinite(value) ? value : null;
 }
 
-/**
- * Resizes the selection's width or height by `delta` pixels (⌘ arrows).
- * Layers use their measured box or inline size; frames change layout size.
- */
 export function buildResizeSelectionAction(
   page: CanvasPage,
   selection: CanvasSelection,
@@ -1003,7 +963,6 @@ export function buildResizeSelectionAction(
   return buildLayoutAction(page.frames, next);
 }
 
-/** Sets `hidden` or `locked` on the selected frames as one layout step. */
 export function buildFrameFlagAction(
   page: CanvasPage,
   frameIds: readonly string[],
@@ -1023,7 +982,6 @@ export function buildFrameFlagAction(
   return buildLayoutAction(page.frames, next);
 }
 
-/** Unlocks every locked frame on the page. */
 export function buildUnlockAllFramesAction(
   page: CanvasPage,
 ): { redo: CanvasHistoryAction; undo: CanvasHistoryAction } | null {
@@ -1033,10 +991,6 @@ export function buildUnlockAllFramesAction(
   if (next.length === 0) return null;
   return buildLayoutAction(page.frames, next);
 }
-
-// ---------------------------------------------------------------------------
-// Command runner
-// ---------------------------------------------------------------------------
 
 async function writeClipboardPayload(
   ctx: CanvasCommandContext,
@@ -1432,12 +1386,10 @@ async function pasteClipboard(
 
 let copiedLayerStyles: Record<string, string> | null = null;
 
-/** Clears the in-memory copied style record (unit tests). */
 export function resetCopiedCanvasStyles(): void {
   copiedLayerStyles = null;
 }
 
-/** True when a layer's styles were copied and can be pasted. */
 export function canPasteCanvasStyles(): boolean {
   return copiedLayerStyles !== null;
 }
@@ -1782,10 +1734,6 @@ async function nudgeSelection(
     selectionAfter: action.selectionAfter,
   });
 }
-
-// ---------------------------------------------------------------------------
-// Grouping, flex and text commands
-// ---------------------------------------------------------------------------
 
 function parsePxValue(value: string | undefined): number | undefined {
   if (!value) return undefined;
@@ -2775,7 +2723,6 @@ export function canvasCommandState(ctx: {
   };
 }
 
-/** Small helper used by the layer style patch path (resize/nudge). */
 export function applyStylePatchToLayer(
   layer: Extract<DesignLayer, { type: "element" }>,
   changes: Record<string, string | null>,

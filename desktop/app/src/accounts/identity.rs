@@ -52,10 +52,8 @@ fn claude_identity(dir: Option<PathBuf>) -> Option<Identity> {
     parse_claude_identity(&read_json(&path)?)
 }
 
-/// Parse the `oauthAccount` block Claude Code writes to `.claude.json`.
 fn parse_claude_identity(config: &Value) -> Option<Identity> {
     let account = config.get("oauthAccount")?;
-    // organizationType is e.g. "claude_max", "claude_pro", "claude_team".
     let plan = text(account, "organizationType")
         .map(|kind| capitalize(kind.strip_prefix("claude_").unwrap_or(&kind)));
     Some(Identity {
@@ -76,7 +74,6 @@ fn codex_identity(dir: Option<PathBuf>) -> Option<Identity> {
     parse_codex_identity(&read_json(&dir.join("auth.json"))?)
 }
 
-/// Parse the claims of the `id_token` in Codex's `auth.json`.
 fn parse_codex_identity(auth: &Value) -> Option<Identity> {
     let id_token = auth.get("tokens")?.get("id_token")?.as_str()?;
     let payload = id_token.split('.').nth(1)?;

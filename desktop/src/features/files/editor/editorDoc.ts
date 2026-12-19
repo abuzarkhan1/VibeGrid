@@ -4,25 +4,19 @@ import { EditorView } from "@codemirror/view";
 
 const DOC_DIFF = { scanLimit: 5_000, timeout: 100 };
 
-/**
- * CodeMirror documents are LF-only: `EditorView({ doc })` splits on any line
- * break. Anything diffed against or inserted into a document must match, or a
- * lone `\r` insert (CRLF disk content vs. an LF document) becomes an extra
- * line break, doubling every line.
- */
+// EXTERNAL(CodeMirror): CodeMirror `EditorView` splits documents on any line break into LF-only
+// storage, so inserting or diffing unnormalized CRLF text turns lone `\r` characters into extra
+// blank lines.
 export function normalizeLineBreaks(value: string): string {
   return value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
 }
 
 export type LineEnding = "\n" | "\r\n" | "\r";
 
-/** The convention a file used before normalization; mixed files report the
- * first flavor matched (CRLF wins over lone CR). */
 export function detectLineEnding(value: string): LineEnding {
   return value.includes("\r\n") ? "\r\n" : value.includes("\r") ? "\r" : "\n";
 }
 
-/** Re-apply a file's own line-ending convention to LF document text. */
 export function restoreLineEnding(value: string, eol: LineEnding): string {
   return eol === "\n" ? value : value.replace(/\n/g, eol);
 }
@@ -62,7 +56,6 @@ export function replaceEditorDoc(
   return true;
 }
 
-/** Keep the caret at the same screen position across a layout-changing update. */
 export function preserveEditorViewport(view: EditorView, mutate: () => void) {
   const head = view.state.selection.main.head;
   const before = view.coordsAtPos(head);

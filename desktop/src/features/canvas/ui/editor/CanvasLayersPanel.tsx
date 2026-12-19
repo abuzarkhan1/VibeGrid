@@ -1,7 +1,3 @@
-// Layers panel for the Design Canvas editor: tree of the active frame's
-// layers with selection, collapse, drag-to-reorder, keyboard tree walking,
-// inline rename, visibility toggles and frame hide/lock controls.
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CaseSensitive,
@@ -65,23 +61,16 @@ interface CanvasLayersPanelProps {
   onReorder(direction: -1 | 1): void;
   onDuplicate(): void;
   onDelete(): void;
-  /** Incremented by ⌥L / Collapse all to fold every expandable row. */
   collapseSignal?: number;
-  /** Layer outlined on the canvas (two-way hover sync with the rows). */
   hoveredLayerId?: string | null;
   onHoverLayer?(layerId: string | null): void;
-  /** Double-clicking a row's icon centres the camera on that layer. */
   onFocusLayer?(frameId: string, layerId: string): void;
-  /** Frame title rename shared with the canvas frame label. */
   renamingFrameId?: string | null;
   onStartFrameRename?(frameId: string): void;
   onEndFrameRename?(): void;
   onRenameFrame?(frameId: string, title: string): void;
-  /** Fills the parent side panel instead of rendering as a standalone column. */
   embedded?: boolean;
-  /** Work document used to render the Pages list above the layer tree. */
   work?: CanvasWork;
-  /** Current page selected in the Pages list. */
   activePageId?: string;
   onSelectPage?(pageId: string): void;
   onChangePages?(operation: CanvasPageOperation): void | Promise<void>;
@@ -161,7 +150,6 @@ export function CanvasLayersPanel({
           : [],
       ),
     );
-    // Only react to explicit collapse requests, not frame switches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapseSignal]);
 
@@ -212,8 +200,6 @@ export function CanvasLayersPanel({
     frame?.id ?? "",
   );
 
-  // Seed the rename field from the layer being renamed, and commit whatever
-  // is in the field when the editor closes the editor state.
   const renameRef = useRef({ value: "", layerId: renamingLayerId });
   renameRef.current = { value: renameDraft, layerId: renamingLayerId };
   const renameDoneRef = useRef(false);
@@ -352,8 +338,6 @@ export function CanvasLayersPanel({
     onEndRename();
   };
 
-  // Keyboard tree walking moves focus with the selection so repeated arrow
-  // presses keep walking from the newly selected row.
   const focusRow = (layerId: string) => {
     const rowsEl = treeRef.current;
     if (!rowsEl) return;

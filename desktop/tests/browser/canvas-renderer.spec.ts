@@ -96,7 +96,6 @@ test("renders a layer tree inside an open shadow root without parsing HTML", asy
   expect(summary.frameStyleAttr).not.toContain("100vw");
   expect(summary.frameStyleAttr).not.toContain("<script>");
   expect(summary.cardTag).toBe("DIV");
-  // The renderer re-checks styles: cursor, viewport units and fixed position never land.
   expect(summary.cardStyleAttr).toBe(
     "padding: 16px; background-color: #102030; color: #f0f0f0",
   );
@@ -107,7 +106,6 @@ test("renders a layer tree inside an open shadow root without parsing HTML", asy
   expect(summary.cardWidth).toBe("");
   expect(summary.cardCursor).toBe("");
 
-  // Text stays literal: angle brackets and ampersands are never parsed as markup.
   expect(summary.headingText).toBe("Hello <world> & friends");
   expect(summary.headingAttributes).toEqual(["data-name", "data-vc-layer"]);
   expect(summary.imgSrc).toMatch(/^data:image\/png;base64,/);
@@ -119,7 +117,6 @@ test("renders a layer tree inside an open shadow root without parsing HTML", asy
   expect(summary.unwrappedLayerIsElement).toBe(false);
   expect(summary.unwrappedTextRendered).toBe(true);
 
-  // Form controls are drawn but inert.
   expect(summary.buttonDisabled).toBe(true);
   expect(summary.buttonTabIndex).toBe("-1");
   expect(summary.buttonInert).toBe(true);
@@ -127,14 +124,12 @@ test("renders a layer tree inside an open shadow root without parsing HTML", asy
   expect(summary.inputDisabled).toBe(true);
   expect(summary.inputTabIndex).toBe("-1");
 
-  // Frame-root declarations apply and inherit; app styles do not leak through the shadow boundary.
   expect(summary.themedLetterSpacing).toBe("3px");
-  // The span inherits the card's inline color instead of the page's red `.plain` rule.
   expect(summary.plainColor).toBe("rgb(240, 240, 240)");
-  // Engine initial font size (16px Chromium, 13px WebKit), never the host's 44px.
+  // EXTERNAL(Chromium / WebKit): WebKit uses a 13px initial font size for unstyled text
+  // compared to Chromium's 16px, so cross-engine assertions must allow <= 16px.
   expect(Number.parseFloat(summary.plainFontSize)).toBeLessThanOrEqual(16);
   expect(summary.plainLineHeight).toBe("normal");
-  // Inherits the frame's 3px, not the page's `.plain { letter-spacing: 9px }`.
   expect(summary.plainLetterSpacing).toBe("3px");
 });
 

@@ -121,7 +121,6 @@ function buildMeterRows(limits: ProviderRateLimits, now: number): MeterRow[] {
   if (limits.session) windows.push(["session", limits.session]);
   if (limits.weekly) windows.push(["weekly", limits.weekly]);
   if (limits.monthly) windows.push(["monthly", limits.monthly]);
-  // A window past its reset time is a stale reading, not current usage.
   return windows
     .filter(([, window]) => window.resetsAt == null || window.resetsAt > now)
     .map(([key, window]) => buildMeterRow(key, meterLabel(window), window, now));

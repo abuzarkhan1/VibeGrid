@@ -1,8 +1,3 @@
-// FILE: ciAutoFixWatch.ts
-// Purpose: The opt-in list of PRs whose failed checks auto-dispatch a repair
-//          turn. Watch state, attempts, and pause reasons persist locally.
-// Layer: Inbox (external store)
-
 const STORAGE_KEY = "vibegrid.ciAutoFix.v1";
 const CHANGE_EVENT = "vibegrid:ci-auto-fix-changed";
 const MAX_WATCHES = 20;
@@ -10,7 +5,6 @@ const MAX_WATCHES = 20;
 export type CiAutoFixStatus = "watching" | "paused" | "disabled";
 
 export type CiAutoFixWatch = {
-  /** `${repo}#${number}` — one owner per PR. */
   id: string;
   repo: string;
   number: number;
@@ -69,7 +63,6 @@ function save(watches: readonly CiAutoFixWatch[]): void {
     if (watches.length === 0) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, JSON.stringify(watches));
   } catch {
-    /* storage unavailable */
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
@@ -90,7 +83,6 @@ export function subscribeCiAutoFixWatches(listener: () => void): () => void {
   };
 }
 
-/** One owner per PR: re-adding flips a disabled watch back on. */
 export function watchCiAutoFix(
   repo: string,
   number: number,
@@ -165,7 +157,6 @@ export function findCiAutoFixWatch(
   );
 }
 
-/** Test/refresh hook: drop the snapshot cache. */
 export function resetCiAutoFixWatches(): void {
   cached = null;
 }

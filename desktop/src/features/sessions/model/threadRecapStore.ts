@@ -1,8 +1,3 @@
-// FILE: threadRecapStore.ts
-// Purpose: One recap per session shared by the generator and the environment
-//          panel, persisted across restarts.
-// Layer: Sessions model (external store)
-
 import {
   persistThreadRecapCache,
   readThreadRecapCache,
@@ -20,11 +15,6 @@ export type ThreadRecapView = {
   status: ThreadRecapStatus;
   updatedAt: number | null;
 };
-
-// ── Recap surface visibility ─────────────────────────────────────────
-// A recap turn is a real hidden provider turn on the session (tokens billed,
-// context grows), so generation only runs while a recap surface is actually
-// rendered — the environment panel's recap section registers itself here.
 
 const recapSurfaces = new Set<string>();
 
@@ -103,7 +93,6 @@ export function subscribeThreadRecaps(listener: () => void): () => void {
 export function getThreadRecap(sessionId: string): ThreadRecapView {
   let view = viewById.get(sessionId);
   if (!view) {
-    // First read, often during render: cache the snapshot without notifying.
     const entry = hydrated()[sessionId];
     const status = statusById.get(sessionId) ?? "idle";
     view = entry
@@ -124,7 +113,6 @@ export function inFlightRecapSignature(sessionId: string): string | null {
   return inFlightById.get(sessionId) ?? null;
 }
 
-/** A recap turn is running on the provider: billed work a quit would cut off. */
 export function isThreadRecapInFlight(sessionId: string): boolean {
   return inFlightById.has(sessionId);
 }
@@ -133,7 +121,6 @@ export function failedRecapSignature(sessionId: string): string | null {
   return failedById.get(sessionId) ?? null;
 }
 
-/** Claims the session for one generation; a second claim while busy is refused. */
 export function beginThreadRecap(sessionId: string, signature: string): boolean {
   if (inFlightById.has(sessionId)) return false;
   inFlightById.set(sessionId, signature);

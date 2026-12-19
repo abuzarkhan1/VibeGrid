@@ -1,26 +1,14 @@
-// FILE: threadPullRequests.ts
-// Purpose: Pull requests a conversation mentions — identity, dedupe and order —
-//          so a thread can say how many it has without any network call.
-// Layer: Sessions model (pure)
-// Exports: PullRequestLink, parsePullRequestLinks, collectionPullRequests,
-//          newestPullRequest
-
-/** One pull request a thread talks about. */
 export type PullRequestLink = {
-  /** Canonical identity: `${host}/${owner}/${repo}/${number}`, lower-cased. */
   readonly key: string;
-  /** The web URL as written in the transcript, minus query and fragment. */
   readonly url: string;
   readonly host: string;
   readonly repository: string;
   readonly number: number;
 };
 
-/** GitHub, GitLab (`/-/merge_requests/N`) and Bitbucket (`/pull-requests/N`). */
 const PULL_REQUEST_URL =
   /\bhttps?:\/\/([a-z0-9.-]+)\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/(?:pull|pull-requests|-?\/?merge_requests)\/(\d+)/gi;
 
-/** `owner/repo#123`, the shorthand an agent writes in prose. */
 const SHORTHAND = /\b([A-Za-z0-9][A-Za-z0-9-]{0,37})\/([A-Za-z0-9._-]+)#(\d{1,9})\b/g;
 
 const MAX_LINKS = 50;
@@ -46,11 +34,6 @@ function link(
   };
 }
 
-/**
- * Pull requests mentioned in a piece of text, in the order they appear, without
- * duplicates. Shorthand resolves against the thread's GitHub repository when it is
- * known, because `owner/repo#12` alone cannot prove it is the same host.
- */
 export function parsePullRequestLinks(
   text: string,
   options: { readonly repository?: string | null } = {},
@@ -73,8 +56,6 @@ export function parsePullRequestLinks(
     const owner = repository.slice(0, separator);
     const name = repository.slice(separator + 1);
     for (const match of text.matchAll(SHORTHAND)) {
-      // Only the thread's own repository counts; another repo's shorthand is a
-      // reference, not a pull request this thread opened.
       if (match[1]!.toLowerCase() !== owner.toLowerCase()) continue;
       if (match[2]!.toLowerCase() !== name.toLowerCase()) continue;
       push(
@@ -93,10 +74,6 @@ export function parsePullRequestLinks(
 
 type WithText = { readonly text?: string; readonly detail?: string };
 
-/**
- * Every pull request this conversation mentions, in the order the thread first
- * mentions it. A repeated mention updates the stored link in place.
- */
 export function collectionPullRequests(
   blocks: readonly WithText[],
   options: { readonly repository?: string | null } = {},
@@ -120,7 +97,6 @@ export function collectionPullRequests(
   return ordered;
 }
 
-/** How many distinct pull requests a thread mentions. */
 export function threadPullRequestCount(
   blocks: readonly WithText[],
   options: { readonly repository?: string | null } = {},
@@ -128,12 +104,10 @@ export function threadPullRequestCount(
   return collectionPullRequests(blocks, options).length;
 }
 
-/** The most recently mentioned pull request, for a one-click jump. */
 export function newestPullRequest(
   blocks: readonly WithText[],
   options: { readonly repository?: string | null } = {},
 ): PullRequestLink | null {
-  // The last block that mentions a pull request wins, not the last new one.
   for (let index = blocks.length - 1; index >= 0; index--) {
     const block = blocks[index]!;
     const links = parsePullRequestLinks(

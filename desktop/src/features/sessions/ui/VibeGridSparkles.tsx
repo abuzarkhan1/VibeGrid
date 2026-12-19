@@ -1,7 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { useTurnCelebration } from "./turnCelebration";
 
-// Longest sparkle delay plus duration, with a little slack for the fade.
 const CELEBRATE_MS = 3200;
 const SPARKLE_COUNT = 18;
 const STAR_PATH =
@@ -22,7 +21,6 @@ function makeSparkles(): Sparkle[] {
     const star = i % 3 !== 2;
     return {
       star,
-      // Spread evenly across the bubble with some jitter so it never reads as a grid.
       x: Math.min(96, Math.max(4, ((i + Math.random()) / SPARKLE_COUNT) * 100)),
       size: star ? 7 + Math.random() * 6 : 2.5 + Math.random() * 2,
       delay: 150 + Math.random() * 950,
@@ -33,7 +31,6 @@ function makeSparkles(): Sparkle[] {
   }).sort(() => Math.random() - 0.5);
 }
 
-/** A one-shot burst of rising sparkles inside a freshly sent /operator bubble. */
 export function VibeGridSparkles({
   blockId,
   startedAt,

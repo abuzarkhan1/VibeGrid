@@ -1,18 +1,3 @@
-//! Loopback tool bridge.
-//!
-//! Harness-side processes — the `vibegrid-bridge mcp` sidecar and the
-//! `vibegrid-browser` CLI fallback — authenticate here with a per-session
-//! bearer token. The token is minted in this process and written only into
-//! that session's own child environment, never into page JavaScript.
-//!
-//! Connector sidecars use the same listener on `/v1/connector` with their own
-//! capability token registered as `connector:<id>`. A token is valid on one
-//! endpoint only.
-//!
-//! A request that carries an `Origin` header is refused: native clients never
-//! send one, and a page fetch always does. That is a second lock beside the
-//! token, not a substitute for it.
-
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -23,16 +8,13 @@ use serde_json::{json, Value};
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 1024 * 1024;
-/// Concurrent readers, including unauthenticated sockets.
 const SERVERS: usize = 8;
 
 pub trait ToolHandler: Send + Sync + 'static {
-    /// `session` comes from the bearer token, never from the request body.
     fn call(&self, session: &str, tool: &str, args: &Value) -> Result<Value, String>;
 }
 
 pub trait ConnectorHandler: Send + Sync + 'static {
-    /// `connector` comes from the bearer token, never from the request body.
     fn call(
         &self,
         connector: &str,
@@ -50,14 +32,10 @@ pub trait ConnectorHandler: Send + Sync + 'static {
     }
 }
 
-/// Connector capability owners are stored as `connector:<id>` so one token map
-/// serves both endpoints and neither kind of token can cross over.
 pub(crate) const CONNECTOR_OWNER_PREFIX: &str = "connector:";
 
 struct Inner {
     tokens: HashMap<String, String>,
-    /// Registration order, so a session that respawned reports the newest
-    /// token first instead of whichever one the map happens to yield.
     order: Vec<String>,
     handler: Arc<dyn ToolHandler>,
     connector: Option<Arc<dyn ConnectorHandler>>,
@@ -124,16 +102,12 @@ impl Bridge {
         &self.endpoint
     }
 
-    /// Attached after `start` because the connector host is built later in
-    /// setup than the browser host.
     pub fn set_connector_handler(&self, handler: Arc<dyn ConnectorHandler>) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.connector = Some(handler);
         }
     }
 
-    /// 32 bytes of entropy, hex encoded. Two v4 UUIDs keep the crate free of a
-    /// second random dependency; nothing about one value predicts the other.
     pub fn register(&self, session: &str) -> Result<String, String> {
         let token = format!(
             "{}{}",
@@ -154,10 +128,6 @@ impl Bridge {
         }
     }
 
-    /// This process's live browser session tokens, one per session, newest
-    /// first written last. This is what the rendezvous file publishes; a
-    /// session registered twice contributes only its newest token. Connector
-    /// capabilities are excluded — they never leave the host.
     pub fn sessions(&self) -> Vec<(String, String)> {
         let Ok(inner) = self.inner.lock() else {
             return Vec::new();
@@ -176,7 +146,7 @@ impl Bridge {
         listed
     }
 
-    #[allow(dead_code)] // asserted by the bridge tests only
+    #[allow(dead_code)]
     pub fn token_count(&self) -> usize {
         self.inner
             .lock()
@@ -185,8 +155,6 @@ impl Bridge {
     }
 }
 
-/// Length first, then every byte: an unknown token is rejected without
-/// returning at the first difference.
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -282,8 +250,8 @@ fn handle(stream: &mut TcpStream, inner: &Arc<Mutex<Inner>>) -> Result<Reply, Fa
     if !streaming && path != "/v1/tool" && path != "/v1/connector" {
         return Err((404, "Unknown endpoint".into()));
     }
-    // Consume the body before any rejection so closing the socket cannot reset
-    // the connection before the client reads the error response (Windows).
+    // EXTERNAL(Windows): Closing a TCP socket before draining unread request body bytes on
+    // Windows can trigger a connection reset before the client reads the HTTP error response.
     let mut body = Vec::new();
     if !streaming {
         if content_length > MAX_BODY_BYTES {
@@ -374,8 +342,6 @@ fn handle(stream: &mut TcpStream, inner: &Arc<Mutex<Inner>>) -> Result<Reply, Fa
 
     Ok(Reply::Json(match handler.call(&owner, tool, &args) {
         Ok(result) => json!({"ok": true, "result": result}),
-        // A tool failure is a result, not a transport failure: the sidecar
-        // turns it into an MCP tool error and keeps the session usable.
         Err(message) => json!({"ok": false, "error": message}),
     }))
 }
@@ -514,8 +480,6 @@ mod tests {
         (bridge, calls)
     }
 
-    // This crate builds ureq without its `json` feature, so the tests speak
-    // the same wire format the sidecar will: a JSON string body.
     fn post(bridge: &Bridge, token: Option<&str>, body: Value) -> ureq::Response {
         let mut request = ureq::post(&format!("{}/v1/tool", bridge.endpoint()))
             .set("Content-Type", "application/json");
@@ -565,8 +529,6 @@ mod tests {
         let sessions: HashMap<_, _> = bridge.sessions().into_iter().collect();
 
         assert_eq!(sessions.get("session-b"), Some(&b));
-        // The rendezvous file can only carry one token per session, and a
-        // respawned child must find the token its process was given.
         assert_eq!(sessions.get("session-a"), Some(&second));
         assert_ne!(sessions.get("session-a"), Some(&first));
         assert_eq!(sessions.len(), 2);

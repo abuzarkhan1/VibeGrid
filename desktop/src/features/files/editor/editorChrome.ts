@@ -122,12 +122,6 @@ function editorThemeStyles(dark: boolean) {
   }, { dark });
 }
 
-/**
- * The theme, plus whatever CSP nonce its style sheet needs. CodeMirror mounts
- * every rule it owns — base theme included — through style-mod at runtime, so a
- * style-src that rejects inline sheets leaves the editor completely unstyled.
- * See `cspStyleNonce` for why this is currently a no-op.
- */
 export function editorThemeFor(scheme: ColorScheme): Extension {
   return [
     editorThemeStyles(scheme === "dark"),

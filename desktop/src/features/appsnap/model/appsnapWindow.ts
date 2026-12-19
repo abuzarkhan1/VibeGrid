@@ -1,6 +1,5 @@
 import type { AppSnapWindow } from "../../../platform/tauri/appsnap";
 
-/** Case-insensitive match on app name, window title, or bundle id. */
 export function filterAppSnapWindows(
   windows: AppSnapWindow[],
   query: string,
@@ -15,10 +14,8 @@ export function filterAppSnapWindows(
   );
 }
 
-/** Room for a whole capture at the host's 33 ms cadence. */
 export const LEVEL_STRIP_SAMPLES = 80;
 
-/** −60 dB floor to a visible sliver; 0 dB is full height. */
 export function levelToPercent(db: number): number {
   const percent = ((Math.max(db, -60) + 60) / 60) * 100;
   return Math.min(100, Math.max(4, percent));

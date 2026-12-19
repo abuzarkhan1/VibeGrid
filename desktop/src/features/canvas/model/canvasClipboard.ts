@@ -1,9 +1,3 @@
-// Clipboard format for copied Design Canvas layers and frames.
-//
-// The payload is plain JSON and untrusted on paste: it is validated here and
-// still passes through the normal server `insert_layers` / `restore_frames`
-// validation path, which re-checks limits, ids and tree shape.
-
 import type { DesignFrame, DesignLayer, DesignLayerTree } from "./types";
 
 export const CANVAS_CLIPBOARD_FORMAT = "vibegrid-canvas-clipboard";
@@ -29,7 +23,6 @@ function cloneNode(node: DesignLayer): DesignLayer {
     : { ...node };
 }
 
-/** Copies the selected layers (with descendants) into a standalone tree. */
 export function extractLayersForClipboard(
   tree: DesignLayerTree,
   layerIds: readonly string[],
@@ -37,7 +30,6 @@ export function extractLayersForClipboard(
   const selected = new Set(layerIds);
   if (selected.size === 0) return null;
 
-  // Drop ids whose ancestor is also selected; keep document order.
   const parents = new Map<string, string>();
   for (const node of tree.nodes) {
     if (node.type !== "element" || !node.children) continue;
@@ -83,10 +75,6 @@ export function extractLayersForClipboard(
   return { roots: ordered, nodes };
 }
 
-/**
- * Rebuilds a tree with fresh ids. Returns the new tree and the old -> new id
- * map so callers can select or undo the pasted layers.
- */
 export function remapLayerTree(
   tree: DesignLayerTree,
   createId: () => string,
@@ -115,7 +103,6 @@ export function remapLayerTree(
   };
 }
 
-/** Clones frames with fresh ids, offset position and an optional title suffix. */
 export function cloneFramesForClipboard(
   frames: readonly DesignFrame[],
   createId: () => string,
@@ -255,15 +242,6 @@ export function parseCanvasClipboard(text: string): CanvasClipboardPayload | nul
   };
 }
 
-// ---------------------------------------------------------------------------
-// HTML clipboard flavour
-//
-// Copy writes the layers' HTML source as `text/html` together with a base64
-// JSON payload in a comment, so a paste after a reload or in another window
-// still recreates the layers. Pasted payloads stay untrusted and go through
-// the same validation as plain-text clipboard JSON.
-// ---------------------------------------------------------------------------
-
 export const CANVAS_CLIPBOARD_EMBED_PREFIX = "<!--vibegrid-canvas:v1:";
 const CANVAS_CLIPBOARD_EMBED_PATTERN =
   /<!--vibegrid-canvas:v1:([A-Za-z0-9+/=]+)-->/;
@@ -325,7 +303,6 @@ function framesToHtml(frames: readonly DesignFrame[]): string {
     .join("");
 }
 
-/** Encodes UTF-8 text as base64 (browser and test environments). */
 export function encodeClipboardBase64(text: string): string {
   const bytes = new TextEncoder().encode(text);
   let binary = "";
@@ -337,7 +314,6 @@ export function encodeClipboardBase64(text: string): string {
   throw new Error("No base64 encoder available");
 }
 
-/** Decodes base64 UTF-8 text; returns null on malformed input. */
 export function decodeClipboardBase64(encoded: string): string | null {
   try {
     let binary: string;
@@ -360,7 +336,6 @@ export function decodeClipboardBase64(encoded: string): string | null {
   }
 }
 
-/** Builds the `text/html` clipboard flavour for a serialized payload. */
 export function serializeCanvasClipboardHtml(
   payload: Omit<CanvasClipboardPayload, "format" | "version">,
 ): string {
@@ -373,7 +348,6 @@ export function serializeCanvasClipboardHtml(
   return `<!doctype html><meta charset="utf-8">${CANVAS_CLIPBOARD_EMBED_PREFIX}${encodeClipboardBase64(json)}-->${body}`;
 }
 
-/** Reads an embedded canvas payload out of an HTML clipboard flavour. */
 export function parseCanvasClipboardHtml(html: string): CanvasClipboardPayload | null {
   if (!html || html.length > MAX_CLIPBOARD_HTML_CHARS) return null;
   const match = CANVAS_CLIPBOARD_EMBED_PATTERN.exec(html);
@@ -383,7 +357,6 @@ export function parseCanvasClipboardHtml(html: string): CanvasClipboardPayload |
   return parseCanvasClipboard(json);
 }
 
-/** True when pasted text looks like HTML source rather than plain text. */
 export function isCanvasHtmlSource(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed || trimmed.length > MAX_CLIPBOARD_HTML_CHARS) return false;
@@ -392,11 +365,6 @@ export function isCanvasHtmlSource(text: string): boolean {
   return /<\/[a-zA-Z][\w:-]*>|<[a-zA-Z][\w:-]*\s*\/?>/.test(trimmed);
 }
 
-/**
- * Extracts a standalone SVG document from pasted text (optional XML prolog,
- * comments and doctype, then one `<svg>` root). Returns null when the text
- * carries anything outside that single document.
- */
 export function extractCanvasSvgDocument(text: string): string | null {
   let rest = text.trim();
   if (!rest) return null;
@@ -414,10 +382,6 @@ export type CanvasClipboardContent =
   | { kind: "text"; text: string }
   | { kind: "empty" };
 
-/**
- * Classifies clipboard content in paste order: embedded tree (HTML flavour),
- * clipboard JSON, SVG document, HTML source, then plain text.
- */
 export function parseClipboardContent(
   text: string,
   html?: string | null,

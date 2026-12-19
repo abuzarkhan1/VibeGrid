@@ -35,13 +35,11 @@ it(
         { timeout: process.platform === "win32" ? 25_000 : 10_000 },
       );
     try {
-      // A stale legacy PID now belongs to this unrelated test process.
       writeFileSync(join(directory, "owner.lock"), String(process.pid));
       expect((await run("start")).stdout).toContain("Host started");
       expect((await run("status")).stdout).toContain("Host is running");
       await expect(run("serve")).rejects.toThrow("A host already owns");
       const before = JSON.parse((await run("connection-info")).stdout);
-      // Connecting to an existing host must not install a service or restart it.
       expect(JSON.parse((await run("service", "install")).stdout)).toEqual(
         before,
       );
@@ -91,7 +89,6 @@ it(
           try {
             process.kill(state.pid, "SIGTERM");
           } catch {
-            /* gone */
           }
         }
         await vi.waitFor(() =>

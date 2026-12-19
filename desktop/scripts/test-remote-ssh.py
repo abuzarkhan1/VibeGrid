@@ -22,12 +22,10 @@ SYSTEM = {"Darwin": "darwin", "Linux": "linux"}[platform.system()]
 ARCH = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x64"}[platform.machine()]
 LAUNCHER = ROOT / "build" / "host-packages" / f"{SYSTEM}-{ARCH}" / "vibegrid-host"
 
-
 def free_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -62,8 +60,6 @@ def main():
             time.sleep(0.3)
             if daemon.poll() is not None:
                 raise RuntimeError(daemon.stderr.read().decode())
-            # Exercise the actual desktop executable's non-GUI askpass mode.
-            # Only trust the fingerprint of the disposable key created above.
             fingerprint = subprocess.check_output(["ssh-keygen", "-lf", str(folder / "host.pub")], text=True).split()[1]
             with socket.socket() as prompts:
                 prompts.bind(("127.0.0.1", 0))
@@ -109,7 +105,6 @@ def main():
             except subprocess.TimeoutExpired:
                 daemon.kill()
                 daemon.wait()
-
 
 if __name__ == "__main__":
     main()

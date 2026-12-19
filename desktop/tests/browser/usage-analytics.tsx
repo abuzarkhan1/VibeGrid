@@ -207,8 +207,6 @@ const TOP_PROJECTS: TopRow[] = [
   },
 ];
 
-// Every model's tokens spread over the same 30 local days, so provider, model,
-// daily and heatmap queries all agree with one another.
 const DAY_WEIGHTS = Array.from(
   { length: 30 },
   (_, index) => 10 + ((index * 13) % 17) + (index % 7 === 3 ? 22 : 0),
@@ -350,8 +348,6 @@ function dayBreakdown(filters: UsageFilter = {}): BreakdownRow[] {
   }));
 }
 
-// The activity calendar reads a fixed trailing year, so older months carry a
-// deterministic trickle while the last 30 days reuse the modelled days above.
 function heatmapDays(filters: UsageFilter = {}): Daily[] {
   const recent = new Map(filterDaily(filters).map((day) => [day.date, day]));
   const selectedShare =
@@ -435,8 +431,6 @@ function limits(
   };
 }
 
-// A saved state built from earlier successful provider reads; this is the same
-// cache the app fills from its own IPC probes.
 setCachedRateLimits(
   "claude",
   DEFAULT_PROVIDER_ACCOUNT_ID,

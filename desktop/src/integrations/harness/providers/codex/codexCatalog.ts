@@ -30,7 +30,6 @@ const REASONING_LABELS: Record<string, string> = {
   ultra: "Ultra",
 };
 
-/** VibeGrid's speed-tier labels; unknown tiers keep their catalog name/id. */
 const TIER_LABELS: Record<string, string> = {
   ultrafast: "Ultrafast",
   priority: "Fast",
@@ -39,12 +38,6 @@ const TIER_LABELS: Record<string, string> = {
 
 const inflightByAccount = new Map<string, Promise<void>>();
 
-/**
- * Refresh the Codex catalog. Without an account (or for the default account)
- * this probes the CLI's own login and replaces the global catalog, exactly as
- * before. A named account probes its own CLI home and stores a per-account
- * catalog, so its tiers (e.g. Ultrafast) never leak into another account.
- */
 export function refreshCodexCatalog(accountId?: string): Promise<void> {
   const key = accountId?.trim() || "default";
   const existing = inflightByAccount.get(key);

@@ -9,7 +9,6 @@ export const PLAN_COMMAND: BuiltinSkill = {
   source: "vibegrid",
 };
 
-/** Consume `/plan` when it is used as the leading composer command. */
 export function consumePlanCommand(text: string): {
   text: string;
   planning: boolean;
@@ -19,12 +18,6 @@ export function consumePlanCommand(text: string): {
   return { text: text.slice(match[0].length), planning: true };
 }
 
-/**
- * Names the plan block a turn owns, so its later snapshots reach that block
- * even once a mid-turn follow-up has appended a user block past it. The turn
- * counter restarts with the app while the key is saved with the transcript, so
- * the number alone would let a fresh turn adopt a plan from before the restart.
- */
 export function planTurnKey(gen: number): string {
   return `turn:${gen}:${crypto.randomUUID()}`;
 }
@@ -52,7 +45,6 @@ export function buildPlanPrompt(plan: string): string {
   ].join("\n");
 }
 
-/** Provider messages that can arrive as ordinary assistant text despite no work occurring. */
 export function isProviderFailureText(text: string): boolean {
   const value = text.trim();
   if (!value) return false;
@@ -64,7 +56,6 @@ export function isProviderFailureText(text: string): boolean {
   ].some((pattern) => pattern.test(value));
 }
 
-/** A fallback assistant response must look like an authored Markdown plan. */
 export function isReviewablePlan(text: string): boolean {
   const value = text.trim();
   if (!value || isProviderFailureText(value)) return false;
@@ -73,7 +64,6 @@ export function isReviewablePlan(text: string): boolean {
   return hasHeading || steps >= 2;
 }
 
-/** First markdown heading, or the first non-empty prose line. */
 export function planTitle(text: string): string {
   const heading = text.match(/^\s{0,3}#{1,6}\s+(.+)$/m);
   if (heading) return unwrapMarkdown(heading[1]);
@@ -85,7 +75,6 @@ export function planTitle(text: string): string {
   return "Plan";
 }
 
-/** First prose paragraph that is not the title heading. */
 export function planSummary(text: string): string {
   const title = planTitle(text);
   const parts: string[] = [];

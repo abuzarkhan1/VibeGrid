@@ -39,7 +39,6 @@ describe("placeTourCard", () => {
     expect(placement.side).toBe("right");
     expect(placement.left).toBe(64 + 14);
     expect(placement.top).toBe(180);
-    // The caret points at the anchor's center, clamped inside the card.
     expect(placement.caret).toBe(200 + 100 - 180);
   });
 

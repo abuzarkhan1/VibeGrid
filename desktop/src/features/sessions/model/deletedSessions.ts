@@ -70,7 +70,6 @@ export function isSessionDeleted(sessionId: string): boolean {
   return deletedSessionIds.has(sessionId) || nativeDeletedSessionIds.has(sessionId);
 }
 
-/** Returns a rollback that removes only the tombstone this call added. */
 export function markSessionDeleted(sessionId: string): () => void {
   load();
   if (deletedSessionIds.has(sessionId) || nativeDeletedSessionIds.has(sessionId))
@@ -91,7 +90,6 @@ export function markSessionDeleted(sessionId: string): () => void {
     try {
       save();
     } catch {
-      // The native delete already failed; keep the in-memory rollback.
     }
   };
 }

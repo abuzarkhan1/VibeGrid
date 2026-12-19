@@ -48,7 +48,6 @@ struct Process {
     memory: u64,
 }
 
-/// Kernel process birth time prevents PID reuse from authorizing a stop.
 #[cfg(target_os = "macos")]
 pub(crate) fn identity(pid: u32) -> Option<String> {
     unsafe {
@@ -236,8 +235,6 @@ fn validate_tool<'a>(
     Ok(root)
 }
 
-// A ps snapshot is for display, not authority to signal a PID. Walk current
-// kernel parent links as well, so a reused descendant PID cannot be targeted.
 #[cfg(target_os = "macos")]
 fn live_descendant(pid: u32, ancestor: u32, stamp: &str) -> bool {
     let mut current = pid;
@@ -269,7 +266,6 @@ fn live_descendant(_pid: u32, _ancestor: u32, _stamp: &str) -> bool {
     false
 }
 
-/// Called only by the user's Stop build/tool action. Never by pressure detection.
 #[tauri::command]
 pub async fn resource_stop_tool(
     host: State<'_, HarnessHost>,
@@ -277,7 +273,6 @@ pub async fn resource_stop_tool(
     identity: String,
 ) -> Result<(), String> {
     let roots = verified_roots(&host);
-    // A user's stop request must not queue behind optional Git/index reads.
     tauri::async_runtime::spawn_blocking(move || stop_tool(pid, &identity, &roots))
         .await
         .map_err(|error| error.to_string())?
@@ -321,7 +316,6 @@ fn stop_tool(pid: u32, stamp: &str, roots: &[ProcessRoot]) -> Result<(), String>
             }
         }
     }
-    // Escalation belongs to this explicit stop request; recheck birth times.
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(2));
         #[cfg(not(unix))]

@@ -346,7 +346,6 @@ describe("deferUnhandledEscape", () => {
       const stop = vi.fn();
       deferUnhandledEscape(event, stop);
 
-      // Browsers can flush microtasks between listeners on the same target.
       await Promise.resolve();
       expect(stop).not.toHaveBeenCalled();
 

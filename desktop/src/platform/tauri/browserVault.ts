@@ -99,8 +99,6 @@ export function fillBrowserVaultLogin(
   return invoke<VaultFillReport>("browser_vault_fill", { paneId, id });
 }
 
-/** The save prompt a captured sign-in raises: which pane, site and username.
- * The password never leaves the host — it is held there until accept/dismiss. */
 export type VaultOffer = { pane: string; origin: string; username: string };
 
 const OFFER_EVENT = "vibegrid://browser-vault-offer";

@@ -7,7 +7,6 @@ import {
 import { createPortal } from "react-dom";
 import { historyHosts } from "./useMeasuredHistory";
 
-/** A stable portal keeps offscreen content mounted without retaining layout. */
 export function HistoryTurn({
   id,
   className,
@@ -39,8 +38,6 @@ export function HistoryTurn({
       }
       historyHosts.set(row, host);
       row.appendChild(host);
-      // Descendant layout effects must see a connected host (prompt sizing,
-      // selection and focus all rely on its real ancestors).
       setAttached(true);
     },
     [host],

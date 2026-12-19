@@ -48,7 +48,6 @@ async function draw(descriptor: HostDescriptor | undefined) {
   });
 }
 
-/** Clicks one button by the id the row carries: two rows say "Revoke". */
 const click = async (id: string) => {
   const button = container.querySelector<HTMLButtonElement>(
     `[data-setting-id="${id}"]`,
@@ -79,8 +78,6 @@ describe("remote devices panel", () => {
     await draw(host([HOST_CAPABILITY.devicesManage]));
     expect(container.textContent).toContain("Old desktop");
     expect(container.textContent).toContain("This computer");
-    // A keyed device shows the key's fingerprint and when it appeared, so a
-    // person can tell their own key from one that showed up without them.
     expect(container.textContent).toContain("key 4f2a9c1e…");
     expect(container.textContent).toContain("Key added 3 hours ago");
     expect(remoteRequest).toHaveBeenCalledWith("m-1", "devices.list");
@@ -93,7 +90,6 @@ describe("remote devices panel", () => {
       .mockResolvedValueOnce({ devices: devices.slice(0, 1) });
     await draw(host([HOST_CAPABILITY.devicesManage]));
     await click("revoke-device-d-2");
-    // The warning names the device before anything is sent.
     expect(container.textContent).toContain("Old desktop will lose access");
     await click("confirm-revoke-device");
     expect(remoteRequest).toHaveBeenCalledWith("m-1", "devices.revoke", {
@@ -129,8 +125,6 @@ describe("remote devices panel", () => {
   });
 
   it("does not claim a host that cannot list devices has none", async () => {
-    // Asking a host that predates `devices.manage` would turn "cannot tell you"
-    // into "there are none", which is a different and wrong statement.
     await draw(host([HOST_CAPABILITY.sessions]));
     expect(container.textContent).toContain("too old to list its devices");
     expect(remoteRequest).not.toHaveBeenCalled();

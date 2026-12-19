@@ -25,7 +25,6 @@ import { streamTextDelta } from "../../core/streamText";
 import { isCodexUserMcpOAuthNotice } from "../../core/authSupport";
 import type { HarnessEvent } from "../../core/types";
 
-/** Codex approval / sandbox settings for thread/start and turn/start. */
 export type CodexThreadConfig = {
   approvalPolicy: "untrusted" | "on-request" | "never";
   sandbox: "read-only" | "workspace-write" | "danger-full-access";
@@ -40,11 +39,8 @@ export type CodexThreadConfig = {
     | { type: "dangerFullAccess" };
 };
 
-/**
- * `readOnly` and `workspaceWrite` both default to networkAccess: false, which
- * blocks loopback too. An orchestration lead or a /operator-enabled thread
- * needs the local CLI socket, so its turns enable network access.
- */
+// EXTERNAL(Codex CLI): Codex readOnly and workspaceWrite sandbox policies default networkAccess
+// to false, which blocks loopback sockets unless explicitly enabled.
 function withNetwork(
   config: CodexThreadConfig,
   controlsAgents?: boolean,
@@ -57,10 +53,6 @@ function withNetwork(
   };
 }
 
-/**
- * Read-only sessions can already read every folder and full access needs no
- * grant; only workspace-write has to name the extra folders it may edit.
- */
 function withWritableRoots(
   config: CodexThreadConfig,
   folders: readonly string[] | undefined,
@@ -106,8 +98,8 @@ function baseCodexConfig(mode: RuntimeMode): CodexThreadConfig {
       };
     case "full-access":
       return {
-        // Explicit escalations still need an approval round-trip. "never"
-        // rejects them before the client's full-access handler can allow them.
+        // EXTERNAL(Codex CLI): Codex approvalPolicy "never" rejects explicit escalations on the
+        // server before the client's approval handler receives them, requiring "on-request".
         approvalPolicy: "on-request",
         sandbox: "danger-full-access",
         approvalsReviewer: "user",
@@ -122,11 +114,8 @@ export function buildThreadStartParams(input: {
   controlsAgents?: boolean;
   model?: string;
   serviceTier?: string;
-  /**
-   * Send an explicit `serviceTier: "default"` even though Standard is normally
-   * omitted: a reset from Ultrafast must reach Codex, or a resumed thread
-   * keeps the old tier.
-   */
+  // EXTERNAL(Codex CLI): Codex retains a thread's previous serviceTier across turns and resumes
+  // unless serviceTier: "default" is sent explicitly to reset it.
   resetServiceTier?: boolean;
   additionalFolders?: readonly string[];
 }): Record<string, unknown> {
@@ -170,7 +159,6 @@ export function buildTurnStartParams(input: {
   model?: string;
   effort?: string;
   serviceTier?: string;
-  /** Send Standard explicitly when resetting a live Ultrafast thread. */
   resetServiceTier?: boolean;
   intent?: TurnIntent;
   additionalFolders?: readonly string[];
@@ -193,10 +181,9 @@ export function buildTurnStartParams(input: {
       : runtimeConfig,
     input.additionalFolders,
   );
-  // settings.model is a required string. Null is rejected
-  // ("invalid type: null, expected a string") and omitting it is
-  // "missing field `model`". Skip the override until a model is known
-  // so Codex keeps the one it chose when the thread started.
+  // EXTERNAL(Codex CLI): In Codex collaborationMode, settings.model is a required non-null
+  // string (null and omitted both fail validation), so the override must be skipped when
+  // unknown.
   const model = input.model?.trim() ?? "";
   const collaborationMode = model
     ? {
@@ -224,7 +211,8 @@ export function buildTurnStartParams(input: {
   };
 }
 
-/** App-server accepts image inputs, but documents need a path in text. */
+// EXTERNAL(Codex CLI): Codex app-server provides structured image inputs, whereas document
+// attachments must be passed as paths in text.
 function codexInput(
   prompt: string | undefined,
   attachments: Attachment[] = [],
@@ -280,23 +268,16 @@ export function stringField(
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-/**
- * Where a Codex item records the commands it parsed out of a script. The live
- * app-server protocol spells it `commandActions`; older rollout files on disk
- * used `parsed_cmd`/`parsedCmd`, and an item replayed from one still carries
- * those, so every spelling is read.
- */
+// EXTERNAL(Codex CLI): Live Codex app-server items record parsed commands under commandActions,
+// while items replayed from older rollout files on disk use parsed_cmd or parsedCmd.
 const PARSED_COMMAND_KEYS = ["commandActions", "parsed_cmd", "parsedCmd"] as const;
 
-/** The action's own text. `command` is the protocol's, `cmd` the rollout files'. */
+// EXTERNAL(Codex CLI): Codex parsed command action text uses the field name command in the live
+// protocol and cmd in older rollout files.
 const PARSED_COMMAND_FIELDS = ["command", "cmd"] as const;
 
-/**
- * The command a Codex `commandExecution` item ran. The app-server sends a plain
- * string, but a shell launcher can also reach us as argv
- * (`["/bin/zsh","-lc","rg --files"]`), which `stringField` silently drops, so
- * the argv shape is unwrapped too. The parsed actions are the last fallback.
- */
+// EXTERNAL(Codex CLI): Codex commandExecution items normally send command as a plain string,
+// but shell launchers can arrive as an argv array.
 export function codexCommandText(
   item: Record<string, unknown> | null | undefined,
 ): string | undefined {
@@ -307,8 +288,6 @@ export function codexCommandText(
     const parts = command.filter(
       (part): part is string => typeof part === "string" && !!part.trim(),
     );
-    // The script is one argv element that keeps its own spaces. Match command
-    // flags for the launcher; other options may also contain "c".
     const launcher = parts[0]
       ?.replace(/^(['"])(.*)\1$/, "$2")
       .replace(/\\/g, "/")
@@ -372,31 +351,22 @@ export function toCodexApprovalDecision(
   kind: CodexApprovalKind,
 ): CodexApprovalDecisionWire {
   if (decision === "deny") return "decline";
-  // Prefer one-shot accept; session-scoped grants can be added later.
   void kind;
   return "accept";
 }
 
 export type MappedCodexNotification = {
   events: HarnessEvent[];
-  /** Provider diagnostics for debug logs, excluded from the transcript. */
   diagnostic?: string;
-  /** When set, the active turn finished. */
   turnCompleted?: {
     status: "completed" | "failed" | "interrupted" | "cancelled";
     error?: string;
   };
   activeTurnId?: string | null;
-  /** Codex refused the turn because the account's usage limit is spent. */
   usageLimited?: boolean;
-  /** A sparse `account/rateLimits/updated` snapshot. */
   rateLimits?: Record<string, unknown>;
 };
 
-/**
- * Translate a Codex app-server notification into VibeGrid HarnessEvents.
- * Unknown methods return empty events (non-fatal).
- */
 export function mapCodexNotification(
   method: string,
   params: unknown,
@@ -516,8 +486,6 @@ export function mapCodexNotification(
       "Codex error";
     const willRetry = rec.willRetry === true;
     if (willRetry) {
-      // Codex owns retrying the request; a status event would persist a row
-      // for every attempt and interrupt any streaming transcript block.
       return { events: [], diagnostic: message };
     }
     return {
@@ -537,9 +505,8 @@ export function mapCodexNotification(
       stringField(rec, "message") ??
       stringField(rec, "details");
     if (!message) return { events: [] };
-    // Runtime warnings have no structured code. Match only Codex's known
-    // transport fallback notice and user-server OAuth startup notice;
-    // configuration and other warnings stay visible.
+    // EXTERNAL(Codex CLI): Codex runtime warnings carry no structured code, so known benign
+    // transport-fallback and OAuth startup notices must be matched by text.
     if (method === "warning" && isCodexUserMcpOAuthNotice(message)) {
       return { events: [], diagnostic: message };
     }
@@ -557,18 +524,14 @@ export function mapCodexNotification(
   return { events: [] };
 }
 
-/** Codex thread items VibeGrid already renders elsewhere or that are internal metadata. */
 const SILENT_ITEM_TYPES = new Set([
   "userMessage",
   "contextCompaction",
   "enteredReviewMode",
 ]);
 
-/**
- * Codex reports both `last` (the most recent request) and `total` (cumulative
- * thread spend). Only `last` describes the context window — `total` keeps
- * climbing across compactions and would run past 100%.
- */
+// EXTERNAL(Codex CLI): In Codex thread/tokenUsage/updated, last represents the most recent
+// request's context window while total is cumulative spend across compactions.
 function mapTokenUsage(rec: Record<string, unknown>): MappedCodexNotification {
   const usage = asRecord(rec.tokenUsage);
   const last = asRecord(usage?.last);
@@ -587,9 +550,7 @@ function mapTokenUsage(rec: Record<string, unknown>): MappedCodexNotification {
   };
 }
 
-/** What the current Codex turn has spent, summed request by request. */
 export type CodexTurnUsage = {
-  /** `total.totalTokens` of the last reading, to spot a repeated one. */
   threadTotal?: number;
   turn: Record<string, number>;
 };
@@ -601,12 +562,9 @@ const CODEX_USAGE_KEYS = [
   "outputTokens",
 ] as const;
 
-/**
- * `last` in `thread/tokenUsage/updated` covers a single model request, and a
- * turn with tool calls makes several. Codex also re-sends an unchanged reading
- * with no new request behind it (after compaction, on a usage limit), so `last`
- * is only added when the thread's `total` has moved.
- */
+// EXTERNAL(Codex CLI): Codex re-sends unchanged thread/tokenUsage/updated readings after
+// compaction or usage limits without a new request, so last must only be summed when total
+// increases.
 export function addCodexTurnUsage(
   spent: CodexTurnUsage,
   params: unknown,
@@ -713,10 +671,8 @@ function mapItemLifecycle(
   }
 
   if (itemType === "agentMessage") {
-    // Prefer deltas; completed agent messages may carry full text for
-    // non-streaming. A turn can still run after this item — Codex often
-    // emits a short message, then tools, then another message — so this
-    // must not be treated as turn completion.
+    // EXTERNAL(Codex CLI): Completed Codex agentMessage items may carry full non-streaming text
+    // and do not indicate turn completion.
     if (completed) {
       const text = streamTextDelta(item.text);
       const events: HarnessEvent[] = [];
@@ -908,13 +864,11 @@ function mapToolItem(
     return mapCollabAgentToolCall(item, callId, completed);
   }
 
-  // Unknown item types are ignored; Codex may add new internal kinds over time.
   void item;
   void completed;
   return null;
 }
 
-/** Prefer Codex's own best-effort command parsing, then our legacy fallback. */
 export function codexCommandPresentation(
   item: Record<string, unknown>,
   command: string,
@@ -927,8 +881,6 @@ export function codexCommandPresentation(
       })
     : [];
 
-  // The last meaningful stage usually describes the pipeline's visible goal
-  // (`cat file | grep term` is a Find), while unknown filters are ignored.
   for (let index = actions.length - 1; index >= 0; index -= 1) {
     const action = actions[index];
     const type = stringField(action, "type");
@@ -949,10 +901,6 @@ export function codexCommandPresentation(
       };
     }
     if (type === "listFiles") {
-      // The reported "Shell" row: a path-less listing (`rg --files -g AGENTS.md`)
-      // made this derive a bare "List", and `composeToolTitle` collapses that
-      // weak title to "Shell" because no path is left to show. Fall through so
-      // the command itself — or the intent inferred from it — becomes the label.
       if (!shownPath) continue;
       return {
         title: `List ${shownPath}`,
@@ -978,8 +926,6 @@ export function codexCommandPresentation(
       };
     }
   }
-  // `ls` with no path derives a bare "List", which the activity stack treats as
-  // an empty placeholder. The command itself is the honest label.
   return {
     title: command,
     preview: shellCommandPreview(command),
@@ -1037,8 +983,8 @@ function mapSubAgentActivity(
       status: "in_progress",
     };
   }
-  // `started` items are completion-only in app-server v2: the spawn finished,
-  // but the child agent is still running.
+  // EXTERNAL(Codex CLI): In Codex app-server v2, collabAgentToolCall started items finish as
+  // soon as the spawn call returns while the child agent continues running.
   return {
     type: "tool.started",
     callId,
@@ -1048,7 +994,6 @@ function mapSubAgentActivity(
   };
 }
 
-/** Current app-server v2 representation for spawn/send/wait/close calls. */
 function mapCollabAgentToolCall(
   item: Record<string, unknown>,
   callId: string,
@@ -1075,21 +1020,11 @@ function mapCollabAgentToolCall(
             : tool === "closeAgent"
               ? "Close subagent"
               : "Subagent";
-  // A spawn's brief is the only name the agent gets. Its first line is what
-  // the model wrote the run for, so "Spawn subagent" is a last resort.
   const brief = agentBrief(item);
   const title = tool === "spawnAgent" && brief ? brief : fallbackTitle;
   const detail = collabAgentFailureDetail(item);
   const failed = stringField(item, "status") === "failed" || !!detail;
-  // Spawning or resuming an agent is that agent's row. Waiting on one,
-  // messaging it and closing it are bookkeeping against a row that already
-  // exists — given their own agent rows they read as extra subagents that
-  // never do anything.
   const spawns = tool === "spawnAgent" || tool === "resumeAgent";
-  // Completing a spawn means the call returned, not that the agent it started
-  // has finished — the child runs on its own thread for as long as it needs.
-  // Only its reported state settles the row, so a running agent is never
-  // captioned as done.
   const settled = completed && (!spawns || failed);
   return {
     type: completed ? "tool.updated" : "tool.started",
@@ -1130,11 +1065,6 @@ const FAILED_AGENT_STATES = new Set([
   "interrupted",
 ]);
 
-/**
- * Per-agent state a collab item reports, keyed by child thread. This is what
- * actually settles a spawned agent's row: the spawn call returns long before
- * the agent it started is finished.
- */
 export function codexSubagentStates(
   item: Record<string, unknown>,
 ): Array<{ threadId: string; status: string; message?: string }> {
@@ -1154,11 +1084,6 @@ export function codexSubagentStates(
   });
 }
 
-/**
- * Thread ids a collab item ties to an agent row, so the child thread's own
- * notifications can be mirrored back onto it. Codex runs each subagent as a
- * separate thread on the same connection.
- */
 export function codexSubagentThreadIds(
   item: Record<string, unknown>,
 ): string[] {
@@ -1180,12 +1105,8 @@ export function codexSubagentThreadIds(
   return [...ids];
 }
 
-/**
- * A child thread's own notification, mirrored onto the agent row that spawned
- * it. Only settled items are mirrored: the deltas that stream inside a child
- * thread carry no item identity, so they cannot be merged onto a step without
- * stacking the same sentence up again on every chunk.
- */
+// EXTERNAL(Codex CLI): Streaming deltas inside Codex child subagent threads carry no item
+// identity, so only settled items can be mirrored onto steps.
 export function mapCodexSubagentSteps(
   callId: string,
   method: string,
@@ -1205,8 +1126,6 @@ export function mapCodexSubagentSteps(
   return mapCodexNotification(method, params).events.flatMap(
     (event): HarnessEvent[] => {
       if (event.type === "tool.started" || event.type === "tool.updated") {
-        // Only a failure earns detail: a settled result already rides in the
-        // preview, and a long one would weigh the run down for nothing.
         const detail =
           event.type === "tool.updated" && event.status === "failed"
             ? event.detail
@@ -1252,7 +1171,6 @@ export function mapCodexSubagentSteps(
   );
 }
 
-/** The first line of a spawn's prompt, short enough to sit on a row. */
 function agentBrief(item: Record<string, unknown>): string | undefined {
   const path =
     stringField(item, "agentPath") ?? stringField(item, "agent_path");

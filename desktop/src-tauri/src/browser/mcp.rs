@@ -1,14 +1,3 @@
-//! Per-session discovery for harnesses.
-//!
-//! Two mechanisms, because harnesses differ. An MCP-capable harness is told
-//! about the browser server at spawn through its own CLI, writing only inside
-//! that session's config directory — never the user's global config. A harness
-//! with no MCP client gets a short instruction block in the project's agent
-//! notes, which is removed when the session is torn down.
-//!
-//! Both are best effort. A harness that cannot register anything still has
-//! `$VIBEGRID_BIN`, which is the same tool surface over the same token.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -20,9 +9,6 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(15);
 const BEGIN: &str = "<!-- vibegrid-browser:begin -->";
 const END: &str = "<!-- vibegrid-browser:end -->";
 
-/// Environment the harness's own MCP client must hand to the sidecar. The
-/// child inherits it, but a client may spawn the server with a narrower
-/// environment, so the config carries it too.
 const CARRIED: [&str; 4] = [
     "VIBEGRID_BRIDGE_URL",
     "VIBEGRID_SESSION_ID",
@@ -30,7 +16,6 @@ const CARRIED: [&str; 4] = [
     "VIBEGRID_BIN",
 ];
 
-/// Providers whose CLI can add a stdio server without editing a file by hand.
 pub fn supports_mcp(provider: &str) -> bool {
     matches!(provider, "claude" | "codex")
 }
@@ -42,9 +27,6 @@ fn env_value(env: &[(String, String)], key: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// The per-session config directory this launch was given. Registration only
-/// happens here: adding a server to an unoverridden directory would edit the
-/// user's global config.
 fn config_dir(provider: &str, env: &[(String, String)]) -> Option<PathBuf> {
     let key = match provider {
         "claude" => "CLAUDE_CONFIG_DIR",
@@ -54,8 +36,6 @@ fn config_dir(provider: &str, env: &[(String, String)]) -> Option<PathBuf> {
     env_value(env, key).map(PathBuf::from)
 }
 
-/// The file each harness already reads as project instructions. Registration
-/// falls back to it when there is no session config directory to write into.
 pub fn notes_file(provider: &str) -> &'static str {
     match provider {
         "claude" => "CLAUDE.md",
@@ -63,14 +43,10 @@ pub fn notes_file(provider: &str) -> &'static str {
     }
 }
 
-/// Probes, text children and login shells share a directory and are never
-/// closed, so they must not leave a notes block behind.
 pub fn ephemeral(session: &str) -> bool {
     session.starts_with("vibegrid-")
 }
 
-/// What the harness's MCP client is told to run: this session's sidecar, with
-/// this session's token.
 pub fn server_config(env: &[(String, String)]) -> Option<Value> {
     let bin = env_value(env, "VIBEGRID_BIN")?;
     let mut carried = serde_json::Map::new();
@@ -87,11 +63,9 @@ pub fn server_config(env: &[(String, String)]) -> Option<Value> {
     }))
 }
 
-/// OpenCode v2 keeps one long-lived background service that never sees a
-/// spawn-time environment, so it discovers the browser through its project
-/// config instead, reread on `opencode reload`. The entry names the rendezvous
-/// file rather than this session's bearer token: that file lives in the app's
-/// data directory, so the user's project never holds a secret.
+// EXTERNAL(OpenCode): OpenCode v2 runs a long-lived background service that does not inherit
+// per-session spawn environment variables and instead discovers MCP servers from project config
+// reread on opencode reload.
 pub fn opencode_server_config(bin: &str, rendezvous: &Path, session: &str) -> Value {
     json!({
         "type": "local",
@@ -108,7 +82,6 @@ fn read_opencode_config(path: &Path) -> Result<serde_json::Map<String, Value>, S
     match serde_json::from_str::<Value>(&existing) {
         Ok(Value::Object(object)) => Ok(object),
         Ok(_) => Err("opencode.json must hold a JSON object".into()),
-        // A file we cannot parse is the user's, not ours to rewrite.
         Err(error) => Err(format!("opencode.json is not valid JSON: {error}")),
     }
 }
@@ -121,13 +94,8 @@ fn write_opencode_config(path: &Path, document: &Value) -> Result<(), String> {
     std::fs::rename(&temporary, path).map_err(|error| error.to_string())
 }
 
-/// Add this session's server to the project config, keeping everything else
-/// byte-for-byte as a value. An entry left by an earlier session is replaced
-/// with this session's.
-///
-/// The same write enables OpenCode v2's experimental todo tool. The task strip
-/// above the composer is driven by `todowrite` calls, and v2 leaves that tool
-/// off unless `experimental.todo` is true; without it the strip has no data.
+// EXTERNAL(OpenCode): OpenCode v2 disables the todowrite tool by default unless
+// experimental.todo is enabled in opencode.json.
 pub fn merge_opencode_server(path: &Path, name: &str, entry: Value) -> Result<(), String> {
     let mut document = read_opencode_config(path)?;
     let experimental = document
@@ -153,11 +121,6 @@ pub fn merge_opencode_server(path: &Path, name: &str, entry: Value) -> Result<()
     write_opencode_config(path, &Value::Object(document))
 }
 
-/// Remove the entry only when this session wrote it. A later session in the
-/// same project owns the entry then, and this teardown must leave it alone.
-/// A config that held nothing else is deleted; one the user already had keeps
-/// their content. `delete_created` is true only when VibeGrid created the file
-/// and no other live session in this project still needs it.
 pub fn remove_opencode_server(
     path: &Path,
     name: &str,
@@ -177,9 +140,6 @@ pub fn remove_opencode_server(
         .and_then(Value::as_str)
         == Some(session);
     if !owned {
-        // A shared teardown may run after the session that owned the entry has
-        // already removed it. The file is still ours to delete when all that is
-        // left is the flag this process added.
         if delete_created && document_is_only_task_list_flag(&document) {
             std::fs::remove_file(path).map_err(|error| error.to_string())?;
         }
@@ -216,9 +176,6 @@ pub fn remove_opencode_server(
     write_opencode_config(path, &document)
 }
 
-/// A file VibeGrid created holds only the server entry and the experimental
-/// todo flag once the entry is removed. Anything else belongs to the user, so
-/// keep the file and only undo the entry.
 fn document_is_only_task_list_flag(document: &Value) -> bool {
     document.as_object().is_some_and(|top| {
         top.len() == 1
@@ -231,8 +188,6 @@ fn document_is_only_task_list_flag(document: &Value) -> bool {
     })
 }
 
-/// The fallback text for a harness with no MCP client. It names the same tools
-/// the MCP server advertises, in the CLI form that needs no setup.
 pub fn instruction_block(bin: &str) -> String {
     format!(
         "## VibeGrid browser\n\n\
@@ -260,10 +215,6 @@ pub fn instruction_block(bin: &str) -> String {
     )
 }
 
-/// The block an editor gets when the browser is reachable over MCP — a project
-/// server entry or the ACP session itself. It steers the agent to these tools
-/// and away from the editor's own browser surface, whose `tabs.*` tools report
-/// `[browser.disconnected]` inside VibeGrid.
 pub fn mcp_instruction_block(bin: &str) -> String {
     format!(
         "## VibeGrid browser\n\n\
@@ -289,9 +240,6 @@ pub fn mcp_instruction_block(bin: &str) -> String {
     )
 }
 
-/// The Computer Use half of the harness instructions. It rides with the browser
-/// block because both are answered by the same sidecar, and it exists so an
-/// agent learns the shape of the approval it is about to trigger.
 pub fn computer_instruction_block(bin: &str) -> String {
     format!(
         "\n## VibeGrid Computer Use\n\n\
@@ -318,9 +266,6 @@ pub fn computer_instruction_block(bin: &str) -> String {
     )
 }
 
-/// OpenCode v2 ships `todowrite` behind `experimental.todo`; enabling the tool
-/// is not enough because the model decides whether to call it. This block is
-/// the steering half: a short, provider-native list before multi-step work.
 pub fn task_list_instruction_block() -> &'static str {
     "## VibeGrid task list\n\n\
      When a request needs more than one step, call `todowrite` before you start\n\
@@ -330,10 +275,6 @@ pub fn task_list_instruction_block() -> &'static str {
      request.\n"
 }
 
-/// Append the block once, keeping whatever the project already said. A block
-/// left by an earlier session is rewritten in place, so a project that first
-/// got the CLI fallback is upgraded when MCP registration becomes possible.
-/// Returns whether this call added the block.
 pub fn ensure_block(path: &Path, block: &str) -> Result<bool, String> {
     let existing = std::fs::read_to_string(path).unwrap_or_default();
     if let (Some(start), Some(end)) = (existing.find(BEGIN), existing.find(END)) {
@@ -355,10 +296,6 @@ pub fn ensure_block(path: &Path, block: &str) -> Result<bool, String> {
         }
     }
     let mut next = existing;
-    // Exactly one newline is added in front of BEGIN and one after END, even
-    // when surrounding content already ends in one. Removal strips one of
-    // each, so the counts stay recoverable and the original file is restored
-    // byte for byte.
     if !next.is_empty() {
         next.push('\n');
     }
@@ -374,7 +311,6 @@ pub fn ensure_block(path: &Path, block: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Remove exactly the block this module wrote, leaving the rest byte for byte.
 pub fn remove_block(path: &Path) -> Result<(), String> {
     let Ok(existing) = std::fs::read_to_string(path) else {
         return Ok(());
@@ -393,7 +329,6 @@ pub fn remove_block(path: &Path) -> Result<(), String> {
     let mut next = String::with_capacity(before.len() + after.len());
     next.push_str(before);
     next.push_str(after);
-    // The block was the only content: leave no empty file behind.
     if next.is_empty() {
         std::fs::remove_file(path).map_err(|error| error.to_string())?;
         return Ok(());
@@ -418,7 +353,6 @@ fn run_with_env(
     for (key, value) in env {
         command.env(key, value);
     }
-    // A wedged CLI must not hold the spawn path open.
     std::thread::spawn(move || {
         let outcome = command
             .output()
@@ -434,7 +368,6 @@ fn run_with_env(
     }
 }
 
-/// Point a harness at this session's browser, or tell it how to reach one.
 pub fn register(
     host: &super::BrowserHost,
     session: &str,
@@ -445,25 +378,15 @@ pub fn register(
     if ephemeral(session) {
         return Ok(());
     }
-    if supports_mcp(provider) {
-        // A session config directory only exists for a non-default account.
-        // Without one there is nothing safe to edit — adding the server to a
-        // shared directory would change the user's global config — so the
-        // fallback below applies to the default account too.
-        if config_dir(provider, env).is_some() {
-            if let Some(config) = server_config(env) {
-                // An earlier session sharing this account directory left an
-                // entry whose env carries a revoked token; replace it so the
-                // harness's client spawns with this session's values.
-                if let Ok((binary, args)) =
-                    crate::harness::mcp_remove_args(provider, SERVER_NAME, None)
-                {
-                    let _ = run_with_env(&binary, &args, cwd, env);
-                }
-                let (binary, args) =
-                    crate::harness::mcp_add_args(provider, "user", SERVER_NAME, &config, None)?;
-                return run_with_env(&binary, &args, cwd, env);
+    if supports_mcp(provider) && config_dir(provider, env).is_some() {
+        if let Some(config) = server_config(env) {
+            if let Ok((binary, args)) = crate::harness::mcp_remove_args(provider, SERVER_NAME, None)
+            {
+                let _ = run_with_env(&binary, &args, cwd, env);
             }
+            let (binary, args) =
+                crate::harness::mcp_add_args(provider, "user", SERVER_NAME, &config, None)?;
+            return run_with_env(&binary, &args, cwd, env);
         }
     }
 
@@ -498,8 +421,6 @@ pub fn register(
                 }
                 return Ok(());
             }
-            // A config we cannot merge is the user's; leave it untouched and
-            // fall through to the CLI block below.
         }
     }
     let block = if matches!(provider, "cursor" | "antigravity") {
@@ -516,7 +437,6 @@ pub fn register(
     Ok(())
 }
 
-/// Undo whatever [`register`] wrote for this session.
 pub fn remove_instructions(host: &super::BrowserHost, session: &str) {
     let written = host
         .instructions
@@ -528,8 +448,6 @@ pub fn remove_instructions(host: &super::BrowserHost, session: &str) {
     }
 }
 
-/// Quitting can leave sessions that were never torn down through the normal
-/// stop path, so exit clears every block this process added.
 pub fn remove_all_instructions(host: &super::BrowserHost) {
     let written = host
         .instructions
@@ -541,14 +459,9 @@ pub fn remove_all_instructions(host: &super::BrowserHost) {
     }
 }
 
-/// Undo the project server [`register`] added for this session.
 pub fn remove_config(host: &super::BrowserHost, session: &str) {
     let written = host.configs.lock().ok().and_then(|mut configs| {
         let config = configs.remove(session)?;
-        // Another live session in the same project keeps the config and the
-        // experimental todo flag alive; the last one out cleans up. A file this
-        // process created stays VibeGrid's to delete, so the remaining session
-        // inherits that duty rather than leaving an orphan behind.
         let mut shared = false;
         for other in configs
             .values_mut()
@@ -569,7 +482,6 @@ pub fn remove_config(host: &super::BrowserHost, session: &str) {
     }
 }
 
-/// The exit counterpart of [`remove_config`].
 pub fn remove_all_configs(host: &super::BrowserHost) {
     let mut written = host
         .configs
@@ -581,9 +493,6 @@ pub fn remove_all_configs(host: &super::BrowserHost) {
         let Some(config) = written.remove(&session) else {
             continue;
         };
-        // Teardown order is arbitrary; hand the created flag to whichever
-        // session sharing this project is still queued so the file is removed
-        // exactly once, by the last one out.
         for other in written
             .values_mut()
             .filter(|other| other.path == config.path)
@@ -681,9 +590,6 @@ mod tests {
 
     #[test]
     fn the_block_names_the_computer_family_and_its_cli_forms() {
-        // One sidecar serves both capabilities, so a harness that reads this
-        // block learns that Computer Use exists and how to ask for it — and
-        // the CLI names must match the parser the sidecar actually accepts.
         let block = instruction_block("/opt/vibegrid-bridge");
         for name in [
             "computer_status",
@@ -701,8 +607,6 @@ mod tests {
                 "the block is missing the {verb} form"
             );
         }
-        // The MCP block carries the same section, since a registering harness
-        // needs the same steering.
         assert!(mcp_instruction_block("vibegrid-bridge").contains("computer_act"));
     }
 
@@ -715,7 +619,6 @@ mod tests {
 
         let block = instruction_block("vibegrid-bridge");
         assert!(ensure_block(&notes, &block).unwrap());
-        // A second spawn of the same session must not duplicate it.
         assert!(!ensure_block(&notes, &block).unwrap());
 
         let written = std::fs::read_to_string(&notes).unwrap();
@@ -807,8 +710,6 @@ mod tests {
         let root = std::env::temp_dir().join(format!("vibegrid-notes-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let host = crate::browser::BrowserHost::default();
-        // No CLAUDE_CONFIG_DIR: the default account has no session directory
-        // to register into, and the user's global config is off limits.
         let env = env(&[("VIBEGRID_BIN", "/opt/vibegrid-bridge")]);
 
         register(&host, "session-a", "claude", &root, &env).unwrap();
@@ -828,8 +729,6 @@ mod tests {
         let host = crate::browser::BrowserHost::default();
         let env = env(&[("VIBEGRID_BIN", "/opt/vibegrid-bridge")]);
 
-        // Probes and text children share a cwd and never get closed, so a
-        // notes block here would outlive them.
         register(&host, "vibegrid-cursor-probe", "cursor", &root, &env).unwrap();
 
         assert!(!root.join("AGENTS.md").exists());
@@ -913,8 +812,6 @@ mod tests {
             "/tmp/app-data/browser-bridge.json"
         );
         assert_eq!(config["environment"]["VIBEGRID_SESSION_ID"], "session-a");
-        // The project file belongs to the user and outlives this app run; the
-        // bearer token is resolved from the rendezvous file instead.
         assert!(config["environment"].get("VIBEGRID_BRIDGE_TOKEN").is_none());
         assert!(config["environment"].get("VIBEGRID_BRIDGE_URL").is_none());
     }
@@ -1130,7 +1027,6 @@ mod tests {
         assert_eq!(notes.matches(BEGIN).count(), 1);
         assert!(!notes.contains("There is no MCP"));
 
-        // Neither project file may carry this session's bearer token.
         for file in ["opencode.json", "AGENTS.md"] {
             let text = std::fs::read_to_string(root.join(file)).unwrap();
             assert!(!text.contains("token-a"), "{file} leaked the token");
@@ -1142,8 +1038,6 @@ mod tests {
     fn opencode_without_a_rendezvous_falls_back_to_the_cli_block() {
         let root = scratch("opencode");
         let host = crate::browser::BrowserHost::default();
-        // No rendezvous: a project file could not reach this bridge, so only
-        // the inherited-environment instructions apply.
         let env = env(&[
             ("VIBEGRID_BIN", "/opt/vibegrid-bridge"),
             ("VIBEGRID_BRIDGE_URL", "http://127.0.0.1:54321"),

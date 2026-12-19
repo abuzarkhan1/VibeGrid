@@ -13,9 +13,6 @@ import type { BrowserPane } from "../../src/features/workspace/model/layout";
 import { beginLayoutTransition } from "../../src/shared/lib/layoutTransition";
 import "../../src/styles/index.css";
 
-// The real pane chrome; only the native calls are fake. Every command the
-// component sends is recorded so a test can assert on the contract, not on
-// paint alone.
 type Call = { command: string; args?: Record<string, unknown> };
 const calls: Call[] = [];
 const urls: string[] = [];
@@ -57,9 +54,6 @@ mockIPC(
 
 function SlideHarness({ children }: { children: ReactNode }) {
   const paneRef = useRef<HTMLDivElement | null>(null);
-  // What PaneTree does to a pane entering from the right: the frame slides in
-  // from the window edge while its content stays pinned to the final size, so
-  // nothing inside the pane resizes for an observer to notice.
   useLayoutEffect(() => {
     const pane = paneRef.current;
     const content = pane?.querySelector<HTMLElement>("[data-pane-content]");

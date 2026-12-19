@@ -76,7 +76,6 @@ async function load(entry: Entry, force = false) {
   }
 }
 
-/** Push stats from a fuller git index (diff pane) so the title-bar badge cannot lag behind. */
 export function applyProjectDiffStats(cwd: string, stats: GitDiffStats) {
   if (!cwd || cwd === "~") return;
   const entry = entryFor(cwd);

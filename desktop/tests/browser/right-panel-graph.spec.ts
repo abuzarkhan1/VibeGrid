@@ -7,7 +7,6 @@ test("renders the git history graph inside the docked Changes tab", async ({
 }, testInfo) => {
   test.setTimeout(60_000);
   await page.addInitScript(() => {
-    // The dock starts empty; this test docks the Changes tab it inspects.
     localStorage.setItem(
       "vibegrid.sidebarTabOrder",
       JSON.stringify(["files", "changes"]),
@@ -23,7 +22,6 @@ test("renders the git history graph inside the docked Changes tab", async ({
       refs: index === 0 ? [{ name: "main", kind: "local" }] : [],
       head: index === 0,
     }));
-    // Several merged branches make all lane and label colors visible in previews.
     const parents = [
       [2, 6],
       [3, 8],
@@ -95,8 +93,6 @@ test("renders the git history graph inside the docked Changes tab", async ({
   await changes.click();
   await expect(changes).toHaveAttribute("aria-selected", "true");
 
-  // The docked graph folds under its own header; the full History toolbar
-  // (branch, search, refresh) belongs to the standalone surface.
   const collapse = page.getByRole("button", {
     name: "Collapse graph",
     exact: true,

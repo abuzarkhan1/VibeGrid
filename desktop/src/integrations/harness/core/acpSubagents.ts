@@ -9,7 +9,6 @@ import {
 
 type Step = Extract<HarnessEvent, { type: "agent.step" }>;
 
-/** Route explicitly attributed ACP child activity without mixing parent text. */
 export class AcpSubagents {
   private tools = new Set<string>();
   private owners = new Map<string, string>();
@@ -49,9 +48,6 @@ export class AcpSubagents {
           text: event.title ?? "",
           toolKind: event.kind,
           status: event.status,
-          // Detail is what a red row opens, so only a call that failed carries
-          // one. A settled result is already in the preview, and storing every
-          // child's output would weigh the saved session down for nothing.
           ...(event.type === "tool.updated" && isFailedStatus(event.status) &&
           event.detail
             ? { detail: event.detail }
@@ -83,8 +79,6 @@ export class AcpSubagents {
           text: prose.text,
         });
       }
-      // Child plans, context meters and lifecycle notifications belong to the
-      // child too; they must never replace or finish the parent's own work.
     }
     if (this.tools.has(parent)) return output;
     const backlog = this.pending.get(parent) ?? [];
@@ -155,7 +149,6 @@ function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-/** Some ACP servers classify delegation as `other` and identify it in input. */
 export function acpAgentInfo(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,

@@ -1,11 +1,3 @@
-//! Design Canvas agent tools: definitions, input normalization, schema
-//! validation, activity classification and the review-nudge gateway.
-//!
-//! The tools are pure metadata here; the Tauri host implements
-//! [`CanvasToolBackend`] against the canvas store and render channel. Keeping
-//! the tool contract in the app crate lets tests guard every schema and the
-//! golden sequence without a Tauri runtime.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -13,14 +5,10 @@ use serde_json::{json, Map, Value};
 
 use crate::canvas::guide;
 
-/// Maximum remembered sessions for the verdict nudge (bounded gateway state).
 pub const MAX_NUDGE_SESSIONS: usize = 256;
 
-/// MCP server name providers see.
 pub const SERVER_NAME: &str = "vibegrid_canvas";
 
-/// Notice attached to a successful write that followed a screenshot without a
-/// `verdict` field.
 pub const VERDICT_NOTICE: &str = "You reviewed a screenshot before this write. Confirm the result with a fresh canvas_screenshot and include a one-line `verdict` on your next write: \"Verdict: <what passes>; fixing <what fails>\".";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,10 +67,6 @@ fn object_schema(properties: Value, required: &[&str]) -> Value {
     }
     schema
 }
-
-// ---------------------------------------------------------------------------
-// Schemas
-// ---------------------------------------------------------------------------
 
 fn schema_guide() -> Value {
     object_schema(
@@ -620,7 +604,6 @@ pub fn is_write_tool(name: &str) -> bool {
     spec(name).is_some_and(|spec| spec.class != ToolClass::Read)
 }
 
-/// MCP tool definitions: every tool advertises an object input schema.
 pub fn tool_definitions() -> Vec<Value> {
     SPECS
         .iter()
@@ -640,13 +623,6 @@ pub fn tool_definitions() -> Vec<Value> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Input normalization and validation
-// ---------------------------------------------------------------------------
-
-/// Normalizes tool arguments: an absent/null input becomes `{}`, and object
-/// members (and array items) set to `null` are removed recursively so
-/// optional fields decode as absent instead of explicit null.
 pub fn normalize_input(input: Value) -> Result<Value, String> {
     let input = match input {
         Value::Null => json!({}),
@@ -694,9 +670,6 @@ fn type_matches(expected: &str, value: &Value) -> bool {
     }
 }
 
-/// Validates `value` against the subset of JSON Schema the tool schemas use.
-/// Top-level unknown properties are rejected; nested operation objects stay
-/// open so tagged edit/comment operations can carry their own fields.
 pub fn validate_input(schema: &Value, value: &Value) -> Result<(), String> {
     validate_value(schema, value, "", true)
 }
@@ -796,10 +769,6 @@ fn validate_value(schema: &Value, value: &Value, path: &str, strict: bool) -> Re
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Activity classification
-// ---------------------------------------------------------------------------
-
 fn has_delete_operations(input: &Value) -> bool {
     input
         .get("operations")
@@ -813,7 +782,6 @@ fn has_delete_operations(input: &Value) -> bool {
         })
 }
 
-/// Activity kind reported to the canvas UI for a successful call.
 pub fn activity_for(tool: &str, input: &Value) -> ActivityKind {
     match tool {
         "canvas_edit_layers" => {
@@ -851,11 +819,6 @@ pub fn activity_for(tool: &str, input: &Value) -> ActivityKind {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Gateway
-// ---------------------------------------------------------------------------
-
-/// Host implementation of the tools (canvas store, render channel, selection).
 pub trait CanvasToolBackend: Send + Sync {
     fn call(&self, session: &str, tool: &str, input: &Value) -> Result<Value, String>;
 }
@@ -876,10 +839,7 @@ impl ToolOutcome {
     }
 }
 
-/// Executes tool calls with input normalization, schema validation and the
-/// bounded review nudge ("screenshot then write without a verdict").
 pub struct ToolGateway {
-    /// Sessions whose last review was a screenshot without a following write.
     pending_verdict: Mutex<HashMap<String, bool>>,
 }
 
@@ -973,7 +933,6 @@ impl ToolGateway {
             .unwrap_or(false)
     }
 
-    /// Clears per-session state when a turn ends.
     pub fn clear_session(&self, session: &str) {
         self.set_pending(session, false);
     }
@@ -982,8 +941,6 @@ impl ToolGateway {
 fn attach_notice(value: Value) -> Value {
     match value {
         Value::Object(mut map) => {
-            // Keep a notice already attached by the host (for example a design
-            // QA strict-mode notice) and append the review nudge.
             let merged = match map.get("notice").and_then(Value::as_str) {
                 Some(existing) if !existing.is_empty() => {
                     format!("{existing} {VERDICT_NOTICE}")
@@ -997,8 +954,6 @@ fn attach_notice(value: Value) -> Value {
     }
 }
 
-/// Attaches the review line to every screenshot result: the review is the
-/// verdict on the next write, not the image itself.
 fn attach_review(value: Value) -> Value {
     match value {
         Value::Object(mut map) => {
@@ -1090,12 +1045,10 @@ mod tests {
                     .is_some_and(|text| text.len() > 20),
                 "{name} needs a useful description"
             );
-            // Write tools accept an optional verdict for the review nudge.
             if is_write_tool(name) && *name != "canvas_open" {
                 assert!(properties.contains_key("verdict"), "{name} needs verdict");
             }
         }
-        // Discovery stays compact: the whole catalog is well under 64 KiB.
         let bytes = serde_json::to_string(&definitions).unwrap().len();
         assert!(bytes < 64 * 1024, "tool catalog is {bytes} bytes");
     }
@@ -1310,8 +1263,6 @@ mod tests {
         assert_ne!(root_id, card_id);
         let layer_count = first.value["layerCount"].clone();
 
-        // Restyle one layer without passing expectedRevision; the tree keeps
-        // every layer id, order and parent.
         let edit = gateway
             .execute(
                 &backend,
@@ -1343,7 +1294,6 @@ mod tests {
             .unwrap();
         assert_eq!(second.activity, ActivityKind::Read);
         assert_eq!(second.value["revision"], 2);
-        // IDs, order and parents are unchanged; only the style attribute moved.
         let structure = |text: &str| -> Vec<String> {
             text.lines()
                 .map(|line| {
@@ -1377,7 +1327,6 @@ mod tests {
         assert_eq!(second_root, root_id);
         assert_eq!(backend.writes.load(std::sync::atomic::Ordering::SeqCst), 2);
 
-        // The same mutation id with the same input replays without a write.
         let replay = gateway
             .execute(
                 &backend,
@@ -1406,7 +1355,6 @@ mod tests {
     fn verdict_nudge_follows_a_screenshot_until_the_next_write() {
         let gateway = ToolGateway::new();
         let backend = EchoBackend;
-        // A write before any screenshot has no notice.
         let first = gateway
             .execute(
                 &backend,
@@ -1416,7 +1364,6 @@ mod tests {
             )
             .unwrap();
         assert!(first.value.get("notice").is_none());
-        // Screenshot arms the nudge and carries the review line.
         let shot = gateway
             .execute(
                 &backend,
@@ -1435,7 +1382,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(nudged.value["notice"], VERDICT_NOTICE);
-        // The nudge is consumed by one write.
         let after = gateway
             .execute(
                 &backend,
@@ -1445,7 +1391,6 @@ mod tests {
             )
             .unwrap();
         assert!(after.value.get("notice").is_none());
-        // A verdict satisfies the review without a notice.
         gateway
             .execute(
                 &backend,
@@ -1463,7 +1408,6 @@ mod tests {
             )
             .unwrap();
         assert!(with_verdict.value.get("notice").is_none());
-        // Sessions are independent and bounded.
         gateway
             .execute(
                 &backend,

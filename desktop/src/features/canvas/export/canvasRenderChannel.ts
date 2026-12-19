@@ -1,8 +1,3 @@
-// Frontend answer path for the Rust render/measure channel
-// (`vibegrid:canvas-render` → `canvas_submit_render`). Agent tools such as
-// `canvas_screenshot` and `canvas_read_styles` publish a request; this module
-// renders the frame off-screen from the cached work and submits the answer.
-
 import { useEffect } from "react";
 import {
   canvasAssetUrl,
@@ -43,7 +38,6 @@ export interface CanvasRenderImageAnswer {
   dataBase64: string;
   width: number;
   height: number;
-  /** Present when the request asked for a design QA snapshot (`qa: true`). */
   qa?: CanvasQaFrame;
 }
 
@@ -90,10 +84,6 @@ async function resolveAssetDataUrl(
   }
 }
 
-/**
- * Produces the answer payload for one render/measure request. Throws with a
- * descriptive message when the work, page, frame or layer is missing.
- */
 export async function answerCanvasRenderRequest(
   request: CanvasRenderRequest,
 ): Promise<CanvasRenderAnswer> {
@@ -160,7 +150,6 @@ export async function answerCanvasRenderRequest(
   };
 }
 
-/** Answers one request and submits the result (or an error answer). */
 export async function handleCanvasRenderRequest(
   request: CanvasRenderRequest,
   submit: (requestId: string, result: unknown) => Promise<boolean> = canvasSubmitRender,
@@ -178,22 +167,16 @@ export async function handleCanvasRenderRequest(
   try {
     await submit(request.requestId, answer);
   } catch {
-    // The Rust side may have timed out or been cancelled; nothing to do.
   }
   return answer;
 }
 
-/**
- * Subscribes the current window to render requests. Returns an unsubscribe
- * function; safe to call outside Tauri (requests simply never arrive).
- */
 export function startCanvasRenderResponder(): () => void {
   return subscribeCanvasRender((request) => {
     void handleCanvasRenderRequest(request);
   });
 }
 
-/** Mounted once at the app root next to the event bridge. */
 export function CanvasRenderResponder(): null {
   useEffect(() => startCanvasRenderResponder(), []);
   return null;

@@ -31,7 +31,6 @@ function combineHosts(hosts: readonly WorkspaceHost[]): WorkspaceHost {
   return hosts.every((host) => host === first) ? first : "mixed";
 }
 
-/** Resolve a local shell/tab id or a host session id to its execution host. */
 export function workspaceSessionHost(
   sessionId: string,
   cwd?: string,

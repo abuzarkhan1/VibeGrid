@@ -14,9 +14,8 @@ import { OMP_FLAVOR, PI_FLAVOR, type PiFlavor } from "./piFlavor";
 import { buildPiSpawnArgs, modelsFromRpcData } from "./piProtocol";
 
 const DISCOVERY_TIMEOUT_MS = 45_000;
-// Pi can answer RPC before asynchronous extension providers register models.
-// Identical early responses are not a readiness signal: observe startup for at
-// least five seconds, then require a quiet second, within the overall deadline.
+// EXTERNAL(Pi CLI): Pi can respond to RPC model queries before asynchronous extension providers
+// finish registering models, so early identical responses do not indicate readiness.
 const PI_STARTUP_WINDOW_MS = 5_000;
 const PI_CATALOG_QUIET_MS = 1_000;
 const PI_CATALOG_POLL_MS = 500;
@@ -40,16 +39,6 @@ function refreshCatalog(flavor: PiFlavor): Promise<void> {
   return run;
 }
 
-/**
- * Probe models in the supplied directory, or the user's home directory.
- * Load extensions for both flavors: they can register providers and models,
- * and stripping them can prevent a configured default provider from loading.
- * Pi merges startup snapshots until the five-second minimum and one-second
- * quiet period are met; this heuristic can miss providers registering later.
- * omp returns its first snapshot. The 45-second deadline starts after spawn
- * and returns collected models if any; other failures reject. Every outcome
- * closes RPC requests, cancels polling, and tears down the child probe.
- */
 async function discoverModels(flavor: PiFlavor, workingDirectory?: string) {
   const { path } = await flavor.resolveBinary();
   const cwd = workingDirectory ?? (await homeDir());
@@ -112,8 +101,6 @@ async function discoverModels(flavor: PiFlavor, workingDirectory?: string) {
       while (!stopped) {
         const response = await rpc.request(
           { type: "get_available_models" },
-          // The outer timer owns the discovery deadline. A shorter RPC timer
-          // could win the race and discard models collected by earlier polls.
           DISCOVERY_TIMEOUT_MS,
         );
         if (stopped) break;
@@ -138,8 +125,6 @@ async function discoverModels(flavor: PiFlavor, workingDirectory?: string) {
     };
     return await Promise.race([pollModels(), timedOut, exited]);
   } catch (error) {
-    // A slow or continually changing extension must not discard useful models
-    // already received, or keep the probe alive beyond the discovery deadline.
     if (error === timeoutError && models.size > 0) return collectedModels();
     throw error;
   } finally {

@@ -19,10 +19,6 @@ export type ProjectThreadStats = {
 const HOVER_DELAY = 350;
 const CLOSE_DELAY = 120;
 
-/**
- * Opens a project's description once the pointer rests on its rail row, and
- * keeps it open while the pointer crosses the gap into the card.
- */
 export function useProjectHoverCard(
   path: string,
   name: string,

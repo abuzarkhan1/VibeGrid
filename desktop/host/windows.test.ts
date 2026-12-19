@@ -111,8 +111,6 @@ $file = Get-Acl -LiteralPath ${psQuote(join(directory, "credential.json"))}
     expect(acl.protected).toBe(true);
     expect(acl.rules).not.toContain("S-1-1-0");
     expect(acl.rules).not.toContain("S-1-5-32-545");
-    // Use the real ScheduledTasks constructors but never register a task in the
-    // developer's account. Capture the resulting definition for assertions.
     const options = {
       directory,
       port: 3774,
@@ -155,8 +153,6 @@ try {
     expect(["IgnoreNew", "2"]).toContain(result.definition.instances);
     expect(result.definition.action).toContain("-EncodedCommand");
   },
-  // Three sequential PowerShell calls each have their own 30s process timeout.
-  // Leave room for all three to settle before test teardown removes their files.
   100_000,
 );
 

@@ -132,7 +132,6 @@ type Props = {
   besideRail?: boolean;
   compactRail?: boolean;
   cwd?: string;
-  /** Lists only automations that run in this project, plus project-less ones. */
   scopeProject?: string;
   recents: RecentProject[];
   onClose: () => void;
@@ -263,8 +262,6 @@ function AutomationsContent({
         : automations,
     [automations, scopeProject],
   );
-  // One from another project stays remembered, but a scoped list opens on its
-  // own first automation instead.
   const shownId =
     scopeProject && !scoped.some((entry) => entry.id === selectedId)
       ? (scoped[0]?.id ?? null)

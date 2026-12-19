@@ -663,8 +663,6 @@ async fn exercise(app: AppHandle, webview: WebviewWindow) -> Report {
         report.capture_png_verified = capture_png_verified(&capture.content);
         focus_proof_webview(&webview, target.pid)?;
 
-        // The element path: address a control instead of a pixel, and take the
-        // keyboard route only once its id came from this inspection.
         let inspected = computer_use::computer_use_observe(
             window.clone(),
             app.state::<Arc<ComputerUseHost>>(),
@@ -680,8 +678,6 @@ async fn exercise(app: AppHandle, webview: WebviewWindow) -> Report {
             }
             _ => Vec::new(),
         };
-        // TextEdit always exposes a text area or its window, but an empty tree
-        // is reported rather than failed: this is one app on one build.
         report.inspect_returned = !elements.is_empty();
         if let Some(field) = text_area(&elements) {
             let mut element_focus_request = action(ActionKind::FocusWindow);

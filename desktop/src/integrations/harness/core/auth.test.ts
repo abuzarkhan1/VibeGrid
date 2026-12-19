@@ -59,7 +59,6 @@ describe("harness login", () => {
     expect(harnessTerminalLoginUsesTui("commandcode")).toBe(false);
     expect(harnessTerminalLoginArgs("cursor")).toEqual(["login"]);
     expect(harnessTerminalLoginArgs("commandcode")).toBeNull();
-    // Browser sign-in stays restricted to CLIs with a non-interactive flow.
     expect(supportsHarnessLogin("opencode")).toBe(false);
   });
 

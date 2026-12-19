@@ -1,21 +1,15 @@
 import type { Block, HarnessId } from "../../../features/sessions/model/session";
+import { CANVAS_INCLUDED } from "../../../features/canvas/model/canvasFeature";
 
-/**
- * Account-level login commands that can run without an interactive provider
- * picker. OpenCode, Pi, and omp authenticate individual upstream providers,
- * so a single generic browser button would be misleading for them.
- */
 const LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
   claude: ["auth", "login"],
   codex: ["login"],
   cursor: ["login"],
   grok: ["login", "--oauth"],
-  // VibeGrid uses fx through Vercel AI Gateway. Choosing it explicitly avoids
-  // leaving `fx login` waiting on a TTY-only provider picker.
+  // EXTERNAL(fx CLI): Running bare `fx login` blocks on a TTY-only provider picker; passing
+  // `vercel` explicitly avoids hanging non-interactive login flows.
   fx: ["login", "vercel"],
   devin: ["auth", "login"],
-  // `mcode login` prints the verification URL/code and opens the browser on
-  // its own; it does not require a TTY.
   minimax: ["login"],
 };
 
@@ -23,19 +17,12 @@ export function supportsHarnessLogin(harness: HarnessId): boolean {
   return LOGIN_ARGS[harness] != null;
 }
 
-/** Exposed for login execution, settings copy, and regression tests. */
 export function harnessLoginArgs(harness: HarnessId): readonly string[] | null {
   return LOGIN_ARGS[harness] ?? null;
 }
 
-/**
- * Commands typed into an embedded profile terminal during account creation.
- * Unlike LOGIN_ARGS these may prompt on the TTY and are not offered as a
- * one-click browser sign-in. Verified against each CLI's own help:
- * `opencode auth login` and `mcode login`; Kimi has no CLI sign-in command, so
- * an empty list opens its TUI where the user runs `/login` (the same flow its
- * auth help documents).
- */
+// EXTERNAL(Kimi CLI): Kimi CLI has no CLI sign-in subcommand and only supports `/login` inside
+// its interactive TUI, requiring an empty argument list in TERMINAL_LOGIN_ARGS.
 const TERMINAL_LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
   claude: ["auth", "login"],
   codex: ["login"],
@@ -45,7 +32,6 @@ const TERMINAL_LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
   kimi: [],
 };
 
-/** Terminal sign-in arguments for a profile command, or null if unsupported. */
 export function harnessTerminalLoginArgs(
   harness: HarnessId,
 ): readonly string[] | null {
@@ -54,16 +40,11 @@ export function harnessTerminalLoginArgs(
   );
 }
 
-/**
- * True when the CLI has no sign-in subcommand and the terminal only opens its
- * TUI, where the user must type `/login` themselves (Kimi Code).
- */
 export function harnessTerminalLoginUsesTui(harness: HarnessId): boolean {
   const args = harnessTerminalLoginArgs(harness);
   return args != null && args.length === 0;
 }
 
-/** True when a provider error is asking the user to authenticate again. */
 export function isHarnessAuthError(message: string): boolean {
   return [
     /\bauthentication required\b/i,
@@ -74,7 +55,6 @@ export function isHarnessAuthError(message: string): boolean {
   ].some((pattern) => pattern.test(message));
 }
 
-/** Whether the active turn ended on a provider authentication failure. */
 export function latestTurnNeedsHarnessLogin(
   blocks: readonly Pick<Block, "role" | "text" | "notice">[],
 ): boolean {
@@ -92,18 +72,14 @@ export function latestTurnNeedsHarnessLogin(
   return false;
 }
 
-/** Servers VibeGrid starts and authenticates itself; their failures stay visible. */
-const MANAGED_CODEX_MCP_SERVERS = new Set(["vibegrid_visual", "vibegrid_canvas"]);
+const MANAGED_CODEX_MCP_SERVERS = new Set([
+  "vibegrid_visual",
+  ...(CANVAS_INCLUDED ? ["vibegrid_canvas"] : []),
+]);
 
 const USER_MCP_OAUTH_NOTICE =
   /^The (.+) MCP server requires OAuth reauthentication\. Run `codex mcp login (.+)`\.$/;
 
-/**
- * Codex repeats this startup notice on every turn for a user-configured MCP
- * server whose OAuth token expired. The server is still listed and can be
- * reauthenticated with the command it names, so transcripts only keep the
- * notice for servers VibeGrid does not manage.
- */
 export function isCodexUserMcpOAuthNotice(text: string): boolean {
   const match = USER_MCP_OAUTH_NOTICE.exec(text.trim());
   if (!match || match[1] !== match[2]) return false;

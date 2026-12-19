@@ -1,16 +1,13 @@
 import type { Element, Root } from "hast";
 
-/*
- * A Markdown document's images are paths in its project, which MarkdownImage
- * resolves and keeps inside the project itself. rehype-harden would rebase
- * them as URLs first, turning `../a.png` into `/a.png` and dropping a bare
- * `a.png`, so a document holds each image's path aside while harden runs and
- * puts it back afterwards. Links are still hardened as usual.
- */
+// EXTERNAL(rehype-harden): `rehype-harden` rebases relative image paths as URLs (`../a.png` ->
+// `/a.png`) and drops bare filenames like `a.png`, so local project paths must be stashed
+// before hardening and restored afterward.
 
 const heldSources = new WeakMap<Element, string>();
 
-/** A source harden keeps, so the image is still there to take its path back. */
+// EXTERNAL(rehype-harden): `rehype-harden` strips images with empty or disallowed `src` values,
+// so a safe placeholder (`"/"`) is needed to keep the node until its original path is restored.
 const PLACEHOLDER_SRC = "/";
 
 function eachImage(node: Root | Element, visit: (image: Element) => void) {
@@ -21,7 +18,6 @@ function eachImage(node: Root | Element, visit: (image: Element) => void) {
   }
 }
 
-/** Runs just before harden. */
 export function rehypeHoldImageSources() {
   return (tree: Root) =>
     eachImage(tree, (image) => {
@@ -31,7 +27,6 @@ export function rehypeHoldImageSources() {
     });
 }
 
-/** Runs just after harden. */
 export function rehypeRestoreImageSources() {
   return (tree: Root) =>
     eachImage(tree, (image) => {

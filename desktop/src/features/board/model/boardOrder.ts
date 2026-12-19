@@ -93,6 +93,5 @@ export function saveColumnOrder(
   try {
     storage.setItem(ORDER_KEY, JSON.stringify(store));
   } catch {
-    /* storage unavailable */
   }
 }

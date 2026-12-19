@@ -94,7 +94,6 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  // Keep delayed file invalidations from reaching the next test's mocks.
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(

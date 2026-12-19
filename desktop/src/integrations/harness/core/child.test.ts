@@ -271,14 +271,11 @@ describe("child bridge", () => {
     emit("harness-stdout", { sessionId: "thread#0", line: "gen0" });
     expect(oldLines).toEqual(["gen0"]);
 
-    // Retire the generation, then register its replacement under a new key.
     child.unwatchChild("thread#0");
     const newLines: string[] = [];
     const newExit = vi.fn();
     child.watchChild("thread#1", (line) => newLines.push(line), newExit);
 
-    // Late output from the killed process arrives under its own key and is
-    // dropped — it can never reach the replacement's handlers.
     emit("harness-stdout", { sessionId: "thread#0", line: "gen0-late" });
     emit("harness-exit", { sessionId: "thread#0", code: 1, pid: 42 });
     expect(oldLines).toEqual(["gen0"]);
@@ -286,7 +283,6 @@ describe("child bridge", () => {
     expect(newLines).toEqual([]);
     expect(newExit).not.toHaveBeenCalled();
 
-    // The replacement still receives its own traffic.
     emit("harness-stdout", { sessionId: "thread#1", line: "gen1" });
     expect(newLines).toEqual(["gen1"]);
     release();
@@ -299,7 +295,6 @@ describe("child bridge", () => {
     const emit = (name: string, payload: unknown) =>
       mocks.handlers.get(name)?.({ payload: payload as never });
 
-    // Events are broadcast to every window; this one never spawned "other".
     for (let i = 0; i < 5; i += 1) {
       emit("harness-stdout", { sessionId: "other", line: `line ${i}` });
       emit("harness-sse", { sessionId: "other", data: `event ${i}` });
@@ -357,7 +352,6 @@ describe("child bridge", () => {
       vi.fn(),
     );
     expect(lines).toEqual(["early1", "early2"]);
-    // Retiring the child mid-batch drops the rest, like later single events.
     emit("harness-stdout", { sessionId: "mine", lines: ["a", "b", "c"] });
     expect(lines).toEqual(["early1", "early2", "a", "b"]);
 

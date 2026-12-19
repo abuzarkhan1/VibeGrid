@@ -1,6 +1,3 @@
-// Export orchestration for the Design Canvas editor: resolves work assets for
-// off-screen rendering, measures layer crops and downloads/copies results.
-
 import { canvasAssetUrl, canvasGetAsset } from "../model/canvasApi";
 import { imageDataUrl } from "../model/canvasAssets";
 import {
@@ -35,9 +32,7 @@ export interface FrameExportRequest {
   workId: string;
   frame: DesignFrame;
   row: CanvasExportRow;
-  /** Numeric scale factor; ignored when `size` is set (or for PDF rows). */
   scale?: number;
-  /** Size expression such as `2x`, `512w`, `512h` or `1080p`. */
   size?: string;
   layerId?: string | null;
 }
@@ -58,7 +53,6 @@ export function frameExportResolvers(workId: string): FrameExportResolvers {
   };
 }
 
-/** Resolves a layer crop box for a single-layer export request. */
 async function resolveExportCrop(
   request: FrameExportRequest,
   resolvers: FrameExportResolvers,
@@ -73,7 +67,6 @@ async function resolveExportCrop(
   return cropForLayerBox(box);
 }
 
-/** Renders one export row for a frame (or a single layer crop). */
 export async function rasterizeFrameExport(
   request: FrameExportRequest,
 ): Promise<CanvasRasterResult> {
@@ -109,7 +102,6 @@ export interface CanvasSvgExportResult {
   scale: number;
 }
 
-/** Serializes a frame (or a single layer crop) to an SVG document. */
 export async function exportFrameSvg(
   request: FrameExportRequest,
 ): Promise<CanvasSvgExportResult> {
@@ -143,11 +135,6 @@ export interface CanvasPdfExportResult {
   rasterFallbacks?: number;
 }
 
-/**
- * Renders a frame (or a single layer crop) to a single-page PDF. PDF rows use
- * their quality level (High lossless 2x, Medium 1.5x, Low 1x); the row's size
- * expression is ignored.
- */
 export async function exportFramePdf(
   request: FrameExportRequest,
 ): Promise<CanvasPdfExportResult> {
@@ -176,7 +163,6 @@ export async function exportFramePdf(
   };
 }
 
-/** Renders and downloads a frame or layer crop with a derived file name. */
 export async function downloadFrameExport(
   request: FrameExportRequest,
 ): Promise<CanvasRasterResult | CanvasSvgExportResult | CanvasPdfExportResult> {
@@ -198,7 +184,6 @@ export async function downloadFrameExport(
 
 export interface CombinedPdfRequest {
   workId: string;
-  /** Frames in page order (already sorted by `combinedPdfOrder`). */
   frames: readonly DesignFrame[];
   quality: CanvasExportQuality;
 }
@@ -208,7 +193,6 @@ export interface CanvasCombinedPdfResult extends CanvasPdfExportResult {
   filename: string;
 }
 
-/** Renders and downloads one multi-page PDF with a page per frame. */
 export async function downloadCombinedPdf(
   request: CombinedPdfRequest,
 ): Promise<CanvasCombinedPdfResult> {
@@ -249,7 +233,6 @@ export async function downloadCombinedPdf(
   };
 }
 
-/** Renders the frame (or layer crop) as PNG and copies it to the clipboard. */
 export async function copyFrameExportPng(
   request: FrameExportRequest,
 ): Promise<CanvasRasterResult> {

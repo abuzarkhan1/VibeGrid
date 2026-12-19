@@ -1,6 +1,5 @@
 import type { CSSProperties } from "react";
 
-/** Shared image-only treatment for the chat pane and both background previews. */
 export function GradientBlurBackground({
   className = "",
   style,

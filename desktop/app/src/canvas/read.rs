@@ -1,6 +1,3 @@
-//! Read helpers for Design Canvas: compact layer tree text, reconstructed
-//! sanitized HTML and layer search.
-
 use serde::{Deserialize, Serialize};
 
 use crate::canvas::model::{DesignFrame, DesignLayer};
@@ -60,7 +57,6 @@ impl<'a> NodeIndex<'a> {
     }
 }
 
-/// Reads the layer tree (or sanitized HTML) for a frame or subtree.
 pub fn read_layers(
     frame: &DesignFrame,
     root_id: Option<&str>,
@@ -243,7 +239,6 @@ impl ReadState<'_> {
     }
 }
 
-/// Reconstructs sanitized HTML from a frame or subtree (for reads and copy).
 pub fn frame_html(frame: &DesignFrame, root_id: Option<&str>) -> Result<String, String> {
     let index = NodeIndex::new(frame);
     let roots: Vec<String> = match root_id {
@@ -294,7 +289,6 @@ fn write_html_node(index: &NodeIndex<'_>, id: &str, output: &mut String) {
     }
 }
 
-/// Searches layers by tag, attribute text or text-layer content.
 pub fn find_layers(
     frame: &DesignFrame,
     query: &str,

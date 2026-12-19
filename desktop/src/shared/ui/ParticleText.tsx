@@ -1,14 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
 
-/** Room around the text for particles drifting past its box. */
 const PAD = 20;
-/** Sampling step in CSS pixels; one particle candidate per cell. */
 const STEP = 1.5;
-/** Share of sampled cells that become particles, so the burst stays light. */
 const DENSITY = 0.9;
-/** Time for the reveal edge to cross the title. */
 const SWEEP_MS = 1100;
-/** Softness of the reveal edge. */
 const EDGE = 18;
 const PARTICLE_MS = 850;
 
@@ -34,7 +29,6 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, width: number) {
   return `${text.slice(0, end).trimEnd()}…`;
 }
 
-/** Rasterize `text` as `el` lays it out and scatter particles over its glyphs. */
 function sampleText(
   text: string,
   el: HTMLElement,
@@ -50,7 +44,6 @@ function sampleText(
   if (!ctx) return [];
   ctx.scale(scale, scale);
   ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  // CSS centers the font's content box in the line box.
   ctx.textBaseline = "alphabetic";
   const fitted = fitText(ctx, text, width);
   const metrics = ctx.measureText(fitted);
@@ -71,7 +64,6 @@ function sampleText(
       const py = Math.floor(y * scale);
       const alpha = data[(py * canvas.width + px) * 4 + 3] / 255;
       if (alpha < 0.25 || Math.random() > DENSITY) continue;
-      // A small, mostly forward and upward puff.
       const angle = -Math.PI / 2 + (Math.random() - 0.3) * Math.PI;
       const speed = 6 + Math.random() * 12;
       particles.push({
@@ -97,11 +89,6 @@ function setMask(el: HTMLElement, mask: string) {
   el.style.setProperty("-webkit-mask-image", mask);
 }
 
-/**
- * Text that, when it changes, sweeps the new value in from left to right
- * while the old one bursts into particles at the edge. The first value
- * renders without motion.
- */
 export function ParticleText({
   text,
   className = "",
@@ -137,7 +124,6 @@ export function ParticleText({
     const left = labelBox.left - rootBox.left;
     const top = labelBox.top - rootBox.top;
 
-    // The old title stays real text until the edge passes it.
     const ghost = document.createElement("span");
     ghost.className = label.className;
     ghost.textContent = previous;
@@ -182,7 +168,6 @@ export function ParticleText({
     };
     reveal(-EDGE);
 
-    // Each particle leaves when the edge reaches it.
     const born = particles.map(() => -1);
     const start = performance.now();
     let frame = 0;

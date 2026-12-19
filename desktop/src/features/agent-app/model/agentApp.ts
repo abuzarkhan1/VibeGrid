@@ -105,7 +105,6 @@ export type AppSessionPlacement = {
 
 export type SessionGoalSignal = "achieved" | "blocked";
 
-/** Host-only background metadata. The provider id is never returned to an agent. */
 export type AppBackgroundTask = {
   sessionId: string;
   providerTaskId: string;
@@ -196,9 +195,7 @@ export type AgentAppHost = {
     enabled: boolean,
     requestId: string,
   ): Promise<Automation>;
-  /** Titles must be safe labels, never commands, output, endpoints or credentials. */
   listBackgroundTasks?(cwd: string): Promise<AppBackgroundTask[]>;
-  /** The host wraps stopSessionBackgroundTask; it never kills a raw process. */
   stopBackgroundTask?(
     sessionId: string,
     providerTaskId: string,
@@ -208,22 +205,14 @@ export type AgentAppHost = {
   artifact?(id: string): Promise<Artifact | null>;
   saveArtifact?(artifact: ArtifactUpsert): Promise<Artifact>;
   postArtifact?(sourceSessionId: string, card: ArtifactCard): void | Promise<void>;
-  /** Whether the session is a Vibe's own conversation, which owns memory. */
   isMono(sessionId: string): boolean;
-  /**
-   * The Mono a session works for: its own conversation or one of its habit
-   * runs. Its projects are the ones it may name with "project".
-   */
   monoOf?(sessionId: string): {
     id: string;
     projects: readonly string[];
     showStartedSessionsInSidebar?: boolean;
-    /** Files the sessions it starts into a folder named after it. */
     folder?: { name: string; color: string };
   } | undefined;
-  /** A hidden run of one of a Mono's habits: it may remember, not schedule. */
   isHabitRun?(sessionId: string): boolean;
-  /** Puts a card in the Mono's chat, or holds it for a habit run's report. */
   postCard?(sourceSessionId: string, card: VibeCard): void;
   habits?: {
     load(monoId: string): Promise<Habit[]>;
@@ -237,14 +226,12 @@ export type AgentAppHost = {
     monoId: string,
     path: AgentFilePath,
   ): Promise<{ text: string | null; hash: string }>;
-  /** Throws `MonoFileConflict` when the file moved past `hash`. */
   writeAgentFile(
     monoId: string,
     path: AgentFilePath,
     text: string,
     hash: string,
   ): Promise<string>;
-  /** The clock entries are dated by; tests pin it. */
   now?(): Date;
 };
 
@@ -481,11 +468,6 @@ function safeBackgroundStopReason(reason: string | undefined): string {
   return "Background task could not be stopped.";
 }
 
-/**
- * The project an action works in. A session works in its own; a Mono works on
- * several, so it names one with "project" (its path or name), and may leave it
- * out when it has one project or is in one of its own.
- */
 function requireProject(
   source: Session,
   input: Record<string, unknown>,
@@ -522,7 +504,6 @@ function requireProject(
   throw new Error(`Pass "project" to choose one. Yours: ${choices()}`);
 }
 
-/** A Mono's chat lives outside its projects; project access follows its roster. */
 export function canAccessAgentAppProject(
   source: Session,
   cwd: string,
@@ -548,7 +529,6 @@ async function projectSession(
   return target;
 }
 
-/** Two short body paragraphs, with a hard cap independent of Markdown length. */
 export function notePreview(body: string): string {
   return body
     .trim()
@@ -560,10 +540,6 @@ export function notePreview(body: string): string {
     .slice(0, 400);
 }
 
-/**
- * Puts a session a Mono started into the sidebar folder named after it,
- * making that folder in its color the first time.
- */
 function fileInMonoFolder(
   cwd: string,
   sessionId: string,
@@ -659,8 +635,6 @@ function startLaunch(
   return {
     cwd,
     prompt,
-    // Only a Mono's own preference hides what it starts. A regular session
-    // with /operator has no Mono, and its launches belong in the sidebar.
     ...(startingMono && startingMono.showStartedSessionsInSidebar !== true
       ? { sidebarHidden: true }
       : {}),
@@ -674,15 +648,12 @@ function startLaunch(
       ...(requestedSettings as Record<string, string>),
     }),
     runtimeMode: runtimeMode as Session["runtimeMode"],
-    // A Mono delegates work without navigating the user out of their chat.
     reveal: host.isMono(source.id) ? false : reveal,
     workspaceMode,
     ...(workspaceMode === "current" && currentWorktree
       ? { worktreeCwd: currentWorktree }
       : {}),
     ...(worktreeBase ? { worktreeBase } : {}),
-    // Explicit provenance for sidebar nesting, alongside the legacy
-    // app-<caller>-<request> id convention which stays for back-compat.
     sourceSessionId: source.id,
     creationSource: "agent",
   };
@@ -729,10 +700,6 @@ async function handleSoul(
   }
 }
 
-/**
- * Read, change and write one memory file over the version it read, again
- * from the top when the user saved the same file in between.
- */
 async function editAgentFile<T>(
   host: AgentAppHost,
   monoId: string,
@@ -757,11 +724,6 @@ async function editAgentFile<T>(
   }
 }
 
-/**
- * Keeps MEMORY.md within what loads. The archive is written first, so a line
- * is never out of one file without already being in the other. If the user
- * saved MEMORY.md in between, the trim waits for the next write.
- */
 async function keepMemoryInBudget(
   host: AgentAppHost,
   monoId: string,
@@ -914,7 +876,6 @@ async function handleHabits(
   host: AgentAppHost,
 ): Promise<unknown> {
   const habits = host.habits;
-  // A habit's own run cannot schedule more runs.
   const monoId = host.isMono(source.id)
     ? host.monoOf?.(source.id)?.id
     : undefined;
@@ -974,7 +935,6 @@ async function handleHabits(
             ? {}
             : { enabled: input.enabled as boolean }),
         };
-        // A new schedule, or turning it back on, counts from now.
         if (patch.schedule || (next.enabled && !current.enabled))
           next.nextRunAt = nextHabitRunAt(next.schedule, now.getTime());
         return {

@@ -45,7 +45,6 @@ it("hands a new native session everything, then nothing it already has", () => {
     soul: true,
     memory: true,
   });
-  // The first turn is recorded before its reply names the provider session.
   recordAgentContext("chat", undefined, files());
   expect(planAgentContext("chat", "native-1", files())).toEqual({
     soul: false,
@@ -68,7 +67,6 @@ it("resends memory when it changed, and everything for a new session", () => {
     soul: true,
     memory: true,
   });
-  // A model switch or a rotated session starts a different native session.
   expect(planAgentContext("chat", "native-2", files())).toEqual({
     soul: true,
     memory: true,

@@ -48,8 +48,6 @@ describe("shared Segmented", () => {
       "false",
       "false",
     ]);
-    // The selected option lifts off the track with the raised shadow, and
-    // every option carries a visible focus ring.
     expect(radios[0].className).toContain("shadow-raised");
     expect(radios[1].className).toContain("hover:text-content");
     for (const radio of radios) {

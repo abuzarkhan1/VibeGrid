@@ -86,7 +86,6 @@ export function listLinearTeams(): Promise<LinearTeam[]> {
   return invoke<LinearTeam[]>("linear_list_teams");
 }
 
-/** `null` means do not filter by team. `[]` means every known team is hidden. */
 export function linearTeamIdsForFetch(
   teams: readonly LinearTeam[],
   hiddenIds: readonly string[],
@@ -188,7 +187,6 @@ export function saveHiddenLinearTeamIds(ids: string[]) {
   try {
     localStorage.setItem(TEAM_IDS_KEY, JSON.stringify(ids));
   } catch {
-    // private mode / quota
   }
   notifyLinearChange();
 }

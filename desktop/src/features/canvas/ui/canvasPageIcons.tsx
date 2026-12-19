@@ -1,7 +1,3 @@
-// Page list icons: each stored page icon key drawn with one of the shared
-// icons, its label, and the default glyph shown when a page has no icon or a
-// key this build does not know.
-
 import {
   Archive,
   ChartBreakoutSquare,
@@ -91,7 +87,6 @@ export function isKnownPageIcon(
   );
 }
 
-/** A page's icon in page lists; falls back to the default page glyph. */
 export function CanvasPageGlyph({
   icon,
   className,

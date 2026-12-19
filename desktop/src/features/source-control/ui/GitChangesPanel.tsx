@@ -109,7 +109,6 @@ let stagedOpen = true;
 let changesOpen = true;
 let graphOpen = true;
 let changesView: ChangesView = loadChangesView();
-/** Folders the user collapsed in tree view, keyed `<kind>:<dir>`. */
 const collapsedDirs = new Set<string>();
 const indexByCwd = new Map<string, GitDiffIndex>();
 const prByCwd = new Map<string, GitPr | null>();
@@ -184,16 +183,12 @@ export function GitChangesPanel({
 
   useEffect(() => {
     if (!enabled) return;
-    // Opening Changes signals an upcoming review. Warm its optional surface
-    // while the file list loads, so the first file opens during streaming too.
     void WorkingTreeDiffSurface.preload().catch(() => {});
   }, [enabled]);
   const files = index?.files ?? [];
   const paneRef = useRef<HTMLDivElement>(null);
   const branchMenuRef = useRef<HTMLButtonElement>(null);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
-  // Shared across the header and the changed-files list so no two Git
-  // mutations ever run against the same checkout at once.
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [graphHeight, setGraphHeight] = useState(loadGraphPanelHeight);
@@ -444,7 +439,6 @@ export function GitChangesPanel({
   );
 }
 
-/** Read-only file list for the compare scope; commits and staging stay off. */
 function CompareFileList({
   compareRef,
   files,
@@ -1512,11 +1506,9 @@ export function FileSection({
 
 type ChangeDir = {
   name: string;
-  /** Path relative to the repo root; "" for the implicit root. */
   path: string;
   dirs: ChangeDir[];
   files: GitChangedFile[];
-  /** Status shared by every descendant, or null when they differ. */
   status: string | null;
 };
 
@@ -1711,7 +1703,6 @@ function isActive(
   return selected === file.relative && (!selectedKind || selectedKind === kind);
 }
 
-/** Nests changed files under their directories, VS Code's tree view. */
 function buildChangeTree(files: GitChangedFile[]): ChangeDir {
   const root: ChangeDir = {
     name: "",
@@ -1738,7 +1729,6 @@ function buildChangeTree(files: GitChangedFile[]): ChangeDir {
   return root;
 }
 
-/** Sorts each level (folders first) and rolls descendant status upward. */
 function sortChangeDir(dir: ChangeDir): string | null {
   dir.dirs.sort((a, b) => a.name.localeCompare(b.name));
   dir.files.sort((a, b) =>
@@ -1770,7 +1760,6 @@ function ChangeRow({
   active: boolean;
   busy: boolean;
   kind: GitFileDiffKind;
-  /** Set in tree view: nesting level, and the folder path moves to the tree. */
   depth?: number;
   onOpenFile: (path: string, kind: GitFileDiffKind, pin?: boolean) => void;
   onAction: (
@@ -1911,8 +1900,6 @@ function useDiffIndex(
     cwd,
     index: cachedIndex(cwd),
   }));
-  // The first render of a switch must already belong to the new checkout.
-  // Waiting for an effect can expose the old checkout's files and actions.
   const index = snapshot.cwd === cwd ? snapshot.index : cachedIndex(cwd);
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce((value) => value + 1), []);
@@ -1954,8 +1941,6 @@ function useDiffIndex(
         if (prev) {
           const paths = changedFilePaths(prev, next);
           invalidateWatchedFiles(paths);
-          // Our own publication is not a new disk change requiring a second
-          // index immediately after the one we just read.
           publishing = true;
           try {
             notifyGitChanged({ invalidatePending: false });
@@ -1964,8 +1949,6 @@ function useDiffIndex(
           }
         }
       } catch {
-        // A slow/unavailable checkout keeps its last useful snapshot.
-        // Never replace it with another checkout's data.
       } finally {
         inFlight = false;
         if (pending && !cancelled) {
@@ -1995,7 +1978,6 @@ function useDiffIndex(
   return { index, reload };
 }
 
-/** The last Git status read for a checkout, shared so other views open on it. */
 export function cachedIndex(cwd: string | undefined): GitDiffIndex | null {
   if (!cwd || cwd === "~") return null;
   const index = indexByCwd.get(cwd);
@@ -2036,8 +2018,6 @@ export function rememberIndex(cwd: string, index: GitDiffIndex | null) {
   indexByCwd.delete(cwd);
   if (!index) return;
   indexByCwd.set(cwd, index);
-  // Small checkout snapshots make revisits immediate without retaining every
-  // worktree ever visited. Very large indexes need their own file budget.
   let files = 0;
   for (const value of indexByCwd.values()) files += value.files.length;
   for (const [path, value] of indexByCwd) {

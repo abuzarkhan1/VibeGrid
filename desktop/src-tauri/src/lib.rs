@@ -17,11 +17,15 @@ pub mod browser_lifecycle_runtime_proof;
 #[cfg(all(target_os = "macos", feature = "runtime-proof"))]
 pub mod browser_runtime_proof;
 mod browser_vault;
+#[cfg(canvas_feature)]
 mod canvas;
+#[cfg(canvas_feature)]
 mod canvas_bridge;
+#[cfg(canvas_feature)]
 mod canvas_locks;
+#[cfg(canvas_feature)]
 mod canvas_store;
-#[cfg(feature = "runtime-proof")]
+#[cfg(all(feature = "runtime-proof", canvas_feature))]
 pub mod canvas_worker_runtime_proof;
 mod chat_background;
 mod chat_workspace;
@@ -122,10 +126,6 @@ mod windows;
 mod worktree_lifecycle;
 mod worktrees;
 
-// Phase 1 seam: spawn / kill harness children per VibeGrid thread.
-// Adapters own the protocol; this host only supervises processes.
-
-/// Project directory for new sessions — prefer cwd, else home.
 #[tauri::command]
 fn default_cwd() -> String {
     if let Ok(cwd) = std::env::current_dir() {
@@ -170,7 +170,6 @@ pub(crate) fn dirs_home() -> Option<String> {
     }
 }
 
-/// Hide the console window that Windows allocates for GUI-spawned children.
 pub(crate) fn hide_window_console(cmd: &mut std::process::Command) {
     #[cfg(windows)]
     {
@@ -181,7 +180,7 @@ pub(crate) fn hide_window_console(cmd: &mut std::process::Command) {
 }
 
 #[cfg(windows)]
-const WINDOWS_BACKGROUND_CREATION_FLAGS: u32 = 0x0800_0000; // CREATE_NO_WINDOW
+const WINDOWS_BACKGROUND_CREATION_FLAGS: u32 = 0x0800_0000;
 
 #[cfg(all(test, windows))]
 mod background_command_tests {
@@ -202,8 +201,8 @@ mod background_command_tests {
     }
 }
 
-/// Finder-launched .app bundles often omit HOME/USER/SHELL. Fall back to the
-/// passwd database so harness CLIs still find `~/.fx` and the login keychain.
+// EXTERNAL(macOS): Finder-launched `.app` bundles often omit `HOME`, `USER`, and `SHELL`,
+// requiring a `passwd` database fallback so CLIs can locate `~/.fx` and the login keychain.
 pub(crate) fn passwd_identity() -> Option<PasswdIdentity> {
     #[cfg(unix)]
     {
@@ -272,8 +271,8 @@ fn set_trackpad_zoom_enabled(
     trackpad_zoom::set_enabled(&window, enabled);
 }
 
-// Async so the window is built off the main thread. Building it from a sync
-// command deadlocks WebView2 on Windows and leaves the new window blank.
+// EXTERNAL(WebView2): Building a Tauri window from a synchronous command deadlocks WebView2 on
+// Windows and leaves the new window blank, requiring an `async` command.
 #[tauri::command]
 async fn open_new_window(app: tauri::AppHandle) -> Result<(), String> {
     window::open_new_window(&app)
@@ -303,14 +302,11 @@ pub fn run() {
     #[cfg(windows)]
     windows::initialize().expect("Failed to initialize Windows process safety");
     let builder = tauri::Builder::default();
-    // Closing to the tray leaves the process running without a taskbar entry,
-    // so a second launch must reopen it instead of starting another instance.
-    // Registered first so the duplicate exits before any setup runs.
     #[cfg(target_os = "windows")]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
         let _ = window::show_hidden_or_open_new(app);
     }));
-    let app = builder
+    let builder = builder
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -328,21 +324,24 @@ pub fn run() {
         .register_uri_scheme_protocol(artifacts::HTML_SCHEME, |ctx, request| {
             artifacts::serve_html(ctx.app_handle(), &request)
         })
-        .register_uri_scheme_protocol(canvas::CANVAS_SCHEME, |ctx, request| {
-            canvas::serve_asset(ctx.app_handle(), &request)
-        })
         .manage(app_update::AppUpdate::default())
         .manage(harness::HarnessHost::new())
         .manage(pty::PtyHost::new())
         .manage(debugger::service::DebugService::new())
         .manage(remote::RemoteConnections::default())
         .manage(window_transfer::WindowTransferState::new())
-        .manage(keep_awake::KeepAwakeState::default())
+        .manage(keep_awake::KeepAwakeState::default());
+    #[cfg(canvas_feature)]
+    let builder = builder
+        .register_uri_scheme_protocol(canvas::CANVAS_SCHEME, |ctx, request| {
+            canvas::serve_asset(ctx.app_handle(), &request)
+        })
         .manage(canvas::RenderHub::default())
         .manage(canvas_locks::CanvasWorkLocks::default())
         .manage(canvas::ChatSelectionStore::default())
         .manage(canvas_bridge::CanvasBridgeHost::default())
-        .manage(canvas_bridge::CanvasQaSettings::default())
+        .manage(canvas_bridge::CanvasQaSettings::default());
+    let app = builder
         .setup(|app| {
             #[cfg(any(unix, windows))]
             app.state::<pty::PtyHost>()
@@ -784,38 +783,71 @@ pub fn run() {
             artifacts::artifacts_get,
             artifacts::artifacts_upsert,
             artifacts::artifacts_delete,
+            #[cfg(canvas_feature)]
             canvas::canvas_list,
+            #[cfg(canvas_feature)]
             canvas::canvas_get,
+            #[cfg(canvas_feature)]
             canvas::canvas_create,
+            #[cfg(canvas_feature)]
             canvas::canvas_create_folder,
+            #[cfg(canvas_feature)]
             canvas::canvas_update,
+            #[cfg(canvas_feature)]
             canvas::canvas_delete,
+            #[cfg(canvas_feature)]
             canvas::canvas_set_variables,
+            #[cfg(canvas_feature)]
             canvas::canvas_duplicate,
+            #[cfg(canvas_feature)]
             canvas::canvas_change_pages,
+            #[cfg(canvas_feature)]
             canvas::canvas_bind_chat,
+            #[cfg(canvas_feature)]
             canvas::canvas_layout,
+            #[cfg(canvas_feature)]
             canvas::canvas_put_frame,
+            #[cfg(canvas_feature)]
             canvas::canvas_edit_layers,
+            #[cfg(canvas_feature)]
             canvas::canvas_read_code,
+            #[cfg(canvas_feature)]
             canvas::canvas_export_to_workspace,
+            #[cfg(canvas_feature)]
             canvas::canvas_restore_frames,
+            #[cfg(canvas_feature)]
             canvas::canvas_change_comments,
+            #[cfg(canvas_feature)]
             canvas::canvas_import_image,
+            #[cfg(canvas_feature)]
             canvas::canvas_font_catalog,
+            #[cfg(canvas_feature)]
             canvas::canvas_add_font,
+            #[cfg(canvas_feature)]
             canvas::canvas_get_asset,
+            #[cfg(canvas_feature)]
             canvas::canvas_copy_assets,
+            #[cfg(canvas_feature)]
             canvas::canvas_turn_activity,
+            #[cfg(canvas_feature)]
             canvas::canvas_turn_visual,
+            #[cfg(canvas_feature)]
             canvas::canvas_restore_turn,
+            #[cfg(canvas_feature)]
             canvas::canvas_submit_render,
+            #[cfg(canvas_feature)]
             canvas::canvas_render_worker_ready,
+            #[cfg(canvas_feature)]
             canvas::canvas_set_chat_selection,
+            #[cfg(canvas_feature)]
             canvas_bridge::canvas_bridge_start,
+            #[cfg(canvas_feature)]
             canvas_bridge::canvas_bridge_stop,
+            #[cfg(canvas_feature)]
             canvas_bridge::canvas_mcp_server,
+            #[cfg(canvas_feature)]
             canvas_bridge::canvas_register_session,
+            #[cfg(canvas_feature)]
             canvas_bridge::canvas_set_qa_strict,
             notes::notes_delete,
             notes::notes_save_image,
@@ -955,8 +987,6 @@ pub fn run() {
     app.run(|handle, event| match event {
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => {
-            // A visible floating panel must not make a hidden workspace
-            // unreachable from the Dock.
             if !window::workspace_windows(handle)
                 .iter()
                 .any(|window| window.is_visible().unwrap_or(false))
@@ -998,9 +1028,6 @@ pub fn run() {
                 return;
             }
             api.prevent_exit();
-            // Last window destroyed (red button). Stay in the dock on macOS;
-            // ⌘Q is a separate menu handler and arrives with an exit code.
-            // Linux and Windows have no dock, so the last close is a quit.
             if !should_request_quit(code) {
                 return;
             }
@@ -1008,8 +1035,6 @@ pub fn run() {
         }
         tauri::RunEvent::Exit => {
             handle.state::<remote::RemoteConnections>().shutdown();
-            // Native child webviews are not torn down by dropping React, and
-            // quitting with one open would leave it behind.
             if let Some(downloads) = handle.try_state::<browser::download::DownloadHost>() {
                 downloads.close_all(handle);
             }
@@ -1022,14 +1047,12 @@ pub fn run() {
             if let Some(vault) = handle.try_state::<browser_vault::commands::VaultHost>() {
                 vault.dispose();
             }
-            // Sessions stopped by quitting never reached their own teardown,
-            // so any notes block or project server this process wrote is
-            // removed here, along with the published token file.
             if let Some(host) = handle.try_state::<browser::BrowserHost>() {
                 browser::mcp::remove_all_instructions(&host);
                 browser::mcp::remove_all_configs(&host);
                 host.clear_rendezvous();
             }
+            #[cfg(canvas_feature)]
             canvas_bridge::shutdown(handle);
             reap_harness_children(handle);
             telemetry::mark_process_clean_exit(handle);

@@ -1,9 +1,3 @@
-// What an agent's work looks like on the canvas: a pulsing outline around the
-// frame, a strip of "rain" dots in labels, rows and cards, and per-layer
-// reveal flashes for reads, writes, edits and deletes. Reveals are drawn
-// outside React from the activity store, so an agent's edits never re-render
-// the canvas; reduced motion turns them off.
-
 import {
   memo,
   useEffect,
@@ -27,16 +21,13 @@ import { parseInlineStyle } from "../../model/canvasGestures";
 import type { CanvasRenderer } from "./canvasRenderer";
 import type { DesignFrame } from "../../model/types";
 
-/** The outline and the rain fade in and out over this long. */
 export const AGENT_FADE_MS = 400;
-/** How long each reveal flash lasts (read 1.5 s, write as read, edit 1.0 s, delete 0.8 s). */
 export const REVEAL_DURATIONS: Readonly<Record<CanvasAgentActivityKind, number>> = {
   read: 1500,
   write: 1500,
   edit: 1000,
   delete: 800,
 };
-/** The rain strip: two rows of at most 32 columns. */
 const RAIN_COLUMNS = 32;
 const RAIN_ROWS = 2;
 
@@ -44,19 +35,16 @@ const reducedMotion = () =>
   typeof matchMedia === "function" &&
   matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/**
- * Keeps something mounted while it fades out: `mounted` stays true for `ms`
- * after `active` turns false, and `visible` drives the opacity.
- */
 export function useFadePresence(active: boolean, ms = AGENT_FADE_MS) {
   const [mounted, setMounted] = useState(active);
   const [visible, setVisible] = useState(active);
-  // Adjusted while rendering: `mounted` remembers it was shown, `visible` drops at once.
   if (active && !mounted) setMounted(true);
   if (!active && visible) setVisible(false);
   useEffect(() => {
     if (active) {
-      // One frame at opacity 0 first, so the fade in runs.
+      // EXTERNAL(CSS / DOM): Browsers do not trigger a CSS opacity transition if an element
+      // mounts directly at the target opacity; waiting one animation frame after mounting at
+      // opacity 0 commits the initial state so the fade-in animates.
       const id = requestAnimationFrame(() => setVisible(true));
       return () => cancelAnimationFrame(id);
     }
@@ -69,7 +57,6 @@ export function useFadePresence(active: boolean, ms = AGENT_FADE_MS) {
 const fadeStyle = (visible: boolean): CSSProperties => ({
   opacity: visible ? 1 : 0,
 });
-/** The 400 ms fade; reduced motion shows and hides at once. */
 const FADE_CLASS_NAME =
   "transition-opacity duration-[400ms] ease-out motion-reduce:transition-none";
 
@@ -110,7 +97,6 @@ function AgentOutline({
   );
 }
 
-/** Pulsing outlines on the frames an agent is working on, fading in and out. */
 export const CanvasAgentOutlines = memo(function CanvasAgentOutlines({
   workId,
   pageId,
@@ -121,9 +107,7 @@ export const CanvasAgentOutlines = memo(function CanvasAgentOutlines({
   frames: readonly DesignFrame[];
 }) {
   const agentFrames = useActiveAgentFrames(workId, pageId);
-  // Frames stay listed while their outline fades out.
   const [listed, setListed] = useState<ReadonlySet<string>>(agentFrames);
-  // A new agent frame is listed in the same render it arrives.
   const missing = [...agentFrames].filter((id) => !listed.has(id));
   if (missing.length) setListed(new Set([...listed, ...missing]));
   useEffect(() => {
@@ -157,11 +141,6 @@ export const CanvasAgentOutlines = memo(function CanvasAgentOutlines({
   );
 });
 
-/**
- * The rain: two rows of up to 32 dots that run leftward from the right edge,
- * cut off on the left where the space ends. `muted` is the grayscale
- * indicator used in page lists and cards.
- */
 export function CanvasAgentRain({
   muted = false,
   visible = true,
@@ -182,7 +161,6 @@ export function CanvasAgentRain({
           }`}
           style={{
             ...(muted ? {} : { background: AGENT_COLOR }),
-            // A column's two dots fall a beat apart; columns run leftward from the right edge.
             animationDelay: `${-((column * 7 + row * 5) % 12) / 10}s`,
           }}
         />,
@@ -207,7 +185,6 @@ export function CanvasAgentRain({
   );
 }
 
-/** What the muted indicator stands for, which picks its spoken label. */
 export type CanvasAgentIndicatorScope =
   | "page"
   | "frame"
@@ -221,7 +198,6 @@ const INDICATOR_LABELS: Readonly<Record<CanvasAgentIndicatorScope, string>> = {
   otherPage: "Agent working on another page",
 };
 
-/** Grayscale rain shown outside the canvas in place of an icon. */
 export function CanvasAgentPageIndicator({
   scope = "page",
   visible = true,
@@ -245,7 +221,6 @@ export function CanvasAgentPageIndicator({
   );
 }
 
-/** The indicator where nothing stands while no agent works. */
 export function CanvasAgentIndicator({
   active,
   scope,
@@ -265,10 +240,6 @@ export function CanvasAgentIndicator({
   ) : null;
 }
 
-/**
- * An icon that hands its place to the indicator while an agent works there,
- * cross-fading over AGENT_FADE_MS (at once with reduced motion).
- */
 export function CanvasAgentIconSlot({
   active,
   scope,
@@ -301,8 +272,6 @@ export function CanvasAgentIconSlot({
   );
 }
 
-/* ---------------------------------------------------------------- reveals */
-
 const REVEAL_TINT: Readonly<Record<CanvasAgentActivityKind, string>> = {
   read: "color-mix(in oklch, var(--canvas-agent, #f2612d) 12%, transparent)",
   write: "color-mix(in oklch, var(--canvas-agent, #f2612d) 22%, transparent)",
@@ -322,11 +291,6 @@ const clip = (rect: WorldBox, outer: WorldBox): WorldBox | null => {
     : null;
 };
 
-/**
- * Per-layer reveal flashes from the activity store: each new entry flashes an
- * overlay over its layer (or frame), clipped to the frame; a written layer
- * stays hidden until halfway through. Drawn into `container` outside React.
- */
 export function CanvasAgentReveals({
   workId,
   pageId,
@@ -388,7 +352,6 @@ export function CanvasAgentReveals({
           }
         }
       }
-      // A deleted layer is no longer in the DOM: flash its frame instead.
       if (!rect) rect = kind === "delete" ? frameBox : null;
       const shown = rect ? clip(rect, frameBox) : null;
       if (!shown) return;
@@ -420,13 +383,10 @@ export function CanvasAgentReveals({
           const entryKey = `${frameId}/${layerId}`;
           if ((seen.get(entryKey) ?? 0) >= entry.at) continue;
           seen.set(entryKey, entry.at);
-          // Only what arrives while the canvas is open flashes.
           if (Date.now() - entry.at > 1000) continue;
-          // After the frame has rendered the change the event follows.
           requestAnimationFrame(() => flash(frameId, layerId, entry.kind));
         }
     };
-    // What was already there when the canvas opened does not flash.
     const key = canvasActivityKey(workId, pageId);
     for (const [frameId, layers] of Object.entries(
       getCanvasActivitySnapshot().layers[key] ?? {},

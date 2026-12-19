@@ -1,4 +1,3 @@
-//! Small public provider avatars. No provider credentials leave their adapter.
 use std::{
     io::{Cursor, Read},
     time::Duration,

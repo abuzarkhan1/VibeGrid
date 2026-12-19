@@ -1,18 +1,13 @@
-//! Reviewable orchestration plans. Workers share a checkout; overlapping scopes
-//! are serialized even when they have no explicit dependency.
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
     path::{Component, Path},
 };
 
-/// orchestrationSummary.ts: what the sidebar shows of a lead's run, kept after
-/// it ends so the lead still lists its agents.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Summary {
     pub tasks: Vec<SummaryTask>,
-    /// The run is still dispatching or waiting on its workers.
     pub live: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -22,11 +17,9 @@ pub struct SummaryTask {
     pub title: String,
     pub provider: String,
     pub model: Option<String>,
-    /// queued, running, completed, failed or blocked.
     pub status: String,
 }
 impl SummaryTask {
-    /// orchestrationTaskLabel, given whether the worker needs input.
     pub fn label(&self, summary: &Summary, needs_input: bool) -> &'static str {
         if needs_input {
             return "Needs input";

@@ -132,12 +132,6 @@ import { DailyRecapPanel } from "./DailyRecapCard";
 const MIN_WIDTH = 240;
 const MAX_WIDTH = 420;
 
-// One height for the whole detail action row; `border` is inside it, so the
-// outline variant lines up with the filled and ghost ones.
-// Both menus open on demand; their filters and provider lists stay out of the
-// Inbox list's first paint.
-// The PR/issue detail (checks, diff, comments) loads with its first open, not
-// with the Inbox list. Its SSR tests import InboxDetail.tsx directly.
 const InboxDetail = lazySurface(async () => {
   const module = await import("./InboxDetail");
   return { default: module.InboxDetail };
@@ -217,7 +211,6 @@ type Props = {
   onAskRestart: (item: InboxItem) => Promise<string>;
   onAskMount: (portal: InboxSessionPortal | null) => void;
   cwd: string;
-  /** Shows only this project's items, plus ones not tied to any project. */
   scopeProject?: string;
   recents: RecentProject[];
   besideRail?: boolean;
@@ -229,9 +222,7 @@ type Props = {
   onRepairChecks?: CiRepairProps["onRepairChecks"];
   sessions?: readonly SessionSummary[];
   onOpenSession?: (sessionId: string) => void | Promise<void>;
-  /** Session-card destination to reveal after the Inbox list loads. */
   target?: LinkedWorkItem | null;
-  /** Opens Settings on the card where the given source is connected. */
   onOpenIntegrations: (source: ConnectableInboxSource) => void;
 };
 
@@ -312,8 +303,6 @@ export function InboxView({
   const [jiraProjects, setJiraProjects] = useState<JiraProject[]>([]);
   const prevRefresh = useRef(refresh);
 
-  // Fetches still cover every project, sharing the background poll's cache,
-  // so switching projects is instant; a scoped Inbox only shows its own.
   const projects = useMemo(
     () => inboxProjectsForRail(recents, cwd),
     [cwd, recents],
@@ -437,9 +426,6 @@ export function InboxView({
     };
   }, []);
 
-  // The mount read does the real work: opening Settings unmounts this view, so
-  // a token set there lands on the way back in. Reads can also overlap, and
-  // only the newest may write, or a slow earlier answer restores a stale one.
   useEffect(() => {
     let cancelled = false;
     let latest = 0;
@@ -492,16 +478,11 @@ export function InboxView({
     saveInboxConnections(connections);
   }, [connections]);
 
-  // The initial source is resolved against cached status, so storage can still
-  // name a provider this view has already fallen back from.
   useEffect(() => {
     saveInboxSource(source);
-    // Mount only: the temporary switch to GitHub for a linked target must not
-    // be persisted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Disconnecting can pull the tab out from under the current selection.
   useEffect(() => {
     const next = resolveInboxSource(source, connections);
     if (next === source) return;
@@ -514,8 +495,6 @@ export function InboxView({
   const sourceAvailable = visibleSources.includes(source);
   const noSourcesConnected = visibleSources.length === 0;
 
-  // The roster has to come from Linear, not from the fetched issues: hiding a
-  // team drops its issues, so a derived list could never offer it back.
   useEffect(() => {
     if (source !== "linear") return;
     let cancelled = false;
@@ -531,7 +510,6 @@ export function InboxView({
     };
   }, [source, linearHiddenTeamIds]);
 
-  // Same for Jira: hidden projects are excluded from the fetch itself.
   useEffect(() => {
     if (source !== "jira") return;
     let cancelled = false;
@@ -614,7 +592,6 @@ export function InboxView({
         });
       })
       .catch(() => {
-        // The normal Inbox remains usable when an exact lookup is unavailable.
       });
     return () => {
       cancelled = true;
@@ -734,8 +711,6 @@ export function InboxView({
       return;
     }
     const key = inboxItemKey(selected);
-    // Keep waiting while the exact cache-miss lookup loads. Otherwise the
-    // current list's first row replaces the requested key.
     if (
       targetSelectionKey &&
       selectedKey === targetSelectionKey &&
@@ -1170,9 +1145,6 @@ export function LinkedWorkItemPanel({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [visible]);
 
-  // The pane takes its full width up front so the sessions reflow once, then
-  // the sheet slides in on a transform. Animating the width instead would
-  // rewrap the transcript and resize terminals on every frame.
   const [opening, setOpening] = useState(
     () =>
       visible &&

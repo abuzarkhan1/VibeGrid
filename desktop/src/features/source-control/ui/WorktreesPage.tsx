@@ -248,7 +248,6 @@ export function WorktreesPage({
           tree={deleting}
           sessionCount={worktreeSessionIds(deleting, liveSessions).length}
           onRemove={async (cwd, path, force, deleteSessions) => {
-            // Check predictable blockers before any conversation is destroyed.
             await onCheckRemove(cwd, path, force);
             const sessionIds = worktreeSessionIds(deleting, liveSessions);
             let sessionsDeleted = false;
@@ -273,8 +272,6 @@ export function WorktreesPage({
                     `The sessions were deleted, but the worktree was kept. ${String(error)}`,
                   )
                 : error;
-              // A partial deletion invalidates the dialog's saved session IDs.
-              // Require a fresh listing before another destructive attempt.
               setDeleting(undefined);
               setError(String(failure));
               setRefreshingAfterFailure(true);

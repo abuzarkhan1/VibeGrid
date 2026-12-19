@@ -67,12 +67,10 @@ test("forks a new thread carrying the prefix up to the chosen turn", async ({
   const forked = all.find(
     (session) => session.providerSessionId === "pi_forked_fixture",
   )!;
-  // The prefix runs up to and including the chosen user turn, never past it.
   expect(forked.blocks.map((block) => block.id)).toEqual(["u1", "a1", "u2"]);
   expect(forked.title).toBe("Fork source");
   expect(forked.harness).toBe("pi");
 
-  // The original conversation is untouched by the fork.
   const original = all.find((session) => session.id === "fork-source")!;
   expect(original.blocks.map((block) => block.id)).toEqual([
     "u1",
@@ -84,12 +82,10 @@ test("forks a new thread carrying the prefix up to the chosen turn", async ({
   ]);
   expect(original.providerSessionId).toBe("pi_original");
 
-  // The handler matched the chosen turn's text, not the latest turn.
   expect(await page.evaluate(() => window.forkFixtureInput()?.turnText)).toBe(
     "Add tests",
   );
 
-  // The new thread opens beside the original and shows only the prefix.
   const forkedPane = page.locator(`[data-session-drop="${forked.id}"]`);
   await expect(forkedPane).toBeVisible();
   await expect(forkedPane).toContainText("Add tests");

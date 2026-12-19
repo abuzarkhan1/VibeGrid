@@ -151,7 +151,6 @@ describe("InboxDetail layout", () => {
     expect(header).toContain('aria-label="Checks: Loading checks"');
     expect(header).toContain('title="Checks: Loading checks"');
     expect(header).toContain(">Checks<");
-    // Summary is the first selected tab; loading never steals the selection.
     const summarySelected = markup.indexOf('aria-selected="true"');
     expect(summarySelected).toBeGreaterThan(-1);
     expect(summarySelected).toBeLessThan(

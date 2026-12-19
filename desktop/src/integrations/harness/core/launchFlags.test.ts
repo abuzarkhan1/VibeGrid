@@ -106,9 +106,7 @@ describe("autonomyArgs", () => {
 
   it("returns nothing without autonomy or outside flag mode", () => {
     expect(autonomyArgs("claude", false)).toBe("");
-    // Pi is autonomous by default — there is no flag to pass.
     expect(autonomyArgs("pi", true)).toBe("");
-    // Unverified harnesses never get a guessed flag.
     expect(autonomyArgs("omp", true)).toBe("");
     expect(autonomyArgs("hermes", true)).toBe("");
   });
@@ -187,8 +185,6 @@ describe("SANDBOX_CAPABILITIES", () => {
   });
 
   it("marks providers without a documented mechanism as unverified/unsupported", () => {
-    // Providers with no documented launch flag must never receive one for full
-    // access — not from the capability table and not from the fleet launcher.
     for (const id of ["omp", "fx", "cursor", "kimi", "commandcode", "minimax"] as const) {
       const row = sandboxCapability(id, "full-access");
       expect(row.mode, `${id} full-access mode`).not.toBe("flag");
@@ -196,16 +192,13 @@ describe("SANDBOX_CAPABILITIES", () => {
     for (const id of ["omp", "fx", "kimi", "commandcode", "minimax"] as const) {
       expect(autonomyArgs(id, true), `${id} fleet args`).toBe("");
     }
-    // Cursor's fleet launcher has a separate documented --force flag.
     expect(autonomyArgs("cursor", true)).toBe("--force");
     for (const id of ["omp", "fx", "cursor"] as const) {
       expect(sandboxFlag(id, "full-access")).toBeUndefined();
     }
     for (const id of ["kimi", "commandcode", "minimax"] as const) {
-      // Documented safe default mode only; never a launch flag.
       expect(sandboxFlag(id, "full-access")).not.toMatch(/^--/);
     }
-    // Pi has no permission system: only read-only carries a flag.
     for (const mode of RUNTIME_MODES) {
       expect(sandboxCapability("pi", mode).mode).toBe("always");
       expect(sandboxFlag("pi", mode)).toBeUndefined();

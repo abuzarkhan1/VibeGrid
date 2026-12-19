@@ -16,10 +16,6 @@ describe("host capabilities", () => {
   });
 
   it("is the same set the two clients know, so a name cannot exist on one side", () => {
-    // Three tables decide the same thing: this one, the TypeScript the desktop
-    // reads, and the Rust subset the native shell gates on. A name added to one
-    // and forgotten in another is a feature that silently never appears, which
-    // is exactly what the batch-5 additions could have done.
     const ts = readFileSync(
       new URL("../src/features/connections/model/remoteCapabilities.ts", import.meta.url),
       "utf8",
@@ -29,9 +25,6 @@ describe("host capabilities", () => {
     );
     expect([...HOST_CAPABILITIES].filter((name) => !tsNames.has(name))).toEqual([]);
 
-    // The Rust table is a subset, but every name in it must exist here: a
-    // capability the native shell asks for that the host never sends is a
-    // feature that can never turn on.
     const rust = readFileSync(
       new URL("../app/src/remote/capabilities.rs", import.meta.url),
       "utf8",
@@ -44,8 +37,6 @@ describe("host capabilities", () => {
   });
 
   it("names the features a desktop gates on, and never a method without one", () => {
-    // The two names the batch-4 features ask for are here because their methods
-    // exist; a desktop that finds them missing refuses before it asks.
     expect(HOST_CAPABILITIES).toContain("sessions");
     expect(HOST_CAPABILITIES).toContain("projects.additionalFolders");
     expect(HOST_CAPABILITIES).toContain("settings.hostDefaults");

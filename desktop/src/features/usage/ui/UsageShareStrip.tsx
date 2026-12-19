@@ -6,7 +6,6 @@ import type { UsageProviderId } from "../model/providerCapabilities";
 
 const FILLS = ["bg-accent/80", "bg-accent/55", "bg-accent/35", "bg-content/30"];
 
-/** One 100% stacked bar: where the range's tokens went, by provider. */
 export function UsageShareStrip({
   rows,
   loading = false,

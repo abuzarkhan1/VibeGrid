@@ -7,7 +7,6 @@ import {
 } from "./settings";
 import { withShortcutTransaction } from "./shortcutTransaction";
 
-/** Keep the native menu and persisted shortcuts synchronized across editors. */
 export function saveKeybindingTransaction(
   command: string,
   override: KeybindingOverride,

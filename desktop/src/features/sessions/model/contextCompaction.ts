@@ -1,52 +1,23 @@
 import type { Block, Session } from "./session";
 import { contextRatio } from "./contextUsage";
 
-/**
- * VibeGrid-owned compaction.
- *
- * A provider that has no native `compactContext` still owns its thread's
- * context, so VibeGrid cannot shrink it in place. What VibeGrid can do is
- * summarise the visible transcript with an isolated text prompt, start a fresh
- * provider thread, and hand that summary to the next turn as a brief. That
- * makes compaction available on every provider without VibeGrid becoming a
- * runtime or competing with the provider's own compaction quality.
- *
- * The pure decisions live here so the trigger, the prompt and the state change
- * are testable without a model call or a running app.
- */
-
-/** Where an idle session is offered automatic compaction. */
 export const AUTO_COMPACT_RATIO = 0.85;
 
-/** Keep a summarisation prompt inside the isolated text runner's budget. */
 export const COMPACTION_MAX_TRANSCRIPT_CHARS = 24_000;
 export const COMPACTION_MAX_BLOCK_CHARS = 4_000;
 
-/** Marks the boundary a later compaction summarises from, and renders the row. */
 export const COMPACTION_STATUS_KEY = "vibegrid-compaction";
 
 export type AutoCompactInput = {
-  /** The latest `context` event values. */
   usage?: { used: number; window?: number };
   busy?: boolean;
   pendingQuestion?: boolean;
   queued?: number;
   worktreeRemoved?: boolean;
-  /** A remote project has its own compaction path; do not double-apply. */
   remote?: boolean;
-  /** One attempt per crossing: a provider that keeps reporting a full window
-   *  after a reset must not be summarised again on every turn. */
   alreadyAttempted?: boolean;
 };
 
-/**
- * Whether an idle session should compact before its next turn.
- *
- * Compaction is deferred while a turn, approval or queue owns the transcript:
- * summarising mid-turn would capture half-finished work and reset the thread
- * underneath a live provider request. A session with no reported window is
- * silent rather than guessed at.
- */
 export function shouldAutoCompact(input: AutoCompactInput): boolean {
   if (input.alreadyAttempted) return false;
   if (
@@ -102,13 +73,6 @@ function oneBlock(block: Block, cwd?: string): string {
   return lines.join("\n");
 }
 
-/**
- * A readable transcript of the work since the last compaction.
- *
- * Older blocks stay on screen, but summarizing them again on every compaction
- * would keep the same stale content in every brief. The last marker is the
- * boundary: only the work since then belongs in the new summary.
- */
 export function serializeCompactionTranscript(
   blocks: readonly Block[],
   cwd?: string,
@@ -143,7 +107,6 @@ export function serializeCompactionTranscript(
   return bounded.join("\n\n");
 }
 
-/** The one-shot prompt that produces the continuation brief. */
 export function buildCompactionPrompt(transcript: string): string {
   return [
     "Summarize this VibeGrid coding session so another agent can continue it with a fresh context window.",
@@ -156,7 +119,6 @@ export function buildCompactionPrompt(transcript: string): string {
   ].join("\n");
 }
 
-/** A visible row recording that the transcript was compacted. */
 export function compactionMarkerBlock(summary: string): Block {
   return {
     id: crypto.randomUUID(),
@@ -166,13 +128,6 @@ export function compactionMarkerBlock(summary: string): Block {
   };
 }
 
-/**
- * The state after a VibeGrid-owned compaction.
- *
- * Dropping the provider id is what actually frees the context: the next send
- * opens a fresh thread. `compactionBrief` rides into that first prompt and is
- * consumed there, so the fresh thread starts with the summary.
- */
 export function applyVibeGridCompaction(
   session: Session,
   summary: string,
@@ -187,7 +142,6 @@ export function applyVibeGridCompaction(
   };
 }
 
-/** Wrap the next user prompt with the brief seeding the fresh thread. */
 export function wrapCompactionPrompt(brief: string, userText: string): string {
   const body = normalize(brief);
   const request = userText.trim();
@@ -204,7 +158,6 @@ export function wrapCompactionPrompt(brief: string, userText: string): string {
   ].join("\n");
 }
 
-/** Consume a brief after its first prompt has been accepted. */
 export function consumeCompactionBrief(session: Session): Session {
   if (!session.compactionBrief) return session;
   const { compactionBrief: _consumed, ...rest } = session;

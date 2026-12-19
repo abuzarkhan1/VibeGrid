@@ -507,8 +507,6 @@ fn discover(
         add_json_file(&mut connections, "opencode", "user", custom, "mcp");
     }
 
-    // Project configuration is inherited from parent directories. Stop at the
-    // repository boundary so an unrelated parent project is not shown.
     for directory in project.ancestors() {
         if directory == home {
             break;
@@ -581,8 +579,9 @@ fn add_json_servers(
     path: &Path,
     servers: Option<&Value>,
 ) {
-    // OpenCode 2.x nests the map under mcp.servers; older versions use mcp.
-    // A server can itself be named "servers", so inspect the nested shape.
+    // EXTERNAL(OpenCode): OpenCode 2.x nests MCP servers under `mcp.servers` whereas older
+    // versions use `mcp`, and a server itself can be named `"servers"`, requiring shape
+    // inspection.
     let servers = servers.map(|value| {
         if provider == "opencode" {
             if let Some(nested) = value.get("servers").and_then(Value::as_object) {
@@ -662,7 +661,6 @@ fn read_json(path: &Path) -> Option<Value> {
         .ok()
 }
 
-/// Remove JSONC comments and trailing commas without touching quoted text.
 fn strip_jsonc(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut clean = Vec::with_capacity(bytes.len());
@@ -930,9 +928,6 @@ pub fn remove(cwd: &str, name: &str, scope: &str) -> Result<(), String> {
     .map(|_| ())
 }
 
-/// Removes a user-scoped server through the provider's own CLI. The
-/// inverse of [`mcp_add`] for the connector path, which always registers
-/// at user scope.
 pub fn remove_mcp_via_cli(
     provider: &str,
     cwd: &str,
@@ -1305,8 +1300,6 @@ mod tests {
         std::fs::create_dir_all(home.join(".codex")).unwrap();
         std::fs::create_dir_all(home.join(".config/opencode")).unwrap();
         std::fs::create_dir_all(&project).unwrap();
-        // Stop the ancestor walk inside the fixture so real user configs (which
-        // live in ancestors of the temp dir on a dev machine) are never read.
         std::fs::create_dir_all(root.join(".git")).unwrap();
         std::fs::write(home.join(".claude.json"), r#"{"mcpServers":{"one":{"type":"http","url":"https://example.com","headers":{"Authorization":"secret"}}}}"#).unwrap();
         std::fs::write(

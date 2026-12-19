@@ -19,7 +19,6 @@ function revisionOf(key: string) {
   return match ? Number(match[1]) : 0;
 }
 
-/** Retain only the newest source revisions, including all effect/theme variants. */
 function pruneByRevision(map: Map<string, unknown>) {
   const revisions = new Set<number>();
   for (const key of map.keys()) revisions.add(revisionOf(key));
@@ -32,7 +31,6 @@ function pruneByRevision(map: Map<string, unknown>) {
   }
 }
 
-/** A transient fetch or worker error must remain retryable. */
 function forgetOnReject<K>(map: Map<K, Promise<unknown>>, key: K) {
   const entry = map.get(key);
   entry?.catch(() => {

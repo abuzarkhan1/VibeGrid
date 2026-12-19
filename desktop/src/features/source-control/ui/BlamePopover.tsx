@@ -26,7 +26,6 @@ export function BlamePopover({
   cwd: string;
   relative: string;
   line: number;
-  /** Blame this revision instead of HEAD, for lines that only exist in a diff base. */
   rev?: string | null;
   anchor: PopoverAnchor;
   onDismiss: () => void;

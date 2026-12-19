@@ -21,7 +21,6 @@ type Listener = () => void;
 const listeners = new Set<Listener>();
 const knownItems = new Map<string, InboxSeenEntry & { projectPaths: string[] }>();
 
-/** Share fetched activity across the Inbox view, background poll, and rail menu. */
 export function rememberInboxItems(entries: readonly (InboxSeenEntry & { projectPath: string })[]) {
   let changed = false;
   for (const entry of entries) {
@@ -102,7 +101,6 @@ function saveInboxSeenStore(store: SeenStore): boolean {
   try {
     localStorage.removeItem(LEGACY_KEY);
   } catch {
-    // Legacy cleanup must not turn a successful write into a failure.
   }
   notifyInboxSeen();
   return true;
@@ -158,7 +156,6 @@ export function markInboxItemsSeen(entries: readonly InboxSeenEntry[]): boolean 
   });
 }
 
-/** First snapshot of the list is remembered so existing items do not badge. */
 export function seedInboxSeenIfNeeded(items: readonly InboxSeenEntry[]) {
   const store = loadInboxSeenStore();
   if (store.seeded || items.length === 0) return;

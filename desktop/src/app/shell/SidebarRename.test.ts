@@ -16,7 +16,6 @@ import {
   saveVibeSessionId,
 } from "../../features/vibes/model/vibe";
 
-// Keep native services out of these menu/input interaction tests.
 vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
   useProjectDiffStats: vi.fn(() => null),
 }));
@@ -63,7 +62,9 @@ function pressKey(target: HTMLElement, key: string) {
 }
 
 function typeTitle(input: HTMLInputElement, title: string) {
-  // Use the native setter so React sees a user change, not its own value write.
+  // EXTERNAL(React): React overrides the HTMLInputElement value setter on controlled inputs, so
+  // tests must invoke the native HTMLInputElement.prototype setter for React to recognize a
+  // value change.
   const setter = Object.getOwnPropertyDescriptor(
     HTMLInputElement.prototype,
     "value",
@@ -348,7 +349,6 @@ describe.each([false, true])("Mono rail selection (compact: %s)", (compact) => {
     expect(container.querySelector('[data-mono-rail] [data-selected="true"]')).toBeNull();
     expect(props.monos?.activeId).toBe(mono.id);
 
-    // Back reveals the same conversation and restores its rail selection.
     props = { ...props, [active]: false };
     await act(async () => render());
     expect(monoSelected()).toBe(true);
@@ -455,10 +455,8 @@ describe("sidebar session multiselection", () => {
         .click(),
     );
 
-    // Switching panes does not discard the last plain-click anchor.
     props.activeSessionId = "session-1";
     act(() => render());
-    // The list returns to its first page around the active session.
     expect(
       container.querySelector('[data-session-card="session-40"]'),
     ).toBeNull();
@@ -857,7 +855,6 @@ describe("sidebar session rename", () => {
 
 describe("sidebar project picker", () => {
   it("focuses the project search input when opened", async () => {
-    // Hold animation frames so the deferred focus retry runs on demand.
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.push(callback);
@@ -878,7 +875,6 @@ describe("sidebar project picker", () => {
     expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
 
-    // Focus lost before the next frame is restored by the retry.
     act(() => input!.blur());
     expect(document.activeElement).not.toBe(input);
     expect(frames).toHaveLength(1);
@@ -952,7 +948,6 @@ describe("sidebar new session rows", () => {
           ? [animate.mock.contexts[index] as HTMLElement]
           : [],
       );
-    // Dev builds replay mount effects; the row must still animate, once.
     const render = () =>
       root.render(createElement(StrictMode, null, createElement(Sidebar, props)));
     act(() => render());
@@ -971,7 +966,6 @@ describe("sidebar new session rows", () => {
       ],
     };
     act(() => render());
-    // The new card fades in where it lands; the row below slides down.
     expect(animated("opacity")).toHaveLength(1);
     expect(
       animated("opacity")[0].closest("li")?.querySelector(
@@ -994,7 +988,6 @@ describe("sidebar new session rows", () => {
     act(() => render());
     expect(animate).toHaveBeenCalledTimes(calls);
 
-    // Reordering existing rows must not replay their entrance.
     props = { ...props, sessions: [...props.sessions].reverse() };
     act(() => render());
     expect(animate).toHaveBeenCalledTimes(calls);
@@ -1094,9 +1087,7 @@ describe("sidebar orchestration card", () => {
       act(() => render());
       expect(container.querySelectorAll("[data-session-card]")).toHaveLength(2);
       expect(card().dataset.orchestrationCard).toBe("true");
-      // The lead card carries the sidebar's ordinary active treatment.
       expect(card().className).toContain("bg-selection");
-      // The lead wears its mode's mark; the agent names live on the rail.
       expect(card().textContent).not.toContain("Orchestrator");
       const modeBadge = card().querySelector<HTMLElement>(
         '[data-session-mode="orchestrator"]',
@@ -1109,7 +1100,6 @@ describe("sidebar orchestration card", () => {
       expect(modeBadge.querySelector("svg")?.classList.contains("size-3")).toBe(
         true,
       );
-      // The hover tooltip belongs to the wide card; dense rows open the rail.
       expect(card().querySelector("[data-orchestration-icon]")).toBeNull();
       expect(container.textContent).toContain("Build settings");
       expect(container.textContent).toContain("Needs input");
@@ -1132,7 +1122,6 @@ describe("sidebar orchestration card", () => {
         true,
       );
       expect(props.onSelectSession).not.toHaveBeenCalled();
-      // A collapsed row stays one line; the model rides along in the tree.
       expect(
         container
           .querySelector('[data-orchestration-agent="worker-a"] button')
@@ -1146,14 +1135,10 @@ describe("sidebar orchestration card", () => {
       )!;
       expect(normal.hasAttribute("data-orchestration-card")).toBe(false);
       expect(normal.querySelector("[data-orchestration-agent]")).toBeNull();
-      // Working the agents list is not a request to open the lead's tab: the
-      // row expands in place and the card stays where it is.
       const agentRow = container.querySelector<HTMLButtonElement>(
         '[data-orchestration-agent="worker-a"] button',
       )!;
       expect(card().hasAttribute("role")).toBe(false);
-      // Agent rows live outside the select, so a click there never opens the
-      // lead.
       for (const action of container.querySelectorAll(
         "[data-orchestration-agent] button",
       )) {
@@ -1177,7 +1162,6 @@ describe("sidebar orchestration card", () => {
           .querySelector('[data-orchestration-agent="worker-a"] button')
           ?.getAttribute("aria-expanded"),
       ).not.toBe(wasOpen);
-      // A blocked agent stays expanded while it needs the lead's attention.
       expect(
         container
           .querySelector('[data-orchestration-agent="worker-b"] button')
@@ -1212,7 +1196,6 @@ describe("sidebar orchestration card", () => {
     props.busySessionIds = new Set();
     act(() => render());
 
-    // Dense rows keep one row height whether or not their rail is open.
     expect(card().classList.contains("py-[3px]")).toBe(true);
     expect(card().classList.contains("bg-content/5")).toBe(false);
     expect(
@@ -1226,7 +1209,6 @@ describe("sidebar orchestration card", () => {
     expect(
       container.querySelector('[data-orchestration-agent="worker"]'),
     ).not.toBeNull();
-    // The rail hangs below the row, never inside its select surface.
     expect(card().querySelector("[data-orchestration-agent]")).toBeNull();
 
     props.activeSessionId = "another-session";
@@ -1266,7 +1248,6 @@ describe("sidebar orchestration card", () => {
       container.querySelectorAll("[data-orchestration-agent]"),
     ).toHaveLength(2);
     expect(container.textContent).toContain("Review changes");
-    // The rail's running agent spins in place of a word.
     expect(
       container.querySelector(
         '[data-orchestration-agent="worker-a"] .text-state-working',
@@ -1274,7 +1255,6 @@ describe("sidebar orchestration card", () => {
     ).not.toBeNull();
     expect(container.textContent).toContain("Check types");
     expect(container.textContent).toContain("Done");
-    // Dense rows have no hover tooltip button; the rail is the detail surface.
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     expect(card().querySelector("[data-orchestration-icon]")).toBeNull();
   });
@@ -1311,7 +1291,6 @@ describe("sidebar automation card", () => {
     expect(icon?.tagName).toBe("SPAN");
     expect(icon?.getAttribute("aria-label")).toBe("Started by an automation");
     expect(card().querySelector("[data-orchestration-icon]")).toBeNull();
-    // Dense rows keep the bolt on the row itself, beside the title.
     expect(card().querySelector("[data-session-select] [data-automation-icon]")).toBe(
       icon,
     );
@@ -1365,7 +1344,6 @@ describe("sidebar linked work item updates", () => {
     const pullRequest = card().querySelector('[aria-label="Open PR #42"]');
     expect(pullRequest).not.toBeNull();
     expect(archive).not.toBeNull();
-    // One provider mark in the row; the branch rides in the hover preview.
     expect(card().querySelectorAll('img[alt=""]')).toHaveLength(1);
     expect(card().textContent).not.toContain("feature/session-card");
     const controls = Array.from(card().querySelectorAll("button"));
@@ -1816,7 +1794,8 @@ describe("collapsed rail Inbox actions", () => {
       "vibegrid.sidebarTabOrder",
       JSON.stringify(["files", "changes"]),
     );
-    // happy-dom animations never finish, so drive them by hand.
+    // EXTERNAL(happy-dom): happy-dom Web Animations (HTMLElement.prototype.animate) do not
+    // progress or finish automatically, requiring manual animation control in tests.
     const animations: { keyframes: Keyframe[]; animation: Animation }[] = [];
     vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(
       (keyframes) => {
@@ -1850,7 +1829,6 @@ describe("collapsed rail Inbox actions", () => {
       container.querySelector<HTMLButtonElement>(
         `[data-compact-project-rail] [role="tab"][aria-label="${label}"]`,
       )!;
-    // A dismissed drawer slides shut before it unmounts.
     const expectDrawerDismissed = () => {
       expect(drawer()?.dataset.sidebarDrawer).toBe("closing");
       expect(drawer()?.inert).toBe(true);
@@ -1864,7 +1842,6 @@ describe("collapsed rail Inbox actions", () => {
     act(() => compactTab("Explorer").click());
     expect(props.onTabChange).toHaveBeenLastCalledWith("files");
     expect(drawer()?.dataset.sidebarDrawer).toBe("open");
-    // It pushes the workspace like the pinned sidebar, growing from nothing.
     expect(drawer()?.className).not.toContain("absolute");
     expect(drawer()?.querySelector("aside")?.className).toContain("body-surface");
     expect(animations).toHaveLength(1);
@@ -1873,14 +1850,12 @@ describe("collapsed rail Inbox actions", () => {
 
     act(() => compactTab("Changes").click());
     expect(props.onTabChange).toHaveBeenLastCalledWith("changes");
-    // Switching tabs keeps the drawer open without replaying the slide.
     expect(drawer()?.dataset.sidebarDrawer).toBe("open");
     expect(animations).toHaveLength(1);
 
     act(() => compactTab("Changes").click());
     expectDrawerDismissed();
 
-    // Reopening mid-slide reverses the running animation.
     act(() => compactTab("Changes").click());
     act(() => compactTab("Changes").click());
     const closing = animations.at(-1)!.animation;
@@ -1899,7 +1874,6 @@ describe("collapsed rail Inbox actions", () => {
     });
     expectDrawerDismissed();
 
-    // Pinning the sidebar open replaces the drawer at once.
     act(() => compactTab("Changes").click());
     props.open = true;
     act(() => render());
@@ -2210,7 +2184,6 @@ describe("sidebar working agents", () => {
     props.projectRailOpen = true;
     props.compactProjectRail = false;
     act(() => render());
-    // The dock's footer widget unmounts; the rail carries its own copy.
     expect(preview.isConnected).toBe(false);
   });
 });

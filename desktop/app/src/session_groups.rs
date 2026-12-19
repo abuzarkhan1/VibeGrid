@@ -1,11 +1,8 @@
-//! The sidebar's session grouping: sessionFolders.ts, sessionReminders.ts and
-//! sessionWorkItem.ts's URL parsing, without their storage.
 use chrono::{Duration, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
 
-/// sessionFolders.ts's `SessionFolder`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Folder {
     pub id: String,
@@ -13,15 +10,12 @@ pub struct Folder {
     pub session_ids: Vec<i64>,
     #[serde(default)]
     pub collapsed: bool,
-    /// Index into the tab group palette; missing or 0 is the default wash.
     #[serde(default)]
     pub color_index: Option<usize>,
-    /// Desktop folder pickers allow a custom hex color in addition to a palette.
     #[serde(default)]
     pub custom_color: Option<String>,
 }
 
-/// A project's folders, and whether its Pinned and Reminders groups are folded.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Groups {
     #[serde(default)]
@@ -57,7 +51,6 @@ impl Groups {
     fn remove_empty(&mut self) {
         self.folders.retain(|f| !f.session_ids.is_empty());
     }
-    /// A new folder, first in the list, takes the sessions from their old ones.
     pub fn create_folder(&mut self, sessions: &[i64], id: String) -> Option<String> {
         let mut ids = Vec::new();
         for &session in sessions {
@@ -83,7 +76,6 @@ impl Groups {
         );
         Some(id)
     }
-    /// Moves the session into the folder and opens it.
     pub fn add_to_folder(&mut self, folder: &str, session: i64) {
         if self.folder(folder).is_none() {
             return;
@@ -101,7 +93,6 @@ impl Groups {
             f.collapsed = false;
         }
     }
-    /// Takes the sessions out of their folders; emptied folders go too.
     pub fn remove_sessions(&mut self, sessions: &[i64]) {
         for f in &mut self.folders {
             f.session_ids.retain(|id| !sessions.contains(id));
@@ -116,7 +107,6 @@ impl Groups {
             }
         }
     }
-    /// Ungroup: the folder goes and its sessions return to the list.
     pub fn dissolve(&mut self, folder: &str) {
         self.folders.retain(|f| f.id != folder);
     }
@@ -133,27 +123,14 @@ impl Groups {
     }
 }
 
-/// The sidebar's entries, top to bottom: pinned, reminders, folders, then
-/// loose sessions. `visible` is already in the list's order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
-    Reminders {
-        collapsed: bool,
-        sessions: Vec<i64>,
-    },
-    Folder {
-        id: String,
-        sessions: Vec<i64>,
-    },
-    /// Loose pinned sessions, shown as ordinary cards under a Pinned label.
-    Pinned {
-        sessions: Vec<i64>,
-    },
+    Reminders { collapsed: bool, sessions: Vec<i64> },
+    Folder { id: String, sessions: Vec<i64> },
+    Pinned { sessions: Vec<i64> },
     Session(i64),
 }
 
-/// buildSessionList: pins lead, followed by upcoming reminders, folders and
-/// loose sessions. A reminder that came due returns to the slot it belongs to.
 pub fn build_list(
     visible: &[i64],
     pinned: impl Fn(i64) -> bool,
@@ -206,8 +183,6 @@ pub fn build_list(
     entries
 }
 
-/// sessionListNavigationIds: the sessions as shown, folded groups skipped
-/// unless a search has opened them.
 pub fn navigation_ids(entries: &[Entry], expand_collapsed: bool) -> Vec<i64> {
     let mut ids = Vec::new();
     for entry in entries {
@@ -235,7 +210,6 @@ pub const REMINDER_PRESETS: [&str; 5] = [
     "reminder:custom",
 ];
 
-/// reminderTime in local wall-clock time; custom and retired presets have none.
 pub fn reminder_at(preset: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
     let at = match preset {
         "reminder:30m" => now + Duration::minutes(30),
@@ -249,7 +223,6 @@ pub fn reminder_at(preset: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
     (at > now).then_some(at)
 }
 
-/// sessionReminderPresets: id, label and whether it can still be chosen.
 pub fn reminder_presets(now: NaiveDateTime) -> Vec<(&'static str, String, bool)> {
     let clock = |preset| {
         reminder_at(preset, now)
@@ -273,27 +246,22 @@ pub fn reminder_presets(now: NaiveDateTime) -> Vec<(&'static str, String, bool)>
     ]
 }
 
-/// formatReminderTime: "Mon, Oct 19, 15:00".
 pub fn format_reminder(at: NaiveDateTime) -> String {
     at.format("%a, %b %-d, %-H:%M").to_string()
 }
 
-/// session.ts's `LinkedWorkItem`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkItem {
-    /// "issue" or "pr".
     pub kind: String,
     pub repo: String,
     pub number: u64,
     pub url: String,
 }
 
-/// parseGithubWorkItemUrl: the first github.com issue or pull request URL.
 pub fn parse_github_work_item(text: &str) -> Option<WorkItem> {
     parse_github_work_items(text).into_iter().next()
 }
 
-/// Every distinct github.com issue or pull request URL in `text`, in order.
 pub fn parse_github_work_items(text: &str) -> Vec<WorkItem> {
     let name = |s: &str| {
         !s.is_empty()
@@ -319,7 +287,6 @@ pub fn parse_github_work_items(text: &str) -> Vec<WorkItem> {
             _ => continue,
         };
         let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-        // `\b` after the number: it must not run on into a word.
         let after = rest[digits.len()..].chars().next();
         if !name(owner) || !name(repo) || after.is_some_and(|c| c.is_alphanumeric() || c == '_') {
             continue;
@@ -364,7 +331,6 @@ fn valid_repo(repo: &str) -> bool {
     })
 }
 
-/// sessionWorkItem.ts's explicitHint: "PR #12", "pull request 12", "issue 7".
 fn explicit_work_item_hint(message: &str) -> Option<(&'static str, u64)> {
     static PATTERNS: std::sync::LazyLock<[(&str, regex::Regex); 2]> =
         std::sync::LazyLock::new(|| {
@@ -387,10 +353,6 @@ fn references_current_pr(message: &str) -> bool {
     RE.is_match(message)
 }
 
-/// resolveLinkedWorkItem: a first message's explicit GitHub context, as one
-/// stable identity. A URL wins; then a numbered reference (or the title
-/// model's hint) in the working copy's repository; then "this PR", meaning
-/// the current branch's pull request. Lookups that fail link nothing.
 pub fn resolve_work_item(
     message: &str,
     cwd: &Path,
@@ -643,7 +605,6 @@ mod tests {
 
     #[test]
     fn first_messages_link_their_explicit_github_context() {
-        // A pasted URL needs no repository lookup, whatever the folder is.
         let none = Path::new("/nonexistent/vibegrid-test");
         let hint = crate::session_title::WorkItemHint {
             kind: "issue".into(),

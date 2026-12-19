@@ -88,7 +88,6 @@ const child = (agentId: string, update: Record<string, unknown>) => ({
 });
 
 describe("Devin subagents", () => {
-  // Condensed from a real `devin acp` 3000.11.3 stream with subagentSupport.
   it("turns run_subagent into agent rows that carry each child's own work", () => {
     const h = harness();
     h.push(run("call_list", "List top-level files", "List files."));
@@ -151,7 +150,6 @@ describe("Devin subagents", () => {
       content: { type: "text", text: "Top-level: README.md, package.json." },
     });
 
-    // No row of its own for an agent id, and no child call leaks to the top.
     expect(h.tools.map((block) => block.tool?.callId)).toEqual([
       "call_list",
       "call_pkg",
@@ -161,7 +159,6 @@ describe("Devin subagents", () => {
     expect(list.tool).toMatchObject({
       kind: "agent",
       title: "List top-level files",
-      // The spawn returned, but the agent itself has not finished.
       status: "in_progress",
     });
     expect(list.tool?.preview).toBeUndefined();
@@ -189,7 +186,6 @@ describe("Devin subagents", () => {
     h.push(started("a1", "Audit", "Audit auth."));
     h.push(runStatus("call_a", "completed"));
     h.push(completed("a1", false, "Read was denied."));
-    // An older CLI that sends no subagent metadata.
     h.push(run("call_b", "Legacy", "Old CLI."));
     h.push(runStatus("call_b", "completed"));
 

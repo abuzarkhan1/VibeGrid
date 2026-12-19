@@ -3,7 +3,6 @@ import { gitBranches, subscribeGitChanged, type GitBranches } from "../../../pla
 
 export type ProjectBranchesState = {
   branches: GitBranches | null;
-  /** First lookup for this cwd has finished, repo or not. */
   settled: boolean;
 };
 
@@ -57,8 +56,6 @@ function entryFor(cwd: string): Entry {
 }
 
 function publish(entry: Entry, branches: GitBranches | null) {
-  // `settled` still has to flip on a lookup that found nothing, so an
-  // unchanged `null` is only a no-op once the first one has landed.
   if (entry.state.settled && branchesEqual(entry.state.branches, branches)) {
     return;
   }
@@ -66,8 +63,6 @@ function publish(entry: Entry, branches: GitBranches | null) {
   for (const listener of entry.listeners) listener();
 }
 
-/** Carry an already loaded snapshot into a separate picker webview before
- * mounting its controls. Subscribing still revalidates against Git. */
 export function seedProjectBranches(cwd: string, branches: GitBranches) {
   if (cwd && cwd !== "~") publish(entryFor(cwd), branches);
 }
@@ -105,8 +100,6 @@ function stop(entry: Entry) {
   entry.unsubscribeGit = null;
 }
 
-/** Branch list plus whether git has answered yet, for callers that must not
- *  confuse "still looking" with "not a repo". */
 export function useProjectBranchesState(
   cwd: string,
   enabled: boolean,

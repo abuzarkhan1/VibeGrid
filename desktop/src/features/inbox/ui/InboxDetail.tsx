@@ -342,8 +342,6 @@ export function GithubPrActions({
       if (merging && result.outcome === "merged") says.push("Merged.");
       if (result.outcome === "enqueued")
         says.push("Queued for merging. GitHub merges it when the queue allows.");
-      // The action landed; only the fresh state is missing. Saying so keeps a
-      // merge from being retried because a later read was refused.
       if (result.warning)
         says.push(`${result.warning} Refresh to see its new state.`);
       setNotice(says.length ? says.join(" ") : null);
@@ -670,11 +668,8 @@ export function InboxDetail({
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"summary" | "code" | "checks">("summary");
   const [diffMode, setDiffMode] = useState<"hunks" | "full">("hunks");
-  // Reopening the side panel reuses recent GitHub data. Inbox keeps refetching
-  // so its explicit refresh stays live.
   const panelMaxAge = panel ? GITHUB_WORK_ITEM_FRESH_MS : undefined;
   const [diffFocusPath, setDiffFocusPath] = useState<string | undefined>();
-  // The panel summary lists changed files, so it shares the Code tab's fetch.
   const diffWanted = tab === "code" || (panel && tab === "summary");
   const fullFile = inboxShowsFullFileDiff(item) && diffMode === "full";
   const [prDiff, setPrDiff] = useState<GithubPrDiff | null>(cachedDiff);
@@ -739,8 +734,6 @@ export function InboxDetail({
   const headRef =
     details?.headRefName?.trim() || thread?.headRefName?.trim() || "";
 
-  // Checks load as soon as a GitHub PR is open, whatever tab is active. The
-  // panel passes revision 0, so its loads ride on mount and the identity key.
   const prChecksEnabled = githubKind === "pr";
   const prChecksView = useGithubPrChecks({
     cwd: item.projectPath || cwd,
@@ -1077,8 +1070,6 @@ export function InboxDetail({
     revision,
   ]);
 
-  // The side panel reveals its overview in one piece rather than letting the
-  // description, files and activity land and reshuffle one after another.
   const overviewSettling =
     panel && (loading || threadLoading || (isPr && diffLoading));
 

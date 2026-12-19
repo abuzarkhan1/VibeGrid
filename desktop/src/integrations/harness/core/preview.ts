@@ -105,7 +105,6 @@ export function extractToolPreview(
           path,
           fileName,
           ...built,
-          // Replacement strings are excerpts, not the file from line one.
           lines: built.lines.map(({ kind, text }) => ({ kind, text })),
         };
       }
@@ -115,8 +114,6 @@ export function extractToolPreview(
         input !== update &&
         input !== tool
       ) {
-        // Write may overwrite an existing file. Without its previous contents
-        // these are the written lines, not a claim that every line was added.
         return {
           kind,
           title,
@@ -229,7 +226,6 @@ export function isExecuteTool(kind?: string, title?: string): boolean {
   );
 }
 
-/** The argv / script a shell tool is about to run, if the harness sent it. */
 export function extractShellCommand(...values: unknown[]): string | undefined {
   for (const raw of inputRecords(...values)) {
     for (const key of ["command", "cmd", "script"]) {
@@ -240,7 +236,6 @@ export function extractShellCommand(...values: unknown[]): string | undefined {
   return undefined;
 }
 
-/** The skill a Skill tool is invoking, if the harness sent it. */
 export function extractSkillName(...values: unknown[]): string | undefined {
   for (const raw of inputRecords(...values)) {
     for (const key of ["skill", "skill_name", "skillName", "skill_id", "skillId"]) {
@@ -260,7 +255,6 @@ export function isSkillTool(kind?: string, title?: string): boolean {
   return /^skill\b/i.test(title?.trim() ?? "");
 }
 
-/** Delegation tool names shared by the provider adapters. */
 export function isAgentToolName(name: string): boolean {
   const normalized = name.trim().toLowerCase();
   return (
@@ -277,7 +271,6 @@ export function isAgentTool(kind?: string, title?: string): boolean {
   return /^(agent|task|subagent)\b/i.test(title?.trim() ?? "");
 }
 
-/** Human label for a spawned subagent: the agent's description, else its type. */
 export function agentToolTitle(
   input: Record<string, unknown>,
   fallback = "Subagent",
@@ -332,7 +325,6 @@ export function extractSearchQuery(value: unknown): string | undefined {
   return undefined;
 }
 
-/** Shared title builder used by Claude, Pi, and OpenCode tool mappers. */
 export function titleFromToolInput(
   name: string,
   kind: string,
@@ -398,9 +390,6 @@ export function composeToolTitle(opts: {
     return "Skill";
   }
 
-  // Shell rows are one line. The command has to live in the title
-  // itself: Codex already does this, Claude/Pi used to label the row "Bash"
-  // and hide the argv in detail the activity stack never shows.
   if (previewKind === "shell" || isExecuteTool(kind, title)) {
     const rewritten = rewriteReadableTitle(title, path, query);
     if (rewritten) return rewritten;
@@ -422,16 +411,12 @@ export function composeToolTitle(opts: {
     return "Shell";
   }
 
-  // A title that already names a different action is finished; re-prefixing it
-  // with "Read" produces nonsense like "Read List ." when only a stale
-  // read-shaped preview is pulling us into the branch below.
   if (!path && /^(list|write|edit|run|delete|move|fetch)\s+\S/i.test(title)) {
     return title;
   }
 
   if (previewKind === "read" || isReadTool(kind, title)) {
     if (path) return `Read ${path}`;
-    // \b keeps "Reading" from being sliced into "Read ing".
     const rest = title.replace(/^read(?:ing)?(?:\s+file)?\b\s*/i, "").trim();
     if (rest && !isWeakToolTitle(rest)) return `Read ${rest}`;
     return "Read";
@@ -984,7 +969,6 @@ function parseRecord(value: unknown): Record<string, unknown> {
   return asRecord(value) ?? {};
 }
 
-/** Flatten the nested argument bags ACP agents stuff under args/input/rawInput. */
 function inputRecords(...values: unknown[]): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   const seen = new Set<object>();

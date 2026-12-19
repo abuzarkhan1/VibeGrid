@@ -5,7 +5,6 @@ import {
   type TranscriptLayout,
 } from "../../settings/model/appearance";
 
-/** Subscribes to transcript layout changes triggered by saveTranscriptLayout(). */
 export function useTranscriptLayout(): TranscriptLayout {
   const [layout, setLayout] = useState<TranscriptLayout>(loadTranscriptLayout);
   useEffect(() => {

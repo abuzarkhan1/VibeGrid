@@ -1,9 +1,3 @@
-//! The loopback service outside MCP clients reach through the
-//! `vibegrid-external` sidecar. The model (integrations, pairing, credentials,
-//! tool policy, audit) lives in the parent module; this service binds the
-//! endpoint, persists the store, and hands tool calls to whichever surface
-//! owns the live workspace through an event channel.
-
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -37,7 +31,6 @@ const EVENT_CAP: usize = 64;
 const PAIR_WINDOW_MS: i64 = 60_000;
 const PAIR_MAX_FAILURES: usize = 10;
 
-/// A tool call for the app to answer with [`ExternalHost::respond`].
 #[derive(Clone, Debug)]
 pub struct ExternalCall {
     pub id: String,
@@ -49,7 +42,6 @@ pub struct ExternalCall {
 }
 
 impl ExternalCall {
-    /// The shape both surfaces' request events carry.
     pub fn event(&self) -> Value {
         json!({
             "id": self.id,
@@ -65,12 +57,9 @@ impl ExternalCall {
     }
 }
 
-/// What the owning surface reads from the service.
 #[derive(Clone, Debug)]
 pub enum Event {
-    /// An outside client called a tool; answer with the call's `id`.
     Request(ExternalCall),
-    /// An integration was created, paired, revoked or used.
     Changed,
 }
 
@@ -80,7 +69,6 @@ struct Inner {
     store: ExternalStore,
     instance_id: String,
     pending: HashMap<String, oneshot::Sender<Value>>,
-    /// Timestamps of refused pairing codes inside the current window.
     pair_failures: Vec<i64>,
 }
 
@@ -89,7 +77,6 @@ pub struct ExternalHost {
     directory: PathBuf,
     endpoint: String,
     endpoint_file: PathBuf,
-    /// The sidecar command printed with a pairing code.
     binary: String,
     events: async_channel::Sender<Event>,
     runtime: std::sync::OnceLock<tokio::runtime::Runtime>,
@@ -120,8 +107,6 @@ fn persist(directory: &Path, store: &ExternalStore) -> Result<(), String> {
 }
 
 impl ExternalHost {
-    /// Binds `127.0.0.1:0`, writes `<directory>/external-endpoint.json` and
-    /// serves until dropped. `binary` is the sidecar a pairing command names.
     pub fn open(directory: PathBuf, binary: String) -> Result<(Arc<Self>, EventReceiver), String> {
         let endpoint_file = directory.join("external-endpoint.json");
         let store = load_store(&directory.join("external.json"));
@@ -198,7 +183,6 @@ impl ExternalHost {
         Ok((host, receiver))
     }
 
-    /// The loopback endpoint outside clients and the sidecar reach.
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
@@ -318,7 +302,6 @@ impl ExternalHost {
         json!(inner.store.audit.tail(limit.clamp(1, AUDIT_PAGE)))
     }
 
-    /// Answers the call `id` the app was given; false when it is gone.
     pub fn respond(&self, id: &str, response: Value) -> bool {
         let Ok(mut inner) = self.inner.lock() else {
             return false;
@@ -510,7 +493,6 @@ impl ExternalHost {
         let response = match answer {
             Ok(Ok(response)) => response,
             Ok(Err(_)) | Err(_) => {
-                // A caller that timed out can still answer later; forget it.
                 inner.pending.remove(&id);
                 inner.store.audit.push(AuditEntry::new(
                     now_ms(),
@@ -652,7 +634,6 @@ impl Drop for ExternalHost {
     }
 }
 
-/// What Settings shows for one integration.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IntegrationView {
@@ -923,7 +904,6 @@ mod tests {
         );
         assert_eq!(status, 200);
         let credential = answer["credential"].as_str().unwrap().to_string();
-        // One change notice for the create, one for the pair.
         assert!(matches!(events.recv_blocking(), Ok(Event::Changed)));
         assert!(matches!(events.recv_blocking(), Ok(Event::Changed)));
         (host, events, credential, root)
@@ -937,7 +917,6 @@ mod tests {
         assert_eq!(created.len(), 1);
         assert_eq!(created[0].state, "paired");
         assert_eq!(created[0].name, "Acme");
-        // The code is spent: a second exchange is refused.
         let (status, _) = post_path(
             host.endpoint(),
             "/v1/external/pair",
@@ -1053,7 +1032,6 @@ mod tests {
         assert_eq!(status, 200);
         assert_eq!(answer["ok"], true);
         assert_eq!(answer["result"]["app"], "VibeGrid");
-        // The audit trail names the tool and its result class.
         let audit = host.audit(10);
         assert_eq!(audit[0]["tool"], "vibegrid_overview");
         assert_eq!(audit[0]["result"], "ok");

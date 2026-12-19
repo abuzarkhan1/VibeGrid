@@ -374,7 +374,6 @@ describe("BTW conversation", () => {
       onDelete,
     });
     await act(async () => void btw.openWith(""));
-    // Drop the new empty tab first, then the saved thread.
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>('button[title="Discard"]')

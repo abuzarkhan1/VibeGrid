@@ -320,8 +320,6 @@ describe("usage limits", () => {
   });
 
   it("does not stop the session when only fast mode's extra usage runs out", () => {
-    // Out of credits refuses fast mode until the monthly reset, while the plan
-    // still serves the session at standard speed.
     expect(
       usageLimitFromRateLimitEvent({
         rate_limit_info: {
@@ -868,7 +866,6 @@ describe("helpers", () => {
 
 describe("contextUsedFromAssistant", () => {
   it("counts cached reads and writes as window occupancy", () => {
-    // Shape captured from `claude --output-format stream-json --verbose`.
     const rec = {
       type: "assistant",
       message: {

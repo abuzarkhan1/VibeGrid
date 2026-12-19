@@ -31,10 +31,6 @@ function rows<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
-/**
- * Today's recap from the local usage ledger, yesterday's baseline, and the
- * provider-reported quota snapshots. Rereads when `refreshToken` changes.
- */
 export function useDailyRecap(refreshToken: number): {
   recap: DailyRecap | null;
   loading: boolean;

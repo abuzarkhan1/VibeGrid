@@ -11,7 +11,6 @@ function updaterEndpoint(env) {
   const { prerelease, feedKey } = releaseChannel(env.GITHUB_REF_NAME);
   const base = (env.R2_PUBLIC_BASE_URL || "").trim().replace(/\/$/, "");
   const configured = (env.TAURI_UPDATER_ENDPOINT || "").trim();
-  // Beta builds must never retain a configured production endpoint.
   const endpoint = !prerelease && configured ? configured : base ? `${base}/${feedKey}` : "";
   if (!endpoint) throw new Error("R2_PUBLIC_BASE_URL is required for beta updates; stable builds may use TAURI_UPDATER_ENDPOINT");
   if (new URL(endpoint).protocol !== "https:") throw new Error("Release updater endpoints must use HTTPS");

@@ -61,7 +61,6 @@ vi.mock("@tauri-apps/api/webview", () => ({
   }),
 }));
 
-// Count row renders independently of FileTypeIcon's own memoization.
 vi.mock("./FileTypeIcon", () => ({
   FileTypeIcon: ({ name }: { name: string }) => {
     iconRender(name);
@@ -388,7 +387,6 @@ describe("FileTree copies paths", () => {
   });
 
   it("matches the typed Latin letter, not the physical key", async () => {
-    // Dvorak types "j" on the physical C key.
     await press(row("first.ts"), {
       key: "J",
       code: "KeyC",

@@ -4,27 +4,18 @@ import { asRecord } from "../../core/acpProtocol";
 type Spawn = {
   title?: string;
   task?: string;
-  /** The `run_subagent` call that spawned this one, when it was nested. */
   parent?: string;
   agentId?: string;
   settled?: boolean;
 };
 
-/**
- * Devin names a subagent by its own agent id, not by the `run_subagent` call
- * that spawned it: `cognition.ai/subagent_started` arrives as a bare update
- * keyed by that id, the child's own updates carry
- * `cognition.ai/subagent_context.parentAgentId`, and
- * `cognition.ai/subagent_completed` settles it. This ties each agent id back
- * to its spawn call so the call becomes the agent row and the child's work is
- * attributed to it through the usual `parentToolCallId`, the way
- * `AcpSubagents` already handles other ACP servers.
- */
+// EXTERNAL(Devin CLI): Devin ACP identifies subagents via bare cognition.ai/subagent_started
+// updates keyed by agentId, parentAgentId in subagent_context, and subagent_completed rather
+// than the spawning run_subagent callId.
 export class DevinSubagents {
   private spawns = new Map<string, Spawn>();
   private agents = new Map<string, string>();
 
-  /** Params with Devin's parent identity rewritten, and the events to route. */
   translate(
     params: unknown,
     events: HarnessEvent[],
@@ -79,7 +70,6 @@ export class DevinSubagents {
     return { params: withParent(params, parent), events };
   }
 
-  /** A `run_subagent` call is the agent row; returning is not finishing. */
   private spawn(
     callId: string,
     update: Record<string, unknown>,
@@ -98,13 +88,14 @@ export class DevinSubagents {
     }
     return events.map((event) => {
       if (event.type !== "tool.updated" || event.callId !== callId) return event;
-      // A background spawn returns at once; a foreground one returns with its
-      // result. Either way the agent's own completion settles the row, unless
-      // no agent ever started (an older CLI without subagent metadata).
+      // EXTERNAL(Devin CLI): Devin background run_subagent returns immediately while foreground
+      // returns a result, so subagent completion is settled by cognition.ai/subagent_completed
+      // unless an older CLI omits subagent metadata.
       const pending =
         !!spawn.agentId && !spawn.settled && event.status === "completed";
-      // The call's own output is a receipt ("Background subagent started."),
-      // not the agent's work; only a failed spawn has something to show.
+      // EXTERNAL(Devin CLI): Devin's run_subagent call output is only a receipt ("Background
+      // subagent started.") rather than the child agent's work, except when the spawn itself
+      // fails.
       const title = spawn.title ?? event.title;
       const status = pending ? "in_progress" : event.status;
       return {
@@ -118,11 +109,6 @@ export class DevinSubagents {
     });
   }
 
-  /**
-   * The spawn call this agent belongs to: the one with the same brief, else
-   * the newest spawn not yet tied to an agent. Without one, the agent id
-   * itself names the row, as Devin's own client does.
-   */
   private link(agentId: string, started: Record<string, unknown>): string {
     const known = this.agents.get(agentId);
     const title = field(started, "title");
@@ -131,7 +117,8 @@ export class DevinSubagents {
     const match =
       free.find(([, spawn]) => spawn.title === title && spawn.task === task) ??
       free[free.length - 1];
-    // A resumed agent keeps its id but is spawned by a new call.
+    // EXTERNAL(Devin CLI): Devin reuses the same agentId when a subagent is resumed via a new
+    // run_subagent call.
     const callId = match?.[0] ?? known ?? agentId;
     const spawn = this.spawns.get(callId);
     if (spawn) {
@@ -142,7 +129,6 @@ export class DevinSubagents {
     return callId;
   }
 
-  /** Lifecycle updates belong to the spawn's own parent when it is nested. */
   private lifecycle(
     params: unknown,
     callId: string,

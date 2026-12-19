@@ -1,8 +1,3 @@
-/**
- * What each provider can honestly report on the Usage & Analytics page.
- * A new provider is one entry here; surfaces read the flags instead of
- * hard-coding provider names.
- */
 export const USAGE_PROVIDERS = [
   "claude",
   "codex",
@@ -33,7 +28,6 @@ export type QuotaScope = "account" | "per-model" | "none";
 
 export type Capability = {
   source: CapabilitySource;
-  /** Why the feature is unavailable, or a scope caveat when it is. */
   note: string | null;
 };
 
@@ -271,7 +265,6 @@ export function quotaCapableProviders(): ProviderCapability[] {
   );
 }
 
-/** Providers with no quota source, shown with their reason. */
 export function providersWithoutQuota(): ProviderCapability[] {
   return USAGE_PROVIDERS.map(providerCapability).filter(
     (entry) => entry.quota.source === "none",

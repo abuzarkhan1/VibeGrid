@@ -61,7 +61,6 @@ type SessionRemovalMode = "archive" | "delete";
 
 type SessionRemovalOptions = {
   mode: SessionRemovalMode;
-  /** Keep file and terminal panes open when removing a session through the CLI. */
   preserveOpenFiles?: boolean;
   scope?: WorkspaceTabCloseScope;
   replacement: ReplacementSeed;
@@ -73,10 +72,6 @@ type SessionRemovalOptions = {
   stop(sessionId: string): Promise<unknown>;
 };
 
-/**
- * Own the two-phase session-removal transaction. Callers supply state and I/O
- * adapters once; the returned interface exposes only the domain operation.
- */
 export function createSessionRemover(options: SessionRemovalOptions): {
   remove(sessionId: string): Promise<boolean>;
 } {
@@ -98,7 +93,6 @@ export function createSessionRemover(options: SessionRemovalOptions): {
   };
 }
 
-/** Run the same lifecycle for archive and delete, reading state after each wait. */
 async function removeSession(
   sessionId: string,
   scope: WorkspaceTabCloseScope,
@@ -137,16 +131,12 @@ async function removeSession(
     if (stopped.queuedMessages?.length) {
       stopped = { ...stopped, queueStatus: "paused" };
     }
-    // Cancellation invalidates normal turn completion. Keep a usable stopped
-    // session even when the following storage operation fails.
     options.workspace.apply({ type: "stopped", session: stopped });
   }
   const harnesses: HarnessId[] = stopped
     ? sessionChildHarnesses(stopped)
     : [options.replacement.harness ?? "cursor"];
   if (options.mode === "delete") {
-    // Release native processes before deleting the record, so a following
-    // worktree removal cannot race fire-and-forget cleanup.
     await Promise.all(
       harnesses.map((harness) => forgetHarnessSession(harness, sessionId)),
     );
@@ -175,11 +165,46 @@ async function removeSession(
     await setSessionArchived(sessionId, true);
   }
 
+  commitSessionRemoval({
+    options,
+    sessionId,
+    scope,
+    createReplacement,
+    canCloseTab,
+    confirmed: new Map(plan.closedTabs.map((tab) => [tab.id, tab])),
+    initialDirtyFiles: initial.dirtyFiles,
+    harnesses,
+    savedSummary,
+  });
+  return true;
+}
+
+function commitSessionRemoval(input: {
+  options: SessionRemovalOptions;
+  sessionId: string;
+  scope: WorkspaceTabCloseScope;
+  createReplacement: (seed: Session | undefined) => Session;
+  canCloseTab: (tab: WorkspaceTab) => boolean;
+  confirmed: Map<string, WorkspaceTab>;
+  initialDirtyFiles: ReadonlySet<string>;
+  harnesses: Iterable<HarnessId>;
+  savedSummary: SessionSummary | undefined;
+}): void {
+  const {
+    options,
+    sessionId,
+    scope,
+    createReplacement,
+    canCloseTab,
+    confirmed,
+    initialDirtyFiles,
+    harnesses,
+    savedSummary,
+  } = input;
   const current = options.workspace.snapshot();
   const removedSession = current.sessions.find(
     (session) => session.id === sessionId,
   );
-  const confirmed = new Map(plan.closedTabs.map((tab) => [tab.id, tab]));
   const removal = removeSessionFromWorkspace({
     ...current,
     sessionId,
@@ -188,8 +213,6 @@ async function removeSession(
     canCloseTab: (tab) => {
       if (!canCloseTab(tab)) return false;
       const before = confirmed.get(tab.id);
-      // File/terminal panes opened or rearranged during a dialog or save were
-      // never confirmed. Remove the conversation but keep those surfaces open.
       if (
         !before ||
         before.editorPanes !== tab.editorPanes ||
@@ -201,13 +224,11 @@ async function removeSession(
           (file) =>
             isFilesystemTab(file) &&
             current.dirtyFiles.has(file.id) &&
-            !initial.dirtyFiles.has(file.id),
+            !initialDirtyFiles.has(file.id),
         ),
       );
     },
   });
-  // No await between the final read and commit: unrelated streaming updates,
-  // tabs, and focus changes must survive this operation.
   if (options.mode === "archive") {
     for (const harness of harnesses) {
       void forgetHarnessSession(harness, sessionId).catch(() => undefined);
@@ -220,5 +241,4 @@ async function removeSession(
     session: removedSession,
     savedSummary,
   });
-  return true;
 }

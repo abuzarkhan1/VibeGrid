@@ -17,7 +17,6 @@ import {
 } from "../../providers/model/providerAccounts";
 import { threadHandoffTargets } from "../model/handoff";
 
-/** The provider's other accounts, offered when the current one is limited. */
 export function UsageLimitAccountPicker({
   harness,
   accountId,
@@ -37,7 +36,6 @@ export function UsageLimitAccountPicker({
         : "[]",
     () => "[]",
   );
-  // One list of handoff targets, shared with the account handoff itself.
   const stored = JSON.parse(snapshot) as ProviderAccount[];
   const accounts =
     stored.length > 0

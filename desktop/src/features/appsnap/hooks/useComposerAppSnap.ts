@@ -16,11 +16,6 @@ import { pushAppSnapLevel } from "../model/appsnapWindow";
 
 type Attempt = { kind: "current" } | { kind: "window"; id: number };
 
-/**
- * Composer-local AppSnap: its attachments menu captures a window into the
- * draft's staging, draws the level trail while the capture runs, and shows a
- * picker inside the composer window. Session routing belongs to the workspace.
- */
 export function useComposerAppSnap({
   enabled,
   attach,

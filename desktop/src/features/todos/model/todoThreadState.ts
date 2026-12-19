@@ -6,7 +6,6 @@ import type { TodoThreadState } from "./todo";
 
 type ThreadSource = Pick<Session, "blocks" | "busy" | "pendingQuestion">;
 
-/** The linked chat, reduced to what a task row needs to say. */
 export function todoThreadState(
   session: ThreadSource | null | undefined,
 ): TodoThreadState | null {

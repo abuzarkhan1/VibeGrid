@@ -1,17 +1,3 @@
-//! Harness-side entry point for the integrated browser.
-//!
-//! Two modes over one transport. `vibegrid-bridge mcp` speaks MCP over stdio so
-//! an MCP-capable provider discovers the tools itself; `vibegrid-browser <tool>`
-//! is the CLI fallback for providers with no scoped MCP registration. A child
-//! VibeGrid spawned reads the bridge URL, session id and token from the
-//! environment it inherited. A provider that starts the sidecar from its own
-//! long-lived service — OpenCode v2 — has only the rendezvous file VibeGrid
-//! published, which maps the session id to its token. Neither mode ever sees a
-//! pane's page.
-//!
-//! Deliberately standalone: it links nothing from the app crate, so a provider
-//! can run it without a Tauri runtime present.
-
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
@@ -29,10 +15,6 @@ struct Session {
     token: String,
 }
 
-/// Environment first: a wrapped child always has its own values, and they are
-/// authoritative over anything a file says. The rendezvous fallback exists
-/// only for a provider that spawns the MCP server outside VibeGrid's process
-/// tree and therefore never inherits that environment.
 fn resolve_session(
     bridge_url: Option<String>,
     bridge_token: Option<String>,
@@ -286,10 +268,6 @@ fn tools() -> Vec<Value> {
     catalog
 }
 
-/// The Computer family. It rides the same server as the browser so a harness
-/// registers one MCP connection for both capabilities, and it is answered by
-/// the app's own Computer Use host with the same approvals and kill switch the
-/// settings panel shows.
 fn computer_tools() -> Vec<Value> {
     let window_fields = json!({
         "windowId": {"type": "integer", "description": "From computer_windows"},
@@ -380,7 +358,6 @@ fn text_result(value: &Value) -> Value {
     json!({ "content": [{ "type": "text", "text": text }] })
 }
 
-/// MCP over stdio: one JSON-RPC message per line, answers on stdout.
 fn serve_mcp(session: &Session) -> ExitCode {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -400,7 +377,6 @@ fn serve_mcp(session: &Session) -> ExitCode {
             .unwrap_or_default();
         let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
 
-        // Notifications carry no id and take no answer.
         let Some(id) = id else { continue };
 
         let response = match method {
@@ -432,8 +408,6 @@ fn serve_mcp(session: &Session) -> ExitCode {
                         "id": id,
                         "result": text_result(&value)
                     }),
-                    // A tool failure is an MCP tool error, not a transport
-                    // failure: the server stays usable and the agent reads why.
                     Err(message) => json!({
                         "jsonrpc": "2.0",
                         "id": id,
@@ -458,7 +432,6 @@ fn serve_mcp(session: &Session) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// CLI fallback. Mirrors the MCP names so one instruction text covers both.
 fn parse_cli(argv: &[String]) -> Result<(String, Value), String> {
     let command = argv.first().map(String::as_str).unwrap_or("status");
     let rest = &argv[argv.len().min(1)..];
@@ -640,8 +613,6 @@ fn parse_cli(argv: &[String]) -> Result<(String, Value), String> {
     Ok((tool.to_string(), args))
 }
 
-/// Flags carry the value that follows them, so that value is never mistaken
-/// for a positional argument.
 const VALUE_FLAGS: [&str; 20] = [
     "--pane",
     "--pages",
@@ -665,8 +636,6 @@ const VALUE_FLAGS: [&str; 20] = [
     "--action",
 ];
 
-/// `windowId pid bundleId`, in that order, from the positionals that follow a
-/// Computer subcommand.
 fn window_positionals(rest: &[&String]) -> Result<(u64, i32, String), String> {
     let window: u64 = rest
         .first()
@@ -685,7 +654,6 @@ fn window_positionals(rest: &[&String]) -> Result<(u64, i32, String), String> {
     Ok((window, pid, bundle))
 }
 
-/// `x,y`, for a drag's endpoints.
 fn pair_value(raw: &str) -> Option<(i32, i32)> {
     let (x, y) = raw.split_once(',')?;
     Some((x.trim().parse().ok()?, y.trim().parse().ok()?))

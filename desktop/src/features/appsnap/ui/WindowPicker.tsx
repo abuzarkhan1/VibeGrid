@@ -3,10 +3,6 @@ import { AppWindow, Search, X } from "../../../shared/ui/icons";
 import type { AppSnapWindow } from "../../../platform/tauri/appsnap";
 import { filterAppSnapWindows } from "../model/appsnapWindow";
 
-/**
- * Overlay for choosing which window to capture. The host already ordered the
- * list frontmost app first; filtering keeps that order.
- */
 export function AppSnapWindowPicker({
   windows,
   busy,

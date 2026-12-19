@@ -20,7 +20,6 @@ import {
 } from "../../src/features/settings/model/appearance";
 import "../../src/styles/index.css";
 
-// Use the actual composer, review card and transcript. Only native IPC is fake.
 Object.assign(window, {
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
   __TAURI_INTERNALS__: {

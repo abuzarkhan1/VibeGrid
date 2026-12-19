@@ -13,7 +13,6 @@ import type { MonoWorkStatus } from "../model/vibeWorkStatus";
 const TICK_MS = 340;
 const HOLD_MS = 850;
 
-/** One fixed-height line: the new status pushes the previous one upward. */
 export function MonoWorkTicker({
   status,
   showIcon = true,
@@ -40,7 +39,6 @@ export function MonoWorkTicker({
       "(prefers-reduced-motion: reduce)",
     ).matches;
     const elapsed = performance.now() - lastTick.current;
-    // Bursts coalesce into the latest activity, without interrupting a tick.
     const delay = reduced
       ? 0
       : Math.max(

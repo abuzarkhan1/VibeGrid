@@ -705,7 +705,6 @@ if (!localStorage.getItem("vibegrid.recentProjects"))
 localStorage.setItem("vibegrid.onboardingCompleted", "true");
 localStorage.setItem("vibegrid.pacedReveal", "0");
 
-// Seed the workspace and transcripts that older builds persisted.
 if (params.has("restoreFleet") && !store("vibegrid.fixtureWorkspace", null)) {
   const managed = createManagedFleet({
     harnessId: fixtureHarness,

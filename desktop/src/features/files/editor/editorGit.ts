@@ -79,11 +79,8 @@ class GitMarker extends GutterMarker {
 }
 
 const addMarker = new GitMarker("cm-gitAdd", "+");
-// U+2212 minus, matching the removed-line mark in the other diff views.
 const delMarker = new GitMarker("cm-gitDel", "−");
 
-// Tints every gutter cell of a changed row, like the line-number lane in the
-// unified diff view.
 class GitRowClass extends GutterMarker {
   constructor(readonly elementClass: string) {
     super();
@@ -136,8 +133,9 @@ const chunksField = StateField.define<readonly Chunk[]>({
     }
     if (!original) return [];
     if (tr.docChanged) {
-      // Disk reloads replace the whole document. Incremental updateB can
-      // keep stale hunks until the editor is recreated.
+      // EXTERNAL(@codemirror/merge): `@codemirror/merge`'s incremental `Chunk.updateB` can
+      // retain stale hunks when the entire document is replaced, requiring a full recompute on
+      // whole-document reloads.
       if (replacesEntireDoc(tr)) {
         return chunksFor(original, tr.state.doc);
       }
@@ -176,8 +174,6 @@ const gitDecorations = StateField.define<GitDecorations>({
     EditorView.decorations.from(field, (value) => value.lines),
 });
 
-// One widget per removed line so each gets its own gutter glyph, aligned
-// even when the line wraps.
 class DeletedLineWidget extends WidgetType {
   constructor(
     readonly text: string,
@@ -224,8 +220,6 @@ export function editorGit(options?: {
     chunksField,
     gitDecorations,
     gitRows,
-    // Lowest precedence puts the glyph lane after the line numbers and fold
-    // gutter, right next to the code it marks.
     Prec.low(gitGutter),
     gitHunkActions,
     gitOverview,
@@ -334,7 +328,6 @@ export function stateWithGitOriginalUpdated(
   return state.update({ effects: setOriginalEffect.of(original) }).state;
 }
 
-/** Apply git original (index) text to an editor state. Used by the view and by tests. */
 export function stateWithGitOriginal(
   doc: string,
   original: string | null,
@@ -377,7 +370,6 @@ export function stageChunkText(
   current: string,
   pos: number,
   selection?: GitTextRange | null,
-  /** Must match the config that produced `pos`, so the same hunk is found. */
   diffConfig: DiffConfig = DIFF_CONFIG,
 ): string | null {
   const orig = textFromString(original);
@@ -644,23 +636,11 @@ export type OverviewTick = {
   pos: number;
 };
 
-/**
- * Rendered extents of the document, so overview ticks land where wrapped
- * lines and removed-line widgets actually draw instead of at their line
- * number's share of the file.
- */
 export type OverviewLayout = {
-  /** Height the rail stands for: the editor's whole scroll range. */
   height: number;
-  /**
-   * The line block around `pos`, measured from the top of the scroll
-   * content. `textTop` is where its own text starts, below any removed-line
-   * widgets drawn above it.
-   */
   lineBlockAt(pos: number): { top: number; bottom: number; textTop: number };
 };
 
-/** One unit per line, for callers without a rendered view. */
 function lineCountLayout(doc: Text): OverviewLayout {
   return {
     height: Math.max(1, doc.lines),
@@ -692,7 +672,6 @@ export function overviewTicks(
     const deletion = chunk.fromA !== chunk.toA;
     if (!insertion && !deletion) continue;
     const pos = Math.min(Math.max(0, chunk.fromB), doc.length);
-    // The block's top includes the removed-line widgets drawn above it.
     const block = layout.lineBlockAt(pos);
     let bottom = block.bottom;
     if (insertion) {
@@ -701,7 +680,6 @@ export function overviewTicks(
     } else if (block.textTop > block.top) {
       bottom = block.textTop;
     } else if (original) {
-      // No widget extent to measure: count each removed line as one row.
       const lines = Math.max(1, deletedLineTexts(original, chunk).length);
       bottom = block.top + lines * (block.bottom - block.top);
     }
@@ -715,12 +693,10 @@ export function overviewTicks(
   return ticks;
 }
 
-/** The view's measured line blocks, in the scroller's content coordinates. */
 function viewOverviewLayout(view: EditorView): OverviewLayout {
   const offset = documentOffset(view);
   const scroller = view.scrollDOM;
   return {
-    // The scroll height, so ticks share the scrollbar thumb's scale.
     height: Math.max(
       scroller.scrollHeight,
       offset + view.contentHeight - view.documentPadding.top,
@@ -739,7 +715,6 @@ function viewOverviewLayout(view: EditorView): OverviewLayout {
   };
 }
 
-/** Where the document starts inside the scroll content, past its padding. */
 function documentOffset(view: EditorView): number {
   const scroller = view.scrollDOM;
   return (
@@ -844,14 +819,14 @@ const gitRows: Extension = [
   gutterWidgetClass.of((_view, widget) =>
     widget instanceof DeletedLineWidget ? delRow : null,
   ),
-  // Removed lines show their old number, as in the unified diff view.
   lineNumberWidgetMarker.of((_view, widget) =>
     widget instanceof DeletedLineWidget
       ? new OldLineNumber(widget.oldLine)
       : null,
   ),
-  // The number gutter only sizes for the current document; reserve room for
-  // old numbers too so it doesn't clip them or shift while scrolling.
+  // EXTERNAL(CodeMirror): CodeMirror's line-number gutter sizes itself only for the current
+  // document's line count, so extra width must be reserved when deleted-line markers display
+  // larger old line numbers.
   EditorView.editorAttributes.compute(
     [originalField],
     (state): Record<string, string> => {
@@ -894,8 +869,6 @@ const gitOverview = ViewPlugin.fromClass(
       view.requestMeasure(this.measure);
     }
 
-    // Line heights are read in CodeMirror's measure phase, once wrapped
-    // lines have been measured, and redrawn whenever they change.
     readonly measure = {
       key: this,
       read: (view: EditorView) => this.read(view),
@@ -919,9 +892,6 @@ const gitOverview = ViewPlugin.fromClass(
     onMouseDown(event: MouseEvent) {
       if (event.button !== 0) return;
       event.preventDefault();
-      // Ticks are drawn at least 3px tall, taller than a small change spans
-      // on the rail, so a click on one goes to its change rather than to the
-      // line under the pointer. Dragging on from there follows the pointer.
       const tick =
         event.target instanceof HTMLElement
           ? event.target.closest<HTMLElement>(".cm-gitOverviewTick")
@@ -944,7 +914,6 @@ const gitOverview = ViewPlugin.fromClass(
         1,
         Math.max(0, (event.clientY - rect.top) / rect.height),
       );
-      // Same scale as the ticks, so clicking one lands on its change.
       const { height } = viewOverviewLayout(this.view);
       const block = this.view.lineBlockAtHeight(
         ratio * height - documentOffset(this.view),
@@ -1257,8 +1226,6 @@ const gitTheme = EditorView.theme({
     justifyContent: "flex-end",
     padding: "0",
   },
-  // The +/- glyph keeps added and removed lines distinguishable without
-  // relying on color; the row tints carry the color.
   ".cm-gitMarker": {
     width: "100%",
     height: "100%",
@@ -1275,8 +1242,6 @@ const gitTheme = EditorView.theme({
   ".cm-gitDel": {
     color: "var(--color-diff-del-fg)",
   },
-  // Line-number and fold cells take the stronger gutter tint; the glyph lane
-  // matches the row so the marker reads as part of the line.
   ".cm-gutterElement.cm-gitAddRow": {
     backgroundColor: "var(--color-diff-add-gutter)",
     color: "var(--color-diff-add-fg)",
@@ -1285,8 +1250,6 @@ const gitTheme = EditorView.theme({
     backgroundColor: "var(--color-diff-del-gutter)",
     color: "var(--color-diff-del-fg)",
   },
-  // Diff tabs size the number column to its digits so the number sits close
-  // to its +/- glyph. 5px is the horizontal padding below.
   ".cm-gutters .cm-lineNumbers .cm-gutterElement": {
     minWidth: "0",
     padding: "0 3px 0 2px",

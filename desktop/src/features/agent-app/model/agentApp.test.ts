@@ -188,7 +188,6 @@ describe("agent app commands", () => {
         sourceSessionId: "lead",
         creationSource: "agent",
       }),
-      // The legacy id convention stays alongside the explicit link.
       "app-lead-nested-launch",
     );
   });

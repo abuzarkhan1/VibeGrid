@@ -20,7 +20,6 @@ const MAX_CLIPBOARD_HTML_CHARS =
   MAX_CLIPBOARD_BASE64_CHARS +
   MAX_CLIPBOARD_METADATA_CHARS;
 
-/** Folder paths the plain text does not already list, one per line. */
 function textWithFolderPaths(text: string, paths: string[]): string {
   const lines = new Set(text.split("\n"));
   const extra = paths.filter((path) => !lines.has(path));
@@ -30,7 +29,6 @@ function textWithFolderPaths(text: string, paths: string[]): string {
   return text.endsWith("\n") ? text + suffix : `${text}\n${suffix}`;
 }
 
-/** HTML keeps arbitrary files together with text across VibeGrid windows. */
 export async function copyMessage(
   text: string,
   attachments: Attachment[] = [],
@@ -38,8 +36,6 @@ export async function copyMessage(
   const files: CopiedFile[] = [];
   const folderPaths: string[] = [];
   for (const attachment of attachments) {
-    // A folder has no bytes to copy, and asking for them fails the whole copy.
-    // The path is the reference, so it goes in the copied text instead.
     if (isAttachmentFolder(attachment)) {
       const path = attachment.path?.trim();
       if (path) folderPaths.push(path);
@@ -109,7 +105,6 @@ export async function copyMessage(
   await navigator.clipboard.write([new ClipboardItem(formats)]);
 }
 
-/** Only embedded bytes are accepted; clipboard HTML cannot request local paths. */
 export function messageFilesFromClipboard(
   clipboard: Pick<DataTransfer, "getData">,
 ): File[] | null {
@@ -170,32 +165,15 @@ export async function copyText(text: string): Promise<void> {
   }
 }
 
-/**
- * True when the clipboard text is a file reference rather than prose, so a
- * file-manager copy is not mistaken for a text paste.
- *
- * A file manager that also publishes plain text publishes the path as a
- * `file://` URI, so that is the only shape treated as a reference. Anything
- * else — including a URL from "copy image" in a browser — is a text paste.
- */
 export function isFileReferenceText(text: string): boolean {
   return text.trim().toLowerCase().startsWith("file:");
 }
 
 export type NativeClipboardPaste = {
   files: Attachment[];
-  /** Set when the clipboard held more copies than one turn can carry. */
   warning?: string;
 };
 
-/**
- * Attachments for copied paths, filling a turn's quota with whatever the
- * filesystem actually accepts, plus how many paths it took to get there.
- *
- * A path that was moved or deleted yields no attachment, so paths are taken a
- * batch at a time until the quota is met. Counting them before converting would
- * drop a good file that sat behind an unreadable one.
- */
 async function attachmentsFromClipboardPaths(paths: string[]) {
   const files: Attachment[] = [];
   let consumed = 0;
@@ -210,14 +188,6 @@ async function attachmentsFromClipboardPaths(paths: string[]) {
   return { files, consumed };
 }
 
-/**
- * Attachments for a paste the webview reported without a single file.
- *
- * `text` is what the webview saw on the clipboard. Copies made in a file
- * manager and screenshots reach us only through the native clipboard, so try
- * paths before image bytes; an image is only worth reading when the paste
- * carried no text at all.
- */
 export async function nativeClipboardAttachments(
   text: string,
 ): Promise<NativeClipboardPaste> {
@@ -244,32 +214,18 @@ export async function nativeClipboardAttachments(
     return { files: await attachmentsFromFiles([await readClipboardImage()]) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    // An empty clipboard is a no-op. A real read failure still surfaces.
     if (reason === "The clipboard does not contain an image.") return { files: [] };
     throw error;
   }
 }
 
-/**
- * Paths for files copied in a file manager, empty when the clipboard holds
- * none. Rejects when the clipboard cannot be read, so a failure reaches the
- * composer instead of looking like an empty clipboard.
- *
- * Invokes the command directly rather than through `fs.clipboardFilePaths`:
- * that module pulls in the dialog plugin, which nothing here needs.
- */
 export async function readClipboardFilePaths(): Promise<string[]> {
   const paths = await invoke<string[]>("clipboard_file_paths");
   return Array.isArray(paths) ? paths.filter((path) => path.trim()) : [];
 }
 
-/**
- * An image held by the native clipboard, as a `File`.
- *
- * A webview's paste event carries text only, so images copied by a screenshot
- * tool never reach `clipboardData.files`. Throws with a message worth showing
- * when the clipboard has no readable image.
- */
+// EXTERNAL(WebView): Webview paste events carry text only, so images copied by screenshot tools
+// never reach clipboardData.files and must be read via native clipboard APIs.
 export async function readClipboardImage(): Promise<File> {
   let buffer: ArrayBuffer;
   try {

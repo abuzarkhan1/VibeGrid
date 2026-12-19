@@ -1,8 +1,3 @@
-// Pure target resolution for the Design Canvas inspector: maps the current
-// selection to element style targets (text layers resolve to their parent
-// element; a frame selection edits the frame root style) and collects the
-// unique colors used by those targets.
-
 import { parseInlineStyle } from "../model/canvasGestures";
 import {
   findLayer,
@@ -32,10 +27,6 @@ export function parentLayerId(
   return null;
 }
 
-/**
- * Element layers addressed by the selection. Text layers resolve to their
- * parent element because text layers carry no style map of their own.
- */
 export function resolveElementTargets(
   frame: DesignFrame | null,
   selection: CanvasSelection,
@@ -89,7 +80,6 @@ export function inspectorTargets(
   return [];
 }
 
-/** True when the layer's subtree contains at least one text layer. */
 export function targetHasText(frame: DesignFrame, layer: ElementLayer): boolean {
   const stack = [...(layer.children ?? [])];
   const seen = new Set<string>();
@@ -122,18 +112,11 @@ export const COLOR_STYLE_PROPERTIES = [
 ] as const;
 
 export interface SelectionColorEntry {
-  /** Canonical hex string including alpha when translucent. */
   css: string;
   color: Rgba;
-  /** Style properties that use this color (in declaration order). */
   properties: string[];
 }
 
-/**
- * Collects unique colors used by the targets' own style declarations, in
- * first-seen order. Non-color values (gradients, keywords like `inherit`)
- * are ignored.
- */
 export function collectSelectionColors(
   targets: readonly Pick<InspectorTarget, "style">[],
 ): SelectionColorEntry[] {
@@ -156,7 +139,6 @@ export function collectSelectionColors(
   return [...entries.values()];
 }
 
-/** Formats a color for a style declaration (hex when opaque, rgba otherwise). */
 export function selectionColorCss(color: Rgba): string {
   return colorToCss(color);
 }

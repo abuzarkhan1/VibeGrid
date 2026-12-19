@@ -198,7 +198,6 @@ function SkillList({
   );
 }
 
-/** Shared starter-skill form for the composer picker and Settings. */
 export function CreateSkillForm({
   query,
   cwd,

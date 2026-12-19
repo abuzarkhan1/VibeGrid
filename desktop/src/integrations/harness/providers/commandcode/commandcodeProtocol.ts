@@ -1,11 +1,3 @@
-/**
- * CommandCode's identity over the shared ACP protocol.
- *
- * This used to be a re-export shim over `kimiProtocol`, which coupled the two
- * providers: a Kimi parsing bug was a CommandCode parsing bug, and neither had
- * a test. Both now sit on `core/acpProtocol` independently, so the coupling is
- * gone and a shared fix lands once.
- */
 import type { AgentModel } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import {
@@ -48,12 +40,10 @@ export function commandcodePromptBlocks(
   return acpPromptBlocks(...args);
 }
 
-/** Start ACP in the selected project directory. */
 export function commandcodeSpawnCwd(binary: string, fallback: string): string {
   return acpSpawnCwd(binary, fallback);
 }
 
-/** Use only modes the agent advertises; approvals are also enforced by the client. */
 export function commandcodeModeId(
   runtimeMode: RuntimeMode,
   planning = false,

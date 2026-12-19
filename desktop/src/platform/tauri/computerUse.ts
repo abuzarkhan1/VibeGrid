@@ -52,14 +52,11 @@ export type ComputerUseActionInput =
   | { kind: "text"; value: string }
   | { kind: "key"; value: string }
   | { kind: "scroll"; deltaX: number; deltaY: number }
-  /** A control an inspection returned, so the app performs the action itself. */
   | { kind: "element"; id: number }
   | { kind: "element_text"; id: number; value: string };
 
-/** How an action reaches the app: without moving focus, or by raising the window. */
 export type ComputerUseDelivery = "background" | "foreground";
 
-/** One addressable control an inspection returned. */
 export type ComputerUseUiElement = {
   id: number;
   role: string;

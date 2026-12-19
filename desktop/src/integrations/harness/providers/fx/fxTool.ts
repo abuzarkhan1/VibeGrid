@@ -1,32 +1,19 @@
 import type { ToolPreview } from "../../../../features/sessions/model/session";
 
-/**
- * fx tool metadata recovery.
- *
- * Unlike every other ACP harness we speak to, fx sends no `rawInput`, no
- * `locations` and no `diff` content on `tool_call` / `tool_call_update`. All we
- * get is a gerund title ("Reading"), a kind, a status, and — once the call
- * completes — a free-text result blob. Everything the transcript needs (path,
- * query, command) has to be mined back out of that text.
- *
- * The shapes below are taken from `fx acp` 0.0.5 wire captures.
- */
+// EXTERNAL(fx CLI): fx acp omits rawInput, locations, and diff fields on
+// tool_call/tool_call_update, sending only a gerund title, kind, status, and a free-text result
+// blob.
 
 export type FxToolInfo = {
   title?: string;
-  /** Overrides fx's reported kind when it mislabels the call. */
   kind?: string;
   preview?: ToolPreview;
   detail?: string;
-  /**
-   * True once we have understood the call. The generic ACP extraction must not
-   * run afterwards: on a shell call it happily mistakes `command_result.cwd`
-   * for a read target and relabels `echo hi` as "Read /tmp/project".
-   */
+  // EXTERNAL(fx CLI): fx extends ACP shell calls with command_result.cwd, which generic ACP
+  // extraction misidentifies as a read target if allowed to run after fx resolution.
   resolved: boolean;
 };
 
-/** fx labels calls with a gerund; the transcript wants the plain verb. */
 const VERBS: Record<string, string> = {
   listing: "List",
   reading: "Read",
@@ -106,10 +93,8 @@ export function fxToolInfo(
 
   const listing = listingResult(text);
   if (listing) {
-    // fx reports a directory listing as kind "read", which the shared title
-    // builder renders as "Read .". Report it as a plain call with no preview:
-    // the transcript only builds a file chip for "Read"/"Find" labels anyway,
-    // so a read-shaped preview would buy nothing but the wrong label.
+    // EXTERNAL(fx CLI): fx reports directory listings with ACP kind "read", which would render
+    // as a file read unless handled separately.
     return {
       title: `List ${listing.path}`,
       kind: "other",
@@ -136,7 +121,6 @@ export function fxToolInfo(
   };
 }
 
-/** `exit_code=0\n<stdout>\nhi\n</stdout>\n` */
 function shellOutput(text: string | undefined): string | undefined {
   if (!text) return undefined;
   const out = section(text, "stdout");
@@ -145,7 +129,6 @@ function shellOutput(text: string | undefined): string | undefined {
   return joined.trim() ? joined.trim() : undefined;
 }
 
-/** fx extends ACP with a `command_result` object on shell calls. */
 function commandResult(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,
@@ -163,7 +146,6 @@ function commandResult(
   return { command, output: suffix ? suffix.trim() : undefined };
 }
 
-/** `[grep] 2 matches for export\n - app.ts:1: …` */
 function grepResult(
   text: string | undefined,
 ): { query: string; body?: string } | null {
@@ -176,7 +158,6 @@ function grepResult(
   return { query, body: body || undefined };
 }
 
-/** `<path>notes.txt</path>\n<content>\n1\thello\n</content>` */
 function readResult(
   text: string | undefined,
 ): { path: string; startLine?: number; body?: string } | null {
@@ -192,7 +173,6 @@ function readResult(
   };
 }
 
-/** `.:\n- notes.txt\n` — a directory listing keyed by its header line. */
 function listingResult(text: string | undefined): { path: string } | null {
   if (!text) return null;
   const match = /^(\S.*?):\s*$/m.exec(text);
@@ -201,7 +181,6 @@ function listingResult(text: string | undefined): { path: string } | null {
   return { path: match[1].trim() };
 }
 
-/** `wrote out.txt (4 bytes)` / `edited app.ts (41 bytes)` */
 function writeResult(
   text: string | undefined,
 ): { verb: string; path: string } | null {
@@ -223,7 +202,6 @@ function writeResult(
   return { verb: label, path: match[2] };
 }
 
-/** fx nests result text as `content[].content.text`. */
 function resultText(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,

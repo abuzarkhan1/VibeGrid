@@ -16,7 +16,6 @@ export type JiraIssue = {
   title: string;
   url: string;
   state: string;
-  /** Jira status category: `new`, `indeterminate` or `done`. */
   stateType: string;
   updatedAt: string;
   labels: { name: string; color: string }[];
@@ -67,7 +66,6 @@ export type JiraStatus = {
 const PROJECT_IDS_KEY = "vibegrid.jiraHiddenProjects";
 export const JIRA_CHANGE_EVENT = "vibegrid:jira-change";
 
-// Keyed by issue key (ENG-42): the REST paths and browse URLs both take it.
 const detailsByKey = new Map<string, JiraIssueDetails>();
 const threadByKey = new Map<string, JiraIssueThread>();
 const threadInflight = new Map<string, Promise<JiraIssueThread>>();
@@ -113,7 +111,6 @@ export function listJiraProjects(): Promise<JiraProject[]> {
   return invoke<JiraProject[]>("jira_list_projects");
 }
 
-/** `null` means do not filter by project. `[]` means every known project is hidden. */
 export function jiraProjectIdsForFetch(
   projects: readonly JiraProject[],
   hiddenIds: readonly string[],
@@ -218,7 +215,6 @@ export function saveHiddenJiraProjectIds(ids: string[]) {
   try {
     localStorage.setItem(PROJECT_IDS_KEY, JSON.stringify(ids));
   } catch {
-    // private mode / quota
   }
   notifyJiraChange();
 }

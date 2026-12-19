@@ -1,8 +1,3 @@
-// Selection model and layer-tree helpers for the Design Canvas editor.
-//
-// A selection is either frames on the page or layers inside one active frame.
-// All helpers are pure so hit rules can be unit tested without a DOM.
-
 import type {
   CanvasPage,
   DesignFrame,
@@ -94,15 +89,12 @@ export function selectFrames(
   };
 }
 
-/** Element tags that can never contain child layers. */
 export const CANVAS_VOID_TAGS = new Set(["br", "hr", "col", "img", "input"]);
 
-/** Whether a layer is an inline SVG: one leaf on the canvas, its inner nodes not selectable. */
 export function isInlineSvgLayer(layer: DesignLayer | undefined): boolean {
   return layer?.type === "element" && layer.tag.toLowerCase() === "svg";
 }
 
-/** Whether new layers can be placed inside this layer (not text, void or an inline SVG). */
 export function layerHoldsLayers(layer: DesignLayer | undefined): boolean {
   return (
     layer?.type === "element" &&
@@ -111,7 +103,6 @@ export function layerHoldsLayers(layer: DesignLayer | undefined): boolean {
   );
 }
 
-/** Element children visible to the editor: an inline SVG is one leaf layer. */
 export function layerSelectionChildren(layer: DesignLayer | undefined): string[] {
   if (!layer || layer.type !== "element" || isInlineSvgLayer(layer)) return [];
   return layer.children ?? [];
@@ -126,12 +117,6 @@ interface SelectionLayerIndex {
 
 const selectionIndexCache = new WeakMap<DesignLayerTree, SelectionLayerIndex>();
 
-/**
- * The frame's layers as the editor selects them: an inline SVG is indexed
- * as a leaf and its inner nodes are left out, so hit tests, the layers panel,
- * drops, Enter and Tab never reach them. Copies, history, exports and the
- * renderer still read the frame's full tree, so the SVG travels whole.
- */
 export function selectionLayerIndex(tree: DesignLayerTree): SelectionLayerIndex {
   const cached = selectionIndexCache.get(tree);
   if (cached) return cached;
@@ -159,15 +144,10 @@ export function selectionLayerIndex(tree: DesignLayerTree): SelectionLayerIndex 
   return index;
 }
 
-/** Whether `layerId` is a layer the editor can select (not an inner SVG shape). */
 export function isSelectionLayer(tree: DesignLayerTree, layerId: string): boolean {
   return selectionLayerIndex(tree).nodes.has(layerId);
 }
 
-/**
- * The layer a click, comment or context menu acts on: an inner node of an
- * inline SVG resolves to its SVG layer, since the SVG is one leaf layer.
- */
 export function resolveSelectionLayerId(
   tree: DesignLayerTree,
   layerId: string,
@@ -204,9 +184,7 @@ export function findLayer(
 
 export interface LayerLocation {
   parentId: string | null;
-  /** Position inside the parent's children (or the tree roots). */
   index: number;
-  /** Sibling that follows this layer, or null at the end. */
   beforeId: string | null;
   siblings: string[];
 }
@@ -241,7 +219,6 @@ export function layerLocation(
   };
 }
 
-/** Ancestor layer ids from the root down to the layer's direct parent. */
 export function layerAncestors(
   tree: DesignLayerTree,
   layerId: string,
@@ -262,11 +239,6 @@ export function layerDepth(tree: DesignLayerTree, layerId: string): number {
   return layerAncestors(tree, layerId).length;
 }
 
-/**
- * Every id in the layer's subtree, starting with the layer itself. Walks the
- * full tree so an inline SVG travels with its inner shapes for copy, undo
- * and drag operations.
- */
 export function layerSubtreeIds(
   tree: DesignLayerTree,
   layerId: string,
@@ -295,7 +267,6 @@ export interface ExtractedLayerSubtree {
   beforeId: string | null;
 }
 
-/** Copies one layer and its descendants out of `tree` (for undo/clipboard). */
 export function extractLayerSubtree(
   tree: DesignLayerTree,
   layerId: string,
@@ -344,7 +315,6 @@ export function layerLabel(layer: DesignLayer): string {
   return tag;
 }
 
-/** True when an element layer carries the `hidden` attribute. */
 export function isLayerHidden(layer: DesignLayer): boolean {
   return (
     layer.type === "element" &&
@@ -353,7 +323,6 @@ export function isLayerHidden(layer: DesignLayer): boolean {
   );
 }
 
-/** Topmost frame whose bounds contain `point`; hidden frames are skipped. */
 export function hitFrameAt(
   frames: readonly DesignFrame[],
   point: { x: number; y: number },
@@ -373,7 +342,6 @@ export function hitFrameAt(
   return null;
 }
 
-/** Ids of visible frames whose bounds intersect `rect`. */
 export function framesIntersecting(
   frames: readonly DesignFrame[],
   rect: { x: number; y: number; width: number; height: number },
@@ -395,7 +363,6 @@ export function framesIntersecting(
     .map((frame) => frame.id);
 }
 
-/** Drops ids that no longer exist on the page or in the active frame. */
 export function pruneSelection(
   selection: CanvasSelection,
   page: CanvasPage | undefined,
@@ -421,7 +388,6 @@ export function pruneSelection(
   return { frameIds, layerIds, activeFrameId };
 }
 
-/** Removes ids whose ancestor is also in `layerIds`. */
 export function topmostLayerIds(
   tree: DesignLayerTree,
   layerIds: readonly string[],

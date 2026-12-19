@@ -49,8 +49,6 @@ it("renders a color dot instead of trying to load a project directory as an imag
 it("uses the project's saved color", () => {
   appearance.customColors[projectKey(path)] = "#ff0000";
   render();
-  // happy-dom keeps an inline hex value as written, where a browser
-  // normalizes it; both mean the saved colour reached the dot.
   expect(["#ff0000", "rgb(255, 0, 0)"]).toContain(
     container.querySelector<HTMLElement>("[data-project-dot]")?.style
       .backgroundColor,

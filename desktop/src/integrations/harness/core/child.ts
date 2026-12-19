@@ -9,8 +9,6 @@ import { loadKeepResponsive } from "../../../features/settings/model/keepRespons
 import { loadClaudeArtifacts } from "../../../features/providers/model/claudeArtifacts";
 import type { HarnessId } from "../../../features/sessions/model/session";
 
-/** Process I/O is supplied by the desktop or a headless host. Provider
- * protocols never need to know which process owns their children. */
 export interface ChildBackend {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   listen<T>(
@@ -31,7 +29,6 @@ export function hasHeadlessChildBackend(): boolean {
   return backend !== undefined;
 }
 
-/** Provider-owned transcript files are read on the machine running the child. */
 export function readHarnessTextFile(path: string): Promise<string> {
   return invoke<string>(backend ? "harness_read_text_file" : "read_text_file", {
     path,
@@ -59,8 +56,6 @@ export function copyVibeCodexThreads(
   });
 }
 
-/** Copy a native Claude or Codex conversation into another account's home,
- * so that account resumes the same provider session id. */
 export function transferProviderSession(
   provider: "claude" | "codex",
   fromAccountId: string | undefined,
@@ -102,8 +97,6 @@ function listen<T>(
 }
 
 type LinePayload = { sessionId: string; line: string };
-// The desktop batches a frame's stdout lines and SSE events into one event;
-// the remote host still sends them one at a time.
 type LinesPayload = LinePayload | { sessionId: string; lines: string[] };
 type ExitPayload = { sessionId: string; code: number | null; pid?: number };
 type SsePayload =
@@ -122,9 +115,6 @@ const stderrHandlers = new Map<string, LineHandler>();
 const sseHandlers = new Map<string, SseHandler>();
 const sseEndHandlers = new Map<string, SseEndHandler>();
 const sseBuffer = new Map<string, string[]>();
-// Output is broadcast to every window. Only ids this window spawned or opened
-// may buffer while unwatched; anything else would be held until the bridge
-// is torn down, since nothing here ever watches or unwatches it.
 const ownedChildren = new Set<string>();
 const ownedSse = new Set<string>();
 const livePid = new Map<string, number>();
@@ -133,7 +123,6 @@ const pendingExit = new Map<
   Array<{ code: number | null; pid: number }>
 >();
 
-/** True when this exit belongs to the child we currently have spawned. */
 export function isCurrentChildExit(
   expectedPid: number | undefined,
   exitedPid: number | undefined,
@@ -184,7 +173,6 @@ function ensureBridge() {
         const { sessionId } = payload;
         const lines = "lines" in payload ? payload.lines : [payload.line];
         for (const line of lines) {
-          // A handler may detach mid-batch; later lines follow the old path.
           const handler = lineHandlers.get(sessionId);
           if (handler) handler(line);
           else if (ownedChildren.has(sessionId)) {
@@ -353,7 +341,6 @@ export function unwatchSse(sessionId: string) {
   ownedSse.delete(sessionId);
 }
 
-/** Named provider profile a child runs under; `default` is the CLI's own login. */
 export type HarnessAccount = { provider: HarnessId; id: string };
 
 export async function spawnChild(
@@ -364,7 +351,6 @@ export async function spawnChild(
   account?: HarnessAccount,
   binaryProvider?: ConfigurableBinaryProvider,
   codexStore?: "mono",
-  /** `devin acp` only: start with an approval rule for every edit. */
   devinAskEdits?: boolean,
 ): Promise<void> {
   livePid.delete(sessionId);
@@ -602,7 +588,6 @@ export function inspectHarnessBinary(
   });
 }
 
-/** Runs the CLI's own self-update against the binary VibeGrid uses. */
 export async function updateHarnessCli(
   provider: ConfigurableBinaryProvider,
 ): Promise<void> {
@@ -636,11 +621,6 @@ export function execChild(
   });
 }
 
-/**
- * Resolve any harness's binary in one call — the terminal fleet launcher
- * needs the path of whichever harness the user picked. Resolved `args` are
- * host-protocol flags (ACP) and are NOT for interactive TTY launches.
- */
 export function resolveHarnessBinaryFor(
   provider: HarnessId,
   binaryPath?: string | null,

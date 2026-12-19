@@ -6,10 +6,6 @@ type Pending = {
   reject: (error: Error) => void;
 };
 
-/**
- * JSONL request/response multiplexer for `pi --mode rpc` and the identical
- * `omp --mode rpc`. Agent events and extension UI frames go to `onFrame`.
- */
 export class PiRpc {
   private nextId = 1;
   private readonly pending = new Map<string, Pending>();

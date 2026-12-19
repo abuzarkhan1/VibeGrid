@@ -37,8 +37,6 @@ fn desktop_operator_access_restores_only_from_submitted_user_messages() {
 
 #[test]
 fn saved_turn_metrics_reload_with_the_same_revision() {
-    // Without exact float parsing these reload one ULP away, and the next
-    // save reports the conversation as changed in another window.
     let store = Store::open_vibegrid(Path::new(":memory:")).unwrap();
     let id = store.create("codex", "/project").unwrap().id;
     let blocks = [95.12525746447635, 99.55200675204587, 98.15813953488373]
@@ -135,7 +133,6 @@ fn indexed_mono(store: &mut Store, turns: usize) -> (i64, String, Vec<Value>) {
         .execute("INSERT INTO mono_transcripts VALUES(?1)", [&original])
         .unwrap();
     store.shared_store_blocks(id, &blocks).unwrap();
-    // As a newly opened store would: no window or revision chosen yet.
     store.shared.as_ref().unwrap().windows.borrow_mut().clear();
     store
         .shared
@@ -181,7 +178,6 @@ fn a_long_indexed_mono_opens_on_its_newest_turns_and_pages_older_ones() {
     assert_eq!(all.rows, blocks::project(&blocks[..30]).unwrap());
     assert_eq!(all.before, None);
 
-    // The window stays put once rows are numbered from it.
     let mut grown = Transcript {
         rows: window.rows.clone(),
     };
@@ -212,7 +208,6 @@ fn window_saves_never_rewrite_or_drop_turns_before_it() {
     let before = older(&store);
     assert_eq!(before.len(), 20, "turns 0-9 sit before the window");
 
-    // Rewriting the window's first message re-sequences the window only.
     let mut window = store.load(id).unwrap();
     window.rows[0].text = "Edited question".into();
     store.write_rows(id, 0, &window.rows[..1]).unwrap();
@@ -239,7 +234,6 @@ fn window_saves_never_rewrite_or_drop_turns_before_it() {
         )
         .unwrap();
     assert_eq!(turns, 25);
-    // A store opened after the insertion still sees all 25 turns in order.
     store.shared.as_ref().unwrap().windows.borrow_mut().clear();
     let page = store
         .load_before(id, store.history_before(id).unwrap().unwrap(), true)
@@ -690,7 +684,6 @@ fn concurrent_queue_changes_are_preserved_and_transaction_is_rolled_back() {
         )
         .unwrap();
     assert_eq!(raw, queued);
-    // The failed save releases its transaction and permits a fresh load/save.
     let mut fresh = store.follow_ups(id).unwrap();
     fresh.revision += 1;
     store.save_follow_ups(id, &fresh).unwrap();
@@ -1235,8 +1228,6 @@ fn desktop_steers_restore_the_original_turn_without_needing_model_metadata() {
 }
 #[test]
 fn a_steer_with_an_earlier_turns_start_still_joins_the_running_turn() {
-    // Saved by a receipt keyed to the wrong row: the steer carried a start
-    // from before it was sent, and reopening split it from its turn.
     let turns = project_turns(&[
         json!({"id":"old","role":"user","text":"merge it","sentAt":500,"startedAt":500}),
         json!({"id":"done","role":"assistant","text":"Merged"}),

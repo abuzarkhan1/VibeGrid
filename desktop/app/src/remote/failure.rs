@@ -1,36 +1,18 @@
-//! Why a host request failed, and what can be done about it.
-//!
-//! A remote host is reached through a tunnel or a forwarded port, so a failure
-//! is rarely about the host itself: a proxy or an edge network can answer before
-//! the host ever sees the request. Cloudflare, in particular, serves a challenge
-//! page with a 403 (or a 429/503 under load) and a `cf-ray` header, which looks
-//! exactly like a host rejection to a caller that only reads the status code.
-//!
-//! Every failure is therefore classified once, here, into a category that names
-//! what happened and whether a retry can plausibly help. The RPC client retries
-//! only the edge category, with a short bounded backoff, and turns everything
-//! else into the message the user sees. Nothing here touches the network.
-
 use std::time::Duration;
 
-/// Edge answers that a retry resolves are retried this many times in total.
 pub const EDGE_RETRY_ATTEMPTS: u32 = 3;
 
-/// The subset of response headers that identifies an edge block. Missing
-/// headers are `None`; an empty string counts as absent.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EdgeHeaders {
-    /// Cloudflare's `cf-mitigated`, set to `challenge` on an interstitial.
+    // EXTERNAL(Cloudflare): Cloudflare interstitial challenge responses set the `cf-mitigated`
+    // header to `challenge`.
     pub mitigated: Option<String>,
-    /// Every Cloudflare response carries one, challenge pages included.
     pub ray: Option<String>,
-    /// `server: cloudflare` on responses that came through their network.
     pub server: Option<String>,
 }
 
 impl EdgeHeaders {
     pub fn new(mitigated: Option<&str>, ray: Option<&str>, server: Option<&str>) -> Self {
-        // An empty header is what a proxy without the field sends, not evidence.
         let keep = |value: Option<&str>| {
             value
                 .map(str::trim)
@@ -55,30 +37,17 @@ impl EdgeHeaders {
     }
 }
 
-/// One request's outcome, as the user should understand it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RemoteFailure {
-    /// The forwarding listener or the tunnel is gone.
     Unreachable,
-    /// An edge network (Cloudflare) answered instead of the host. Retryable:
-    /// the challenge is usually per-request, and the host is fine.
-    EdgeBlocked {
-        status: u16,
-        /// Cloudflare's own request id, quoted so support can trace it.
-        ray: Option<String>,
-    },
-    /// The host, or the edge in front of it, rejected the credential.
+    EdgeBlocked { status: u16, ray: Option<String> },
     Unauthorized { status: u16 },
-    /// The host asked for a slower pace.
     RateLimited { retry_after: Option<Duration> },
-    /// The host answered with an error of its own.
     Host { status: u16, message: String },
-    /// The response was not the JSON envelope the protocol defines.
     Malformed,
 }
 
 impl RemoteFailure {
-    /// Whether the RPC client may send the same request again unchanged.
     pub fn retryable(&self) -> bool {
         match self {
             Self::EdgeBlocked { .. } | Self::RateLimited { .. } => true,
@@ -87,8 +56,6 @@ impl RemoteFailure {
             }
         }
     }
-    /// The one-line message the user sees. Each category reads differently so
-    /// "the edge blocked us" is never reported as "the host is down".
     pub fn message(&self) -> String {
         match self {
             Self::Unreachable => {
@@ -123,9 +90,9 @@ impl RemoteFailure {
     }
 }
 
-/// The body markers an edge interstitial carries. `Attention Required` is the
-/// 403 page, `Just a moment` the JS challenge, and `cf-error-details` the
-/// origin-side error page; the host itself never sends any of them.
+// EXTERNAL(Cloudflare): Cloudflare returns specific HTML body markers (`Attention Required` on
+// 403, `Just a moment` on JS challenges, `cf-error-details` on origin errors) that distinguish
+// edge blocks from host errors.
 const EDGE_BODY_MARKERS: [&str; 4] = [
     "attention required",
     "just a moment",
@@ -133,8 +100,6 @@ const EDGE_BODY_MARKERS: [&str; 4] = [
     "cf-chl-",
 ];
 
-/// Classify one response. `body` is read as text for the markers only; a JSON
-/// envelope from the host classifies as a host failure, never as an edge block.
 pub fn classify(status: u16, headers: &EdgeHeaders, body: &str) -> Option<RemoteFailure> {
     if (200..300).contains(&status) {
         return None;
@@ -143,8 +108,6 @@ pub fn classify(status: u16, headers: &EdgeHeaders, body: &str) -> Option<Remote
     let marker = EDGE_BODY_MARKERS
         .iter()
         .any(|needle| lowered.contains(needle));
-    // A 403/429/503 is only an edge block when something says an edge is there:
-    // a challenge marker, a Cloudflare header, or Cloudflare's own page.
     let edge_status = matches!(status, 403 | 429 | 503);
     if edge_status && (marker || headers.challenge()) {
         return Some(RemoteFailure::EdgeBlocked {
@@ -162,7 +125,6 @@ pub fn classify(status: u16, headers: &EdgeHeaders, body: &str) -> Option<Remote
     }
 }
 
-/// The host's own error string, when it sent one, so the message stays useful.
 fn host_message(body: &str) -> String {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
         if let Some(error) = value.get("error").and_then(|error| error.as_str()) {
@@ -172,9 +134,6 @@ fn host_message(body: &str) -> String {
     String::new()
 }
 
-/// How long to wait before the `attempt`-th retry (1-based). Short and bounded:
-/// an edge challenge is either resolved on the next request or not at all, and
-/// the user is waiting on a UI action, not a background job.
 pub fn edge_backoff(attempt: u32) -> Duration {
     match attempt {
         0 | 1 => Duration::from_millis(250),
@@ -183,12 +142,8 @@ pub fn edge_backoff(attempt: u32) -> Duration {
     }
 }
 
-/// Parse `Retry-After`, seconds or an HTTP date. Only the seconds form is
-/// honoured; a date says nothing useful to a request that is about to be
-/// retried or abandoned.
 pub fn host_retry_after(value: Option<&str>) -> Option<Duration> {
     let seconds = value?.trim().parse::<u64>().ok()?;
-    // A host that asks for minutes would block the UI; cap the wait.
     Some(Duration::from_secs(seconds.min(30)))
 }
 
@@ -222,7 +177,6 @@ mod tests {
 
     #[test]
     fn the_challenge_page_is_recognised_without_headers() {
-        // A proxy may strip headers; Cloudflare's own page still says what it is.
         let failure = classify(
             403,
             &EdgeHeaders::default(),

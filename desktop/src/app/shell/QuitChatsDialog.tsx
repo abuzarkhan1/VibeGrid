@@ -1,9 +1,3 @@
-// FILE: QuitChatsDialog.tsx
-// Purpose: The quit confirmation: which chats are still running, and whether
-//          they should resume (send Continue) when VibeGrid reopens. Replaces
-//          the native count-only dialog; Rust still owns the quit stages.
-// Layer: App shell UI
-
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LAYER } from "../../shared/lib/layers";
@@ -38,8 +32,6 @@ export function QuitChatsDialog({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [request.id]);
 
-  // The choice persists on toggle (like the reference), so every exit path —
-  // Escape included — leaves the preference as the user last set it.
   function setResumeAndSave(next: boolean) {
     setResume(next);
     saveResumeAfterQuit(next);

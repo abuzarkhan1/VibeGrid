@@ -1,6 +1,3 @@
-//! The fixed script injected into a pane to fill one saved login. It reads
-//! nothing from the page, never submits, and only touches the top document.
-
 pub fn payload(origin: &str, username: &str, password: &str) -> String {
     let payload = serde_json::json!({ "origin": origin, "u": username, "p": password }).to_string();
     payload

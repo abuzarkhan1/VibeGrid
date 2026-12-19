@@ -1,5 +1,3 @@
-//! Authenticated loopback transport. App windows own execution; callers never
-//! receive arbitrary Tauri command access or direct database write access.
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -22,9 +20,6 @@ const APP_TURN_INACTIVE: &str = "VibeGrid app access is inactive. Use /operator 
 const DEFAULT_HEADLESS_TIMEOUT_SECS: u64 = 3600;
 const MAX_HEADLESS_TIMEOUT_SECS: u64 = 86_400;
 const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(35);
-/// Upper bound on concurrent loopback handlers. Requests beyond this wait for
-/// a slot (backpressure) instead of being dropped; each request gets its own
-/// thread so long `wait` calls cannot starve new callers.
 const MAX_CONTROL_CONNECTIONS: usize = 64;
 
 #[derive(Clone)]
@@ -32,17 +27,11 @@ struct Grant {
     window: String,
     session: String,
     cwd: String,
-    /// Canonical allowed workspace root (project root or assigned worktree).
     root: PathBuf,
-    /// Explicitly configured additional folders, canonicalized.
     extra_roots: Vec<PathBuf>,
     token: String,
 }
 
-/// A scoped credential for one headless orchestration run. It is bound to a
-/// single run, a validated workspace root (project root or registered
-/// worktree) plus configured additional folders, and an explicit allowlist of
-/// orchestration actions. Removing it from `Inner.headless` revokes it.
 #[derive(Clone, Debug)]
 struct HeadlessGrant {
     run_id: String,
@@ -50,12 +39,7 @@ struct HeadlessGrant {
     extra_roots: Vec<PathBuf>,
     actions: Vec<String>,
     token: String,
-    /// Window hosting the run: the creating window for a new grant or the
-    /// lead's window for an attached grant. Required so requests are never
-    /// broadcast to unrelated windows and replies come from a known host.
     host: Option<String>,
-    /// True when this credential was attached to an existing window-bound
-    /// lead run (as opposed to created as its own run).
     attached: bool,
     created_at: Instant,
     expires_at: Instant,
@@ -111,9 +95,6 @@ pub struct HeadlessRevoke {
     pub released_sessions: Vec<String>,
 }
 
-/// Structured transport failure so the CLI can map errors to its documented
-/// exit-code table. Existing window-bound behavior keeps its error text and
-/// only gains additive `code`/`exitCode` fields.
 #[derive(Debug, Clone)]
 struct ControlError {
     message: String,
@@ -188,10 +169,7 @@ fn headless_boundaries(grant: &HeadlessGrant) -> Vec<String> {
 }
 
 struct Pending {
-    /// Owner key: the window label for window grants, or `headless:<run_id>`
-    /// for headless grants (so revocation can release the run's requests).
     window: String,
-    /// The window allowed to answer this request. Always a real window label.
     reply_window: String,
     reply: mpsc::Sender<Value>,
 }
@@ -212,8 +190,6 @@ pub(crate) struct Inner {
     active: HashMap<String, ActiveTurn>,
 }
 impl Inner {
-    /// Remove expired headless grants and all state owned by them. Returns the
-    /// worker session IDs that must be stopped by the caller.
     fn prune_expired_headless(&mut self, now: Instant) -> Vec<String> {
         let expired: Vec<String> = self
             .headless
@@ -228,10 +204,6 @@ impl Inner {
         released
     }
 
-    /// Revoke a headless run's grant/token and release every worker, scratch
-    /// scope and pending request owned by that run. Returns the worker
-    /// session IDs that were released. The run's own lead session (which may
-    /// be an existing app session when attached) is never returned here.
     fn close_headless(&mut self, run_id: &str) -> Vec<String> {
         let mut workers: Vec<String> = self
             .workers
@@ -279,8 +251,6 @@ impl Inner {
             false
         }
     }
-    // Provider processes can stay alive between turns, so install the token
-    // before their first spawn. request_grant still requires an opted-in turn.
     fn prepare_app_grant(
         &mut self,
         session: &str,
@@ -387,7 +357,6 @@ fn paths_overlap(a: &str, b: &str) -> bool {
     a == b || a.starts_with(&format!("{b}/")) || b.starts_with(&format!("{a}/"))
 }
 
-/** Windows paths compare case-insensitively; POSIX paths must retain case. */
 fn comparison_path(path: &Path) -> String {
     let value = path.to_string_lossy().replace('\\', "/");
     let value = if cfg!(windows) {
@@ -446,9 +415,6 @@ fn same_path_key(a: &Path, b: &Path) -> bool {
     comparison_path(a) == comparison_path(b)
 }
 
-/// Canonical allowed workspace root: the project root or a registered
-/// worktree of that repository. Non-Git folders are accepted as their own
-/// project root so shared-workspace runs keep working.
 fn validate_workspace_root(value: &Path) -> Result<PathBuf, String> {
     let canonical = canonical_directory(value, "Workspace path")?;
     if let Ok(trees) = crate::worktrees::list(&canonical) {
@@ -492,8 +458,6 @@ fn resolve_additional_roots(values: Option<Vec<String>>) -> Result<Vec<PathBuf>,
         .collect()
 }
 
-/// A caller may repeat folders the grant already allows, but can never widen
-/// the workspace by naming a new folder while attaching a worker.
 fn ensure_requested_roots_allowed(
     workspace: &Path,
     allowed_extra: &[PathBuf],
@@ -546,7 +510,6 @@ fn resolve_write_path(value: &str) -> Result<PathBuf, String> {
     let mut existing = path;
     let mut missing = Vec::new();
     while !existing.exists() {
-        // A dangling symlink cannot be treated as a new ordinary file.
         if std::fs::symlink_metadata(existing).is_ok() {
             return Err("Reported write path contains a dangling symlink".into());
         }
@@ -734,9 +697,7 @@ pub(crate) struct Event {
 #[derive(Clone, Debug)]
 pub(crate) struct RoutedEvent {
     pub(crate) event: Event,
-    /// Window label to deliver to. `None` broadcasts to the headless host.
     pub(crate) window: Option<String>,
-    /// Set when the caller authenticated with a headless run credential.
     pub(crate) headless_run_id: Option<String>,
 }
 
@@ -749,8 +710,6 @@ struct Delivery {
     pending_key: String,
 }
 
-/// Compare fixed-length credentials without short-circuiting on the first
-/// mismatched byte. The length check only reveals the token length.
 fn tokens_equal(left: &str, right: &str) -> bool {
     let left = left.as_bytes();
     let right = right.as_bytes();
@@ -850,8 +809,6 @@ fn headless_delivery(
         routed: RoutedEvent {
             event: Event {
                 id: id.to_string(),
-                // The app's orchestrator listens on the control namespace; the
-                // headless boundary is enforced here by the scoped grant.
                 namespace: "control".into(),
                 session_id: grant.run_id.clone(),
                 request_id: request.request_id.clone(),
@@ -927,9 +884,6 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
     let sweep_app = app.clone();
     let sweep_inner = inner.clone();
     std::thread::spawn(move || {
-        // One thread per connection up to a bounded limit. Long `wait`
-        // requests must not starve new callers, and when the limit is reached
-        // the accept loop waits for a slot instead of dropping connections.
         let slots: Arc<(Mutex<usize>, std::sync::Condvar)> =
             Arc::new((Mutex::new(0), std::sync::Condvar::new()));
         for stream in listener.incoming().flatten() {
@@ -967,7 +921,6 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
             }
         }
     });
-    // Expire headless credentials even when no requests arrive.
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(15));
         let released = {
@@ -1531,8 +1484,6 @@ pub fn control_enable(
     }) {
         return Err("This checkout already has an orchestrator in another session".into());
     }
-    // A lead may return to ordinary chat without respawning its provider.
-    // Keep its app token installed but unusable until a later opted-in turn.
     inner.prepare_app_grant(&session_id, window.label(), &cwd, &root, &extra_roots);
     inner.grants.insert(
         session_id.clone(),
@@ -1642,8 +1593,6 @@ fn create_worker_scratch() -> Result<PathBuf, String> {
 
 #[cfg(test)]
 fn configure_worker_scratch(cmd: &mut Command, path: &Path) {
-    // Native temp-file helpers and shell mktemp use the same private scope
-    // that is named in the worker's assignment prompt.
     cmd.env("TMPDIR", path).env("TMP", path).env("TEMP", path);
 }
 
@@ -1711,8 +1660,6 @@ pub fn configure_child(app: &AppHandle, session_id: &str, cmd: &mut Command) {
     };
 }
 
-/// Remove inherited VibeGrid credentials (including a CI headless token from
-/// the app's own environment) before installing the child's scoped ones.
 fn scrub_inherited_credentials(cmd: &mut Command) {
     for (key, _) in std::env::vars_os() {
         if let Some(name) = key.to_str() {
@@ -1824,10 +1771,6 @@ fn resolve_scope(root: &Path, value: &str) -> Result<String, String> {
     Ok(comparison_path(&existing))
 }
 
-/// Resolve reported writes as well as scopes: aliases and symlinks must not
-/// turn a private scratch directory into an exemption for another worker's files.
-/// When `root` is given the resolved path must stay inside that workspace root
-/// or one of the explicitly configured `additionalRoots`.
 #[tauri::command]
 pub fn control_write_path(
     path: String,
@@ -2304,14 +2247,12 @@ mod tests {
             resolve_write_path_in_roots(&inside.to_string_lossy(), Some(&root_str), None).unwrap(),
             canonical_path(&root).unwrap().join("src/new.ts")
         );
-        // Traversal is rejected even when it would resolve back inside.
         let traversal = format!("{root_str}/../outside/secret.txt");
         assert!(
             resolve_write_path_in_roots(&traversal, Some(&root_str), None)
                 .unwrap_err()
                 .contains("..")
         );
-        // Absolute paths outside the root are rejected.
         let outside_file = outside.join("secret.txt");
         assert!(resolve_write_path_in_roots(
             &outside_file.to_string_lossy(),
@@ -2320,7 +2261,6 @@ mod tests {
         )
         .unwrap_err()
         .contains("outside the allowed workspace root"));
-        // Explicitly configured additional folders are allowed, others are not.
         let scratch_file = scratch.join("helper.py");
         assert!(resolve_write_path_in_roots(
             &scratch_file.to_string_lossy(),
@@ -2335,7 +2275,6 @@ mod tests {
             Some(&extras)
         )
         .is_ok());
-        // Symlink escapes are resolved and rejected.
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
@@ -2347,7 +2286,6 @@ mod tests {
             );
             assert!(resolve_scope(&root, "link/secret.txt").is_err());
         }
-        // Workspace roots reject traversal and non-root paths.
         assert!(validate_workspace_root(&root.join("..").join("repo")).is_err());
         assert!(validate_workspace_root(&root.join("missing")).is_err());
         std::fs::remove_dir_all(&base).unwrap();
@@ -2385,7 +2323,6 @@ mod tests {
             ],
         );
 
-        // Only the project root or a registered worktree may be an orchestration root.
         assert_eq!(
             validate_workspace_root(&root).unwrap(),
             canonical_path(&root).unwrap()
@@ -2401,8 +2338,6 @@ mod tests {
             .unwrap_err()
             .contains("project root or a registered worktree"));
 
-        // Workers may use the lead checkout or a managed worktree, never an
-        // external worktree, another repo, or a symlink escape.
         let tree_a_canonical = canonical_path(&tree_a).unwrap();
         let tree_b_canonical = canonical_path(&tree_b).unwrap();
         assert_eq!(
@@ -2452,7 +2387,6 @@ mod tests {
             .worker_roots
             .insert("worker-b".into(), vec![tree_b_canonical.clone()]);
 
-        // Lead stays inside its checkout; workers stay in their assigned worktree.
         authorize_turn_inner(&mut inner, "main", "lead", &root_canonical, false).unwrap();
         authorize_turn_inner(&mut inner, "main", "worker-a", &tree_a_canonical, false).unwrap();
         authorize_turn_inner(&mut inner, "main", "worker-b", &tree_b_canonical, false).unwrap();
@@ -2470,8 +2404,6 @@ mod tests {
             "{lead_escape}"
         );
 
-        // Ordinary sessions cannot start inside the controlled checkout or
-        // any managed worktree of that project.
         let controlled_root =
             authorize_turn_inner(&mut inner, "main", "ordinary", &root_canonical, false)
                 .unwrap_err();
@@ -2490,7 +2422,6 @@ mod tests {
         assert!(inner.active.contains_key("ordinary"));
         assert!(!inner.active["worker-a"].app_allowed);
 
-        // Other windows cannot drive this run's lead or workers.
         let other_window =
             authorize_turn_inner(&mut inner, "other", "lead", &root_canonical, false).unwrap_err();
         assert!(
@@ -2546,7 +2477,6 @@ mod tests {
         assert_eq!(grant.remaining_seconds(now), 60);
         assert_eq!(grant.remaining_seconds(now + Duration::from_secs(60)), 0);
 
-        // Run IDs are unique and validated.
         let duplicate = create_headless_grant(
             &mut inner,
             Some("run-1".into()),
@@ -2581,8 +2511,6 @@ mod tests {
         assert!(generated.run_id.starts_with("headless-"));
         assert_eq!(generated.actions, vec!["list", "get"]);
 
-        // Workspace boundaries match control_enable: project root or managed
-        // worktree only, never a subdirectory or external worktree.
         let root_str = root.to_string_lossy().into_owned();
         let subdir = create_headless_grant(
             &mut inner,
@@ -2645,7 +2573,6 @@ mod tests {
         .unwrap();
         assert_eq!(managed_tree.workspace, canonical_path(&tree_a).unwrap());
 
-        // Only orchestration actions may be granted; empty sets are rejected.
         for actions in [
             vec!["shell".to_string()],
             vec!["notes.write".to_string()],
@@ -2729,7 +2656,6 @@ mod tests {
         );
         assert_eq!(delivery.pending_key, "headless:run-scoped");
 
-        // A grant without a host window can never fall back to broadcast.
         let unhosted = create_headless_grant(
             &mut inner,
             Some("run-unhosted".into()),
@@ -2754,7 +2680,6 @@ mod tests {
         );
         assert!(inner.close_headless("run-unhosted").is_empty());
 
-        // The run's own harness can use the headless token on control too.
         let via_control =
             resolve_delivery(&inner, &request("control", &token, "get"), "id-2").unwrap();
         assert_eq!(
@@ -2763,7 +2688,6 @@ mod tests {
         );
         assert_eq!(via_control.routed.window.as_deref(), Some("main"));
 
-        // Action allowlist is enforced.
         let forbidden =
             resolve_delivery(&inner, &request("headless", &token, "delegate"), "id-3").unwrap_err();
         assert_eq!(forbidden.code, CODE_FORBIDDEN);
@@ -2775,7 +2699,6 @@ mod tests {
         );
         assert!(forbidden.into_response().get("exitCode").is_some());
 
-        // Arbitrary commands and app actions are rejected.
         for action in ["shell", "notes.write", "app.notes.read", "delegate --shell"] {
             let error =
                 resolve_delivery(&inner, &request("headless", &token, action), "id-4").unwrap_err();
@@ -2787,8 +2710,6 @@ mod tests {
             );
         }
 
-        // Namespaces are isolated: headless tokens cannot reach app access and
-        // window control tokens cannot reach the headless namespace.
         let app = resolve_delivery(&inner, &request("app", &token, "list"), "id-5").unwrap_err();
         assert_eq!(app.code, CODE_UNAUTHORIZED);
         let window_token =
@@ -2802,7 +2723,6 @@ mod tests {
             resolve_delivery(&inner, &request("headless2", &token, "list"), "id-8").unwrap_err();
         assert_eq!(unknown_namespace.code, CODE_VALIDATION);
 
-        // Window control behavior is unchanged.
         let lead =
             resolve_delivery(&inner, &request("control", "lead-token", "list"), "id-9").unwrap();
         assert_eq!(lead.routed.event.namespace, "control");
@@ -2810,11 +2730,9 @@ mod tests {
         assert_eq!(lead.routed.window.as_deref(), Some("main"));
         assert!(lead.routed.headless_run_id.is_none());
 
-        // Revocation removes the credential immediately.
         assert!(inner.close_headless("run-scoped").is_empty());
         assert!(resolve_delivery(&inner, &request("headless", &token, "list"), "id-10").is_err());
         assert!(resolve_delivery(&inner, &request("control", &token, "list"), "id-11").is_err());
-        // The lead grant survives revoking a headless grant with the same run id.
         assert!(inner.grants.contains_key("lead"));
 
         std::fs::remove_dir_all(&base).unwrap();
@@ -2878,8 +2796,6 @@ mod tests {
             },
         );
 
-        // Workers stay inside the project, its managed worktrees or the
-        // grant's explicitly configured additional folders.
         let scratch_one =
             attach_headless_worker_inner(&mut inner, "run-1", "worker-1", None, None, now).unwrap();
         assert!(scratch_one.is_absolute());
@@ -2920,8 +2836,6 @@ mod tests {
             now,
         )
         .unwrap();
-        // Repeating a configured additional folder is allowed, but a caller
-        // cannot widen the worker workspace with a new folder.
         let repeated_extra = attach_headless_worker_inner(
             &mut inner,
             "run-1",
@@ -2982,7 +2896,6 @@ mod tests {
         )
         .is_err());
 
-        // A pending headless request is released with an auth error on revoke.
         let (reply, response) = mpsc::channel();
         inner.pending.insert(
             "pending-headless".into(),
@@ -3023,10 +2936,8 @@ mod tests {
         assert_eq!(revoked["code"], "unauthorized");
         assert_eq!(revoked["exitCode"], 4);
         assert!(other_response.try_recv().is_err());
-        // The lead grant survives revoking a headless grant for the same run id.
         assert!(inner.grants.contains_key("lead"));
 
-        // Expiry prunes grants and workers without leaking state.
         create_headless_grant(
             &mut inner,
             Some("run-short".into()),
@@ -3047,7 +2958,6 @@ mod tests {
         assert!(!inner.worker_roots.contains_key("worker-short"));
         assert!(!inner.scratch.contains_key("worker-short"));
         assert!(inner.headless.contains_key("run-2"));
-        // Expired workers are rejected.
         let expired_error = attach_headless_worker_inner(
             &mut inner,
             "run-short",
@@ -3059,7 +2969,6 @@ mod tests {
         .unwrap_err();
         assert!(expired_error.contains("No headless run"), "{expired_error}");
 
-        // Child environments expose the scoped credential and private scratch.
         let env = child_environment(&inner, "127.0.0.1:9", "run-2");
         let token = inner.headless["run-2"].token.clone();
         assert!(env.contains(&("VIBEGRID_CONTROL_ENDPOINT".into(), "127.0.0.1:9".into())));
@@ -3153,7 +3062,6 @@ mod tests {
             })
         };
 
-        // Auth failure never reaches the host.
         let unauthorized = test_support::send_raw(
             &host.endpoint,
             request("wrong", "headless", "list", json!({})),
@@ -3163,7 +3071,6 @@ mod tests {
         assert_eq!(unauthorized["exitCode"], 4);
         assert!(events.lock().unwrap().is_empty());
 
-        // Malformed requests are validation errors.
         let malformed = test_support::send_raw(&host.endpoint, json!({"token": token}));
         assert_eq!(malformed["ok"], false);
         assert_eq!(malformed["code"], "validation");
@@ -3175,7 +3082,6 @@ mod tests {
         assert_eq!(bad_input["code"], "validation");
         assert_eq!(bad_input["exitCode"], 2);
 
-        // Arbitrary commands and app actions are rejected before dispatch.
         for action in ["shell", "notes.write", "app_notes_write"] {
             let response = test_support::send_raw(
                 &host.endpoint,
@@ -3187,7 +3093,6 @@ mod tests {
         }
         assert!(events.lock().unwrap().is_empty());
 
-        // Allowed orchestration actions dispatch to the headless host.
         let ok = test_support::send_raw(
             &host.endpoint,
             request(&token, "headless", "list", json!({})),
@@ -3214,7 +3119,6 @@ mod tests {
         );
         assert_eq!(test_support::counts(&inner).4, 0);
 
-        // A narrower action allowlist rejects other orchestration actions.
         let readonly = test_support::create_headless(
             &inner,
             Some("run-readonly"),
@@ -3232,7 +3136,6 @@ mod tests {
         assert!(denied["error"].as_str().unwrap().contains("not allowed"));
         assert_eq!(events.lock().unwrap().len(), 1);
 
-        // finish succeeds and revokes the headless credential and its workers.
         let finished = test_support::send_raw(
             &host.endpoint,
             request(&token, "headless", "finish", json!({})),
@@ -3255,7 +3158,6 @@ mod tests {
         assert_eq!(after_finish["code"], "unauthorized");
         assert_eq!(after_finish["exitCode"], 4);
 
-        // Expiry during a request prunes the grant and releases its worker.
         let short = test_support::create_headless(
             &inner,
             Some("run-short"),
@@ -3282,7 +3184,6 @@ mod tests {
             (1, 0, 0, 0, 0)
         );
 
-        // A host that never replies times out and leaves no pending request.
         let silent_inner = test_support::new_inner();
         let silent = test_support::create_headless(
             &silent_inner,
@@ -3306,8 +3207,6 @@ mod tests {
         assert_eq!(timeout["exitCode"], 3);
         assert_eq!(test_support::counts(&silent_inner).4, 0);
 
-        // Attached grants route to the lead's window; revoking them keeps the
-        // lead grant, while closing the window revokes attached headless runs.
         let lead_inner = test_support::new_inner();
         let root_canonical = canonical_path(&root).unwrap();
         test_support::insert_lead(
@@ -3359,7 +3258,6 @@ mod tests {
             None
         )
         .is_err());
-        // Closing the window releases attached headless grants and workers.
         let attached_again = test_support::attach_headless(
             &lead_inner,
             "lead-run",
@@ -3386,7 +3284,6 @@ mod tests {
                 == false
         );
 
-        // Loopback peer check accepts only 127.0.0.1 / ::1.
         assert!(peer_is_loopback(Some("127.0.0.1:1234".parse().unwrap())));
         assert!(peer_is_loopback(Some("[::1]:1234".parse().unwrap())));
         assert!(!peer_is_loopback(Some(
@@ -3395,7 +3292,6 @@ mod tests {
         assert!(!peer_is_loopback(Some("0.0.0.0:1234".parse().unwrap())));
         assert!(!peer_is_loopback(None));
 
-        // Headless workspaces reserve the checkout for the run and its workers.
         let reserve_inner = test_support::new_inner();
         test_support::create_headless(
             &reserve_inner,

@@ -1,12 +1,3 @@
-// JSX / TSX import: converts a pasted React component snippet into plain HTML
-// with inline styles so it can pass through the same sanitizing importer
-// (`canvas_put_frame` / `import_html`) as HTML. The parser is dependency-free
-// and only evaluates static JSX: elements, fragments, string/number
-// expressions, `style={{ ... }}` objects and Tailwind utility classes
-// (including the arbitrary-value utilities emitted by `exportCanvasCode`).
-// Dynamic expressions, spread attributes and custom components are reported
-// as warnings rather than guessed at.
-
 export const JSX_IMPORT_MAX_BYTES = 192 * 1024;
 
 export class CanvasJsxImportError extends Error {
@@ -96,7 +87,6 @@ const BOOLEAN_ATTRIBUTES = new Set([
   "nomodule",
 ]);
 
-// React-only props that never reach the DOM.
 const REACT_ONLY_PROPS = new Set([
   "key",
   "ref",
@@ -106,7 +96,6 @@ const REACT_ONLY_PROPS = new Set([
   "suppressContentEditableWarning",
 ]);
 
-// React DOM prop aliases (lowercase HTML attribute names).
 const REACT_ATTR_ALIASES: Record<string, string> = {
   className: "class",
   htmlFor: "for",
@@ -149,7 +138,6 @@ const REACT_ATTR_ALIASES: Record<string, string> = {
   radioGroup: "radiogroup",
 };
 
-// SVG attributes whose camelCase spelling is part of the SVG spec.
 const SVG_CAMEL_ATTRIBUTES = new Set([
   "viewBox",
   "preserveAspectRatio",
@@ -616,11 +604,6 @@ function arbitraryPrefixDeclarations(
   return handler ? handler(value) : null;
 }
 
-/**
- * Expands a single Tailwind utility class into CSS declarations. Returns null
- * when the class is not a recognised utility (it is then kept as a plain class
- * name for any user-supplied CSS to match).
- */
 export function tailwindDeclarations(token: string): Array<[string, string]> | null {
   if (!token) return null;
   const fixed = FIXED_CLASSES[token];
@@ -1205,7 +1188,7 @@ class JsxParser {
   }
 
   private parseElement(parentSvg: boolean): JsxNode | null {
-    this.pos += 1; // `<`
+    this.pos += 1;
     if (this.source[this.pos] === ">") {
       this.pos += 1;
       const children = this.parseChildren("", parentSvg);
@@ -1305,8 +1288,6 @@ class JsxParser {
     this.droppedExpressions += 1;
     return null;
   }
-
-  // ----- serialization -----
 
   serialize(nodes: JsxNode[]): string {
     return nodes.map((node) => this.serializeNode(node)).join("");
@@ -1478,12 +1459,6 @@ function classesReferencedInCss(css: string | undefined): Set<string> {
   return classes;
 }
 
-/**
- * Converts a JSX/TSX component snippet into HTML with inline styles. Class
- * names referenced by the optional stylesheet are kept without an "unmapped"
- * warning because the sanitizing importer resolves them later.
- * Throws `CanvasJsxImportError` when no JSX element can be parsed.
- */
 export function convertJsxToHtml(
   source: string,
   css?: string,

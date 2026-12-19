@@ -26,11 +26,6 @@ import { FLEET_MEMORY_NOTICE_PANES } from "../model/fleetTypes";
 import { PaneCountSelector } from "./PaneCountSelector";
 import { usePaneSectionReveal } from "./usePaneSectionReveal";
 
-/**
- * The Agents launch page: pick an installed harness, a pane count, and an
- * access posture, then run the selected agent in each terminal pane.
- */
-
 export type FleetLaunchRequest = {
   harnessId: HarnessId;
   paneCount: number;
@@ -96,8 +91,6 @@ function AgentsContent({
   cwd,
   onLaunchFleet,
 }: Pick<Props, "cwd" | "onLaunchFleet">) {
-  // The snapshot is a version token: subscribing re-renders on probe results,
-  // while the per-harness reads below go through isHarnessAvailable.
   const availabilityVersion = useSyncExternalStore(
     subscribeHarnessAvailability,
     getHarnessAvailabilitySnapshot,
@@ -110,16 +103,10 @@ function AgentsContent({
 
   const [selected, setSelected] = useState<HarnessId | null>(null);
   const [count, setCount] = useState(4);
-  // The switch reads the selected harness's sticky mode; before a pick it
-  // follows a fixed harness so the hook keeps a stable subscription.
-  const toggleAutonomous = useFleetAutonomous(selected ?? "claude");
+  const toggleAutonomous = useFleetAutonomous(selected);
   const panesReady = usePaneSectionReveal(selected !== null);
-  // Orca rule: the launch stays gated until the picker has revealed, so the
-  // click always launches the posture the user actually sees.
   const revealPending = selected !== null && !panesReady;
 
-  // A harness that disappears between renders (uninstalled while open)
-  // must not stay selected.
   useEffect(() => {
     if (selected && !isHarnessAvailable(selected)) setSelected(null);
   }, [availabilityVersion, selected]);
@@ -314,7 +301,6 @@ function HarnessCard({
       </button>
     );
   }
-  // A div, not a disabled button: the hint text inside must stay selectable.
   return (
     <div
       title={harnessUnavailableHint(harnessId)}

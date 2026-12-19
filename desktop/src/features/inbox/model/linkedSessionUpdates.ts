@@ -10,7 +10,6 @@ export type LinkedWorkItemTarget = {
 export type LinkedSessionUpdate = {
   sessionId: string;
   item: GithubWorkItem;
-  /** The last local turn or acknowledged remote snapshot, whichever is newer. */
   since: number;
   updatedAt: number;
 };
@@ -33,7 +32,6 @@ export function linkedWorkItemTargets(
   return [...targets].map(([key, item]) => ({ key, item }));
 }
 
-/** Sessions whose GitHub item changed after the last local turn/read snapshot. */
 export function linkedSessionUpdates(
   sessions: readonly SessionSummary[],
   workItems: ReadonlyMap<string, GithubWorkItem>,

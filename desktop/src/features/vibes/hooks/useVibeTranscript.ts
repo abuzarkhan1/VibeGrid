@@ -7,7 +7,6 @@ import {
 import { findTranscriptBlocks } from "../../sessions/model/transcriptFind";
 import type { Session } from "../../sessions/model/session";
 
-/** History belongs to the viewer, never to the live session's writable tail. */
 export function useVibeTranscript(session: Session, enabled: boolean) {
   const [history, setHistory] = useState<MonoTranscriptPage | null>(null);
   const request = useRef(0);

@@ -1,11 +1,3 @@
-//! WebMCP page tools for a browser pane.
-//!
-//! A page registers tools through the injected shim, which posts to the
-//! `vibegridWebMcp` message handler — a dedicated native channel, never Tauri
-//! IPC. This host keeps the per-pane state (validated list, consent switch,
-//! pending calls), answers `browser_webmcp_list`/`browser_webmcp_call` for the
-//! agent, and feeds the pane chrome's Page tools section.
-
 use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
@@ -20,9 +12,7 @@ use vibegrid_app::webmcp::PageMessage;
 use vibegrid_app::webmcp::{self, PaneTools};
 
 pub const EVENT: &str = "vibegrid://browser-webmcp";
-/// The shim answers synchronously, so this only covers a wedged main thread.
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(2);
-/// The page's own timeout fires first; this grace lets that answer win.
 const TIMEOUT_GRACE: Duration = Duration::from_millis(750);
 
 #[derive(Default)]
@@ -39,12 +29,8 @@ impl WebMcpHost {
         f(panes.entry(pane.to_string()).or_default())
     }
 
-    /// One message from the pane's shim. Returns the new list payload when the
-    /// list changed, so the channel can refresh the pane chrome.
     #[cfg(any(target_os = "macos", test))]
     pub fn message(&self, pane: &str, origin: &str, text: &str) -> Option<Value> {
-        // An oversized report is the page's own doing and the user should see
-        // it; anything else on this channel that does not parse is noise.
         if text.len() > webmcp::MAX_MESSAGE_BYTES {
             self.with(pane, |state| {
                 state.record_error("The page sent a page-tool message over the 160 KiB limit.");
@@ -57,7 +43,6 @@ impl WebMcpHost {
                 Some(self.list(pane))
             }
             PageMessage::Result { call_id, answer } => {
-                // A page's answer becomes the model's input; the core caps it.
                 let answer = answer.and_then(webmcp::sane_result);
                 self.resolve(pane, call_id, answer);
                 None
@@ -122,8 +107,6 @@ fn now_ms() -> u64 {
         .unwrap_or_default()
 }
 
-/// The script that starts one page tool call. It answers synchronously with
-/// whether the bridge exists; the result arrives on the message channel.
 fn invoke_script(call_id: u64, name: &str, arguments: &Value, timeout_ms: u64) -> String {
     let name = serde_json::to_string(name).unwrap_or_else(|_| "\"\"".to_string());
     let args = serde_json::to_string(arguments).unwrap_or_else(|_| "{}".to_string());
@@ -136,8 +119,6 @@ fn invoke_script(call_id: u64, name: &str, arguments: &Value, timeout_ms: u64) -
     )
 }
 
-/// The agent-facing call. Runs inside the pane's serial lock and the registry's
-/// epoch guard, so a takeover or a closed pane cancels it like any other tool.
 pub fn call_tool(app: &AppHandle, pane: &str, args: &Value) -> Result<Value, String> {
     let name = args
         .get("name")
@@ -173,7 +154,6 @@ pub fn call_tool(app: &AppHandle, pane: &str, args: &Value) -> Result<Value, Str
         Ok(Ok(value)) => Ok(json!({ "ok": true, "result": value, "untrusted": true })),
         Ok(Err(message)) => Err(message),
         Err(_) => {
-            // The page's own timeout should have answered; this is the backstop.
             host.cancel(pane, call_id, "The page did not answer in time.");
             app.state::<BrowserWebviews>()
                 .eval(
@@ -188,8 +168,6 @@ pub fn call_tool(app: &AppHandle, pane: &str, args: &Value) -> Result<Value, Str
     }
 }
 
-/// What the pane chrome shows: refresh from the live document first, so a
-/// re-enabled or reloaded page reports its current tools.
 pub fn page_tools(app: &AppHandle, pane: &str) -> Value {
     let host = app.state::<WebMcpHost>();
     let origin = super::current_url(app, pane).unwrap_or_default();
@@ -244,8 +222,6 @@ mod channel {
         struct MessageHandler;
         unsafe impl NSObjectProtocol for MessageHandler {}
         unsafe impl WKScriptMessageHandler for MessageHandler {
-            // A page will register and answer on this channel; the origin is
-            // the webview's own URL, never a value the page chose.
             #[unsafe(method(userContentController:didReceiveScriptMessage:))]
             unsafe fn captured(&self, _: &WKUserContentController, message: &WKScriptMessage) {
                 let body = unsafe { message.body() };
@@ -271,8 +247,6 @@ mod channel {
         }
     );
 
-    /// Add the page-tool handler to a live pane's webview, like the capture
-    /// handler: the shim itself ships through the builder's init script.
     pub fn register(webview: &tauri::Webview, app: &AppHandle, pane: &str) {
         let app = app.clone();
         let pane = pane.to_string();
@@ -304,7 +278,6 @@ mod channel {
                 ProtocolObject::from_ref(&*handler),
                 &NSString::from_str(vibegrid_app::webmcp::HANDLER_NAME),
             );
-            // The controller retains the handler for the webview's lifetime.
             std::mem::forget(handler);
         }
     }
@@ -343,7 +316,6 @@ mod tests {
         assert_eq!(payload["origin"], "https://example.com");
         assert_eq!(payload["tools"][0]["name"], "lookup");
         assert_eq!(payload["untrusted"], true);
-        // Off until the user turns page tools on for this pane.
         assert_eq!(payload["enabled"], false);
     }
 

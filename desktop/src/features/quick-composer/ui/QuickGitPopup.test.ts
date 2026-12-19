@@ -127,7 +127,6 @@ it.each(["workspace", "base"] as const)(
 
     git.available = true;
     git.settled = true;
-    // Same request: no close/reopen to recover the initially empty cache.
     await act(async () => root.render(createElement(Harness)));
     await act(async () =>
       button(kind === "workspace" ? "New worktree" : "origin/develop").click(),

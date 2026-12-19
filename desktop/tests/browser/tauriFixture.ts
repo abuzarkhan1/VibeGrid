@@ -5,7 +5,6 @@ import {
 } from "../../node_modules/@tauri-apps/api/core";
 export * from "../../node_modules/@tauri-apps/api/core";
 
-/** Release-only fixture routing; the installed app never includes this module. */
 export function invoke<T>(
   command: string,
   args?: InvokeArgs,

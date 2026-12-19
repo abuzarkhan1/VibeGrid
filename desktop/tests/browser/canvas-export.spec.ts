@@ -122,14 +122,12 @@ test("exports a frame as PNG at a custom size and persists export rows", async (
     "Frame · Landing · 240×180",
   );
   await expect(page.locator("[data-export-row]")).toHaveCount(1);
-  // New rows default to 2x with the @2x suffix.
   await expect(page.locator('[data-export-dimensions="0"]')).toHaveText(
     "480×360 px",
   );
   await expect(page.locator('[data-export-row-field="format"]')).toHaveValue("png");
   await expect(page.locator('[data-export-row-field="size"]')).toHaveValue("2x");
 
-  // Invalid and zero sizes show a local error and do not persist anything.
   const size = page.locator('[data-export-row-field="size"]');
   await size.fill("abc");
   await size.press("Enter");
@@ -148,8 +146,6 @@ test("exports a frame as PNG at a custom size and persists export rows", async (
   expect(await callsOf(page, "canvas_layout")).toHaveLength(0);
   await expect(size).toHaveValue("2x");
 
-  // A valid size updates the dimensions, keeps the suffix in step and
-  // persists the row through layout.
   await size.fill("1");
   await size.press("Enter");
   await expect(page.locator('[data-export-dimensions="0"]')).toHaveText(
@@ -174,7 +170,6 @@ test("exports a frame as PNG at a custom size and persists export rows", async (
     "frame:frame-1": [{ format: "png", size: "2x", suffix: "@2x" }],
   });
 
-  // Exporting downloads a PNG with rendered pixels at the scaled size.
   const result = await exportAndSample(page, [
     [60, 60],
     [10, 10],
@@ -191,7 +186,6 @@ test("exports a frame as PNG at a custom size and persists export rows", async (
   );
   await expect(page.locator('[data-export-row-run="0"]')).toHaveText("Export");
 
-  // Presets replace the rows; per-row format, quality and suffix persist.
   await page.locator('[data-export-preset="png-1x-2x"]').click();
   await expect(page.locator("[data-export-row]")).toHaveCount(2);
   await expect(page.locator('[data-export-dimensions="1"]')).toHaveText(
@@ -218,8 +212,6 @@ test("exports a frame as PNG at a custom size and persists export rows", async (
       { format: "jpg", size: "2x", suffix: "@web", quality: "medium" },
     ]);
 
-  // Add and remove rows: the added row picks the first unused size (3x) and
-  // is inserted on top.
   await page.locator("[data-export-add-row]").click();
   await expect(page.locator("[data-export-row]")).toHaveCount(3);
   await expect(
@@ -228,7 +220,6 @@ test("exports a frame as PNG at a custom size and persists export rows", async (
   await page.locator('[data-export-row-remove="0"]').click();
   await expect(page.locator("[data-export-row]")).toHaveCount(2);
 
-  // Escape closes the dialog; reopening restores the persisted rows.
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-canvas-export-dialog]")).toHaveCount(0);
   await openExportDialog(page);
@@ -240,8 +231,6 @@ test("exports a frame as PNG at a custom size and persists export rows", async (
     page.locator('[data-export-row="1"] [data-export-row-field="suffix"]'),
   ).toHaveValue("@web");
 
-  // Layer-scoped export crops the output to the selected layer and stores its
-  // rows under a layer key.
   await page.locator("[data-export-done]").click();
   await page.locator('[data-canvas-layer-row="title"]').click();
   await openExportDialog(page);
@@ -280,7 +269,6 @@ test("accepts width, height and shorter-side size expressions", async ({ page })
       "frame:frame-1": [{ format: "png", size: "512w", suffix: "@512w" }],
     });
 
-  // Arrow keys step widths by whole pixels.
   await size.focus();
   await page.keyboard.press("ArrowDown");
   await expect(size).toHaveValue("511w");
@@ -288,7 +276,6 @@ test("accepts width, height and shorter-side size expressions", async ({ page })
     "511×383 px",
   );
 
-  // The size presets menu offers the three groups of sizes.
   await page.locator("[data-export-size-presets]").click();
   await expect(page.locator("[data-export-size-menu]")).toBeVisible();
   await expect(page.locator("[data-export-scale-preset]")).toHaveCount(11);
@@ -310,13 +297,11 @@ test("accepts width, height and shorter-side size expressions", async ({ page })
       "frame:frame-1": [{ format: "png", size: "720p", suffix: "@720p" }],
     });
 
-  // The exported PNG matches the shorter-side size expression.
   const result = await exportAndSample(page, [[10, 10]]);
   expect(result.filename).toBe("Landing@720p.png");
   expect(result.width).toBe(960);
   expect(result.height).toBe(720);
 
-  // PDF rows lock the size at 1x and use their quality level instead.
   await page.locator('[data-export-row-field="format"]').selectOption("pdf");
   await expect(size).toBeDisabled();
   await expect(size).toHaveValue("1x");
@@ -357,8 +342,6 @@ test("exports inline SVG layers inside a frame", async ({ page }) => {
   expect(result.filename).toBe("Icon@2x.png");
   expect(result.width).toBe(240);
   expect(result.height).toBe(240);
-  // The rect fill (#e11d48) renders through the SVG namespace pipeline and
-  // the frame background (#ffffff) fills the rest.
   expect(result.pixels[0]).toEqual([225, 29, 72, 255]);
   expect(result.pixels[1]).toEqual([255, 255, 255, 255]);
 });
@@ -381,7 +364,6 @@ test("copies PNG and React or Tailwind code to the clipboard", async ({
   await page.locator("[data-export-done]").click();
   await expect(page.locator("[data-canvas-export-dialog]")).toHaveCount(0);
 
-  // Inspector copy actions use the backend code generator and the clipboard.
   if ((await page.locator("[data-canvas-inspector]").count()) === 0) {
     await page.locator("[data-canvas-inspector-toggle]").click();
   }
@@ -415,7 +397,6 @@ test("copies PNG and React or Tailwind code to the clipboard", async ({
   expect(readCode).toHaveLength(2);
   expect(readCode[1].args.input.format).toBe("tailwind");
 
-  // Selecting a single layer scopes the code copy to that layer.
   await page.locator('[data-canvas-layer-row="title"]').click();
   await page.locator('[data-inspector-button="export-copy-react"]').click();
   await expect(page.locator("[data-canvas-toast]").last()).toContainText(
@@ -434,7 +415,6 @@ test("copies PNG and React or Tailwind code to the clipboard", async ({
   expect(layerClip).toContain("Fixture title");
   expect(layerClip).not.toContain("Body copy");
 
-  // Copy PNG also works from the inspector's export section.
   await page.locator('[data-inspector-button="export-copy-png"]').click();
   await expect(page.locator("[data-canvas-toast]").last()).toContainText(
     "Copied PNG to clipboard",
@@ -467,9 +447,6 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
   await selectFrameRow(page);
   await openExportDialog(page);
 
-  // PDF exports a vector page: shapes as path operators, text in base-14
-  // fonts with WinAnsi encoding, and no raster page image for plain layers.
-  // High quality renders at 2x.
   await page.locator('[data-export-row-field="format"]').selectOption("pdf");
   await expect(page.locator('[data-export-row-field="quality"]')).toHaveValue(
     "high",
@@ -488,8 +465,9 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
   expect(pdfDownload.suggestedFilename()).toBe("Landing.pdf");
   expect(pdfText.startsWith("%PDF-1.4")).toBe(true);
   expect(pdfText).toContain("/MediaBox [0 0 480 360]");
-  // The fixture inherits each engine's default serif/sans face (Chromium maps
-  // it to Times, WebKit to Helvetica); both resolve to base-14 Type1 fonts.
+  // EXTERNAL(Chromium / WebKit): Chromium maps the default serif/sans face to Times while
+  // WebKit maps it to Helvetica, so PDF base-14 Type1 font assertions must accept either engine
+  // default.
   expect(pdfText).toContain("/Subtype /Type1");
   expect(pdfText).toMatch(
     /\/BaseFont \/(Times-Roman|Helvetica)\b/,
@@ -501,7 +479,6 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
   expect(pdfText).toContain("BT");
   expect(pdfText).toContain("(Fixture title) Tj");
   expect(pdfText).toContain("(Body copy) Tj");
-  // Card background #102030 drawn as a vector rectangle.
   expect(pdfText).toContain("0.063 0.125 0.188 rg");
   expect(pdfText).toContain("re f");
   expect(pdfText).not.toContain("/Subtype /Image");
@@ -511,7 +488,6 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
     "Exported Landing.pdf",
   );
 
-  // Medium quality renders at 1.5x; Low at 1x.
   await page.locator('[data-export-row-field="quality"]').selectOption("medium");
   const mediumPromise = page.waitForEvent("download");
   await page.locator('[data-export-row-run="0"]').click();
@@ -523,8 +499,6 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
   const lowPdf = fs.readFileSync((await (await lowPromise).path()) ?? "");
   expect(lowPdf.toString("latin1")).toContain("/MediaBox [0 0 240 180]");
 
-  // AVIF is feature-detected: engines that can encode it get a real .avif
-  // download, others show the option disabled with an explanation.
   const avifOption = page.locator(
     '[data-export-row-field="format"] option[value="avif"]',
   );
@@ -546,8 +520,6 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
     );
   }
 
-  // Inline SVG content is emitted as vector rectangles, still without a
-  // raster image XObject.
   await page.locator("[data-export-done]").click();
   await page.locator("[data-canvas-viewport]").focus();
   await page.keyboard.press("Escape");
@@ -562,7 +534,6 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
   const svgPdfText = fs.readFileSync(svgPdfPath).toString("latin1");
   expect(svgPdfDownload.suggestedFilename()).toBe("Icon.pdf");
   expect(svgPdfText).toContain("/MediaBox [0 0 240 240]");
-  // Frame background #ffffff and SVG rect fill #e11d48 as vector fills.
   expect(svgPdfText).toContain("1 1 1 rg 0 0 120 120 re f");
   expect(svgPdfText).toContain("0.882 0.114 0.282 rg");
   expect(svgPdfText).not.toContain("/Subtype /Image");
@@ -589,8 +560,6 @@ test("exports the page as one combined PDF in reading order", async ({ page }) =
   expect(pdfText).toContain(
     "/Type /Pages /Kids [3 0 R 5 0 R 7 0 R 9 0 R] /Count 4",
   );
-  // One page per frame, all in the top row ordered left to right; High
-  // quality renders every page at 2x.
   const first = pdfText.indexOf("/MediaBox [0 0 480 360]");
   const second = pdfText.indexOf("/MediaBox [0 0 360 280]");
   const third = pdfText.indexOf("/MediaBox [0 0 240 240]");
@@ -615,7 +584,6 @@ test("encodes raster fallback layers losslessly at high PDF quality", async ({
   await openExportDialog(page);
   await page.locator('[data-export-row-field="format"]').selectOption("pdf");
 
-  // High quality renders at 2x with deflated RGB (lossless) fallback images.
   const highPromise = page.waitForEvent("download");
   await page.locator('[data-export-row-run="0"]').click();
   const highDownload = await highPromise;
@@ -628,7 +596,6 @@ test("encodes raster fallback layers losslessly at high PDF quality", async ({
   expect(highText).toContain("/Filter /FlateDecode");
   expect(highText).not.toContain("/Filter /DCTDecode");
 
-  // Medium and Low quality recompress the fallback as JPEG at 1.5x and 1x.
   await page.locator('[data-export-row-field="quality"]').selectOption("medium");
   const mediumPromise = page.waitForEvent("download");
   await page.locator('[data-export-row-run="0"]').click();

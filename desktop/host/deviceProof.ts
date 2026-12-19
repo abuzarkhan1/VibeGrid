@@ -1,22 +1,7 @@
-// FILE: deviceProof.ts
-// Purpose: Verify that a request came from the device that paired, not from a
-//          copy of its credential. A device key is a P-256 public key the host
-//          stores at pairing; every request carries a signature over the exact
-//          request body, the method, this host's identity and the moment.
-// Layer: host (verification; mirrors app/src/remote/device_key.rs)
-//
-// The signed string is a contract with the desktop. `proofMessage` is tested
-// against the same golden literal as the Rust builder, so a change on either
-// side fails a test instead of failing every request at run time.
-
 import { createHash, createPublicKey, verify } from "node:crypto";
 
-/** Bumped only if the signed string changes shape. */
 export const PROOF_VERSION = "vibegrid-req/v1";
-/** How far a proof's `iat` may be from this host's clock, each way. */
 export const PROOF_WINDOW_SECS = 60;
-/** Dropped proofs are remembered this long: a replay after the window is
- * refused by `iat` anyway, so this only has to outlive the window. */
 const SEEN_TTL_MS = (PROOF_WINDOW_SECS * 2 + 30) * 1_000;
 const MAX_SEEN = 20_000;
 
@@ -29,7 +14,6 @@ export type DevicePublicJwk = {
 
 export type DeviceProof = { iat: number; jti: string; sig: string };
 
-/** The string a device signs and this host rebuilds. */
 export function proofMessage(
   method: string,
   body: string,
@@ -41,14 +25,11 @@ export function proofMessage(
   return `${PROOF_VERSION}\n${method}\n${digest}\n${environmentId}\n${iat}\n${jti}`;
 }
 
-/** RFC 7638 thumbprint: the device's id on this host, not its credential. */
 export function thumbprint(jwk: DevicePublicJwk): string {
   const canonical = `{"crv":"${jwk.crv}","kty":"${jwk.kty}","x":"${jwk.x}","y":"${jwk.y}"}`;
   return createHash("sha256").update(canonical).digest("base64url");
 }
 
-/** Rejects a key this host could not verify later, at the moment it is offered
- * rather than on the first request that needs it. */
 export function validatePublicJwk(value: unknown): DevicePublicJwk {
   if (!value || typeof value !== "object")
     throw new Error("Device key is missing");
@@ -62,21 +43,16 @@ export function validatePublicJwk(value: unknown): DevicePublicJwk {
     if (typeof member !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(member))
       throw new Error(`Device key ${name} is not a P-256 coordinate`);
   }
-  // The curve check is what catches a coordinate that is well-formed base64url
-  // but not on the curve.
   createPublicKey({ key: { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y }, format: "jwk" });
   return { kty: "EC", crv: "P-256", x: jwk.x!, y: jwk.y! };
 }
 
 type Seen = Map<string, number>;
 
-/** Proofs already accepted, so one cannot be replayed inside its window. The
- * window is a minute wide, which bounds how many can be held. */
 export class ProofReplayGuard {
   private seen: Seen = new Map();
   constructor(private readonly max = MAX_SEEN) {}
 
-  /** Records a proof id. False when it was already used. */
   claim(deviceId: string, jti: string, now = Date.now()): boolean {
     this.prune(now);
     const key = `${deviceId}:${jti}`;
@@ -97,7 +73,6 @@ export class ProofReplayGuard {
   }
 }
 
-/** Why a proof was refused, in the words the desktop shows. */
 export function verifyDeviceProof(input: {
   jwk: DevicePublicJwk;
   method: string;
@@ -133,7 +108,6 @@ export function verifyDeviceProof(input: {
   } catch {
     return "This request's signature is not valid.";
   }
-  // `ieee-p1363` is the raw r||s form the P-256 signing side produces.
   const valid =
     signature.length === 64 &&
     verify("sha256", Buffer.from(message), {

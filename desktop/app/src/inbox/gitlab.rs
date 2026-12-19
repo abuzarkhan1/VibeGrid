@@ -1,4 +1,3 @@
-//! Native adapter of the original Tauri Inbox provider. Network parsing and secret-file formats remain identical.
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -332,8 +331,8 @@ fn gitlab_mr_diff_for(
         encode_path_component(repo)
     );
     match gitlab_get_request(config, &path).call() {
-        // Older self-hosted GitLab versions expose /changes but not /diffs.
-        // Match the HTTP status so permission and transport errors still surface.
+        // EXTERNAL(GitLab API): Older self-hosted GitLab versions expose `/changes` instead of
+        // `/diffs` and return HTTP 404 for `/diffs`, so only 404 should trigger the fallback.
         Err(ureq::Error::Status(404, _)) => {
             let path = format!("{}/changes", item_path(repo, "pr", number));
             let response = gitlab_get(config, &path)?;

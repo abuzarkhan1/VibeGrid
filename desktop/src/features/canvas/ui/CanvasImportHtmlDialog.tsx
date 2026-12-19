@@ -1,8 +1,3 @@
-// Import HTML or JSX/TSX (and optional CSS) into a new frame through the same
-// sanitizing importer the agent tool `canvas_put_view` uses. JSX is converted
-// to inline-styled HTML locally before import. Reports dropped rules or
-// elements after import so the user knows what the sanitizer removed.
-
 import { useEffect, useRef, useState } from "react";
 import { X } from "../../../shared/ui/icons";
 import { CanvasJsxImportError, convertJsxToHtml } from "../model/canvasJsxImport";

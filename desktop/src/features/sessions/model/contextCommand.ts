@@ -18,7 +18,6 @@ export const CONTEXT_COMMAND: BuiltinSkill = {
   source: "vibegrid",
 };
 
-/** Match standalone `/context` so mentions like `/context in code` still send normally. */
 export function isContextCommand(text: string): boolean {
   return /^\s*\/context\s*$/i.test(text);
 }
@@ -42,7 +41,6 @@ export type SessionContextSummary = {
   windowLabel: string;
 };
 
-/** Summarize context window occupancy plus cumulative turn token metrics from blocks. */
 export function summarizeSessionContextUsage(input: {
   context?: ContextUsage;
   blocks?: readonly Block[];

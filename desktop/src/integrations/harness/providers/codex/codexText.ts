@@ -90,8 +90,6 @@ function pickTextServiceTier(
   providerAccountId?: string,
 ): string | undefined {
   const value = modelSettings?.serviceTier?.trim();
-  // Ultrafast is account/model-gated: downgrade an unsupported request to
-  // Standard instead of handing the CLI a tier it does not advertise.
   if (value === "ultrafast") {
     const model = modelsFor("codex", providerAccountId).find(
       (entry) => (entry.nativeId ?? entry.id) === modelId,
@@ -106,7 +104,6 @@ export async function stopCodexTextPrompt(): Promise<void> {
   await dropLive();
 }
 
-/** Start the shared Codex app-server in the background so the first prompt is fast. */
 export function warmupCodexText(cwd: string): Promise<void> {
   if (!cwd || cwd === "~") return Promise.resolve();
   const run = turns
@@ -121,7 +118,6 @@ export function warmupCodexText(cwd: string): Promise<void> {
   return run.catch(() => undefined);
 }
 
-/** Codex app-server turn that reuses a warm process, like Cursor text generation. */
 export async function runCodexTextPrompt(
   input: TextPromptInput,
 ): Promise<string> {
@@ -233,8 +229,6 @@ async function ensureLive(input: {
     input.modelSettings,
     input.providerAccountId,
   );
-  // Titles, commit messages, branch names, and PR content must never become
-  // saved Codex conversations. Only resumable side questions opt into storage.
   const ephemeral = input.ephemeral ?? true;
   const requestedThreadId = ephemeral
     ? undefined
@@ -272,8 +266,6 @@ async function ensureLive(input: {
       return started;
     }
     try {
-      // A model switch must not inherit Ultrafast: send Standard explicitly,
-      // or the reopened thread would keep the old tier (VibeGrid's reset).
       const resetServiceTier =
         live.serviceTier === "ultrafast" &&
         live.model !== model &&
@@ -424,7 +416,6 @@ async function openThread(
   requestedThreadId: string | undefined,
   ephemeral: boolean,
   preparedStore?: Awaited<ReturnType<typeof prepareCodexMonoContext>>,
-  /** Send Standard explicitly when resetting a live Ultrafast thread. */
   resetServiceTier?: boolean,
 ): Promise<void> {
   let opened: { thread?: { id?: string } } | undefined;

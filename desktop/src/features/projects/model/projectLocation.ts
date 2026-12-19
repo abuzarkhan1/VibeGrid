@@ -53,7 +53,6 @@ function write(locations: Record<string, StoredProjectLocation>) {
   try {
     localStorage.setItem(KEY, JSON.stringify(locations));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -66,7 +65,6 @@ function remember(
   write(locations);
 }
 
-/** Capture an identity without searching for a moved folder. */
 export async function rememberProjectLocation(path: string): Promise<void> {
   const normalized = normalizeProjectPath(path);
   if (!isLocalProject(normalized)) return;
@@ -75,7 +73,6 @@ export async function rememberProjectLocation(path: string): Promise<void> {
   remember(read(), location);
 }
 
-/** Resolve a missing project among its former siblings and persist the result. */
 export async function synchronizeProjectLocation(
   path: string,
 ): Promise<ProjectLocationSync | null> {
@@ -98,7 +95,6 @@ export async function synchronizeProjectLocation(
   return { ...location, path: resolved, moved };
 }
 
-/** Carry a saved identity over when the project points at a new folder. */
 export function replaceProjectLocation(
   from: string,
   to: string,

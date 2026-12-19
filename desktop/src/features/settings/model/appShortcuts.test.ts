@@ -32,8 +32,6 @@ describe("resolveAppShortcut", () => {
     expect(resolveAppShortcut(key({ key: "i", metaKey: true }))).toBe(
       "App: Toggle Mono",
     );
-    // Shift modifies the chord rather than repeating it: Mod+Shift+I opens the
-    // inbox and must never toggle the mono.
     expect(
       resolveAppShortcut(key({ key: "I", metaKey: true, shiftKey: true })),
     ).not.toBe("App: Toggle Mono");
@@ -52,7 +50,6 @@ describe("resolveAppShortcut", () => {
     expect(
       resolveAppShortcut(key({ key: "e", metaKey: true, shiftKey: true })),
     ).toBe("App: Canvas");
-    // Plain Mod+E must not toggle the Canvas view.
     expect(resolveAppShortcut(key({ key: "e", metaKey: true }))).toBeNull();
   });
 
@@ -91,7 +88,6 @@ describe("resolveAppShortcut", () => {
   });
 
   it("ignores a chord while an IME is composing", () => {
-    // The maintainer's blocker: these used to fire mid-composition.
     for (const chord of [
       { key: "k", metaKey: true },
       { key: "P", metaKey: true, shiftKey: true },

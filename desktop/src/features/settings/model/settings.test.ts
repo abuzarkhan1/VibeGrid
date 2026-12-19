@@ -205,8 +205,6 @@ describe("keybinding overrides", () => {
 
   it("matches real keyboard events whose modifiers are prototype accessors", () => {
     saveKeybindingOverride("App: Search", { shortcut: "Control+Shift+KeyM" });
-    // Browsers define metaKey/ctrlKey/altKey/shiftKey on KeyboardEvent.prototype,
-    // so they are not own properties and must be read, never spread.
     const prototyped = Object.create({
       code: "KeyM",
       metaKey: false,
@@ -246,9 +244,6 @@ describe("keybinding overrides", () => {
   });
 
   it("rejects a shortcut that shadows another command's default", () => {
-    // `App: Go to File` is bound to the platform modifier, so hardcoding
-    // Control here clashes with nothing on macOS and the assertion passes
-    // vacuously.
     const mod = IS_MAC ? "Command" : "Control";
     expect(() =>
       saveKeybindingOverride("App: Search", { shortcut: `${mod}+KeyP` }),

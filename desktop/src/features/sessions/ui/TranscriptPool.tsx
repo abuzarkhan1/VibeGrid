@@ -10,14 +10,7 @@ import { createPortal } from "react-dom";
 import { estimateRetainedBytes } from "../data/sessionCache";
 import { detachedHistoryNodes } from "./useMeasuredHistory";
 
-/** Transcripts kept mounted after their pane closes, so a revisit skips the rebuild. */
 export const TRANSCRIPT_POOL_LIMIT = 4;
-// Each retained node also holds its React fiber and render objects, roughly
-// 1-2 KB together, so the node budget is the pool's real memory ceiling.
-// Four large transcripts need about 50k nodes: at 40k, revisits rebuild and
-// take twice as long. Workspace tabs stay mounted and do not count here;
-// releasing them measured slower and no smaller with real sessions.
-// Sustained pressure reduces only parked entries; visible content stays intact.
 export const TRANSCRIPT_POOL_NODE_LIMIT = 50_000;
 const PRESSURED_NODE_LIMIT = 10_000;
 export const TRANSCRIPT_POOL_DATA_LIMIT = 8 * 1024 * 1024;
@@ -34,21 +27,14 @@ export type TranscriptPoolEntry = {
   retainedBytes: number;
 };
 
-/**
- * Owns one mounted transcript per recently shown session. A pane lends it a
- * host element; the transcript renders into a container that moves between
- * hosts, so switching back to a session reuses its parsed, laid-out DOM
- * instead of mounting every turn and markdown block again.
- */
 export class TranscriptPool {
   private entries = new Map<string, TranscriptPoolEntry>();
   private listeners = new Set<() => void>();
   private snapshot: TranscriptPoolEntry[] = [];
   private pressured = false;
-  // `entries` is kept least-recently-shown first for eviction. The outlet
-  // renders in arrival order instead: reordering would move a transcript's
-  // portal on every switch, and React treats a moved component as newly
-  // placed (StrictMode replays every effect in it).
+  // EXTERNAL(React): Reordering sibling portals in React makes React treat a moved component as
+  // newly placed, causing StrictMode to replay every effect inside the pooled transcript on
+  // every session switch.
   private arrival = new Map<string, number>();
   private nextArrival = 0;
 
@@ -88,8 +74,6 @@ export class TranscriptPool {
   ) {
     const previous = this.entries.get(id);
     const container = previous?.container ?? createContainer();
-    // Attach before the pane's passive effects run, so anything that looks
-    // for the transcript in the pane already finds a revisited one.
     if (element.props.visible === false) container.remove();
     else if (container.parentElement !== host) host.appendChild(container);
     if (
@@ -98,7 +82,6 @@ export class TranscriptPool {
       sameElement(previous.element, element)
     )
       return;
-    // Re-inserting keeps the map in least-recently-shown order.
     this.entries.delete(id);
     this.entries.set(id, {
       id,
@@ -132,7 +115,6 @@ export class TranscriptPool {
       parked.retainedNodes > this.nodeBudget ||
       parked.retainedBytes > this.dataLimit
     ) {
-      // One oversized conversation must not evict all the inexpensive ones.
       this.entries.delete(id);
     } else this.entries.set(id, parked);
     this.trim();
@@ -176,7 +158,6 @@ export class TranscriptPool {
   }
 }
 
-/** Bounded traversal, including text nodes; no layout or serialized DOM copy. */
 function countNodes(container: HTMLElement, limit: number): number {
   const walker = document.createTreeWalker(container);
   let count = 0;
@@ -209,7 +190,6 @@ function createContainer() {
   return node;
 }
 
-/** Renders every pooled transcript into its current container. */
 export const TranscriptPoolOutlet = memo(function TranscriptPoolOutlet({
   pool,
 }: {
@@ -228,8 +208,9 @@ const PooledEntry = memo(function PooledEntry({
 }: {
   entry: TranscriptPoolEntry;
 }) {
-  // React events bubble through the portal's owner, not the pane. Forward the
-  // one the pane listens for so clicking the transcript still focuses it.
+  // EXTERNAL(React): React synthetic events bubble through the portal owner's React tree rather
+  // than the host DOM ancestry where the portal container is attached, so mousedown must be
+  // explicitly forwarded.
   return createPortal(
     <div className="contents" onMouseDown={entry.onMouseDown}>
       {entry.element}
@@ -238,10 +219,6 @@ const PooledEntry = memo(function PooledEntry({
   );
 });
 
-/**
- * Where a pane shows its transcript. Without a pool (tests, the inbox, which
- * keeps its panes mounted) the transcript renders in place as before.
- */
 export function PooledTranscript({
   pool,
   sessionId,

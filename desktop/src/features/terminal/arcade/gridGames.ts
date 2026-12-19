@@ -2,27 +2,17 @@ import type { GridArcade } from "./gridArcade";
 import { createPacmanArcade } from "./pacmanArcade";
 import { createSnakeArcade } from "./snakeArcade";
 
-/** How long an idle board stays up before the slider moves on. */
 export const SLIDE_HOLD_MS = 16_000;
 
 export type GridGame = {
   id: string;
   label: string;
   playLabel: string;
-  /**
-   * Idle-band brightness vs a full game. Maze games fill the grid, so they
-   * run quieter than a sparse one like snake.
-   */
   idleDim: number;
-  /** Whether the HUD should show lives. */
   lives: boolean;
   create: () => GridArcade;
 };
 
-/**
- * Games the empty-session slider rotates through. Push another entry to add
- * one — the track, dots, and take-control path all follow this list.
- */
 export const GRID_GAMES: readonly GridGame[] = [
   {
     id: "pacman",
@@ -42,10 +32,6 @@ export const GRID_GAMES: readonly GridGame[] = [
   },
 ];
 
-/**
- * Next stop on the idle slider. Walks to the end and back so a wrap never
- * has to jump the track the long way around.
- */
 export function stepSlider(
   index: number,
   dir: 1 | -1,

@@ -1,13 +1,10 @@
-//! The unified review's diff model: unifiedDiff.ts, lineDiff.ts and the hunk
-//! staging in editorGit.ts. Files are compared line by line (each line with
-//! its newline, as git and lineDiff.ts do), then grouped into chunks exactly
-//! as CodeMirror's `Chunk.build` with `presentableDiff` does: changes less
-//! than three UTF-16 units apart merge, and chunks cover whole lines.
+// EXTERNAL(CodeMirror): CodeMirror's Chunk.build/presentableDiff merges edits less than 3
+// UTF-16 units apart and expands chunks to whole lines, which the diff model must match for
+// chunk alignment.
 use similar::{capture_diff_deadline, Algorithm, DiffOp};
 use std::time::{Duration, Instant};
 
 pub const CONTEXT_DEFAULT: usize = 3;
-/// lineDiff.ts's line pass budget.
 const LINE_PASS_TIMEOUT: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -24,8 +21,6 @@ pub struct Line {
     pub text: String,
     pub old_number: Option<u32>,
     pub new_number: Option<u32>,
-    /// The change chunk an added or deleted line belongs to: what TS keeps
-    /// as `pos` to stage that hunk.
     pub chunk: Option<usize>,
 }
 
@@ -69,8 +64,6 @@ pub fn build_unified_file(original: &str, current: &str, context: usize) -> Unif
     }
 }
 
-/// Context beyond `context` lines from any change folds away; the rest
-/// form hunks, each carrying its first line's chunk.
 pub fn fold_unified_lines(lines: &[Line], context: usize) -> Vec<Block> {
     if lines.is_empty() {
         return Vec::new();
@@ -121,13 +114,10 @@ pub fn fold_unified_lines(lines: &[Line], context: usize) -> Vec<Block> {
     blocks
 }
 
-/// stageChunkText: `original` with only that chunk of `current` applied.
 pub fn stage_chunk(original: &str, current: &str, chunk: usize) -> Option<String> {
     let old = Doc::new(original);
     let new = Doc::new(current);
     let range = chunks(&old, &new).into_iter().nth(chunk)?;
-    // applySide: the chunk's lines without their last newline, plus one
-    // when the replaced range ends inside the original.
     let mut insert = new.slice(range.from_b, range.from_b.max(range.to_b.saturating_sub(1)));
     if range.from_b != range.to_b && range.to_a <= old.len {
         insert.push('\n');
@@ -142,7 +132,6 @@ pub fn stage_chunk(original: &str, current: &str, chunk: usize) -> Option<String
     ))
 }
 
-/// diffComment.ts's `diffCommentLocation`: `path:line`.
 pub fn comment_location(path: &str, line: &Line) -> String {
     let number = if line.kind == LineKind::Del {
         line.old_number
@@ -155,7 +144,6 @@ pub fn comment_location(path: &str, line: &Line) -> String {
     }
 }
 
-/// formatDiffComment: a quoted line and the comment, for the composer.
 pub fn format_comment(path: &str, line: &Line, comment: &str) -> String {
     let body = comment.replace("\r\n", "\n").replace('\r', "\n");
     let body = body.trim();
@@ -179,7 +167,6 @@ pub fn format_comment(path: &str, line: &Line, comment: &str) -> String {
     )
 }
 
-/// Monospace columns: tab stops of 4, wide CJK and emoji 2, marks 0.
 pub fn visual_columns(text: &str) -> usize {
     use unicode_width::UnicodeWidthChar;
     let mut columns = 0;
@@ -193,13 +180,10 @@ pub fn visual_columns(text: &str) -> usize {
     columns
 }
 
-/// CodeMirror's `Text` over `value.split("\n")`, addressed in UTF-16 units.
 struct Doc<'a> {
     source: &'a str,
     lines: Vec<&'a str>,
-    /// UTF-16 offset of each line's start.
     starts: Vec<usize>,
-    /// Byte offset of each line's start.
     bytes: Vec<usize>,
     len: usize,
 }
@@ -223,7 +207,6 @@ impl<'a> Doc<'a> {
             bytes,
         }
     }
-    /// The 0-based line containing `pos`.
     fn line_at(&self, pos: usize) -> usize {
         self.starts
             .partition_point(|start| *start <= pos)
@@ -232,7 +215,6 @@ impl<'a> Doc<'a> {
     fn line_to(&self, line: usize) -> usize {
         self.starts[line] + utf16_len(self.lines[line])
     }
-    /// The byte offset of a UTF-16 offset.
     fn byte(&self, pos: usize) -> usize {
         let line = self.line_at(pos);
         let mut units = self.starts[line];
@@ -245,7 +227,6 @@ impl<'a> Doc<'a> {
             byte += ch.len_utf8();
         }
         if units < pos {
-            // Past the line's end: its newline.
             byte += 1;
         }
         byte.min(self.source.len())
@@ -253,7 +234,6 @@ impl<'a> Doc<'a> {
     fn slice(&self, from: usize, to: usize) -> String {
         self.source[self.byte(from)..self.byte(to.min(self.len))].to_owned()
     }
-    /// linesInRange: 1-based numbers and texts of the lines `from..to` touches.
     fn lines_in_range(&self, from: usize, to: usize) -> Vec<(u32, &'a str)> {
         if from >= to || self.len == 0 {
             return Vec::new();
@@ -278,8 +258,6 @@ struct Change {
     to_b: usize,
 }
 
-/// lineDiff.ts: each line with its newline is one symbol; the result maps
-/// back to UTF-16 offsets.
 fn line_changes(old: &Doc, new: &Doc) -> Vec<Change> {
     fn tokens(source: &str) -> Vec<&str> {
         source.split_inclusive('\n').collect()
@@ -346,7 +324,6 @@ fn line_changes(old: &Doc, new: &Doc) -> Vec<Change> {
     changes
 }
 
-/// `presentableDiff`'s final `mergeAdjacent(changes, 3)`.
 fn merge_adjacent(changes: &mut Vec<Change>, min_gap: usize) {
     let mut i = 1;
     while i < changes.len() {
@@ -365,7 +342,6 @@ fn merge_adjacent(changes: &mut Vec<Change>, min_gap: usize) {
     }
 }
 
-/// `toChunks`: changes widened to whole lines, merging those that touch.
 fn chunks(old: &Doc, new: &Doc) -> Vec<Change> {
     let mut changes = line_changes(old, new);
     merge_adjacent(&mut changes, 3);
@@ -411,7 +387,6 @@ fn chunks(old: &Doc, new: &Doc) -> Vec<Change> {
     out
 }
 
-/// unifiedLinesFromTexts.
 fn unified_lines(original: &str, current: &str) -> Vec<Line> {
     let old = Doc::new(original);
     let new = Doc::new(current);
@@ -581,8 +556,6 @@ mod tests {
     }
     #[test]
     fn nearby_short_lines_merge_into_one_chunk() {
-        // `}` is shorter than CodeMirror's 3-unit gap, so the two edits
-        // around it read as one hunk.
         let diff = build_unified_file("a\n}\nb\n", "A\n}\nB\n", 0);
         assert!(diff
             .lines
@@ -606,7 +579,6 @@ mod tests {
             Some("one\ntwo\nthree\nfour\nfive\nSIX\n")
         );
         assert_eq!(stage_chunk(original, current, 2), None);
-        // Insertions, deletions and a new final line without a newline.
         assert_eq!(
             stage_chunk("a\nc\n", "a\nb\nc\n", 0).as_deref(),
             Some("a\nb\nc\n")

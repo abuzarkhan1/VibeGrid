@@ -2,8 +2,6 @@ use super::{Session, Store};
 use serde_json::{json, Value};
 
 impl Store {
-    /// A launch is recoverable as an unsent draft if the app exits before its
-    /// provider accepts it. Queue delivery uses this same stable message ID.
     pub fn prepare_app_prompt(&self, id: i64, request: &str, prompt: &str) -> Result<(), String> {
         let mut state = self.follow_ups(id)?;
         let message_id = format!("app-prompt-{}", crate::vibe::files::content_hash(request));
@@ -18,9 +16,6 @@ impl Store {
         }
         Ok(())
     }
-    /// Reserve a request's child durably before its UI/provider is installed.
-    /// Shared stores use a deterministic desktop ID; legacy stores reserve their
-    /// numeric ID and mapping in the same SQLite transaction.
     pub fn create_app_session(
         &self,
         caller: i64,

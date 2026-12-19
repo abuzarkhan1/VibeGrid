@@ -1,11 +1,3 @@
-// Automated design QA snapshot (browser side).
-//
-// Renders a frame off-screen and captures the measured layers the Rust
-// `canvas::qa` module checks: layout boxes, the computed styles the checks
-// read, text/accessibility metadata and whether an element clips its content.
-// When axe-core is available it also runs over the frame DOM and returns its
-// violations as `axe` entries.
-
 import type { DesignFrame, DesignLayer } from "../model/types";
 import {
   mountFrameOffscreen,
@@ -17,7 +9,6 @@ export const MAX_QA_LAYERS = 500;
 export const MAX_QA_AXE_VIOLATIONS = 50;
 export const MAX_QA_TEXT_CHARS = 400;
 
-/** Computed styles the Rust QA checks read. */
 export const QA_STYLE_PROPERTIES: readonly string[] = [
   "color",
   "background-color",
@@ -89,7 +80,6 @@ export interface CanvasQaFrame {
 export interface CaptureQaOptions {
   resolveAsset?: CanvasAssetResolver;
   timeoutMs?: number;
-  /** Set to false to skip the optional axe-core pass. */
   includeAxe?: boolean;
 }
 
@@ -187,8 +177,6 @@ async function collectAxeViolations(
         type: "tag",
         values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
       },
-      // Contrast is computed deterministically by the Rust QA checks; skip
-      // axe's own contrast rule to avoid duplicate issues.
       rules: {
         "color-contrast": { enabled: false },
         "color-contrast-enhanced": { enabled: false },
@@ -214,15 +202,10 @@ async function collectAxeViolations(
     }
     return violations;
   } catch {
-    // axe-core is optional; the deterministic checks still run without it.
     return [];
   }
 }
 
-/**
- * Captures a QA snapshot of `frame`. Never throws for missing browser APIs:
- * returns an empty layer list when the frame cannot be mounted.
- */
 export async function captureCanvasQaFrame(
   frame: DesignFrame,
   options: CaptureQaOptions = {},
@@ -302,9 +285,6 @@ function qaLayerForNode(
     const parentRect = layerRect(parentElement, frameRect);
     const text = clampText(node.text.trim());
     if (!text) return null;
-    // Text layers reuse the parent's computed styles for contrast checks. The
-    // rect is clamped to the frame so overflow is reported once, on the
-    // element layer that owns the box.
     const rect: CanvasQaBox = {
       x: 0,
       y: 0,
@@ -326,9 +306,6 @@ function qaLayerForNode(
   const role = nonEmpty(element.getAttribute("role"))?.toLowerCase();
   const interactive = INTERACTIVE_TAGS.has(tag) ||
     (role !== undefined && INTERACTIVE_ROLES.has(role));
-  // Read focus state from the layer's declared attributes: the renderer makes
-  // form controls inert (disabled + tabindex -1) so the editing surface never
-  // steals focus, which says nothing about the design being inspected.
   const declared = node.attributes ?? {};
   const declaredAttribute = (name: string): string | undefined => {
     const key = Object.keys(declared).find(

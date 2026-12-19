@@ -44,9 +44,6 @@ pub struct OpencodeGoUsageFetch {
 
 const OPENCODE_GO_USAGE_URL: &str = "https://opencode.ai/zen/go/v1/usage";
 
-/// Fetch OpenCode Go 5h / weekly / monthly usage via the local Go API key.
-/// Runs in the host process so the webview CORS policy does not apply.
-/// The key never leaves the host process.
 #[tauri::command]
 pub async fn fetch_opencode_go_usage() -> Result<OpencodeGoUsageFetch, String> {
     tauri::async_runtime::spawn_blocking(fetch_opencode_go_usage_sync)
@@ -111,8 +108,8 @@ fn fetch_opencode_go_usage_sync() -> Result<OpencodeGoUsageFetch, String> {
 }
 
 fn opencode_go_error(status: u16) -> OpencodeGoUsageFetch {
-    // 403 means a valid key without a Go subscription — not a failure,
-    // so the footer can hide the chip instead of showing an error.
+    // EXTERNAL(OpenCode Go API): The OpenCode Go usage endpoint returns HTTP 403 for a valid
+    // API key that lacks a Go subscription rather than an auth error.
     if status == 403 {
         return opencode_go_result(
             "unavailable",
@@ -129,9 +126,8 @@ fn opencode_go_error(status: u16) -> OpencodeGoUsageFetch {
     opencode_go_result("error", Some(status), None, Some(message))
 }
 
-/// Resolve the OpenCode data directory the same way OpenCode does:
-/// `OPENCODE_DATA_DIR`, then `$XDG_DATA_HOME/<app>`, then the default
-/// `~/.local/share/<app>`, where `<app>` is `OPENCODE_APPNAME` or "opencode".
+// EXTERNAL(OpenCode): Documents OpenCode's external environment variable and XDG precedence for
+// locating its data directory.
 fn opencode_data_dir() -> Option<PathBuf> {
     if let Some(dir) = env_var("OPENCODE_DATA_DIR") {
         return Some(PathBuf::from(dir));
@@ -153,13 +149,11 @@ fn env_var(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// The Go key lives at `auth.json -> "opencode-go" -> "key"` inside the
-/// OpenCode data directory. Resolution mirrors OpenCode's own precedence:
-/// the `OPENCODE_AUTH_CONTENT` blob, then an explicit provider key in
-/// opencode config, then stored credentials on disk.
+// EXTERNAL(OpenCode): Documents OpenCode's external auth.json layout and precedence across
+// OPENCODE_AUTH_CONTENT, config, and disk credentials.
 fn read_opencode_go_api_key() -> Option<String> {
-    // Env-injected auth blob is authoritative when it parses: a valid blob
-    // without opencode-go means "no key", not "look elsewhere".
+    // EXTERNAL(OpenCode): OpenCode treats a parseable OPENCODE_AUTH_CONTENT environment blob as
+    // authoritative without falling back to config or disk credentials.
     if let Some(blob) = env_var("OPENCODE_AUTH_CONTENT") {
         if let Ok(value) = serde_json::from_str::<Value>(&blob) {
             if value.is_object() {
@@ -173,7 +167,6 @@ fn read_opencode_go_api_key() -> Option<String> {
     let primary = opencode_data_dir()?.join("auth.json");
     let raw = std::fs::read_to_string(&primary)
         .or_else(|_| {
-            // Legacy macOS location.
             dirs_home()
                 .or_else(|| {
                     std::env::var_os("USERPROFILE")
@@ -192,10 +185,8 @@ fn read_opencode_go_api_key() -> Option<String> {
     extract_opencode_go_api_key(&raw)
 }
 
-/// Explicit `provider.options.apiKey` for the Go provider in opencode
-/// config: `OPENCODE_CONFIG_CONTENT`, then `OPENCODE_CONFIG`, then the
-/// global `opencode.json`. Only the Go provider IDs are considered so keys
-/// for unrelated providers are never picked up.
+// EXTERNAL(OpenCode): Documents OpenCode's external config precedence across
+// OPENCODE_CONFIG_CONTENT, OPENCODE_CONFIG, and opencode.json.
 fn read_opencode_config_api_key() -> Option<String> {
     if let Some(content) = env_var("OPENCODE_CONFIG_CONTENT") {
         if let Some(value) = parse_opencode_config(&content) {
@@ -231,8 +222,6 @@ fn opencode_config_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// Parse OpenCode configuration using JSONC semantics: comments and trailing
-/// commas are accepted, while ordinary JSON stays on serde_json's fast path.
 fn parse_opencode_config(raw: &str) -> Option<Value> {
     serde_json::from_str(raw.trim()).ok().or_else(|| {
         let without_comments = strip_jsonc_comments(raw)?;
@@ -340,8 +329,6 @@ fn usage_result(
     }
 }
 
-/// Fetch Claude Code 5-hour / weekly usage via the local OAuth token.
-/// The token never leaves the host process.
 #[tauri::command]
 pub async fn fetch_claude_usage(
     app: AppHandle,
@@ -363,10 +350,8 @@ fn fetch_claude_usage_sync(config_dir: Option<PathBuf>) -> Result<ClaudeUsageFet
         ));
     };
 
-    // Claude Code owns this credential and rotates its refresh token. The
-    // usage footer must remain read-only: independently refreshing here can
-    // race a live CLI (or another VibeGrid window) and leave one process with
-    // a spent refresh token, which forces the user through sign-in again.
+    // EXTERNAL(Claude CLI): Claude Code rotates single-use OAuth refresh tokens, so refreshing
+    // externally races a live CLI and invalidates its credentials.
     if token_expired(creds.expires_at_ms, now_ms()) {
         return Ok(usage_error(401));
     }
@@ -488,9 +473,6 @@ fn oauth_expires_at_ms(blob: &Value) -> Option<i64> {
     }
 }
 
-/// An unknown expiry is treated as usable: the usage request itself will 401
-/// if it is not, which produces the same user-facing result without mutating
-/// credentials owned by another process.
 pub(crate) fn token_expired(expires_at_ms: Option<i64>, now_ms: i64) -> bool {
     expires_at_ms.is_some_and(|expires| now_ms >= expires)
 }
@@ -541,8 +523,8 @@ fn claude_keychain_service(config_dir: Option<&std::path::Path>) -> String {
     let Some(config_dir) = config_dir else {
         return LEGACY_KEYCHAIN_SERVICE.into();
     };
-    // Claude Code hashes the exact, NFC-normalized selector string and uses
-    // the first eight lowercase hex characters as its Keychain service suffix.
+    // EXTERNAL(Claude CLI): Claude Code derives its macOS Keychain service suffix from the
+    // first eight lowercase hex characters of SHA-256 over the NFC-normalized config path.
     let selector: String = config_dir.to_string_lossy().nfc().collect();
     let digest = Sha256::digest(selector.as_bytes());
     let suffix = format!("{digest:x}");
@@ -713,8 +695,6 @@ mod tests {
 
     #[test]
     fn opencode_go_forbidden_maps_to_unavailable() {
-        // A valid key without a Go subscription hides the chip
-        // instead of rendering an error.
         let fetch = opencode_go_error(403);
         assert_eq!(fetch.status, "unavailable");
         assert_eq!(fetch.http_status, Some(403));
@@ -799,8 +779,6 @@ mod tests {
 
     #[test]
     fn auth_content_blob_without_key_stays_authoritative() {
-        // A valid blob without opencode-go means "no key", even when disk
-        // credentials exist: no fallback to auth.json.
         std::env::set_var(
             "OPENCODE_AUTH_CONTENT",
             r#"{"openai":{"type":"api","key":"sk-openai-x"}}"#,

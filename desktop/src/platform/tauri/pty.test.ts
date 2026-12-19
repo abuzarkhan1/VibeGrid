@@ -5,7 +5,6 @@ const KB = 1024;
 
 describe("decodePtyChunk", () => {
   it("decodes a valid base64 payload", () => {
-    // "hi" in base64
     const chunk = decodePtyChunk("aGk=");
     expect(chunk).not.toBeNull();
     expect(Array.from(chunk!)).toEqual([104, 105]);
@@ -24,7 +23,6 @@ describe("trimReplay", () => {
   });
 
   it("drops oldest chunks once the byte budget is exceeded", () => {
-    // Ten 32KB chunks is 320KB, over the 256KB budget.
     const sizes = Array(10).fill(32 * KB);
     const { drop, bytes } = trimReplay(sizes, 320 * KB);
     expect(drop).toBe(2);

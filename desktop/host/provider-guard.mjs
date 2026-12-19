@@ -4,9 +4,9 @@ import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import { constants, getPriority, setPriority } from "node:os";
 
-// fd 3 belongs only to the host. EOF means it exited, even after a hard crash.
-// Unix stdio pipes are sockets: destroying one cancels its pending read.
-// A filesystem read can otherwise keep a worker blocked during guard exit.
+// EXTERNAL(Node.js): In Node.js, wrapping a Unix pipe fd in net.Socket allows destroy() to
+// cancel its pending read immediately, whereas fs.createReadStream can keep a libuv threadpool
+// worker blocked during guard exit.
 const parent = process.platform === "win32"
   ? createReadStream("/dev/null", { fd: 3, autoClose: false })
   : new Socket({ fd: 3, readable: true, writable: false });
@@ -20,8 +20,6 @@ const child = spawn(command, args, {
   detached: process.platform !== "win32",
   windowsHide: true,
 });
-// Best effort, like the desktop host: a refused hint must not stop the
-// provider. Descendants a provider later starts inherit the class.
 if (process.env.VIBEGRID_KEEP_RESPONSIVE === "1" && child.pid) {
   try {
     setPriority(
@@ -31,7 +29,6 @@ if (process.env.VIBEGRID_KEEP_RESPONSIVE === "1" && child.pid) {
         : Math.max(getPriority(child.pid), 10),
     );
   } catch {
-    /* exited already or the OS refused */
   }
 }
 process.stdin.pipe(child.stdin);
@@ -48,8 +45,6 @@ function finish() {
   finished = true;
   clearTimeout(escalation);
   parent.destroy();
-  // The watchdog/stdin pipes can remain open after the provider exits.
-  // Ownership is finished; do not make the host kill an otherwise idle guard.
   process.stdout.write("", () => {
     process.stderr.write("", () => process.exit(exitCode));
   });
@@ -69,8 +64,6 @@ function stopTree() {
     killer.on("error", () => child.kill());
     killer.on("close", finish);
   } else {
-    // The provider leads its own process group, so the guard survives long
-    // enough to escalate if one of its descendants ignores SIGTERM.
     try {
       process.kill(-child.pid, "SIGTERM");
     } catch {
@@ -81,7 +74,6 @@ function stopTree() {
       try {
         process.kill(-child.pid, "SIGKILL");
       } catch {
-        /* exited */
       }
       finish();
     }, 1_000);

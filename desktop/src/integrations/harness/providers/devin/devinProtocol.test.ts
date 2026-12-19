@@ -38,7 +38,6 @@ describe("devin auth helpers", () => {
       ),
     ).toBe("C:\\Users\\me\\AppData\\Roaming\\devin\\credentials.toml");
     expect(devinCredentialsPathFromStatus("Logged in as me")).toBeNull();
-    // Devin 3000.6.7 prints a Credentials block instead.
     expect(
       devinCredentialsPathFromStatus(
         "Logged in (via Devin).\r\n\r\nCredentials:\r\n  File:              C:\\Users\\me\\AppData\\Roaming\\devin\\credentials.toml\r\n  API server:        https://server.example\r\n",
@@ -65,7 +64,6 @@ describe("devin auth helpers", () => {
       "C:\\Users\\me/.local/share/devin/credentials.toml",
       "C:\\Users\\me/.config/devin/credentials.toml",
     ]);
-    // Current CLIs log in to the XDG data directory on macOS and Linux.
     expect(devinCredentialsCandidates("/home/me")).toContain(
       "/home/me/.local/share/devin/credentials.toml",
     );
@@ -90,7 +88,6 @@ describe("devin auth helpers", () => {
     expect(
       JSON.parse(devinAskEditsConfig(JSON.stringify(merged))).permissions.ask,
     ).toEqual(["exec", DEVIN_ASK_EDITS_RULE]);
-    // Fails closed rather than starting Supervised without the rule.
     expect(() => devinAskEditsConfig("{} /* unterminated")).toThrow(/not valid JSON/);
     expect(() => devinAskEditsConfig("[]")).toThrow(/not a JSON object/);
     expect(() => devinAskEditsConfig('{"permissions":{"ask":"x"}}')).toThrow(/not a list/);
@@ -218,7 +215,6 @@ describe("devin catalog", () => {
     ]);
   });
 
-  // Names as Devin 3000.6.7 lists them.
   const CHOICES = [
     { value: "adaptive", label: "Adaptive" },
     { value: "claude-opus-5-5-medium", label: "Claude Opus 5.5 Medium" },
@@ -274,7 +270,6 @@ describe("devin catalog", () => {
       ],
     });
     expect(models[1].settings).toBeUndefined();
-    // "Thinking" without an effort is a distinct model, not a variant.
     expect(models[6].nativeId).toBe("claude-opus-4-6-thinking");
     expect(models[6].settings).toBeUndefined();
   });
@@ -284,7 +279,6 @@ describe("devin catalog", () => {
     expect(devinModelValue(families, "claude-opus-5-5")).toBe("claude-opus-5-5-medium");
     expect(devinModelValue(families, "claude-opus-5-5", { effort: "max", fast: "true" }))
       .toBe("claude-opus-5-5-max-fast");
-    // No fast variant at this effort: keep the effort, drop the speed.
     expect(devinModelValue(families, "claude-opus-5-5", { effort: "medium", fast: "true" }))
       .toBe("claude-opus-5-5-medium");
     expect(devinModelValue(families, "gpt-6-sol", { effort: "none", fast: "true" }))
@@ -292,7 +286,6 @@ describe("devin catalog", () => {
     expect(devinModelValue(families, "swe-1-7-lightning", { effort: "max" }))
       .toBe("swe-1-7-lightning");
     expect(devinModelValue(families, "glm-5-2-1m", { effort: "none" })).toBe("glm-5-2-none-1m");
-    // Single models and older saved ids pass through untouched.
     expect(devinModelValue(families, "adaptive", { effort: "high" })).toBe("adaptive");
     expect(devinModelValue(families, "claude-opus-5-5-low")).toBe("claude-opus-5-5-low");
   });
@@ -305,8 +298,6 @@ describe("devin catalog", () => {
     expect(families.map((family) => family.key)).toEqual(["foo", "foo-max"]);
   });
 
-  // Devin 3000.11: effort is a `thought_level` select and names carry no
-  // suffix; fusion pairs a lead and sidekick in a single model id.
   const NEW_CATALOG = {
     configOptions: [
       {
@@ -356,8 +347,6 @@ describe("devin catalog", () => {
   it("surfaces thought_level as the effort select on every model", () => {
     const models = modelsFromDevinSession(NEW_CATALOG);
     const swe2 = models.find((model) => model.nativeId === "swe-2-high")!;
-    // Effort lives in its own select, so the name carries none ("SWE-2 High
-    // · Max" read as two efforts).
     expect(swe2.name).toBe("SWE-2");
     expect(models.find((model) => model.nativeId === "glm-5-2")!.name).toBe("GLM-5.2");
     expect(swe2.settings).toEqual([
@@ -375,7 +364,6 @@ describe("devin catalog", () => {
     ]);
     const adaptive = models.find((model) => model.nativeId === "adaptive")!;
     expect(adaptive.settings?.[0]?.id).toBe("effort");
-    // A fast variant still pairs into a toggle.
     const swe16 = models.find((model) => model.nativeId === "swe-1-6")!;
     expect(swe16.settings?.map((setting) => setting.id)).toEqual([
       "effort",
@@ -407,10 +395,8 @@ describe("devin catalog", () => {
         { value: "max", label: "max" },
       ],
     });
-    // No levels for this model: no Effort select at all.
     expect(byId("adaptive").settings).toBeUndefined();
     expect(byId("swe-1-6").settings?.map((setting) => setting.id)).toEqual(["fast"]);
-    // A model the probe missed falls back to the session's levels.
     expect(byId("glm-5-2").settings?.[0]?.options).toHaveLength(3);
   });
 
@@ -423,7 +409,6 @@ describe("devin catalog", () => {
     expect(devinNearestEffort("max", ["low", "medium", "high", "xhigh", "max"])).toBe("max");
     expect(devinNearestEffort("none", ["medium", "high", "max"])).toBe("medium");
     expect(devinNearestEffort("medium", ["none", "high", "max"])).toBe("high");
-    // Equally close: the lower level.
     expect(devinNearestEffort("low", ["none", "high", "max"])).toBe("none");
     expect(devinNearestEffort("max", ["low", "medium", "high"])).toBe("high");
     expect(devinNearestEffort("turbo", ["high"])).toBeNull();
@@ -442,7 +427,6 @@ describe("devin catalog", () => {
     const [fusion] = fusions;
     expect(fusion.nativeId).toBe("fusion");
     expect(fusion.name).toBe("Fusion");
-    // Each lead is paired at one effort, so there is nothing to choose.
     expect(fusion.settings?.map((setting) => setting.id)).toEqual([
       "lead",
       "sidekick",
@@ -491,7 +475,6 @@ describe("devin catalog", () => {
     expect(devinModelValue(families, "fusion", { lead: "gpt-6-sol" })).toBe(
       "fusion-gpt-6-sol-high-sidekick-swe-2-medium",
     );
-    // GPT-6 Sol has no medium variant: keep its real effort.
     expect(
       devinModelValue(families, "fusion", { lead: "gpt-6-sol", effort: "medium" }),
     ).toBe("fusion-gpt-6-sol-high-sidekick-swe-2-medium");
@@ -501,7 +484,6 @@ describe("devin catalog", () => {
     expect(
       devinModelValue(families, "fusion", { sidekick: "swe-2-high" }),
     ).toBe("fusion-claude-fable-5-1-medium-sidekick-swe-2-high");
-    // A lead Devin does not pair falls back to the first fusion entry.
     expect(devinModelValue(families, "fusion", { lead: "kimi-k3" })).toBe(
       "fusion-claude-fable-5-1-medium-sidekick-swe-2-medium",
     );

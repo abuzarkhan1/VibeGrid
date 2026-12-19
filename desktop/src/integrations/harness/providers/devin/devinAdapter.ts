@@ -16,7 +16,6 @@ import { refreshDevinCatalog } from "./devinCatalog";
 import { runDevinTextPrompt, stopDevinTextPrompt } from "./devinText";
 import { registerHarness, type HarnessAdapter } from "../../core/registry";
 
-/** Devin's built-in slash commands, as advertised by its live session. */
 export const devinCommandProvider: NativeCommandProvider = {
   async discover(context) {
     return context.sessionId ? (devinSessionCommands(context.sessionId) ?? []) : [];

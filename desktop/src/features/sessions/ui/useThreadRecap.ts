@@ -21,18 +21,12 @@ import {
 } from "../model/threadRecapStore";
 import { requestThreadRecap } from "../model/threadRecapTurn";
 
-/** The stored recap for any session, for the environment panel. */
 export function useThreadRecapView(sessionId: string | null): ThreadRecapView {
   return useSyncExternalStore(subscribeThreadRecaps, () =>
     getThreadRecap(sessionId ?? ""),
   );
 }
 
-/**
- * Keeps the focused thread's recap current: once the turn settles and the
- * thread goes quiet, a hidden turn writes a fresh recap from the material the
- * stored one has not covered yet.
- */
 export function useThreadRecap(session: Session, enabled: boolean): void {
   const view = useSyncExternalStore(subscribeThreadRecaps, () =>
     getThreadRecap(session.id),
@@ -44,8 +38,6 @@ export function useThreadRecap(session: Session, enabled: boolean): void {
     (block) => block.role === "assistant" && block.streaming,
   );
   const settled =
-    // A hidden recap turn bills real tokens, so it only runs while the
-    // environment panel is actually showing this session's recap.
     enabled &&
     isRecapSurfaceVisible(session.id) &&
     !session.busy &&

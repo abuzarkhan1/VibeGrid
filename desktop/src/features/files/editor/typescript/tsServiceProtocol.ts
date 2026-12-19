@@ -1,9 +1,3 @@
-// FILE: tsServiceProtocol.ts
-// Purpose: Message shapes between the editor and the TypeScript worker. Every
-//          document request carries its text, so the worker needs no sync state
-//          and replies can never describe a stale document.
-// Layer: Editor language intelligence
-
 import type { TsConfigInput } from "./tsConfigOptions";
 import type {
   TsCodeAction,
@@ -66,7 +60,6 @@ export type TsWorkerRequest =
   | { id: number; kind: "configure"; config: TsConfigInput }
   | { id: number; kind: "forget"; path: string };
 
-/** Requests the service answers; lifecycle messages never produce a reply. */
 export type TsDocumentRequest = Exclude<
   TsWorkerRequest,
   { kind: "configure" } | { kind: "forget" } | { kind: "sync" }

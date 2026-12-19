@@ -15,7 +15,6 @@ import {
 type Identity = { installationId: string; installationKey: string };
 type PendingAttachment = { name: string; text: string };
 
-/** Text only: the host redacts it again, so this bound is about size alone. */
 const MAX_ATTACHMENTS = 5;
 const MAX_ATTACHMENT_CHARS = 20_000;
 const TEXT_FILE = /\.(txt|log|md|json|csv|out)$/i;
@@ -27,7 +26,6 @@ type Props = {
 };
 
 export function FeedbackDialog({ open, context, onClose }: Props) {
-  // The form mounts per open, so every report starts blank without a reset.
   if (!open) return null;
   return <FeedbackBody context={context} onClose={onClose} />;
 }
@@ -46,8 +44,6 @@ function FeedbackBody({
   const [error, setError] = useState<string | null>(null);
   const [linkAnalytics, setLinkAnalytics] = useState(false);
   const [allowReply, setAllowReply] = useState(false);
-  // Only a report filed with contact consent can receive replies, and only
-  // the same installation that filed it can fetch them.
   const [repliedTo, setRepliedTo] = useState<Identity | null>(null);
   const [replies, setReplies] = useState<FeedbackReply[]>([]);
   const [files, setFiles] = useState<PendingAttachment[]>([]);
@@ -177,8 +173,6 @@ function FeedbackBody({
 
   return (
     <Modal
-      // Escape and the scrim keep working, but a report on the wire cannot be
-      // dismissed until the host answers.
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -248,7 +242,6 @@ function FeedbackBody({
                   type="button"
                   aria-pressed={selected}
                   disabled={sending}
-                  // Keeps the caret and focus ring in the details field.
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => setCategory(selected ? null : option.value)}
                   className={`rounded-full border px-3.5 py-1 text-[12px] transition-colors ${

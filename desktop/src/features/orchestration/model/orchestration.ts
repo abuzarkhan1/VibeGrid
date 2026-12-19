@@ -55,7 +55,6 @@ export type WorkerPreparation = {
   scratchDir?: string;
   workspace: OrchestrationWorkspace;
 };
-/** One automatic recovery step the health ladder took on a running worker. */
 export type WorkerHealthEvent = {
   leadId: string;
   taskId: string;
@@ -83,7 +82,6 @@ export type OrchestrationHost = {
     run: OrchestrationRun,
     task: OrchestrationTask,
   ): Promise<{ files: string[]; alreadyApplied: number }>;
-  /** Returns false when unreviewed changes require the worktree to be kept. */
   cleanupWorker(
     run: OrchestrationRun,
     task: OrchestrationTask,
@@ -95,9 +93,7 @@ export type OrchestrationHost = {
     done: (outcome: ControlOutcome) => void,
   ): void;
   stop(id: string): Promise<void>;
-  /** Redirect a worker mid-turn, without discarding what it has already done. */
   steer(id: string, text: string): Promise<void>;
-  /** Answer on a worker's behalf; the lead, not the user, decides. */
   respondApproval(
     id: string,
     requestId: number,
@@ -110,9 +106,7 @@ type Storage = {
   load(id: string): Promise<OrchestrationRun | null>;
   enable(id: string, cwd: string): Promise<string>;
   disable(id: string): Promise<void>;
-  /** Executable path used as the CLI entry point for orchestration runs. */
   cliPath(): Promise<string>;
-  /** Revoke a headless run credential and release its workers. */
   revokeHeadless(runId: string): Promise<{ revoked: boolean; releasedSessions: string[] }>;
   scopes(cwd: string, files: string[]): Promise<string[]>;
   resolvePath(
@@ -153,11 +147,8 @@ const storage: Storage = {
     }),
 };
 
-/**
- * One comparison form for scopes returned by Rust and paths reported by a
- * harness. Windows canonicalize uses the extended `\\?\D:\...` form while
- * providers usually report `D:\...`; both must describe the same location.
- */
+// EXTERNAL(Win32 / Rust): Windows canonicalize returns extended \\?\D:\... paths while
+// harnesses report standard D:\... paths, so both must be normalized for path comparisons.
 export function orchestrationPathKey(value: string): string {
   let slashed = value.replace(/\\/g, "/");
   if (/^\/\/\?\/unc\//i.test(slashed)) slashed = `//${slashed.slice(8)}`;
@@ -206,7 +197,6 @@ const recoveryTurn = (reason: string) =>
 const ASSIGNMENT_BLOCK =
   /(?:\r?\n[ \t]*)*<vibegrid_assignment\b[^>]*>[\s\S]*?<\/vibegrid_assignment>/gi;
 
-/** Prompt the worker receives, including the envelope the transcript hides. */
 export function workerTurnPrompt(
   prompt: string,
   files: string[],
@@ -218,7 +208,6 @@ export function workerTurnPrompt(
   return `${prompt}\n\n<vibegrid_assignment>\nYou are a worker managed by a VibeGrid lead. Work only in the checkout selected for this run. The workspace, scope and Git rules in this assignment envelope override any contradictory wording in the task text above. Your assigned write scope is: ${files.join(", ")}.${scratch} Read other files as needed, but do not edit outside your scope. If another file or shared operation is needed, report the blocker and stop so the lead can expand or create a new assignment. Do not spawn agents, create worktrees, switch branches, stage, commit, push, install dependencies or run broad formatters/generators. A task owning '.' may run explicitly requested project-wide validation or generation, but Git finalization remains the lead's responsibility after integration. Other workers may be working concurrently in separate checkouts; do not rely on their work until the lead has accepted it. Report focused checks, changed files, remaining issues and a concise final result.\n</vibegrid_assignment>`;
 }
 
-/** Task text a person should see: the assignment envelope stays in the send. */
 export function visibleUserPrompt(text: string): string {
   return text.replace(ASSIGNMENT_BLOCK, "").trimEnd();
 }
@@ -237,11 +226,6 @@ function strings(value: unknown, label: string, max = 64): string[] {
     throw new Error(`Invalid ${label}: at most ${max} entries`);
   return [...new Set(value.map((item) => text(item, label, 512)))];
 }
-/**
- * Reject traversal and absolute paths before they reach the host. Scopes are
- * always project-relative; Rust resolves them against the worker checkout and
- * rejects symlink escapes.
- */
 function checkedScopes(value: unknown, label = "files"): string[] {
   const files = strings(value, label);
   for (const file of files) {
@@ -258,10 +242,6 @@ function checkedScopes(value: unknown, label = "files"): string[] {
   }
   return files;
 }
-/**
- * A mistyped field must fail loudly rather than silently change the task. A
- * Map, so an action named after an Object member is still just unknown.
- */
 const FIELDS = new Map<string, string[]>([
   ["list", []],
   ["delegate", ["title", "harness", "model", "prompt", "files", "dependsOn"]],
@@ -288,11 +268,8 @@ function checkFields(action: string, input: Record<string, unknown>) {
       `Unknown ${action} field${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}. ${allowed.length ? `${action} accepts: ${allowed.join(", ")}.` : `${action} takes no input.`}`,
     );
 }
-/**
- * Quote the executable for the shell the lead runs in, and only when needed.
- * The path is absolute, so a leading slash means a POSIX shell — where a
- * backslash escapes rather than separates, and so is never safe bare.
- */
+// EXTERNAL(POSIX): In POSIX shells (indicated by an absolute path starting with /), backslashes
+// act as escape characters rather than separators, so paths containing them must be quoted.
 export function shellPath(path: string): string {
   if (path.startsWith("/"))
     return /^[A-Za-z0-9._/:-]+$/.test(path)
@@ -300,7 +277,6 @@ export function shellPath(path: string): string {
       : `'${path.replace(/'/g, `'\\''`)}'`;
   return /[\s"]/.test(path) ? `"${path.replace(/"/g, "")}"` : path;
 }
-/** Map the lead's chosen option IDs onto the worker's own question shape. */
 function questionAnswers(
   value: unknown,
   questions: { id: string; options: { id: string }[] }[] = [],
@@ -349,17 +325,13 @@ export class Orchestrator {
   private waking = new Set<string>();
   private blocked = new Map<string, string>();
   private announced = new Map<string, Set<string>>();
-  /** Async write checks are isolated per dispatch, including retries. */
   private writeChecks = new Map<string, Set<Promise<void>>>();
   private inflight = new Map<
     string,
     { signature: string; promise: Promise<unknown> }
   >();
-  /** Per-worker recovery ladder state, keyed by session id. */
   private workerRecovery = new Map<string, WorkerRecoveryState>();
-  /** Last genuine turn output per worker session, fed only by observe(). */
   private workerActivity = new Map<string, number>();
-  /** In-flight tool call ids per worker session; a running tool is never stopped. */
   private workerTools = new Map<string, Set<string>>();
   private host: OrchestrationHost | null = null;
   constructor(private readonly store: Storage = storage) {}
@@ -437,9 +409,6 @@ export class Orchestrator {
           : entry,
       );
       this.emit();
-      // Keep the checkout reserved until processes have stopped, even if the
-      // database is unavailable. Resume sends a recovery turn into the same
-      // retained checkout instead of pretending the interrupted turn finished.
       await Promise.allSettled(
         [run.leadId, ...running.map((task) => task.sessionId)].map(
           async (id) => {
@@ -650,11 +619,6 @@ export class Orchestrator {
       this.starting.delete(leadId);
     }
   }
-  /**
-   * Start a run driven by a scoped headless credential created by the Rust
-   * control host. There is no lead session in the app; the external caller
-   * supervises workers through the control CLI.
-   */
   async startHeadless(
     runId: string,
     cwd: string,
@@ -905,7 +869,7 @@ export class Orchestrator {
           )
         : [];
     try {
-      await this.host!.stop(leadId); // Refresh the child environment before its next turn.
+      await this.host!.stop(leadId);
       await this.commit({
         version: 2,
         leadId,
@@ -1058,11 +1022,6 @@ export class Orchestrator {
       ? `This run is paused. ${run.error ?? "Work was interrupted."} list, get and wait remain available for inspection. Do not retry mutations or keep polling: explain the pause and ask the user to click Resume in VibeGrid. Resume will continue interrupted tasks from their retained worker checkouts; policy-blocked tasks remain stopped for an explicit retry or cancellation.`
       : `This run is ${run.status}. Inspect results with list or get; do not keep retrying commands for this run.`;
   }
-  /**
-   * What a worker is blocked on. Workers have no user-facing prompt: the lead
-   * answers for them, and escalates to the user in its own conversation when
-   * it does not want to decide alone.
-   */
   pendingInput(task: OrchestrationTask) {
     const worker = this.host?.session(task.sessionId);
     const pending = worker && pendingApprovalForSession(worker);
@@ -1100,7 +1059,6 @@ export class Orchestrator {
     requestId: string,
     signature: string,
   ): Promise<unknown> {
-    // Persist the mutation and its retry receipt together, before dispatch.
     const record = async (next: OrchestrationRun, result: unknown) => {
       await this.commit({
         ...next,
@@ -1155,7 +1113,6 @@ export class Orchestrator {
             })),
         };
       case "get": {
-        // The fields list reports, plus this task's own prompt.
         const target = task();
         return {
           ...target,
@@ -1556,9 +1513,6 @@ export class Orchestrator {
             ...(cleanupPending.length ? { cleanupPending } : {}),
           },
         );
-        // A headless credential is revoked by the Rust transport as soon as
-        // this finish response succeeds; revoking it here would fail the
-        // in-flight request before it is answered.
         if (!run.headless) await this.store.disable(run.leadId);
         return result;
       }
@@ -1577,11 +1531,7 @@ export class Orchestrator {
       seconds > 25
     )
       throw new Error("timeoutSeconds must be an integer from 0 to 25");
-    // A worker blocking on the lead changes no run state, so watch for that
-    // separately; otherwise the lead sleeps while an agent waits on it.
     const blocked = this.blocked.get(leadId);
-    // Input that arrived before `wait` is already actionable. Only long-poll
-    // while every running worker can still make progress without the lead.
     if (
       run.status === "active" &&
       this.blockedKeys(run).length === 0 &&
@@ -1654,7 +1604,6 @@ export class Orchestrator {
             startedAt: now,
             updatedAt: now,
           };
-          // Persist authority before any external worker/resource operation.
           await this.commit({
             ...run,
             tasks: run.tasks.map((entry) =>
@@ -1789,7 +1738,6 @@ export class Orchestrator {
       return;
     }
     if (task.status !== "running") return;
-    // A fast final response must not make an unchecked write reviewable.
     await Promise.all(this.writeChecks.get(dispatchId) ?? []);
     task = this.run(leadId)?.tasks.find((entry) => entry.id === taskId);
     if (
@@ -1961,12 +1909,6 @@ export class Orchestrator {
     void this.pump();
     this.sync();
   }
-  /**
-   * A paused run has no supervisor, so its agents stop with it. Leaving them
-   * editing with nobody reviewing is how a run quietly diverges from what the
-   * user approved. Their worktrees are retained. Queued work is left alone: `pump`
-   * will not dispatch while paused, so it resumes intact.
-   */
   private async pause(
     leadId: string,
     error: string,
@@ -1980,8 +1922,6 @@ export class Orchestrator {
       error,
       lastPauseReason: error,
     });
-    // Serialize state transitions: parallel commits here can resurrect an
-    // already-stopped worker from an older snapshot.
     for (const task of this.run(leadId)!.tasks.filter(
       (entry) => entry.status === "running",
     ))
@@ -2069,7 +2009,6 @@ export class Orchestrator {
     const task = run.tasks.find((entry) => entry.sessionId === id)!;
     return this.cancelTask(run.leadId, task.id);
   }
-  /** Drain control writes before the database removes a lead or one of its workers. */
   deleteSession(id: string, remove: () => Promise<void>): Promise<void> {
     const result = this.actions
       .catch(() => undefined)
@@ -2093,7 +2032,6 @@ export class Orchestrator {
         this.announced.delete(run.leadId);
         this.emit();
         if (run.leadId !== id) {
-          // Read the transaction's pruned graph; never save the pre-delete snapshot.
           const updated = await this.store.load(run.leadId).catch((error) => {
             console.error(
               "Could not reload orchestration after deletion",
@@ -2113,7 +2051,6 @@ export class Orchestrator {
     this.actions = result.catch(() => undefined);
     return result;
   }
-  /** `${taskId}:${requestId}` for every worker currently blocked on the lead. */
   private blockedKeys(run: OrchestrationRun): string[] {
     return run.tasks.flatMap((task) => {
       const pending = this.pendingInput(task);
@@ -2123,7 +2060,6 @@ export class Orchestrator {
   sync() {
     for (const run of this.runs) {
       if (run.status !== "active") continue;
-      // A blocked worker changes no run state, so `wait` needs telling.
       const keys = this.blockedKeys(run).join(",");
       if (this.blocked.get(run.leadId) !== keys) {
         this.blocked.set(run.leadId, keys);
@@ -2141,7 +2077,6 @@ export class Orchestrator {
       );
       if (!results.length && !blocked.length) continue;
       this.waking.add(run.leadId);
-      // Let session state settle before checking idle; never interrupt user input.
       setTimeout(() => {
         void (async () => {
           try {
@@ -2244,8 +2179,6 @@ export class Orchestrator {
       }, 0);
     }
   }
-  /** Run the worker-health ladder once. Returns the recovery steps taken so the
-   * shell can surface them; the clock is a parameter so tests never sleep. */
   async healthTick(now = Date.now()): Promise<WorkerHealthEvent[]> {
     const events: WorkerHealthEvent[] = [];
     for (const leadId of this.runs.map((run) => run.leadId)) {
@@ -2285,8 +2218,6 @@ export class Orchestrator {
       waitingSince: null,
     };
     const output = this.workerActivity.get(sessionId) ?? 0;
-    // Genuine turn output (not a re-dispatch) clears the ladder so a later stuck
-    // episode earns fresh retries.
     if (output > state.lastOutput) {
       state.nudgedAt = null;
       state.attempts = 0;
@@ -2353,7 +2284,6 @@ export class Orchestrator {
       (entry) => entry.sessionId === id && entry.status === "running",
     );
     if (run?.status === "active" && task) {
-      // Any turn event is genuine output and resets the worker's quiet clock.
       this.workerActivity.set(id, Date.now());
       if (event.type === "tool.started") {
         const tools = this.workerTools.get(id) ?? new Set<string>();

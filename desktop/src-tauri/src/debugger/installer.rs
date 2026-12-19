@@ -1,8 +1,3 @@
-//! The vscode-js-debug adapter runtime: downloaded once per app-data state
-//! directory, pinned by version and archive hash, extracted through a narrow
-//! tar reader. A partial, stale, or modified install is replaced rather than
-//! trusted. Adapted from a reference implementation of `editor/debugAdapterInstaller.ts`.
-
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -16,7 +11,6 @@ const MAX_ARCHIVE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_EXPANDED_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 2_000;
 
-/// Where the adapter's Node entry point lives inside the state directory.
 pub(crate) fn adapter_entry(state_dir: &Path) -> PathBuf {
     state_dir
         .join("editor-runtimes")
@@ -32,8 +26,6 @@ fn sha256_hex(data: &[u8]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// An installed runtime is trusted only when its manifest still matches the
-/// pinned archive hash and the entry file's hash on disk.
 fn is_installed(destination: &Path, entry: &Path) -> bool {
     let Ok(manifest) = fs::read_to_string(destination.join("integrity.json")) else {
         return false;
@@ -52,7 +44,6 @@ fn is_installed(destination: &Path, entry: &Path) -> bool {
             })
 }
 
-/// The archive must match the pinned hash before anything is extracted.
 fn verify_archive(archive: &[u8]) -> Result<(), String> {
     if archive.len() > MAX_ARCHIVE_BYTES {
         return Err("JavaScript debugger download is too large.".into());
@@ -72,8 +63,6 @@ fn parse_octal(header: &[u8]) -> Option<u64> {
     u64::from_str_radix(text, 8).ok()
 }
 
-/// Narrow extractor for the checksum-pinned upstream tar: no links, devices,
-/// or path traversal. Mirrors VibeGrid's in-memory parser entry by entry.
 fn extract_tar_gz(archive: &[u8], destination: &Path) -> Result<(), String> {
     let mut tar = GzDecoder::new(archive);
     let mut expanded = Vec::new();
@@ -160,9 +149,6 @@ fn extract_tar_gz(archive: &[u8], destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Called only after an explicit launch/attach action. Stored in the app's
-/// private data directory. One install runs per state directory at a time; a
-/// partial or modified install is removed and replaced rather than reported.
 pub(crate) fn ensure_debug_adapter(state_dir: &Path) -> Result<PathBuf, String> {
     let destination = state_dir
         .join("editor-runtimes")
@@ -216,7 +202,6 @@ pub(crate) fn ensure_debug_adapter(state_dir: &Path) -> Result<PathBuf, String> 
             serde_json::json!({ "archive": JS_DEBUG_SHA256, "entry": entry_hash }).to_string(),
         )
         .map_err(|_| "Could not record debugger integrity.".to_string())?;
-        // Another launch racing the same state directory may have finished first.
         match fs::rename(&staging, &destination) {
             Ok(()) => Ok(entry),
             Err(_) if is_installed(&destination, &entry) => Ok(entry),
@@ -326,7 +311,6 @@ mod tests {
     #[test]
     fn archive_verification_pins_the_download_hash() {
         assert!(verify_archive(b"not the real archive").is_err());
-        // The pinned hash itself passes size and hash checks.
         let archive = vec![0u8; 512];
         let mut hasher = Sha256::new();
         hasher.update(&archive);

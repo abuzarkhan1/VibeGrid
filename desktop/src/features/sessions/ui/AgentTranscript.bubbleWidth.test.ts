@@ -7,18 +7,6 @@ import { compile } from "tailwindcss";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AgentTranscript } from "./AgentTranscript";
 
-/**
- * Chat bubbles are capped at the smaller of their container and 36rem. A bare
- * 36rem cap (`max-w-xl`) looks identical in a wide pane but lets a long prompt
- * overrun a narrow session pane, which is where the bug was reported.
- *
- * happy-dom has no layout engine, so nothing here can read a used width. This
- * renders the transcript, compiles the bubble's real class list with the
- * Tailwind build the app ships, and resolves the `max-width` it declares
- * against a container width — so a regression that drops the container half of
- * the cap resolves to 36rem inside a 22rem pane and fails here.
- */
-
 const REM = 16;
 const THEME_ROOT = resolve(process.cwd(), "node_modules/tailwindcss");
 
@@ -42,7 +30,6 @@ const ready = compile(
 
 type Rule = { selectors: string[]; body: string };
 
-/** The declarations in one rule body, keyed by property. */
 function declarations(body: string): Map<string, string> {
   const parsed = new Map<string, string>();
   for (const declaration of body.split(";")) {
@@ -56,12 +43,9 @@ function declarations(body: string): Map<string, string> {
   return parsed;
 }
 
-/**
- * Split a compiled stylesheet into rules keyed by class name. Tailwind escapes
- * the punctuation inside an arbitrary value (`min\(100\%\,36rem\)`), so the
- * escapes have to come off before the class name can be compared with
- * `classList`, and only unescaped commas separate a selector list.
- */
+// EXTERNAL(Tailwind CSS): Tailwind CSS escapes punctuation in compiled arbitrary-value
+// selectors (e.g. min\(100\%\,36rem\)), so escapes must be stripped and only unescaped commas
+// split selector lists.
 function rules(css: string): Rule[] {
   return [
     ...css
@@ -98,7 +82,6 @@ function splitArguments(value: string): string[] {
   return parts;
 }
 
-/** The px value of a CSS length, with percentages taken against `containing`. */
 function resolveLength(
   value: string,
   containing: number,
@@ -127,14 +110,12 @@ function resolveLength(
   throw new Error(`Unsupported length: ${trimmed}`);
 }
 
-/** The width the last matching utility caps `element` at, or Infinity. */
 function maxWidth(element: Element, containing: number): number {
   const compiled = utilities([...element.classList]);
   const theme = new Map<string, string>();
   let declared: string | null = null;
   for (const rule of rules(compiled)) {
     const body = declarations(rule.body);
-    // Theme variables are declared on `:root`, whichever utility needs them.
     for (const [property, value] of body) {
       if (property.startsWith("--")) theme.set(property.slice(2), value);
     }
@@ -168,10 +149,6 @@ function renderPrompt() {
   );
 }
 
-/**
- * The width the bubble is capped at once its container is `containerWidth`
- * wide, from the `max-width` it declares.
- */
 function bubbleCap(containerWidth: number): number {
   const bubble = container.querySelector(".user-message-bubble")!;
   return maxWidth(bubble, containerWidth);

@@ -40,6 +40,7 @@ import { OPEN_CONNECTIONS_EVENT, OPEN_REMOTE_PROJECT_EVENT, rememberRemoteSessio
 import type { ConnectableInboxSource } from "../../features/inbox/model/inboxFilters";
 import type { InboxItem } from "../../features/inbox/model/githubTasks";
 import { linkedWorkItemFromInboxItem } from "../../features/sessions/model/sessionWorkItem";
+import { CANVAS_INCLUDED } from "../../features/canvas/model/canvasFeature";
 import { loadAutosave, loadCanvasEnabled, loadNotesEnabled, loadKeybindingOverrides, saveSettingsSection, type SettingsSectionId } from "../../features/settings/model/settings";
 import { historyWithLiveSessions, sameSessionSummaries, summaryFromSession } from "../../features/sessions/data/sessionHistory";
 import { confirmReload } from "../model/appLifecycle";
@@ -56,10 +57,6 @@ import type { useWorkspaceLifecycleOutput } from "./useWorkspaceLifecycle";
 export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput & useWorkspaceSessionsOutput & useWorkspaceTurnsOutput & useWorkspaceAutomationOutput & useWorkspaceLifecycleOutput) {
   const { subagentBesideRequest, sessionsRef, tabs, openSurfaceTabFromFleet, focusOpenSession, onSelectHistorySession, setTabs, setActiveTabId, setComposerFocused, tabsRef, inspectedWorkerId, setInspectedWorkerId, onOpenWorkerDetails, setSessions, onOpenApprovalSession, queueWorkerPanes, confirmingOrchestration, onSubmit, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, deckProjectTabs, sessions, dirtyFiles, unseenFinishedIds, tabProjectsRef, history, promptableSessions, sidebarCwd, projectBranches, orchestrationRuns, tasksViewOpen, boardViewOpen, projectCwd, todos, activeSessionId, recents, onInboxAppeared, linkedSessionUpdatesRef, storedLinkedSessions, setSessionSidebarMaximized, setSessionSidebarOpen, setProjectRailOpen, setEnvironmentOpen, setFilePickerInitialQuery, setFilePickerResetToken, setFilePickerOpen, dirtyFilesRef, setSidebarTab, setFilesSearchOpen, setSearchFocusToken, workspaceNavigation, closeMonoView, setSettingsOpen, searchViewOpenRef, searchReturnFocus, setSearchViewFocusToken, linkedWorkItemPanelRequest, setLinkedWorkItemPanels, ensureOpenSession, sessionDefaults, setLibraryOpen, appendTab, submitSession, setProjectCwd, setRecents, settingsOpenRef, settingsReturnViewRef, hubsViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, setSettingsSection, setSettingsAnchor, setNotificationProjectPath, setNotificationSettingsRequest, settingsOpen, hubsViewOpen, searchViewOpen, inboxViewOpen, notesViewOpen, canvasViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, monoViewIdRef, onVisitBack, onVisitForward, dockVisible, setProjectTerminalFocused, sessionNavigationIdsRef, activeTabIdRef, sessionNavigationEpoch, onSelectRemoteSession, onPrefetchHistorySession, revealLinkedSessionUpdate, projectCwdRef, onSelectProject, activateTab, onNewFocused, onNewSession, onArchiveFocusedSession, onAddBrowserTab, onBrowserCloseActiveTab, onBrowserActivateTabIndex, onCloseOtherTabs, onCloseAllTabs, onCloseFocused, onNext, onPrev, onActivate, onSplit, onFocusDir, onToggleMono, pickProject, onNewTerminal, onNewTerminalTab, onToggleProjectTerminal, onCaptureScreenshot, onOpenWorkingTreeDiff, onOpenFile } = input;
 
-  // A subagent opens beside the surface that launched it (A4, Option 2): the
-  // pure planner picks focus / swap / split / create, and the executor lands
-  // the read-only pane with the same primitives the worker panes use. The run
-  // stays agentRun metadata on the parent's block — no session is created.
   useEffect(() => {
     if (!subagentBesideRequest) return;
     const { hostSessionId, parentSessionId, blockId, token } =
@@ -73,8 +70,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       clearSubagentBeside(token);
       return;
     }
-    // Resolves a subagent key to its link, and an on-screen leaf id to the
-    // link of the subagent pane it shows. Sessions and files resolve to null.
     const parseKey = (key: string) => {
       const rest = key.slice("subagent:".length);
       const at = rest.indexOf(":");
@@ -192,8 +187,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
               (entryPane) => entryPane.id === plan.paneId,
             );
             if (pane) {
-              // Swap the run in place: the pane's old subagent tabs go, any
-              // files beside them stay. Swap, never stack.
               const files = [
                 ...pane.files.filter((entry) => !entry.subagent),
                 file,
@@ -209,8 +202,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
                 ),
               };
             }
-            // The leaf is a chat or another surface: the pane beside the
-            // launcher takes the run, so the launcher stays on screen.
             const next = newEditorPane(file);
             return {
               ...entry,
@@ -352,7 +343,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
           );
           setActiveTabId(tabId);
         } else {
-          // The host is not open in any tab: land a fresh split tab.
           if (
             !sourceIsRun &&
             !sessionsRef.current.some((entry) => entry.id === source)
@@ -411,7 +401,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
           confirmingOrchestration.current.has(leadId)
         )
           return;
-        // Keep the discovered catalog authoritative while allowing task and parallelism edits.
         const settings = validateOrchestrationSettings({
           ...proposal.settings,
           maxWorkers: edited.settings.maxWorkers,
@@ -449,7 +438,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
             ...proposal,
             status: "starting",
           })!;
-          // Save the edited card before anything can execute.
           await upsertSession(starting);
           await orchestrator.startApproved(leadId, blockId, proposal);
           updateOrchestrationCard(leadId, blockId, {
@@ -523,7 +511,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     () =>
       historyWithLiveSessions(
         history,
-        // A habit's hidden run is never one of the project's chats.
         promptableSessions,
         sidebarCwd,
         {
@@ -596,7 +583,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       boardNow,
     );
   }, [sessions, todos, taskThreadStates, projectCwd, boardViewOpen, boardNow]);
-  // The thread on screen never asks for attention; its own pane shows it.
   const needsYou = useMemo(
     () =>
       needsYouItems(promptableSessions, {
@@ -714,7 +700,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       saveSessionSidebarOpen(next);
       return next;
     });
-    // The clicked toggle unmounts; keep keyboard focus on its replacement.
     focusSessionSidebarToggle();
   }, []);
 
@@ -895,8 +880,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
         }
         setLinkedWorkItemPanels((current) => {
           const next = new Map(current);
-          // Reinsert the panel so it wins if this workspace tab contains
-          // multiple sessions with remembered panels.
           next.delete(sessionId);
           next.set(sessionId, { item, sessionId, cwd });
           return next;
@@ -919,7 +902,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     [onSelectHistorySession],
   );
 
-  /** One CI repair, manual or watched: aim it at a chat and start the turn. */
   const dispatchCiRepair = useCallback(
     async (
       cwd: string,
@@ -997,8 +979,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     [dispatchCiRepair, onSelectHistorySession],
   );
 
-  // The CI auto-fix watcher: one sweep a minute over the watched PRs, in the
-  // same visibility-gated shape as the automation claim loop.
   const ciAutoFixSweeping = useRef(false);
   const runCiAutoFixSweep = useCallback(async () => {
     if (ciAutoFixSweeping.current) return;
@@ -1028,17 +1008,12 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
             watch.number,
           );
         } catch {
-          // Unreachable remote or auth lapse: retry on the next sweep.
           continue;
         }
         if (checks.checks.length === 0) continue;
-        // Cancelled check runs are failures too: a cancelled-only run reads
-        // green otherwise and resets the watch instead of fixing.
         const failed = checks.checks.filter(
           (check) => check.state === "fail" || check.state === "cancel",
         );
-        // A tracked repair still running for this PR owns it; the watcher
-        // must never double-dispatch alongside the manual flow.
         const manualRepairActive = getCiRepairs().some(
           (repair) =>
             repair.phase === "running" &&
@@ -1049,7 +1024,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
         try {
           treeClean = (await gitDiffFiles(watch.cwd)).files.length === 0;
         } catch {
-          // Unreadable tree: let the fix path surface the real error.
         }
         const decision = decideCiAutoFix({
           prState: checks.state,
@@ -1125,8 +1099,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
             lastHandledHeadOid: checks.headOid,
           });
         } catch {
-          // The chat went busy between the check and the dispatch; the next
-          // sweep re-decides from fresh state.
         }
       }
     } finally {
@@ -1525,10 +1497,8 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       window.removeEventListener("vibegrid:open-mcp-settings", onOpenMcp);
   }, [openSettings]);
 
-  // Design Canvas "Show diff" after a workspace export: open the working-tree
-  // diff when the file lives inside the active project, otherwise open the
-  // file itself in the editor pane.
   useEffect(() => {
+    if (!CANVAS_INCLUDED) return undefined;
     const onCanvasOpenDiff = (event: Event) => {
       const detail = (
         event as CustomEvent<{ path?: string; cwd?: string } | undefined>
@@ -1747,8 +1717,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
         }
         return;
       }
-      // Stepping gives no hover to warm the transcript, so load the one a
-      // further step away once this switch has its own session.
       const prefetchAhead = () => {
         const ahead = adjacentItemId(
           sessionNavigationIdsRef.current,

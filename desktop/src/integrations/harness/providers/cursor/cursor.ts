@@ -188,7 +188,6 @@ export function respondCursorQuestion(
   liveByThread.get(sessionId)?.questions.get(requestId)?.(reply);
 }
 
-/** Abort the in-flight prompt without tearing down the ACP session. */
 export async function cancelCursorTurn(sessionId: string): Promise<void> {
   const live = liveByThread.get(sessionId);
   if (!live) {
@@ -214,7 +213,6 @@ export async function cancelCursorTurn(sessionId: string): Promise<void> {
   live.acp.rejectPending(new Error("cancelled"));
 }
 
-/** Kill the Cursor process but keep the ACP session id so we can session/load. */
 export async function stopCursorSession(sessionId: string): Promise<void> {
   cancelledThreads.delete(sessionId);
   const live = liveByThread.get(sessionId);
@@ -238,14 +236,12 @@ export async function stopCursorSession(sessionId: string): Promise<void> {
   await killChild(sessionId).catch(() => undefined);
 }
 
-/** Delete or idle detach — drop the Cursor conversation too. */
 export async function forgetCursorSession(sessionId: string): Promise<void> {
   resumeByThread.delete(sessionId);
   await stopCursorSession(sessionId);
   await stopCursorTitleGeneration(sessionId);
 }
 
-/** Seed ACP resume state for a restored VibeGrid session. */
 export function bindCursorSession(
   threadId: string,
   acpSessionId: string,
@@ -334,9 +330,6 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
       .catch(() => undefined);
     throwIfTurnAborted(input.signal);
 
-    // The browser rides in with the session: Cursor accepts MCP servers per
-    // session/new, so no project file and no token leaves the app. Without a
-    // bridge the list is empty and the notes block still points at the sidecar.
     const mcpServers = await acpBrowserServers(input.sessionId);
     throwIfTurnAborted(input.signal);
 
@@ -611,7 +604,6 @@ function handleCursorTask(live: Live, params: unknown): void {
       ? { agentModel: stringField(task, "model") }
       : {}),
   });
-  // A completion notification often carries the first useful description.
   const cached = live.subagentRuns.get(callId);
   if (cached)
     for (const event of cursorSubagentEvents(cached, title))
@@ -811,7 +803,6 @@ function handleSessionUpdate(live: Live, params: unknown) {
   );
 
   if (kind === "agent_message_chunk" || kind === "agent_message") {
-    // Whole-message arrays contain distinct content blocks; chunks are exact deltas.
     const text = textFromContent(
       update.content ?? update.text,
       kind === "agent_message" ? "\n" : "",
@@ -891,7 +882,6 @@ function handleSessionUpdate(live: Live, params: unknown) {
           previewKind: preview?.kind,
         }) || rawTitle;
     if (live.subagents.isChild(params)) {
-      // The shared child route decides what is worth keeping on a step.
       emit({
         type: "tool.updated",
         callId,
@@ -1392,11 +1382,6 @@ function toolLabel(
   return kindTitle(kind);
 }
 
-/**
- * What the call produced. A step that opens an error control wants the reason
- * it failed, and the request it was making is already its title, so the input
- * fallback below belongs to a top-level row and not to this.
- */
 function toolOutput(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,

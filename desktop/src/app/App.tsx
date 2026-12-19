@@ -57,12 +57,9 @@ import { useWorkspaceAutomation } from "./hooks/useWorkspaceAutomation";
 import { useWorkspaceLifecycle } from "./hooks/useWorkspaceLifecycle";
 import { useWorkspaceActions } from "./hooks/useWorkspaceActions";
 import { useWorkspaceChrome } from "./hooks/useWorkspaceChrome";
-import { SearchView, SettingsView, InboxView, LinkedWorkItemPanel, NotesView, CanvasView, AutomationsView, AgentsView, TasksView, BoardView, UsageView } from "./workspaceSurfaces";
-import { CanvasEventBridge } from "../features/canvas/model/canvasEvents";
-import { CanvasRenderResponder } from "../features/canvas/export/canvasRenderChannel";
+import { SearchView, SettingsView, InboxView, LinkedWorkItemPanel, NotesView, CanvasView, CanvasRuntime, AutomationsView, AgentsView, TasksView, BoardView, UsageView } from "./workspaceSurfaces";
 import type { WorkspacePropsInput } from "./model/workspaceTypes";
 
-// Register capabilities before composer hooks choose their discovery strategy.
 registerBuiltinHarnesses();
 
 type AppProps = {
@@ -339,15 +336,13 @@ function Workspace({
     setProviderSignInRequest,
   } = state9;
 
-
   return (
     <SessionStateContext.Provider value={sessionState}>
       <OrchestrationActions.Provider value={orchestrationActions}>
         <OrchestrationWorkers.Provider value={orchestrationWorkers}>
           <div className="workspace-background relative isolate flex h-full flex-col bg-background-base text-content">
             <LiquidGlassWallpaper />
-            <CanvasEventBridge />
-            <CanvasRenderResponder />
+            <CanvasRuntime />
             {titleBarSpansWindow ? workspaceTitleBar : null}
             <RemoteNotice />
             <div className="relative z-[1] flex min-h-0 min-w-0 flex-1">
@@ -549,12 +544,10 @@ function Workspace({
                                               {...sessionPaneProps}
                                               visible={
                                                 tab.id === activeTabId &&
-                                                // A native child webview floats
-                                                // above the React surface and
-                                                // cannot be z-ordered by CSS, so
-                                                // every app overlay that must be
-                                                // drawn over it hides it first
-                                                // and the signal restores it.
+                                                // EXTERNAL(Tauri): Tauri native child webviews
+                                                // render in an OS layer above the DOM and
+                                                // ignore CSS z-index, so HTML overlays must
+                                                // explicitly hide them.
                                                 !hubsViewOpen &&
                                                 !inboxViewOpen &&
                                                 !monoCovers &&

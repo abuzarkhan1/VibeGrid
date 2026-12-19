@@ -1,7 +1,3 @@
-//! A local-only audit trail of vault use: which login was revealed or filled
-//! and when. It records identifiers and event names, never a password, cookie
-//! or username, and it never leaves this machine.
-
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -22,8 +18,6 @@ struct Entry {
     origin: Option<String>,
 }
 
-/// Append one event. Best-effort: an audit write must never fail the vault
-/// operation it describes.
 pub fn record(directory: &Path, event: &'static str, id: Option<&str>, origin: Option<&str>) {
     let entry = Entry {
         at: now_ms(),
@@ -45,7 +39,6 @@ pub fn record(directory: &Path, event: &'static str, id: Option<&str>, origin: O
     let _ = files::write_private(directory, &path, text.as_bytes());
 }
 
-/// Keep the newest lines that fit the cap so the trail cannot grow unbounded.
 fn trim_to_cap(text: &str) -> String {
     if text.len() <= AUDIT_MAX_BYTES {
         return text.to_string();

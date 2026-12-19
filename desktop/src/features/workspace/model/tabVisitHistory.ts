@@ -1,5 +1,3 @@
-/** Browser-style visit stack for workspace tabs. */
-
 const MAX_STACK = 50;
 
 export type TabVisitHistory = {
@@ -55,7 +53,6 @@ export function tabVisitForward(
   };
 }
 
-/** Drop closed tabs and snap `current` onto an open id. */
 export function pruneTabVisitHistory(
   history: TabVisitHistory,
   openIds: ReadonlySet<string>,

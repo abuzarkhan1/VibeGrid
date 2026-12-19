@@ -1,13 +1,7 @@
-//! Point a project's chats at its folder's new path (#25).
 use super::Store;
 use rusqlite::params;
 
 impl Store {
-    /// Moves the chats whose working directory is exactly `old_root`.
-    ///
-    /// A chat that ran in a worktree keeps its own cwd and its binding. The
-    /// folders on disk are never renamed, copied, or deleted; the caller
-    /// validates that the new folder exists before calling this.
     pub fn relocate_project(&self, old_root: &str, new_root: &str) -> Result<usize, String> {
         if crate::files::path_key(old_root) == crate::files::path_key(new_root) {
             return Ok(0);

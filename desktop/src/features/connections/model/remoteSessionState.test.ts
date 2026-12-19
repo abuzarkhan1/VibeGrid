@@ -39,9 +39,6 @@ it("keeps a host transcript in normal session state under its local tab ID", () 
 });
 
 it("carries the host's live background tasks into the app's own session", () => {
-  // The dock and the handoff both read `backgroundTaskInfos` off the app's
-  // session, so a host snapshot that drops them would make a remote stop
-  // unreachable even though the host is tracking the tasks.
   const shell = newSession("claude", "remote://env/home/me/repo");
   const snapshot = {
     projectId: "project",

@@ -2,12 +2,6 @@ import type { HarnessEvent } from "../../integrations/harness/core/types";
 import type { Block, Session } from "../../features/sessions/model/session";
 import { HarnessEventQueue } from "./harnessFlush";
 
-/**
- * Harness event dispatch and turn-event routing, extracted from the workspace
- * component with every dependency injected. The workspace only wires stores,
- * refs and provider calls into these seams.
- */
-
 export type HarnessBatchDispatchDeps = {
   readSessions(): Session[];
   updateSessions(
@@ -30,18 +24,12 @@ export type HarnessBatchDispatchDeps = {
     foreground: boolean,
   ): void;
   syncDockBadge(sessions: Session[]): void;
-  /**
-   * Central observation seam for every provider's events (workspace hooks).
-   * Runs once per flushed batch before the session is updated; must not
-   * mutate the session or throw.
-   */
   observeHarnessEvents?(
-    session: Session,
+    session: Readonly<Session>,
     events: readonly HarnessEvent[],
   ): void;
 };
 
-/** Apply one flushed batch per session and publish shell updates when needed. */
 export function dispatchHarnessEventBatches(
   batches: ReadonlyMap<string, HarnessEvent[]>,
   deps: HarnessBatchDispatchDeps,
@@ -57,7 +45,10 @@ export function dispatchHarnessEventBatches(
     const updated = current.map((session) => {
       const events = batches.get(session.id);
       if (!events) return session;
-      deps.observeHarnessEvents?.(session, events);
+      try {
+        deps.observeHarnessEvents?.(session, events);
+      } catch {
+      }
       const applied = deps.foldTurnLifecycle(
         deps.applyHarnessEvents(session, events),
         events,
@@ -79,7 +70,6 @@ export function dispatchHarnessEventBatches(
 
 export type HarnessQueueDeps = HarnessBatchDispatchDeps;
 
-/** Build the workspace's event queue around the injected dispatch seam. */
 export function createWorkspaceHarnessEventQueue(
   deps: HarnessQueueDeps,
 ): HarnessEventQueue {
@@ -119,9 +109,7 @@ export type TurnEventRouterInput = {
 };
 
 export type TurnEventRouter = {
-  /** Route one provider event: generation check, edited-resend buffer, apply. */
   route(event: HarnessEvent): void;
-  /** Apply one provider event to the turn's sinks and plan/proposal state. */
   apply(event: HarnessEvent): void;
   acceptEditedResend(): void;
   recoverEditedResend(): void;
@@ -133,7 +121,6 @@ export type TurnEventRouter = {
   providerFailureSeen: boolean;
 };
 
-/** The per-turn event state machine extracted from submitSession. */
 export function createTurnEventRouter(
   input: TurnEventRouterInput,
 ): TurnEventRouter {

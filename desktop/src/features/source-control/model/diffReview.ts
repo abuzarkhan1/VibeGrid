@@ -19,7 +19,6 @@ export type DiffReviewFinding = {
   severity: DiffReviewSeverity;
   title: string;
   body: string;
-  /** Source line at the finding location, filled from the reviewed diff. */
   lineText?: string;
 };
 
@@ -34,7 +33,6 @@ export type DiffReviewContext = {
   patch: string;
 };
 
-/** A reviewed file's contents before and after the working-tree changes. */
 export type ReviewFileContext = {
   relative: string;
   original: string;
@@ -72,7 +70,6 @@ export function buildDiffReviewPrompt(context: DiffReviewContext): string {
   ].join("\n");
 }
 
-/** Serialise one file's before/after text into a unified-style diff block. */
 export function buildFilePatchText(
   relative: string,
   original: string,
@@ -119,7 +116,6 @@ export function parseDiffReview(raw: string): DiffReview | null {
   return { summary, findings };
 }
 
-/** Scan past any prose the model wrote before its review object. */
 function parseReviewObject(raw: string): Record<string, unknown> | null {
   const trimmed = raw.trim();
   let searchFrom = 0;
@@ -141,7 +137,6 @@ function parseReviewObject(raw: string): Record<string, unknown> | null {
       }
       fallback ??= rec;
     } catch {
-      // Keep scanning when prose contains an unrelated brace.
     }
   }
   return fallback;
@@ -202,7 +197,6 @@ export function reviewSeverity(raw: string): DiffReviewSeverity {
   return "bug";
 }
 
-/** Match a model-supplied path to one of the reviewed files. */
 export function resolveReviewPath(
   path: string,
   known: readonly string[],
@@ -220,7 +214,6 @@ export function resolveReviewPath(
   return suffix ?? null;
 }
 
-/** Attach resolved paths and source line text to model findings. */
 export function enrichDiffReview(
   review: DiffReview,
   files: readonly ReviewFileContext[],
@@ -258,7 +251,6 @@ export function reviewFindingLocation(finding: DiffReviewFinding): string {
   return finding.line == null ? finding.path : `${finding.path}:${finding.line}`;
 }
 
-/** Render one finding using the same diff-comment shape as manual comments. */
 export function formatReviewFindingComment(finding: DiffReviewFinding): string {
   const body = [finding.title, finding.body].filter(Boolean).join("\n\n");
   if (finding.lineText == null) {

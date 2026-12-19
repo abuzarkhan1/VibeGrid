@@ -28,7 +28,6 @@ export {
 
 const DISABLED_SKILL_PATHS_KEY = "vibegrid.disabledSkillPaths";
 
-/** Fired on `window` when a skill is enabled or disabled in Settings. */
 export const SKILLS_CHANGE_EVENT = "vibegrid:skills-change";
 
 export function loadDisabledSkillPaths(): string[] {
@@ -39,7 +38,6 @@ export function loadDisabledSkillPaths(): string[] {
       ? parsed.filter((path): path is string => typeof path === "string")
       : [];
   } catch {
-    // private mode / quota
     return [];
   }
 }
@@ -50,8 +48,6 @@ export function saveDisabledSkillPaths(paths: string[]): void {
   } catch {
     throw new Error("Could not save skill preferences");
   }
-  // The composer catalog caches per context; drop it so the next picker or
-  // prompt sees the change immediately.
   invalidateSkills();
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event(SKILLS_CHANGE_EVENT));
@@ -158,7 +154,6 @@ export function isNativeCommandPrompt(
   );
 }
 
-/** A live update supersedes any cold probe already in flight. */
 export function subscribeSkills(
   context: SkillCatalogContext,
   onSkills: (skills: Skill[]) => void,
@@ -368,7 +363,6 @@ export type SkillTextPart = {
   skill: boolean;
 };
 
-/** Split composer text so known `/skill` tokens can be highlighted. */
 export function skillTextParts(
   text: string,
   names: ReadonlySet<string>,

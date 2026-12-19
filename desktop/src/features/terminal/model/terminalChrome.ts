@@ -1,9 +1,7 @@
-/** OSC 10/11/12 query payload from a CLI asking for fg/bg/cursor color. */
 export function isOscColorQuery(data: string): boolean {
   return data === "?" || data.startsWith("?");
 }
 
-/** Reply to a terminal color query using a resolved `#rrggbb` value. */
 export function oscColorReply(code: 10 | 11 | 12, hex: string): string {
   const value = hex.replace(/^#/, "");
   if (value.length !== 6) return "";

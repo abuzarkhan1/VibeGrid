@@ -1,9 +1,3 @@
-// FILE: pages/integrations/linearSettings.tsx
-// Purpose: One integration's settings rows, split out of the Inbox page so each
-//          service keeps its own module.
-// Layer: Settings UI
-// Exports: LinearSettings
-
 import { Check } from "../../../../../shared/ui/icons";
 import {
   useCallback,
@@ -58,7 +52,6 @@ export function LinearSettings() {
     };
   }, [loadTeams]);
 
-  // The inbox filter menu writes the same list, so follow it while both are mounted.
   useEffect(() => {
     const onChange = () => setHiddenTeamIds(loadHiddenLinearTeamIds());
     window.addEventListener(LINEAR_CHANGE_EVENT, onChange);

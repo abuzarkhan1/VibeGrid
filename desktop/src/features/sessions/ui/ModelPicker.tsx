@@ -66,6 +66,7 @@ import {
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { LAYER } from "../../../shared/lib/layers";
 import { HarnessIcon } from "./HarnessIcon";
+import { CompactPopover } from "../../../shared/ui/CompactPopover";
 import { Popover, type PopoverDismissReason } from "../../../shared/ui/Popover";
 import { MOD } from "../../../platform/tauri/platform";
 import { keybindingPressed } from "../../settings/model/settings";
@@ -83,32 +84,14 @@ type Props = {
   harness: HarnessId;
   model: string;
   values: Record<string, string>;
-  /** Project whose disabled providers are hidden from the picker. */
   project?: string;
-  /**
-   * Provider account whose catalog gates the models and tiers (e.g. Codex
-   * Ultrafast). Defaults to the project's selected account for local codex.
-   */
   accountId?: string;
-  /** Hide option rows from the menu when they render as pills beside the picker. */
   hideSettings?: boolean;
-  /** Limit provider tabs for surfaces that only support one harness. */
   allowedHarnesses?: readonly HarnessId[];
   hotkeys?: boolean;
-  /** Which way the menus open; the composer sits low, so they open up. */
   side?: "top" | "bottom";
-  /**
-   * `plain` drops the pill for rows like a details panel's property list;
-   * `text` is just the provider and name, for a quiet row beneath a chat
-   * input.
-   */
   variant?: Variant;
-  /** Action label for recovery surfaces that open the same model chooser. */
   triggerLabel?: string;
-  /**
-   * Classes for the trigger's text, so a narrow surface can hide it and keep
-   * just the icon; the button's label still names the choice.
-   */
   labelClassName?: string;
   onChange: (harness: HarnessId, model: string) => void;
   onSettingsChange: (settings: Record<string, string>) => void;
@@ -164,7 +147,6 @@ const SETTING_ORDER = [
   "context",
 ];
 
-/** Toolbar pill order: reasoning level first, then the remaining controls. */
 const PILL_ORDER = [
   "effort",
   "reasoning",
@@ -232,7 +214,6 @@ function effortSetting(model: AgentModel): ModelSetting | undefined {
   );
 }
 
-/** The effort control becomes a slider when the model exposes a real ladder. */
 function effortSliderSetting(model: AgentModel): ModelSetting | undefined {
   const setting = effortSetting(model);
   return setting && setting.options.length > 1 ? setting : undefined;
@@ -252,11 +233,9 @@ const EFFORT_RANK: Record<string, number> = {
   ultrathink: 7,
 };
 
-/**
- * The slider always reads low → max. Catalogs that declare the ladder highest
- * first (Grok lists Extra High before Low) are reversed; every other order is
- * the provider's own and stays untouched.
- */
+// EXTERNAL(Grok / Provider catalogs): External provider model catalogs are not uniformly
+// ordered; Grok declares effort levels highest-first (Extra High before Low), so the UI must
+// reverse descending catalogs while preserving provider order.
 function effortLadder(setting: ModelSetting): ModelSetting["options"] {
   const options = setting.options;
   if (options.length < 2) return options;
@@ -365,14 +344,12 @@ function pickerSettings(model: AgentModel): ModelSetting[] {
   });
 }
 
-/** Settings without the OpenCode agent row, which never shows in the menu. */
 function menuVisibleSettings(model: AgentModel): ModelSetting[] {
   return (model.settings ?? []).filter(
     (setting) => !(model.harness === "opencode" && setting.id === "agent"),
   );
 }
 
-/** Standalone toolbar pills, reasoning level first. */
 function pillSettings(model: AgentModel): ModelSetting[] {
   return [...menuVisibleSettings(model)].sort((a, b) => {
     const ai = PILL_ORDER.indexOf(a.id);
@@ -383,29 +360,19 @@ function pillSettings(model: AgentModel): ModelSetting[] {
 
 function settingLabel(setting: ModelSetting): string {
   if (setting.id === "effort" || setting.id === "reasoning") return "Effort";
-  // VibeGrid's Speed menu replaces the raw tier select once Ultrafast exists.
   if (setting.id === "serviceTier" && speedTierOptions(setting)) return "Speed";
   return setting.label;
 }
 
-/**
- * Menu options for a setting: the Standard/Fast/Ultrafast Speed trio when the
- * Codex catalog advertises ultrafast, otherwise the catalog's own options.
- */
 function settingMenuOptions(
   setting: ModelSetting,
 ): SpeedTierOption[] | ModelSetting["options"] {
   return speedTierOptions(setting) ?? setting.options;
 }
 
-/** Lucide-style bolt used by the stacked Ultrafast badge. */
 const ULTRAFAST_ZAP_PATH =
   "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z";
 
-/**
- * Stacked-bolt Ultrafast badge, the SVG twin of VibeGrid's UltrafastModeIcon:
- * a rear echo bolt with a gap cut where the foreground bolt overlaps it.
- */
 function UltrafastBadge({ className = "size-3.5" }: { className?: string }) {
   const maskId = useId();
   return (
@@ -440,7 +407,6 @@ function UltrafastBadge({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
-/** True when the values select Codex Ultrafast on a model that offers it. */
 function ultrafastSelected(
   model: AgentModel,
   values: Record<string, string>,
@@ -486,22 +452,16 @@ function recentMenuModels(
   return models.slice(0, 6);
 }
 
-/** Harness tabs whose catalog names upstream providers list models under them. */
 function groupsByProvider(tab: ModelPickerTab, models: AgentModel[]): boolean {
   return tab !== "favorites" && models.some((item) => item.provider);
 }
 
-/** Use the upstream provider when present, otherwise the model's harness. */
 function modelProvider(item: AgentModel): { id: string; name: string } {
   return (
     item.provider ?? { id: item.harness, name: HARNESS_TITLE[item.harness] }
   );
 }
 
-/**
- * Keeps each provider's models contiguous (in first-seen provider order) so
- * keyboard navigation, which walks this list, matches the grouped headings.
- */
 function inProviderOrder(
   tab: ModelPickerTab,
   models: AgentModel[],
@@ -517,7 +477,6 @@ function inProviderOrder(
   return [...groups.values()].flat();
 }
 
-/** Build provider headings while retaining each model's keyboard navigation index. */
 function modelGroups(tab: ModelPickerTab, models: AgentModel[]): ModelGroup[] {
   if (!groupsByProvider(tab, models)) {
     return [
@@ -541,7 +500,6 @@ function modelGroups(tab: ModelPickerTab, models: AgentModel[]): ModelGroup[] {
   return [...groups.values()];
 }
 
-/** Model selection and settings control shared by the composer and session toolbar. */
 export function ModelPicker({
   modes,
   harness,
@@ -566,14 +524,12 @@ export function ModelPicker({
     getModelSnapshot,
     getModelSnapshot,
   );
-  // Re-render when the account list or the project's account selection moves.
   const [accountsVersion, setAccountsVersion] = useState(0);
   useEffect(
     () => subscribeProviderAccounts(() => setAccountsVersion((v) => v + 1)),
     [],
   );
   void accountsVersion;
-  // Only local catalogs are account-scoped; a remote source supplies its own.
   const catalogAccount =
     source.id == null && harness === "codex"
       ? (accountId ?? selectedProviderAccountId("codex", project))
@@ -584,7 +540,6 @@ export function ModelPicker({
       void refreshCodexCatalog(catalogAccount);
     }
   }, [accountScoped, catalogAccount]);
-  // Re-render tabs and rows when a probe flips a provider's availability.
   useSyncExternalStore(
     subscribeHarnessAvailability,
     getHarnessAvailabilitySnapshot,
@@ -631,8 +586,6 @@ export function ModelPicker({
   const sliderEffort = hideSettings ? undefined : effortSliderSetting(current);
   const settings = useMemo(() => {
     void catalogVersion;
-    // In beside-picker mode every option row renders as a toolbar pill, so the
-    // menu lists models only. The effort slider owns its setting in the footer.
     if (hideSettings) return [];
     return pickerSettings(current).filter(
       (setting) => setting !== sliderEffort,
@@ -771,8 +724,6 @@ export function ModelPicker({
       ),
     );
     setActive(0);
-    // Beside-picker mode leaves only the Model row; open its list directly
-    // instead of making it one more hover step.
     setSubmenu(showModelDirectly ? { kind: "models" } : null);
     setQuery("");
     setFavorites(loadFavoriteModels());
@@ -856,7 +807,6 @@ export function ModelPicker({
   }, [hotkeys, source]);
 
   const setSetting = (setting: ModelSetting, value: string) => {
-    // Codex speed is exclusive: an ultrafast pick strips any legacy fast flag.
     onSettingsChange(
       setting.id === "serviceTier"
         ? buildNextCodexSettings(values, { serviceTier: value })
@@ -864,8 +814,6 @@ export function ModelPicker({
     );
   };
 
-  // A starred pick or a ladder pick in footer-slider mode leaves the panel open.
-  // Re-picking the current model closes it.
   const keepsOpenFor = (item: AgentModel): boolean =>
     item.id !== current.id &&
     (favorites.includes(item.id) ||
@@ -1166,7 +1114,7 @@ export function ModelPicker({
 
       {open && !showModelDirectly ? (
         <>
-          <Popover
+          <CompactPopover
             anchor={button}
             side={side}
             width={MENU_WIDTH}
@@ -1178,7 +1126,6 @@ export function ModelPicker({
             tabIndex={-1}
             onKeyDown={onMenuKey}
             data-model-picker
-            rounded="rounded-2xl" className="compact-popover__content"
           >
             {entries.map((entry, index) => {
               const highlighted = index === active;
@@ -1312,10 +1259,10 @@ export function ModelPicker({
                 />
               </div>
             ) : null}
-          </Popover>
+          </CompactPopover>
 
           {showSubmenu && submenu.kind === "setting" ? (
-            <Popover
+            <CompactPopover
               key={submenu.setting.id}
               anchor={activeRow}
               tabAnchor={button}
@@ -1339,7 +1286,6 @@ export function ModelPicker({
               onKeyDown={onMenuKey}
               onMouseEnter={() => setSubmenu(submenu)}
               data-model-picker
-              rounded="rounded-2xl" className="compact-popover__content"
             >
               {settingOptions.map((option, index) => {
                 const selected =
@@ -1386,7 +1332,7 @@ export function ModelPicker({
                   </button>
                 );
               })}
-            </Popover>
+            </CompactPopover>
           ) : null}
 
           {showSubmenu && submenu.kind === "modes" && modes ? (
@@ -1426,7 +1372,7 @@ export function ModelPicker({
       ) : null}
 
       {recentMenu ? (
-        <Popover
+        <CompactPopover
           anchor={button}
           side={side}
           width={MENU_WIDTH}
@@ -1438,7 +1384,6 @@ export function ModelPicker({
           tabIndex={-1}
           onContextMenu={(event) => event.preventDefault()}
           data-model-picker
-          rounded="rounded-2xl" className="compact-popover__content"
         >
           {recentMenu.models.map((item, index) => {
             const selected = item.id === current.id;
@@ -1488,7 +1433,7 @@ export function ModelPicker({
               </button>
             );
           })}
-        </Popover>
+        </CompactPopover>
       ) : null}
     </>
   );
@@ -1585,7 +1530,6 @@ export function ModelControlPills({
   );
 }
 
-/** Trigger classes for a text-only control: a label that brightens on hover. */
 function textControlClass(open: boolean, extra = ""): string {
   return `flex h-6 min-w-0 items-center rounded-md px-1.5 text-[12px] transition-colors ${extra} ${
     open
@@ -1594,7 +1538,6 @@ function textControlClass(open: boolean, extra = ""): string {
   }`;
 }
 
-/** Trigger classes for a setting control in each look. */
 function controlClass(variant: Variant, open = false): string {
   if (variant === "text") return textControlClass(open, "max-w-28 gap-1.5");
   if (variant === "ghost") {
@@ -1613,10 +1556,6 @@ function controlClass(variant: Variant, open = false): string {
       }`;
 }
 
-/**
- * Each model setting as its own labelled row, for property lists like a
- * details panel. `row` lays out one label and its control.
- */
 export function ModelSettingRows({
   harness,
   model,
@@ -1709,7 +1648,6 @@ function TogglePill({
   const toggle = () =>
     onSettingsChange({ ...values, [setting.id]: on ? "false" : "true" });
   if (variant === "plain") {
-    // A compact switch, short enough to keep its row the height of the rest.
     return (
       <button
         type="button"
@@ -1768,7 +1706,6 @@ function SelectPill({
   values: Record<string, string>;
   variant?: Variant;
   side?: "top" | "bottom";
-  /** Applies only beside an icon, so a hidden label never leaves a blank. */
   labelClassName?: string;
   onSettingsChange: (settings: Record<string, string>) => void;
   onClose?: () => void;
@@ -1854,7 +1791,7 @@ function SelectPill({
       </button>
 
       {open ? (
-        <Popover
+        <CompactPopover
           anchor={button}
           side={side}
           width={SETTING_MENU_WIDTH}
@@ -1889,7 +1826,6 @@ function SelectPill({
             if (item) pick(item.setting, item.option.value);
           }}
           data-model-control
-          rounded="rounded-2xl" className="compact-popover__content"
         >
           {menuSettings.map((menuSetting, groupIndex) => (
             <Fragment key={menuSetting.id}>
@@ -1956,7 +1892,7 @@ function SelectPill({
               </div>
             </Fragment>
           ))}
-        </Popover>
+        </CompactPopover>
       ) : null}
     </>
   );
@@ -1979,7 +1915,7 @@ function ModeFlyout({
     Math.max(0, choices.indexOf(value)),
   );
   return (
-    <Popover
+    <CompactPopover
       anchor={anchor}
       tabAnchor={tabAnchor}
       side="right"
@@ -2021,7 +1957,6 @@ function ModeFlyout({
       }}
       data-model-picker
       data-picker-modes
-      rounded="rounded-2xl" className="compact-popover__content"
     >
       {choices.map((choice, index) => {
         const { Icon, label, description } = COMPOSER_MODES[choice];
@@ -2054,7 +1989,7 @@ function ModeFlyout({
           </button>
         );
       })}
-    </Popover>
+    </CompactPopover>
   );
 }
 
@@ -2106,10 +2041,9 @@ function ModelFlyout({
     activeRef.current?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  // The popover frame starts hidden until its layout effect measures the
-  // anchor, and browsers silently drop focus() on a hidden element. React's
-  // autoFocus fires during that first commit, so defer one frame to focus
-  // once the flyout is on screen.
+  // EXTERNAL(Browser / React): Browsers silently drop focus() on hidden elements, and React's
+  // autoFocus runs during the initial commit before the popover's layout effect measures and
+  // unhides it, requiring a one-frame requestAnimationFrame deferral.
   useEffect(() => {
     if (!autoFocusSearch) return;
     const frame = requestAnimationFrame(() => {
@@ -2156,8 +2090,6 @@ function ModelFlyout({
       aria-label="Models"
       onDismiss={onDismiss}
       onKeyDown={(event) => {
-        // Keyboard nav once focus leaves the search field (which stops its
-        // own keys). Scoped to the list so provider tabs keep their buttons.
         if (
           !(event.target instanceof Element) ||
           !event.target.closest('[role="listbox"]')
@@ -2173,8 +2105,6 @@ function ModelFlyout({
           return;
         }
         if (event.key !== "Enter" && event.key !== " ") return;
-        // Favorite toggles keep native activation; model rows activate the
-        // highlighted option so activation never fires on a stale focused row.
         if (
           event.target instanceof HTMLButtonElement &&
           event.target.getAttribute("role") !== "option"
@@ -2186,8 +2116,6 @@ function ModelFlyout({
         if (item) onPick(item);
       }}
       data-model-picker
-      // Popover caps the height to the viewport; a fixed max here would
-      // clip the bottom rows (and tabs) out of reach on short or zoomed windows.
       style={{ height: MODEL_MENU_HEIGHT }}
       className="flex min-h-0 overflow-hidden font-sans"
     >
@@ -2296,8 +2224,6 @@ function ModelFlyout({
                   const highlighted = index === active;
                   const favorited = favorites.includes(item.id);
                   const disabled = !source.available(item.harness);
-                  // Favorites mix harnesses, so every row names its source.
-                  // Provider first (OpenCode Go vs OpenCode), else harness.
                   const provenance =
                     item.provider?.name ?? HARNESS_TITLE[item.harness];
                   return (

@@ -1,9 +1,6 @@
-// Keyboard shortcut map for the Design Canvas editor.
-//
-// Shortcuts are matched against plain key events and are ignored while focus
-// is inside inputs, dialogs, menus or the inline text editor. Alt/Option
-// combinations match on `code` so macOS Option glyphs (å, ∂, …) never hide
-// the physical key.
+// EXTERNAL(macOS): On macOS, Option+key combinations produce special characters in
+// `KeyboardEvent.key` (such as å or ∂), so Alt/Option shortcuts must match against physical
+// `KeyboardEvent.code`.
 
 export type CanvasTool = "select" | "frame" | "rect" | "text" | "hand" | "comment";
 
@@ -110,9 +107,7 @@ export interface CanvasKeyEventLike {
 
 export interface CanvasShortcutMatch {
   action: CanvasShortcutAction;
-  /** Nudge / resize distance in pixels for move actions. */
   step?: number;
-  /** Opacity (0–1) for digit shortcuts. */
   opacity?: number;
 }
 
@@ -235,7 +230,8 @@ function isMod(event: CanvasKeyEventLike): boolean {
   return Boolean(event.metaKey || event.ctrlKey);
 }
 
-/** Physical key letter (`KeyA` → `a`) so Option glyphs never hide the key. */
+// EXTERNAL(macOS): On macOS, Option+key shortcuts emit composed glyphs in `KeyboardEvent.key`,
+// requiring extraction of the physical letter from `KeyboardEvent.code` (`KeyA` -> `a`).
 function letterKey(event: CanvasKeyEventLike): string | null {
   const match = /^Key([A-Z])$/.exec(event.code ?? "");
   if (match) return match[1]!.toLowerCase();
@@ -255,7 +251,6 @@ function digitKey(event: CanvasKeyEventLike): number | null {
 }
 
 export interface CanvasShortcutContext {
-  /** True when exactly one layer is selected; Tab cycles its siblings. */
   singleLayer?: boolean;
 }
 
@@ -274,14 +269,11 @@ export function matchCanvasShortcut(
   const digit = digitKey(event);
   const code = event.code ?? "";
 
-  // macOS distributes with Ctrl+Alt (where Ctrl is not the command key).
   if (ctrl && alt && !meta) {
     if (letter === "h") return { action: "distribute-h" };
     if (letter === "v") return { action: "distribute-v" };
   }
 
-  // Option/Alt-only combos: align, collapse, copy code, clip content, layers
-  // tab, text metrics and line-height steps.
   if (alt && !mod) {
     if (shift && (code === "Period" || key === ">" || key === ".")) {
       return { action: "text-line-height-up" };
@@ -409,7 +401,6 @@ export function matchCanvasShortcut(
   if (key === "PageUp") return { action: "page-prev" };
   if (letter === "n") return { action: "next-frame" };
   if (digit !== null) {
-    // Digits set opacity: 1 → 10% … 9 → 90%, 0 → 100%.
     return { action: "opacity", opacity: digit === 0 ? 1 : digit / 10 };
   }
   if (lower === "v") return { action: "tool-select" };
@@ -449,10 +440,6 @@ function isTextControl(element: Element): boolean {
   return false;
 }
 
-/**
- * True when keyboard shortcuts must not run: form fields, contenteditable
- * regions, dialogs, menus or the canvas inline text editor.
- */
 export function isEditableShortcutTarget(
   target: EventTarget | null,
 ): boolean {
@@ -473,7 +460,6 @@ export function isEditableShortcutTarget(
   return false;
 }
 
-/** Groups shortcut definitions for the keyboard shortcut sheet. */
 export function canvasShortcutGroups(): Array<{
   group: string;
   shortcuts: CanvasShortcutDef[];
@@ -494,60 +480,4 @@ export function canvasShortcutGroups(): Array<{
   }));
 }
 
-const KEY_LABELS_MAC: Record<string, string> = {
-  Mod: "⌘",
-  Shift: "⇧",
-  Alt: "⌥",
-  Ctrl: "⌃",
-  Enter: "↵",
-  Delete: "⌫",
-  Backspace: "⌫",
-  Escape: "Esc",
-  Left: "←",
-  Right: "→",
-  Up: "↑",
-  Down: "↓",
-  Plus: "+",
-  Minus: "-",
-  PageDown: "PgDn",
-  PageUp: "PgUp",
-  BracketRight: "]",
-  BracketLeft: "[",
-  Backslash: "\\",
-  Period: ".",
-};
-
-const KEY_LABELS_OTHER: Record<string, string> = {
-  Mod: "Ctrl",
-  Alt: "Alt",
-  Shift: "Shift",
-  Ctrl: "Ctrl",
-  Delete: "Del",
-  Backspace: "Backspace",
-  Escape: "Esc",
-  Left: "←",
-  Right: "→",
-  Up: "↑",
-  Down: "↓",
-  Plus: "+",
-  Minus: "-",
-  PageDown: "PgDn",
-  PageUp: "PgUp",
-  BracketRight: "]",
-  BracketLeft: "[",
-  Backslash: "\\",
-  Period: ".",
-};
-
-/** Spells a shortcut string for the platform, e.g. `Mod+Shift+Z` → `⌘⇧Z`. */
-export function formatShortcutKeys(keys: string): string {
-  const mac =
-    typeof navigator !== "undefined" &&
-    /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  const labels = mac ? KEY_LABELS_MAC : KEY_LABELS_OTHER;
-  const parts = keys.split("+").map((part) => {
-    if (part === "") return "+";
-    return labels[part] ?? part;
-  });
-  return mac ? parts.join("") : parts.join("+");
-}
+export { formatShortcutKeys } from "../../../shared/ui/formatShortcutKeys";

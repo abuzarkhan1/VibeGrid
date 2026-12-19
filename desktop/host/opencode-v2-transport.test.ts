@@ -14,8 +14,6 @@ import {
 
 const PASSWORD = "fixture-secret";
 
-// OpenCode 2.x CLI: the chat server is a separately managed background
-// service, so the binary only reports its version, URL and password.
 const fixture = `const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const args = process.argv.slice(2).join(' ');

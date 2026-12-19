@@ -44,11 +44,8 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ]; then
   tar -xzf "$TMP/$FILE" -C "$TMP/unpacked"
   [ "$("$TMP/unpacked/vibegrid-host" --version)" = "$VERSION" ] || { echo 'VibeGrid Host version mismatch.' >&2; exit 1; }
   DEST="$BASE/runtime/$VERSION-$OS-$ARCH-$(basename "$TMP")"
-  # Concurrent installations never replace a directory used by a running host.
   mv "$TMP/unpacked" "$DEST"
   [ "$("$DEST/vibegrid-host" --version)" = "$VERSION" ] || exit 1
-  # Keep a real wrapper (rather than a symlink): it resolves the packaged Node
-  # relative to the versioned executable, not this bin directory.
   printf '%s\n' "$DEST" > "$TMP/runtime-path"
   mv "$TMP/runtime-path" "$BASE/runtime-path"
   cat > "$TMP/launcher" <<'SH'

@@ -25,11 +25,6 @@ const EMPTY: PreviousUsage = {
   error: null,
 };
 
-/**
- * Baseline for the KPI deltas: the same filters over the equal-length period
- * before the selected range. All time has no baseline and reports nulls, so
- * the UI renders an em dash instead of inventing a comparison.
- */
 export function usePreviousUsage({
   range,
   anchor,

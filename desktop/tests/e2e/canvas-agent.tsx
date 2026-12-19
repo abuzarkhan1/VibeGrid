@@ -1,9 +1,3 @@
-// E2E harness page: renders the real CanvasPane/editor against the state
-// served by the loopback bridge fixture (`app/examples/canvas_bridge_fixture.rs`).
-// When the fixture's work revision moves, the page swaps the mock backend's
-// work and dispatches the same `vibegrid:canvas-changed` event the Rust host
-// emits, so the editor refetches through its real work-cache path.
-
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";
 import { dispatchCanvasChanged } from "../../src/features/canvas/model/canvasEvents";
@@ -74,7 +68,6 @@ async function boot(): Promise<void> {
       ended = state.ended;
       window.__canvasE2E = { revision, ended };
     } catch {
-      // The fixture host shuts down when the e2e finishes.
     }
   }, 120);
 }

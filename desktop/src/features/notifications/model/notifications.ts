@@ -10,12 +10,10 @@ import { knownNotificationProject } from "./notificationProjects";
 
 const KEY = "vibegrid.notifications";
 
-/** Off until the user opts in; enabling asks the OS for permission. */
 export const NOTIFICATIONS_DEFAULT = false;
 
 export const NOTIFICATIONS_CHANGE_EVENT = "vibegrid:notifications-change";
 
-/** Rust emits this with the session id when a notification is clicked. */
 export const NOTIFICATION_CLICK_EVENT = "vibegrid:notification-click";
 
 export type NotificationPermission =
@@ -35,7 +33,6 @@ export function saveNotificationsEnabled(value: boolean) {
   try {
     localStorage.setItem(KEY, value ? "1" : "0");
   } catch {
-    // private mode / quota
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -45,7 +42,6 @@ export function saveNotificationsEnabled(value: boolean) {
 
 let permission: NotificationPermission = "prompt";
 
-/** Last permission the OS reported; refreshed by the probes below. */
 export function cachedNotificationPermission(): NotificationPermission {
   return permission;
 }
@@ -61,7 +57,6 @@ export async function probeNotificationPermission(): Promise<NotificationPermiss
   return permission;
 }
 
-/** Shows the OS prompt when undecided; otherwise reports the current state. */
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
   try {
     permission = await invoke<NotificationPermission>(
@@ -77,10 +72,8 @@ export function openNotificationSettings(): Promise<void> {
   return invoke<void>("open_notification_settings");
 }
 
-/**
- * Tracked from Tauri's focus event rather than `document.hasFocus()`, which
- * WKWebView keeps reporting true after the window drops to the background.
- */
+// EXTERNAL(WKWebView): WKWebView keeps reporting document.hasFocus() as true after the window
+// drops to the background, so focus must be tracked from Tauri's window focus event.
 let windowFocused =
   typeof document !== "undefined" ? document.hasFocus() : true;
 
@@ -88,11 +81,6 @@ export function setWindowFocused(focused: boolean) {
   windowFocused = focused;
 }
 
-/**
- * A banner only earns its place while the user is looking elsewhere: another
- * app, or another session. The transcript already shows the change on the
- * session that is on screen.
- */
 export function shouldNotify({
   enabled,
   permission,
@@ -119,7 +107,6 @@ type PendingInputNotification = {
   event: InputNotificationEvent;
 };
 
-/** Track each request, including a new request in an already-waiting session. */
 export function pendingInputNotifications(
   sessions: Session[],
 ): Map<string, PendingInputNotification> {
@@ -157,7 +144,6 @@ export function pendingInputNotifications(
   return pending;
 }
 
-/** App name, then the session title, then the reply itself. */
 export type NotificationText = {
   title: string;
   subtitle: string;
@@ -208,7 +194,8 @@ export function notificationText(
   };
 }
 
-/** First paragraph, whitespace collapsed; macOS wraps and truncates the rest. */
+// EXTERNAL(macOS): macOS notification banners wrap and truncate bodies past a short opening,
+// requiring text to be clipped to a whitespace-collapsed first paragraph.
 function clip(text: string): string {
   const paragraph =
     text
@@ -220,11 +207,6 @@ function clip(text: string): string {
     : paragraph;
 }
 
-/**
- * Sends the banner when policy allows. Resolves true once the OS accepted it
- * so callers can skip the in-app cue: the OS sound stands in for it. A
- * rejected dispatch resolves false so the cue still plays.
- */
 export async function notifySession(
   session: Session,
   event: NotificationEvent,
@@ -256,7 +238,6 @@ export function announceSessionInput(
   return announceSession(session, event, sessionVisible);
 }
 
-/** One policy decision covers both the OS banner and its in-app sound fallback. */
 async function announceSession(
   session: Session,
   event: NotificationEvent,

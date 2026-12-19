@@ -36,10 +36,6 @@ export function formatReminderTime(dueAt: number): string {
   });
 }
 
-/**
- * Upcoming reminders stay in the grouped section. A due one returns to the
- * folder or slot it belongs to, so the sidebar shows it where the work lives.
- */
 export function upcomingReminderSessionIds(
   reminders: readonly SessionReminder[],
   now = Date.now(),

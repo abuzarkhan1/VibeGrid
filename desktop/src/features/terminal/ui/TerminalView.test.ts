@@ -69,7 +69,6 @@ vi.mock("@xterm/xterm", () => ({
       onBufferChange: () => ({ dispose() {} }),
     };
     open() {}
-    /** Accept addon registration without activating addons in the terminal mock. */
     loadAddon = xterm.loadAddon;
     focus() {}
     dispose() {}
@@ -169,7 +168,6 @@ it("detects plain HTTP(S) URLs and opens them through the addon callback", async
     }
     expect(vi.mocked(openUrl).mock.calls).toEqual(urls.map((url) => [url]));
     vi.mocked(openUrl).mockClear();
-    // Exercise the callback's guard even if a provider dispatches another scheme.
     for (const uri of blocked) {
       links![0].activate(new MouseEvent("click"), uri);
     }
@@ -275,8 +273,6 @@ it("waits for a pending same-id startup and cleanup before starting again", asyn
   pty.killPty.mockImplementation(async () => {
     operations.push("kill");
   });
-  // A new `key` remounts a fresh instance with the same PTY id, as moving a
-  // terminal between the dock and a file pane does.
   const view = (key: string) =>
     createElement(TerminalView, {
       key,
@@ -441,8 +437,6 @@ it("reports ready once the launched harness paints, not when the line is typed",
       "fleet-pane",
       "clear; claude --dangerously-skip-permissions\r",
     );
-    // The typed line is only buffered: the shell still has to start, echo it
-    // and run the launch line before the harness paints.
     expect(onReady).not.toHaveBeenCalled();
     await act(async () => {
       feed(encoder.encode("clear; claude\r\n"));

@@ -1,10 +1,3 @@
-// FILE: remoteProjectFolders.ts
-// Purpose: Change the extra source folders of a project that lives on another
-//          computer. The host owns that list — it is what the provider is
-//          granted on each turn — so saving an edit is a request, and the answer
-//          is what this desktop remembers.
-// Layer: Projects model (parse + host request)
-
 import {
   machineIdForEnvironment,
   remoteRequest,
@@ -27,7 +20,6 @@ import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
 import { isRemoteProjectPath } from "./recents";
 import { findProjectFolderProblem, projectFolderPaths } from "./projectFolders";
 
-/** The host path behind one of a remote project's folder keys. */
 export function hostPathOfRemoteFolder(key: string): string | null {
   return hostPathOf(key);
 }
@@ -42,12 +34,6 @@ function hostPathOf(key: string): string | null {
   return /^[A-Za-z]:(\/|$)/.test(path) ? path : `/${path}`;
 }
 
-/**
- * Save the extra folders of a remote project on its own computer. The list is
- * validated here first so the user sees a nested or relative folder immediately,
- * then the host validates again against its own filesystem — it is the only one
- * that can tell whether a folder exists there.
- */
 export async function saveRemoteProjectFolders(
   path: string,
   folders: readonly string[],
@@ -88,15 +74,10 @@ export async function saveRemoteProjectFolders(
   );
   const saved = reply.project?.folders ?? [];
   rememberRemoteProjectFolders(project.environmentId, primary, saved);
-  // The host may have dropped a folder it did not accept; the caller renders
-  // what actually landed rather than what was asked for, in rail keys.
   const keys = saved.map((folder) => remotePath(project.environmentId, folder));
   return projectFolderPaths(path, keys).slice(1);
 }
 
-/** Read every project this computer has registered, so a folder list edited
- * from another desktop (or by the host itself) reaches this one. Cheap: one
- * request per machine per app run. */
 export async function refreshRemoteProjectFolders(
   environmentId: EnvironmentId,
 ): Promise<void> {
@@ -116,7 +97,6 @@ export async function refreshRemoteProjectFolders(
   }
 }
 
-/** Whether this project's extra folders can be edited on that computer. */
 export async function remoteFolderEditingIssue(
   path: string,
 ): Promise<string | null> {
@@ -135,7 +115,6 @@ export async function remoteFolderEditingIssue(
       "That computer",
     )?.message ?? null;
   } catch {
-    // The host may be offline; the save itself reports the real failure.
     return null;
   }
 }

@@ -1,8 +1,5 @@
-//! Screenshot capture for a browser pane.
-//!
-//! macOS is the only platform with a capture path: WKWebView's own snapshot
-//! API returns the page, not the window around it, and needs no screen-recording
-//! permission. Every other platform reports the shared unsupported error.
+// EXTERNAL(macOS): Using WKWebView's own snapshot API captures the web page directly on macOS
+// without requiring TCC screen-recording permission.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -15,12 +12,8 @@ use objc2_foundation::{NSDictionary, NSError};
 use objc2_web_kit::WKWebView;
 use tauri::Webview;
 
-/// Matches the eval timeout: a page that cannot snapshot in this window is
-/// wedged, not slow.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// One file per pane, overwritten on every capture, so repeated screenshots do
-/// not grow the cache without bound.
 pub fn destination(cache_dir: &Path, pane: &str) -> PathBuf {
     cache_dir
         .join("browser-screenshots")
@@ -40,8 +33,8 @@ fn png_bytes(image: &NSImage) -> Option<Vec<u8>> {
 
 pub fn capture(webview: &Webview, destination: &Path) -> Result<(), String> {
     let (sender, receiver) = mpsc::channel::<Result<Vec<u8>, String>>();
-    // The snapshot completes on the main run loop after this dispatch returns,
-    // so the wait happens on the bridge thread and never on the main thread.
+    // EXTERNAL(WebKit): WKWebView snapshot completion handlers fire on the main run loop after
+    // dispatch returns, so waiting for completion on the main thread would deadlock.
     webview
         .with_webview(move |platform| {
             // Safety: Tauri hands back the WKWebView this child was created

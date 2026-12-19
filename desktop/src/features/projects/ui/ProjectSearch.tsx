@@ -535,8 +535,9 @@ function MatchPreview({
   regex: boolean;
 }) {
   if (!query) return <>{preview}</>;
-  // Match on the original text (never on a lowercased copy) so case folding
-  // that changes length cannot shift highlight indices.
+  // EXTERNAL(Unicode): Unicode case folding (such as String.prototype.toLowerCase) can change
+  // string length, shifting highlight slice indices if matched on a lowercased copy instead of
+  // the original text.
   const pattern = regex
     ? query
     : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

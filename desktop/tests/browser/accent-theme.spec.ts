@@ -23,7 +23,6 @@ test("a picked accent recolors plates and orange marks everywhere", async ({
   const link = page.locator("[data-link]");
   const usage = page.locator("[data-usage]");
 
-  // Default keeps the monochrome plates and VibeGrid's orange marks.
   await expect(toggle).toHaveCSS("background-color", INK);
   await expect(primary).toHaveCSS("background-color", INK);
   await expect(primary).toHaveCSS("color", "rgb(17, 17, 17)");
@@ -35,7 +34,6 @@ test("a picked accent recolors plates and orange marks everywhere", async ({
   await page.getByRole("button", { name: "Blue" }).click();
   await expect(page.locator("html")).toHaveClass(/has-user-accent/);
 
-  // Every accent role paints the picked color.
   expect(await token("--color-accent")).toBe("#4da3f5");
   expect(await token("--color-usage-accent")).toBe("#4da3f5");
   expect(await token("--color-mention")).toBe("#4da3f5");
@@ -48,8 +46,6 @@ test("a picked accent recolors plates and orange marks everywhere", async ({
   await expect(link).toHaveCSS("color", BLUE);
   await page.screenshot({ path: testInfo.outputPath("accent.png") });
 
-  // The override sits after the light-theme block at equal weight, so a light
-  // theme keeps the picked accent instead of the light orange.
   await page.evaluate(() =>
     document.documentElement.classList.add("theme-light"),
   );
@@ -60,7 +56,6 @@ test("a picked accent recolors plates and orange marks everywhere", async ({
     document.documentElement.classList.remove("theme-light"),
   );
 
-  // Default restores the ink plates and the orange marks.
   await page.getByRole("button", { name: "Default" }).click();
   await expect(page.locator("html")).not.toHaveClass(/has-user-accent/);
   await expect(toggle).toHaveCSS("background-color", INK);

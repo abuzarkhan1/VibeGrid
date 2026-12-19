@@ -1,13 +1,9 @@
-//! Translate supported persisted desktop viewport state without source writes.
 use super::{normalize_path, workspace_preferences::valid_hex, DesktopPreferences};
 use crate::session_groups::{Folder, Groups};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
 impl DesktopPreferences {
-    /// A native groups sidecar, when present, is the deliberate native override.
-    /// The callback must resolve existing database IDs, never invent sessions for
-    /// stale folder members or reinterpret numeric-looking canonical strings.
     pub fn groups(
         &self,
         cwd: &str,
@@ -85,10 +81,6 @@ impl DesktopPreferences {
         Some(groups)
     }
 
-    /// Restore persisted chat split trees, title order/focus and project docks.
-    /// Keep the full source snapshot alongside supported native fields so file,
-    /// terminal-pane and explicit tab-group metadata remains available unchanged.
-    /// Only use this when no native workspace override has been saved.
     pub fn workspace_snapshot(
         snapshot: &Value,
         mut resolve: impl FnMut(&str) -> Option<i64>,

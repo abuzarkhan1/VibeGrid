@@ -12,7 +12,6 @@ export type TerminalAgentSession = {
   title: string;
   autonomous: boolean;
   launchGroupId?: string;
-  /** The provider's own saved conversation, when the CLI exposes a stable ID. */
   conversationId?: string;
 };
 
@@ -23,7 +22,6 @@ export function isAntigravityConversationId(value: unknown): value is string {
   );
 }
 
-/** Shell-safe identities created by VibeGrid for resumable terminal sessions. */
 export function isTerminalConversationId(harness: HarnessId, value: unknown): value is string {
   if (typeof value !== "string") return false;
   if (harness === "antigravity" || harness === "kimi") return isAntigravityConversationId(value);
@@ -56,7 +54,6 @@ function readSessions(): readonly TerminalAgentSession[] {
           sessions.push(entry);
         }
       } catch {
-        // Ignore a broken record without hiding the other sessions.
       }
     }
   } catch {

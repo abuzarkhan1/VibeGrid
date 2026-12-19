@@ -1,8 +1,3 @@
-// Soak / stress integration test: drives the real `agy acp` server at LOW
-// effort (gemini-3.8-flash + low) through a fleet of concurrent threads, rapid
-// queued sends, cancel/stop/forget cycles, process kills, and cwd drift —
-// simulating heavy real-world usage at ~4x the case count of the smoke suite.
-// Gated on AGY_SOAK=1 so CI and machines without the binary are unaffected.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -110,8 +105,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
       runtimeMode: "supervised",
       onEvent: (event) => {
         events.push(event);
-        // Unless a test deliberately parks on a permission request (to
-        // prove a turn is in flight), auto-approve so nothing can wedge.
         if (!parkApprovals && event.type === "approval.requested") {
           agy.respondAntigravityApproval(thread, event.requestId, "allow");
         }
@@ -126,8 +119,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
     events.filter((e) => e.type === "session.error");
   const promptsSent = () =>
     live.sent.filter((s) => s.method === "session/prompt").length;
-  // Wire entries are keyed `thread#generation` — scope per thread so a
-  // concurrent fleet can't trip another thread's predicate.
   const threadPromptSent = (thread: string) =>
     live.sent.some(
       (s) => s.method === "session/prompt" && s.key.startsWith(`${thread}#`),
@@ -148,9 +139,9 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
       );
       await Promise.all(
         fleets.map(async (t, i) => {
-          // Stagger starts: a real user doesn't fire 6 sessions in the same
-          // millisecond, and a simultaneous session/new burst can trip the
-          // server's own rate limits (observed: transient "Internal error").
+          // EXTERNAL(Antigravity CLI): Simultaneous session/new bursts against the agy acp
+          // server can trip its internal rate limits and fail with transient 'Internal error'
+          // responses.
           await new Promise((r) => setTimeout(r, i * 250));
           const events = perThread.get(t)!;
           for (let turnNo = 0; turnNo < 3; turnNo++) {
@@ -159,7 +150,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
         }),
       );
       for (const t of fleets) expectCompleted(perThread.get(t)!, 3);
-      // Each thread spawned exactly one child — no spawn storm.
       expect(live.spawnCount).toBe(6);
       expect(promptsSent()).toBe(18);
     },
@@ -194,10 +184,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
           (e) => e.type === "approval.requested",
         ).length;
         let turnDone = false;
-        // `ls` + the default model reliably triggers a permission request,
-        // which parks the turn server-side until we answer — the prompt is
-        // provably in flight when we cancel. (The LOW-effort model often
-        // just answers in text, which would make every cancel a no-op.)
         const pending = turn(
           "cancel-cycle",
           "Use your tools to run the shell command `ls -la /tmp` and report the output.",
@@ -205,9 +191,7 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
           "/tmp",
           "antigravity:gemini-3.8-flash",
           { effort: "high" },
-          true, // park on the permission request: the turn cannot end while
-          // our response is outstanding, so the cancel provably lands
-          // mid-turn.
+          true,
         ).finally(() => {
           turnDone = true;
         });
@@ -226,15 +210,11 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
         const done: HarnessEvent[] = [];
         await turn("cancel-cycle", "Reply with the single word OK.", done);
         expect(done).toContainEqual({ type: "message.completed" });
-        // A cancel that landed mid-turn marked the transport stale → the
-        // resend must run on a fresh process. If the turn already finished
-        // first, reuse is correct too — only assert in the mid-turn case.
         if (inFlight) {
           midTurnCancels += 1;
           expect(live.spawnCount).toBeGreaterThan(spawns);
         }
       }
-      // At least one cycle must have exercised the real mid-turn path.
       expect(midTurnCancels).toBeGreaterThanOrEqual(1);
       expect(sentMethods()).toContain("session/resume");
       await agy.forgetAntigravitySession("cancel-cycle");
@@ -261,7 +241,7 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
         await turn("stop-cycle", "Reply with the single word OK.", done);
         expect(done).toContainEqual({ type: "message.completed" });
       }
-      expect(live.spawnCount - spawnBase).toBe(4); // initial + 3 respawns
+      expect(live.spawnCount - spawnBase).toBe(4);
       await agy.forgetAntigravitySession("stop-cycle");
     },
     420_000,
@@ -285,7 +265,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
         const done: HarnessEvent[] = [];
         await turn("forget-cycle", "Reply with the single word OK.", done);
         expect(done).toContainEqual({ type: "message.completed" });
-        // Forget drops the binding: a fresh session, never a resume.
         expect(sentMethods()).toContain("session/new");
         expect(sentMethods()).not.toContain("session/resume");
       }
@@ -332,7 +311,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
       const second: HarnessEvent[] = [];
       await turn("drift", "Reply with the single word OK.", second, "/private/tmp");
       expectCompleted(second, 1);
-      // Moved cwd drops the resume binding → fresh session on a fresh process.
       expect(sentMethods()).toContain("session/new");
       expect(sentMethods()).not.toContain("session/resume");
       expect(live.spawnCount - spawnBase).toBe(2);
@@ -362,7 +340,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
       await agy.cancelAntigravityTurn("suppress");
       await a;
       await b;
-      // B was queued at cancel time: its prompt must never reach the wire.
       expect(
         live.sent.some((s) => s.raw.includes("PINEAPPLE-UNIQUE-MARKER")),
       ).toBe(false);
@@ -384,14 +361,12 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
         kills: [],
       };
       await Promise.all([
-        // T1: three quiet turns back to back.
         (async () => {
           const ev = patterns.steady;
           for (let i = 0; i < 3; i++) {
             await turn("steady", "Reply with the single word OK.", ev);
           }
         })(),
-        // T2: send → cancel mid-flight → resend → complete.
         (async () => {
           const ev = patterns.cancels;
           const pending = turn(
@@ -409,7 +384,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
           await pending;
           await turn("cancels", "Reply with the single word OK.", ev);
         })(),
-        // T3: send → stop mid-flight → resend → complete.
         (async () => {
           const ev = patterns.stops;
           const pending = turn(
@@ -423,7 +397,6 @@ describe.skipIf(!REAL)("antigravity soak — low-effort fleet", () => {
           await pending;
           await turn("stops", "Reply with the single word OK.", ev);
         })(),
-        // T4: send → SIGKILL mid-flight → resend → complete.
         (async () => {
           const ev = patterns.kills;
           const pending = turn(

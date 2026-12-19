@@ -1,4 +1,3 @@
-//! Structured task and delegated-run presentation. Never infer work from prose.
 use super::{ToolCall, ToolState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -98,7 +97,6 @@ impl TaskList {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentRun {
-    /// Provider-reported thread/task identities, never a generated display ID.
     #[serde(default)]
     pub ids: Vec<String>,
     #[serde(default)]
@@ -121,19 +119,16 @@ pub struct AgentStep {
     pub state: Option<ToolState>,
     #[serde(default)]
     pub detail: String,
-    /// Original tool classification, separate from the step's tool/prose kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<Value>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub detail_omitted: bool,
-    /// Provider arguments and display metadata needed by normal tool rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<Value>,
 }
 impl AgentStep {
-    /// Mirror a child call without reducing its file/command metadata to prose.
     pub fn from_tool_call(call: &ToolCall) -> Self {
         let (action, target) = call.summary();
         let mut display = call
@@ -173,7 +168,6 @@ impl AgentStep {
         }
     }
 
-    /// Use the same labels, file chips, previews and disclosures as parent tools.
     pub fn to_tool_call(&self) -> ToolCall {
         let mut display = self
             .display
@@ -261,7 +255,6 @@ impl AgentRun {
             .or_else(|| self.brief.lines().next().filter(|s| !s.is_empty()))
             .unwrap_or("Subagent")
     }
-    /// The entire brief belongs on the row's tooltip, as in the React transcript.
     pub fn display_brief(&self) -> String {
         let brief = self
             .name
@@ -293,7 +286,6 @@ impl AgentRun {
         if name.encode_utf16().count() <= LIMIT {
             return name.into();
         }
-        // Keep React's UTF-16 length while never cutting a surrogate pair in half.
         let mut units = 0;
         let cut: String = name
             .chars()
@@ -343,11 +335,9 @@ impl AgentRun {
             .or_else(|| Some(id.into()))
     }
     pub fn upsert(&mut self, mut step: AgentStep) {
-        // Bound child detail without claiming the retained window is the whole run.
         bound(&mut step.text, 16 * 1024);
         bound(&mut step.detail, 16 * 1024);
         if let Some(old) = self.steps.iter_mut().find(|old| old.id == step.id) {
-            // A replayed start/progress event must not erase a finished result.
             if step.state == Some(ToolState::Running)
                 && matches!(
                     old.state,
@@ -403,7 +393,6 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-// The React model picker's built-in labels; live catalogs take precedence.
 fn desktop_model_name(id: &str) -> Option<&'static str> {
     Some(match id {
         "claude:sonnet-5" | "claude-sonnet-5" => "Claude Sonnet 5",
@@ -450,8 +439,6 @@ fn string(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Codex reports task names as paths in both collaboration item formats.
-/// Match the retained Tauri adapter's leaf formatting and "subagent" suffix.
 fn agent_path_name(input: &Value) -> Option<String> {
     let path = string(&input["agentPath"]).or_else(|| string(&input["agent_path"]))?;
     let leaf = path.split(['/', '\\']).rfind(|part| !part.is_empty())?;
@@ -482,7 +469,6 @@ fn agent_prefix_end(title: &str) -> Option<usize> {
         })
 }
 
-/// Match the React transcript's delegated-tool recognition, including old rows.
 fn is_agent_tool(kind: Option<&str>, title: &str) -> bool {
     match kind.unwrap_or("").trim().to_lowercase().as_str() {
         "agent" | "task" | "subagent" => true,
@@ -491,7 +477,6 @@ fn is_agent_tool(kind: Option<&str>, title: &str) -> bool {
     }
 }
 
-/// Recover the same output sources for parent calls and mirrored child steps.
 pub(crate) fn desktop_detail(meta: &Value) -> String {
     if let Some(detail) = meta["detail"].as_str().filter(|value| !value.is_empty()) {
         return detail.into();
@@ -608,7 +593,6 @@ impl ToolCall {
     }
 }
 
-/// Adapt desktop metadata and recognize legacy delegated-tool captions.
 pub fn from_desktop(block: &Value) -> Option<Panel> {
     if block["role"] == "tasks" {
         return TaskList::from_value(&block["taskList"]).map(Panel::Tasks);
@@ -625,8 +609,6 @@ pub fn from_desktop(block: &Value) -> Option<Panel> {
         .as_deref()
         .is_none_or(|name| name.eq_ignore_ascii_case("Subagent"))
     {
-        // Older native builds saved a placeholder but retained the Codex item.
-        // Recover its title on read without rewriting the stored transcript.
         if let Some(input) = block["tool"]["nativeInput"]
             .as_str()
             .and_then(|input| serde_json::from_str::<Value>(input).ok())
@@ -687,8 +669,6 @@ pub fn from_desktop(block: &Value) -> Option<Panel> {
         }
         let detail = desktop_detail(step);
         let detail_omitted = detail.is_empty() && step["detailOmitted"] == true;
-        // Source history already contains the full payload. Do not truncate a
-        // stored result while projecting it into the native transcript.
         run.steps.push(AgentStep {
             id,
             kind: string(&step["kind"]).unwrap_or_else(|| "tool".into()),

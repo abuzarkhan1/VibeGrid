@@ -2,12 +2,10 @@ import { useEffect, useState } from "react";
 import { summarizeCosts, type CostSummary } from "./usageCost";
 import { usageQueryModels } from "./usageApi";
 
-/** Deterministic dollars; currency formatting stays out of exports and tests. */
 export function formatBudgetUsd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
-/** Local midnight on the first of the month through `now`. */
 export function monthToDateRange(now: number): { from: number; to: number } {
   const date = new Date(now);
   return {
@@ -20,10 +18,6 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * Estimated listed spend for the current calendar month, read only while the
- * budget alert is enabled. Provider-reported spend is not included here.
- */
 export function useMonthToDateCost(enabled: boolean, refreshKey = 0) {
   const [summary, setSummary] = useState<CostSummary | null>(null);
   const [loading, setLoading] = useState(false);

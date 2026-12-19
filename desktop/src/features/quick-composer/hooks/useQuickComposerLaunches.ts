@@ -19,12 +19,6 @@ import {
   type QuickLaunch,
 } from "../model/quickComposer";
 
-/**
- * Claims the global shortcut per the setting, answers the panel's requests for
- * model catalogs, and starts sessions handed to this window. The backend keeps
- * each launch until acceptance is acknowledged; mount, focus, and launch events
- * drain the queue through one serialized receiver.
- */
 export function useQuickComposerLaunches(
   onLaunch: (launch: QuickLaunch, id: string) => Promise<void>,
 ) {
@@ -36,8 +30,6 @@ export function useQuickComposerLaunches(
   useEffect(() => {
     if (!quickComposerSupported()) return;
     const enabled = loadQuickComposerEnabled();
-    // Each prepared panel is a resident webview; with the shortcut off it
-    // waits for the menu bar to build it on first open instead.
     const stopPreparing = enabled ? prepareQuickComposerWhenIdle() : () => {};
     void setQuickComposerShortcut(enabled).catch(() => undefined);
 
@@ -77,7 +69,6 @@ export function useQuickComposerLaunches(
           .then(async () => {
             if (disposed) return;
             void emit(QUICK_COMPOSER_CATALOG_EVENT, liveQuickCatalog());
-            // Only probe the provider the user opened, like the workspace picker.
             if (isHarnessId(event.payload)) {
               await refreshHarnessCatalogs([event.payload]);
               if (!disposed)

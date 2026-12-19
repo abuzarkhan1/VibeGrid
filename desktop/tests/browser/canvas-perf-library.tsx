@@ -1,5 +1,3 @@
-// Performance fixture: the Canvas library with 100 works and thumbnails.
-
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";
 import { CanvasView } from "../../src/features/canvas/ui/CanvasLibraryView";

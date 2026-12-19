@@ -1,5 +1,3 @@
-/** One announcement sheet at a time; the next one takes over only after the
- * current sheet is dismissed. */
 export type AnnouncementSlot = {
   current: string | null;
   pending: string[];

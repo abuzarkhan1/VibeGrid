@@ -26,13 +26,9 @@ function responseIdForNode(
   );
 }
 
-/**
- * Selecting a whole paragraph ends the range at the start of the next one.
- * For a response's last paragraph that is outside the response, usually in
- * its action row. An end that picks up no text past the response, so the
- * selected text gains only whitespace, is pulled back to the response's end;
- * one that reaches into more text is kept and still leaves the response.
- */
+// EXTERNAL(DOM Selection): Browser DOM Selection ends a whole-paragraph selection at offset 0
+// of the next sibling element (typically outside the response in its action row) without
+// selecting visible text there.
 function clampToResponse(range: Range, root: HTMLElement): Range {
   const response = responseForNode(range.startContainer, root);
   if (!response || response.contains(range.endContainer)) return range;

@@ -99,11 +99,8 @@ import type {
   SteerTurnInput,
 } from "../../core/types";
 
-/**
- * A PermissionRequest hook can decide before the user touches the prompt; Claude
- * then cancels the control request out from under us. That is not a rejection,
- * so it gets its own outcome instead of being folded into "deny".
- */
+// EXTERNAL(Claude CLI): A Claude PermissionRequest hook can resolve before the user acts and
+// cancel the control request out from under the client, which is distinct from a user denial.
 type ApprovalOutcome = ApprovalDecision | "cancelled";
 
 type PendingApproval = {
@@ -158,32 +155,15 @@ type Live = {
   toolsByIndex: Map<number, InFlightTool>;
   toolsById: Map<string, InFlightTool>;
   agentTasks: Map<string, LiveAgentTask>;
-  /**
-   * Every task Claude still runs for this session, by id: subagents, shells it
-   * backgrounded, monitors. Each one ends in a notification that wakes Claude
-   * for another turn, so the VibeGrid turn stays open until they are done.
-   */
   backgroundTasks: Map<string, BackgroundTask>;
-  /** Rows shown for tasks still running when Claude yielded, by task id. */
   backgroundRows: Map<string, string>;
-  /** A task finished after Claude yielded; its follow-up turn is on the way. */
   awaitingResume: ReturnType<typeof setTimeout> | null;
-  /** Last background list sent to the UI, to skip repeats. */
   backgroundKey: string;
-  /**
-   * Settled task history, newest first, capped. Survives turn boundaries so
-   * outcomes stay visible after the turn ends; runTurn clears only the
-   * running maps above.
-   */
   backgroundSettled: BackgroundTaskInfo[];
-  /** Per-task stop requests awaiting their control_response, by request id. */
   pendingStops: Map<string, string>;
-  /** Finished-subagent notes held until Claude picks the thread back up. */
   taskNotes: string[];
-  /** TaskCreate/TaskUpdate items, keyed by Claude's task id. */
   claudeTasks: Map<string, TaskListItem>;
   turnResultSeen: boolean;
-  /** Latest `rate_limit_event` refused requests; reported when the turn ends. */
   usageLimit: { resetsAt?: number } | null;
   cancelled: boolean;
   muteUpdates: boolean;
@@ -196,16 +176,8 @@ type Live = {
   initialized: boolean;
   emittedAssistant: string;
   emittedReasoning: string;
-  /**
-   * Deltas that arrived since the last flush. Claude sends text in many small
-   * pieces; handing each one straight to the transcript rebuilds the same
-   * paragraph dozens of times a second. They are held for one animation frame
-   * and delivered together, which reads as the same stream at a calmer rate.
-   */
   pendingStreamText: { assistant: string; reasoning: string };
-  /** The order those two kinds first appeared in, so a flush can replay it. */
   pendingStreamOrder: ("assistant" | "reasoning")[];
-  /** The scheduled flush, when a burst is still being collected. */
   streamFlushTimer: ReturnType<typeof setTimeout> | null;
   pendingAssistantBoundary: boolean;
   manualCompaction: boolean;
@@ -219,37 +191,21 @@ type Resume = {
 };
 
 const INIT_TIMEOUT_MS = 8_000;
-/**
- * How long a burst of streamed deltas is collected before it reaches the
- * transcript: one frame at 60Hz. Short enough that the reply still reads as it
- * is written, long enough that a fast provider cannot rebuild it 100x a second.
- */
 const STREAM_FLUSH_MS = 16;
-/**
- * How long a finished background task may take to wake Claude before the turn
- * is let go anyway. The follow-up turn normally starts within a second or two.
- */
 const RESUME_GRACE_MS = 15_000;
 
 const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
-/**
- * Claude task lists outlive a Live: a restart that resumes the conversation
- * keeps its task ids, so later TaskUpdate calls must find earlier tasks. Task
- * ids belong to one Claude conversation, so each map records which one.
- */
 const tasksByThread = new Map<
   string,
   { providerSessionId: string; tasks: Map<string, TaskListItem> }
 >();
-/** Task-list block key for TaskCreate/TaskUpdate items. */
 const CLAUDE_TASKS_KEY = "claude-tasks";
 const cancelledThreads = new Set<string>();
 
 let resolveClaudeBinaryImpl: () => Promise<{ path: string }> =
   resolveClaudeBinary;
 
-/** Test seam. */
 export function setClaudeBinaryResolver(
   fn: () => Promise<{ path: string }>,
 ): void {
@@ -371,8 +327,6 @@ export async function cancelClaudeTurn(sessionId: string): Promise<void> {
     return;
   }
   live.cancelled = true;
-  // Keep what the reply had reached: the buffered tail belongs to the turn
-  // being stopped, so it lands before updates go quiet.
   flushStreamText(live);
   live.muteUpdates = true;
   for (const [, pending] of live.approvals) pending.resolve("deny");
@@ -380,8 +334,6 @@ export async function cancelClaudeTurn(sessionId: string): Promise<void> {
   for (const [, pending] of live.questions)
     pending.resolve({ kind: "skipped" });
   live.questions.clear();
-  // Stop means the whole run, including what Claude left going in the
-  // background. Otherwise it finishes later and wakes Claude up again.
   for (const taskId of live.backgroundTasks.keys()) {
     await writeJson(
       sessionId,
@@ -401,19 +353,11 @@ export async function cancelClaudeTurn(sessionId: string): Promise<void> {
   ]);
 }
 
-/**
- * Stop one background task without touching the turn (the Environment
- * panel's per-task Stop). The SDK acknowledges with a control_response; the
- * task keeps its running row until its terminal task_updated patch settles
- * it. Native per-task stop is a separate runtime path, not this one.
- */
 export async function stopBackgroundTask(
   sessionId: string,
   taskId: string,
 ): Promise<boolean> {
   const live = liveByThread.get(sessionId);
-  // Report the miss instead of pretending: a caller that asked for a stop and
-  // got silence would show a task as stopped while it keeps running.
   if (!live || !live.backgroundTasks.has(taskId)) return false;
   const requestId = nextControlId(live);
   live.pendingStops.set(requestId, taskId);
@@ -429,11 +373,6 @@ export async function stopBackgroundTask(
   );
 }
 
-/**
- * A stop_task acknowledgement. Success needs nothing — the terminal task
- * patch settles the row. An error is surfaced as an interjection; the task
- * keeps running until that patch lands.
- */
 function resolveStopResponse(live: Live, rec: Record<string, unknown>): void {
   const response = asRecord(rec.response);
   if (!response) return;
@@ -493,23 +432,16 @@ export function bindClaudeSession(
   const sessionId = providerSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { sessionId, cwd, providerAccountId });
-  // Task ids from another conversation mean nothing in this one.
   if (tasksByThread.get(threadId)?.providerSessionId !== sessionId) {
     tasksByThread.delete(threadId);
   }
 }
 
-/**
- * Seed the task map from a restored session's persisted panel. After an app
- * restart only the transcript survives, and a resumed conversation still
- * refers to its earlier task ids.
- */
 export function restoreClaudeTaskLists(
   threadId: string,
   lists: TaskListMeta[],
 ): void {
   if (!threadId || tasksByThread.has(threadId)) return;
-  // Only a list produced by the conversation bound to this thread applies.
   const providerSessionId = resumeByThread.get(threadId)?.sessionId;
   if (!providerSessionId) return;
   let items: TaskListItem[] = [];
@@ -542,9 +474,9 @@ async function ensureLive(
     return existing;
   }
   if (existing) {
-    // Model and launch-setting changes require a fresh Claude process, but
-    // they must resume the same provider conversation. Only a cwd change
-    // invalidates the stored session because Claude sessions are cwd-bound.
+    // EXTERNAL(Claude CLI): Claude Code sessions are bound to their working directory (cwd), so
+    // changing cwd invalidates the stored session ID whereas model or launch-setting changes
+    // can resume.
     if (existing.cwd !== input.cwd) resumeByThread.delete(input.sessionId);
     await stopClaudeSession(input.sessionId);
     throwIfTurnAborted(input.signal);
@@ -701,8 +633,6 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
 
   live.emittedAssistant = "";
   live.emittedReasoning = "";
-  // A new turn starts clean: any text still waiting for its frame belongs to
-  // the turn that just ended.
   flushStreamText(live);
   live.pendingStreamText = { assistant: "", reasoning: "" };
   live.pendingStreamOrder = [];
@@ -712,7 +642,6 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   live.agentTasks.clear();
   live.backgroundTasks.clear();
   live.backgroundRows.clear();
-  // backgroundSettled deliberately survives: history outlives the turn.
   clearAwaitingResume(live);
   live.backgroundKey = "";
   live.taskNotes = [];
@@ -794,7 +723,6 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   const sessionIdFromLine = sessionIdFromMessage(rec);
   if (sessionIdFromLine && sessionIdFromLine !== live.claudeSessionId) {
     live.claudeSessionId = sessionIdFromLine;
-    // A different conversation starts with its own task ids.
     live.claudeTasks = new Map();
     tasksByThread.set(sessionId, {
       providerSessionId: sessionIdFromLine,
@@ -842,7 +770,6 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   }
   if (type === "assistant") {
     if (!isSubagentMessage(rec)) noteClaudeTurnStarted(live);
-    // The finished message supersedes anything still buffered for it.
     flushStreamText(live);
     handleAssistant(live, rec);
     return;
@@ -859,8 +786,6 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   }
   if (type === "rate_limit_event") {
     live.usageLimit = usageLimitFromRateLimitEvent(rec);
-    // Live, not at turn end: the warning changes while the turn keeps working,
-    // and a refused or recovered window clears it.
     if (!isSubagentMessage(rec)) {
       live.onEvent({
         type: "rate_limit.warning",
@@ -880,7 +805,6 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   }
 }
 
-/** Hold a delta until the frame boundary, merging it with its neighbours. */
 function queueStreamText(
   live: Live,
   kind: "assistant" | "reasoning",
@@ -899,11 +823,6 @@ function queueStreamText(
   }, STREAM_FLUSH_MS);
 }
 
-/**
- * Deliver whatever a burst has collected, in arrival order. Called by the
- * timer, and before anything that depends on the transcript already holding
- * every delta: a finished message, a tool, an approval, or the turn's end.
- */
 function flushStreamText(live: Live): void {
   if (live.streamFlushTimer !== null) {
     clearTimeout(live.streamFlushTimer);
@@ -912,8 +831,6 @@ function flushStreamText(live: Live): void {
   const { assistant, reasoning } = live.pendingStreamText;
   if (!assistant && !reasoning) return;
   live.pendingStreamText = { assistant: "", reasoning: "" };
-  // Emit each kind at the position it first appeared, so an interleaved burst
-  // reaches the transcript in the order the provider wrote it.
   const order = live.pendingStreamOrder.length
     ? live.pendingStreamOrder
     : (["assistant", "reasoning"] as const);
@@ -1033,9 +950,9 @@ function handleAssistant(live: Live, rec: Record<string, unknown>): void {
   for (const use of assistantToolUses(rec)) {
     const streamed = live.toolsById.get(use.id);
     if (streamed) {
-      // content_block_start often has an empty input. The input JSON delta may
-      // never form a parseable object before the complete assistant snapshot.
-      // Reconcile that snapshot instead of leaving the tool labelled "Shell".
+      // EXTERNAL(Claude CLI): Claude's content_block_start often carries an empty input and
+      // input_json_delta chunks may not form valid JSON before the complete assistant snapshot
+      // arrives.
       if (JSON.stringify(streamed.input) !== JSON.stringify(use.input)) {
         streamed.input = use.input;
         streamed.title = toolTitle(use.name, use.input);
@@ -1084,8 +1001,6 @@ function handleAssistant(live: Live, rec: Record<string, unknown>): void {
     emitTaskListIfNeeded(live, tool.name, tool.input);
   }
 
-  // Each assistant record is one Claude message. Wait until the next message
-  // begins to close its UI block, so a backgrounded turn stays visibly live.
   live.pendingAssistantBoundary = !!(snapshot || live.emittedAssistant);
   live.emittedAssistant = "";
   live.emittedReasoning = "";
@@ -1125,15 +1040,12 @@ function handleUser(live: Live, rec: Record<string, unknown>): void {
       live.onEvent({
         type: "tasks.updated",
         key: CLAUDE_TASKS_KEY,
-        // The map is the source of truth, so a TaskUpdate subject is a rename.
         authoritative: true,
         providerSessionId: live.claudeSessionId,
         items: [...live.claudeTasks.values()],
         ...(live.claudeTasks.size === 0 ? { clear: true } : {}),
       });
     }
-    // What a subagent hands back is the last thing it said, so it closes out
-    // that agent's own trail rather than sitting on the parent row as detail.
     if (isAgentToolName(tool.name) && result.text.trim() && !result.isError) {
       live.onEvent({
         type: "agent.step",
@@ -1147,12 +1059,8 @@ function handleUser(live: Live, rec: Record<string, unknown>): void {
   }
 }
 
-/**
- * A subagent that was never backgrounded reports back on the parent's own tool
- * result, and Claude sends no task record for one that ended inline. Without
- * this its task would keep the turn open for good: the reply reads as finished
- * while the composer and the plan's Build button stay disabled until a restart.
- */
+// EXTERNAL(Claude CLI): Claude emits no task completion record for subagents that finish inline
+// rather than in the background, reporting their result only on the parent's tool_result.
 function settleInlineAgentTask(live: Live, toolUseId: string): void {
   let settled = false;
   for (const [taskId, task] of [...live.agentTasks]) {
@@ -1169,12 +1077,11 @@ function settleInlineAgentTask(live: Live, toolUseId: string): void {
 function handleResult(live: Live, rec: Record<string, unknown>): void {
   if (isSubagentMessage(rec)) return;
   if (isReplayedTaskNotificationResult(rec)) {
-    // A limit reported for the replay must not carry over to the real turn.
     live.usageLimit = null;
     return;
   }
-  // A /compact result reports the summarizer call's usage, not the rebuilt
-  // conversation level. The next real turn will provide the fresh reading.
+  // EXTERNAL(Claude CLI): Claude's /compact result event reports token usage for the summarizer
+  // call itself rather than the rebuilt conversation's context level.
   if (!live.manualCompaction) {
     const context = contextFromResult(rec);
     const cache = cacheObservationFromResult(rec, Date.now());
@@ -1196,8 +1103,9 @@ function handleResult(live: Live, rec: Record<string, unknown>): void {
       message: classifyProviderFailure("Claude", result.error),
     });
   }
-  // A refused window can still fall back to another model, so only a turn
-  // that ended in error was stopped by it.
+  // EXTERNAL(Claude CLI): Claude can emit a rate_limit_event refusal and still fall back to
+  // another model within the same turn, so the turn was stopped by the limit only if the result
+  // errored.
   const turnErrored = rec.is_error === true || result.status === "failed";
   const usageLimit = live.usageLimit ?? (isUsageLimitResult(rec) ? {} : null);
   live.usageLimit = null;
@@ -1541,8 +1449,8 @@ function handleAgentLifecycle(
   }
   for (const row of liveTasks) {
     if (live.agentTasks.has(row.taskId)) continue;
-    // The list carries no tool_use_id and often lands before task_started, so
-    // find the Agent call that spawned it rather than opening a second row.
+    // EXTERNAL(Claude CLI): Claude's task list payload omits tool_use_id and frequently arrives
+    // before task_started.
     const toolUseId = unclaimedAgentCall(live, row.description);
     live.agentTasks.set(row.taskId, {
       taskId: row.taskId,
@@ -1560,9 +1468,6 @@ function handleAgentLifecycle(
 function handleToolProgress(live: Live, rec: Record<string, unknown>): void {
   const progress = parseToolProgress(rec);
   if (!progress) return;
-  // A heartbeat keeps a running call alive; the call already has its row, so a
-  // beat must not open a step — or a second row — of its own. A beat that
-  // lands after the call finished must not reopen it either.
   if (toolProgressHeartbeatToolUseId(progress) !== null) return;
   const tool =
     live.toolsById.get(progress.toolUseId) ??
@@ -1571,8 +1476,6 @@ function handleToolProgress(live: Live, rec: Record<string, unknown>): void {
       : undefined);
   if (!tool || tool.settled) return;
   if (!isAgentToolName(tool.name)) {
-    // Bash and other foreground tools already have a transcript row. Reflect
-    // progress on that row rather than dropping it or creating a duplicate.
     live.onEvent({
       type: "tool.updated",
       callId: tool.id,
@@ -1590,8 +1493,6 @@ function handleToolProgress(live: Live, rec: Record<string, unknown>): void {
     kind: "agent",
     status: "in_progress",
   });
-  // Progress names the call in flight. That is a step in the run, not the
-  // result of it, so it goes to the panel rather than onto the Agent row.
   if (progress.toolName) {
     live.onEvent({
       type: "agent.step",
@@ -1605,10 +1506,6 @@ function handleToolProgress(live: Live, rec: Record<string, unknown>): void {
   }
 }
 
-/**
- * The Agent call a subagent message belongs to, or nothing when the message
- * came from somewhere the parent transcript has no row for.
- */
 function subagentParent(
   live: Live,
   rec: Record<string, unknown>,
@@ -1620,11 +1517,6 @@ function subagentParent(
   return parent;
 }
 
-/**
- * A call a subagent made, mirrored onto the Agent row that spawned it. The
- * parent keeps its own "still running" status; the step is what the panel
- * under that row reads back.
- */
 function noteSubagentTool(
   live: Live,
   rec: Record<string, unknown>,
@@ -1635,9 +1527,6 @@ function noteSubagentTool(
   const parent = subagentParent(live, rec);
   if (!parent) return;
   const title = toolTitle(name, input);
-  // No detail: the Agent row's detail is the report the run hands back, and
-  // writing the call of the moment there would leave whatever the subagent
-  // happened to do last standing in as its result.
   live.onEvent({
     type: "tool.updated",
     callId: parent.id,
@@ -1659,11 +1548,6 @@ function noteSubagentTool(
   });
 }
 
-/**
- * What a subagent said and thought on its way through the work. Its prose
- * never joins the parent transcript — that would read as the main agent
- * talking — but it is the most legible thing in the panel for its own row.
- */
 function noteSubagentNarration(live: Live, rec: Record<string, unknown>): void {
   const parent = subagentParent(live, rec);
   if (!parent) return;
@@ -1698,7 +1582,6 @@ function noteSubagentNarration(live: Live, rec: Record<string, unknown>): void {
   }
 }
 
-/** Settles the subagent's own tool rows once their results come back. */
 function noteSubagentResults(live: Live, rec: Record<string, unknown>): void {
   const parent = subagentParent(live, rec);
   if (!parent) return;
@@ -1722,7 +1605,6 @@ function isBackgroundedAgentTool(live: Live, toolUseId: string): boolean {
   return false;
 }
 
-/** The latest Agent call with this description that no task has claimed yet. */
 function unclaimedAgentCall(
   live: Live,
   description: string,
@@ -1809,19 +1691,12 @@ function completeAgentTask(
   maybeFinishTurn(live);
 }
 
-/**
- * A task is done. If Claude had already yielded, the notification about it
- * starts a follow-up turn, so hold the VibeGrid turn open for that too rather
- * than settling in the gap between the two. The entry moves into the settled
- * ring with its outcome instead of disappearing.
- */
 function finishBackgroundTask(
   live: Live,
   taskId: string,
   outcome: {
     status?: BackgroundTaskStatus;
     exitCode?: number;
-    /** The last lines the provider reported, when it reported any. */
     outputTail?: string;
   } = {},
 ): void {
@@ -1855,11 +1730,6 @@ function finishBackgroundTask(
   syncBackgroundWait(live);
 }
 
-/**
- * The last thing a task said, kept short: one line, capped. The provider only
- * sends this for a failure or a finished agent, so a task without it simply has
- * no tail to show.
- */
 function tailOf(text: string | undefined): string | undefined {
   const line = text
     ?.split("\n")
@@ -1870,7 +1740,6 @@ function tailOf(text: string | undefined): string | undefined {
   return line.length > 160 ? `${line.slice(0, 157)}…` : line;
 }
 
-/** SDK terminal statuses map onto the shared lifecycle spelling. */
 function mapSdkTaskStatus(status: string | undefined): BackgroundTaskStatus {
   switch ((status ?? "").toLowerCase()) {
     case "failed":
@@ -1883,11 +1752,6 @@ function mapSdkTaskStatus(status: string | undefined): BackgroundTaskStatus {
   }
 }
 
-/**
- * The exit code is optional on every carrier; read it defensively from the
- * patch first, then the record itself. claudeProtocol's parser predates the
- * field, so the raw record is the source here.
- */
 function exitCodeOf(rec: Record<string, unknown>): number | undefined {
   const patch = asRecord(rec.patch);
   const raw = patch?.exit_code ?? rec.exit_code;
@@ -1905,23 +1769,12 @@ function runningInfo(id: string, task: BackgroundTask): BackgroundTaskInfo {
   };
 }
 
-/**
- * Claude began another turn inside this VibeGrid turn: woken by a finished
- * task, or by a follow-up written in while it waited. Its own result, not the
- * earlier one, decides when the VibeGrid turn ends.
- */
 function noteClaudeTurnStarted(live: Live): void {
   if (!live.activeTurn || !live.turnResultSeen) return;
   live.turnResultSeen = false;
-  // A new message, not more of the last one: its snapshot must not be
-  // compared against what the earlier turn streamed.
   live.emittedAssistant = "";
   live.emittedReasoning = "";
   live.pendingAssistantBoundary = false;
-  // Close the message Claude left off with, so the reply starts its own and
-  // the fold puts the earlier one away, the same as prose between tool calls.
-  // A background command's row already sits between the two; a subagent's
-  // report is noted in the trail to do the same.
   live.onEvent({ type: "message.completed" });
   live.onEvent({ type: "reasoning.completed" });
   for (const text of live.taskNotes) live.onEvent({ type: "status", text });
@@ -1930,11 +1783,6 @@ function noteClaudeTurnStarted(live: Live): void {
   syncBackgroundWait(live);
 }
 
-/**
- * Claude yielded with commands still running. Each gets a live row under the
- * message it left off with, like any call in flight, until it finishes.
- * Subagents already have a row of their own.
- */
 function showBackgroundRows(live: Live): void {
   if (!live.activeTurn || live.cancelled) return;
   for (const [taskId, task] of live.backgroundTasks) {
@@ -1976,10 +1824,6 @@ function settleBackgroundRow(
   });
 }
 
-/**
- * What Claude was told when a task finished. A command's row takes the
- * summary; a subagent's is kept for the trail until Claude picks back up.
- */
 function noteTaskNotification(
   live: Live,
   notice: ClaudeAgentTaskNotification,
@@ -2007,12 +1851,6 @@ function clearAwaitingResume(live: Live): void {
   live.awaitingResume = null;
 }
 
-/**
- * Tells the UI what the turn is waiting on once Claude has yielded with work
- * still running, and clears the running entries when Claude picks the thread
- * back up. Settled history is always included, so outcomes stay visible after
- * the turn ends; the dedup key covers status, completedAt and exitCode too.
- */
 function syncBackgroundWait(live: Live): void {
   const running =
     live.activeTurn && live.turnResultSeen && !live.cancelled
@@ -2148,7 +1986,6 @@ function launchOptions(
   };
 }
 
-/** Exported for tests. */
 export function __claudeTestReset(): void {
   liveByThread.clear();
   resumeByThread.clear();

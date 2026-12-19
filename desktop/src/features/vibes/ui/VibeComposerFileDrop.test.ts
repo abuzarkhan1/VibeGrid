@@ -95,7 +95,6 @@ it("attaches files dropped anywhere on the Mono chat", async () => {
   } as DragDropEvent);
   expect(container.textContent).not.toContain("Drop files to attach");
   expect(container.querySelector('[title="/Users/me/photo.png"]')).not.toBeNull();
-  // An attachment moves the field above the buttons, like a second line.
   expect(layout()).toBe("multiline");
 });
 

@@ -1,6 +1,3 @@
-//! Apply a discovered provider conversation into the store as a resumable session.
-//! The same path serves the native store and the shared desktop store, so both the
-//! GPUI app and any native fixture import identically. Dedupe is `provider + id`.
 use super::Store;
 use crate::provider_import::ImportSession;
 use crate::store::Session;
@@ -8,7 +5,6 @@ use crate::transcript::Transcript;
 use rusqlite::params;
 use serde_json::json;
 
-/// Whether an import created a new conversation or found an earlier copy.
 #[derive(Clone, Debug)]
 pub enum ImportOutcome {
     Imported(Session),
@@ -24,9 +20,6 @@ impl ImportOutcome {
 }
 
 impl Store {
-    /// Import a provider conversation once. The provider id is preserved so the
-    /// session resumes the provider's own transcript; original row timestamps and
-    /// the source recency are kept rather than replaced with the import time.
     pub fn import_provider_session(
         &mut self,
         session: &ImportSession,
@@ -48,8 +41,6 @@ impl Store {
         self.provider_id(id, &session.provider_id)?;
         self.write_rows(id, 0, &transcript.rows)?;
         self.set_archived(id, session.archived)?;
-        // write_rows stamps the import time; restore the source recency when known
-        // so imported conversations sort by their actual history, not today.
         if session.updated_at > 0 {
             self.set_import_updated_at(id, session.updated_at)?;
         }

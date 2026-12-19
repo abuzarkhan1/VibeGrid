@@ -23,7 +23,6 @@ let nativeEvent: (event: {
   payload: { type: string; paths?: string[] };
 }) => void;
 const onError = vi.fn();
-/** What a file manager would have put on the native clipboard. */
 let clipboardPaths: string[];
 function Harness() {
   api = useQuickAttachments(supported, onError);
@@ -113,7 +112,6 @@ it("attaches a copied file instead of leaving its URI in the prompt", async () =
     } as never);
     await new Promise((resolve) => setTimeout(resolve, 30));
   });
-  // The chip stands in for the URI, so the prompt is not given both.
   expect(preventDefault).toHaveBeenCalled();
   expect(api.files[0]).toMatchObject({ path: "/tmp/image.png" });
 });
@@ -194,7 +192,6 @@ it("captures a screenshot pasted while a collection is still running", async () 
     } as never);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  // Nothing was inserted, and the clipboard was captured before it changed.
   expect(preventDefault).toHaveBeenCalled();
   expect(api.files).toHaveLength(0);
   expect(invoke).toHaveBeenCalledWith("clipboard_image");
@@ -243,8 +240,6 @@ it("leaves a file URI to the webview while a collection is running", async () =>
     } as never);
   });
 
-  // A withheld paste would have nowhere to go while the collection runs, so
-  // the webview is left to insert it rather than dropping it.
   expect(preventDefault).not.toHaveBeenCalled();
 
   await act(async () => {
@@ -262,7 +257,6 @@ it("leaves a whitespace-only paste to the webview", async () => {
     } as never);
     await new Promise((resolve) => setTimeout(resolve, 30));
   });
-  // A space is text a person meant to paste, so it costs no clipboard read.
   expect(preventDefault).not.toHaveBeenCalled();
   expect(invoke).not.toHaveBeenCalled();
 });

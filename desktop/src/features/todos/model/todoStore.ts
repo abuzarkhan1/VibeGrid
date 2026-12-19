@@ -32,7 +32,6 @@ let error: string | null = null;
 let state: TodosState = { todos: EMPTY, status, error };
 const listeners = new Set<() => void>();
 let loadPromise: Promise<readonly Todo[]> | null = null;
-// Ids are client-generated and never reused; a late reply must not resurrect one.
 const deletedIds = new Set<string>();
 
 function publish() {
@@ -95,7 +94,6 @@ export function loadTodos(): Promise<readonly Todo[]> {
       loadPromise = null;
       status = "ready";
       const byId = new Map(rows.map((row) => [row.id, row] as const));
-      // Rows written while the snapshot was in flight are newer than it.
       for (const local of todos) {
         const server = byId.get(local.id);
         if (!server || local.updatedAt > server.updatedAt) {
@@ -157,7 +155,6 @@ export async function updateTodo(patch: TodoPatch): Promise<Todo> {
     upsert(saved);
     return saved;
   } catch (cause) {
-    // Only this attempt's optimistic row may be rolled back; a newer save owns the row.
     const latest = todos.find((todo) => todo.id === patch.id);
     if (latest?.updatedAt === optimisticAt) {
       replaceRow(current);
@@ -208,7 +205,6 @@ let cachedThread: string | null | undefined;
 let cachedResult = false;
 
 function threadHasOpenTodo(threadId: string | null | undefined): boolean {
-  // No thread means no chat: an unlinked todo's null threadId must not match.
   if (!threadId) return false;
   if (cachedState !== state || cachedThread !== threadId) {
     cachedState = state;
@@ -220,12 +216,6 @@ function threadHasOpenTodo(threadId: string | null | undefined): boolean {
   return cachedResult;
 }
 
-/**
- * Whether the thread already has an open todo — the one fact the task strip's
- * save action needs. Subscribing the pane to the whole todos store would
- * re-render the transcript on every backlog edit; this snapshot is a primitive
- * that only changes when the answer does.
- */
 export function useThreadHasOpenTodo(
   threadId: string | null | undefined,
 ): boolean {

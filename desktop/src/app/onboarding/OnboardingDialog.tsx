@@ -77,7 +77,6 @@ function primaryLabel(step: OnboardingStepId): string {
   return "Continue";
 }
 
-/** First-run flow: one dismissible sheet, never a gate on the app itself. */
 export function OnboardingDialog({
   projectCount,
   onAddProject,

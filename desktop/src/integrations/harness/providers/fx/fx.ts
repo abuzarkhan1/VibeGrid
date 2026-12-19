@@ -56,9 +56,8 @@ type Resume = {
   cwd: string;
 };
 
-// fx answers `initialize` in well under a second when it can reach a
-// credential. A long wait means it is blocked reading the macOS Keychain, not
-// working — so fail fast with something actionable instead of stalling.
+// EXTERNAL(fx CLI / macOS): fx answers initialize in under a second when credentials are
+// accessible, whereas a long stall indicates it is blocked reading the macOS Keychain.
 const INIT_TIMEOUT_MS = 12_000;
 const SESSION_TIMEOUT_MS = 45_000;
 const CONTROL_TIMEOUT_MS = 15_000;
@@ -69,7 +68,6 @@ const AUTH_HELP =
   "Run `fx login` (or `fx setup`) in a terminal, or export AI_GATEWAY_API_KEY " +
   "so it does not depend on the macOS Keychain.";
 
-/** fx rejects `initialize` itself when it cannot read a credential. */
 function fxStartupError(error: unknown): Error {
   const detail = error instanceof Error ? error.message : String(error);
   if (/needs access|AI Gateway|API key|Keychain/i.test(detail)) {
@@ -92,10 +90,6 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
 
-/**
- * Live fx adapter. Spawns `fx acp` and talks Agent Client Protocol.
- * Image/audio prompt blocks are not supported; the composer hides attachments.
- */
 export async function sendFxTurn(input: SendTurnInput): Promise<void> {
   if (input.signal?.aborted) return;
   let live: Live;
@@ -136,9 +130,9 @@ export async function sendFxTurn(input: SendTurnInput): Promise<void> {
   try {
     await live.turns;
   } catch (error) {
-    // A timed-out or failed turn leaves fx's process state unknowable. Keep
-    // its provider session id, but recycle the child so the next turn can
-    // resume instead of inheriting a permanently wedged transport.
+    // EXTERNAL(fx CLI): A timed-out or failed turn leaves the fx acp child process in an
+    // indeterminate/wedged state, requiring child recycling while preserving the session id for
+    // resume.
     if (liveByThread.get(input.sessionId) === live) {
       await stopFxSession(input.sessionId);
     }
@@ -150,7 +144,6 @@ export async function steerFxTurn(_input: SteerTurnInput): Promise<void> {
   throw new Error("fx does not support steering an in-flight turn");
 }
 
-/** fx auto-approves in `code` mode, so there is never a pending approval. */
 export function respondFxApproval(
   _sessionId: string,
   _requestId: number,
@@ -245,11 +238,6 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     void handleRequest(live, id, method, params);
   };
 
-  // ensureLive runs once per session, so these handlers outlive the turn that
-  // created them. Routing through the live record keeps them on the *current*
-  // turn's listener — capturing `input.onEvent` meant every exit and stderr
-  // error after turn 1 was addressed to a finished turn and silently dropped,
-  // leaving the session spinning on "Working…" forever.
   const emit = (event: HarnessEvent) => {
     const live = liveRef.current;
     if (live && live.muteUpdates) return;
@@ -298,8 +286,6 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     }
     throwIfTurnAborted(input.signal);
 
-    // Browser + Design Canvas MCP servers ride in with the session so no
-    // project file or token leaves the app.
     const mcpServers = await acpBrowserServers(input.sessionId);
     throwIfTurnAborted(input.signal);
 
@@ -421,9 +407,6 @@ async function applyRuntimeMode(
   runtimeMode: RuntimeMode,
   planning = false,
 ): Promise<void> {
-  // Unsupported mode control is non-fatal because handlePermission remains a
-  // backstop. Transport failures and timeouts are rethrown so the wedged child
-  // is recycled rather than leaving this turn pending forever.
   await live.acp
     .request(
       "session/set_mode",
@@ -530,11 +513,6 @@ async function handleRequest(
     .catch(() => undefined);
 }
 
-/**
- * fx polices its own permissions in `code` mode, so anything that still reaches
- * us is answered immediately. We never park a turn on an approval — that is
- * what left sessions stuck on "Working…" with an empty transcript.
- */
 async function handlePermission(live: Live, id: number, params: unknown) {
   const request = permissionRequestFromAcp(params);
   if (request.callId) {

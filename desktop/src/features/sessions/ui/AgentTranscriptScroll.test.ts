@@ -140,7 +140,6 @@ describe("Mono transcript pages", () => {
         return { top: y, bottom: y + 100 } as DOMRect;
       };
     }
-    // Opening at the bottom and scrolling away from the top fetch nothing.
     act(() => scroller.dispatchEvent(new Event("scroll")));
     expect(load).not.toHaveBeenCalled();
     act(() => {
@@ -152,8 +151,6 @@ describe("Mono transcript pages", () => {
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
       "Loading earlier",
     );
-    // While the database request is pending, the reader keeps scrolling and
-    // the live reply grows below them. Neither belongs to the prepend shift.
     top = 40;
     streamedHeight = 100;
     await act(async () => {
@@ -266,12 +263,10 @@ describe("subagent scrolling", () => {
     expect(observer).toBeDefined();
     act(() => observer.resize());
     expect(top).toBe(320);
-    // A row expansion or a markdown layout change resizes this inner body.
     height = 900;
     act(() => observer.resize());
     expect(top).toBe(620);
 
-    // A queued event from the last pin must not undo an upward wheel.
     act(() => {
       scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -4 }));
       scroller.dispatchEvent(new Event("scroll"));
@@ -288,7 +283,6 @@ describe("subagent scrolling", () => {
     act(() => observer.resize());
     expect(top).toBe(700);
 
-    // A scrollbar move pauses following, including inside the end margin.
     act(() => {
       top = 696;
       scroller.dispatchEvent(new Event("scroll"));
@@ -297,7 +291,6 @@ describe("subagent scrolling", () => {
     act(() => observer.resize());
     expect(top).toBe(696);
 
-    // Reading older work must pause automatic following.
     act(() =>
       scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })),
     );
@@ -314,7 +307,6 @@ describe("subagent scrolling", () => {
     act(() => observer.resize());
     expect(top).toBe(860);
 
-    // A resize can precede the scroll event from a manual upward move.
     top = 856;
     height = 1180;
     act(() => observer.resize());
@@ -369,8 +361,6 @@ describe("transcript scrolling", () => {
 
   it("keeps following when a queued scroll event lands after content grows", () => {
     const { scroller, geometry, observer } = mountScroller();
-    // scrollTop was written by the previous pin, but its event can arrive
-    // after Markdown has already grown the transcript again.
     geometry.height = 1100;
     act(() => scroller.dispatchEvent(new Event("scroll")));
     act(() => observer.resize());
@@ -392,8 +382,6 @@ describe("transcript scrolling", () => {
     (change) => {
       const { scroller, geometry, observer, blocks } = mountScroller();
       act(() => scroller.dispatchEvent(new PointerEvent("pointerdown")));
-      // The browser moves first; a streaming commit or resize can run before
-      // its asynchronous scroll event is dispatched.
       geometry.top = 560;
       geometry.height = 1100;
       act(() => {
@@ -421,8 +409,6 @@ describe("transcript scrolling", () => {
       scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -4 }));
       geometry.top = 596;
       scroller.dispatchEvent(new Event("scroll"));
-      // A slight reversal inside the follow margin still leaves the reader
-      // above the end. The next token must not pull them back down.
       geometry.top = 598;
       scroller.dispatchEvent(new Event("scroll"));
     });
@@ -445,7 +431,6 @@ describe("transcript scrolling", () => {
       const { scroller, geometry, observer } = mountScroller();
       if (change === "viewport grows") geometry.viewport = 440;
       else geometry.height = 960;
-      // The browser adjusts the offset before ResizeObserver runs.
       geometry.top = 560;
       act(() => scroller.dispatchEvent(new Event("scroll")));
       act(() => observer.resize());
@@ -495,8 +480,6 @@ describe("transcript scrolling", () => {
     const { scroller, geometry, observer } = mountScroller();
     act(() => {
       scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -4 }));
-      // The browser has not applied the wheel yet. This event belongs to
-      // the earlier programmatic pin and still reports the bottom.
       scroller.dispatchEvent(new Event("scroll"));
     });
     geometry.height = 1100;
@@ -523,7 +506,6 @@ describe("transcript scrolling", () => {
     act(() => observer.resize());
     expect(geometry.top).toBe(700);
 
-    // At the code's top the gesture reaches the transcript instead.
     code.scrollTop = 0;
     act(() =>
       code.dispatchEvent(
@@ -708,7 +690,6 @@ describe("transcript scrolling", () => {
     act(() => observer.resize());
     expect(top).toBe(600);
 
-    // A trackpad's first ticks move only a few pixels.
     act(() => {
       scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -4 }));
       top = 596;
@@ -726,7 +707,6 @@ describe("transcript scrolling", () => {
     act(() => observer.resize());
     expect(top).toBe(596);
 
-    // Scrolling back down to the end follows the stream again.
     act(() => {
       top = 640;
       scroller.dispatchEvent(new Event("scroll"));
@@ -772,12 +752,9 @@ describe("transcript scrolling", () => {
       borderBoxSize: [{ blockSize }],
       contentRect: { height: blockSize },
     });
-    // Off-screen turns report their placeholder size first.
     act(() => observer.resize([size(above, 240), size(reading, 240)]));
     expect(top).toBe(1000);
 
-    // Scrolling up lays them out. Only the turn wholly above the view moves
-    // the reader; the one on screen grows below where they are reading.
     height = 4420;
     readingTop += 900 - 240;
     act(() => observer.resize([size(above, 900), size(reading, 1000)]));
@@ -816,10 +793,9 @@ describe("transcript scrolling", () => {
     });
     act(() => observer.resize([size(first, 240), size(second, 240)]));
     first.getBoundingClientRect = () => ({ top: -1000 }) as DOMRect;
-    // Before layout this turn ended at -510. Growing the first turn by
-    // 660 pushes its new top to -90, though it was wholly above the view.
     second.getBoundingClientRect = () => ({ top: -90 }) as DOMRect;
-    // ResizeObserver entries need not be in DOM order.
+    // EXTERNAL(ResizeObserver): The ResizeObserver specification does not guarantee entries are
+    // delivered in DOM order, so the test intentionally passes entries out of order.
     act(() => observer.resize([size(second, 500), size(first, 900)]));
     expect(top).toBe(1920);
   });

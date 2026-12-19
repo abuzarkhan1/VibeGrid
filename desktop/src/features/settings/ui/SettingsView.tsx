@@ -28,9 +28,6 @@ import {
 } from "../../../platform/tauri/platform";
 import { lazySurface } from "../../../shared/ui/lazySurface";
 
-// Settings opens on one page; mounting every panel's module made the first
-// open pay for Browser Vault, MCP, skills and worktrees together. Each page
-// now loads when its section is chosen.
 const ConnectionsSettings = lazySurface(async () => {
   const module = await import("../../connections/ui/ConnectionsSettings");
   return { default: module.ConnectionsSettings };
@@ -120,7 +117,6 @@ import {
 import { Session } from "../../sessions/model/session";
 import { useAppearanceSettings } from "../model/appearanceSettings";
 
-/** Warms every settings page; the synchronous render tests await this. */
 export function preloadSettingsPages(): Promise<unknown> {
   return Promise.all([
     GeneralPage.preload(),
@@ -142,19 +138,12 @@ export function preloadSettingsPages(): Promise<unknown> {
   ]);
 }
 
-/**
- * The `data-setting-id` Settings should reveal when it opens: one of the ids in
- * `SETTINGS_INDEX`. Inbox integrations pass their provider id.
- */
 export type SettingsAnchor = string;
 
 type Props = {
   section: SettingsSectionId;
-  /** Card to scroll to; the General page is too long to land at the top. */
   anchor?: SettingsAnchor | null;
-  /** Project to focus when opening notification settings from a quick action. */
   notificationProjectPath?: string | null;
-  /** Changes for each quick action, including repeated requests for one project. */
   notificationSettingsRequest?: number;
   recents?: RecentProject[];
   cwd: string;
@@ -166,15 +155,9 @@ type Props = {
     sessionIds: readonly string[],
   ) => Promise<boolean>;
   besideRail?: boolean;
-  /**
-   * The inset layout's title bar slot. When given, the breadcrumb and actions
-   * render there in place of the tabs and the page drops its own header row;
-   * `null` means the slot hasn't mounted yet, so neither shows for a frame.
-   */
   saveStatus?: ReactNode;
   headerHost?: HTMLElement | null;
   onClose: () => void;
-  /** Lets search jump to a setting that lives on another page. */
   onSelectSection?: (section: SettingsSectionId) => void;
   onOpenSession: (sessionId: string) => void;
   onArchiveSession: (sessionId: string, archived: boolean) => void;
@@ -182,9 +165,7 @@ type Props = {
   onRestoreProject?: (path: string) => void;
   onDeleteProject?: (path: string) => void;
   onOpenWhatsNew: (version: string) => void;
-  /** Opens the app-wide feedback dialog from the About group. */
   onOpenFeedback: () => void;
-  /** Replays the first-run feature tour from the About group. */
   onReplayTour?: () => void;
   collapsedProjectRailMode?: CollapsedProjectRailMode;
   onCollapsedProjectRailModeChange?: (mode: CollapsedProjectRailMode) => void;
@@ -245,7 +226,6 @@ export function SettingsView({
       const target = panel.ownerDocument.getElementById(targetId);
       if (!target || !panel.contains(target)) return;
       observer.disconnect();
-      // Project quick actions focus their project card after discovery.
       if (!(revealed === "project-notifications" && notificationProjectPath)) {
         target.scrollIntoView?.({ block: "center" });
       }
@@ -275,15 +255,10 @@ export function SettingsView({
       event.stopPropagation();
       onCloseRef.current();
     };
-    // Let dialogs and other Settings controls handle Escape first.
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // The breadcrumb and page actions, in the page's own header row or the
-  // inset title bar. There the bar already sits 6px past the rail, and the
-  // card ends 6px short of the window, so the padding keeps both ends 10px
-  // inside the card's edges.
   const inTitleBar = headerHost !== undefined;
   const settingsHeader = (
     <>
@@ -321,10 +296,6 @@ export function SettingsView({
     </>
   );
 
-  // One page per section. A record, not a branch chain: adding a section to
-  // SETTINGS_SECTIONS without giving it a page now fails to compile. Skills is
-  // the exception — it owns a full-height layout above this switch instead of
-  // scrolling inside it.
   const pages: Record<Exclude<SettingsSectionId, "skills">, ReactNode> = {
     general: (
       <GeneralPage
@@ -439,7 +410,6 @@ export function SettingsView({
   );
 }
 
-/** Jumps to any setting by name, including ones on another page. */
 function SettingsSearch({
   inputRef,
   onReveal,
@@ -562,4 +532,5 @@ function SettingsSearch({
   );
 }
 
-/** Theme-aware dropdown for a Settings row: a trigger button opening a Popover listbox. Used instead of a native select, whose option popup is OS-rendered and unreadable in dark mode on Windows/Linux. */
+// EXTERNAL(Windows/Linux): Native <select> option popups are OS-rendered and unreadable in dark
+// mode on Windows and Linux, requiring a custom Popover-based listbox instead.

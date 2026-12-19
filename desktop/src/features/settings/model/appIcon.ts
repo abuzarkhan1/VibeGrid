@@ -27,6 +27,5 @@ export function saveAppIcon(icon: AppIcon) {
   try {
     localStorage.setItem(APP_ICON_KEY, icon);
   } catch {
-    // private mode / quota
   }
 }

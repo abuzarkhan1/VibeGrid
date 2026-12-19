@@ -14,9 +14,6 @@ describe("streaming Markdown blocks", () => {
     "> ```markdown\n> **literal** and [link](url)\n> ```",
     "- Example:\n\n  ```markdown\n  **literal** and [link](url)\n  ```",
   ])("preserves complete code inside a list or blockquote", (source) => {
-    // These container blocks still use prose repair. The performance shortcut
-    // is deliberately limited to top-level fences, rather than rewriting lists
-    // and quotes or treating their surrounding prose as literal code.
     expect(parseStreamingMarkdown(source).join("")).toBe(source);
   });
 

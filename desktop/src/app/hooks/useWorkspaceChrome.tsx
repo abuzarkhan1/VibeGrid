@@ -52,28 +52,16 @@ import type { useWorkspaceActionsOutput } from "./useWorkspaceActions";
 export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput & useWorkspaceSessionsOutput & useWorkspaceTurnsOutput & useWorkspaceAutomationOutput & useWorkspaceLifecycleOutput & useWorkspaceActionsOutput) {
   const { actions, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, filePickerOpenRef, whatsNewVersionRef, run, sessionsRef, projectTerminalsRef, projectCwdRef, monoViewIdRef, onProjectTerminalSize, monoCovers, currentProjectDock, dockVisible, projectCwd, setSessions, openSettings, sessions, monosSnap, monosEnabled, ensureOpenSession, onSubmit, onStop, onApproval, onQuestionReply, onQuestionInteraction, onOpenMono, onOpenMonoArtifact, onOpenFile, onUsageLimitResume, workspaceNavigation, active, composerDraftResetTokens, recents, environmentOpen, onRunProjectAction, onFocusPane, onClosePane, onCwdChange, pickProject, onNewGeneralSession, onBranchChange, onComposerWorktreeChange, onWorkspaceModeChange, onWorktreeBaseChange, onModelChange, onModelSettingsChange, onRuntimeModeChange, onSaveDraft, onRemoveDraft, onCompactContext, onExportHistorySession, onPlaceSessionInFolder, onDeleteQueuedMessage, onEditQueuedMessage, onQueuedMessageEditingChange, onSteerQueuedMessage, onResumeQueue, onMoveQueuedMessage, onResumeTurn, onUsageLimitResumeAtReset, onUsageLimitDismiss, onUsageLimitAccountChange, onInboxCardDismiss, onLinkedWorkItemUpdateCardDismiss, onNoteCardDismiss, onHandoffCardDismiss, onOpenLinkedWorkItem, onArchiveHistorySession, onDeleteHistorySession, onOpenDiff, onOpenPlan, onBuildPlan, onSecondOpinion, onHandoff, onForkFromTurn, onBtwSubmit, onBtwRetry, onBtwDelete, onBtwStop, onBtwModelChange, onNewTerminalInSession, getTerminalInitialInput, onTerminalInputSent, onFleetTerminalExit, monoViewId, monoActivity, monoViewSession, monoOverviewOpen, monoOverviewTab, shownMonoSessionId, monoShownSessionFocused, onOpenMonoDiff, projectTerminalFocused, composerFocused, composerFocusToken, history, monoChangesRequest, setMonoOverviewTab, showMonoLaunchedSession, setMonoShownSession, setMonoShownSessionFocused, onOpenMonoLaunchedSession, setMonoOverviewDocument, monoOverviewDocument, setMonoOverviewOpen, monoSettingsFor, onResetMono, setMonoSettingsFor, monoReplies, promptableSessions, onDeleteMono, onCreateMono, setUpdateNotice, hubsViewOpen, settingsOpen, inboxViewOpen, notesViewOpen, canvasViewOpen, tasksViewOpen, boardViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, collapsedProjectRailMode, projectRailOpen, titleTabs, activeTabId, sidebarCwd, settingsSection, sessionSidebarOpen, sessionSidebarMaximized, onToggleEnvironment, tabVisitNav, onRailBack, onRailForward, onToggleSidebar, onToggleSessionSidebar, onSelectTitleTab, onNewTerminal, onOpenSettings, onOpenInbox, notesEnabled, canvasEnabled, onOpenNotes, onOpenCanvas, onCloseTitleTab, onCloseTabs, onCloseEveryTab, onArchiveTitleTab, onDeleteTitleTab, onKillFleet, onReorderTabs, onPlaceTabOnPane, onPinFile, onSelectProject, activeAppView, onSplit, gitCwd, worktreeTabStats, onSelectWorkspace, explorerRootLabel, sidebarTab, setSidebarTab, filesSearchOpen, setFilesSearchOpen, onFindInProject, searchFocusToken, sidebarHistory, loadedProjects, historyErrors, loadProjectHistory, busySessionIds, approvalSessionIds, needsYou, onOpenNeedsYouItem, activeSessionId, activeSessionRecord, terminalAgentSessions, activeTerminalAgentSessionId, selectTerminalAgentSession, onEndTerminalAgentSession, historyFailed, historyPending, onSelectHistorySession, onSelectRemoteSession, onRemoteSessionDeleted, onPrefetchHistorySession, onSessionNavigationOrder, onPlaceSessionOnPane, onRenameHistorySession, onArchiveHistorySessions, onPinHistorySession, onPinHistorySessions, onSetHistorySessionLinkedWorkItem, sessionReminders, onDeleteHistorySessions, onOpenTerminal, onFileMoved, onFileDeleted, searchViewOpen, onOpenWorkingTreeDiff, onOpenAllChanges, onOpenCommit, activeTab, liveAgents, onSelectLiveAgent, onRemoveProject, onProjectRelocated, onNew, generalSessionRows, recentSessionRows, generalHistoryError, setGeneralHistoryAttempt, openProjectSessions, onOpenHubs, onOpenSearch, onOpenTasks, onOpenBoard, onOpenAutomations, onOpenAgents, onOpenPlugins, onOpenUsage, onGoToFile, sessionPanelHost, onToggleSessionSidebarMaximized, onToggleProjectRail, unseenFinishedIds, inboxUnseen, linkedSessionUpdateIds, onOpenNotificationSettings, onSelectSettingsSection, onCloseSettings, updateNotice, onOpenWhatsNew } = input;
 
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // The Quick Composer recorder owns the next key combination, including
-      // bindings that the workspace would normally handle in capture phase.
-      // It records only while focused, so check the focused element: a
-      // document-wide query walked the whole DOM on every keystroke.
       if (
         document.activeElement?.getAttribute(
           "data-shortcut-recorder-active",
         ) === "true"
       )
         return;
-      // Never act on a chord while an IME is composing: tabCommand and the
-      // editor guards already do, and the app shortcut resolver does too, so
-      // this keeps the whole handler consistent for whatever is added next.
       if (e.isComposing) return;
-      // A focused Design Canvas editor owns its chords (export, bold, zoom,
-      // etc.); workspace tab chords and app shortcuts must not fire first.
       if (isCanvasEditorFocused(e.target, document.activeElement)) return;
-      // Capture a screenshot and route it, before the custom-keybinding
-      // resolver gets a chance to swallow the chord.
       if (
         IS_MAC &&
         (e.metaKey || e.ctrlKey) &&
@@ -89,11 +77,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
       const customCommand = matchCustomKeybinding(e);
       const pressed = (command: string, defaultMatch: boolean) =>
         keybindingPressed(command, e, defaultMatch);
-      // A rebound zoom chord may be Option-only, so it is resolved outside the
-      // Cmd/Ctrl guard that only the browser-standard defaults need.
       const zoom = resolveZoomKeybinding(e);
-      // An image preview under the pointer zooms the image instead; its own
-      // listener runs next.
       if (zoom && document.querySelector("[data-image-zoom]")) return;
       if (zoom) {
         e.preventDefault();
@@ -120,10 +104,6 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
           return;
         }
         const target = e.target instanceof Element ? e.target : null;
-        // With focus in the chrome (strip, toolbar, address bar) the chords
-        // arrive here; a focused native page reports its own chords through
-        // the host's browser-shortcut event instead. Either way ⌘T, ⌘W and
-        // ⌘1–9 belong to the browser's tabs, not to the workspace's.
         const browserPaneId = target?.closest<HTMLElement>(
           "[data-browser-pane]",
         )?.dataset.browserPane;
@@ -315,9 +295,9 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
     return () => window.removeEventListener("keydown", onKey, true);
   }, [run]);
 
-  // While a native page holds the keyboard, AppKit never lets the keydown
-  // handler above see the tab chords; the host intercepts them and reports
-  // them here, where the tab model lives.
+  // EXTERNAL(macOS AppKit): When a native webview page holds keyboard focus on macOS, AppKit
+  // intercepts tab key chords before the DOM keydown listener can see them, so the host must
+  // forward them via subscribeBrowserShortcut.
   useEffect(() => {
     return subscribeBrowserShortcut((event) => {
       applyBrowserShortcut(event, {
@@ -412,11 +392,11 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
       listen("open_model_picker", () => {
         window.dispatchEvent(new Event("open_model_picker"));
       }),
-      // Every window hears the click; only the one holding the session acts.
       listen<string>(NOTIFICATION_CLICK_EVENT, ({ payload: sessionId }) => {
         if (!sessionsRef.current.some((s) => s.id === sessionId)) return;
         const win = getCurrentWindow();
-        // Windows leaves a minimized window minimized when it is only focused.
+        // EXTERNAL(Windows): On Windows, focusing a minimized window does not restore it, so
+        // unminimize() must be called explicitly alongside focus.
         void win
           .unminimize()
           .then(() => win.setFocus())
@@ -610,13 +590,11 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
     onTerminalExit: onFleetTerminalExit,
   };
 
-  // Renames, color picks and new projects show up on the rail.
   const monoViewMono = monoViewId ? vibeForSession(monoViewId) : undefined;
   const selectedMonoActivity = resolveVibeActivity(
     monoActivity,
     monoViewSession,
   );
-  // The chat marks the turn whose activity the overview is showing.
   const monoActivityShownTurnId =
     monoOverviewOpen && monoOverviewTab === "activity"
       ? selectedMonoActivity?.turnId
@@ -631,7 +609,6 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
         : undefined,
     [monoViewBlocks, monoViewBusy],
   );
-  // The session's changes, on the overview's tab instead of under a message.
   const monoChangeTotals = useSessionChangeTotals(
     monoViewSession?.id ?? "",
     monoViewCwd,
@@ -666,12 +643,6 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
         onOpenDiff={onOpenDiff}
       />
     ) : null;
-  // Status for the cards of the sessions the open Mono launched, rebuilt only
-  // when one changes state or title rather than on every streamed token. One
-  // that is no longer open cannot be running, so it reads as done.
-  // A card names its session as the sidebar does. One that is not open has
-  // its saved title fetched, rather than the prompt it was launched with, so
-  // opening it does not rename the card.
   const [storedLaunchTitles, setStoredLaunchTitles] = useState<
     ReadonlyMap<string, string>
   >(() => new Map());
@@ -744,11 +715,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
           <SessionPane
             {...sessionPaneProps}
             session={monoShownSessionPane}
-            // The Mono view covers the workspace, so a review opens
-            // beside the chat rather than in a hidden tab.
             onOpenDiff={onOpenMonoDiff}
-            // The Mono runs this session; handing it off or asking for a
-            // second opinion belongs in its own tab.
             onSecondOpinion={undefined}
             onHandoff={undefined}
             onForkFromTurn={undefined}
@@ -794,7 +761,6 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
           showMonoLaunchedSession(monoViewSession.id, sessionId)
         }
         shownSession={monoShownSessionView}
-        // Back lands on every session it started.
         onBackFromSession={() => {
           setMonoShownSession(null);
           setMonoShownSessionFocused(false);
@@ -854,7 +820,6 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
       if (count) unseen.set(mono.id, count);
     }
     return { states, unseen };
-    // The roster is read through its snapshot.
   }, [monosSnap, sessions, monoReplies.counts]);
   const monoRail = useStableValue(monoRailState);
   const busyProjectPaths = useStableValue(
@@ -870,7 +835,6 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
     (monoId: string) => void onDeleteMono(monoId),
     [onDeleteMono],
   );
-  // The memoized sidebar only skips a streamed batch if this keeps identity.
   const sidebarMonos = useMemo(
     () =>
       monosEnabled

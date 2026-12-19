@@ -75,8 +75,6 @@ export function workspaceTabCwd(
   return null;
 }
 
-/** Working copy a tab runs in: its first session's worktree, else the folder
- * its focused file was opened from. Null when the tab has neither. */
 export function workspaceTabWorktree(
   tab: WorkspaceTab,
   sessions: readonly Pick<Session, "id" | "cwd" | "worktreeCwd">[],
@@ -94,7 +92,6 @@ export function workspaceTabWorktree(
   return cwd && cwd !== "~" ? cwd : null;
 }
 
-/** Tabs without a working copy show in every worktree. */
 export function tabInWorktree(
   tab: WorkspaceTab,
   sessions: readonly Pick<Session, "id" | "cwd" | "worktreeCwd">[],
@@ -141,7 +138,6 @@ export function findTabForProject(
   });
 }
 
-/** A tab is only openable as a chat when its session object is also mounted. */
 export function findOpenSessionTab(
   tabs: readonly WorkspaceTab[],
   sessions: readonly Pick<Session, "id">[],
@@ -151,7 +147,6 @@ export function findOpenSessionTab(
   return tabs.find((tab) => leafIds(tab.layout).includes(sessionId));
 }
 
-/** Show another session in the focused pane without changing the active tab. */
 export function switchSessionInTab(
   tabs: readonly WorkspaceTab[],
   activeTabId: string,
@@ -212,7 +207,6 @@ export function switchSessionInTab(
     : next;
 }
 
-/** Add a chat beside a file-only tab so an add-to-chat request has a target. */
 export function openAddToChatSessionPane({
   tab,
   sessions,
@@ -265,8 +259,6 @@ export function planWorkspaceTabClose({
   sessions: Session[];
   closingTabId: string;
   scope: WorkspaceTabCloseScope;
-  /** When given, the next tab also has to share the closing tab's worktree,
-   * so closing a tab never leaves the worktree on screen. */
   worktreeOf?: (tab: WorkspaceTab) => string | null;
 }): WorkspaceTabClosePlan {
   const closingIndex = tabs.findIndex((tab) => tab.id === closingTabId);
@@ -304,16 +296,9 @@ export function planWorkspaceTabClose({
     }
   }
 
-  // Deck mode is one project (and worktree) at a time. Closing the last tab
-  // there must not jump to another one's tab; the caller keeps this one.
   return { action: "keep" };
 }
 
-/**
- * Drop a session onto a pane edge in the tab that owns `targetId`.
- * Already-open chats move; a blank target is replaced; a chat open
- * in another tab is relocated (that tab closes when it was the last leaf).
- */
 export function applyPlaceSessionOnPane({
   tabs,
   sessions,
@@ -425,10 +410,6 @@ export function applyPlaceSessionOnPane({
   return { tabs: nextTabs, sessions: nextSessions, activeTabId: targetTabId };
 }
 
-/**
- * Drop a complete workspace tab onto a pane edge. Its split tree and surface
- * panes move together, and the source title tab is removed.
- */
 export function applyPlaceTabOnPane({
   tabs,
   sessions,
@@ -499,10 +480,6 @@ export function applyPlaceTabOnPane({
   };
 }
 
-/**
- * Extract one leaf from a split workspace and turn it into a title tab.
- * Surface pane metadata moves with editor and terminal leaves.
- */
 export function applyDetachPaneToTab({
   tabs,
   sessions = [],

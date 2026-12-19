@@ -1,28 +1,5 @@
-//! Accessibility-tree inspection for Computer Use.
-//!
-//! An agent that can only see pixels has to guess where a control is. This
-//! module answers the other way round: it walks one window's accessibility
-//! tree and returns addressable controls, each with an id the action path can
-//! act on. A click by id is delivered by the app itself (`AXPress`) instead of
-//! by a synthetic event at a guessed coordinate, which is what makes control of
-//! an Electron or SwiftUI app reliable at all.
-//!
-//! Three rules keep the walk honest:
-//!
-//! - It is bounded. A deep or hostile tree stops at [`MAX_VISITED`] nodes, at
-//!   [`MAX_RECORDED`] controls and at a wall-clock deadline, and the answer says
-//!   when it did, rather than making the user wait on a wedged app.
-//! - It never invents geometry. A node whose position or size cannot be read
-//!   reports `bounds: None`, and callers fall back to a semantic press or refuse
-//!   instead of clicking at the origin.
-//! - Every element it hands out is retained with its target window id, so an id
-//!   from one window can never be used against another, and a fresh inspection
-//!   of that window replaces the previous ids.
-//!
-//! `AXUIElement` is a Core Foundation object: immutable, reference counted and
-//! documented as callable from any thread. The wrapper below is `Send + Sync`
-//! for that reason, and every call is made against a retained element whose
-//! lifetime is owned by the table, never by a raw pointer a caller could keep.
+// EXTERNAL(macOS): macOS AXUIElement is an immutable, reference-counted Core Foundation object
+// documented as callable from any thread, justifying Send + Sync on the retained wrapper.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -39,30 +16,16 @@ use objc2_core_foundation::{
 use objc2_foundation::NSString;
 use vibegrid_app::computer_use::{ScreenBounds, TargetWindow, UiElement};
 
-/// Nodes the walk may visit before it stops, recorded or not.
 const MAX_VISITED: usize = 1_500;
-/// Controls one inspection returns. More than this is noise in a model's
-/// context and a slow answer for the user.
 const MAX_RECORDED: usize = 200;
-/// How deep the walk follows containers.
 const MAX_DEPTH: usize = 64;
-/// Wall-clock ceiling for one walk. Accessibility calls are IPC to another
-/// process, and a wedged app must not wedge the caller.
 const WALK_BUDGET: Duration = Duration::from_millis(2_500);
-/// Per-call messaging timeout handed to the target, so one unresponsive
-/// element cannot consume the whole budget.
 const MESSAGING_TIMEOUT_SECONDS: f32 = 1.0;
-/// Maximum UTF-8 bytes copied from one accessibility string attribute.
 const MAX_FIELD_BYTES: usize = 16 * 1024;
-/// Maximum serialized element payload; the outer observation gets 4 KiB of
-/// headroom for its fixed envelope and target identity.
 const MAX_INSPECTION_BYTES: usize = 256 * 1024;
 const MAX_ELEMENT_JSON_BYTES: usize = MAX_INSPECTION_BYTES - 4 * 1024;
-/// Accessibility may expose an unexpectedly large process-wide window array.
 const MAX_WINDOW_CANDIDATES: CFIndex = 512;
 
-/// Roles worth handing to an agent: things a person can operate, plus the text
-/// surfaces whose contents answer "what does this screen say?".
 const INTERESTING_ROLES: &[&str] = &[
     "AXButton",
     "AXCheckBox",
@@ -104,8 +67,6 @@ const ATTR_CHILDREN: &str = "AXChildren";
 const ATTR_WINDOWS: &str = "AXWindows";
 const ATTR_FOCUSED: &str = "AXFocused";
 
-/// A retained element, safe to hold across threads for the reasons in the
-/// module comment: it is a Core Foundation object, not a GUI-thread object.
 struct AxHandle {
     element: CFRetained<AXUIElement>,
     window_id: u32,
@@ -124,22 +85,16 @@ struct AxTable {
     handles: HashMap<u64, AxHandle>,
 }
 
-/// The element ids one process handed out, keyed by id, owned per window.
 #[derive(Default)]
 pub struct AxElements {
     table: Mutex<AxTable>,
 }
 
-/// What went wrong during an inspection, in the app's own vocabulary.
 #[derive(Debug)]
 pub enum AxFailure {
-    /// The window has no accessibility element this process can address.
     WindowNotFound,
-    /// The target answered but not within the budget.
     Timeout,
-    /// A structural limit prevented a complete tree walk.
     Incomplete,
-    /// Authorization changed before an action completed.
     Stale,
 }
 
@@ -200,10 +155,6 @@ fn validate_live_element(
 }
 
 impl AxElements {
-    /// Walk one window and register what it found.
-    ///
-    /// A previous inspection of the same window is dropped first: an id names
-    /// the element that inspection returned, never one from an older screen.
     pub fn inspect(&self, target: &TargetWindow) -> Result<Vec<UiElement>, AxFailure> {
         let target = target.clone();
         let window_id = target.window_id;
@@ -226,10 +177,6 @@ impl AxElements {
         Ok(elements)
     }
 
-    /// Run `work` against one retained element.
-    ///
-    /// The id must belong to this window: an id from another window, or one an
-    /// earlier inspection replaced, is `ElementNotFound` rather than a guess.
     pub fn with_element<R>(
         &self,
         id: u64,
@@ -307,7 +254,6 @@ fn walk_window(target: &TargetWindow) -> Result<Vec<(AxHandle, UiElement)>, AxFa
     }
 }
 
-/// Press a control the way the app itself would.
 pub fn press(element: &AXUIElement) -> Result<(), AxFailure> {
     let action = CFString::from_str("AXPress");
     let status = unsafe { element.perform_action(&action) };
@@ -318,7 +264,6 @@ pub fn press(element: &AXUIElement) -> Result<(), AxFailure> {
     }
 }
 
-/// Give an element keyboard focus, so a following keystroke lands in it.
 pub fn focus(element: &AXUIElement) -> Result<(), AxFailure> {
     let attribute = CFString::from_str(ATTR_FOCUSED);
     let value = CFBoolean::new(true);
@@ -330,8 +275,6 @@ pub fn focus(element: &AXUIElement) -> Result<(), AxFailure> {
     }
 }
 
-/// Replace an element's value. Text fields accept this without a keystroke,
-/// which is both faster and immune to a mid-typing focus change.
 pub fn set_value(element: &AXUIElement, text: &str) -> Result<(), AxFailure> {
     let attribute = CFString::from_str(ATTR_VALUE);
     let value = CFString::from_str(text);
@@ -343,7 +286,6 @@ pub fn set_value(element: &AXUIElement, text: &str) -> Result<(), AxFailure> {
     }
 }
 
-/// Where the element sits, when the app reports it.
 pub fn bounds(element: &AXUIElement) -> Option<ScreenBounds> {
     let position = copy_attr(element, ATTR_POSITION).and_then(|value| {
         let value = value.downcast::<AXValue>().ok()?;
@@ -377,7 +319,6 @@ pub fn bounds(element: &AXUIElement) -> Option<ScreenBounds> {
     })
 }
 
-/// Whether the app reports the control as usable.
 pub fn enabled(element: &AXUIElement) -> bool {
     copy_attr(element, ATTR_ENABLED)
         .and_then(|value| {
@@ -479,10 +420,8 @@ fn children_from_status(
     Ok((found, taken < count))
 }
 
-/// Take ownership of one array slot as an accessibility element.
-///
-/// The array only lends its values, so the handle is retained: an id handed to
-/// a caller must keep resolving after the array itself is released.
+// EXTERNAL(macOS): Core Foundation CFArray only lends slot values, so AXUIElement handles must
+// be explicitly retained before the array is released.
 pub(crate) fn retain_at(array: &CFArray, index: CFIndex) -> Option<CFRetained<AXUIElement>> {
     // SAFETY: `index` is inside the array's own count. The array only lends
     // its values, and another process controls their dynamic CF type.
@@ -495,7 +434,6 @@ pub(crate) fn retain_at(array: &CFArray, index: CFIndex) -> Option<CFRetained<AX
     Some(unsafe { CFRetained::retain(pointer) })
 }
 
-/// Describe one node, or skip it when it is a container with nothing to say.
 fn describe(element: &AXUIElement) -> Result<Option<UiElement>, AxFailure> {
     let role = attr_string(element, ATTR_ROLE)?.unwrap_or_default();
     if role.is_empty() {
@@ -507,8 +445,6 @@ fn describe(element: &AXUIElement) -> Result<Option<UiElement>, AxFailure> {
         .or(attr_string(element, ATTR_PLACEHOLDER)?)
         .unwrap_or_default();
     let subrole = attr_string(element, ATTR_SUBROLE)?.unwrap_or_default();
-    // A container is only worth reporting when it carries text of its own:
-    // otherwise every scroll area would crowd out the controls inside it.
     let interesting = INTERESTING_ROLES.contains(&role.as_str())
         || (!subrole.is_empty() && INTERESTING_ROLES.contains(&subrole.as_str()))
         || !title.is_empty()
@@ -576,14 +512,9 @@ fn copy_attr_status(element: &AXUIElement, name: &str) -> (AXError, Option<CFRet
     (status, Some(unsafe { CFRetained::from_raw(pointer) }))
 }
 
-/// Public AX window elements do not expose their CGWindowID, so the private
-/// `_AXUIElementGetWindow` is the only way to match an accessibility element
-/// to the window id the window list reported.
-///
-/// It is resolved at runtime rather than linked, and that is the whole point:
-/// a linked private symbol that a future macOS drops makes the app fail to
-/// launch, while a resolved one that is missing only makes inspection refuse.
-/// Nothing here crashes, and nothing pretends a window was found.
+// EXTERNAL(macOS): Public macOS AX window elements do not expose CGWindowID, so the private
+// _AXUIElementGetWindow symbol must be resolved at runtime via dlsym to avoid launch failures
+// if dropped in a future macOS release.
 type AxWindowNumber = unsafe extern "C-unwind" fn(&AXUIElement, *mut u32) -> AXError;
 
 fn window_number_fn() -> Option<AxWindowNumber> {
@@ -602,8 +533,6 @@ fn window_number_fn() -> Option<AxWindowNumber> {
     })
 }
 
-/// The window id an element belongs to, or `None` when the private symbol is
-/// unavailable or the element refused to answer.
 pub fn window_number(element: &AXUIElement) -> Option<u32> {
     let resolve = window_number_fn()?;
     let mut identified = 0u32;
@@ -839,17 +768,12 @@ mod tests {
 
     #[test]
     fn the_role_list_names_the_operating_parts_and_stays_readable() {
-        // The interesting-role table is what keeps a walk's answer to controls:
-        // it must name what a person can operate and skip bare containers.
         assert!(INTERESTING_ROLES.contains(&"AXButton"));
         assert!(INTERESTING_ROLES.contains(&"AXTextField"));
         assert!(!INTERESTING_ROLES.contains(&"AXGroup"));
         assert!(INTERESTING_ROLES.len() < 40);
     }
 
-    /// The walk's own bounds must stay inside what the core promises a caller:
-    /// one inspection never answers more controls than the contract allows, and
-    /// visiting more nodes than it records is what makes that possible.
     const _: () = {
         assert!(MAX_RECORDED <= vibegrid_app::computer_use::MAX_ELEMENTS_INSPECTED);
         assert!(MAX_VISITED >= MAX_RECORDED);

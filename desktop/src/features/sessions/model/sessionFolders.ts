@@ -15,9 +15,7 @@ export type SessionFolder = {
   name: string;
   sessionIds: string[];
   collapsed: boolean;
-  /** Palette index from `TAB_GROUP_COLORS`. Missing or 0 is the default wash. */
   colorIndex?: number;
-  /** Custom hex from the folder color picker. Wins over `colorIndex`. */
   customColor?: string;
 };
 
@@ -84,7 +82,6 @@ export function ungroupedSessions(
   return sessions.filter((session) => !grouped.has(session.id));
 }
 
-/** Open tabs that belong to a folder but are not in history yet (blank chats). */
 export function mergeFolderSessionSummaries(
   visible: SessionSummary[],
   extras: readonly SessionSummary[],
@@ -103,10 +100,6 @@ export function mergeFolderSessionSummaries(
   return [...visible, ...extra];
 }
 
-/**
- * Reminders always lead, followed by folders, pins, and loose sessions.
- * Reminder membership only changes this view, preserving saved folders/pins.
- */
 export function buildSessionList(
   visible: SessionSummary[],
   folders: SessionFolder[],
@@ -330,7 +323,6 @@ export function setFolderCustomColor(
   );
 }
 
-/** Reorder only the named folders; anything else keeps its slot. */
 export function reorderSessionFolders(
   folders: SessionFolder[],
   ids: string[],
@@ -350,7 +342,6 @@ export function reorderSessionFolders(
   );
 }
 
-/** Saturated project palette or custom hex, or undefined for the default wash. */
 export function folderAccent(
   colorIndex: number | undefined,
   customColor?: string,
@@ -361,7 +352,6 @@ export function folderAccent(
   return index == null ? undefined : TAB_GROUP_COLORS[index];
 }
 
-/** Quiet fill so a folder tint never reads as a solid chip. */
 export function folderShellFill(
   colorIndex: number | undefined,
   customColor?: string,
@@ -383,10 +373,6 @@ function sanitizeColorIndex(colorIndex: number | null): number | undefined {
   return colorIndex;
 }
 
-/**
- * Dropping on a folder (or a session already in one) joins that folder.
- * Dropping on an ungrouped session opens a new folder around both.
- */
 export function applySessionListDrop(
   folders: SessionFolder[],
   draggedId: string,
@@ -460,11 +446,9 @@ export function saveSessionFolders(
       );
     }
   } catch {
-    // private mode / quota
   }
 }
 
-/** Move folder and collapsed-section state when a project path changes. */
 export function rebaseSessionFolderSettings(from: string, to: string): void {
   const oldKey = storageKey(from);
   const newKey = storageKey(to);
@@ -487,7 +471,6 @@ export function rebaseSessionFolderSettings(from: string, to: string): void {
       localStorage.setItem(storeKey, JSON.stringify(state));
     }
   } catch {
-    // private mode / quota
   }
 }
 
@@ -549,7 +532,6 @@ function saveGroupCollapsed(
     else delete store[key];
     localStorage.setItem(storeKey, JSON.stringify(store));
   } catch {
-    // private mode / quota
   }
 }
 

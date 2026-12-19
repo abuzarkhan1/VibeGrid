@@ -18,19 +18,14 @@ import { QuickGitPopup } from "./ui/QuickGitPopup";
 import { QuickComposer } from "./ui/QuickComposer";
 import "../../styles/index.css";
 
-/**
- * Only the theme, not the workspace's backgrounds or scale: the panel
- * draws its own card on a clear window. Re-applied on every show because the
- * theme may have changed in a workspace window since.
- */
 function applyAppearance() {
   document.documentElement.classList.toggle("is-mac", IS_MAC);
   applyAccentColor(loadAccentColor());
   applyThemeTint(loadThemeHue(), loadThemeSaturation());
   applyThemeDarkLightness(loadThemeDarkLightness());
   const scheme = applyThemePreference(loadThemePreference());
-  // The native panel follows the window's appearance, not the page's, so
-  // match it to the app theme rather than the system one.
+  // EXTERNAL(Tauri): Tauri's native window appearance follows the window theme rather than page
+  // CSS styling, so setTheme must be called explicitly to match the app theme.
   void getCurrentWindow()
     .setTheme(scheme)
     .catch(() => undefined);

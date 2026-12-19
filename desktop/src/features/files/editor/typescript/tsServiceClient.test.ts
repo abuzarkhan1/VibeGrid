@@ -234,7 +234,6 @@ describe("createTsLanguageClient", () => {
       const expired = vi.advanceTimersByTimeAsync(15_000);
       await expect(pending).rejects.toThrow("timed out");
       await expired;
-      // The worker is wedged, not crashed: it stays alive for other replies.
       expect(workers[0]!.terminated).toBe(false);
       expect(workers).toHaveLength(1);
     } finally {
@@ -247,15 +246,12 @@ describe("createTsLanguageClient", () => {
     try {
       const { client, workers } = setup();
       const pending = client.diagnostics("src/a.ts", "const x = 1;");
-      // The per-request deadline gives up first…
       const expired = vi.advanceTimersByTimeAsync(15_000);
       await expect(pending).rejects.toThrow("timed out");
       await expired;
-      // …but the stall timer keeps watching and replaces the wedged worker.
       const settled = vi.advanceTimersByTimeAsync(45_000);
       await settled;
       expect(workers[0]!.terminated).toBe(true);
-      // The next request recreates the worker.
       const retry = client.diagnostics("src/a.ts", "const x = 1;");
       expect(workers).toHaveLength(2);
       const request = workers[1]!.posted[0]!;

@@ -1,10 +1,3 @@
-//! macOS platform layer for AppSnap: window enumeration through
-//! CoreGraphics, capture through `/usr/sbin/screencapture`, Screen Recording
-//! and Microphone grants, and a level-only audio trail.
-//!
-//! No screen content, audio buffer or window title ever reaches a log; the
-//! trail carries decibel levels only.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -40,7 +33,6 @@ use super::{
     LEVEL_CAP_MS, LEVEL_INTERVAL_MS, MAX_ICON_BYTES,
 };
 
-/// A capture that has not finished in this window is wedged, not slow.
 pub const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const CAPTURE_POLL: Duration = Duration::from_millis(50);
 const ICON_POINTS: f64 = 64.0;
@@ -211,7 +203,6 @@ fn raw_windows() -> Vec<RawWindow> {
     raw
 }
 
-/// Raw windows enriched with bundle ids and app names, in CoreGraphics order.
 fn resolved_windows() -> Vec<RawWindow> {
     let mut raw = raw_windows();
     let mut identities: HashMap<i32, Option<(Option<String>, String)>> = HashMap::new();
@@ -256,7 +247,6 @@ fn window_list(
     })
 }
 
-/// Eligible windows for the picker: frontmost app first, 50 at most.
 pub fn list_windows(exclusions: &[String]) -> Vec<WindowInfo> {
     window_list(exclusions, true).0
 }
@@ -278,9 +268,6 @@ pub fn find_window_by_id(window_id: u32) -> Option<WindowInfo> {
         })
 }
 
-/// The window a capture with no picker would take: the frontmost window of the
-/// frontmost app. `None` when VibeGrid itself is frontmost or nothing is
-/// eligible.
 pub fn current_window_id(exclusions: &[String]) -> Option<u32> {
     let (windows, id_to_pid, frontmost_pid) = window_list(exclusions, false);
     let frontmost_pid = frontmost_pid?;
@@ -312,8 +299,6 @@ pub fn microphone_status() -> MicStatus {
     }
 }
 
-/// Asks for the microphone when macOS has not decided yet, and reports what it
-/// decided. A prompt that never answers is not a grant.
 pub fn request_microphone(timeout: Duration) -> MicStatus {
     if microphone_status() != MicStatus::NotDetermined {
         return microphone_status();
@@ -344,9 +329,6 @@ fn window_metadata(id: u32) -> Option<WindowInfo> {
         .find(|window| window.id == id)
 }
 
-/// Captures one window into `destination`, which must stay inside `root`.
-/// A missing grant, a wedged process, a protected frame and an oversized image
-/// each surface as their own error code, and every failure removes the file.
 pub fn capture_window(
     id: u32,
     root: &Path,
@@ -449,7 +431,6 @@ pub fn capture_window(
     })
 }
 
-/// A running level trail.
 pub struct LevelTrailHandle {
     stop: mpsc::Sender<()>,
 }
@@ -460,7 +441,6 @@ impl LevelTrailHandle {
     }
 }
 
-/// Root-mean-square of one channel of a float buffer.
 pub(crate) fn rms_from_channel(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
@@ -548,10 +528,6 @@ where
     });
 }
 
-/// Starts the microphone meter. Samples arrive at 33 ms intervals until the
-/// trail zeroes out, the 10 s cap hits, or the handle stops. A denied grant or
-/// a meter thread that cannot spawn is an error; an engine that will not start
-/// simply goes quiet, and capture never waits on the trail.
 pub fn start_level_trail<F>(emit: F) -> Result<LevelTrailHandle, AppSnapError>
 where
     F: Fn(LevelSample) + Send + 'static,

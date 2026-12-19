@@ -41,7 +41,6 @@ test("hides Canvas entry points when the flag is off and restores them when on",
   const row = page.locator('[data-setting-id="canvas-enabled"]');
   const toggle = row.getByRole("switch", { name: "Design Canvas" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  // Strict QA only matters while the feature is on.
   await expect(page.locator('[data-setting-id="canvas-qa-strict"]')).toHaveCount(
     0,
   );

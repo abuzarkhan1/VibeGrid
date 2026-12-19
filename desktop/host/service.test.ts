@@ -56,7 +56,6 @@ it.skipIf(process.platform === "win32").each(["darwin", "linux"] as const)(
         systemd: true,
         run: async (command, args) => {
           calls.push([command, ...args]);
-          // A service that is not loaded must not block cleanup.
           if (args.includes("bootout") || args.includes("disable"))
             throw new Error("not loaded");
         },
@@ -136,7 +135,6 @@ console.log("started");
         "--port",
         "4321",
       ]);
-      // A session leader: hanging up the SSH session does not reach it.
       expect(child.session).toBe(child.pid);
       expect(child.path).toBe("/test/bin:/usr/bin");
       for (let i = 0; i < 100; i++) {

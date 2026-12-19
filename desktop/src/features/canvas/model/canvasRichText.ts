@@ -1,11 +1,3 @@
-// Rich text spans for Design Canvas text blocks.
-//
-// A text block is an element whose inline children (text layers and inline
-// elements like strong/em/u/s/span) hold formatted text. These pure helpers
-// flatten the block into styled runs over the concatenated text, let the
-// inline editor and range-aware inspector toggle/format a range, and turn the
-// runs back into layer operations (delete inline children + insert_layers).
-
 import { parseInlineStyle } from "./canvasGestures";
 import {
   findLayer,
@@ -30,7 +22,6 @@ export interface RichTextFormat {
   color?: string;
   fontSize?: string;
   fontFamily?: string;
-  /** Typography declarations the flags do not model (spacing, line height, case, stroke). */
   extra?: Record<string, string>;
 }
 
@@ -43,7 +34,6 @@ export interface RichTextBlockInfo {
   base: RichTextFormat;
   runs: RichTextRun[];
   text: string;
-  /** Text layer ids that contributed to the runs, in document order. */
   layerIds: string[];
 }
 
@@ -116,7 +106,6 @@ export function sameRichTextFormat(a: RichTextFormat, b: RichTextFormat): boolea
   );
 }
 
-/** Typography declarations a run keeps verbatim (matching the import allowlist). */
 const RICH_TEXT_EXTRA_PROPERTIES = new Set([
   "font",
   "letter-spacing",
@@ -136,7 +125,6 @@ const RICH_TEXT_EXTRA_PROPERTIES = new Set([
 
 const SIMPLE_DECORATION_TOKENS = new Set(["none", "underline", "line-through"]);
 
-/** True when a decoration value only uses the underline/line-through flags. */
 function isSimpleDecoration(value: string): boolean {
   const tokens = value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return tokens.length > 0 && tokens.every((token) => SIMPLE_DECORATION_TOKENS.has(token));
@@ -218,10 +206,6 @@ function findParent(tree: DesignLayerTree, layerId: string): string | null {
   return null;
 }
 
-/**
- * Resolves the text block element for a layer: text layers resolve to their
- * parent element; an element resolves to itself when it contains text.
- */
 export function richTextBlockIdForLayer(
   tree: DesignLayerTree,
   layerId: string,
@@ -239,7 +223,6 @@ export function richTextBlockIdForLayer(
   return hasText ? layerId : null;
 }
 
-/** Flattens a text block (or a layer inside one) into styled runs. */
 export function flattenRichText(
   tree: DesignLayerTree,
   layerOrBlockId: string,
@@ -354,7 +337,6 @@ function aggregateString(values: Array<string | undefined>): RichTextValue<strin
   return values.every((value) => (value ?? null) === first) ? first : "mixed";
 }
 
-/** Formatting state of the runs covered by a text range. */
 export function richTextRangeState(
   runs: readonly RichTextRun[],
   start: number,
@@ -375,7 +357,6 @@ export function richTextRangeState(
   };
 }
 
-/** Toggles one format flag across a range; mixed selections become enabled. */
 export function toggleRichTextFormat(
   runs: readonly RichTextRun[],
   start: number,
@@ -405,7 +386,6 @@ export type RichTextStylePatch = Partial<
   Pick<RichTextRun, "bold" | "italic" | "underline" | "strike" | "color" | "fontSize" | "fontFamily">
 >;
 
-/** Applies style fields to a range; empty strings/undefined clear a field. */
 export function applyRichTextStyle(
   runs: readonly RichTextRun[],
   start: number,
@@ -444,10 +424,6 @@ export function applyRichTextStyle(
   return mergeRuns(next);
 }
 
-/**
- * Replaces `[start, end)` with `replacement`, keeping the formatting of the
- * run at `start` (or the previous run when deleting at the end).
- */
 export function replaceRichTextRange(
   runs: readonly RichTextRun[],
   start: number,
@@ -479,10 +455,6 @@ export function replaceRichTextRange(
   return mergeRuns(output);
 }
 
-/**
- * Applies a textarea edit to runs by diffing common prefix/suffix, so typing
- * and deleting preserve the formatting of surrounding runs.
- */
 export function applyRichTextTextChange(
   runs: readonly RichTextRun[],
   nextText: string,
@@ -505,7 +477,6 @@ export function applyRichTextTextChange(
   return replaceRichTextRange(runs, prefix, removeEnd, inserted);
 }
 
-/** Formatting of the run covering `offset` (or the nearest preceding run). */
 export function richTextFormatAt(
   runs: readonly RichTextRun[],
   offset: number,
@@ -531,7 +502,6 @@ function runFormat(run: RichTextRun): RichTextFormat {
   return format;
 }
 
-/** True when two run lists carry the same text and formatting. */
 export function richTextRunsEqual(
   a: readonly RichTextRun[],
   b: readonly RichTextRun[],
@@ -546,7 +516,6 @@ export function richTextRunsEqual(
   return true;
 }
 
-/** Builds the inline style for a span that carries formatting differences. */
 export function richTextSpanStyle(
   run: RichTextFormat,
   base: RichTextFormat,
@@ -592,11 +561,9 @@ export function richTextSpanStyle(
 
 export interface RichTextTreeResult {
   tree: DesignLayerTree;
-  /** Map from run-group index to the root layer id in `tree`. */
   rootIds: string[];
 }
 
-/** Converts formatted runs into a layer tree (plain text runs stay text layers). */
 export function richTextToLayerTree(
   runs: readonly RichTextRun[],
   base: RichTextFormat,
@@ -628,7 +595,6 @@ export function richTextToLayerTree(
   return { tree: { roots, nodes }, rootIds: [...roots] };
 }
 
-/** Extracts the subtrees rooted at `childIds` (in order) from `tree`. */
 export function extractLayerSubtrees(
   tree: DesignLayerTree,
   childIds: readonly string[],
@@ -662,11 +628,6 @@ export interface RichTextOperations {
   rootIds: string[];
 }
 
-/**
- * Builds the single-batch layer operations that replace a text block's inline
- * children with `runs`. Client ids are preserved by `insert_layers` (valid,
- * unused ids), so the inverse operations can address the inserted layers.
- */
 export function buildRichTextOperations(
   tree: DesignLayerTree,
   blockId: string,
@@ -705,7 +666,6 @@ export function buildRichTextOperations(
   return { redo, undo, rootIds: next.rootIds };
 }
 
-/** Convenience wrapper taking a frame instead of a tree. */
 export function frameRichTextInfo(
   frame: DesignFrame,
   layerOrBlockId: string,

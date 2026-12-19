@@ -12,9 +12,6 @@ function sourceOrder(a: BoundaryNode, b: BoundaryNode): number {
   return a.index - b.index || a.offset - b.offset;
 }
 
-/** For each block index, the next fragment index in a status-split chain
- * (0 when none): every intervening row is a non-interjection system row and
- * the next other row is a clean assistant block. */
 function chainHops(blocks: Block[]): Int32Array {
   const hop = new Int32Array(blocks.length);
   let nextNonStatus = blocks.length;
@@ -33,7 +30,6 @@ function chainHops(blocks: Block[]): Int32Array {
   return hop;
 }
 
-/** Collect only shapes whose trailing fragments can be removed without data loss. */
 export function ompStatusSplitTexts(blocks: Block[]): string[] {
   const hop = chainHops(blocks);
   const texts: string[] = [];
@@ -51,7 +47,6 @@ export function ompStatusSplitTexts(blocks: Block[]): string[] {
   return texts;
 }
 
-/** Positions of every source text under both join forms; one message, one slot. */
 function sourcePositions(source: readonly OmpAssistantText[]): Map<string, number[]> {
   const positions = new Map<string, number[]>();
   source.forEach((message, slot) => {
@@ -80,25 +75,12 @@ function slotAt(positions: Map<string, number[]>, text: string, from: number, li
   return lo < list.length ? list[lo] : limit;
 }
 
-type AlignmentScore = readonly [number, number]; // [items matched, consumed slot sum]
+type AlignmentScore = readonly [number, number];
 
 function beats(a: AlignmentScore, b: AlignmentScore): boolean {
   return a[0] > b[0] || (a[0] === b[0] && a[1] < b[1]);
 }
 
-/** Undo status-only splits through the best in-order alignment between the
- * persisted assistant sequence and the ordered active-path source messages.
- * Every assistant block claims its earliest free source slot; a split
- * candidate may instead weld a prefix of its fragments into one slot by
- * their combined text. An alignment scores (blocks + source messages
- * matched, then earliest consumed positions), decided per candidate against
- * the optimal continuation: a weld never wins when the fragments explain
- * themselves as real messages — including when the matching combined text is
- * a message the transcript simply never stored — and equal matches resolve
- * toward explaining earlier source slots. Anchors never authorize a merge.
- * Pathological inputs exceed the alignment budget and fail closed: the
- * blocks are returned unmerged rather than welded by a weaker rule.
- */
 function mergeStatusSplits(blocks: Block[], source: readonly OmpAssistantText[]): Block[] {
   const limit = source.length;
   const width = limit + 1;
@@ -110,8 +92,6 @@ function mergeStatusSplits(blocks: Block[], source: readonly OmpAssistantText[])
     block.role === "assistant" && !block.streaming && !!block.text;
   const hop = chainHops(blocks);
   try {
-    // Best continuation score for blocks[i..] against source[j..]: inert
-    // rows and single blocks are forced, so only split candidates branch.
     const memo = new Map<number, AlignmentScore>();
     let depth = 0;
     let built = 0;
@@ -150,8 +130,6 @@ function mergeStatusSplits(blocks: Block[], source: readonly OmpAssistantText[])
             combined += blocks[f].text;
             built += blocks[f].text.length;
             if (built > 4_000_000) throw new Error("alignment budget");
-            // A weld that lands behind the first fragment's own slot would
-            // reorder evidence backward — the earlier exact claim wins.
             const mergeSlot = nextSlot(combined, j);
             if (mergeSlot < limit && (own >= limit || mergeSlot <= own)) {
               const rest = score(f + 1, mergeSlot + 1);
@@ -217,11 +195,6 @@ function mergeStatusSplits(blocks: Block[], source: readonly OmpAssistantText[])
   }
 }
 
-/** Restore omitted boundaries, not turns: live interjections also stay mid-turn.
- * Exact text and one-based occurrence avoid inventing boundaries for progress
- * prose. Split coalesced blocks only when both complete source messages
- * concatenate exactly to their text; prefixes alone are not evidence.
- */
 export function backfillOmpInterjections(
   blocks: Block[],
   anchors: readonly OmpInterjectionAnchor[],
@@ -249,8 +222,6 @@ export function backfillOmpInterjections(
   const matchedLive = new Set<BoundaryNode>();
   const boundaryEnds = new Map<BoundaryNode, BoundaryNode>();
   let previous: BoundaryNode | undefined;
-  // A chain's final note alone has a directly linked continuation. Its exact
-  // split evidence also locates earlier notes sealing that same source message.
   const continuations = new Map<string, Map<number, string>>();
   function rememberContinuation(text: string, occurrence: number, following?: string | null) {
     if (!following) return;
@@ -266,8 +237,6 @@ export function backfillOmpInterjections(
   }
   let changed = merged !== blocks;
   for (const anchor of anchors) {
-    // Keep legacy newline matches and IDs; live streams concatenate text parts.
-    // Each representation has its own occurrence count, never fuzzy matching.
     function match(text: string, occurrence: number, following?: string | null) {
       following ??= continuations.get(text)?.get(occurrence);
       const exact = positions.get(text) ?? [];
@@ -285,8 +254,6 @@ export function backfillOmpInterjections(
     previous = node;
     const id = `omp-interjection-${anchor.id}`;
     let boundary = ids.get(id);
-    // Newer builds already stored live interjections with random IDs. Match
-    // only the adjacent boundary, and consume each live row at most once.
     if (!boundary) {
       for (let live = node.next; live; live = live.next) {
         const block = live.block;
@@ -342,8 +309,6 @@ export function backfillOmpInterjections(
         offset: node.offset + split,
         next: end.next,
       };
-      // The suffix belongs to this boundary, not to an insertion's old index.
-      // Index it now so later source anchors can target it in this same pass.
       end.next = continuation;
       positions.set(text, positions.get(text)!.filter(match => match !== node));
       node.block = { ...node.block, text: afterText };

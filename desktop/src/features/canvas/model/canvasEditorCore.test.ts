@@ -129,7 +129,6 @@ describe("canvas history", () => {
     const redone = redoCanvasHistory(history);
     expect(redone?.entry.label).toBe("two");
     expect(redone?.entry.selectionAfter.frameIds).toEqual(["f1"]);
-    // A new edit clears the redo stack.
     const branched = pushCanvasHistory(history, entry("three"));
     expect(branched.future).toEqual([]);
   });

@@ -189,7 +189,6 @@ test("preserves following and a reader's position through real file-pane resizin
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
   });
-  // The dock starts empty; this test drives the Explorer and Changes panes.
   await page.addInitScript(() => {
     localStorage.setItem(
       "vibegrid.sidebarTabOrder",
@@ -233,9 +232,9 @@ test("preserves following and a reader's position through real file-pane resizin
     scroller.evaluate(
       (el) =>
         new Promise<number>((resolve) => {
-          // A synchronous layout read can see newly streamed text before the
-          // transcript's resize observers pin it for the next paint. Register
-          // after them so this measures the position the browser will paint.
+          // EXTERNAL(ResizeObserver): Synchronous layout reads observe newly inserted text
+          // before ResizeObserver callbacks run prior to paint; ResizeObserver callbacks
+          // execute in registration order.
           const observer = new ResizeObserver(() => {
             observer.disconnect();
             resolve(el.scrollHeight - el.clientHeight - el.scrollTop);
@@ -286,8 +285,6 @@ test("preserves following and a reader's position through real file-pane resizin
         ),
       anchor,
     );
-  // Background output must not move a reader when the cached transcript's
-  // DOM is detached and reattached through the real workspace shortcuts.
   await page.keyboard.press("Meta+2");
   await expect(pane.locator(".agent-transcript")).toHaveCount(0);
   await page.waitForTimeout(400);

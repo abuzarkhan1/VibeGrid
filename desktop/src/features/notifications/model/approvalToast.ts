@@ -10,7 +10,6 @@ export type PendingApprovalNotice = {
   block?: Block;
 };
 
-/** Latest undecided approval or clarifying question in a session, if any. */
 export function pendingApprovalForSession(
   session: Session,
 ): PendingApprovalNotice | null {
@@ -39,7 +38,6 @@ export function pendingApprovalForSession(
   return null;
 }
 
-/** True when the conversation pane for this session is focused and active. */
 export function isSessionConversationFocused(
   sessionId: string,
   activeTabId: string,
@@ -62,7 +60,6 @@ export function hiddenApprovalNotices(
   const notices: Array<PendingApprovalNotice & { session: Session }> = [];
   for (const session of sessions) {
     if (session.inboxAsk) continue;
-    // An orchestrated worker answers to its lead, never to the user directly.
     if (session.orchestrationLeadId) continue;
     const pending = pendingApprovalForSession(session);
     if (!pending) continue;

@@ -1,8 +1,3 @@
-//! Tauri commands for the workspace hook system.
-//!
-//! Storage and process execution live in `vibegrid_app::hooks` so they can be
-//! tested without a running webview. Commands only expose the validated
-//! workspace config file and a bounded single-command runner.
 use vibegrid_app::hooks::{load_config, run_hook, save_config, HookRunRequest, HookRunResult};
 
 #[tauri::command]

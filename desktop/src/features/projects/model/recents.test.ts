@@ -56,8 +56,6 @@ describe("looksLikeProject", () => {
   });
 
   it("rejects the home directory so it is never indexed", () => {
-    // Home arrives expanded from `default_cwd`. Walking it reaches
-    // ~/Library, which makes macOS prompt for access to other apps' data.
     expect(looksLikeProject("/Users/me")).toBe(false);
     expect(looksLikeProject("/Users/me/")).toBe(false);
     expect(looksLikeProject("/home/me")).toBe(false);

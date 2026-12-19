@@ -10,8 +10,6 @@ const KIMI_MODES = ["default", "auto-accept", "plan", "auto_edit", "yolo"];
 
 describe("kimi ACP protocol", () => {
   it("keeps the agent in default mode for every runtime mode", () => {
-    // Kimi would otherwise grant the server filesystem and command rights the
-    // approval prompt is supposed to gate, so no runtime mode escalates it.
     expect(
       RUNTIME_MODES.map((runtimeMode) =>
         kimi.kimiModeId(runtimeMode, false, KIMI_MODES),
@@ -92,8 +90,6 @@ describe("kimi ACP protocol", () => {
   });
 
   it("never picks a boolean option as the model selector", () => {
-    // A boolean typed "model" would coerce any model id to false in
-    // set_config_option, so it must not win over a real selector.
     const options = kimi.readConfigOptions([
       { id: "model", type: "boolean", currentValue: true },
       { id: "model_select", category: "model", currentValue: "m1" },
@@ -167,8 +163,6 @@ describe("kimi ACP protocol", () => {
   });
 
   it("keeps one entry per model id, letting the last label win", () => {
-    // A server that repeats an id is describing the same model twice; the
-    // dedupe keys on the id so the catalog never lists it twice.
     const models = kimi.modelsFromSessionNew({
       configOptions: [
         {
@@ -256,8 +250,6 @@ describe("kimi ACP protocol", () => {
   });
 
   it("titles an execute request without a command as a shell row", () => {
-    // An execute tool with no extractable command has nothing to show but the
-    // fact that it is a shell call, so the server's own title is not trusted.
     expect(
       kimi.permissionRequestFromAcp({
         tool_call: { tool_call_id: "t3", kind: "execute" },
@@ -305,8 +297,6 @@ describe("kimi ACP protocol", () => {
   });
 
   it("drops a tool update that carries no call id", () => {
-    // Without a call id there is nothing to merge the update into, so emitting
-    // it would create a second tool row for the same call.
     expect(
       kimi.eventsFromAcpUpdate({
         update: { sessionUpdate: "tool_call", title: "Read file" },

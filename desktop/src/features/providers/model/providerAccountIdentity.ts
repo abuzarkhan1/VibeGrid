@@ -7,7 +7,6 @@ import type {
   ProviderAccountProvider,
 } from "./providerAccounts";
 
-/** Identity the provider CLI cached on disk after sign-in. */
 export type ProviderAccountIdentity = {
   email?: string | null;
   name?: string | null;
@@ -15,7 +14,6 @@ export type ProviderAccountIdentity = {
   organization?: string | null;
 };
 
-/** Only these CLIs cache an identity on disk the host can parse. */
 const IDENTITY_PROVIDERS: readonly ProviderAccountProvider[] = [
   "claude",
   "codex",
@@ -32,7 +30,8 @@ export async function readProviderAccountIdentity(
   accountId: string,
 ): Promise<ProviderAccountIdentity | null> {
   if (provider === "devin") {
-    // Devin keeps no identity on disk; its usage read carries one.
+    // EXTERNAL(Devin CLI): Devin CLI does not store account identity on disk; identity metadata
+    // is only returned by its usage fetch.
     await loadRateLimits("devin", accountId);
     return cachedDevinIdentity();
   }
@@ -47,7 +46,6 @@ export async function readProviderAccountIdentity(
   }
 }
 
-/** Org chip text: "Personal" for Claude's default "<name>'s Organization". */
 export function identityOrganizationTag(
   identity: ProviderAccountIdentity | null | undefined,
 ): string | null {
@@ -60,10 +58,6 @@ export function identityKey(account: ProviderAccount): string {
   return `${account.provider}:${account.id}`;
 }
 
-/**
- * Load identities for `accounts`, keyed by `identityKey`. Re-reads whenever
- * `refreshKey` changes.
- */
 export function useProviderAccountIdentities(
   accounts: ProviderAccount[],
   refreshKey?: unknown,

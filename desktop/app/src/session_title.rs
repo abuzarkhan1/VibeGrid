@@ -1,4 +1,3 @@
-//! Generated sidebar titles, following sessions/model/sessionTitle.ts.
 use crate::{
     agent::Settings,
     provider::{self, Kind, Request},
@@ -9,7 +8,6 @@ use std::{
     sync::{atomic::AtomicBool, Arc},
 };
 
-/// Tauri's sessionDisplayTitle; persistence retains its canonical provider prefix.
 pub fn display_title<'a>(title: &'a str, provider: &str) -> &'a str {
     let prefix = format!("{provider} · ");
     if let Some(title) = title.strip_prefix(&prefix) {
@@ -59,8 +57,6 @@ pub struct GeneratedTitle {
     pub work_item: Option<WorkItemHint>,
 }
 
-/// The model a background chore runs on: session titles, worktree branch
-/// names, commit messages and pull request text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextModel {
     pub kind: Kind,
@@ -68,9 +64,6 @@ pub struct TextModel {
     pub account: crate::accounts::Profile,
 }
 impl TextModel {
-    /// The harness's own quick model, read from its cached catalog, on the
-    /// session's account. Without a fast model in the catalog the session's
-    /// chat model is kept.
     pub fn automatic(kind: Kind, account: crate::accounts::Profile) -> Self {
         let model = crate::catalog::cached_models_for(kind, &account)
             .and_then(|models| crate::catalog::fast_model_id(&models));
@@ -156,7 +149,6 @@ pub fn parse(raw: &str, message: &str) -> Option<GeneratedTitle> {
         work_item: None,
     })
 }
-/// Runs on a worker, outside the user's provider thread and native transcript.
 pub fn generate(
     kind: Kind,
     account: crate::accounts::Profile,

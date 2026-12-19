@@ -40,7 +40,6 @@ function shortDate(date: string): string {
 
 type MemoryFact = MemoryLine & { line: string };
 
-/** Locate the original fact after other writers have inserted or moved rows. */
 function factIndex(memory: string, original: string): number {
   const indices = memory
     .split("\n")
@@ -52,7 +51,6 @@ function factIndex(memory: string, original: string): number {
   return indices[0];
 }
 
-/** The soul as its markdown source, editable in place; saved when you leave it. */
 export function SoulPage({
   monoId,
   agent,
@@ -87,7 +85,6 @@ export function SoulPage({
   );
 }
 
-/** What the Mono remembers, one fact per row; click a fact to reword it. */
 export function MemoryPage({
   monoId,
   files,
@@ -107,7 +104,6 @@ export function MemoryPage({
         line: lines[fact.index],
       }))
     : [];
-  // Keep the editor and its draft even if a reload removes the original row.
   if (editing && !facts.some((fact) => fact.line === editing.line))
     facts.splice(Math.min(editing.index, facts.length), 0, editing);
   const editingIndex = editing
@@ -165,7 +161,6 @@ export function MemoryPage({
                   label="New memory"
                   initial=""
                   placeholder="Something it should remember"
-                  // Enter saves and leaves the field open for the next one.
                   keepOpen
                   onSave={(fact) =>
                     save(
@@ -246,7 +241,6 @@ function FactIcon({ dim = false }: { dim?: boolean }) {
   );
 }
 
-/** One fact, laid out like a habit: its text, when it was noted, and actions on hover. */
 function FactRow({
   index,
   text,
@@ -313,10 +307,6 @@ function FactRow({
   );
 }
 
-/**
- * A fact typed in place, in a field that grows with it. Enter or leaving the
- * field saves it; Escape closes it as it was.
- */
 function FactEditor({
   label,
   initial,
@@ -328,7 +318,6 @@ function FactEditor({
   label: string;
   initial: string;
   placeholder?: string;
-  /** Clear the field after a save instead of closing it, for adding several. */
   keepOpen?: boolean;
   onSave: (fact: string) => Promise<boolean>;
   onClose: () => void;
@@ -394,7 +383,6 @@ function FactEditor({
   );
 }
 
-/** The agent's files, reloaded when it finishes a turn or the app regains focus. */
 export function useVibeFiles(
   monoId: string,
   status: VibeState["status"],
@@ -420,7 +408,6 @@ export function useVibeFiles(
       stop();
       window.removeEventListener("focus", refresh);
     };
-    // A turn ending is when the agent may have written to its memory.
   }, [monoId, working]);
   return files;
 }

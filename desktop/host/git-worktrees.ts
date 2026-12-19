@@ -202,7 +202,6 @@ export async function createHostWorktree(
   return created;
 }
 
-/** Rename only the temporary branch created for this specific worktree. */
 export async function renameHostWorktreeBranch(
   cwd: string,
   path: string,

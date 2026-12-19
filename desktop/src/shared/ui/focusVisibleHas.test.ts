@@ -1,10 +1,7 @@
 import { expect, it } from "vitest";
 
-// WebKit re-applies :focus-visible to the focused element on every key press.
-// For a :has() that is not on the styled element itself (group-has-*,
-// peer-has-*), Safari 26's WebKit then re-checks every element in the page.
-// A bare `:has(:focus-visible)` matches the composer's textarea too, so each
-// keystroke walked the whole transcript. Naming the element keeps typing out.
+// EXTERNAL(WebKit): Safari 26 WebKit re-applies :focus-visible on every keystroke and re-checks
+// unscoped :has(:focus-visible) rules across the whole DOM, causing severe typing lag.
 const sources = import.meta.glob(
   ["../../**/*.{ts,tsx}", "!../../**/*.test.{ts,tsx}"],
   { query: "?raw", import: "default", eager: true },

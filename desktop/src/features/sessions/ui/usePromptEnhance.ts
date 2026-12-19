@@ -1,7 +1,3 @@
-// The request lifecycle behind the composer's "Enhance prompt" button: one
-// isolated, ephemeral text prompt for the current draft, cancellable at any
-// time, with the result sanitized before it is handed back to the composer.
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -23,7 +19,6 @@ export interface PromptEnhanceRequest {
   readonly cwd: string;
   readonly model?: string;
   readonly modelSettings?: Record<string, string>;
-  /** The chat's own provider account, so enhancement bills the chat's login. */
   readonly providerAccountId?: string;
 }
 
@@ -36,7 +31,6 @@ export type PromptEnhanceOutcome =
 export interface UsePromptEnhanceResult {
   readonly status: "idle" | "enhancing" | "error";
   readonly error: string | null;
-  /** Whether a live text runner can serve this chat's harness. */
   readonly canEnhance: boolean;
   readonly enhance: (draft: string) => Promise<PromptEnhanceOutcome>;
   readonly cancel: () => void;
@@ -48,6 +42,15 @@ function resolveEnhanceHarness(preferred: HarnessId): HarnessId | null {
   const fallback = pickTextHarness(preferred);
   if (fallback !== preferred && canRunHarnessTextPrompt(fallback)) return fallback;
   return null;
+}
+
+function providerFailureDetail(error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  const status = (error as { status?: unknown }).status;
+  if (typeof status !== "number" || status < 400) return null;
+  const message = error.message.replace(/\s+/g, " ").trim();
+  if (!message || /^(?:opencode\s+)?http\s+\d+$/i.test(message)) return null;
+  return message.length > 280 ? `${message.slice(0, 279).trimEnd()}…` : message;
 }
 
 function failureMessage(error: unknown): string {
@@ -62,6 +65,8 @@ function failureMessage(error: unknown): string {
   ) {
     return "Prompt enhancement was cancelled.";
   }
+  const providerDetail = providerFailureDetail(error);
+  if (providerDetail) return `Couldn't enhance the prompt: ${providerDetail}`;
   return "Couldn't enhance the prompt. Check your provider connection and try again.";
 }
 
@@ -70,7 +75,6 @@ export function usePromptEnhance(
 ): UsePromptEnhanceResult {
   const [status, setStatus] = useState<"idle" | "enhancing" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
-  // Always read the freshest provider config at click time.
   const requestRef = useRef(request);
   requestRef.current = request;
   const controllerRef = useRef<AbortController | null>(null);
@@ -114,7 +118,6 @@ export function usePromptEnhance(
       setStatus("error");
       return { kind: "failed", message };
     }
-    // One request at a time: a second click while the first runs is ignored.
     if (controllerRef.current) return { kind: "cancelled" };
 
     const controller = new AbortController();
@@ -138,12 +141,10 @@ export function usePromptEnhance(
       const raw = await runHarnessTextPrompt({
         harness,
         cwd: config.cwd,
-        // A fallback runner uses its own login, not the chat's provider account.
         providerAccountId:
           harness === config.harness ? config.providerAccountId : undefined,
         model: text.model,
         modelSettings: text.modelSettings,
-        // Throwaway request: it never resumes or creates a saved thread.
         ephemeral: true,
         prompt: buildPromptEnhancePrompt({ draft: trimmed }),
         timeoutMs: PROMPT_ENHANCE_TIMEOUT_MS,

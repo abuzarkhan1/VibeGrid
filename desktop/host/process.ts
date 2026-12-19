@@ -52,8 +52,6 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
           )
         : join(home, ".local", "bin"),
     ],
-    // MiniMax Code's installer drops `mcode` in ~/.minimax-code/bin (Unix) or
-    // ~/.minimax-code/mcode.cmd (Windows); npm installs land on PATH.
     minimax: [join(home, ".minimax-code", "bin"), join(home, ".minimax-code")],
   };
   return [
@@ -72,7 +70,6 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
   ];
 };
 
-/** Verify that an ambiguous launcher name belongs to requested provider. */
 async function matchesProvider(
   candidate: string,
   provider: RemoteProvider,
@@ -83,7 +80,6 @@ async function matchesProvider(
       if ((await readlink(candidate)).toLowerCase().includes("cursor-agent"))
         return true;
     } catch {
-      /* not a symlink */
     }
     return fileContains(candidate, ["cursor-agent"], 64 * 1024);
   }
@@ -98,7 +94,6 @@ async function matchesProvider(
   return true;
 }
 
-/** Scan file content for any marker, stopping after optional byte limit. */
 async function fileContains(
   path: string,
   markers: string[],
@@ -122,7 +117,6 @@ async function fileContains(
   return false;
 }
 
-/** Marker strings that identify a Pi coding agent install. */
 const PI_MARKERS = [
   "pi-coding-agent",
   "@earendil-works/pi",
@@ -135,14 +129,9 @@ const PI_PACKAGE_NAMES = new Set([
   "@mariozechner/pi-coding-agent",
 ]);
 
-/**
- * npm's bin launcher for pi is a thin `#!/usr/bin/env node` stub whose only
- * job is to `createRequire(...)("./cli-runtime.js")` — the marker strings live
- * megabytes deeper in `dist/bundle/chunks/*.js`, past any reasonable head
- * scan. Identify the enclosing package instead: resolve symlinks (npm bins
- * symlink into `lib/node_modules/<pkg>/...`), then walk up to the nearest
- * `package.json` and check its exact `name` against supported Pi packages.
- */
+// EXTERNAL(Pi CLI / npm): npm's bin stub for Pi only delegates via createRequire to
+// cli-runtime.js, leaving marker strings megabytes deep in bundled chunks beyond a head scan,
+// so identification must resolve symlinks and inspect package.json.
 async function isPiLaunchCandidate(candidate: string): Promise<boolean> {
   if (await fileContains(candidate, PI_MARKERS, 64 * 1024)) return true;
   let real: string;
@@ -152,8 +141,6 @@ async function isPiLaunchCandidate(candidate: string): Promise<boolean> {
     return false;
   }
   let dir = dirname(real);
-  // A scoped package's package.json sits two directories up from a nested
-  // bin/script; a few hops bound the walk without leaving the package.
   for (let hop = 0; hop < 6; hop += 1) {
     const manifest = join(dir, "package.json");
     try {
@@ -163,7 +150,6 @@ async function isPiLaunchCandidate(candidate: string): Promise<boolean> {
       const name = pkg.name?.toLowerCase();
       return name !== undefined && PI_PACKAGE_NAMES.has(name);
     } catch {
-      /* not a package root; keep walking */
     }
     const parent = dirname(dir);
     if (parent === dir) return false;
@@ -172,7 +158,6 @@ async function isPiLaunchCandidate(candidate: string): Promise<boolean> {
   return false;
 }
 
-/** Resolve executable launcher for remote provider without running it. */
 export async function resolveProvider(
   provider: RemoteProvider,
 ): Promise<string> {
@@ -196,7 +181,6 @@ export async function resolveProvider(
           if (!(await matchesProvider(candidate, provider, name))) continue;
           return candidate;
         } catch {
-          /* try the next installed launcher */
         }
       }
     }
@@ -206,14 +190,11 @@ export async function resolveProvider(
   );
 }
 
-/** Lines written by MiniMax Code's official Windows installer and self-update. */
 const MINIMAX_VERSIONED_POINTER = 'SET /P MCODE_RELEASE=<"%~dp0current"';
 const MINIMAX_VERSIONED_CALL =
   'CALL "%~dp0releases\\%MCODE_RELEASE%\\.mcode-launcher.cmd"';
-/** Same release-key rule the root launcher enforces before following the pointer. */
 const MINIMAX_RELEASE_KEY = /^[0-9A-Za-z][0-9A-Za-z._-]*$/;
 
-/** Extracts the JS entry from an npm/pnpm `.cmd` shim or a release launcher. */
 async function minimaxCmdEntry(
   content: string,
   shimPath: string,
@@ -231,11 +212,9 @@ async function minimaxCmdEntry(
   }
 }
 
-/**
- * MiniMax's Windows launcher is either an npm shim or the installer's versioned
- * `mcode.cmd`, which reads `current` and calls `releases/<release>/.mcode-launcher.cmd`.
- * Follow both to the JS entry so it runs with the bundled Node, without a shell.
- */
+// EXTERNAL(MiniMax Code): MiniMax Code's official Windows installer writes a versioned
+// mcode.cmd that reads the current file and delegates to
+// releases/<release>/.mcode-launcher.cmd.
 async function minimaxWindowsEntry(
   launcher: string,
 ): Promise<string | undefined> {
@@ -271,9 +250,9 @@ async function minimaxWindowsEntry(
   }
 }
 
-/** npm's Windows .cmd wrappers cannot be spawned directly. Run their known
- * package entry point with the bundled Node, preserving argv without a shell.
- * Custom .cmd/.bat wrappers are deliberately not interpreted as shell text. */
+// EXTERNAL(Windows / npm): Windows cannot spawn .cmd wrappers directly without a shell, so npm
+// .cmd shims must be parsed to run their underlying JS entry point with Node while preserving
+// argv.
 export async function providerLaunch(
   command: string,
   args: string[],

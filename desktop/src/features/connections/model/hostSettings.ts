@@ -1,10 +1,3 @@
-// FILE: hostSettings.ts
-// Purpose: Read and write the settings a connected computer owns. VibeGrid's own
-//          settings belong to this app; a host keeps a small key/value document
-//          that only it can change, and each computer answers for its own.
-// Layer: Connections model (pure request helpers + one hook)
-// Exports: hostSettings, setHostSetting, useHostSettings
-
 import { useCallback, useEffect, useState } from "react";
 import { remoteRequest } from "./connections";
 import { forgetRemoteAnnouncementSettings } from "./remoteAnnouncements";
@@ -13,16 +6,11 @@ export type HostSettings = Record<string, string>;
 
 type Reply = { settings?: HostSettings };
 
-/** The host's settings document, read fresh each time it is needed. */
 export async function hostSettings(machineId: string): Promise<HostSettings> {
   const reply = await remoteRequest<Reply>(machineId, "settings.get", {});
   return reply?.settings ?? {};
 }
 
-/**
- * Replace some keys on that computer. `null` removes a key so the host falls back
- * to its own default; a host that refuses (an older host, a bad key) throws.
- */
 export async function setHostSetting(
   machineId: string,
   values: Record<string, string | null>,
@@ -31,10 +19,6 @@ export async function setHostSetting(
   return reply?.settings ?? {};
 }
 
-/**
- * The chosen computer's settings. Nothing is fetched until a machine is chosen,
- * and a failure is reported rather than shown as an empty document.
- */
 export function useHostSettings(machineId: string | null): {
   settings: HostSettings;
   error: string | null;
@@ -80,7 +64,6 @@ export function useHostSettings(machineId: string | null): {
       if (!machineId) return;
       try {
         setSettings(await setHostSetting(machineId, values));
-        // The announcement policy caches this document; a save makes it stale.
         forgetRemoteAnnouncementSettings(machineId);
         setError(null);
       } catch (reason) {

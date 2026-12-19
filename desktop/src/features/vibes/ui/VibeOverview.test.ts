@@ -15,7 +15,6 @@ vi.mock("./VibeChangesView", () => ({
 
 vi.mock("../../sessions/data/sessionStore", async (original) => ({
   ...(await original<object>()),
-  // Both launches are still saved; deleted ones are hidden by default.
   listSessionsByProject: async (cwd: string) =>
     ["a", "b"].map((id) => ({
       id,
@@ -176,7 +175,6 @@ it("always offers a Changes tab and keeps its view mounted once opened", async (
   );
   expect(tabs()[3].textContent).toBe("Changes3");
   expect(container.querySelector("[data-changes-view]")).not.toBeNull();
-  // Another tab keeps the view mounted, hidden, so a commit draft survives.
   await render("sessions", onTabChange, changes(null));
   expect(tabs()[3].getAttribute("aria-label")).toBe("Changes");
   expect(
@@ -193,7 +191,6 @@ it("dots the folded Changes icon while there are changes", async () => {
     changes({ files: 2, additions: 3, deletions: 1 }),
   );
   expect(tabs()[3].querySelector("[data-changes-dot]")).not.toBeNull();
-  // Open, the tab names its count instead.
   await render(
     "changes",
     vi.fn(),
@@ -233,11 +230,9 @@ it("opens a session over the list, at the same width, with back, workspace and h
     onOpenSessionInWorkspace,
     onClose,
   });
-  // The same panel, not another sidebar beside or instead of it.
   expect(container.querySelectorAll("aside")).toHaveLength(1);
   const page = container.querySelector("[data-mono-launched-session]")!;
   expect(page.querySelector("[data-pane]")).not.toBeNull();
-  // The list stays beneath, out of reach while the session covers it.
   expect(
     container.querySelector("[data-mono-session]")!.closest("[inert]"),
   ).not.toBeNull();

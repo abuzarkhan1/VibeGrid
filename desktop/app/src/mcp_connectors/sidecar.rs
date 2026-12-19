@@ -1,8 +1,3 @@
-//! The connector sidecar: one stdio MCP server per connected remote connector.
-//! It reads its bridge endpoint and capability token from a private file, so
-//! no token ever enters a provider's MCP config. `ping` is answered locally;
-//! everything else is forwarded to the host over loopback.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -61,8 +56,6 @@ impl Sidecar {
         }
     }
 
-    /// One protocol line in, at most one protocol line out. Notifications get
-    /// no answer; their forward failures are dropped, as JSON-RPC requires.
     fn handle(&self, line: &str) -> Option<String> {
         let message: Value = match serde_json::from_str(line) {
             Ok(message) => message,
@@ -433,7 +426,6 @@ where
     Ok(())
 }
 
-/// One line of protocol input, or the fact that it exceeded the cap.
 #[derive(Debug, PartialEq, Eq)]
 enum LineRead {
     Line(String),
@@ -453,8 +445,6 @@ fn read_protocol_line(reader: &mut impl BufRead) -> std::io::Result<LineRead> {
     if line.ends_with('\n') || read < MAX_LINE_BYTES {
         return Ok(LineRead::Line(line));
     }
-    // The cap was hit mid-line; discard the remainder so the next request
-    // still starts at a line boundary.
     loop {
         let (consume, done) = match reader.fill_buf()? {
             [] => (0, true),
@@ -533,14 +523,11 @@ where
     result.and(writer_result)
 }
 
-/// One stdio MCP server for a connected remote connector. Only `ping` is
-/// answered locally; everything else forwards over loopback.
 pub fn serve_stdio(rendezvous: &Path) -> Result<(), String> {
     let sidecar = Sidecar::new(load_capability(rendezvous)?);
     serve_io(sidecar, std::io::stdin(), std::io::stdout())
 }
 
-/// The `--rendezvous <file>` entry both hosts' connector binaries share.
 pub fn run_cli(args: &[String]) -> i32 {
     let mut args = args.iter();
     let mut rendezvous = None;
@@ -633,9 +620,9 @@ mod tests {
                 while !serving.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
-                            // macOS inherits O_NONBLOCK from the listening socket,
-                            // so a fresh connection could read before the request
-                            // bytes arrive.
+                            // EXTERNAL(macOS): macOS inherits `O_NONBLOCK` from a non-blocking
+                            // listening socket onto accepted sockets, causing early reads to
+                            // fail before request bytes arrive unless cleared.
                             let _ = stream.set_nonblocking(false);
                             let Some((headers, body)) = read_request(&stream) else {
                                 continue;

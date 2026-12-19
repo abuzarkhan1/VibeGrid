@@ -1,19 +1,3 @@
-//! Agent-facing Computer Use: the tool surface a coding harness drives.
-//!
-//! The workspace webview already reaches the same [`ComputerUseHost`] through
-//! Tauri commands, with its window label as the caller. A harness reaches it
-//! through the loopback bridge, whose bearer token is minted per session, so
-//! its identity is `agent:<session>`: a different caller, the same
-//! authorization state, the same grants, the same kill switch and the same
-//! approvals the settings panel shows.
-//!
-//! Nothing here widens what Computer Use can do. Every action still needs a live
-//! grant, a grant still comes only from a native dialog the user answers, and a
-//! window VibeGrid owns can never be a target. What this module adds is the part
-//! an agent needs to work at all: a way to see which windows exist, a way to
-//! address controls instead of guessing pixels, and an answer that says what
-//! actually happened rather than that something was sent.
-
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -27,8 +11,6 @@ use vibegrid_app::computer_use::{
 
 use crate::computer_use::ComputerUseHost;
 
-/// Tools this module owns. The bridge serves them next to the `browser_*`
-/// family, so a harness discovers one server for both capabilities.
 pub const TOOL_NAMES: [&str; 6] = [
     "computer_status",
     "computer_windows",
@@ -42,11 +24,8 @@ pub fn handles(tool: &str) -> bool {
     TOOL_NAMES.contains(&tool)
 }
 
-/// How long one approval covers reads of a target: five minutes, the ceiling
-/// the core puts on a grant.
 const READ_TTL_MS: u64 = 5 * 60_000;
 const READ_BUDGET: u32 = 60;
-/// Mutations get less rope than reads, and fewer actions.
 const ACT_TTL_MS: u64 = 3 * 60_000;
 const ACT_BUDGET: u32 = 40;
 const READ_ACTIONS: [ActionKind; 3] = [
@@ -64,16 +43,13 @@ const ACT_ACTIONS: [ActionKind; 8] = [
     ActionKind::Scroll,
     ActionKind::FocusWindow,
 ];
-/// What an agent may ask for by name, in the words the approval card uses.
 const LISTED_ACTIONS: &str = "click, double-click, move, drag, type, keys, scroll and focus";
 static APPROVAL_GATE: Mutex<()> = Mutex::new(());
 
-/// `agent:<session>` is the caller a bridge request acts as.
 fn caller_for(session: &str) -> String {
     format!("agent:{session}")
 }
 
-/// Dispatch one Computer tool call from the bridge.
 pub fn call(
     app: &tauri::AppHandle,
     session: &str,
@@ -101,7 +77,6 @@ pub fn call(
     }
 }
 
-/// Answer the window inventory, after the user has allowed that once.
 fn list(
     app: &tauri::AppHandle,
     host: &ComputerUseHost,
@@ -205,8 +180,6 @@ fn act(
     let observation = host
         .action_for_agent(&request, caller, session)
         .map_err(error_text)?;
-    // Verification is a fresh read with its own approval, never an implicit
-    // capability hidden inside the control grant.
     let verification_kind = post_action_kind(host.status_for_agent(caller, session).platform);
     Ok(action_receipt(observation, verify, || {
         let read_grant = ensure_grant(
@@ -270,7 +243,6 @@ fn act_response(
     }
 }
 
-/// A live grant for this target and action, or a fresh approval.
 fn ensure_grant(
     app: &tauri::AppHandle,
     host: &ComputerUseHost,
@@ -361,14 +333,13 @@ fn approval_message(
     }
 }
 
-/// One native question on the app, from a bridge thread.
 fn ask(app: &tauri::AppHandle, title: &str, message: &str, allow: &str) -> Result<bool, String> {
     let app = app.clone();
     let title = title.to_string();
     let message = message.to_string();
     let allow = allow.to_string();
-    // `blocking_show` must not run on the main thread; a bridge call already
-    // runs on its own worker, so it is asked there and the answer is awaited.
+    // EXTERNAL(Tauri): Tauri's blocking_show dialog must not run on the main thread, so it is
+    // dispatched via spawn_blocking from a bridge worker.
     let answer = tauri::async_runtime::block_on(tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .message(message)
@@ -588,8 +559,6 @@ mod tests {
     #[test]
     fn an_agent_caller_is_namespaced_by_its_bridge_session() {
         assert_eq!(caller_for("session-a"), "agent:session-a");
-        // The namespace is what keeps a harness grant from ever matching a
-        // window's own grant, even when both name the same session.
         assert_ne!(caller_for("main"), "main");
     }
 

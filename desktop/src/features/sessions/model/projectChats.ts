@@ -1,8 +1,3 @@
-// FILE: projectChats.ts
-// Purpose: One project's chats for the rail: filters, folders, pins, reminders
-//          and app-started children, independent of which project is selected.
-// Layer: Sessions (pure model)
-
 import { listWindowSize } from "../../../shared/lib/listWindow";
 import { isVibeSession } from "../../vibes/model/vibe";
 import { isHabitRun } from "../../vibes/model/vibeHabits";
@@ -41,13 +36,9 @@ import {
 export type StartedSessions = {
   byParent: ReadonlyMap<string, SessionSummary[]>;
   childIds: ReadonlySet<string>;
-  /** Multi-level DFS nesting, present only while nestChildThreads is on. */
   nesting?: {
-    /** Visible DFS entry per listed session (roots and shown descendants). */
     byId: ReadonlyMap<string, NestedSessionEntry>;
-    /** Each root's visible descendant run, in DFS order. */
     descendantsByRoot: ReadonlyMap<string, NestedSessionEntry[]>;
-    /** All direct creator→child links, for chip counts and urgency tones. */
     childrenByParent: ReadonlyMap<string, SessionSummary[]>;
   };
 };
@@ -57,16 +48,8 @@ export const NO_STARTED_SESSIONS: StartedSessions = {
   childIds: new Set(),
 };
 
-// Moved to sessionNesting.ts with the DFS nester; re-exported for callers
-// that resolve the legacy id convention on its own.
 export { startedSessionCaller };
 
-/**
- * Sessions started through the app CLI are named `app-<caller>-<request>`, so
- * each finds its caller among the listed sessions. One a started session
- * started in turn joins the same top-level session. Sessions whose caller is
- * not listed, such as a Mono's, stay where they are.
- */
 export function groupStartedSessions<T extends { id: string }>(
   sessions: readonly T[],
 ): { byParent: ReadonlyMap<string, T[]>; childIds: ReadonlySet<string> } {
@@ -105,9 +88,7 @@ export type ProjectChatsInput = {
   worktreeFocus?: WorktreeFocus;
   openSessions?: readonly SessionSummary[];
   activeSessionId?: string;
-  /** Opt-in: nest agent-created sessions under their creator, multi-level. */
   nestChildThreads?: boolean;
-  /** Parents whose nested subtree is folded away (shared across sections). */
   collapsedChildParentIds?: ReadonlySet<string>;
 };
 
@@ -167,8 +148,6 @@ export function projectChatEntries(input: ProjectChatsInput): ProjectChatsResult
   ].sort(compareSessionSummaries);
   let started: StartedSessions;
   if (input.nestChildThreads) {
-    // Pinned sessions detach from their creator's rail but keep their own
-    // children, as VibeGrid's detachedIds do for pinned threads.
     const detachedIds = new Set(
       visible.filter((session) => session.pinned).map((session) => session.id),
     );
@@ -178,8 +157,6 @@ export function projectChatEntries(input: ProjectChatsInput): ProjectChatsResult
       detachedIds,
     );
     const childrenByParent = groupSessionChildren(visible);
-    // Every nested id leaves the flat list — including subtrees hidden by a
-    // fold, so a collapsed parent's children never re-list at the top.
     const childIds = new Set<string>();
     for (const children of childrenByParent.values()) {
       for (const child of children) {
@@ -209,8 +186,6 @@ export function projectChatEntries(input: ProjectChatsInput): ProjectChatsResult
   const ungrouped = ungroupedSessions(listedVisible, input.folders).filter(
     (session) => !reminderIds.has(session.id),
   );
-  // Keep the active row visible past the page cap — and, when it is nested,
-  // its creator chain's topmost listed ancestor, whose rail carries it.
   let requiredId = input.activeSessionId;
   if (requiredId && started.nesting && !ungrouped.some((s) => s.id === requiredId)) {
     const chain = sessionAncestorIds(requiredId, visible);

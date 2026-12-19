@@ -1,7 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Modal } from "../../../shared/ui/Modal";
 
-/** A destructive reset that asks first, then reports a failure in place. */
 export function ConfirmReset({
   label,
   title,
@@ -11,15 +10,12 @@ export function ConfirmReset({
   onConfirm,
   children,
 }: {
-  /** The confirm button, and what the trigger says. */
   label: string;
   title: string;
   body: string;
-  /** What survives, said separately so it reads as reassurance. */
   kept: string;
   failure: string;
   onConfirm: () => Promise<void>;
-  /** The trigger; focus returns to `ref` when the dialog closes. */
   children: (
     open: () => void,
     ref: RefObject<HTMLButtonElement | null>,

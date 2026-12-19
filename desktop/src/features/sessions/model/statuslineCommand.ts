@@ -16,7 +16,6 @@ export type StatuslineCommand =
   | { matched: true; action: "reset" }
   | { matched: true; action: "set"; template: string };
 
-/** Parse `/statusline`, `/statusline off`, `/statusline reset`, or `/statusline <template>`. */
 export function parseStatuslineCommand(text: string): StatuslineCommand {
   const match = text.match(/^\s*\/statusline(?:\s+([\s\S]*))?\s*$/i);
   if (!match) return { matched: false };

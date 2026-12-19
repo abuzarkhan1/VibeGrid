@@ -25,7 +25,6 @@ export function UsageLimitNotice({
 }) {
   const [now, setNow] = useState(Date.now);
   const waiting = limit.resetsAt != null && limit.resetsAt > now;
-  // Tick the countdown, and flip to "Resume" once the window resets.
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);

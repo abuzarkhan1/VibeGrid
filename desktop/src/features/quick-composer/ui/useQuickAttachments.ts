@@ -56,7 +56,6 @@ export function useQuickAttachments(
   const loadingRef = useRef(false);
   const alive = useRef(true);
   const nativeDropAt = useRef(0);
-  /** Clipboard contents captured while another collection is still running. */
   const queuedScreenshot = useRef<Promise<CapturedClipboardPaste> | null>(null);
   const supportedRef = useRef(supported);
   supportedRef.current = supported;
@@ -73,7 +72,6 @@ export function useQuickAttachments(
     };
   }, []);
 
-  /** `collect` bails on the same conditions, so a paste must ask first. */
   const canCollect = useCallback(
     () => supportedRef.current && !loadingRef.current,
     [],
@@ -113,7 +111,6 @@ export function useQuickAttachments(
           stored.forEach(revokeAttachment);
           return;
         }
-        // Read the current list again: files may have been removed while loading.
         filesRef.current = [...filesRef.current, ...stored];
         setFiles(filesRef.current);
       } catch (reason) {
@@ -123,8 +120,6 @@ export function useQuickAttachments(
       } finally {
         loadingRef.current = false;
         if (alive.current) setLoading(false);
-        // The clipboard read started when Paste was pressed. Queue only the
-        // captured result so a later clipboard change cannot replace it.
         const queued = queuedScreenshot.current;
         queuedScreenshot.current = null;
         if (queued) {
@@ -173,16 +168,11 @@ export function useQuickAttachments(
   const onPaste = (event: ClipboardEvent) => {
     const pasted = filesFromClipboard(event.clipboardData);
     if (!pasted.length) {
-      // A webview reports a paste as text only, so a screenshot or a file
-      // copied in a file manager arrives with nothing to attach; both live on
-      // the native clipboard.
+      // EXTERNAL(WebView): Webview paste events report text only and omit screenshots or
+      // file-manager copies, so those must be read from the native clipboard.
       if (!supported) return;
       const text = event.clipboardData.getData("text/plain");
-      // Prose and whitespace alike are the webview's to insert, and cost no
-      // clipboard read, spinner, or cleared error.
       if (text && !isFileReferenceText(text)) return;
-      // A file URI can still be inserted by the webview. A screenshot cannot,
-      // so capture it now even when attachment processing must wait.
       if (!canCollect()) {
         if (!text) {
           event.preventDefault();
@@ -195,10 +185,7 @@ export function useQuickAttachments(
         }
         return;
       }
-      // A file URI becomes a chip, so it is kept out of the prompt; with no
-      // text at all the paste carried an image the webview cannot see.
       event.preventDefault();
-      // Captured before the read crosses an IPC hop.
       const captured = isFileReferenceText(text)
         ? captureDraft(event.target)
         : null;
@@ -206,8 +193,8 @@ export function useQuickAttachments(
         const { files, warning } = await nativeClipboardAttachments(text);
         if (warning) onError(warning);
         if (files.length) {
-          // WebKit can insert the URI after preventDefault. The chip
-          // replaces it, so the prompt must not keep that text.
+          // EXTERNAL(WebKit): WebKit can still insert a pasted file URI into the input after
+          // event.preventDefault(), so the inserted text must be removed explicitly.
           if (captured) dropPastedText(captured, text);
         } else if (captured) insertRestoredText(captured, text);
         return files;
@@ -266,7 +253,6 @@ export function useQuickAttachments(
     onDragLeave,
     onDrop,
     chooseFiles: () => collect(pickAttachments),
-    /** A screenshot captured in the main window, routed here on open. */
     adoptPath: (path: string) =>
       collect(async () => attachmentsFromPaths([path])),
     takeScreenshot: async () => {
@@ -277,7 +263,6 @@ export function useQuickAttachments(
           return captured ? attachmentsFromPaths([captured]) : [];
         });
       } finally {
-        // Inspection, capacity checks, and unmounting can reject a new capture.
         if (
           captured &&
           !filesRef.current.some((file) => file.path === captured)

@@ -1,23 +1,14 @@
 import { pathKey } from "../../../shared/lib/paths";
 import type { HarnessId } from "./session";
 
-/**
- * Per-project overrides for the Providers settings: which provider new
- * conversations start with, each provider's model, and which providers show in
- * the model picker. Anything left unset falls back to the global defaults, so a
- * project only stores what it actually overrides.
- */
-
 const KEY = "vibegrid.projectProviderSettings.v1";
 
-/** Fired on `window` when any project's provider settings change. */
 export const PROJECT_PROVIDERS_CHANGE_EVENT = "vibegrid:project-providers-change";
 
 export type ProjectProviderSettings = {
   defaultHarness?: HarnessId;
   defaultModel?: string;
   models?: Partial<Record<HarnessId, string>>;
-  /** Providers this project keeps out of the picker and out of new sessions. */
   hidden?: HarnessId[];
 };
 
@@ -27,7 +18,6 @@ let revision = 0;
 let cache: Stored | null = null;
 let cacheRaw: string | null = null;
 
-/** Bumps on every write so `useSyncExternalStore` consumers can re-render. */
 export function projectProvidersRevision(): number {
   return revision;
 }
@@ -90,7 +80,6 @@ export function clearProjectProviders(project: string): void {
   writeAll(all);
 }
 
-/** Follow a project rename so its overrides are not orphaned. */
 export function rebaseProjectProviders(from: string, to: string): void {
   const fromKey = pathKey(from);
   const toKey = pathKey(to);
@@ -210,7 +199,6 @@ function writeAll(next: Stored): void {
   try {
     localStorage.setItem(KEY, serialized);
   } catch {
-    // private mode / quota
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(PROJECT_PROVIDERS_CHANGE_EVENT));

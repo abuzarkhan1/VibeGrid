@@ -86,7 +86,6 @@ function checkMark(state: GithubPrCheckState): {
   }
 }
 
-/** The Checks tab: label plus an overall mark whose name spells out the counts. */
 export function PrChecksTab({
   overall,
   selected,
@@ -197,8 +196,9 @@ function PrCheckRow({
     const scaleY = scroller.offsetHeight
       ? bounds.height / scroller.offsetHeight
       : 1;
-    // scrollIntoView also scrolls hidden ancestors, including the desktop shell.
-    // Move only the PR viewport, accounting for browser preview zoom.
+    // EXTERNAL(DOM): Element.scrollIntoView() also scrolls clipped shell ancestor containers,
+    // and getBoundingClientRect() returns browser-zoomed coordinates that must be divided by
+    // scaleY.
     scroller.scrollTop +=
       (row.getBoundingClientRect().top - bounds.top) / (scaleY || 1) -
       scroller.clientTop;
@@ -228,7 +228,6 @@ function PrCheckRow({
     let active = true;
     setLoading(true);
     setError(null);
-    // Routine polls keep evidence mounted while fetching updated job steps.
     fetchGithubCheckDetails(cwd, repo, jobId)
       .then(
         (result) => {
@@ -320,8 +319,8 @@ function PrCheckRow({
             {body}
           </button>
         ) : linked ? (
-          // The desktop WebView cannot rely on target=_blank, so rows open
-          // through the same opener as every other external link.
+          // EXTERNAL(Tauri WebView): Desktop WebViews cannot reliably open target="_blank"
+          // links, requiring external links to go through the app's custom opener.
           <button
             type="button"
             title={title}
@@ -498,11 +497,6 @@ function PrCheckRow({
   );
 }
 
-/**
- * Checks tab body: manual refresh, initial loading, the no-checks state and a
- * load error with retry. A failed refresh keeps the previous rows on screen
- * behind an explicit out-of-date notice.
- */
 export function InboxPrChecks({
   view,
   onRefresh,

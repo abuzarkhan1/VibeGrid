@@ -1,6 +1,3 @@
-//! Native, trusted telemetry helpers. These commands are the host's only way
-//! to report action lifecycles, consent and policy outcomes without exposing
-//! any session text or arbitrary target to the webview.
 use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -66,7 +63,6 @@ fn timestamp() -> String {
         .unwrap_or_default()
 }
 
-/// Records the outcome of an action lifecycle with correlation ids.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete_action(
     app: &tauri::AppHandle,
@@ -108,7 +104,6 @@ fn identity(app: &tauri::AppHandle) -> Option<vibegrid_app::feedback::Installati
     crate::telemetry::consent::analytics_identity(app.clone())
 }
 
-/// Records an opt-in change through the same trusted host transport.
 #[tauri::command]
 pub async fn consent_record(
     installation: vibegrid_app::feedback::InstallationIdentity,
@@ -151,8 +146,6 @@ pub async fn consent_record(
     .map_err(|_| "Consent could not be recorded".to_string())?
 }
 
-/// Fetch a fresh trusted count. A heartbeat sends the actual supervised
-/// process state, not a timestamp approximation.
 #[tauri::command]
 pub async fn heartbeat_send(
     app: tauri::AppHandle,

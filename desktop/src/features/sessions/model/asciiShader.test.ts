@@ -35,7 +35,6 @@ describe("ascii shader field", () => {
     expect(FRAGMENT_SOURCE.startsWith("#version 300 es")).toBe(true);
     expect(VERTEX_SOURCE).toContain("gl_InstanceID");
     expect(FRAGMENT_SOURCE).toContain("uniform sampler2D uGlyphs;");
-    // One atlas read: glyphs never crossfade into a ghosted pair.
     expect(FRAGMENT_SOURCE.match(/texture\(uGlyphs/g)?.length).toBe(1);
   });
 
@@ -48,7 +47,6 @@ describe("ascii shader field", () => {
     expect(GLYPHS[0]).toBe(" ");
     expect(GLYPHS.length).toBeGreaterThanOrEqual(10);
     expect(GLYPHS[GLYPHS.length - 1]).toBe("@");
-    // Contour marks carry the band structure; letters such as `x` read as noise.
     expect(GLYPHS).toContain("-");
     expect(GLYPHS).toContain("=");
     expect(GLYPHS).not.toContain("x");
@@ -71,7 +69,6 @@ describe("ascii shader field", () => {
   it("rasterises the atlas at the cell's device-pixel height", () => {
     expect(glyphAtlasLayout(GLYPHS.length, 14).tileHeight).toBe(14);
     expect(glyphAtlasLayout(GLYPHS.length, 28).tileHeight).toBe(28);
-    // Atlas scale follows the cell, so glyphs are never minified into aliasing.
     expect(glyphAtlasLayout(GLYPHS.length, 28).width).toBeGreaterThan(
       glyphAtlasLayout(GLYPHS.length, 14).width,
     );

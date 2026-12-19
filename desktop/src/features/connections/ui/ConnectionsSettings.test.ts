@@ -58,7 +58,6 @@ beforeEach(() => {
           settings:
             (params as { values?: Record<string, string> }).values ?? {},
         };
-      // Two providers on that computer, so the default picker has a real choice.
       return { environmentId: "env", providers: ["codex", "claude"] };
     }
     if (command === "remote_disconnect") {
@@ -217,13 +216,11 @@ it("offers an explicit host update for an SSH machine missing workspace methods"
 it("edits the settings a connected computer owns", async () => {
   machines = [machine];
   await render();
-  // Opening the editor reads that computer's document, not this app's settings.
   const openSettings = container.querySelector<HTMLButtonElement>(
     '[data-setting-id="host-settings-machine"]',
   )!;
   await act(async () => openSettings.click());
   expect(requested("settings.get")).toBe(true);
-  // The provider is a picker over what that computer can run, not free text.
   const provider = container.querySelector<HTMLSelectElement>(
     '[data-setting-id="host-machine-defaultProvider"]',
   )!;
@@ -418,7 +415,6 @@ it("revives a dropped link by default and lets the user turn it off", async () =
   expect(invoke).toHaveBeenCalledWith("remote_set_auto_reconnect", {
     on: false,
   });
-  // Flags persist as "1"/"0".
   expect(localStorage.getItem("vibegrid.remoteAutoReconnect")).toBe("0");
 });
 

@@ -1,7 +1,3 @@
-//! External MCP access: the loopback service lives in
-//! `vibegrid_app::external::host`; this module only pumps its events into the
-//! webview and exposes the settings commands.
-
 use std::sync::{Arc, Weak};
 
 use serde_json::{json, Value};
@@ -9,7 +5,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use vibegrid_app::external::host::{Event, ExternalHost, IntegrationView};
 
-/// Emitted to the workspace window when an outside client calls a tool.
 pub const REQUEST_EVENT: &str = "vibegrid-external-request";
 const CHANGE_EVENT: &str = "vibegrid://external";
 const SIDECAR_STEM: &str = "vibegrid-external";

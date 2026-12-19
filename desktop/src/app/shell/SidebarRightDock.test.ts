@@ -92,7 +92,6 @@ function render(extra: Partial<ComponentProps<typeof Sidebar>> = {}) {
   root.render(createElement(Sidebar, { ...props, ...extra }));
 }
 
-/** Sidebar is memoized, so a data-only re-render needs a fresh mount. */
 async function remount(extra: Partial<ComponentProps<typeof Sidebar>> = {}) {
   await act(async () => root.unmount());
   root = createRoot(container);
@@ -619,7 +618,6 @@ it("opens the background pane from the Environment card's dock request", async (
   localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
   const onTabChange = vi.fn();
   await act(async () => render({ onTabChange }));
-  // The launcher stays VibeGrid's six: background is context-only.
   expect(
     launcherRows(container).some((row) => row.dataset.openPanel === "background"),
   ).toBe(false);
@@ -693,7 +691,6 @@ it("uncovers the add menu by hiding the docked browser surface", async () => {
     '[role="menu"][aria-label="Add panel"]',
   )!;
   expect(menu).not.toBeNull();
-  // The native webview paints above DOM popovers; it must step aside there.
   expect(surface().dataset.visible).toBe("false");
   const item = Array.from(menu.querySelectorAll<HTMLButtonElement>("button")).find(
     (button) => button.textContent?.trim() === "Explorer",

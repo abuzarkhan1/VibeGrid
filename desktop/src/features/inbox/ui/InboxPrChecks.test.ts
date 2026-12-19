@@ -629,7 +629,7 @@ it("keeps rows compact enough for a 360 px panel", () => {
   const name = row?.querySelector(".truncate");
   expect(name?.className).toContain("min-w-0");
   expect(row?.textContent).not.toContain(
-    "pushes the row wide", // nothing renders untruncated even for long names
+    "pushes the row wide",
   );
 });
 
@@ -718,7 +718,6 @@ describe("Checks tab user behavior", () => {
     await act(async () => {
       checksTab?.click();
     });
-    // Opening Checks resumes polling and immediately revalidates the PR.
     expect(checksCalls()).toHaveLength(2);
     expect(container.textContent).toContain("build");
     expect(container.textContent).toContain("CI · Passed · 1m 00s");
@@ -730,7 +729,6 @@ describe("Checks tab user behavior", () => {
       "https://github.com/acme/web/actions/runs/9",
     );
 
-    // An inbox revision change revalidates the same PR.
     render(
       createElement(InboxDetail, {
         item: { ...prItem, projectPath: "/tmp/web", provider: "github" },

@@ -7,7 +7,6 @@ import { runMinimaxTextPrompt } from "./minimaxText";
 
 const TITLE_TIMEOUT_MS = 45_000;
 
-/** MiniMax Code one-shot title generation, or null on failure. */
 export async function generateMinimaxSessionTitle(input: {
   sessionId: string;
   cwd: string;

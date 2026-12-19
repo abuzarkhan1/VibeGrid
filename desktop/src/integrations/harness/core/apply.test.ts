@@ -106,7 +106,6 @@ describe("background work", () => {
       tasks: [settled],
     });
     expect(session.backgroundTaskInfos).toEqual([settled]);
-    // Settled history must not read as live work to the legacy resume gate.
     expect(session.backgroundTasks).toBeUndefined();
 
     session = applyHarnessEvent(session, {
@@ -121,7 +120,6 @@ describe("background work", () => {
     let session = appendUser(newSession("claude", "/tmp"), "hi");
     session = applyHarnessEvent(session, {
       type: "background.updated",
-      // Pre-enrichment adapters emitted plain descriptions.
       tasks: ["npm test"] as never,
     });
     expect(session.backgroundTaskInfos).toEqual([
@@ -153,7 +151,6 @@ describe("background work", () => {
     expect(ended.busy).toBe(false);
     expect(ended.backgroundTasks).toBeUndefined();
     expect(ended.backgroundTaskInfos).toBeUndefined();
-    // turnState belongs to the app-level lifecycle fold, not this settle.
     expect(ended.turnState).toBe(session.turnState);
     expect(ended.blocks.every((block) => !block.streaming)).toBe(true);
   });
@@ -1167,7 +1164,6 @@ describe("task list updates", () => {
       items: [{ text: "Inspect", status: "in_progress" }],
     });
     const taskId = session.blocks.find((block) => block.role === "tasks")?.id;
-    // An unsent draft sits in the transcript but is not part of any turn.
     session = {
       ...session,
       blocks: [
@@ -1514,7 +1510,6 @@ describe("plan keys", () => {
   });
 
   it("does not adopt a saved plan block when the turn counter starts over", () => {
-    // First run of the app: this is the session's first turn, so gen is 1.
     let session = appendUser(
       newSession("claude", "/repo"),
       "plan the refactor",
@@ -1525,13 +1520,11 @@ describe("plan keys", () => {
       text: "# Old plan",
     });
 
-    // The key is saved with the transcript, so it survives the restart.
     const saved = sanitizeSessionForPersist(session);
     expect(saved.blocks.find((block) => block.role === "plan")?.plan?.key).toBe(
       session.blocks.find((block) => block.role === "plan")?.plan?.key,
     );
 
-    // Second run: the counter is back to 1 and the user plans again.
     let reopened: Session = { ...session, blocks: saved.blocks };
     reopened = appendUser(reopened, "plan the follow-up");
     reopened = applyHarnessEvent(reopened, {
@@ -1545,7 +1538,6 @@ describe("plan keys", () => {
       "# Old plan",
       "# New plan",
     ]);
-    // The new plan belongs to the turn that produced it, not to the old one.
     expect(reopened.blocks.at(-1)?.text).toBe("# New plan");
   });
 });
@@ -1597,7 +1589,6 @@ describe("applyHarnessEvent context", () => {
     expect(session.context).toEqual({ used: 30_000, window: 200_000, cache });
     session = applyHarnessEvent(session, { type: "context", used: 31_000 });
     expect(session.context).toEqual({ used: 31_000, window: 200_000, cache });
-    // A repeated report of the same message does not restart the idle clock.
     session = applyHarnessEvent(session, {
       type: "context",
       used: 31_000,
@@ -1928,7 +1919,6 @@ describe("subagent steps", () => {
 
     const steps = session.blocks[0].agentRun?.steps ?? [];
     expect(steps).toHaveLength(1);
-    // The result renames nothing: the row keeps the label the call announced.
     expect(steps[0]).toMatchObject({
       text: "Read src/App.tsx",
       status: "completed",

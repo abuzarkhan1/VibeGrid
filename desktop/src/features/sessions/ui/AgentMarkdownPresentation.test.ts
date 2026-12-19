@@ -16,7 +16,6 @@ vi.mock("streamdown", async (original) => {
   const actual = await original<typeof import("streamdown")>();
   return {
     ...actual,
-    // Model Streamdown retaining its old block list until a later transition.
     Streamdown({ BlockComponent = actual.Block }: StreamdownProps) {
       const blocks = useSyncExternalStore(
         (listener) => {

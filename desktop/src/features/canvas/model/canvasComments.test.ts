@@ -164,7 +164,6 @@ describe("applyCommentOperationOptimistic", () => {
       updatedAt: 1_000,
       messages: [{ id: "msg-1", author: "user", text: "First note", createdAt: 1_000 }],
     });
-    // The original work is untouched.
     expect(baseWork().pages[0].comments).toHaveLength(0);
     expect(created.work.pages[0].comments).not.toBe(baseWork().pages[0].comments);
 

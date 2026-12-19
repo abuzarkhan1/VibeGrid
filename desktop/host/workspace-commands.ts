@@ -32,10 +32,6 @@ import {
 
 const exec = promisify(execFile);
 
-/** Local file commands the host answers for a remote project, with the same
- * names, arguments and results as this app's Tauri commands, so the same UI
- * works on either machine. Paths are absolute host paths and must lie inside
- * a registered project or one of its worktrees. */
 export const WORKSPACE_COMMANDS = [
   "list_dir",
   "list_project_files",
@@ -82,8 +78,6 @@ export const WORKSPACE_COMMANDS = [
 ] as const;
 export type WorkspaceCommand = (typeof WORKSPACE_COMMANDS)[number];
 
-// Remote RPC has bounded request and response bodies. Keep file operations
-// within those bounds even after JSON escaping or base64 encoding.
 const MAX_TEXT_FILE = 1024 * 1024;
 const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
@@ -230,7 +224,6 @@ export class WorkspaceCommands {
     }
   }
 
-  /** The project folders and worktrees files may be read and written in. */
   private async allowedRoots(): Promise<string[]> {
     const generation = this.rootsGeneration;
     const out: string[] = [];
@@ -255,7 +248,6 @@ export class WorkspaceCommands {
     return out;
   }
 
-  /** Finds the project root that contains `input`, which may not exist yet. */
   private async locate(input: unknown): Promise<Located> {
     if (
       typeof input !== "string" ||
@@ -266,8 +258,6 @@ export class WorkspaceCommands {
       throw new Error("Invalid workspace path");
     let actual = resolve(input);
     let missing = "";
-    // Resolve symlinks on the nearest existing ancestor, then re-append the
-    // part that does not exist yet (a file about to be created or written).
     for (;;) {
       const real = await realpath(actual).catch(() => undefined);
       if (real) {
@@ -332,7 +322,6 @@ export class WorkspaceCommands {
     }
   }
 
-  /** Base64, since host responses are JSON; the client decodes it. */
   private async readBinary(input: unknown): Promise<string> {
     return (await this.file(input, MAX_PREVIEW_FILE, "preview")).toString(
       "base64",
@@ -562,7 +551,6 @@ export class WorkspaceCommands {
   private async gitLocateFile(path: unknown) {
     if (typeof path !== "string" || !isAbsolute(path) || path.includes("\0"))
       throw new Error("Invalid file path");
-    // Resolve parents, keeping a symlink itself in the checkout that owns it.
     const parent = await this.locate(dirname(path));
     const actual = resolve(parent.root, parent.relative, basename(path));
     let directory = dirname(actual);
@@ -580,7 +568,6 @@ export class WorkspaceCommands {
       if (String(error).includes("not a git repository")) return null;
       throw error;
     }
-    // Discovery cannot widen the host's registered project boundaries.
     const root = await this.gitRoot(top);
     return { root: slashed(root), relative: process.platform === "win32" ? slashed(relative(root, actual)) : relative(root, actual) };
   }
@@ -603,7 +590,6 @@ export class WorkspaceCommands {
       const location = await this.gitLocateFile(target);
       if (!location || location.root !== slashed(root))
         throw new Error("Selected files must belong to this repository");
-      // Even missing folders must not widen a literal selection to their children.
       const tracked = await this.gitCommand(root, ["--literal-pathspecs", "ls-files", "-z", "--", path]);
       if (tracked.split("\0").some((entry) => entry && entry !== path))
         throw new Error("Select files rather than directories");

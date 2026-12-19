@@ -27,8 +27,6 @@ import {
 } from "../../workspace/model/tabGroups";
 import type { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
 
-// One height for the whole detail action row; `border` is inside it, so the
-// outline variant lines up with the filled and ghost ones.
 export const ACTION = "inline-flex items-center gap-1.5 rounded-md px-3 text-[12px]";
 export const ACTION_FILLED = `${ACTION} h-6 bg-content text-background-base hover:bg-content/80`;
 export const ACTION_OUTLINE = `${ACTION} h-7 border border-content/15 text-content/80 hover:bg-content/5`;
@@ -135,7 +133,6 @@ type InboxStatusMark = {
   label: string;
 };
 
-/** Status reads from the glyph first and the color second, so it survives color blindness. */
 export function inboxStatusMark(item: InboxItem): InboxStatusMark {
   const label = inboxItemStatus(item);
   const pr = item.kind === "pr";

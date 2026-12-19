@@ -4,16 +4,6 @@ import { REMOTE_PROVIDERS } from "../../connections/model/protocol";
 import { HARNESSES } from "../../sessions/model/session";
 import { PROVIDER_PARITY } from "./providerParity";
 
-/**
- * The provider roster exists twice: the TypeScript `HARNESSES` the interface
- * reads, and the Rust `Kind::ALL` the native side resolves binaries and spawns
- * from. They agree by hand today, and nothing would fail if one gained a
- * provider the other did not — the interface would offer a harness the native
- * side cannot launch, or hide one it already can.
- *
- * This reads the Rust list rather than importing it, because the two runtimes
- * cannot share a value. Parsing is enough: the match arms are the roster.
- */
 const kindRs = readFileSync(
   new URL("../../../../app/src/provider/kind.rs", import.meta.url),
   "utf8",
@@ -23,14 +13,12 @@ const harnessRs = readFileSync(
   "utf8",
 );
 
-/** The enum variants listed in `Kind::ALL`, in declaration order. */
 function rustKindVariants(): string[] {
   const block = kindRs.match(/pub const ALL: \[Self; \d+\] = \[([\s\S]*?)\];/);
   if (!block) throw new Error("Kind::ALL not found in kind.rs");
   return [...block[1].matchAll(/Self::(\w+)/g)].map((match) => match[1]);
 }
 
-/** `Self::Commandcode => "commandcode"` — the id the native side uses. */
 function rustKindId(variant: string): string {
   const arm = kindRs.match(new RegExp(`Self::${variant} => "([a-z]+)"`));
   if (!arm) throw new Error(`no id arm for ${variant} in kind.rs`);

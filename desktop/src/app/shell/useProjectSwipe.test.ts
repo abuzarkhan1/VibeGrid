@@ -24,7 +24,8 @@ function wheel(
     cancelable: true,
     ...init,
   });
-  // happy-dom's WheelEvent extends UIEvent and omits mouse modifiers.
+  // EXTERNAL(happy-dom): happy-dom's WheelEvent extends UIEvent rather than MouseEvent and
+  // omits mouse modifier properties such as ctrlKey, metaKey, altKey, and shiftKey.
   for (const key of ["ctrlKey", "metaKey", "altKey", "shiftKey"] as const) {
     Object.defineProperty(event, key, { value: init[key] ?? false });
   }
@@ -189,8 +190,6 @@ it("only exposes committed project options to the wheel listener", async () => {
   });
   expect(select).toHaveBeenCalledExactlyOnceWith(projects[2]);
 
-  // A later committed update must become visible without reattaching/resetting
-  // the listener's momentum guard.
   await act(async () => reactRoot!.render(view(projects[0])));
   act(() => {
     wheel(30, 0, {}, target);

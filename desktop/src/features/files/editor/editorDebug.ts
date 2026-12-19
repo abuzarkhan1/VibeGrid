@@ -1,10 +1,3 @@
-// FILE: editorDebug.ts
-// Purpose: The debugger's editor surface: a breakpoint gutter with click-to-
-//          toggle dots and the paused-line highlight for the selected frame.
-//          Breakpoint/pause state lives in the debug store; the editor renders
-//          it through state effects so the gutter stays in sync with React.
-// Layer: Files editor (CodeMirror extension)
-
 import { Facet, StateEffect, StateField, type Extension } from "@codemirror/state";
 import {
   Decoration,
@@ -15,7 +8,6 @@ import {
 } from "@codemirror/view";
 
 export type EditorDebugOptions = {
-  /** Toggles the breakpoint on the gutter line. */
   onToggleBreakpoint: (line: number) => void;
 };
 
@@ -50,7 +42,6 @@ class BreakpointMarker extends GutterMarker {
 
 const breakpointMarker = new BreakpointMarker();
 
-/** Reserves the dot column so lines do not shift on the first breakpoint. */
 class BreakpointSpacer extends GutterMarker {
   toDOM() {
     const spacer = document.createElement("div");
@@ -94,7 +85,6 @@ const breakpointGutter = gutter({
   },
 });
 
-/** Gutter chrome: the dot lane left of the line numbers, ghost dots on hover. */
 const debugTheme = EditorView.theme({
   ".cm-breakpointGutter": {
     width: "14px",
@@ -131,10 +121,6 @@ const debugTheme = EditorView.theme({
   },
 });
 
-/**
- * Debug chrome for a source editor. Breakpoint lines and the paused line are
- * pushed in from React with `updateEditorBreakpoints` / `updateEditorPausedLine`.
- */
 export function editorDebug(options: EditorDebugOptions): Extension {
   return [
     debugField,
@@ -145,7 +131,6 @@ export function editorDebug(options: EditorDebugOptions): Extension {
   ];
 }
 
-/** Replaces this editor's breakpoint lines (from the debug store). */
 export function updateEditorBreakpoints(
   view: EditorView,
   lines: readonly number[],
@@ -159,7 +144,6 @@ export function updateEditorBreakpoints(
   view.dispatch({ effects: setBreakpointsEffect.of([...lines]) });
 }
 
-/** Moves (or clears) the paused-line highlight for the current frame. */
 export function updateEditorPausedLine(view: EditorView, line: number | null) {
   if (view.state.field(debugField).pausedLine === line) return;
   view.dispatch({ effects: setPausedLineEffect.of(line) });

@@ -1,8 +1,3 @@
-//! Bring existing Claude Code and Codex conversations into VibeGrid as resumable
-//! desktop sessions. Discovery and transcript parsing live once in
-//! `vibegrid-app`; these commands resolve the account home, call core, and apply
-//! the result into the desktop session store. Dedupe is provider + conversation.
-
 use std::collections::HashSet;
 
 use serde::Serialize;
@@ -41,7 +36,6 @@ fn catalog_entries(sessions: Vec<ImportSession>, imported: &HashSet<String>) -> 
         .collect()
 }
 
-/// List the account's importable conversations, flagging ones already brought in.
 #[tauri::command(async)]
 pub fn provider_import_catalog(
     app: AppHandle,
@@ -58,8 +52,6 @@ pub fn provider_import_catalog(
     Ok(catalog_entries(sessions, &imported))
 }
 
-/// Import one conversation as a resumable desktop session. Re-importing returns
-/// the existing session instead of creating a duplicate.
 #[tauri::command(async)]
 pub fn provider_import_apply(
     app: AppHandle,
@@ -141,7 +133,6 @@ mod tests {
         assert_eq!(value["cwd"], "/tmp/project");
     }
 
-    /// The web dialog reads these keys to report skipped attachments honestly.
     #[test]
     fn apply_serializes_attachment_counts_in_camel_case() {
         let result = ApplyResult {

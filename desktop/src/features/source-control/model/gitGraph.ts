@@ -87,7 +87,6 @@ const CIRCLE_STROKE_WIDTH = 2;
 
 export const GRAPH_ROW_PX = SWIMLANE_HEIGHT;
 
-/** Lane colors, cycled as new branches appear. */
 export const COLOR_REGISTRY = [
   "#FFB000",
   "#DC267F",
@@ -96,11 +95,8 @@ export const COLOR_REGISTRY = [
   "#B66DFF",
 ] as const;
 
-/** Current branch. */
 export const HISTORY_ITEM_REF_COLOR = "#75BEFF";
-/** Upstream of the current branch. */
 export const HISTORY_ITEM_REMOTE_REF_COLOR = "#B180D7";
-/** Fallback when a node has no swimlane color. */
 const HISTORY_ITEM_REF_FALLBACK = HISTORY_ITEM_REF_COLOR;
 
 export const GRAPH_LANE_COLORS = COLOR_REGISTRY;
@@ -192,7 +188,6 @@ function currentRefIds(commits: GraphCommit[]): {
   };
 }
 
-/** Assign swimlanes for `git log --topo-order` (newest first). */
 export function layoutGitGraph(commits: GraphCommit[]): HistoryItemViewModel[] {
   const colorMap = buildColorMap(commits);
   const current = currentRefIds(commits);
@@ -292,8 +287,6 @@ export function historyItemIndex(viewModel: HistoryItemViewModel): number {
   return inputIndex !== -1 ? inputIndex : viewModel.inputSwimlanes.length;
 }
 
-/** One row of graph paths and circles. Taller rows extend lanes above and below
- * the node while keeping the circles and curve radii at their original size. */
 export function historyItemGraph(
   viewModel: HistoryItemViewModel,
   rowHeight = SWIMLANE_HEIGHT,

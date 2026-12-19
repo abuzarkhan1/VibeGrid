@@ -1,8 +1,5 @@
-//! Dictation for the composer.
-//!
-//! SFSpeechRecognizer and AVAudioEngine are neither `Send` nor `Sync`, so a
-//! session owns them end to end on one dedicated thread. The commands only
-//! hold a stop token; the thread reports everything else as `dictation:event`.
+// EXTERNAL(macOS): Apple's `SFSpeechRecognizer` and `AVAudioEngine` are neither `Send` nor
+// `Sync`, requiring a single dedicated thread to own them end-to-end.
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -27,8 +24,6 @@ mod macos {
 
     const DICTATION_EVENT: &str = "dictation:event";
     const POLL: Duration = Duration::from_millis(100);
-    /// Time the recognizer gets to turn the last buffered audio into a final
-    /// transcript once the tap has been removed.
     const FINAL_WAIT: Duration = Duration::from_secs(2);
     const SPEECH_OFF: &str = "Speech recognition is turned off for VibeGrid. Enable it in System Settings › Privacy & Security › Speech Recognition.";
     const MIC_OFF: &str = "Microphone access is turned off for VibeGrid. Enable it in System Settings › Privacy & Security › Microphone.";
@@ -48,9 +43,6 @@ mod macos {
         Error(String),
     }
 
-    /// How a session ended. Everything is reported as a final or an error
-    /// event; a cancelled session still ends with a final so the composer
-    /// never waits in `finishing`.
     enum Outcome {
         Final(String),
         Failed(String),
@@ -136,8 +128,6 @@ mod macos {
         }
     }
 
-    /// Wait for an authorization answer while still honouring a stop request
-    /// from a button the user pressed while the system prompt was up.
     fn wait_flag(
         answer: Receiver<bool>,
         stop_rx: &Receiver<()>,
@@ -234,7 +224,6 @@ mod macos {
         };
         unsafe {
             request.setShouldReportPartialResults(true);
-            // Keep audio on this Mac when the locale supports it.
             if recognizer.supportsOnDeviceRecognition() {
                 request.setRequiresOnDeviceRecognition(true);
             }
@@ -344,9 +333,8 @@ mod macos {
         }
     }
 
-    /// The recognizer needs a beat after `endAudio` to emit its final
-    /// transcript. Anything longer is treated as silence rather than leaving
-    /// the composer stuck in `finishing`.
+    // EXTERNAL(macOS): `SFSpeechRecognizer` emits its final transcript asynchronously after
+    // `endAudio`, requiring a brief grace wait before finalizing.
     fn drain(results: &Receiver<Recognition>, mut last: String) -> Outcome {
         let deadline = Instant::now() + FINAL_WAIT;
         loop {

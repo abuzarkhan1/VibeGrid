@@ -1,13 +1,3 @@
-//! A live WebKit proof for the browser vault's runtime boundary.
-//!
-//! Unit tests cover the scripts and the host state machine, but only a real
-//! WKWebView can prove that the injected capture script reaches a registered
-//! handler with the authoritative origin, that the fill script lands in the
-//! page's inputs, and that a cookie written to the pane's data store rides the
-//! next request. This module builds that webview, serves a loopback login page
-//! and an echo page, and reports what actually happened. Run it with
-//! `npm run native:proof`.
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -337,8 +327,6 @@ fn set_cookie(
     (true, false)
 }
 
-/// Drive a real WKWebView through capture, fill and cookie phases. Must run on
-/// the main thread.
 pub fn run() -> Result<Report, String> {
     let mtm = MainThreadMarker::new()
         .ok_or_else(|| "The runtime proof must run on the main thread.".to_string())?;
@@ -445,8 +433,6 @@ pub fn run() -> Result<Report, String> {
     let fill_password_matches = values["p"] == FILL_PASSWORD;
     let fill_did_not_submit = server.count("/submitted") == submitted_before;
 
-    // The probe store outlives the process, so a stale cookie from an earlier
-    // run must not satisfy this run's echo check.
     let probe_cookie = format!(
         "{PROBE_COOKIE}_{}",
         std::time::SystemTime::now()

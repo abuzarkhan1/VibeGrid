@@ -26,18 +26,10 @@ const TEXT_HARNESSES: HarnessId[] = [
   "minimax",
 ];
 
-/**
- * Whether any isolated text runner is live.
- *
- * VibeGrid-owned compaction summarises through a different provider when the
- * session's own harness has no text runner, so a text runner anywhere makes
- * compaction available to every provider.
- */
 export function hasTextRunner(): boolean {
   return TEXT_HARNESSES.some((id) => canRunHarnessTextPrompt(id));
 }
 
-/** Pick the harness used for titles, commit messages, and PR text. */
 export function pickTextHarness(preferred?: HarnessId): HarnessId {
   const ordered =
     preferred && TEXT_HARNESSES.includes(preferred)
@@ -53,12 +45,6 @@ export function warmupText(cwd: string, preferred?: HarnessId): Promise<void> {
   return warmupHarnessText(pickTextHarness(preferred), cwd);
 }
 
-/**
- * The provider account a background text helper should run on. A fallback
- * runner keeps its own login instead of inheriting the chat's account. An
- * unspecified account falls back to the project's selected account for the
- * chosen provider, when it names a non-default account.
- */
 function resolveTextAccount(
   harness: HarnessId,
   cwd: string,
@@ -102,7 +88,6 @@ export function generatePrContent(
     : generateHarnessPrContent(harness, cwd, account);
 }
 
-/** Review the working-tree diff (staged, unstaged, untracked) with an agent. */
 export function reviewWorkingTreeChanges(
   cwd: string,
   preferred?: HarnessId,

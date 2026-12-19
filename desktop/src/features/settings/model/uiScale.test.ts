@@ -23,7 +23,6 @@ describe("ui scale", () => {
   it("steps in and out without float drift", () => {
     expect(zoomInUiScale(1)).toBe(1.1);
     expect(zoomOutUiScale(1.1)).toBe(1);
-    // 10 steps up from 1 lands exactly on 2, not 1.9999999
     let scale = 1;
     for (let i = 0; i < 10; i += 1) scale = zoomInUiScale(scale);
     expect(scale).toBe(UI_SCALE_MAX);

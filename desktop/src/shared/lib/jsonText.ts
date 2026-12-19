@@ -56,7 +56,6 @@ export function parseJsonObject(raw: string): Record<string, unknown> | null {
       if (GIT_TEXT_KEYS.some((key) => typeof rec[key] === "string")) return rec;
       fallback ??= rec;
     } catch {
-      // Models often mention `{` in preamble; keep scanning for real JSON.
     }
   }
   return fallback;

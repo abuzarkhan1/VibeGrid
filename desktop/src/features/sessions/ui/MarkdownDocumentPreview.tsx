@@ -15,7 +15,6 @@ export const MarkdownDocumentPreview = memo(function MarkdownDocumentPreview({
   metadataLabel: string;
   cwd?: string;
   onOpenFile?: OpenFileFn;
-  /** The Markdown file shown, whose images load from the project, `cwd`. */
   documentPath?: string;
 }) {
   const document = useMemo(() => splitMarkdownFrontmatter(text), [text]);

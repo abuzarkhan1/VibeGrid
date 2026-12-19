@@ -7,7 +7,6 @@ const MIN_WIDTH = 340;
 const DEFAULT_WIDTH = 400;
 let rememberedWidth = DEFAULT_WIDTH;
 
-/** The shared frame for a Vibe's details and turn sidebars. */
 export function VibeSidebar({
   open,
   kind,
@@ -25,8 +24,6 @@ export function VibeSidebar({
 }) {
   const resize = useDragResize({
     min: MIN_WIDTH,
-    // The overview hosts whole sessions and documents, so it may grow wide;
-    // either way the chat keeps a good share.
     max: () => Math.min(960, Math.round(window.innerWidth * 0.62)),
     defaultWidth: DEFAULT_WIDTH,
     initial: rememberedWidth,
@@ -77,7 +74,6 @@ export function VibeSidebarHeader({
   actions,
 }: {
   title: string;
-  /** Richer content in place of the plain title text. */
   heading?: ReactNode;
   onClose: () => void;
   actions?: ReactNode;

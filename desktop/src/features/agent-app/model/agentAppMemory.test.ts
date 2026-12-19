@@ -11,7 +11,6 @@ import {
 } from "../../vibes/model/vibeHabits";
 import { handleAgentApp, type AgentAppHost } from "./agentApp";
 
-/** The agent's folder as a map, with a hash that changes on every write. */
 function fixture(agent = true) {
   const source = newSession("codex", "/tmp/project", "codex:test");
   source.id = "agent";
@@ -86,7 +85,6 @@ it("retries over an edit the user saved in between", async () => {
   const { files, versions, write, run } = fixture();
   const original = write.getMockImplementation()!;
   write.mockImplementationOnce(async (...args) => {
-    // The user saves from the details panel just before the agent's write.
     files.set("MEMORY.md", "User note\n");
     versions.set("MEMORY.md", 9);
     return original(...args);
@@ -157,7 +155,6 @@ it("lets the Mono add, pause, try and remove its habits", async () => {
   await run("habits.update", { id, enabled: false });
   expect(habits()[0].enabled).toBe(false);
   await run("habits.run", { id });
-  // Runs once now, paused or not, and leaves the schedule alone.
   expect(habits()[0]).toMatchObject({
     runRequested: true,
     enabled: false,

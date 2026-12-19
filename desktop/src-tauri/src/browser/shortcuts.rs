@@ -1,9 +1,5 @@
-//! Tab shortcuts for a focused browser page.
-//!
-//! A child webview keeps the keyboard: AppKit delivers key equivalents to the
-//! page, and React's keydown handler never sees them. The host intercepts the
-//! chords that belong to the browser's own tabs and reports them to the main
-//! webview, which owns the tab model.
+// EXTERNAL(macOS): AppKit delivers key equivalents directly to a focused child WKWebView,
+// preventing the main webview's React keydown handler from seeing them.
 
 use serde::Serialize;
 
@@ -11,18 +7,14 @@ use serde::Serialize;
 pub const SHORTCUT_EVENT: &str = "vibegrid://browser-shortcut";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// Variant names are the wire format the webview matches on.
 #[allow(clippy::enum_variant_names)]
 pub enum BrowserCommand {
     NewTab,
     CloseTab,
-    /// Zero-based position, as `tabCommand` encodes ⌘1–8.
     ActivateTab(usize),
     ActivateLastTab,
 }
 
-/// Only the bare Command chord is a browser shortcut; every other modifier
-/// combination belongs to the page or the system.
 pub fn shortcut_for(
     key: &str,
     command: bool,
@@ -81,9 +73,6 @@ impl ShortcutEvent {
     }
 }
 
-/// Intercepts the browser chords before AppKit hands them to the page, but
-/// only while the first responder sits inside one of our child webviews — the
-/// main webview keeps its own keydown handling.
 #[cfg(target_os = "macos")]
 pub fn install(app: &tauri::AppHandle) -> Result<(), String> {
     use std::collections::HashMap;
@@ -141,8 +130,8 @@ pub fn install(app: &tauri::AppHandle) -> Result<(), String> {
         let _ = handle.emit(SHORTCUT_EVENT, ShortcutEvent::for_pane(&pane, command));
         std::ptr::null_mut()
     });
-    // The monitor copies the block into itself; keeping ours alive as well
-    // costs nothing and rules out a use-after-free in AppKit.
+    // EXTERNAL(macOS): Keeping the local NSEvent monitor block alive prevents potential
+    // use-after-free issues in AppKit's event monitor handling.
     let monitor = unsafe {
         NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block)
     };

@@ -82,8 +82,6 @@ pub fn keybindings_set_overrides(
     overrides: HashMap<String, KeybindingOverride>,
 ) -> Result<(), String> {
     let menu = build(&app, &overrides).map_err(|error| error.to_string())?;
-    // set_menu hands back the previous menu; this command only needs to know
-    // whether it succeeded.
     app.set_menu(menu)
         .map(|_| ())
         .map_err(|error| error.to_string())
@@ -152,9 +150,6 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "new_terminal_tab" | "toggle_terminal" | "open_model_picker" | "open_settings" => {
             let _ = app.emit(id, ());
         }
-        // New Session, New Tab, Close Tab, Sidebar, Zoom, Reload, Command Palette, and Close All Tabs target
-        // one window: a broadcast would make every window act on a single menu click. New Tab and
-        // Close Tab also open or close a dock terminal when that window's dock has focus.
         "new_session"
         | "new_tab"
         | "close_tab"
@@ -172,7 +167,6 @@ pub fn dispatch(app: &AppHandle, id: &str) {
     }
 }
 
-/// Emit `id` to the focused window, falling back to a visible one, then any.
 fn emit_to_focused(app: &AppHandle, id: &str) {
     let windows = crate::window::workspace_windows(app);
     let target = windows
@@ -439,9 +433,6 @@ fn build(
         MenuItemBuilder::with_id("sidebar_opacity", "Sidebar Appearance…").build(app)?;
     let capture_app_window =
         MenuItemBuilder::with_id("capture_app_window", "Capture App Window").build(app)?;
-    // No accelerators here on purpose: the webview key handler owns
-    // CmdOrCtrl + - 0, and a menu accelerator would fire the same command
-    // a second time on top of it.
     let zoom_in = MenuItemBuilder::with_id("zoom_in", "Zoom In").build(app)?;
     let zoom_out = MenuItemBuilder::with_id("zoom_out", "Zoom Out").build(app)?;
     let zoom_reset = MenuItemBuilder::with_id("zoom_reset", "Reset Zoom").build(app)?;
@@ -556,8 +547,9 @@ fn build(
             .separator()
             .item(&quit)
             .build()?;
-        // Tauri registers this submenu via NSApp.setWindowsMenu:, which throws
-        // on macOS 12 when the menu is empty and aborts the app at launch.
+        // EXTERNAL(macOS / Tauri): Tauri registers the Window submenu via
+        // `NSApp.setWindowsMenu:`, which throws on macOS 12 and aborts at launch if the submenu
+        // is empty.
         let window_menu = SubmenuBuilder::with_id(app, tauri::menu::WINDOW_SUBMENU_ID, "Window")
             .minimize()
             .maximize()

@@ -18,11 +18,9 @@ import {
 } from "../../features/vibes/model/floatingVibe";
 
 type Host = Omit<FloatingVibeHost, "create"> & {
-  /** Add a Mono to the roster and return its id. */
   create(): string;
 };
 
-/** The floating webview never boots providers or persists the live transcript. */
 export function useFloatingMono(
   sessions: Session[],
   rosterKey: string,
@@ -118,8 +116,6 @@ export function useFloatingMono(
       });
       return { monos, hosted };
     };
-    // The native side only opens Monos it has heard of. This runs inside a
-    // drain, so it must not wait on the sync queue, which waits on the drain.
     const create = async (from: string) => {
       const to = current.current.host.create();
       await invoke("vibe_chat_sync", roster());
@@ -170,8 +166,6 @@ export function useFloatingMono(
     refresh.current();
   }, [rosterKey, enabled, hostedKey]);
 
-  // The native side remembers this too; syncing here keeps it matching the
-  // setting if the two ever drift.
   const menuBarIcon = useSyncExternalStore(
     subscribeMonoMenuBarIcon,
     loadMonoMenuBarIcon,
@@ -183,9 +177,6 @@ export function useFloatingMono(
     );
   }, [menuBarIcon]);
 
-  // Follow the same React commits as the main transcript. A polling interval
-  // batches streamed lines into visible jumps and delays the send entrance.
-  // This also keeps publishing when a hidden owner has no animation frames.
   useEffect(() => {
     publish.current();
   }, [sessions]);

@@ -42,7 +42,6 @@ const burst = Array.from(
     ),
 ).join("\n\n");
 
-// Synthetic prose keeps the nested Markdown shapes needed by the scroll tests.
 const formattedReply = `The sample project is ready for a local preview. The following checklist describes its configuration, build steps, and how to review the result while keeping the relevant files together.
 
 **Project structure**

@@ -1,7 +1,3 @@
-// Design Canvas work pane: unified header (back, editable title, page
-// switcher, status, duplicate/archive and actions menu with JSON export),
-// read-only frame previews or the full editor, and archive/cover controls.
-
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Archive,
@@ -44,9 +40,7 @@ interface CanvasPaneProps {
   onClose?: () => void;
   onImport?: () => void;
   className?: string;
-  /** Session whose composer draft receives "Ask agent" comment prompts. */
   askAgentSessionId?: string | null;
-  /** Custom handler for "Ask agent" comment prompts. */
   onAskAgentPrompt?: (prompt: string) => void;
 }
 

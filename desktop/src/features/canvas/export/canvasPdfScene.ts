@@ -1,14 +1,3 @@
-// Vector PDF scene collection for Design Canvas frames.
-//
-// Mounts the frame off-screen, measures each layer's layout box and computed
-// style, and turns supported content into vector PDF items: rounded rectangle
-// backgrounds/borders, text runs (base-14 PDF fonts, WinAnsi), inline SVG
-// primitives/paths, and embedded JPEG images. Layers with effects the writer
-// does not model (gradients, shadows, filters, transforms, form controls,
-// complex SVG) are rasterized as a clipped image fallback so the output still
-// matches the editor. `serializeCanvasFramePdf` wraps the scene in a PDF and
-// keeps the older full-page raster PDF as an explicit `mode: "raster"` path.
-
 import type { DesignFrame, DesignLayer } from "../model/types";
 import {
   EXPORT_TIMEOUT_MS,
@@ -34,17 +23,8 @@ import {
 } from "./canvasPdfVector";
 
 export interface CanvasPdfExportOptions extends CanvasSvgExportOptions {
-  /** Output scale relative to the frame/crop size (defaults to 1). */
   scale?: number;
-  /**
-   * JPEG quality for raster fallbacks / raster mode (0..1). `null` encodes
-   * fallback images losslessly (deflated RGB), used by High-quality PDF rows.
-   */
   quality?: number | null;
-  /**
-   * `vector` (default) emits vector paths/text with raster fallbacks for
-   * unsupported effects; `raster` embeds one JPEG page image.
-   */
   mode?: "vector" | "raster";
 }
 
@@ -53,9 +33,7 @@ export interface CanvasPdfResult {
   width: number;
   height: number;
   mode: "vector" | "raster";
-  /** Number of vector text runs emitted (vector mode). */
   textRuns?: number;
-  /** Number of layers rasterized because of unsupported effects. */
   rasterFallbacks?: number;
 }
 
@@ -268,11 +246,6 @@ async function deflateBytes(bytes: Uint8Array): Promise<Uint8Array | null> {
   }
 }
 
-/**
- * Lossless RGB image payload for a PDF image XObject: raw 8-bit RGB bytes
- * deflated with zlib (`FlateDecode`). Returns null when the engine cannot
- * deflate or the canvas is empty.
- */
 async function losslessCanvasImage(
   canvas: HTMLCanvasElement,
 ): Promise<VectorPdfImage | null> {
@@ -364,10 +337,6 @@ async function imageDataUrlToPdfImage(
   }
 }
 
-// ---------------------------------------------------------------------------
-// SVG path data
-// ---------------------------------------------------------------------------
-
 const SVG_PATH_COMMANDS = new Set([
   "M",
   "m",
@@ -427,11 +396,6 @@ function tokenizeSvgPath(d: string): SvgPathToken[] {
   return tokens;
 }
 
-/**
- * Parses an SVG `d` attribute into absolute move/line/cubic/close segments.
- * Quadratic curves become cubics; arcs are not supported and throw so the
- * caller rasterizes the SVG instead.
- */
 export function parseSvgPathData(d: string): VectorPdfPathSegment[] {
   const tokens = tokenizeSvgPath(d);
   const segments: VectorPdfPathSegment[] = [];
@@ -650,7 +614,6 @@ export function parseSvgPathData(d: string): VectorPdfPathSegment[] {
       }
       continue;
     }
-    // Any other command is unreachable because the tokenizer rejects them.
     throw new SvgFallbackSignal(`Unsupported SVG path command ${command}`);
   }
   return segments;
@@ -673,10 +636,6 @@ function ellipseSegments(
     { op: "Z" },
   ];
 }
-
-// ---------------------------------------------------------------------------
-// Scene collection
-// ---------------------------------------------------------------------------
 
 function needsRasterFallback(
   element: Element,
@@ -718,15 +677,12 @@ function needsRasterFallback(
     const after = view.getComputedStyle(element, "::after").content;
     if (after && after !== "none" && after !== "normal") return true;
   } catch {
-    // Pseudo-element computed styles are unavailable on some engines.
+    // EXTERNAL(Browser CSSOM): Querying computed styles for CSS pseudo-elements is unsupported
+    // or throws on some DOM/browser engines.
   }
   return false;
 }
 
-/**
- * Collects a vector page description for `frame`. Throws when the environment
- * has no DOM / off-screen renderer (the caller falls back to raster PDF).
- */
 export async function collectVectorPdfPage(
   frame: DesignFrame,
   options: CanvasPdfExportOptions = {},
@@ -1184,7 +1140,6 @@ export async function collectVectorPdfPage(
         if (SVG_SKIP_TAGS.has(tagLower)) continue;
         const node = domNodes.get(layer.id);
         if (!node || node.nodeType !== 1) {
-          // Unwrapped element: keep walking its children.
           await collectSvgChildren(
             layer.children ?? [],
             parentOpacity,
@@ -1454,7 +1409,6 @@ export async function collectVectorPdfPage(
           }
           return;
         }
-        // A bare SVG primitive outside <svg> is not expected; fall back.
         const fallback = await rasterizeBox(box);
         if (fallback) {
           items.push(fallback);
@@ -1625,11 +1579,6 @@ async function rasterizeCanvasFramePdf(
   };
 }
 
-/**
- * Renders a frame (or layer crop) to a single-page PDF. Vector mode (default)
- * writes vector shapes, base-14 text and embedded images with raster fallbacks
- * for unsupported effects; `mode: "raster"` embeds one JPEG page image.
- */
 export async function serializeCanvasFramePdf(
   frame: DesignFrame,
   options: CanvasPdfExportOptions = {},
@@ -1667,11 +1616,6 @@ export interface CanvasPdfMultiResult extends CanvasPdfResult {
   pageCount: number;
 }
 
-/**
- * Renders several frames (or crops) into one multi-page vector PDF, one page
- * per entry in the given order. Shares the quality/scale options of
- * `serializeCanvasFramePdf`.
- */
 export async function serializeCanvasFramesPdf(
   frames: readonly CanvasPdfFrameInput[],
   options: CanvasPdfExportOptions = {},

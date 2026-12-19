@@ -162,7 +162,6 @@ function buildBuckets(
     }));
 }
 
-/** The hero chart: stacked area buckets with pointer and keyboard inspection. */
 export function UsageAreaChart({
   seriesRows,
   costPoints,
@@ -212,7 +211,6 @@ export function UsageAreaChart({
   const series: readonly SeriesDef[] = unit === "tokens" ? TOKEN_SERIES : COST_SERIES;
   const active = inspected == null ? null : (buckets[inspected] ?? null);
 
-  // A filter change can leave the inspected index past the new series.
   useEffect(() => {
     setInspected(null);
   }, [unit, granularity]);

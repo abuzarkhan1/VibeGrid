@@ -1,13 +1,7 @@
-// FILE: browserAnnotations.ts
-// Purpose: Tauri wrappers for the in-page element annotation picker the pane
-//          chrome drives while annotate mode is on.
-// Layer: Platform bridge
-
 import { invoke } from "@tauri-apps/api/core";
 
 export type BrowserAnnotation = {
   id: string;
-  /** Page pathname at pick time — no query string, no origin. */
   urlPath: string;
   selector: string;
   tag: string;

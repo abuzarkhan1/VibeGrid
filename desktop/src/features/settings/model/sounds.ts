@@ -11,7 +11,6 @@ const ENABLED_AT_KEY = "vibegrid.soundsEnabledAt";
 
 export const SOUNDS_DEFAULT = true;
 
-/** Soft enough to sit in the background while a turn runs in another app. */
 export const SOUNDS_VOLUME = 0.55;
 
 export const SOUNDS_CHANGE_EVENT = "vibegrid:sounds-change";
@@ -51,7 +50,6 @@ export function saveSoundsEnabled(value: boolean) {
     localStorage.setItem(KEY, value ? "1" : "0");
     if (resuming) localStorage.setItem(ENABLED_AT_KEY, String(Date.now()));
   } catch {
-    // private mode / quota
   }
   applySoundEngine();
   if (typeof window === "undefined") return;
@@ -65,7 +63,6 @@ function applySoundEngine() {
   setVolume(SOUNDS_VOLUME);
 }
 
-/** Apply the stored mute/volume before the first cue. */
 export function initSounds() {
   applySoundEngine();
 }
@@ -76,7 +73,6 @@ type ProjectSoundCue =
   | "inboxUnseen"
   | "linkedActivity";
 
-/** Project cues require their subject so new sources cannot bypass project policy. */
 export function playCue(cue: Exclude<SoundCue, ProjectSoundCue>): boolean;
 export function playCue(
   cue: ProjectSoundCue,
@@ -90,7 +86,6 @@ export function playCue(cue: SoundCue, subject?: NotificationSubject): boolean {
       if (subject.occurredAt < Number(localStorage.getItem(ENABLED_AT_KEY)))
         return false;
     } catch {
-      /* Audio can still play when storage is unavailable. */
     }
   }
   applySoundEngine();
@@ -100,18 +95,14 @@ export function playCue(cue: SoundCue, subject?: NotificationSubject): boolean {
   return true;
 }
 
-/** Past the longest cue's tail (arrival, ~1.75 s), with room to spare. */
 export const SOUNDS_SUSPEND_MS = 4_000;
 
 let audioContext: AudioContext | undefined;
 let suspendTimer: ReturnType<typeof setTimeout> | undefined;
 
-/**
- * cuelume creates its shared AudioContext inside the first `play` and never
- * suspends it, so a running context holds a CoreAudio stream open for the
- * life of the app (a steady ~6% in coreaudiod). Swap the constructor for that
- * one call to keep a handle; cuelume resumes a suspended context on its own.
- */
+// EXTERNAL(cuelume / CoreAudio): cuelume creates a shared AudioContext on first play without
+// suspending it, and an unsuspended Web AudioContext keeps a macOS CoreAudio stream open (~6%
+// coreaudiod CPU).
 function captureAudioContext(run: () => void) {
   const Native =
     typeof window === "undefined" ? undefined : window.AudioContext;
@@ -142,7 +133,6 @@ function scheduleSuspend() {
 let announcedUpdate: string | undefined;
 const announcedLinkedActivities = new Set<string>();
 
-/** Remember each session's activity across notice unmounts when switching tabs. */
 export function announceLinkedActivity(
   sessionId: string,
   card: LinkedWorkItemUpdateCard | undefined,
@@ -164,7 +154,6 @@ export function announceLinkedActivity(
   });
 }
 
-/** One cue per available version, including a later probe of the same build. */
 export function announceUpdateAvailable(version: string | null) {
   if (!version) {
     announcedUpdate = undefined;
@@ -175,7 +164,6 @@ export function announceUpdateAvailable(version: string | null) {
   playCue("updateAvailable");
 }
 
-/** Test helper: forget which notification cues already fired and the audio context. */
 export function resetSoundCues() {
   announcedUpdate = undefined;
   announcedLinkedActivities.clear();

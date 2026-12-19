@@ -25,7 +25,6 @@ function magnify(subscription: number, delta: number) {
   });
 }
 
-// Let subscriptions, cleanup and rejection reporting finish before asserting.
 async function flushEvents() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }

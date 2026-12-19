@@ -6,9 +6,7 @@ import { UnifiedDiffView, type UnifiedDiffFileModel } from "../../source-control
 
 type Props = {
   diff: GithubPrDiff;
-  /** When true, show the whole file (no fold rows). */
   fullFile?: boolean;
-  /** File to open and scroll to, such as one picked from the summary. */
   focusPath?: string;
 };
 

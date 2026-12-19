@@ -1,9 +1,3 @@
-// FILE: needsYou.ts
-// Purpose: The consolidated "needs you" queue: one row per thread that waits
-//          on the user, ordered by what is most blocking, with an order that
-//          holds still while the user is acting on it.
-// Layer: Sessions model (pure)
-
 import { isProviderFailureText } from "./plan";
 import {
   sessionDisplayTitle,
@@ -13,7 +7,6 @@ import {
 
 export type NeedsYouKind = "approval" | "input" | "plan" | "failed" | "unread";
 
-/** Smallest rank wins: an approval blocks the agent, a new reply can wait. */
 export const NEEDS_YOU_RANK: Record<NeedsYouKind, number> = {
   approval: 0,
   input: 1,
@@ -22,7 +15,6 @@ export const NEEDS_YOU_RANK: Record<NeedsYouKind, number> = {
   unread: 4,
 };
 
-/** The fields the queue reads; a Session is structurally assignable. */
 export type NeedsYouSession = {
   id: string;
   title: string;
@@ -45,7 +37,6 @@ export type NeedsYouItem = {
   kind: NeedsYouKind;
   title: string;
   detail: string;
-  /** Identity of this occurrence; a dismissal hides it until it changes. */
   key: string;
   updatedAt: number;
 };
@@ -81,7 +72,6 @@ export function needsYouItems(
   return items.sort(compareNeedsYouItems);
 }
 
-/** A row that is not the user's own conversation never asks for them. */
 function belongsInQueue(session: NeedsYouSession): boolean {
   return (
     !session.sidebarHidden &&
@@ -143,9 +133,6 @@ function queueSignal(
   }
   if (unseenFinishedIds?.has(session.id)) {
     const reply = latestReply(session.blocks);
-    // Key on the newest block of any role: a finished turn that produced no
-    // assistant text must still produce a fresh key, or a dismissal would
-    // swallow the next completion too (VibeGrid keys on the turn identity).
     const newest = session.blocks[session.blocks.length - 1];
     return {
       kind: "unread",
@@ -177,7 +164,6 @@ function latestReply(blocks: readonly Block[]): Block | undefined {
   );
 }
 
-/** A failure only asks for the user while it is still the turn's last word. */
 function latestUnansweredFailure(
   blocks: readonly Block[],
 ): Block | undefined {
@@ -214,24 +200,13 @@ function compareNeedsYouItems(a: NeedsYouItem, b: NeedsYouItem): number {
   );
 }
 
-/** The rows the queue shows, in the order they last settled into. */
 export type NeedsYouOrder = {
   slots: readonly string[];
-  /** When each absent row lost its candidacy; drives the grace release. */
   absentAt: Readonly<Record<string, number>> | null;
 };
 
-/** Absent rows keep their slot this long before the hold releases them. */
 export const NEEDS_YOU_HOLD_GRACE_MS = 5_000;
 
-/**
- * Hold the rows still while they stay in the queue: a row that was already
- * showing keeps its place even when its activity time changes, and only a new
- * row leads. A row that briefly stops being a candidate (a transient streaming
- * state, a reload) also keeps its slot within the grace window, so it returns
- * where it was instead of at the front — the reference's hold behavior. Past
- * the grace window the need has genuinely resolved, and that is the release.
- */
 export function resolveNeedsYouOrder(
   items: readonly NeedsYouItem[],
   previous: NeedsYouOrder | null,
@@ -299,7 +274,6 @@ export function saveNeedsYouDismissals(keys: Iterable<string>): void {
   try {
     localStorage.setItem(DISMISSED_KEY, JSON.stringify(list));
   } catch {
-    /* storage unavailable */
   }
 }
 

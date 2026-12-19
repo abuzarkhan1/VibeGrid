@@ -27,7 +27,6 @@ const chat = (id: string, cwd = "/project") => ({
 });
 const createSession = (cwd: string) => newSession("codex", cwd);
 
-/** A Mono that works on `cwd`, with `sessionId` as its chat. */
 function monoFor(cwd: string, sessionId: string): string {
   const mono = createVibe([cwd]);
   saveVibeSessionId(mono.id, sessionId);

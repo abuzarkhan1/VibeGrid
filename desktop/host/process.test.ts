@@ -29,7 +29,6 @@ it.each(["cursor", "pi", "fx"] as const)(
       try {
         resolved = await resolveProvider(provider);
       } catch {
-        /* no matching provider is expected on CI */
       }
       expect(resolved).not.toBe(candidate);
       expect(existsSync(sentinel)).toBe(false);
@@ -50,8 +49,6 @@ it.runIf(process.platform !== "win32")(
     );
     const stub = join(packageDirectory, "cli.js");
     mkdirSync(packageDirectory, { recursive: true });
-    // Mirrors the real npm launcher: a thin stub whose content carries none
-    // of the marker strings — identity only lives in the package manifest.
     writeFileSync(
       stub,
       '#!/usr/bin/env node\nimport { createRequire } from "node:module";\n\nenableCompileCache();\ncreateRequire(import.meta.url)("./cli-runtime.js");\n',
@@ -185,7 +182,6 @@ it("follows MiniMax's versioned Windows installer launcher", async () => {
       command: process.execPath,
       args: [entry, "acp"],
     });
-    // A corrupted release pointer must never escape the install prefix.
     writeFileSync(join(prefix, "current"), "..\\..\\outside\r\n");
     await expect(providerLaunch(launcher, [], "win32")).rejects.toThrow(
       "Unsupported Windows provider launcher",

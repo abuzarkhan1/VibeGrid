@@ -1,5 +1,3 @@
-//! Keep delegated traffic under its real parent, rather than merging it into
-//! the assistant's answer or allowing a child completion to finish the turn.
 use super::*;
 use crate::tool::tasks::{AgentRun, AgentStep, Panel, TaskList};
 
@@ -12,21 +10,13 @@ pub(super) struct Activities {
     pub(super) background_calls: std::collections::HashSet<String>,
     pub(super) claude_background: HashMap<String, String>,
     pub(super) claude_pending: std::collections::HashSet<String>,
-    /// Every running Claude task in start order, as claude.ts's backgroundTasks.
     pub(super) claude_tasks: Vec<BackgroundTask>,
-    /// Settled history, newest first, capped at SETTLED_RING_CAP. Terminal
-    /// patches move entries here instead of deleting them, so the UI keeps
-    /// outcomes after the turn ends. The done-gate only watches the running
-    /// maps above, never this ring.
     pub(super) claude_settled: std::collections::VecDeque<BackgroundTask>,
-    /// What the UI was last told the yielded turn is waiting on.
     pub(super) published: Vec<BackgroundTask>,
 }
 fn text(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !s.trim().is_empty())
 }
-/// SDK terminal statuses map onto the shared lifecycle spelling; anything
-/// else that reaches a terminal branch reads as a normal finish.
 fn background_status(status: &str) -> BackgroundTaskStatus {
     match status.to_lowercase().as_str() {
         "failed" => BackgroundTaskStatus::Failed,
@@ -34,14 +24,11 @@ fn background_status(status: &str) -> BackgroundTaskStatus {
         _ => BackgroundTaskStatus::Finished,
     }
 }
-/// The exit code is optional on every carrier; read it defensively from the
-/// patch first, then the record itself.
 fn exit_code_of(value: &Value, patch: &Value) -> Option<i64> {
     patch["exit_code"]
         .as_i64()
         .or_else(|| value["exit_code"].as_i64())
 }
-/// One line, capped: the last thing a settled task said, if anything.
 fn tail_line(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).rfind(|line| !line.is_empty())?;
     let mut tail: String = line.chars().take(160).collect();
@@ -97,7 +84,6 @@ impl Protocol {
         }
         let p = &value["params"];
         let method = value["method"].as_str().unwrap_or("");
-        // Approval/question requests still go through the shared approval UI.
         if value.get("id").is_some()
             && (method.ends_with("/requestApproval") || method == "item/tool/requestUserInput")
         {
@@ -115,7 +101,6 @@ impl Protocol {
         }
         if let (Some(thread), Some(main)) = (thread, self.activities.main_thread.as_deref()) {
             if thread != main {
-                // A child can speak before its spawn snapshot identifies it.
                 if matches!(
                     method,
                     "item/started"
@@ -155,7 +140,7 @@ impl Protocol {
                 .or_insert_with(|| ToolCall::new(&id, "update_plan"));
             tool.input = p.to_string();
             tool.panel = Some(Panel::Tasks(list));
-            tool.state = ToolState::Completed; // A received snapshot, not a claim its tasks finished.
+            tool.state = ToolState::Completed;
             events.push(Event::Tool(tool.clone()));
             return true;
         }
@@ -223,8 +208,6 @@ impl Protocol {
                         .entry(id.clone())
                         .or_insert_with(|| owner.into());
                 }
-                // A second item may describe an already-named child. Keep the
-                // original task title, but let it fill a missing path label.
                 if owner == id || (run.name.is_none() && run.brief.is_empty()) {
                     if let Some(name) = AgentRun::from_input(item).name {
                         run.name = Some(name);
@@ -237,7 +220,6 @@ impl Protocol {
                     run.brief = brief.into();
                 }
             }
-            // The spawn RPC returning does not mean the agent has completed.
             if item["status"] == "failed" || item["kind"] == "interrupted" {
                 tool.state = ToolState::Failed;
                 if let Some(message) =
@@ -494,8 +476,6 @@ impl Protocol {
                 }
                 _ => {}
             }
-            // Including nested stream deltas: the completed assistant snapshot
-            // supplies stable message IDs and avoids duplicate streamed narration.
             return true;
         }
         if value["type"] == "system"
@@ -530,8 +510,9 @@ impl Protocol {
                     let background = self.activities.claude_background.remove(id).is_some();
                     self.activities.claude_pending.remove(id);
                     if background && self.claude_result_seen {
-                        // Claude may wake itself after a background result. The
-                        // desktop adapter leaves a 15s window for that follow-up.
+                        // EXTERNAL(Claude CLI): Claude CLI may wake itself up after a
+                        // background task finishes, requiring a 15-second grace window before
+                        // concluding the turn.
                         self.claude_resume_at = Some(Instant::now() + Duration::from_secs(15));
                     }
                 }
@@ -566,7 +547,6 @@ impl Protocol {
                         tool.state = ToolState::Running;
                     }
                     if let Some(run) = tool.agent_mut() {
-                        // Match React: keep the run's name once its trail starts.
                         if run.steps.is_empty() {
                             if let Some(description) = text(&patch["description"]) {
                                 run.brief = description.into();
@@ -603,10 +583,6 @@ impl Protocol {
         }
         false
     }
-    /// Mirrors claude.ts's backgroundTasks: a task runs from task_started
-    /// until a terminal update, its notification, or a background_tasks_changed
-    /// list that no longer has it. Settling moves the entry into the ring with
-    /// its outcome rather than dropping it.
     fn track_claude_task(&mut self, id: &str, subtype: &str, value: &Value, patch: &Value) {
         match subtype {
             "task_started"
@@ -675,9 +651,6 @@ impl Protocol {
             _ => {}
         }
     }
-    /// Move a running task into the settled ring with its outcome. A task that
-    /// already settled (or never ran) is left alone, so a terminal update and
-    /// its notification cannot double-settle it.
     fn settle_claude_task(
         &mut self,
         id: &str,
@@ -701,14 +674,8 @@ impl Protocol {
         ring.push_front(task);
         ring.truncate(crate::background_tasks::SETTLED_RING_CAP);
     }
-    /// Claude's full list of running tasks replaces the tracked one; ids the
-    /// list no longer carries settle as completed, as claude.ts reconciles.
-    ///
-    /// A task that vanished from the list settles without an output tail: the
-    /// provider stopped carrying the row before saying how it ended, and the
-    /// core keeps no per-task output of its own. The row still settles, so the
-    /// shelf never shows a task as running forever; only its last line is
-    /// missing. `task_updated` and `task_notification` do carry one.
+    // EXTERNAL(Claude CLI): Claude's `background_tasks_changed` list can stop carrying a task
+    // before reporting how it ended, so missing IDs must settle without an output tail.
     pub(super) fn claude_background_list(&mut self, value: &Value) {
         if value["type"] != "system" || value["subtype"] != "background_tasks_changed" {
             return;
@@ -755,11 +722,6 @@ impl Protocol {
             }
         }
     }
-    /// Once Claude has yielded, tell the UI which tasks the turn still waits
-    /// on, and clear the running list when Claude picks the thread back up.
-    /// Settled history is always included, so outcomes stay visible after the
-    /// turn ends; struct equality dedups on id, status, completed_at and
-    /// exit_code alike.
     pub(super) fn sync_background(&mut self, events: &mut Vec<Event>) {
         let mut waiting = if self.claude_result_seen && !self.done {
             self.activities.claude_tasks.clone()
@@ -797,8 +759,6 @@ impl Protocol {
                 return;
             }
         }
-        // Heartbeats never create their own child step. Other progress that
-        // does not correspond to a standalone call updates the Agent run.
         if is_heartbeat {
             return;
         }
@@ -899,7 +859,6 @@ mod tests {
                 assert_eq!(run.model.as_deref(), Some("child-model"));
                 assert_eq!(tool(&events).state, ToolState::Running);
 
-                // Sparse completion and child work must retain the title.
                 let events = p
                     .frame(
                         json!({"method":"item/completed","params":{"threadId":"main","item":{
@@ -923,7 +882,6 @@ mod tests {
                 };
                 assert_eq!(run.display_name(), expected);
                 assert_eq!(run.steps.len(), 1);
-                // Desktop persistence carries the same label back to native.
                 let restored = crate::tool::tasks::from_desktop(&json!({
                     "role":"tool", "agentRun":crate::tool::tasks::desktop_agent(&run)
                 }))
@@ -1083,7 +1041,6 @@ mod tests {
             &mut Vec::new(),
         )
         .unwrap();
-        // Task metadata can refine the name before the child starts working.
         p.frame(
             json!({"type":"system","subtype":"task_started","task_id":"review-task",
                 "tool_use_id":"agent-call","description":"Correctness review"}),
@@ -1152,7 +1109,6 @@ mod tests {
             {"type":"tool_use","id":"bash-call","name":"Bash","input":{"command":"npm test"}},
             {"type":"tool_use","id":"agent-call","name":"Agent","input":{"description":"Review"}}
         ]}}), &mut Vec::new()).unwrap();
-        // A beat reports on the call it names, not on a new child of it.
         let beat = p
             .frame(
                 json!({"type":"tool_progress","tool_use_id":"bash-call-heartbeat-1",
@@ -1173,7 +1129,6 @@ mod tests {
             panic!()
         };
         assert!(run.steps.is_empty());
-        // Real progress of a call a subagent opened still lands on its row.
         let child = p
             .frame(
                 json!({"type":"tool_progress","tool_use_id":"child-bash",
@@ -1186,7 +1141,6 @@ mod tests {
         };
         assert_eq!(run.steps.len(), 1);
         assert_eq!(run.steps[0].id, "child-bash");
-        // A beat that arrives after the call finished cannot reopen it.
         p.frame(json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"agent-call","content":"Done"}]}}), &mut Vec::new()).unwrap();
         assert_eq!(p.tools["agent-call"].state, ToolState::Completed);
         let late = p
@@ -1218,7 +1172,6 @@ mod tests {
         p.frame(json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"dev-call","name":"Bash","input":{"command":"npm run dev","run_in_background":true}}]}}), &mut Vec::new()).unwrap();
         p.frame(json!({"type":"system","subtype":"task_started","task_id":"dev","tool_use_id":"dev-call","description":"Start dev server","task_type":"local_bash","is_backgrounded":true}), &mut Vec::new()).unwrap();
         p.frame(json!({"type":"system","subtype":"task_started","task_id":"review","description":"Review","task_type":"local_agent"}), &mut Vec::new()).unwrap();
-        // Work the agent is still doing in the foreground is not background.
         assert_eq!(tick(&mut p), None);
 
         p.frame(
@@ -1238,8 +1191,6 @@ mod tests {
 
         p.frame(json!({"type":"system","subtype":"task_updated","task_id":"review","patch":{"status":"completed"}}), &mut Vec::new()).unwrap();
         let tasks = tick(&mut p).unwrap();
-        // The running list clears, but the settled entry stays visible with
-        // its outcome instead of disappearing.
         assert_eq!(
             tasks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             ["dev", "review"]
@@ -1256,7 +1207,6 @@ mod tests {
         )
         .unwrap();
         let tasks = tick(&mut p).unwrap();
-        // Reconcile settles the last runner; history is newest-first.
         assert_eq!(
             tasks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             ["dev", "review"]
@@ -1266,8 +1216,6 @@ mod tests {
             .all(|task| task.status == BackgroundTaskStatus::Finished));
         assert!(p.activities.claude_tasks.is_empty());
         assert_eq!(p.activities.claude_settled.len(), 2);
-        // The provider dropped the row without saying how it ended, so the
-        // settled entry has no last line — documented, not an oversight.
         assert!(p
             .activities
             .claude_settled
@@ -1279,7 +1227,6 @@ mod tests {
         let mut p = protocol(Kind::Claude);
         p.frame(json!({"type":"system","subtype":"task_started","task_id":"test","description":"Run tests","task_type":"local_bash"}), &mut Vec::new()).unwrap();
         p.frame(json!({"type":"system","subtype":"task_updated","task_id":"test","patch":{"status":"failed","exit_code":1}}), &mut Vec::new()).unwrap();
-        // The notification must not double-settle or overwrite the outcome.
         p.frame(json!({"type":"system","subtype":"task_notification","task_id":"test","status":"failed","summary":"1 test failed"}), &mut Vec::new()).unwrap();
         assert_eq!(p.activities.claude_settled.len(), 1);
         let settled = &p.activities.claude_settled[0];
@@ -1319,7 +1266,6 @@ mod tests {
     fn claude_settled_ring_survives_the_done_gate_and_caps_at_twenty() {
         let mut p = protocol(Kind::Claude);
         p.frame(json!({"type":"system","subtype":"task_started","task_id":"dev","description":"Dev server","task_type":"local_bash","is_backgrounded":true}), &mut Vec::new()).unwrap();
-        // Before the result, so no resume-grace window holds the gate open.
         p.frame(json!({"type":"system","subtype":"task_notification","task_id":"dev","status":"completed","summary":"done"}), &mut Vec::new()).unwrap();
         p.frame(
             json!({"type":"result","result":"Started it."}),
@@ -1327,17 +1273,14 @@ mod tests {
         )
         .unwrap();
         let events = p.lifecycle_tick(Instant::now(), &mut Vec::new()).unwrap();
-        // The done-gate still fires: the ring never holds the turn open.
         assert!(p.done);
         assert!(events.iter().any(|event| matches!(event, Event::Done)));
         assert_eq!(p.activities.claude_settled.len(), 1);
-        // History stays published after the turn ended, without repeats.
         let again = p.lifecycle_tick(Instant::now(), &mut Vec::new()).unwrap();
         assert!(!again
             .iter()
             .any(|event| matches!(event, Event::Background(_))));
         assert_eq!(p.activities.published.len(), 1);
-        // The ring caps at twenty, newest first.
         for ix in 0..25 {
             let id = format!("task-{ix}");
             p.frame(json!({"type":"system","subtype":"task_started","task_id":id,"description":"Run","task_type":"local_bash"}), &mut Vec::new()).unwrap();

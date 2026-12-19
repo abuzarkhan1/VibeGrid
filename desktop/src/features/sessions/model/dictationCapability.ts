@@ -25,7 +25,6 @@ type SpeechRecognitionGlobal = typeof globalThis & {
   webkitSpeechRecognition?: unknown;
 };
 
-/** Native dictation is a macOS contract; other platforms need a real browser API. */
 export function detectDictationCapability(
   input: DictationCapabilityInput = {},
 ): DictationCapability {

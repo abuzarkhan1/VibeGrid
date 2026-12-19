@@ -47,8 +47,8 @@ it("doesn't send on the Enter that picks an IME candidate", async () => {
       setValue.call(field, "你好");
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    // WebKit ends the composition before keydown, so the Enter that picks a
-    // candidate arrives with isComposing false and keyCode 229.
+    // EXTERNAL(WebKit): WebKit ends IME composition before dispatching keydown, so the Enter
+    // confirming a candidate arrives with isComposing false and keyCode 229.
     pressEnter(field, 229);
     expect(onSubmit).not.toHaveBeenCalled();
     pressEnter(field, 13);

@@ -2,12 +2,10 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { loadToolDetail } from "../data/sessionStore";
 import type { Block } from "../model/session";
 
-/** The saved session that rows in this transcript fetch omitted output from. */
 export const ToolDetailSession = createContext<string | undefined>(undefined);
 
 const OUTPUT_UNAVAILABLE = "Output is no longer available.";
 
-/** Synthetic subagent-step rows read their output from the parent block. */
 const stepOwners = new WeakMap<Block, { blockId: string; stepId: string }>();
 
 export function ownStepBlock(block: Block, blockId: string, stepId: string) {
@@ -16,17 +14,11 @@ export function ownStepBlock(block: Block, blockId: string, stepId: string) {
 }
 
 export type ToolDetail = {
-  /** Inline or fetched output; undefined while a fetch is pending. */
   detail?: string;
-  /** Output exists in storage, so the row can expand before it is fetched. */
   omitted: boolean;
   pending: boolean;
 };
 
-/**
- * A tool row's output. Loaded transcripts leave large output in storage
- * (`detailOmitted`), and the row fetches it only once it is opened.
- */
 export function useToolDetail(block: Block, open: boolean): ToolDetail {
   const sessionId = useContext(ToolDetailSession);
   const inline = block.tool?.detail;

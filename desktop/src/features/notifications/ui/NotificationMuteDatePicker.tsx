@@ -15,7 +15,6 @@ type Props = {
   onCancel: () => void;
 };
 
-/** Custom timing is a complete step, separate from the duration presets. */
 export function NotificationMuteDatePicker({
   projectIds,
   onChanged,

@@ -1,11 +1,3 @@
-//! Discover existing Claude Code and Codex conversations so they can be imported
-//! into VibeGrid as resumable sessions. Layout knowledge lives here once; both the
-//! desktop host and the native app call these functions instead of re-parsing.
-//!
-//! Claude keeps `projects/<encoded-cwd>/<uuid>.jsonl`; Codex records thread
-//! metadata in its highest-version `state_*.sqlite`. Subagent and sidechain
-//! transcripts are never offered as ordinary conversations.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -15,8 +7,6 @@ use serde_json::Value;
 use crate::tool::{ToolCall, ToolState};
 use crate::transcript::{Row, Transcript};
 
-/// A provider conversation offered for import. `provider_id` is the resume id the
-/// provider CLI reads from its own transcript on disk.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportSession {
@@ -24,13 +14,11 @@ pub struct ImportSession {
     pub provider_id: String,
     pub title: String,
     pub cwd: String,
-    /// Unix milliseconds; zero when the source records no time.
     pub created_at: u64,
     pub updated_at: u64,
     pub archived: bool,
 }
 
-/// Bound the metadata scan so a huge transcript cannot stall discovery.
 const MAX_METADATA_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 const TITLE_CHARS: usize = 80;
@@ -50,8 +38,8 @@ pub fn discover_claude(home: &Path) -> Result<Vec<ImportSession>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),
     };
-    // The same session id can appear under several project directories after a
-    // cwd change; the newest file is the one the provider would resume.
+    // EXTERNAL(Claude CLI): Claude Code can store the same session ID under multiple project
+    // directories after a working-directory change and resumes the newest file.
     let mut newest: HashMap<String, (PathBuf, u64)> = HashMap::new();
     for project in entries.flatten() {
         let path = project.path();
@@ -156,8 +144,6 @@ fn claude_metadata(path: &Path) -> Option<ClaudeMeta> {
     })
 }
 
-/// Visit parsed JSONL records from the head of a file until `visit` returns false
-/// or the byte budget is exhausted. Oversized and malformed lines are skipped.
 fn scan_jsonl_head(path: &Path, max_bytes: u64, mut visit: impl FnMut(&Value) -> bool) {
     use std::io::BufRead;
     let Ok(file) = std::fs::File::open(path) else {
@@ -184,13 +170,10 @@ fn scan_jsonl_head(path: &Path, max_bytes: u64, mut visit: impl FnMut(&Value) ->
     }
 }
 
-/// Concatenate the text blocks of a Claude message content (string or array).
 fn message_text(message: &Value) -> Option<String> {
     join_text(message.get("content")?)
 }
 
-/// Join a content value's text: a plain string, or an array of text blocks
-/// (Claude `text`, Codex `input_text`/`output_text`, reasoning `summary_text`).
 fn join_text(content: &Value) -> Option<String> {
     if let Some(text) = content.as_str() {
         return if text.is_empty() {
@@ -435,9 +418,7 @@ fn is_internal_codex_thread(row: &CodexRow, children: &HashSet<String>) -> bool 
 
 pub struct ParsedImport {
     pub transcript: Transcript,
-    /// Base64 image blocks carried into attachment manifests.
     pub images: usize,
-    /// Image or attachment blocks the provider stored in a form we cannot carry.
     pub skipped_attachments: usize,
 }
 
@@ -445,9 +426,6 @@ pub fn parse_transcript(provider: &str, path: &Path) -> Result<Transcript, Strin
     Ok(parse_transcript_with_attachments(provider, path)?.transcript)
 }
 
-/// Parse a provider transcript, carrying base64 image blocks into attachment
-/// manifests beside their user message. Remote sources and non-image
-/// attachments are skipped and counted instead of silently dropped.
 pub fn parse_transcript_with_attachments(
     provider: &str,
     path: &Path,
@@ -459,8 +437,6 @@ pub fn parse_transcript_with_attachments(
     }
 }
 
-/// One honest line for a finished import; `None` when nothing was left out.
-/// The desktop and native surfaces both show this wording verbatim.
 pub fn attachment_notice(images: usize, skipped: usize) -> Option<String> {
     if skipped == 0 {
         return None;
@@ -477,9 +453,6 @@ pub fn attachment_notice(images: usize, skipped: usize) -> Option<String> {
     })
 }
 
-/// Locate the on-disk transcript a provider would resume for `id`. Claude keeps
-/// the newest `projects/<cwd>/<id>.jsonl`; Codex keeps a rollout under `sessions`
-/// or `archived_sessions`, optionally zstd-compressed.
 pub fn transcript_path(provider: &str, home: &Path, id: &str) -> Result<PathBuf, String> {
     match provider {
         "claude" => claude_transcript_path(home, id),
@@ -577,8 +550,9 @@ fn parse_codex_transcript(path: &Path) -> Result<ParsedImport, String> {
     let mut tools: HashMap<String, usize> = HashMap::new();
     let mut stats = ImageStats::default();
     for_each_record(path, |entry| {
-        // `event_msg` records echo the same turns as `response_item`; reading both
-        // would duplicate every message, so only the canonical items are parsed.
+        // EXTERNAL(Codex CLI): Codex rollout logs emit `event_msg` records that echo the same
+        // turns as `response_item`, so only `response_item` should be parsed to avoid
+        // duplicating messages.
         if entry.get("type").and_then(Value::as_str) != Some("response_item") {
             return;
         }
@@ -653,9 +627,6 @@ struct ImageStats {
     skipped: usize,
 }
 
-/// Read one image block into an attachment entry. Providers store pasted images
-/// as base64 blocks (Claude `image`, Codex `input_image`); remote URLs and
-/// documents cannot travel into the session, so they count as skipped.
 fn image_attachment(block: &Value, id: usize) -> Option<Value> {
     let (mime, data) = match block.get("type").and_then(Value::as_str)? {
         "image" => {
@@ -693,14 +664,10 @@ fn image_attachment(block: &Value, id: usize) -> Option<Value> {
     }))
 }
 
-/// Approximate decoded byte length of a base64 payload, for the stored size.
 fn decoded_len(data: &str) -> usize {
     data.trim_end_matches('=').len() * 3 / 4
 }
 
-/// Walk a message's content in order, emitting text, reasoning and tool rows.
-/// Consecutive text blocks join into one row; a tool or thinking block flushes
-/// the pending text first so row order matches the source.
 fn emit_content(
     transcript: &mut Transcript,
     tools: &mut HashMap<String, usize>,
@@ -785,7 +752,6 @@ fn emit_content(
         .any(|row| row.role == "user");
     let ends_user = transcript.rows.last().is_some_and(|row| row.role == "user");
     if !(has_own_user_row && ends_user) {
-        // An image-only prompt still needs a user block to own its attachments.
         let ix = transcript.begin("user");
         transcript.rows[ix].sent_at = sent_at;
     }
@@ -809,7 +775,6 @@ fn push_text(transcript: &mut Transcript, role: &str, text: &str, sent_at: Optio
     }
     let ix = transcript.begin(role);
     transcript.append(text);
-    // Imported history keeps its original send time, never today's clock.
     transcript.rows[ix].sent_at = sent_at;
 }
 
@@ -834,8 +799,6 @@ fn update_tool(transcript: &mut Transcript, ix: usize, output: &str, failed: boo
     transcript.rows[ix].text = serde_json::to_string(&call).unwrap_or_default();
 }
 
-/// Stream every JSON object record from a JSONL file, transparently decoding
-/// `.zst` rollouts. Oversized and malformed lines are skipped.
 fn for_each_record(path: &Path, mut visit: impl FnMut(&Value)) {
     use std::io::BufRead;
     let Ok(file) = std::fs::File::open(path) else {
@@ -1026,7 +989,6 @@ mod tests {
                 serde_json::json!({"type":"user","cwd":"/new","timestamp":"2026-10-09T10:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"New"}]}}),
             ],
         );
-        // Force the newer project's file to have the later mtime.
         let newer = fixture
             .home()
             .join("projects")

@@ -1,9 +1,3 @@
-//! User element annotations over the browser pane. The picker overlay lives in
-//! `annotation_script.js`, injected through eval; the pane chrome drives it —
-//! start, poll `collect` while annotate mode is on, stop. Nothing here trusts
-//! the page: annotations are data for the next chat message, quoted as one
-//! untrusted block.
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
@@ -14,20 +8,10 @@ use super::webviews::BrowserWebviews;
 const BOOTSTRAP: &str = include_str!("annotation_script.js");
 const CALL_TIMEOUT: Duration = Duration::from_secs(8);
 
-// Threat-model note: unlike VibeGrid's Electron preload (isolated world plus an
-// ephemeral token), this picker is eval-injected into the page and exposes
-// `window.__vibeAnnotations`. A hostile page can replace `collect` and feed
-// fabricated annotations into the prompt. That risk is accepted by design:
-// everything except the user's own comment is rendered as untrusted data in
-// the `<browser_annotations>` block, so fabrication degrades to prompt noise,
-// not authority.
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserAnnotation {
     pub id: String,
-    /// Page pathname when the element was picked — never the full URL, so
-    /// query strings (tokens, filters, cart state) cannot leak into the chat.
     pub url_path: String,
     pub selector: String,
     pub tag: String,
@@ -68,13 +52,9 @@ fn inject(app: &AppHandle, pane: &str, script: &str) -> Result<(), String> {
 
 const ANNOTATIONS_API: &str = "window.__vibeAnnotations";
 
-/// Turn annotate mode on for the session's pane. Idempotent; a navigation
-/// re-installs the picker through `collect`.
-///
-/// Commands run on the main thread, and the answer to a script would be
-/// delivered through that same thread's run loop — waiting for it here would
-/// deadlock until timeout. Nothing reads these results, so inject without a
-/// callback.
+// EXTERNAL(Tauri): Synchronous #[tauri::command] handlers execute on the main thread run loop
+// that also delivers webview eval callbacks, so awaiting a script result inside them would
+// deadlock.
 #[tauri::command]
 pub fn browser_annotate_start(app: AppHandle, session_id: String) -> Result<(), String> {
     let pane = resolve_pane(&app, &session_id)?;
@@ -86,14 +66,10 @@ pub fn browser_annotate_start(app: AppHandle, session_id: String) -> Result<(), 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotateCollectInput {
-    /// Markers the chrome already knows, projected back into the (possibly new)
-    /// document so committed picks stay visible across navigations.
     #[serde(default)]
     markers: Option<Value>,
 }
 
-/// Poll the page buffer once. Re-installs the picker after a navigation, so the
-/// chrome can call this on an interval while annotate mode is on.
 #[tauri::command]
 pub async fn browser_annotate_collect(
     app: AppHandle,
@@ -107,7 +83,6 @@ pub async fn browser_annotate_collect(
         &format!("{ANNOTATIONS_API} ? {ANNOTATIONS_API}.collect() : null;"),
     )?;
     let body = if raw.is_null() {
-        // Fresh document: install, restart the overlay, then collect again.
         inject(&app, &pane, BOOTSTRAP)?;
         eval_on(&app, &pane, &format!("{ANNOTATIONS_API}.start();"))?;
         eval_on(&app, &pane, &format!("{ANNOTATIONS_API}.collect();"))?
@@ -146,8 +121,6 @@ pub async fn browser_annotate_collect(
     })
 }
 
-/// Turn annotate mode off and drop the overlay. Same rule as `start`: the
-/// result is unused, so never block the main thread on the page's answer.
 #[tauri::command]
 pub fn browser_annotate_stop(app: AppHandle, session_id: String) -> Result<(), String> {
     let pane = resolve_pane(&app, &session_id)?;

@@ -43,7 +43,6 @@ export function TranscriptFind({
   );
   const matches = useMemo(() => {
     if (!onSearch) return localMatches;
-    // Search the archive once per query; streamed blocks keep matching locally.
     const liveIds = new Set(blocks.map((block) => block.id));
     const localIds = new Set(localMatches);
     return [

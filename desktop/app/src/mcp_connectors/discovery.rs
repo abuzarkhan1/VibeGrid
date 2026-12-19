@@ -1,8 +1,3 @@
-//! Connect-time discovery: probe a URL with an anonymous `initialize`, then
-//! follow its 401 challenge through RFC 9728 (protected resource) and RFC 8414
-//! (authorization server) documents to the endpoints the host needs before it
-//! can open a sign-in.
-
 use serde_json::{json, Value};
 use url::Url;
 
@@ -14,9 +9,7 @@ use super::proxy::{
 use super::rpc;
 
 pub enum ProbeOutcome {
-    /// The server answered a real MCP initialize without asking for a token.
     Open,
-    /// The server wants a bearer token; the challenge names where to look.
     Oauth {
         resource_metadata_url: Option<String>,
         scope: Option<String>,
@@ -45,8 +38,6 @@ fn initialize_request(url: &str, client_version: &str, display_name: &str) -> Pr
     }
 }
 
-/// Sends an anonymous `initialize` (id 0) and reads the server's answer. A
-/// website, login page or broken JSON-RPC must not read as a working server.
 pub fn probe(
     transport: &dyn HttpTransport,
     url: &str,
@@ -117,7 +108,8 @@ fn is_initialize_answer(body: &ProxyBody) -> bool {
         })
 }
 
-/// The RFC 9728 well-known URL: the suffix goes between origin and path.
+// EXTERNAL(RFC 9728): RFC 9728 protected-resource metadata URLs insert the well-known suffix
+// between the origin and the resource path rather than appending to the path.
 pub fn well_known_protected_resource(url: &str) -> Result<String, String> {
     let mut parsed = Url::parse(url).map_err(|_| "The server address is invalid.".to_string())?;
     let path = parsed.path().trim_end_matches('/').to_string();
@@ -129,7 +121,6 @@ pub fn well_known_protected_resource(url: &str) -> Result<String, String> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SignInDiscovery {
-    /// The canonical resource the token will be bound to (RFC 8707).
     pub resource: String,
     pub authorization: AsMetadata,
     pub scope: Option<String>,
@@ -141,7 +132,6 @@ pub enum Discovery {
     SignIn(SignInDiscovery),
 }
 
-/// Probe, then walk the metadata documents. Errors are user-facing copy.
 pub fn discover(
     transport: &dyn HttpTransport,
     url: &str,
@@ -563,8 +553,6 @@ mod tests {
 
     #[test]
     fn a_server_name_is_never_taken_from_the_document() {
-        // The stored label comes from the catalog, not from `serverInfo.name`;
-        // the exhaustive destructure pins that these are the only fields.
         let http = discovery_http("read");
         let Discovery::SignIn(sign_in) = discover(&http, MCP_URL, "1.0.0", "Acme").unwrap() else {
             panic!("expected sign-in details");

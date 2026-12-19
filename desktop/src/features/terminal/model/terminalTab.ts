@@ -4,7 +4,6 @@ import type { FilePaneTab } from "../../workspace/model/layout";
 export type TerminalMetaPatch = {
   title?: string;
   cwd?: string;
-  /** `null` clears a running command; omit to leave it unchanged. */
   foreground?: string | null;
 };
 
@@ -15,19 +14,16 @@ export type RunningTerminal = {
   label: string;
 };
 
-/** Default tab label from the working directory. */
 export function defaultTerminalTitle(cwd: string): string {
   const name = basename(cwd);
   if (!name || name === "/") return "Terminal";
   return name;
 }
 
-/** Tab label: dynamic title (process or directory) stored on `path`. */
 export function terminalTabLabel(file: FilePaneTab): string {
   return file.path?.trim() || defaultTerminalTitle(file.cwd);
 }
 
-/** Apply a live PTY title / cwd / foreground patch. */
 export function applyTerminalMeta(
   file: FilePaneTab,
   patch: TerminalMetaPatch,
@@ -54,7 +50,6 @@ export function applyTerminalMeta(
   };
 }
 
-/** Terminals whose foreground process is not the shell. */
 export function listRunningTerminals(
   files: Iterable<FilePaneTab>,
 ): RunningTerminal[] {
@@ -72,7 +67,6 @@ export function listRunningTerminals(
   return running;
 }
 
-/** Status-bar chip copy: `vite`, or `vite · jest`, or `vite ×2`. */
 export function runningTerminalChipLabel(terminals: RunningTerminal[]): string {
   if (terminals.length === 0) return "";
   const counts = new Map<string, number>();
@@ -100,7 +94,6 @@ function decodeOscPath(raw: string): string {
   }
 }
 
-/** Scan PTY output for OSC 7 cwd reports from shell integration. */
 export function scanOscCwd(
   chunk: string,
   buffer: string,
@@ -119,15 +112,6 @@ export function scanOscCwd(
   return { cwd, rest };
 }
 
-/**
- * Working directory for a terminal opened by the general New Terminal
- * commands.
- *
- * A session working in a worktree opens terminals in that worktree, even when
- * the focused pane is a file or terminal from another checkout. Without a
- * worktree, the focused pane's directory wins, then the session's, then
- * `fallback`.
- */
 export function newTerminalCwd({
   activeFile,
   session,

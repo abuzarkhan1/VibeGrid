@@ -1,4 +1,5 @@
 import { lazySurface } from "../shared/ui/lazySurface";
+import { CANVAS_INCLUDED } from "../features/canvas/model/canvasFeature";
 
 export const SearchView = lazySurface(
   async () => {
@@ -60,10 +61,28 @@ export const BoardView = lazySurface(
   },
   { suspense: false },
 );
-export const CanvasView = lazySurface(
+type CanvasViewProps = Parameters<
+  (typeof import("../features/canvas/ui/CanvasLibraryView"))["CanvasView"]
+>[0];
+
+export const CanvasView = lazySurface<CanvasViewProps>(
   async () => {
-    const module = await import("../features/canvas/ui/CanvasLibraryView");
-    return { default: module.CanvasView };
+    if (CANVAS_INCLUDED) {
+      const module = await import("../features/canvas/ui/CanvasLibraryView");
+      return { default: module.CanvasView };
+    }
+    return { default: () => null };
+  },
+  { suspense: false },
+);
+
+export const CanvasRuntime = lazySurface(
+  async () => {
+    if (CANVAS_INCLUDED) {
+      const module = await import("../features/canvas/model/canvasRuntime");
+      return { default: module.CanvasRuntime };
+    }
+    return { default: () => null };
   },
   { suspense: false },
 );
@@ -75,6 +94,4 @@ export const UsageView = lazySurface(
   { suspense: false },
 );
 
-/** Stable empty tab list for the title bar while a Mono is in full view. */
 export const NO_TITLE_TABS: [] = [];
-

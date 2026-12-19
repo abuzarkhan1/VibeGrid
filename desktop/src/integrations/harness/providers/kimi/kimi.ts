@@ -8,7 +8,8 @@ const harness = createAcpHarness({
   label: "Kimi",
   authHelp: "Run `kimi` in Terminal, then enter `/login` to sign in.",
   resolveBinary: resolveKimiBinary,
-  // Kimi answers background approvals after the prompt has already settled.
+  // EXTERNAL(Kimi CLI): Kimi can emit background permission approvals after the prompt turn has
+  // already settled.
   autoApproveOutsidePrompt: true,
   pendingRequestError: ({ approvals, questions }) =>
     approvals || questions
@@ -25,7 +26,6 @@ const harness = createAcpHarness({
   },
 });
 
-/** Live Kimi adapter. Spawns the installed `kimi acp` server. */
 export const sendKimiTurn = harness.sendTurn;
 export const steerKimiTurn = harness.steerTurn;
 export const respondKimiApproval = harness.respondApproval;

@@ -2,7 +2,6 @@ import { fuzzyMatch } from "../../../shared/lib/fuzzy";
 import { isMarkdownBlockquotePosition } from "../../sessions/model/quoteDraft";
 import type { Skill } from "./skills";
 
-// Keep picker helpers independent of skill discovery for the floating composer.
 export type SlashToken = {
   start: number;
   end: number;
@@ -59,7 +58,6 @@ function scopeRank(skill: Skill): number {
   return 2;
 }
 
-/** Slash token that contains `cursor`, if the user is typing `/skill`. */
 export function slashTokenAt(
   text: string,
   cursor: number,

@@ -5,13 +5,11 @@ import {
   type JsonRpcMessage,
 } from "./jsonRpc";
 import { browserMcpServer } from "../../../platform/tauri/browser";
-import { canvasMcpServer } from "../../../features/canvas/model/canvasApi";
+import { CANVAS_INCLUDED } from "../../../features/canvas/model/canvasFeature";
 import { loadCanvasEnabled } from "../../../features/settings/model/settings";
 
 export type { JsonRpcMessage };
 
-/** A stdio server in the shape `session/new`, `session/load` and
- * `session/resume` accept. */
 export type AcpMcpServer = {
   name: string;
   command: string;
@@ -19,11 +17,6 @@ export type AcpMcpServer = {
   env: { name: string; value: string }[];
 };
 
-/**
- * The VibeGrid browser server for one ACP session. The descriptor names the
- * rendezvous file instead of a bearer token, so it is safe to send to a
- * provider; without a bridge the session simply starts without it.
- */
 export async function acpBrowserServers(
   sessionId: string,
 ): Promise<AcpMcpServer[]> {
@@ -40,22 +33,24 @@ export async function acpBrowserServers(
       })),
     });
   } catch {
-    // The session starts without the browser when the bridge is down.
   }
-  if (loadCanvasEnabled()) {
-    try {
-      const server = await canvasMcpServer(sessionId);
-      servers.push({
-        name: server.name,
-        command: server.command,
-        args: server.args,
-        env: Object.entries(server.env).map(([name, value]) => ({
-          name,
-          value,
-        })),
-      });
-    } catch {
-      // The canvas tools fall back to the session environment CLI when absent.
+  if (CANVAS_INCLUDED) {
+    if (loadCanvasEnabled()) {
+      try {
+        const { canvasMcpServer } =
+          await import("../../../features/canvas/model/canvasApi");
+        const server = await canvasMcpServer(sessionId);
+        servers.push({
+          name: server.name,
+          command: server.command,
+          args: server.args,
+          env: Object.entries(server.env).map(([name, value]) => ({
+            name,
+            value,
+          })),
+        });
+      } catch {
+      }
     }
   }
   return servers;
@@ -70,7 +65,6 @@ export type AcpHandlers = {
   ) => void | Promise<void>;
 };
 
-/** ACP JSON-RPC client — thin wrapper preserving the Cursor numeric-id API. */
 export class AcpClient {
   private readonly rpc: JsonRpcClient;
 

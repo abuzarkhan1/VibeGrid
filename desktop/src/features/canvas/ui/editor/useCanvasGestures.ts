@@ -1,10 +1,3 @@
-// Pointer gesture controller for the Design Canvas viewport.
-//
-// All transient gesture state lives in a ref and paints through the DOM
-// (world transform, frame element styles, imperative gesture layer), so
-// pointer moves never call setState. Only committed operations (selection on
-// pointerdown, writes on pointerup) reach React.
-
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import {
   axisLockedDelta,
@@ -85,14 +78,12 @@ export interface CanvasGestureCallbacks {
   ): void;
   onLayerResize(frameId: string, layerId: string, width: number, height: number): void;
   onLayerRotate(frameId: string, layerId: string, rotation: number): void;
-  /** A flex padding or gap handle drag ended: the property and its px value. */
   onLayerSpacing?(
     frameId: string,
     layerId: string,
     property: string,
     value: number,
   ): void;
-  /** Double-click on a resize handle: fit or fill the layer along those axes. */
   onHandleDoubleClick?(
     frameId: string,
     layerId: string,
@@ -100,13 +91,9 @@ export interface CanvasGestureCallbacks {
     fill: boolean,
   ): void;
   onStartTextEdit(frameId: string, layerId: string, element: Element): void;
-  /** Comment tool click: `world` is the click point, `layerId` the hit layer. */
   onCommentPlace(frameId: string, world: CanvasPoint, layerId: string | null): void;
-  /** Comment tool click beside every frame (nothing placed). */
   onCommentMiss?(): void;
-  /** Read-only works place nothing with the Comment tool. */
   isReadOnly?(): boolean;
-  /** Layer under the pointer while no gesture runs (null when none). */
   onHoverLayer?(layerId: string | null): void;
 }
 
@@ -239,7 +226,6 @@ function hitLayer(
   const layerEl = hit?.closest?.("[data-vc-layer]") ?? null;
   const rawId = layerEl?.getAttribute("data-vc-layer") ?? null;
   if (!layerEl || !rawId) return null;
-  // An inline SVG is one leaf layer: a hit on one of its shapes selects the SVG.
   const layerId = resolveSelectionLayerId(tree, rawId);
   if (!layerId) return null;
   const element =
@@ -284,7 +270,6 @@ export function useCanvasGestures({
     callbacksRef.current.onHoverLayer?.(layerId);
   };
 
-  /** Marks the viewport while a gesture drags so chrome can fade out. */
   const setDraggingChrome = (dragging: boolean) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -300,7 +285,6 @@ export function useCanvasGestures({
         viewport.releasePointerCapture(pointerId);
       }
     } catch {
-      // Pointer capture may already be gone.
     }
   };
 
@@ -358,9 +342,6 @@ export function useCanvasGestures({
     const world = screenToWorld(camera, screen);
     const tool = cb.getTool();
     const target = event.target as Element | null;
-    // The inline text editor and its floating toolbar live inside the
-    // viewport; pointer events on them must not start canvas gestures or
-    // steal focus from the textarea (which would commit and close the edit).
     if (target?.closest?.("[data-canvas-text-toolbar], [data-canvas-text-editor]")) {
       return;
     }
@@ -379,7 +360,6 @@ export function useCanvasGestures({
       try {
         viewport.setPointerCapture(event.pointerId);
       } catch {
-        // ignore
       }
       return;
     }
@@ -388,7 +368,6 @@ export function useCanvasGestures({
     try {
       viewport.focus({ preventScroll: true });
     } catch {
-      // ignore
     }
 
     if (spacingEl) {
@@ -424,7 +403,6 @@ export function useCanvasGestures({
       try {
         viewport.setPointerCapture(event.pointerId);
       } catch {
-        // ignore
       }
       return;
     }
@@ -467,7 +445,6 @@ export function useCanvasGestures({
         try {
           viewport.setPointerCapture(event.pointerId);
         } catch {
-          // ignore
         }
         return;
       }
@@ -475,8 +452,6 @@ export function useCanvasGestures({
         const renderer = cb.rendererFor(frameId);
         const element = renderer?.elementForLayer(layerHandle);
         if (!renderer || !element) return;
-        // Double-click on a resize handle fits the layer on that axis, or
-        // fills its parent when Alt is held.
         const previous = lastHandlePressRef.current;
         if (
           cb.onHandleDoubleClick &&
@@ -523,8 +498,9 @@ export function useCanvasGestures({
           width: startScreenRect.width / camera.zoom,
           height: startScreenRect.height / camera.zoom,
         };
-        // A rotated element's bounding rect is its axis-aligned box; use the
-        // layout box centred on it so resize deltas start from the real size.
+        // EXTERNAL(Browser DOM): In the browser DOM, `getBoundingClientRect()` returns an
+        // axis-aligned bounding box for CSS-rotated elements, so resize gestures must read the
+        // unrotated layout box dimensions to compute accurate deltas.
         const layoutWidth = (element as HTMLElement).offsetWidth ?? 0;
         const layoutHeight = (element as HTMLElement).offsetHeight ?? 0;
         if (startRotation !== 0 && layoutWidth > 0 && layoutHeight > 0) {
@@ -555,7 +531,6 @@ export function useCanvasGestures({
         try {
           viewport.setPointerCapture(event.pointerId);
         } catch {
-          // ignore
         }
         return;
       }
@@ -577,7 +552,6 @@ export function useCanvasGestures({
         try {
           viewport.setPointerCapture(event.pointerId);
         } catch {
-          // ignore
         }
         return;
       }
@@ -599,7 +573,6 @@ export function useCanvasGestures({
       try {
         viewport.setPointerCapture(event.pointerId);
       } catch {
-        // ignore
       }
       return;
     }
@@ -646,7 +619,6 @@ export function useCanvasGestures({
       try {
         viewport.setPointerCapture(event.pointerId);
       } catch {
-        // ignore
       }
       return;
     }
@@ -687,7 +659,6 @@ export function useCanvasGestures({
       try {
         viewport.setPointerCapture(event.pointerId);
       } catch {
-        // ignore
       }
       return;
     }
@@ -717,7 +688,6 @@ export function useCanvasGestures({
     try {
       viewport.setPointerCapture(event.pointerId);
     } catch {
-      // ignore
     }
   };
 
@@ -726,7 +696,6 @@ export function useCanvasGestures({
     const viewport = viewportRef.current;
     if (!viewport) return;
     if (!drag) {
-      // Hover tracking only when no gesture runs, so drags never commit.
       const cb = callbacksRef.current;
       if (cb.getTool() !== "select") {
         reportHover(null);
@@ -882,7 +851,6 @@ export function useCanvasGestures({
           return;
         }
         drag.moved = true;
-        // Resize along the layer's own axes when it is rotated.
         if (drag.startRotation !== 0) {
           const local = rotatePointAround({ x: 0, y: 0 }, { x: dxWorld, y: dyWorld }, -drag.startRotation);
           dxWorld = local.x;
@@ -1094,7 +1062,9 @@ export function useCanvasGestures({
     cb.onStartTextEdit(frame.id, textLayerId, element);
   };
 
-  // Wheel zoom/pan is attached natively so `preventDefault` works.
+  // EXTERNAL(Browser DOM / React): Modern browsers and React attach `wheel` listeners as
+  // passive by default, causing `event.preventDefault()` to be ignored unless registered
+  // natively via `addEventListener` with `{ passive: false }`.
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;

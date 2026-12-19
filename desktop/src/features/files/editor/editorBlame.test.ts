@@ -32,7 +32,6 @@ describe("blameLineNumbers", () => {
     const gutter = dom.querySelector(".cm-lineNumbers");
     expect(gutter).toBeTruthy();
 
-    // With no layout in happy-dom every coordinate maps to the first line.
     const event = new MouseEvent("mousedown", {
       bubbles: true,
       button: 0,

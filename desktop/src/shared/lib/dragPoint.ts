@@ -1,10 +1,7 @@
 import { IS_WIN } from "../../platform/tauri/platform";
 
-/**
- * Convert a Tauri drag-drop position to CSS pixels. The API types it as
- * PhysicalPosition, but only WebView2 on Windows reports physical pixels.
- * macOS (NSDraggingInfo) and GTK report logical points already.
- */
+// EXTERNAL(Tauri): Tauri types drag-drop coordinates as PhysicalPosition, but only WebView2 on
+// Windows reports physical pixels while macOS (NSDraggingInfo) and GTK report logical points.
 export function dragPointToClient(
   x: number,
   y: number,

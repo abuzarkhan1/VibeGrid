@@ -2,8 +2,6 @@ use super::{Session, Store};
 use rusqlite::OptionalExtension;
 
 impl Store {
-    /// Look up an existing Mono conversation independently of the sidebar.
-    /// Hidden sessions are valid conversations and must never be replaced.
     pub fn mono_session(&self, id: i64) -> Result<Option<Session>, String> {
         if !self.uses_vibegrid_schema() {
             return Ok(self
@@ -51,7 +49,6 @@ impl Store {
             .optional()
             .map_err(|e| e.to_string())
     }
-    /// Cheap freshness token; the blocks themselves are loaded only on change.
     pub fn mono_work_revision(&self, id: i64) -> Result<Option<(u64, u64, u64)>, String> {
         if !self.uses_vibegrid_schema() {
             return Ok(None);
@@ -88,7 +85,6 @@ impl Store {
             version.max(0) as u64,
         )))
     }
-    /// Read the exact note/artifact referenced by a card, including its HTML body.
     pub fn mono_document(&self, id: &str) -> Result<Option<crate::vibe::Document>, String> {
         self.read_mono_document(id, true)
     }
@@ -128,8 +124,6 @@ impl Store {
             .optional()
             .map_err(|e| e.to_string())
     }
-    /// Metadata comes from the saved conversation, in both indexed Mono history
-    /// and older sessions.blocks_json. No provider rollout is opened here.
     pub fn mono_work(&self, id: i64) -> Result<Option<crate::vibe::Work>, String> {
         if !self.uses_vibegrid_schema() {
             return Ok(None);
@@ -144,8 +138,6 @@ impl Store {
                     |r| r.get::<_, bool>(0),
                 )
                 .map_err(|e| e.to_string())?;
-        // Return only references and confirmed app receipts from SQLite. A Mono
-        // can have megabytes of prose/tools; none of that crosses this boundary.
         let source = if indexed {
             "SELECT block_json AS block,seq FROM mono_blocks WHERE session_id=?1"
         } else {
@@ -176,7 +168,6 @@ impl Store {
         let mut documents: Vec<crate::vibe::Document> = Vec::new();
         let mut launches = Vec::new();
         for block in &blocks {
-            // Native visuals published in the Mono's chat are its visual documents.
             if let Some(document) = crate::vibe::work::visual_document(block) {
                 if let Some(old) = documents.iter_mut().find(|d| d.id == document.id) {
                     *old = crate::vibe::Document {
@@ -219,7 +210,6 @@ impl Store {
         {
             for value in values {
                 let external = value["sessionId"].as_str().unwrap();
-                // Retain deleted references too: unavailable filtering needs them.
                 let session_id = self.shared_register(external)?;
                 if launches
                     .iter()

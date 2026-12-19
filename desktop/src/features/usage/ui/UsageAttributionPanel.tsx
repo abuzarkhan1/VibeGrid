@@ -199,7 +199,6 @@ export function UsageAttributionPanel({
                         {formatTokenCount(model.totals.total)}
                       </span>
                     </div>
-                    {/* Share Bar */}
                     <div className="h-1.5 w-full rounded-full bg-content/10 overflow-hidden">
                       <div
                         className="h-full rounded-full bg-accent/70"

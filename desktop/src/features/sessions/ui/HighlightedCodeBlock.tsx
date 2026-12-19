@@ -21,8 +21,6 @@ import {
 
 type Tokens = HighlightResult["tokens"][number];
 
-// Complete lines keep their token arrays while a fence grows. Memoizing here
-// avoids recreating thousands of token elements on every reveal frame.
 const HighlightedLine = memo(function HighlightedLine({
   tokens,
   numbered,
@@ -140,8 +138,6 @@ export function HighlightedCodeBlock({
       },
       (result) =>
         setHighlighted((previous) => {
-          // Structured cloning makes fresh arrays. Reuse complete, unchanged
-          // lines so streaming does not rebuild thousands of token elements.
           if (
             previous?.language === language &&
             source.startsWith(previous.source)
@@ -163,7 +159,6 @@ export function HighlightedCodeBlock({
       isIncomplete ? priority - 1 : priority,
     );
   }, [source, language, visible, isIncomplete]);
-  // New code is visible immediately, independently of tokenizer latency.
   const result = useMemo(() => {
     if (highlighted?.language !== language) return undefined;
     if (highlighted.source === source) return highlighted.result;

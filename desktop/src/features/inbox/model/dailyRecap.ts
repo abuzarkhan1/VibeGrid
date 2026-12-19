@@ -1,10 +1,3 @@
-// FILE: dailyRecap.ts
-// Purpose: The Inbox's day in a glance: a short digest of what the agents did today
-//          and compact tiles for the parts of it. A sentence or tile exists only
-//          when the ledger holds its data; nothing here estimates or invents numbers.
-// Layer: Inbox model (pure)
-// Exports: buildDailyRecap, recapWindows, and the recap types
-
 import type { ModelRow, TopRow, UsageTotals } from "../../usage/model/usageApi";
 import { formatTokens } from "../../sessions/model/contextUsage";
 import { formatExactTokens } from "../../usage/model/usageAnalytics";
@@ -19,7 +12,6 @@ import {
 
 export type RecapTone = "good" | "bad";
 
-/** A run of digest text; `strong` runs carry the facts. */
 export type RecapPart = {
   text: string;
   strong?: boolean;
@@ -54,29 +46,22 @@ export type DailyRecap = {
 
 export type RecapDayUsage = {
   totals: UsageTotals;
-  /** Top projects, already sorted by tokens. */
   projects: TopRow[];
-  /** Every model of the window, already sorted by tokens. */
   models: ModelRow[];
-  /** Chats that ran at least one turn. */
   chats: number;
-  /** Summed turn durations, the closest measure of agent time. */
   durationMs: number;
 };
 
 export type DailyRecapInput = {
   now: number;
   today: RecapDayUsage;
-  /** Yesterday's totals up to this same time of day. */
   yesterdaySoFar: UsageTotals | null;
   yesterday: { totals: UsageTotals; models: ModelRow[] } | null;
-  /** Latest provider snapshots; only provider-reported windows are drawn. */
   quota: ProviderRateLimits[];
 };
 
 const AGENT_TIME_MIN_MS = 60_000;
 
-/** Local-day bounds for the query windows: midnight today, and yesterday up to now. */
 export function recapWindows(now: Date): {
   todayFrom: number;
   yesterdayFrom: number;
@@ -121,7 +106,6 @@ function strong(value: string, tone?: RecapTone): RecapPart {
   return tone ? { text: value, strong: true, tone } : { text: value, strong: true };
 }
 
-/** "20% more" / "20% fewer" against yesterday; null when there is nothing to compare. */
 function changeAmount(
   today: number,
   yesterday: number | null | undefined,
@@ -136,7 +120,6 @@ function changeAmount(
     : { words: `${amount} ${fewer}`, tone: "bad" };
 }
 
-/** "45m" / "1h 30m"; whole minutes, hours folded. */
 export function formatWorkDuration(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 60) return `${minutes}m`;
@@ -328,8 +311,6 @@ function tightestQuota(
 ): { provider: string; window: RateLimitWindow } | null {
   let best: { provider: string; window: RateLimitWindow } | null = null;
   for (const limits of quota) {
-    // Windows only exist once a provider reported them; a failed refresh keeps
-    // the last report rather than blanking the tile.
     for (const window of [limits.session, limits.weekly, limits.monthly]) {
       if (!window) continue;
       if (window.resetsAt != null && window.resetsAt <= now) continue;
@@ -341,7 +322,6 @@ function tightestQuota(
   return best;
 }
 
-/** The day in two or three sentences over compact tiles; empty when nothing was logged. */
 export function buildDailyRecap(input: DailyRecapInput): DailyRecap {
   const sentences: RecapSentence[] = [];
   const sent = sentenceSent(input);

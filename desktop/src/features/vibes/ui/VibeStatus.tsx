@@ -2,15 +2,10 @@ import { VIBE_STATUS_LABEL, type VibeState } from "../model/vibe";
 
 type Props = {
   state: VibeState;
-  /** Project color, for the working dot. */
   color: string;
   className?: string;
 };
 
-/**
- * The Monos status line: a dot (accent when it needs you, the project color
- * pulsing while it works, grey at rest), the state, and what it is on.
- */
 export function VibeStatus({ state, color, className = "" }: Props) {
   const { status, activity } = state;
   const dot =

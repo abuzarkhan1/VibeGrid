@@ -5,7 +5,6 @@ export function queuedHead(session: Session): QueuedMessage | undefined {
   return session.queuedMessages?.[0];
 }
 
-/** Hold auto-dispatch only while the item about to send is being edited. */
 export function isEditingQueuedHead(session: Session): boolean {
   const head = queuedHead(session);
   return Boolean(head && session.editingQueuedMessageId === head.id);
@@ -29,11 +28,6 @@ export function dequeueQueuedMessage(
   };
 }
 
-/**
- * True when the idle session can send its queued head as a new turn.
- * Busy / paused / resuming / usage-limited / preparing-handoff /
- * editing-the-head all wait.
- */
 export function canDispatchQueuedHead(session: Session): boolean {
   if (session.busy) return false;
   if (session.worktreePreparing || session.worktreeRemoved) return false;
@@ -48,7 +42,6 @@ export function canDispatchQueuedHead(session: Session): boolean {
   return true;
 }
 
-/** Monos deliver one waiting follow-up at a time after the provider is ready. */
 export function canSteerQueuedHead(session: Session): boolean {
   const head = queuedHead(session);
   return (
@@ -72,14 +65,12 @@ export function canSteerQueuedHead(session: Session): boolean {
   );
 }
 
-/** Only a follow-up explicitly submitted as Steer may enter a running Mono turn. */
 export function canAutoSteerQueuedHead(session: Session): boolean {
   return (
     queuedHead(session)?.steerWhenReady === true && canSteerQueuedHead(session)
   );
 }
 
-/** Resolve a queued row for auto-dispatch (head, idle) or an explicit Steer. */
 export function queuedMessageForSubmit(
   session: Session,
   messageId: string,
@@ -96,7 +87,6 @@ export function queuedMessageForSubmit(
   return message;
 }
 
-/** Move a queued item by one position without mutating the session. */
 export function moveQueuedMessage(
   session: Session,
   id: string,
@@ -111,12 +101,10 @@ export function moveQueuedMessage(
   return { ...session, queuedMessages: messages };
 }
 
-/** True when a queued entry is user-authored and can be restored to the composer. */
 export function isRestorableQueuedMessage(message: QueuedMessage): boolean {
   return !message.monoSessionCompletion && !message.goalContinuation;
 }
 
-/** Last user-authored queued message eligible for Alt+Up restore. */
 export function lastRestorableQueuedMessage(
   messages: readonly QueuedMessage[] | undefined,
 ): QueuedMessage | undefined {
@@ -128,7 +116,6 @@ export function lastRestorableQueuedMessage(
   return undefined;
 }
 
-/** Merge restored queued text with any existing draft without losing user edits. */
 export function mergeRestoredQueuedText(
   queuedText: string,
   currentDraft: string,

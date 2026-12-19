@@ -1,6 +1,3 @@
-//! The VibeGrid integrated browser: native child webviews owned by Rust, a
-//! per-session pane registry, and a loopback bridge that harnesses drive.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -28,10 +25,6 @@ pub mod tools;
 pub mod webmcp;
 pub mod webviews;
 
-/// A project config this process merged a browser entry into. `created` means
-/// VibeGrid made the file, so teardown may remove it once the last session in
-/// that project is gone; a file the user already had keeps its settings,
-/// including the experimental todo flag this process enabled.
 #[derive(Clone, Debug)]
 pub struct ProjectConfig {
     pub path: std::path::PathBuf,
@@ -42,17 +35,9 @@ pub struct ProjectConfig {
 pub struct BrowserHost {
     inner: Mutex<Registry>,
     bridge: Mutex<Option<Bridge>>,
-    /// One mutex per pane id, so a click never interleaves with a snapshot.
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    /// Agent-note files this session's instruction block was written into, so
-    /// teardown removes exactly what registration added.
     instructions: Mutex<HashMap<String, std::path::PathBuf>>,
-    /// Project config files this process merged a browser server into, per
-    /// session, cleaned up the same way.
     configs: Mutex<HashMap<String, ProjectConfig>>,
-    /// Where the sidecar reads the bridge address and session tokens when a
-    /// provider starts an MCP server outside a wrapped child. Lives in the
-    /// app's data directory, never in a project.
     rendezvous: Mutex<Option<std::path::PathBuf>>,
 }
 
@@ -82,10 +67,6 @@ impl BrowserHost {
         }
     }
 
-    /// A session that is stopped or removed takes its panes and its bearer
-    /// token with it. The caller closes the native views first; this is the
-    /// control-plane half, so a token cannot outlive the session it was minted
-    /// for and keep driving a pane that is already gone.
     pub fn close_session(&self, session: &str) -> Result<Vec<String>, String> {
         let closed = self.with(|registry| registry.close_session(session))?;
         for pane in &closed {
@@ -97,8 +78,6 @@ impl BrowserHost {
         Ok(closed)
     }
 
-    /// Harness launch writes these into each child's environment. Kept beside
-    /// the bridge it describes so the token is never handed out separately.
     pub fn bridge_endpoint(&self) -> Option<String> {
         self.bridge
             .lock()
@@ -106,8 +85,6 @@ impl BrowserHost {
             .and_then(|bridge| bridge.as_ref().map(|bridge| bridge.endpoint().to_string()))
     }
 
-    /// Point the rendezvous writer at the app's data directory. Startup calls
-    /// this once; every token change republishes into that file.
     pub fn set_rendezvous(&self, path: std::path::PathBuf) -> Result<(), String> {
         let mut rendezvous = self
             .rendezvous
@@ -130,14 +107,12 @@ impl BrowserHost {
         }
     }
 
-    /// Quitting takes the published token file with it.
     pub fn clear_rendezvous(&self) {
         if let Some(path) = self.rendezvous_path() {
             let _ = std::fs::remove_file(path);
         }
     }
 
-    /// Mint or reuse the token a session's harness inherits.
     pub fn issue_token(&self, session: &str) -> Result<String, String> {
         let bridge = self.bridge.lock().map_err(|_| "Bridge unavailable")?;
         match bridge.as_ref() {
@@ -159,8 +134,6 @@ impl BrowserHost {
         }
     }
 
-    /// Mint a capability token for one connector sidecar. Unlike a browser
-    /// session token, this never enters the rendezvous file.
     pub fn register_connector(&self, id: &str) -> Result<(String, String), String> {
         let bridge = self.bridge.lock().map_err(|_| "Bridge unavailable")?;
         let bridge = bridge.as_ref().ok_or("Bridge is not running")?;
@@ -187,8 +160,6 @@ impl BrowserHost {
     }
 }
 
-/// Write the rendezvous snapshot atomically, readable only by this user. With
-/// no sessions left there is nothing to publish, so the file goes away.
 fn write_rendezvous(
     path: &std::path::Path,
     endpoint: &str,
@@ -239,12 +210,6 @@ fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     std::fs::write(path, text)
 }
 
-/// Best-effort discovery at spawn: an MCP-capable harness is registered through
-/// its own CLI inside this session's config directory, and every other harness
-/// — including a default account with no session directory — gets the
-/// instruction block in the notes file it already reads. Ephemeral children
-/// (probes, text views) are skipped by `mcp::register`. A failure is never
-/// fatal: both harness kinds can still reach the sidecar themselves.
 pub fn register_for_harness(
     app: &AppHandle,
     session: &str,
@@ -260,9 +225,6 @@ pub fn register_for_harness(
     }
 }
 
-/// Every harness child inherits the bridge URL, its own session id, and a token
-/// minted for that session. The token lives in the child's environment only —
-/// never in the pane's page — and the CLI/MCP sidecar is found beside the app.
 pub fn configure_child(app: &AppHandle, session: &str, cmd: &mut std::process::Command) {
     cmd.env_remove("VIBEGRID_BRIDGE_URL")
         .env_remove("VIBEGRID_SESSION_ID")
@@ -364,7 +326,6 @@ mod tests {
             .unwrap();
         host.with(|registry| registry.open("pane-b", Some("session-b"), "https://example.com/"))
             .unwrap();
-        // A pane lock left behind would be a slow leak on every session close.
         host.pane_lock("pane-a");
 
         let closed = host.close_session("session-a").unwrap();
@@ -375,7 +336,6 @@ mod tests {
             .unwrap());
         assert!(!host.locks.lock().unwrap().contains_key("pane-a"));
 
-        // The token this session's harness inherited is dead afterwards.
         let refused = ureq::post(&format!("{endpoint}/v1/tool"))
             .set("Authorization", &format!("Bearer {token}"))
             .set("Content-Type", "application/json")
@@ -403,8 +363,6 @@ mod tests {
         };
         assert_eq!(resolve(&macos), beside_app.canonicalize().ok());
 
-        // A resource layout resolves too, so the lookup is not tied to one
-        // packaging choice.
         let resources = root.join("Contents/Resources");
         std::fs::create_dir_all(&resources).unwrap();
         std::fs::write(resources.join("vibegrid-bridge"), b"x").unwrap();
@@ -422,8 +380,6 @@ mod tests {
         let root = std::env::temp_dir().join(format!("vibegrid-sidecar-{}", uuid::Uuid::new_v4()));
         let macos = root.join("target/debug/VibeGrid.app/Contents/MacOS");
         std::fs::create_dir_all(&macos).unwrap();
-        // `cargo build`/`tauri dev` leave the sidecar in the target directory,
-        // while the running executable sits inside the dev .app bundle.
         let staged = root.join("target/debug/vibegrid-bridge");
         std::fs::write(&staged, b"#!/bin/sh\n").unwrap();
 
@@ -566,7 +522,6 @@ mod tests {
         let env = descriptor["env"].as_object().unwrap();
         assert!(!env.contains_key("VIBEGRID_BRIDGE_TOKEN"));
         assert!(!env.contains_key("VIBEGRID_BRIDGE_URL"));
-        // The token itself only ever lives in the 0600 rendezvous file.
         assert!(read_json(&path)["sessions"]["session-a"].is_string());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -609,11 +564,9 @@ mod tests {
     }
 }
 
-/// Where the bundled sidecar can sit, relative to the running executable.
-/// `externalBin` places it beside the app binary — Contents/MacOS on macOS —
-/// and a resource bundle would place it in Contents/Resources instead.
-/// `tauri dev` runs the executable from inside a debug `.app`, while cargo
-/// leaves the sidecar in the target directory three levels up.
+// EXTERNAL(Tauri): Tauri's externalBin places sidecars under Contents/MacOS on macOS, whereas
+// tauri dev runs the binary from a debug .app bundle with Cargo artifacts three levels up in
+// target.
 fn sidecar_candidates(exe_dir: &std::path::Path, name: &str) -> Vec<std::path::PathBuf> {
     vec![
         exe_dir.join(name),
@@ -627,8 +580,6 @@ fn sidecar_binary() -> Option<std::path::PathBuf> {
     sidecar_binary_named("vibegrid-bridge")
 }
 
-/// Resolves any bundled sidecar by binary stem; `vibegrid-connector` ships
-/// beside the app the same way the browser sidecar does.
 pub(crate) fn sidecar_binary_named(stem: &str) -> Option<std::path::PathBuf> {
     let name = if cfg!(windows) {
         format!("{stem}.exe")
@@ -701,8 +652,6 @@ pub fn browser_close_session(
     host: State<'_, BrowserHost>,
     session_id: String,
 ) -> Result<Vec<String>, String> {
-    // The registry decides what the session owns; the native views go first so
-    // no page survives the bookkeeping.
     let owned = host.with(|registry| {
         registry
             .all()
@@ -867,7 +816,6 @@ pub struct SessionAccess {
     pub taken_over: bool,
 }
 
-/// What the pane chrome shows and what its popover toggles.
 #[tauri::command]
 pub fn browser_session_state(
     host: State<'_, BrowserHost>,
@@ -879,15 +827,11 @@ pub fn browser_session_state(
     })
 }
 
-/// The pane chrome's Page tools section: the page's registered tools, the
-/// consent switch and why the last list was trimmed.
 #[tauri::command]
 pub fn browser_page_tools(app: AppHandle, pane_id: String) -> Result<Value, String> {
     Ok(webmcp::page_tools(&app, &pane_id))
 }
 
-/// Explicit user consent for this pane and document. Enabling keeps the
-/// caller's origin; every page tool call is gated on it.
 #[tauri::command]
 pub fn browser_set_page_tools(
     app: AppHandle,
@@ -902,12 +846,6 @@ pub fn browser_set_page_tools(
     Ok(payload)
 }
 
-/// OpenCode v2 runs as a shared background service that `harness_spawn` never
-/// starts, so it never inherits a browser environment. The renderer registers
-/// the session here before creating its OpenCode session: this mints the
-/// token, publishes it to the rendezvous file, and merges the project MCP
-/// entry the service rereads on `opencode reload`. Tokens stay in the app's
-/// data directory; the project config names only the rendezvous file.
 #[tauri::command]
 pub fn browser_register_session(
     host: State<'_, BrowserHost>,
@@ -949,11 +887,6 @@ pub fn browser_register_session(
     )
 }
 
-/// The stdio MCP server an ACP provider starts for one session. ACP carries
-/// servers inside `session/new`, so this never writes a file: the entry names
-/// the rendezvous file and the session, and the token stays in the app's data
-/// directory. Missing the browser is not fatal — the caller starts the session
-/// without the server and the notes block still points at the sidecar.
 pub fn mcp_server_descriptor(
     host: &BrowserHost,
     session: &str,
@@ -977,8 +910,6 @@ pub fn mcp_server_descriptor(
     }))
 }
 
-/// Cursor and Antigravity accept MCP servers per ACP session, so the renderer
-/// asks for this descriptor when it creates, loads or resumes one.
 #[tauri::command]
 pub fn browser_mcp_server(
     host: State<'_, BrowserHost>,

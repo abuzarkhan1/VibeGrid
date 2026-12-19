@@ -22,7 +22,6 @@ type Props = {
   onExport: (format: ExportFormat) => void;
 };
 
-/** Data tab: what the local turn log holds, how it is maintained and shipped out. */
 export function UsageDataTab({
   dataSince,
   backfill,

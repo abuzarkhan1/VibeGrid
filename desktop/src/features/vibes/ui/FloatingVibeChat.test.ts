@@ -182,8 +182,6 @@ it("keeps one loading screen through initial lookup and roster updates until the
         initial = resolve;
       });
     if (command === "vibe_chat_ready") {
-      // Native presentation is requested after React commits the loader,
-      // without waiting on animation frames in a hidden webview.
       expect(
         container.querySelector("[data-floating-mono-loading]"),
       ).not.toBeNull();
@@ -314,7 +312,6 @@ it("reads a Mono's document in a sheet over the chat and slides it away", async 
     sheet?.querySelector('[role="dialog"]')?.getAttribute("aria-label"),
   ).toBe("Menu plan");
   expect(sheet?.textContent).toContain("Soup first.");
-  // Reading in place never asks the main window to take over.
   expect(native.invoke).not.toHaveBeenCalledWith(
     "vibe_chat_action",
     expect.anything(),

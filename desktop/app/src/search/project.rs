@@ -1,4 +1,3 @@
-//! Project content search ported from the Tauri search service.
 use crate::files::list_project_files_sync_cancellable;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -40,8 +39,6 @@ pub struct SearchResult {
     pub truncated: bool,
 }
 
-/// Byte ranges for the first highlighted match in each project-search preview.
-/// Compile once for the complete result set, away from the UI's paint path.
 pub fn preview_ranges(
     matches: &[SearchMatch],
     options: &SearchOptions,
@@ -138,8 +135,8 @@ fn git_grep_capped(
     args.push("-e".to_string());
     args.push(query.to_string());
 
-    // Terminate option parsing so an include glob starting with `-` is treated
-    // as a pathspec instead of a git grep flag.
+    // EXTERNAL(Git): `git grep` treats arguments starting with `-` as CLI options unless `--`
+    // precedes the pathspecs.
     args.push("--".to_string());
     args.extend(pathspecs(&options.include, &options.exclude));
 
@@ -156,8 +153,6 @@ fn git_grep_capped(
             None => return None,
         };
     if truncated {
-        // The cap can land inside a match record. Keep only complete lines so the
-        // parser never invents a match from a partial path, number, or preview.
         if let Some(line_end) = raw.iter().rposition(|byte| *byte == b'\n') {
             raw.truncate(line_end + 1);
         } else {

@@ -273,7 +273,6 @@ setInterval(() => {}, 1000);
       try {
         process.kill(descendant, "SIGKILL");
       } catch {
-        /* gone */
       }
     }
     rmSync(directory, { recursive: true, force: true });
@@ -319,7 +318,8 @@ setInterval(() => {}, 1000);
       },
       { timeout: 5_000 },
     );
-    // The guard's cwd keeps this directory locked on Windows until it exits.
+    // EXTERNAL(Windows): Windows holds an exclusive lock on a running process's working
+    // directory, preventing directory deletion until the child process exits.
     await vi.waitFor(() => expect(guardClosed).toBe(true), { timeout: 5_000 });
   } finally {
     guard.stdio[3]?.destroy();
@@ -329,7 +329,6 @@ setInterval(() => {}, 1000);
         try {
           process.kill(pid, "SIGKILL");
         } catch {
-          /* gone */
         }
     }
     await vi.waitFor(() => expect(guardClosed).toBe(true), { timeout: 5_000 });

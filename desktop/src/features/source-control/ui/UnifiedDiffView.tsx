@@ -67,7 +67,6 @@ type Props = {
   onStageFile?: (id: string) => void;
   onDiscardFile?: (id: string) => void;
   onStageHunk?: (id: string, pos: number) => void;
-  /** Enables gutter blame; `rev` is the tree the new line numbers describe. */
   blame?: { cwd: string; rev?: string };
 };
 type PendingJump = { kind: "file" | "hunk"; key: string };
@@ -256,7 +255,6 @@ export function UnifiedDiffView({
     setBlameTarget(null);
   }, [fileKey, isVisible]);
 
-  // Preserve deliberate folds when a file is staged, removed, or added.
   useLayoutEffect(() => {
     const previous = known.current;
     const ids = new Set(stableFiles.map((file) => file.id));
@@ -315,8 +313,6 @@ export function UnifiedDiffView({
       }
       return;
     }
-    // Padding changes from virtualization never become browser scroll anchors.
-    // Data changes above the reader are anchored to the actual source row.
     if (previous && previous !== document && previous.rows.length) {
       const top = currentViewport.current.top;
       const anchor = windowRows(previous.rows, top, top + 1, 0, previous).start;
@@ -533,8 +529,6 @@ export function UnifiedDiffView({
               }}
             >
               {sections.map((section) => {
-                // Preserve the file's full height for native sticky constraints;
-                // only its source rows inside the shared window are mounted.
                 const start = Math.max(section.start + 1, range.start);
                 const end = Math.max(start, Math.min(section.end, range.end));
                 return (

@@ -1,5 +1,3 @@
-/** Shared clarifying-question model for every harness that can ask the user. */
-
 export const CUSTOM_OPTION_ID = "__custom__";
 
 export type UserQuestionOption = {
@@ -21,7 +19,6 @@ export type UserQuestionPrompt = {
   requestId: number;
   title?: string;
   questions: UserQuestion[];
-  /** Deadline owned by the harness; interaction can disable automatic skipping. */
   autoResolveAt?: number;
 };
 
@@ -81,7 +78,6 @@ export function questionAnswersComplete(
   );
 }
 
-/** Skip every question → skipped. Any answered question → answered with those only. */
 export function buildQuestionReply(
   questions: UserQuestion[],
   answers: Record<string, string[]>,
@@ -217,7 +213,6 @@ function customAllowed(
   if (typeof rec.custom === "boolean") return rec.custom;
   if (typeof rec.allowCustom === "boolean") return rec.allowCustom;
   if (options.some(isOtherOption)) return true;
-  // Cursor-style options carry stable ids; Claude/OpenCode/Grok add Other in the UI.
   if (stringField(rec, "prompt") && !stringField(rec, "question")) return false;
   return true;
 }

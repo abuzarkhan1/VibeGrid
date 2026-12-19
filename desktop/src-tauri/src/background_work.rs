@@ -1,16 +1,15 @@
-//! Keep agent descendants and optional indexing below the interactive UI.
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use tokio::sync::Semaphore;
 
-/// Applied in the child before exec, so compiler/tool descendants inherit it.
-/// Best effort: an OS refusing a scheduling hint must not prevent a tool launch.
 pub(crate) fn configure_child(command: &mut Command, keep_responsive: bool) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         if keep_responsive {
-            // Only system calls here: the post-fork child must not allocate or lock.
+            // EXTERNAL(POSIX): Between fork and exec (pre_exec), POSIX only permits
+            // async-signal-safe syscalls because allocating or acquiring locks in a forked
+            // child can deadlock.
             unsafe {
                 command.pre_exec(|| {
                     let priority = libc::getpriority(libc::PRIO_PROCESS, 0).max(10);
@@ -25,8 +24,6 @@ pub(crate) fn configure_child(command: &mut Command, keep_responsive: bool) {
     let _ = (command, keep_responsive);
 }
 
-/// Acquire before entering the blocking pool, so queued reads don't occupy
-/// hundreds of threads. User mutations keep their existing independent path.
 pub(crate) async fn read<F, R>(work: F) -> Result<R, String>
 where
     F: FnOnce() -> R + Send + 'static,

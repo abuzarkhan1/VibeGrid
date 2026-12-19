@@ -4,7 +4,6 @@ import { groupMonoChatTurns } from "../../sessions/model/transcriptActivity";
 export type VibeActivitySelection = {
   sessionId: string;
   turnId: string;
-  /** Retain an archived turn after the viewer returns to the live window. */
   blocks: Block[];
 };
 

@@ -4,7 +4,6 @@ test.use({ viewport: { width: 1300, height: 900 } });
 
 test("app views open one at a time from the project rail", async ({ page }) => {
   test.setTimeout(60_000);
-  // The dock starts empty; this test needs the Explorer and Changes docked.
   await page.addInitScript(() => {
     localStorage.setItem(
       "vibegrid.sidebarTabOrder",
@@ -59,7 +58,6 @@ test("app views open one at a time from the project rail", async ({ page }) => {
     dock.getByRole("tab", { name: "Explorer", exact: true }),
   ).toBeVisible();
   await expect(dock.getByRole("tab", { name: /^Changes/ })).toBeVisible();
-  // Environment moved from the dock's tabs to the chrome cluster card.
   await expect(dock.getByRole("tab", { name: "Environment" })).toHaveCount(0);
   await expect(dock.getByRole("tab", { name: "Sessions" })).toHaveCount(0);
 
@@ -88,14 +86,12 @@ test("app views open one at a time from the project rail", async ({ page }) => {
     await expect(nav.locator("button.bg-selection")).toHaveCount(1);
   }
 
-  // Back leaves the view for the session behind it.
   await nav.getByRole("button", { name: /^Back/ }).click();
   await expect(visibleViews).toHaveCount(0);
   await expect(page.locator('[data-title-tab-active="true"]')).toContainText(
     "Session",
   );
 
-  // Search and Notes live on the compact rail rather than the expanded one.
   await nav
     .getByRole("button", { name: "Toggle Projects", exact: true })
     .click();

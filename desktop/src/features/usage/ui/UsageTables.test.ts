@@ -69,7 +69,6 @@ describe("ModelUsageTable", () => {
     expect(container.textContent).toContain("40%");
     expect(container.textContent).toContain("42.5");
     expect(container.textContent).toContain("$0.50");
-    // The provider icon conveys the provider once the column is gone.
     expect(container.querySelector("img, svg")).not.toBeNull();
     const reported = [...container.querySelectorAll("td")].find(
       (cell) => cell.textContent === "$0.50",

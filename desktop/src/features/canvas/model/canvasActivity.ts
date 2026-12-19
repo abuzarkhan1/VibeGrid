@@ -1,9 +1,3 @@
-// Ephemeral Design Canvas agent activity, fed by the
-// `vibegrid:canvas-activity` event stream: which frames show the "agent
-// working" outline, and what an agent last read, wrote, edited or deleted per
-// layer. Entries expire on their own, and an `ended` event drops that thread's
-// activity everywhere.
-
 import { useSyncExternalStore } from "react";
 import type { CanvasActivityEvent } from "./types";
 
@@ -17,18 +11,14 @@ export type CanvasFrameActivity = {
 export type CanvasLayerActivity = {
   threadId: string;
   kind: CanvasAgentActivityKind;
-  /** When this client received it (ms), so a reveal can start from the arrival. */
   at: number;
   expiresAt: number;
 };
 
-/** The `layers` key for activity on a frame as a whole (layer IDs are never empty). */
 export const FRAME_ACTIVITY_KEY = "";
 
 export interface CanvasActivityState {
-  /** Frames an agent wrote, edited or deleted in: the outline and label badge. */
   frames: Readonly<Record<string, Readonly<Record<string, CanvasFrameActivity>>>>;
-  /** Per page and frame, the latest activity of every kind (reads included) per layer. */
   layers: Readonly<
     Record<
       string,
@@ -170,7 +160,6 @@ function layerIdsByFrame(event: CanvasActivityEvent): Record<string, string[]> {
   return {};
 }
 
-/** Records one activity event from the canvas bridge. */
 export function recordCanvasActivity(event: CanvasActivityEvent): void {
   const now = Date.now();
   const ended = event.ended ? event.threadId : null;
@@ -203,7 +192,6 @@ export function recordCanvasActivity(event: CanvasActivityEvent): void {
         ? event.kind
         : "write";
     const pageFrames = { ...(frames[key] ?? {}) };
-    // Reads never light the outline; it stays what it always showed: writes.
     if (kind !== "read") {
       for (const frameId of frameIds)
         pageFrames[frameId] = { threadId: event.threadId, expiresAt };
@@ -227,8 +215,6 @@ export function recordCanvasActivity(event: CanvasActivityEvent): void {
     }
     if (Object.keys(pageLayers).length > 0) layers[key] = pageLayers;
   }
-  // A read that changes no outline keeps the frames object, so the canvas
-  // does not re-render when only layer reveals changed.
   const outlineUnchanged =
     previous.frames === frames ||
     (ended === null &&
@@ -242,7 +228,6 @@ export function recordCanvasActivity(event: CanvasActivityEvent): void {
   notify();
 }
 
-/** Clears all ephemeral activity (used by tests and when the bridge stops). */
 export function clearCanvasActivity(): void {
   if (expiryTimer !== undefined) clearTimeout(expiryTimer);
   expiryTimer = undefined;
@@ -250,7 +235,6 @@ export function clearCanvasActivity(): void {
   notify();
 }
 
-/** Subscribe a selector hook with a stable per-key cache. */
 const selectorCache = new WeakMap<
   object,
   Map<string, unknown>
@@ -286,7 +270,6 @@ function useSelected<T>(
 const EMPTY_FRAMES: ReadonlySet<string> = new Set();
 const EMPTY_LAYERS: Readonly<Record<string, CanvasLayerActivity>> = {};
 
-/** Frames an agent is working on, on one page. */
 export function useActiveAgentFrames(
   workId: string,
   pageId: string,
@@ -297,7 +280,6 @@ export function useActiveAgentFrames(
   });
 }
 
-/** Pages of a work where an agent is working (across all pages). */
 export function useActiveAgentPages(workId: string): ReadonlySet<string> {
   return useSelected(`pages:${workId}`, (snapshot) => {
     const prefix = `${workId}/`;
@@ -310,7 +292,6 @@ export function useActiveAgentPages(workId: string): ReadonlySet<string> {
   });
 }
 
-/** Whether any page of a work has an agent working. */
 export function useWorkAgentActive(workId: string): boolean {
   return useSelected(`work:${workId}`, (snapshot) => {
     const prefix = `${workId}/`;
@@ -320,7 +301,6 @@ export function useWorkAgentActive(workId: string): boolean {
   });
 }
 
-/** Per-layer activity for the open page and frame (reveals read this). */
 export function useFrameLayerActivity(
   workId: string,
   pageId: string,
@@ -332,7 +312,6 @@ export function useFrameLayerActivity(
   });
 }
 
-/** Whether one frame shows the agent outline. */
 export function useFrameAgentActive(
   workId: string,
   pageId: string,

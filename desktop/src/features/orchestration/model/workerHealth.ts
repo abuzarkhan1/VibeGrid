@@ -1,14 +1,6 @@
-// Programmatic worker-health ladder for orchestration workers. Pure rules,
-// independent of the lead model: a stuck worker is nudged, then interrupted and
-// re-dispatched, then flagged "needs you" once automatic recovery is exhausted.
-// Mirrors app/src/worker_health.rs; the clock is a parameter so
-// tests never sleep.
-
 export const HEALTH_INTERVAL_MS = 60_000;
 export const STUCK_RUNNING_QUIET_MS = 10 * 60_000;
 export const STUCK_WAITING_MS = 5 * 60_000;
-/** A tool call still in flight counts as activity; past this cap the ladder only
- * nudges and never interrupts the running tool. */
 export const TOOL_OVERTIME_MS = 45 * 60_000;
 export const NEVER_STARTED_MS = 3 * 60_000;
 export const DISCONNECT_GRACE_MS = 90_000;
@@ -33,8 +25,6 @@ export type RecoveryAction =
 export type Tone = "info" | "approval" | "error";
 export type MonitorNotice = { tone: Tone; marker: string; phrase: string };
 
-/** Normalized worker state the ladder reads; each surface builds it from its own
- * worker model. All times are epoch milliseconds. */
 export type WorkerObservation = {
   status: WorkerStatus;
   sessionPresent: boolean;
@@ -49,11 +39,8 @@ export type WorkerObservation = {
   now: number;
 };
 
-/** Why a running worker is stuck, or null when it is healthy or settled. */
 export function stuckVerdict(obs: WorkerObservation): StuckKind | null {
   if (obs.status !== "running") return null;
-  // A worker whose live session vanished is dead past the grace; a fresh
-  // dispatch can lag the provider listing by a few seconds.
   if (!obs.sessionPresent) {
     if (obs.dispatchedAt != null) {
       return obs.now - obs.dispatchedAt > DISCONNECT_GRACE_MS
@@ -78,9 +65,6 @@ export function stuckVerdict(obs: WorkerObservation): StuckKind | null {
   return quiet > STUCK_RUNNING_QUIET_MS ? "running-quiet" : null;
 }
 
-/** The ladder step for the current observation. Only running-quiet drives the
- * nudge → interrupt+re-dispatch → needs-you progression; tool overtime only
- * nudges. */
 export function recoveryAction(obs: WorkerObservation): RecoveryAction {
   const verdict = stuckVerdict(obs);
   if (verdict === "running-quiet") {
@@ -90,12 +74,10 @@ export function recoveryAction(obs: WorkerObservation): RecoveryAction {
       ? "interrupt-redispatch"
       : "none";
   }
-  // A running tool is never interrupted; nudge once per episode.
   if (verdict === "tool-overtime" && obs.nudgedAt == null) return "nudge";
   return "none";
 }
 
-/** The compact row for a stuck episode. */
 export function stuckNotice(kind: StuckKind): MonitorNotice {
   switch (kind) {
     case "never-started":
@@ -127,7 +109,6 @@ export function stuckNotice(kind: StuckKind): MonitorNotice {
   }
 }
 
-/** The compact row for a settled worker status, or null while it is still live. */
 export function settleNotice(status: string): MonitorNotice | null {
   switch (status) {
     case "completed":
@@ -145,7 +126,6 @@ export function settleNotice(status: string): MonitorNotice | null {
   }
 }
 
-/** A settled status stops monitoring; queued/running/cancelling do not. */
 export function isTerminalStatus(status: string): boolean {
   return (
     status === "completed" ||

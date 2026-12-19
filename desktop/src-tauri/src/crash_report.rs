@@ -1,9 +1,3 @@
-//! Native crash capture, crash-report consent and the signed remote policy.
-//!
-//! Frames are never sent as captured: every line is normalized first, so an
-//! address, a uuid, a user path or a number cannot identify anyone, and the
-//! panic message itself is never read. Sharing is opt-in through the crash
-//! consent flag, which is independent of analytics.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
@@ -53,8 +47,6 @@ pub struct CrashReport {
     pub stack: Vec<String>,
 }
 
-/// Collapses any run of digits to one marker, so a line number, an offset or a
-/// size never survives as itself while line-to-line shape is kept.
 fn replace_numbers(token: &str) -> String {
     let mut output = String::new();
     let mut in_number = false;
@@ -91,8 +83,6 @@ fn is_uuid(token: &str) -> bool {
         })
 }
 
-/// One frame, with whitespace collapsed, addresses, uuids and user paths
-/// replaced, digits masked and both lengths bounded.
 pub fn normalize_frame(frame: &str) -> String {
     fn flush(token: &mut String, output: &mut String) {
         if token.is_empty() {
@@ -143,8 +133,6 @@ pub fn normalize_frames(frames: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Groups the same bug across machines: the same normalized frames under the
-/// same category always produce the same fingerprint.
 pub fn fingerprint(frames: &[String], category: &str) -> String {
     let normalized = normalize_frames(frames);
     let body = format!(
@@ -170,8 +158,6 @@ fn crash_marker_path(app: &tauri::AppHandle) -> Option<PathBuf> {
         .map(|dir| dir.join(CRASH_MARKER))
 }
 
-/// True only when the user turned crash sharing on. It is a separate toggle
-/// from analytics, so enabling usage metrics never starts collecting crashes.
 pub fn crash_enabled(app: &tauri::AppHandle) -> bool {
     crate::telemetry::consent::crash_enabled(app)
 }
@@ -181,9 +167,6 @@ pub fn crash_report_enabled(app: tauri::AppHandle) -> bool {
     crash_enabled(&app)
 }
 
-/// Captures the backtrace of an uncaught panic, but only while crash sharing
-/// is on: consent is read again at panic time, so turning it off stops capture
-/// at once. The panic message and payload are never touched.
 pub fn install_crash_capture(app: &tauri::AppHandle) {
     let Ok(directory) = app.path().app_data_dir() else {
         return;
@@ -254,8 +237,6 @@ struct CrashEvent {
     os_version: String,
 }
 
-/// Hands the captured crash over exactly once: the marker is removed only after
-/// delivery succeeded, so a start while offline retries on the next launch.
 #[tauri::command]
 pub async fn crash_report_take(app: tauri::AppHandle) -> Result<Option<CrashReport>, String> {
     let Some(marker) = crash_marker_path(&app) else {
@@ -399,9 +380,6 @@ fn verify_policy(
     Ok((policy, format!("{:x}", Sha256::digest(&bytes))))
 }
 
-/// Stores the revision and the exact document atomically, under a file lock so
-/// two starts cannot interleave, and refuses any revision going backwards or a
-/// different document reusing a revision already recorded.
 fn record_policy(
     dir: &Path,
     policy: &RemotePolicy,
@@ -497,8 +475,6 @@ pub async fn remote_policy_fetch(app: tauri::AppHandle) -> Result<Option<RemoteP
     .map_err(|_| "Policy unavailable".to_string())?
 }
 
-/// The last verified policy. It is checked against its signature and expiry on
-/// every read, so a stored document that aged out stops applying on its own.
 #[tauri::command]
 pub fn remote_policy_status(app: tauri::AppHandle) -> Result<Option<RemotePolicy>, String> {
     let dir = policy_dir(&app)?;
@@ -521,9 +497,6 @@ pub fn remote_policy_status(app: tauri::AppHandle) -> Result<Option<RemotePolicy
     Ok(Some(policy))
 }
 
-/// A feature or provider is usable unless a current, signed policy disables it.
-/// A policy that cannot be verified never silently allows a disabled feature,
-/// and no endpoint in this build leaves every feature on.
 pub fn policy_allows(app: &tauri::AppHandle, feature: &str, provider: Option<&str>) -> bool {
     match remote_policy_status(app.clone()) {
         Ok(Some(policy)) => {
@@ -536,9 +509,6 @@ pub fn policy_allows(app: &tauri::AppHandle, feature: &str, provider: Option<&st
     }
 }
 
-/// Starts the periodic signed-policy refresh once at app setup. Every entry
-/// point also reads the last policy synchronously, so a feature opened during
-/// startup is evaluated before it is used.
 pub fn install_policy_fetcher(app: &tauri::AppHandle) {
     static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -554,8 +524,6 @@ pub fn install_policy_fetcher(app: &tauri::AppHandle) {
     });
 }
 
-/// A feature entry point: an explicitly allowed feature and provider, with the
-/// minimum-version check left to the release tool.
 pub fn require_policy(
     app: &tauri::AppHandle,
     feature: &str,
@@ -623,25 +591,20 @@ mod tests {
         assert_eq!(policy.revision, 1);
         assert!(policy.disabled_features.is_empty());
         assert!(policy.disabled_providers.is_empty());
-        // Expired, or issued further ahead than the allowed clock skew.
         assert!(verify_policy(&envelope, key, 91_000).is_err());
         assert!(verify_policy(&envelope, key, 699).is_err());
-        // The envelope revision must match the signed document's.
         let mismatched = PolicyEnvelope {
             payload: envelope.payload.clone(),
             signature: envelope.signature.clone(),
             revision: Some(2),
         };
         assert!(verify_policy(&mismatched, key, 2000).is_err());
-        // A changed payload no longer verifies.
         let tampered = PolicyEnvelope {
             payload: URL_SAFE_NO_PAD.encode(document.replace("0.17.0", "9.9.9")),
             signature: envelope.signature.clone(),
             revision: Some(1),
         };
         assert!(verify_policy(&tampered, key, 2000).is_err());
-        // Correctly signed but unknown switches, duplicates, a stale window or
-        // an unsupported version.
         for switched in [
             document.replace(
                 "\"disabledFeatures\":[]",
@@ -665,7 +628,6 @@ mod tests {
             };
             assert!(verify_policy(&signed, key, 2000).is_err());
         }
-        // Revisions move forward only, and one revision never swaps documents.
         let dir =
             std::env::temp_dir().join(format!("vibegrid-policy-test-{}", uuid::Uuid::new_v4()));
         record_policy(&dir, &policy, &hash, document).unwrap();

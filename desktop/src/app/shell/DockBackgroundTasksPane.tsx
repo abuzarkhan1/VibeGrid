@@ -1,11 +1,3 @@
-// FILE: DockBackgroundTasksPane.tsx
-// Purpose: Workspace-dock list of the active session's background tasks,
-//          opened from the Environment card's one-row summary. Running rows
-//          lead newest-first with Stop on hover; settled rows show how each
-//          one ended, capped behind "Show more". Two lines per task with a
-//          static terminal glyph — no spinners — and one shared minute clock.
-// Layer: App shell dock UI (A3)
-
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Square, Terminal, X } from "../../shared/ui/icons";
 import { formatRelativeAgo } from "../../shared/lib/relativeTime";
@@ -21,19 +13,15 @@ import type { Session } from "../../features/sessions/model/session";
 import { stopBackgroundTask } from "../../integrations/harness/providers/claude/claude";
 import { stopSessionBackgroundTask } from "../../features/sessions/model/backgroundTaskStop";
 
-/** Settled rows shown before "Show more"; running rows always render. */
 export const FINISHED_VISIBLE_LIMIT = 10;
-/** One clock for the whole pane, not a ticker per row. */
 export const TIME_REFRESH_INTERVAL_MS = 60_000;
 
 type Props = {
-  /** The active session as the shell last saw it; hidden panes retain it. */
   session: Session | undefined;
   visible: boolean;
   onClosePane?: () => void;
 };
 
-/** The literal shell command, compacted to its first non-empty line. */
 function literalCommand(task: BackgroundTaskInfo): string | null {
   if (!task.command) return null;
   const line = task.command
@@ -43,11 +31,6 @@ function literalCommand(task: BackgroundTaskInfo): string | null {
   return line || null;
 }
 
-/**
- * Describe-style status plus the elapsed clock. `describeBackgroundTaskStatus`
- * already folds elapsed into `finished`; failed/stopped rows get it appended,
- * and running rows read a live elapsed beside the label.
- */
 export function backgroundTaskStatusLine(
   task: BackgroundTaskInfo,
   now: number,
@@ -131,7 +114,6 @@ function BackgroundTaskRow({
             </span>
             {command && command !== title ? ` · ${command}` : null}
           </span>
-          {/* What the task last said, when the provider told us anything. */}
           {task.outputTail ? (
             <span
               data-background-task-tail
@@ -172,13 +154,11 @@ function Heading({ label, count }: { label: string; count: number }) {
 }
 
 export function DockBackgroundTasksPane({ session, visible, onClosePane }: Props) {
-  // Hidden panes keep their last render and read the latest snapshot on reveal.
   const live = useSessionSnapshot(session, visible);
   const tasks = normalizeBackgroundTasks(live?.backgroundTaskInfos);
   const hasTasks = tasks.length > 0;
   const [now, setNow] = useState(() => Date.now());
   const [showAll, setShowAll] = useState(false);
-  /** Why a Stop did not land; cleared by the next successful one. */
   const [stopError, setStopError] = useState<string | null>(null);
   const liveId = live?.id;
   const mounted = useRef(true);
@@ -188,13 +168,10 @@ export function DockBackgroundTasksPane({ session, visible, onClosePane }: Props
       mounted.current = false;
     };
   }, []);
-  // A refusal describes the session it happened in, so it must not follow the
-  // reader into a different conversation.
   useEffect(() => {
     setStopError(null);
   }, [liveId]);
 
-  // One interval for the whole pane; it pauses while hidden or empty.
   useEffect(() => {
     if (!visible || !hasTasks) return;
     setNow(Date.now());
@@ -205,7 +182,6 @@ export function DockBackgroundTasksPane({ session, visible, onClosePane }: Props
     return () => window.clearInterval(timer);
   }, [visible, hasTasks]);
 
-  // Newest first in both sections; ties keep the newer insertion ahead.
   const running = tasks
     .filter((task) => task.status === "running")
     .reverse()
@@ -220,12 +196,8 @@ export function DockBackgroundTasksPane({ session, visible, onClosePane }: Props
   const onStop =
     live != null
       ? (taskId: string) => {
-          // A remote session's task runs on its host, so the stop goes there;
-          // either way a refused stop says why instead of disappearing.
           void stopSessionBackgroundTask(live, taskId, stopBackgroundTask).then(
             (result) => {
-              // The pane may have closed (and its session changed) while the
-              // stop was in flight.
               if (!mounted.current) return;
               setStopError(
                 result.stopped ? null : (result.reason ?? "Stop failed"),

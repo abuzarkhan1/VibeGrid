@@ -56,7 +56,6 @@ it("uses an enabled provider while the configured default is hidden", () => {
     harness: "claude",
     model: defaultModelId("claude"),
   });
-  // Falling back must not overwrite the user's configured default.
   expect(loadLastModelChoice()).toEqual({
     harness: "codex",
     model: "codex:gpt-5.6-luna",

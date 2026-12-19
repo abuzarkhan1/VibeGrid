@@ -1,6 +1,3 @@
-/** Sequential fuzzy match — all query characters in order, with bonuses
- *  for consecutive runs, path separators, and camelCase boundaries. */
-
 export type FuzzyHit = {
   score: number;
   positions: number[];
@@ -59,7 +56,6 @@ function isUpper(ch: string): boolean {
   return ch >= "A" && ch <= "Z";
 }
 
-/** Prefer filename hits over directory-only hits. Positions index `relative`. */
 export function scorePath(
   query: string,
   relative: string,

@@ -254,7 +254,6 @@ describe("row normalization", () => {
       size: "1x",
       suffix: "",
     });
-    // Quality is dropped for formats that do not support it.
     expect(normalizeExportRow({ format: "png", quality: "high" }).row).toEqual({
       format: "png",
       size: "1x",
@@ -392,7 +391,6 @@ describe("files", () => {
       box("empty", 0, 0, 0),
       box("barely", 400, 90),
     ]).map((node) => node.id);
-    // "barely" overlaps the first row by 10%, under the 15% threshold.
     expect(order).toEqual(["left", "right", "barely", "below"]);
   });
 
@@ -418,7 +416,6 @@ describe("stored rows", () => {
     expect(custom[exportKeyForFrame("f1")]).toEqual([{ format: "png", size: "2x", suffix: "@2x" }]);
     const removed = setExportRowsForKey(custom, exportKeyForLayer("f1", "l1"), []);
     expect(removed[exportKeyForLayer("f1", "l1")]).toBeUndefined();
-    // Input rows are copied.
     const rows = [{ format: "png" as const }];
     const stored = setExportRowsForKey(undefined, "frame:x", rows);
     rows[0].format = "jpg" as never;

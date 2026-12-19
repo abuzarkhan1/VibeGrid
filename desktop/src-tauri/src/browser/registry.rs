@@ -1,11 +1,3 @@
-//! Which pane a tool call may touch.
-//!
-//! Ownership is a control-plane fact only: one shared browser profile keeps
-//! cookies and logins across sessions, and this registry decides which panes a
-//! session's token can see. A pane owned by another session does not exist for
-//! the caller — not "forbidden", absent — so a cross-session call cannot even
-//! learn that the pane is there.
-
 use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
@@ -16,7 +8,6 @@ use super::policy::{ToolError, ACCESS_OFF, HIDDEN, NO_PANE, TAKEN_OVER};
 #[serde(rename_all = "camelCase")]
 pub struct PaneInfo {
     pub id: String,
-    /// `None` for a pane opened from a file-only tab: no agent can reach it.
     pub session_id: Option<String>,
     pub url: String,
     pub title: String,
@@ -38,7 +29,6 @@ impl Default for Access {
     }
 }
 
-/// A tool call that has passed the ownership, visibility and access checks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallGuard {
     pub session: String,
@@ -49,11 +39,8 @@ pub struct CallGuard {
 #[derive(Default)]
 pub struct Registry {
     panes: BTreeMap<String, PaneInfo>,
-    /// Pane ids, least recently focused first.
     recent: Vec<String>,
     access: HashMap<String, Access>,
-    /// Bumped by every takeover, so a call that was already running when the
-    /// user took control cannot hand its result back as if it were current.
     epochs: HashMap<String, u64>,
 }
 
@@ -77,7 +64,6 @@ impl Registry {
         self.recent.retain(|pane| pane != id);
     }
 
-    /// Closing a session closes the panes it owned and nothing else.
     pub fn close_session(&mut self, session: &str) -> Vec<String> {
         let owned: Vec<String> = self
             .panes
@@ -124,7 +110,6 @@ impl Registry {
         self.panes.values()
     }
 
-    /// Panes visible to a session, most recently focused first.
     pub fn panes_for(&self, session: &str) -> Vec<PaneInfo> {
         let mut owned: Vec<PaneInfo> = self
             .panes
@@ -158,7 +143,6 @@ impl Registry {
             .taken_over
     }
 
-    /// Explicit user intent for one session. A new pane never resets this.
     pub fn set_access(&mut self, session: &str, enabled: bool) {
         self.access.entry(session.to_string()).or_default().enabled = enabled;
     }
@@ -181,8 +165,6 @@ impl Registry {
         self.epochs.get(session).copied().unwrap_or_default()
     }
 
-    /// Resolve the pane a call may use. Order matters: the user's switches are
-    /// reported before ownership, so an agent is told why nothing happened.
     pub fn resolve(&self, session: &str, pane: Option<&str>) -> Result<PaneInfo, ToolError> {
         if !self.access_enabled(session) {
             return Err(ToolError::new(ACCESS_OFF));
@@ -228,9 +210,7 @@ impl Registry {
         })
     }
 
-    /// Takeover discards a result that was produced while the user was taking
-    /// control, so the agent never acts on a page the user has claimed.
-    #[allow(dead_code)] // called by every tool that returns a result
+    #[allow(dead_code)]
     pub fn finish_call(
         &self,
         guard: &CallGuard,
@@ -327,7 +307,6 @@ mod tests {
             TAKEN_OVER
         );
         registry.hand_back("session-a");
-        // The epoch moved, so handing back does not resurrect the old call.
         assert_eq!(
             registry
                 .finish_call(&guard, json!({"ok": true}))

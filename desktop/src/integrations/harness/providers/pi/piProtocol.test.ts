@@ -507,9 +507,6 @@ describe("tools and models", () => {
         200,
       ),
     ).toEqual({ used: 120, window: 200 });
-    // Live 0.80.x shapes: finished total on the assistant message, streaming
-    // total on the nested partial. Tool-result usage is a nested LLM call, not
-    // the context-window level.
     expect(
       contextFromUsage(
         {

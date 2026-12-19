@@ -333,12 +333,9 @@ describe("usage page", () => {
     expect(container.textContent).toContain("claude-sonnet-4-5");
     expect(container.textContent).not.toContain("Activity");
     expect(container.textContent).not.toMatch(/Latency & Responsiveness|Context growth|success rate|p95:/);
-    // The overview no longer carries the removed sections or a second
-    // provider table.
     expect(container.textContent).not.toContain("By provider");
     expect(container.textContent).not.toContain("Top sessions");
     expect(container.textContent).not.toContain("Cost coverage");
-    // One provider is not a share.
     expect(container.textContent).not.toContain("Provider share");
   });
 
@@ -687,7 +684,6 @@ describe("usage page", () => {
 
 describe("usage page states", () => {
   it("renders skeleton tiles instead of fabricated zeros on a cold load", async () => {
-    // Never settles: the page must stay in its loading state.
     vi.mocked(invoke).mockImplementation(() => new Promise(() => {}));
     await render();
     expect(
@@ -695,7 +691,6 @@ describe("usage page states", () => {
     ).toBeGreaterThanOrEqual(4);
     expect(container.textContent).not.toContain("No usage yet");
     expect(container.textContent).not.toContain("No usage in this range.");
-    // The page must not claim zeros for range totals.
     expect(container.textContent).not.toContain("2.4K");
   });
 

@@ -155,7 +155,6 @@ describe("sounds", () => {
     }
     const contexts: FakeAudioContext[] = [];
     let shared: FakeAudioContext | undefined;
-    // Like cuelume: one lazily created context, resumed by later plays.
     play.mockImplementation(() => {
       if (!shared) {
         const Ctor = (

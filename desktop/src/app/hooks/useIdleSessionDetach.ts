@@ -51,8 +51,6 @@ export function useIdleSessionDetach({
   persistSession: (session: Session | undefined) => void;
   setSessions: Dispatch<SetStateAction<Session[]>>;
 }) {
-  // Dropping a session re-renders the whole app, so it waits until a switch
-  // has painted, and a burst of switches pays for it once.
   const detachInputs = useRef({ orchestrationRuns, liveAgentsEnabled });
   detachInputs.current = { orchestrationRuns, liveAgentsEnabled };
   const unseenFinishedRef = useRef(unseenFinishedIds);
@@ -65,10 +63,7 @@ export function useIdleSessionDetach({
     const visibleIds = new Set(
       tabsRef.current.flatMap((tab) => leafIds(tab.layout)),
     );
-    // Inbox and resident agents own panes independently of project tabs. Keep
-    // their drafts and attachments mounted when the user switches views.
     for (const session of sessions) {
-      // A habit's hidden run is removed by its scheduler when it ends.
       if (
         session.inboxAsk ||
         isVibeSession(session.id) ||
@@ -76,8 +71,6 @@ export function useIdleSessionDetach({
       )
         visibleIds.add(session.id);
     }
-    // Internal workers stay attached to the lead, even while idle between
-    // turns. They must not be discarded merely because they have no tab.
     for (const session of sessions) {
       if (
         session.orchestrationLeadId &&

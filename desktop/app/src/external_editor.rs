@@ -1,5 +1,3 @@
-//! Opening a project folder in an installed code editor, ported from
-//! src-tauri/src/external_editor.rs.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -178,8 +176,6 @@ fn resolve_editor(editor: &EditorDefinition) -> Option<EditorLauncher> {
         .map(EditorLauncher::Command)
 }
 
-/// Editors found on this machine. Blocking: the first call may read the
-/// login shell's PATH, so callers run it on a background executor.
 pub fn installed() -> Vec<ExternalEditor> {
     EDITORS
         .iter()
@@ -191,7 +187,6 @@ pub fn installed() -> Vec<ExternalEditor> {
         .collect()
 }
 
-/// Opens the folder `cwd` in the editor `editor_id`. Blocking, like [`installed`].
 pub fn open(editor_id: &str, cwd: &str) -> Result<(), String> {
     let editor = definition(editor_id).ok_or_else(|| "Unknown external editor.".to_string())?;
     let cwd = expand_home(Path::new(cwd));

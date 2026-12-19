@@ -3,7 +3,6 @@ import { IS_WIN } from "../../../platform/tauri/platform";
 import { isTerminalConversationId } from "./terminalAgentSessions";
 import type { HarnessId } from "../../sessions/model/session";
 
-/** Resolver arguments describe the managed protocol, so only use the path. */
 export function fleetTerminalInput(
   path: string,
   harnessId: HarnessId,
@@ -20,8 +19,9 @@ export function fleetTerminalInput(
     .filter(Boolean)
     .join(" ");
   if (windows) {
-    // EncodedCommand works from both cmd.exe and PowerShell, including paths
-    // containing shell metacharacters or non-ASCII characters.
+    // EXTERNAL(PowerShell / cmd.exe): PowerShell's -EncodedCommand works reliably from both
+    // cmd.exe and PowerShell even when paths contain shell metacharacters or non-ASCII
+    // characters.
     const literal = path.replace(/'/g, "''");
     const script = `Clear-Host; & '${literal}'${args ? ` ${args}` : ""}`;
     const bytes = Array.from({ length: script.length }, (_, index) => {

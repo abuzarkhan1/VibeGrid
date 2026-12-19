@@ -1,4 +1,3 @@
-//! Signed, bounded notices; no identifiers or user content are sent.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
@@ -77,8 +76,6 @@ fn verify(envelope: &Envelope, key: &[u8], now: u64) -> Result<(Payload, String)
 fn record_revision(dir: &Path, payload: &Payload, hash: &str) -> Result<(), String> {
     let _guard = REVISION_LOCK.lock().map_err(|_| "Notice unavailable")?;
     std::fs::create_dir_all(dir).map_err(|_| "Notice unavailable")?;
-    // Coordinate separate application processes as well as threads. A busy
-    // lock fails closed and the next refresh can retry.
     let lock = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -187,7 +184,6 @@ mod tests {
     }
     #[test]
     fn verifies_node_ed25519_envelope() {
-        // Fixture is signed by Node's Ed25519 implementation using a public test seed.
         let key = URL_SAFE_NO_PAD
             .decode("A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg")
             .unwrap();

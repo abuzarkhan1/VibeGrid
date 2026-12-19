@@ -11,8 +11,6 @@ import "../../src/styles/index.css";
 saveTranscriptAnchor(false);
 saveTranscriptLayout("chat");
 
-// A generated prompt with headings, lists, links, inline code and nested fences.
-// Use a four-backtick outer fence so the inner examples remain literal Markdown.
 const prompt = Array.from(
   { length: 80 },
   (_, i) => `## Requirement ${i + 1}

@@ -2,7 +2,6 @@ export function btwTextCancelled(): Error {
   return new Error("By-the-way request cancelled");
 }
 
-/** Races an isolated text prompt against an AbortSignal without stopping the backend globally. */
 export function abortTextPromptRace(
   signal: AbortSignal | undefined,
   onAbort: () => void | Promise<void>,

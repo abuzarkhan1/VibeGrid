@@ -159,8 +159,6 @@ html:is([data-density="compact"], [data-density="roomy"]) {
     max-width: 100cqi;
   }
 
-  /* In a split, a right overlay would cover the editor tabs and divider.
-     Keep the user's saved dock width for when the window widens again. */
   [data-workspace-surface]:has(
     [data-workspace-tab][aria-hidden="false"] [data-pane-sash]
   ):has(+ [data-panel-host="docked"] #workspace-panel) {
@@ -193,11 +191,6 @@ html:is([data-density="compact"], [data-density="roomy"]) {
   }
 }
 
-/* Context window card -----------------------------------------------------
-   The compact reading in the composer: a 272px card with a 16px inset, the
-   open gauge mark, the used count, a four-part bar, a 2x2 legend and the
-   remaining-turns line. Accent roles read --color-accent, which the appearance
-   settings repoint when the user picks an accent, so the card follows it. */
 .context-window {
   --cw-bg: #292929;
   --cw-border: #494949;
@@ -305,8 +298,6 @@ html.theme-light .context-window {
   color: var(--cw-danger);
 }
 
-/* The compact action sits beside the percentage, revealed on hover or
-   keyboard focus so the resting card stays a pure reading. */
 .context-window__compact {
   display: inline-flex;
   width: 20px;
@@ -517,24 +508,12 @@ html.theme-light .context-window {
   line-height: 14px;
 }
 
-/* Compact popover card -----------------------------------------------------
-   Shared 272px card, 8px inset and 32px rows for composer-adjacent menus.
-   Tokens mirror the context-window card so nearby surfaces share a rhythm;
-   the selected row follows --color-accent like the card's accent roles. */
 .compact-popover {
   --cp-radius: 16px;
-  --cp-padding: 8px;
-  --cp-gap: 2px;
-  --cp-item-height: 32px;
-  --cp-item-radius: 8px;
-  --cp-font-size: 12px;
-  --cp-line-height: 18px;
   --cp-border: color-mix(in srgb, var(--color-content) 18%, transparent);
   --cp-shadow:
     0 14px 34px rgb(0 0 0 / 32%),
     0 2px 8px rgb(0 0 0 / 20%);
-  --cp-hover: color-mix(in srgb, var(--color-content) 8%, transparent);
-  --cp-selected: color-mix(in srgb, var(--color-accent) 16%, transparent);
 
   position: relative;
   display: flex;
@@ -548,6 +527,18 @@ html.theme-light .context-window {
   font-family: var(--font-sans);
   font-size: var(--cp-font-size);
   line-height: var(--cp-line-height);
+}
+
+.compact-popover,
+.compact-popover__content {
+  --cp-padding: 8px;
+  --cp-gap: 2px;
+  --cp-item-height: 32px;
+  --cp-item-radius: 8px;
+  --cp-font-size: 12px;
+  --cp-line-height: 18px;
+  --cp-hover: color-mix(in srgb, var(--color-content) 8%, transparent);
+  --cp-selected: color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 
 html.theme-light .compact-popover {
@@ -566,6 +557,8 @@ html.theme-light .compact-popover {
   gap: var(--cp-gap);
   padding: var(--cp-padding);
   overflow-y: auto;
+  color: var(--color-content);
+  font-family: var(--font-sans);
 }
 
 .compact-popover__item {

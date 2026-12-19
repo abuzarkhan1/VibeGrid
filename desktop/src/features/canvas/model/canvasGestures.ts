@@ -1,6 +1,3 @@
-// Pure geometry for Design Canvas pointer gestures: frame/layer resize,
-// drag offsets with axis lock, marquee rectangles and inline-style patches.
-
 import type { DesignFrame, DesignLayer, DesignLayerTree } from "./types";
 
 export type ResizeHandle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
@@ -71,10 +68,6 @@ export function pointInRect(point: GesturePoint, rect: GestureRect): boolean {
   );
 }
 
-/**
- * Resizes `start` by dragging `handle` with a world-space delta. The opposite
- * edge stays fixed and the rect never shrinks below `minSize`.
- */
 export function resizeRect(
   start: GestureRect,
   handle: ResizeHandle,
@@ -102,7 +95,6 @@ export function resizeRect(
   };
 }
 
-/** Shift-drag axis lock: zero the smaller of the two deltas. */
 export function lockAxis(dx: number, dy: number): GesturePoint {
   return Math.abs(dx) >= Math.abs(dy) ? { x: dx, y: 0 } : { x: 0, y: dy };
 }
@@ -135,11 +127,6 @@ export function clampFrameToLimits(
   return { ...rect, width, height };
 }
 
-// ---------------------------------------------------------------------------
-// Inline style helpers
-// ---------------------------------------------------------------------------
-
-/** Parses an inline style string into lower-cased property -> value pairs. */
 export function parseInlineStyle(
   style: string | null | undefined,
 ): Record<string, string> {
@@ -191,10 +178,6 @@ export function serializeInlineStyle(
     .join("; ");
 }
 
-/**
- * Applies `changes` to an inline style string. A `null` or empty value removes
- * the declaration. Returns the new style string (possibly empty).
- */
 export function patchInlineStyle(
   style: string | null | undefined,
   changes: Record<string, string | null>,
@@ -208,11 +191,6 @@ export function patchInlineStyle(
   return serializeInlineStyle(declarations);
 }
 
-/**
- * Computes `set_styles` operations for a layer's style attribute: only the
- * properties in `changes` are touched, and the returned record has `null`
- * for removed declarations.
- */
 export function styleAttributeChanges(
   layer: Extract<DesignLayer, { type: "element" }> | undefined,
   changes: Record<string, string | null>,
@@ -264,11 +242,6 @@ export function movedFramePositions(
   }));
 }
 
-// ---------------------------------------------------------------------------
-// Rotation helpers
-// ---------------------------------------------------------------------------
-
-/** Rotation snaps to this many degrees while Shift is held. */
 export const ROTATE_SNAP_DEGREES = 15;
 
 const ROTATE_FN_PATTERN =
@@ -290,7 +263,6 @@ function angleToDegrees(value: number, unit: string): number {
   }
 }
 
-/** Normalizes an angle into (-180, 180] degrees, rounded to 2 decimals. */
 export function normalizeRotation(degrees: number): number {
   if (!Number.isFinite(degrees)) return 0;
   let normalized = ((degrees % 360) + 360) % 360;
@@ -299,7 +271,6 @@ export function normalizeRotation(degrees: number): number {
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
-/** Which declaration currently carries the layer rotation, if any. */
 export function rotationSource(
   style: string | null | undefined,
 ): "rotate" | "transform" | null {
@@ -311,11 +282,6 @@ export function rotationSource(
   return null;
 }
 
-/**
- * Reads the layer rotation in degrees from an inline style. Understands both
- * the individual `rotate` property and `rotate(...)` inside `transform`
- * (deg/rad/grad/turn units).
- */
 export function rotationFromStyle(style: string | null | undefined): number {
   const declarations = parseInlineStyle(style);
   const rotate = declarations.rotate?.trim();
@@ -333,12 +299,6 @@ export function rotationFromStyle(style: string | null | undefined): number {
   return 0;
 }
 
-/**
- * Style changes that set a layer's rotation to `degrees` (0 clears it).
- * Keeps the declaration the layer already uses: a standalone `rotate`
- * property stays `rotate`, otherwise the angle is folded into `transform`
- * while preserving any other transform functions.
- */
 export function rotationStyleChanges(
   style: string | null | undefined,
   degrees: number,
@@ -361,7 +321,6 @@ export function rotationStyleChanges(
   return next ? { transform: next } : { transform: null };
 }
 
-/** Rotates `point` around `center` by `degrees` clockwise (screen space). */
 export function rotatePointAround(
   center: GesturePoint,
   point: GesturePoint,
@@ -378,21 +337,15 @@ export function rotatePointAround(
   };
 }
 
-/** Angle of `point` relative to `center`, in degrees. */
 export function pointerAngleDegrees(center: GesturePoint, point: GesturePoint): number {
   return (Math.atan2(point.y - center.y, point.x - center.x) * 180) / Math.PI;
 }
 
-/** Rounds an angle to the nearest `snap` degrees and normalizes it. */
 export function snapRotation(degrees: number, snap = ROTATE_SNAP_DEGREES): number {
   if (!Number.isFinite(snap) || snap <= 0) return normalizeRotation(degrees);
   return normalizeRotation(Math.round(degrees / snap) * snap);
 }
 
-/**
- * Computes the rotation for a pointer drag around `center`: the pointer angle
- * delta is added to `startRotation`, optionally snapped to 15° steps.
- */
 export function rotationGestureDegrees(
   startRotation: number,
   center: GesturePoint,
@@ -412,7 +365,6 @@ export function findLayerNode(
   return tree.nodes.find((node) => node.id === layerId);
 }
 
-/** The flex spacing handles: a padding side, or the gap along the main axis. */
 export type SpacingHandle =
   | "padding-top"
   | "padding-right"
@@ -420,11 +372,6 @@ export type SpacingHandle =
   | "padding-left"
   | "gap";
 
-/**
- * The value a spacing handle drag sets, in whole design pixels: padding grows
- * as its handle moves inward, the gap as its handle moves along the main axis.
- * Never negative.
- */
 export function spacingValue(
   origin: number,
   handle: SpacingHandle,

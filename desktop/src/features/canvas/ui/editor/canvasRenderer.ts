@@ -1,16 +1,3 @@
-// Design Canvas frame renderer.
-//
-// Renders a validated layer tree into an open shadow root without ever
-// parsing HTML strings. Every element is created node-by-node with
-// `createElement` / `createElementNS`, and attributes, URLs and inline styles
-// are re-checked against the same allowlists the Rust importer enforces, so a
-// bad layer tree still cannot inject markup, scripts, external requests or
-// app-affecting CSS.
-//
-// Patching is in place: a stable layer id -> DOM node map keeps node identity
-// (and therefore selection, scroll and text editing state) across remote
-// edits, while removed layers are detached and changed tags are recreated.
-
 import type { DesignFrame, DesignLayer } from "../../model/types";
 
 export const CANVAS_HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
@@ -319,7 +306,6 @@ const UNSAFE_CONTROL_CHARACTERS = /[\u0000-\u0008\u000e-\u001f]/;
 export type CanvasAssetResolver = (assetId: string) => string | null;
 
 export interface CanvasRendererOptions {
-  /** Maps a work-owned `vg-asset:<id>` reference to a loadable URL. */
   resolveAsset?: CanvasAssetResolver;
 }
 
@@ -620,13 +606,6 @@ function sanitizeSvgAttribute(
   return { name, value: rawValue };
 }
 
-/**
- * Renders one Design Canvas frame into an open shadow root on `host`.
- *
- * The host is a plain element owned by the frame view; all design content
- * lives inside its shadow tree so app styles cannot leak in and design styles
- * cannot leak out.
- */
 export class CanvasRenderer {
   readonly host: HTMLElement;
   readonly shadow: ShadowRoot;
@@ -648,12 +627,9 @@ export class CanvasRenderer {
     this.shadow.replaceChildren(baseStyleEl, this.frameEl);
   }
 
-  /** Renders (or patches in place) `frame` inside the shadow root. */
   render(frame: DesignFrame): void {
     const width = Math.max(1, Math.round(frame.width));
     const height = Math.max(1, Math.round(frame.height));
-    // `frame.style` holds frame-root declarations; sanitize them again and
-    // apply them as inline style on the frame container.
     const frameStyle = frame.style
       ? sanitizeInlineStyle(frame.style, this.resolveAsset)
       : null;
@@ -685,10 +661,6 @@ export class CanvasRenderer {
     this.frame = frame;
   }
 
-  /**
-   * Returns the DOM element currently rendering `layerId`, if any. Text
-   * layers resolve to their parent element.
-   */
   elementForLayer(layerId: string): Element | null {
     const node = this.nodes.get(layerId);
     if (!node) return null;
@@ -696,18 +668,15 @@ export class CanvasRenderer {
     return node.parentElement;
   }
 
-  /** Returns the layer id rendered by `node`, if any. */
   layerIdForNode(node: Node | null | undefined): string | null {
     if (!node) return null;
     return this.nodeIds.get(node) ?? null;
   }
 
-  /** Current frame, or null before the first render. */
   get renderedFrame(): DesignFrame | null {
     return this.frame;
   }
 
-  /** Detaches all rendered content from the shadow root. */
   dispose(): void {
     this.nodes.clear();
     this.nodeIds.clear();
@@ -787,9 +756,6 @@ export class CanvasRenderer {
     }
 
     this.applyAttributes(element, layer, resolved);
-    // Stable layer id for hit-testing and overlay measurement. Set after
-    // `applyAttributes` because that prunes attributes not in the allowlist.
-    element.setAttribute("data-vc-layer", layer.id);
     const children: Node[] = [];
     this.reconcileChildren(element, layer.children ?? [], index, used, children);
     this.placeChildren(element, children);
@@ -821,6 +787,7 @@ export class CanvasRenderer {
         if (value !== null) desired.set(rawName.toLowerCase(), value);
       }
     }
+    desired.set("data-vc-layer", layer.id);
     for (const attribute of Array.from(element.attributes)) {
       if (!desired.has(attribute.name)) element.removeAttribute(attribute.name);
     }

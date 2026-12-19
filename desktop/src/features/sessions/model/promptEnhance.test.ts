@@ -205,9 +205,9 @@ describe("promptEnhanceTextRequest", () => {
     expect(
       promptEnhanceTextRequest({
         harness: "opencode",
-        model: "opencode:claude-sonnet-4.6",
+        model: "opencode:opencode/big-pickle",
         modelSettings: { variant: "high" },
       }),
-    ).toEqual({ model: "deepseek-v4-flash" });
+    ).toEqual({ model: "opencode/deepseek-v4.1-flash-free" });
   });
 });

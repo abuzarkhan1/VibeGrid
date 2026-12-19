@@ -1,17 +1,12 @@
-//! projectFolders.ts, shared by native multi-folder consumers.
 use crate::files::{is_equal_or_inside, path_key};
 use crate::provider::Kind;
 
-/// Providers that can grant extra folders natively via `--add-dir`: Codex
-/// writable roots, Claude additional directories.
 const MULTI_FOLDER_PROVIDERS: [&str; 2] = ["claude", "codex"];
 
 fn is_multi_folder_provider(provider: &str) -> bool {
     MULTI_FOLDER_PROVIDERS.contains(&provider)
 }
 
-/// Ordered folder list whose first entry is the primary folder, normalized and
-/// deduplicated. A single-folder project yields just its primary path.
 pub fn project_folder_paths(primary: &str, additional: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -30,10 +25,6 @@ pub fn project_folder_paths(primary: &str, additional: &[String]) -> Vec<String>
     out
 }
 
-/// Why a chat in a multi-folder project cannot run, or None when it can. Providers
-/// that cannot be granted the extra folders are refused instead of silently
-/// dropping them. Worktree chats are allowed: the worktree isolates the primary
-/// folder while the other folders stay live, and the preamble says so.
 pub fn project_folders_session_issue(provider: &str) -> Option<String> {
     if !is_multi_folder_provider(provider) {
         let name = match Kind::parse(provider) {
@@ -47,8 +38,6 @@ pub fn project_folders_session_issue(provider: &str) -> Option<String> {
     None
 }
 
-/// Native `--add-dir` arguments granting a provider the extra folders. Empty for
-/// providers that cannot be granted them, or when there are none.
 pub fn additional_folder_args(provider: &str, folders: &[String]) -> Vec<String> {
     if !is_multi_folder_provider(provider) {
         return Vec::new();
@@ -98,9 +87,6 @@ fn folder_name(path: &str) -> String {
         .to_string()
 }
 
-/// Checks an ordered folder list whose first entry is the primary folder. Returns a
-/// user-facing problem, or None when every folder is absolute, distinct, and not nested
-/// inside another one (a nested folder adds no access its parent does not already grant).
 pub fn find_project_folder_problem(paths: &[String]) -> Option<String> {
     if paths.is_empty() {
         return Some("Add at least one folder.".to_string());
@@ -147,7 +133,6 @@ fn path_segments(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// Shortest distinct trailing path for each folder: `api`, or `server/api` when two are named `api`.
 pub fn derive_project_folder_labels(paths: &[String]) -> Vec<String> {
     let segments: Vec<Vec<String>> = paths.iter().map(|path| path_segments(path)).collect();
     let mut labels: Vec<String> = segments
@@ -180,8 +165,6 @@ pub fn derive_project_folder_labels(paths: &[String]) -> Vec<String> {
     labels
 }
 
-/// Ambient context for a multi-folder project, prefixed to the provider input like the
-/// project instructions. None for a single-folder project.
 pub fn build_project_folders_preamble(
     primary: &str,
     additional: &[String],

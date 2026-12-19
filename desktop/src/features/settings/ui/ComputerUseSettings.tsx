@@ -34,13 +34,8 @@ function ControlButton({
   );
 }
 
-/// The system chord the native side claims for the kill switch. It is a label,
-/// not a binding: the host owns the registration and shows this so the user can
-/// find it without opening the docs.
 const KILL_SHORTCUT = navigator.userAgent.includes("Mac") ? "⌘⇧Esc" : "Ctrl+Shift+Esc";
 
-/// Emitted by the native host when the system chord engages the kill switch, so
-/// the panel shows the switch as engaged without polling for it.
 const KILL_EVENT = "vibegrid://computer-use-kill";
 
 export function ComputerUseSettings() {
@@ -66,8 +61,6 @@ export function ComputerUseSettings() {
     };
   }, []);
 
-  // The chord works from any app, including while this panel is open, so the
-  // status it shows has to follow the native state rather than assume it.
   useEffect(() => {
     if (!isTauri()) return;
     let unlisten: (() => void) | undefined;
@@ -88,8 +81,6 @@ export function ComputerUseSettings() {
         }
         unlisten = stop;
       })
-      // A host without the event channel still renders the panel; it simply
-      // will not live-update when the chord fires.
       .catch(() => {});
     return () => {
       disposed = true;

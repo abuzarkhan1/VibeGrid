@@ -15,10 +15,6 @@ type Busy = "status" | "connect" | "disconnect" | "load" | null;
 const INPUT_CLASS =
   "min-w-48 flex-1 rounded-lg border border-content/15 bg-content/3 px-3 py-2 text-[13px] text-content outline-none transition-colors placeholder:text-content-muted hover:border-content/25 focus:border-content/35 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/**
- * Body of the "Cursor team" group inside the quota card. Rendered flush —
- * the group divider lives in UsageQuotaSection.
- */
 export function CursorTeamCard() {
   const [connected, setConnected] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<Busy>("status");

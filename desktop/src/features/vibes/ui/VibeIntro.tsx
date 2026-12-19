@@ -1,16 +1,10 @@
 import { playCue } from "../../settings/model/sounds";
 
 type Props = {
-  /** Creates the first Mono and opens it. */
   onCreate: () => void;
-  /** Turns Monos off, as Settings › Monos › Show Vibes does. */
   onHide: () => void;
 };
 
-/**
- * Stands in for the rail's Monos while the user has none, inviting them to
- * make their first. The switch hides Monos altogether.
- */
 export function VibeIntroCard({ onCreate, onHide }: Props) {
   return (
     <section

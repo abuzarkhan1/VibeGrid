@@ -1,14 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
 
-/**
- * The house segmented control: a radiogroup of mutually exclusive pills.
- * One tab stop per group. Arrow keys wrap, and Home/End reach either edge.
- *
- * `fitContent` sizes columns to their labels (`max-content`) instead of the
- * default equal columns (`repeat(n, minmax(0, 1fr))`). Settings keeps the
- * equal-column look; narrow toolbars (where the longest label would clip
- * mid-text) opt in and scroll as one unit instead.
- */
 export function Segmented<T extends string>({
   label,
   value,

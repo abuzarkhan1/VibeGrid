@@ -62,7 +62,6 @@ function pump() {
   }
 }
 
-/** One diff computation at a time; navigation cancels queued and running work. */
 export function prepareUnifiedDiff(
   original: string,
   current: string,
@@ -93,7 +92,6 @@ export function prepareUnifiedDiff(
       }
       job.cleanup();
       reject(new DOMException("Diff cancelled", "AbortError"));
-      // A group abort removes all its jobs before choosing the next one.
       queueMicrotask(pump);
     };
     signal.addEventListener("abort", cancel, { once: true });

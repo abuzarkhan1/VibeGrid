@@ -225,7 +225,6 @@ describe("update", () => {
     const secondSave = todos.updateTodo({ id: "todo-1", title: "Second" });
     first.resolve(row({ title: "First", updatedAt: 5 }));
     await firstSave;
-    // The second patch's optimistic timestamp is newer than the first reply.
     expect(todos.peekTodos()?.[0]?.title).toBe("Second");
 
     const settledAt = Date.now() + 20;

@@ -832,7 +832,8 @@ describe("local orchestration", () => {
     expect(vi.mocked(f.host.submit).mock.calls[0][1]).toContain(
       worker.scratchDir,
     );
-    // macOS reports both /var and /private/var for the same file.
+    // EXTERNAL(macOS): macOS symlinks /var to /private/var and reports both prefixes for the
+    // same file path.
     f.store.resolvePath.mockImplementation(async (path) =>
       path.replace(/^\/var\//, "/private/var/"),
     );
@@ -888,7 +889,6 @@ describe("local orchestration", () => {
       runStatus: "paused",
       error: reason,
     });
-    // A paused wait returns immediately despite queued validation.
     expect(await f.call("wait", { timeoutSeconds: 25 })).toMatchObject({
       status: "paused",
       recovery: expect.stringContaining(
@@ -1162,7 +1162,6 @@ describe("local orchestration", () => {
       error: "Provider crashed",
     });
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("failed"));
-    // A failed task can never be reviewed, so both exits must be spelled out.
     await expect(f.call("review", { taskId: f.tasks()[0].id })).rejects.toThrow(
       /message.*cancel/,
     );
@@ -1174,7 +1173,6 @@ describe("local orchestration", () => {
   it("rejects mistyped fields instead of silently dropping them", async () => {
     const f = setup();
     await f.start();
-    // Silently ignoring depends_on would race two workers over one file.
     await expect(
       f.delegate(["a"], { depends_on: [], modelId: "codex:test" }),
     ).rejects.toThrow("Unknown delegate fields: depends_on, modelId");
@@ -1232,7 +1230,6 @@ describe("local orchestration", () => {
     expect(shellPath("C:\\Tools\\vibegrid.exe")).toBe(
       "C:\\Tools\\vibegrid.exe",
     );
-    // A backslash escapes in a POSIX shell, so bare would rewrite the path.
     expect(shellPath("/Users/a\\b/VibeGrid")).toBe("'/Users/a\\b/VibeGrid'");
     expect(shellPath("/Users/it's/VibeGrid")).toBe(
       "'/Users/it'\\''s/VibeGrid'",
@@ -1266,7 +1263,6 @@ describe("local orchestration", () => {
       needsInput?: { kind: string; requestId: number };
     };
     expect(view.needsInput).toMatchObject({ kind: "approval", requestId: 7 });
-    // A stale or invented requestId must never decide a live prompt.
     await expect(
       f.call("respond", {
         taskId: f.tasks()[0].id,
@@ -1392,7 +1388,6 @@ describe("local orchestration", () => {
     );
     const running = f.tasks().find((task) => task.title === "Types")!;
     expect(running.status).toBe("running");
-    // The lead's turn dies. Its agents must not carry on without supervision.
     f.completions.get("lead")!({
       status: "failed",
       text: "",
@@ -1407,7 +1402,6 @@ describe("local orchestration", () => {
       ),
     );
     expect(f.host.stop).toHaveBeenCalledWith(running.sessionId);
-    // Queued work is untouched, so resuming picks it up intact.
     expect(f.tasks().find((task) => task.title === "UI")!.status).toBe(
       "queued",
     );
@@ -1424,10 +1418,8 @@ describe("local orchestration", () => {
       task.sessionId,
       "Use the existing helper",
     );
-    // Steering must not end the turn, so the agent keeps its work.
     expect(f.tasks()[0].status).toBe("running");
     expect(f.host.stop).not.toHaveBeenCalledWith(task.sessionId);
-    // A stopped agent takes a fresh turn instead, and the error says so.
     f.completions.get(task.sessionId)!({
       status: "completed",
       text: "Done",
@@ -1453,8 +1445,6 @@ describe("local orchestration", () => {
 describe("worker health tick", () => {
   const BASE = 1_000_000;
   const MIN = 60_000;
-  // Freeze the wall clock so dispatch timestamps are known, but keep real
-  // timers so vi.waitFor still drives the async dispatch machinery.
   const frozen = () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(BASE);
@@ -1463,8 +1453,6 @@ describe("worker health tick", () => {
     const f = setup();
     await f.start();
     await f.delegate(["a"]);
-    // The task flips to "running" before its session is prepared; wait for the
-    // turn to actually be submitted so the worker session exists.
     await vi.waitFor(() => expect(f.host.submit).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("running"));
     return f;
@@ -1487,7 +1475,6 @@ describe("worker health tick", () => {
       task.sessionId,
       RECOVERY_NUDGE_TEXT,
     );
-    // A nudge keeps the turn alive; it never stops the worker.
     expect(f.host.stop).not.toHaveBeenCalledWith(task.sessionId);
     expect(f.tasks()[0].status).toBe("running");
   });
@@ -1507,12 +1494,11 @@ describe("worker health tick", () => {
     frozen();
     const f = await running();
     const task = f.tasks()[0];
-    await tick(f, BASE + 10 * MIN + 1); // nudge
-    const events = await tick(f, BASE + 15 * MIN + 1); // 5 min past the nudge
+    await tick(f, BASE + 10 * MIN + 1);
+    const events = await tick(f, BASE + 15 * MIN + 1);
     expect(events).toHaveLength(1);
     expect(events[0].action).toBe("interrupt-redispatch");
     expect(f.host.stop).toHaveBeenCalledWith(task.sessionId);
-    // The retained checkout is reused: the task comes back running.
     await vi.waitFor(() => expect(f.tasks()[0].status).toBe("running"));
     expect(f.tasks()[0].recoveryPrompt).toBeTruthy();
   });
@@ -1521,7 +1507,6 @@ describe("worker health tick", () => {
     frozen();
     const f = await running();
     let at = BASE;
-    // Two full nudge -> interrupt+re-dispatch cycles.
     for (let cycle = 0; cycle < 2; cycle++) {
       at += 10 * MIN + 1;
       const nudge = await tick(f, at);
@@ -1536,7 +1521,6 @@ describe("worker health tick", () => {
     expect(events).toHaveLength(1);
     expect(events[0].action).toBe("needs-you");
     expect(f.tasks()[0].error).toContain("needs you");
-    // Exhausted recovery stops the worker rather than looping forever.
     expect(f.host.stop).toHaveBeenCalledWith(f.tasks()[0].sessionId);
   });
 
@@ -1544,22 +1528,18 @@ describe("worker health tick", () => {
     frozen();
     const f = await running();
     const task = f.tasks()[0];
-    // Reset the clock so the tool's activity baseline is exact (waitFor drifts
-    // the frozen Date by a few ms while the dispatch settles).
     vi.setSystemTime(BASE);
     f.manager.observe(task.sessionId, {
       type: "tool.started",
       callId: "c1",
       title: "Bash",
     });
-    // 20 minutes into a tool call is still healthy.
     expect(await tick(f, BASE + 20 * MIN)).toHaveLength(0);
     const events = await tick(f, BASE + 45 * MIN + 1);
     expect(events).toHaveLength(1);
     expect(events[0].action).toBe("nudge");
     expect(events[0].row).toContain("tool call running for over 45 minutes");
     expect(f.host.stop).not.toHaveBeenCalledWith(task.sessionId);
-    // A second over-time tick does not re-nudge or escalate to a stop.
     expect(await tick(f, BASE + 50 * MIN)).toHaveLength(0);
     expect(f.host.stop).not.toHaveBeenCalledWith(task.sessionId);
     expect(f.tasks()[0].status).toBe("running");
@@ -1634,8 +1614,6 @@ describe("orchestration workspace boundaries", () => {
       [task.scratchDir],
     );
 
-    // The host rejects a path outside the workspace root; the task is blocked
-    // with the host's reason instead of treating it as a scope mismatch.
     f.store.resolvePath.mockRejectedValueOnce(
       new Error("Reported write path is outside the allowed workspace root"),
     );

@@ -177,7 +177,6 @@ export type ExtraQuotaSources = {
 
 const EMPTY: ExtraQuotaSources = { fx: null, hermes: null };
 
-/** fx credits and Hermes quota, both fetched by the host process. */
 export function useExtraQuotaSources(enabled = true) {
   const [sources, setSources] = useState<ExtraQuotaSources>(EMPTY);
   const [refreshing, setRefreshing] = useState(false);

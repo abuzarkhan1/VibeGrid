@@ -85,7 +85,6 @@ export type HubSummary = {
 type SessionRow = HubSummary["sessions"][number];
 type GoalRow = HubSummary["goals"][number];
 
-/** Pure local projection; ProjectGroup assignments, never Mono rosters, define Hubs. */
 export function buildHubSummaries(input: HubSummaryInput): HubSummary[] {
   const groups: ProjectGroup[] = [];
   const groupIds = new Set<string>();

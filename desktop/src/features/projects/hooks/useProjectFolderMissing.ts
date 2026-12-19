@@ -2,11 +2,6 @@ import { useEffect, useState } from "react";
 import { resolveProjectLocation } from "../../../platform/tauri/fs";
 import { isLocalProject } from "../model/recents";
 
-/**
- * True when a project's folder is no longer on this computer. Rechecked when
- * the row remounts (a relocation changes its key) and when the window
- * regains focus, so restoring the folder clears the mark without a reload.
- */
 export function useProjectFolderMissing(
   path: string,
   enabled = true,
@@ -24,7 +19,6 @@ export function useProjectFolderMissing(
           if (!cancelled) setMissing(!location);
         })
         .catch(() => {
-          // The host could not answer; never claim the folder is missing.
         });
     };
     check();

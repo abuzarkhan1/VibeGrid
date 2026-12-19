@@ -181,7 +181,6 @@ describe("buildForkedSession", () => {
     expect(forked.title).toBe("My chat");
     expect(forked.busy).toBeFalsy();
     expect(forked.pendingQuestion).toBeUndefined();
-    // The original is never mutated.
     expect(original.providerSessionId).toBe("sess-1");
     expect(original.blocks).toHaveLength(4);
   });
@@ -222,13 +221,10 @@ describe("buildSeededForkSession", () => {
     });
     expect(divider.text).toContain("## Session so far");
     expect(divider.text).toContain("add tests");
-    // Replies after the chosen turn never leak into the seed.
     expect(divider.text).not.toContain("done");
 
-    // The existing one-shot handoff machinery wraps the first send.
     expect(pendingHandoff(seeded)?.text).toBe(divider.text);
 
-    // The original is never mutated.
     expect(original.providerSessionId).toBe("sess-1");
     expect(original.blocks).toHaveLength(4);
   });

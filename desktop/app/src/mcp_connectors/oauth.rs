@@ -1,7 +1,3 @@
-//! OAuth 2.1 protocol pieces with no network and no clock of their own: PKCE,
-//! discovery parsing, the authorize and token requests, and callback
-//! validation. The hosts own the HTTP calls and the system browser.
-
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde::Deserialize;
@@ -12,7 +8,6 @@ use super::catalog::normalize_url;
 
 const VERIFIER_BYTES: usize = 32;
 
-/// A PKCE pair (RFC 7636): a 43-character verifier and its S256 challenge.
 pub fn pkce_pair() -> (String, String) {
     let verifier =
         URL_SAFE_NO_PAD.encode(crate::browser_vault::crypto::random_bytes::<VERIFIER_BYTES>());
@@ -20,18 +15,14 @@ pub fn pkce_pair() -> (String, String) {
     (verifier, challenge)
 }
 
-/// S256: base64url(sha256(verifier)) without padding.
 pub fn challenge_for(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-/// An opaque `state` value: 32 random bytes, base64url.
 pub fn state_token() -> String {
     URL_SAFE_NO_PAD.encode(crate::browser_vault::crypto::random_bytes::<VERIFIER_BYTES>())
 }
 
-/// Pulls the RFC 9728 `resource_metadata` URL out of a `WWW-Authenticate`
-/// header. `None` when the header is not a Bearer challenge carrying one.
 pub fn resource_metadata_from_challenge(header: &str) -> Option<String> {
     const MARKER: &str = "resource_metadata=\"";
     let start = header.find(MARKER)? + MARKER.len();
@@ -92,8 +83,6 @@ struct RawAsMetadata {
     revocation_endpoint: Option<String>,
 }
 
-/// Parses authorization-server metadata (RFC 8414) and insists the document's
-/// `issuer` is the one discovery started from.
 pub fn parse_as_metadata(json: &str, expected_issuer: &str) -> Result<AsMetadata, String> {
     let raw: RawAsMetadata = serde_json::from_str(json)
         .map_err(|_| "The sign-in server's metadata is unreadable.".to_string())?;
@@ -128,7 +117,8 @@ fn same_url(left: &str, right: &str) -> bool {
     }
 }
 
-/// RFC 8414 well-known URL: the suffix goes between the origin and any path.
+// EXTERNAL(RFC 8414): RFC 8414 authorization-server metadata URLs insert the well-known suffix
+// between the origin and any issuer path.
 pub fn well_known_oauth(issuer: &str) -> Result<String, String> {
     let mut url = Url::parse(issuer).map_err(|_| "The issuer address is invalid.".to_string())?;
     let path = url.path().trim_end_matches('/').to_string();
@@ -240,7 +230,6 @@ impl TokenResponse {
         Ok(response)
     }
 
-    /// `scope: "read write"` -> `["read", "write"]`.
     pub fn scopes(&self) -> Vec<String> {
         self.scope
             .as_deref()
@@ -251,9 +240,9 @@ impl TokenResponse {
     }
 }
 
-/// Dynamic client registration (RFC 7591) metadata. A fresh client is
-/// registered per sign-in because the loopback redirect URL changes with the
-/// port; a cached registration would strand the user on the vendor's page.
+// EXTERNAL(RFC 7591 / OAuth): Because each sign-in binds a new loopback port, a cached RFC 7591
+// client registration would fail redirect-URI checks and strand the user on the vendor's error
+// page.
 pub fn registration_body(
     client_name: &str,
     client_uri: &str,
@@ -311,7 +300,6 @@ impl CallbackError {
     }
 }
 
-/// `iss` (RFC 9207) is checked only when the authorization server sent one.
 pub fn validate_callback(
     state: &str,
     iss: Option<&str>,
@@ -333,7 +321,6 @@ pub fn expires_at_ms(now_ms: u64, expires_in_secs: Option<u64>) -> Option<u64> {
     expires_in_secs.map(|secs| now_ms.saturating_add(secs.saturating_mul(1000)))
 }
 
-/// Length-safe comparison that does not return at the first difference.
 pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;
@@ -351,7 +338,6 @@ mod tests {
 
     use super::*;
 
-    /// RFC 7636 Appendix B.
     const RFC_VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     const RFC_CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
@@ -401,7 +387,6 @@ mod tests {
         let json = r#"{"resource":"https://mcp.example.com/mcp","authorization_servers":["https://auth.example.com"]}"#;
         let parsed = parse_protected_resource(json).unwrap();
         assert_eq!(parsed.resource, "https://mcp.example.com/mcp");
-        // Canonical form, same as the reference's `new URL(...).href`.
         assert_eq!(
             parsed.authorization_servers,
             vec!["https://auth.example.com/"]
@@ -622,8 +607,6 @@ mod tests {
 
     #[test]
     fn endpoint_normalization_is_shared_with_the_catalog() {
-        // The metadata parser refuses public plaintext endpoints, which is the
-        // same rule the connector URL goes through.
         assert!(normalize_url("http://auth.example/token").is_err());
     }
 }

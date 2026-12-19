@@ -34,22 +34,16 @@ import {
   type SessionCreationSource,
 } from "../../sessions/model/session";
 
-/** Workspace windows hear this when the panel has a session for them. */
 export const QUICK_COMPOSER_LAUNCH_EVENT = "quick_composer_launch";
-/** The panel hears this every time the shortcut brings it up. */
 export const QUICK_COMPOSER_SHOWN_EVENT = "quick_composer_shown";
-/** The panel asks workspace windows for the model lists their CLIs reported. */
 export const QUICK_COMPOSER_CATALOG_REQUEST_EVENT =
   "quick_composer_catalog_request";
-/** Workspace windows answer with every live catalog they hold. */
 export const QUICK_COMPOSER_CATALOG_EVENT = "quick_composer_catalog";
 
 const LAST_PROJECT_KEY = "vibegrid.quickComposerProject";
 
-/** Live model lists keyed by harness, as a workspace window knows them. */
 export type QuickCatalog = {
   models: Partial<Record<HarnessId, AgentModel[]>>;
-  /** Named-account lists, keyed by harness then account id. */
   accountModels?: Partial<Record<HarnessId, Record<string, AgentModel[]>>>;
   availableHarnesses: HarnessId[];
 };
@@ -57,16 +51,12 @@ export type QuickCatalog = {
 export type QuickChoice = { harness: HarnessId; model: string };
 
 export type QuickLaunch = {
-  /** Mono's visibility preference, captured before creating the session. */
   sidebarHidden?: boolean;
   prompt: string;
-  /** Create an unsent user draft instead of starting an agent turn. */
   draft?: boolean;
-  /** Turn mode picked with a leading composer command. */
   intent?: "plan" | "orchestrate";
   cwd: string;
   harness: HarnessId;
-  /** Missing means the harness default, resolved by the workspace. */
   model?: string;
   modelSettings?: Record<string, string>;
   runtimeMode?: RuntimeMode;
@@ -74,15 +64,11 @@ export type QuickLaunch = {
   workspaceMode?: WorkspaceMode;
   worktreeBase?: string;
   worktreeCwd?: string;
-  /** Bring the new session forward instead of starting it quietly. */
   reveal: boolean;
-  /** Provenance: the session that created this one (agent-app launches). */
   sourceSessionId?: string;
-  /** How the session came to exist; agent-app launches record "agent". */
   creationSource?: SessionCreationSource;
 };
 
-/** The panel exists on macOS only; elsewhere the shortcut is never claimed. */
 export function quickComposerSupported(): boolean {
   return IS_MAC;
 }
@@ -99,7 +85,6 @@ export function isHarnessId(value: unknown): value is HarnessId {
   return typeof value === "string" && HARNESSES.includes(value as HarnessId);
 }
 
-/** The launch as a workspace window receives it. Anything malformed is dropped. */
 export function parseQuickLaunch(value: unknown): QuickLaunch | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
@@ -168,11 +153,6 @@ export function parseQuickLaunch(value: unknown): QuickLaunch | null {
   };
 }
 
-/**
- * The panel is its own webview, so the catalogs a workspace window loaded
- * from each CLI are not in its memory. Only live ones travel: the built-in
- * fallback lists are already bundled on both sides.
- */
 export function liveQuickCatalog(): QuickCatalog {
   const catalog: QuickCatalog["models"] = {};
   const accountCatalog: NonNullable<QuickCatalog["accountModels"]> = {};
@@ -192,7 +172,6 @@ export function liveQuickCatalog(): QuickCatalog {
   };
 }
 
-/** The same shape as the live-model filter, applied to a named account list. */
 function validModelsFor(harness: HarnessId, models: unknown): AgentModel[] | null {
   if (!Array.isArray(models)) return null;
   return models.filter(
@@ -236,10 +215,6 @@ export function applyQuickCatalog(value: unknown): HarnessId[] | null {
   return raw.availableHarnesses.filter(isHarnessId);
 }
 
-/**
- * Projects to offer, most recently opened first, then whatever else the rail
- * remembers. Archived projects stay out, the same as on the rail.
- */
 export function orderQuickProjects(
   recents: string[],
   pinned: string[],
@@ -278,7 +253,6 @@ export function filterQuickProjects(projects: string[], query: string) {
   );
 }
 
-/** Every model the picker offers, grouped by harness in picker order. */
 export function quickModelOptions(
   harnesses: HarnessId[],
   accountId?: string,
@@ -286,7 +260,6 @@ export function quickModelOptions(
   return harnesses.flatMap((harness) => modelsFor(harness, accountId));
 }
 
-/** Matches the model, its upstream provider, or the harness it runs in. */
 export function filterQuickModels(models: AgentModel[], query: string) {
   const needle = query.trim().toLowerCase();
   if (!needle) return models;
@@ -303,7 +276,6 @@ export function filterQuickModels(models: AgentModel[], query: string) {
   );
 }
 
-/** The project the last quick session used, if it is still offered. */
 export function initialQuickProject(projects: string[]): string | null {
   const last = readString(LAST_PROJECT_KEY);
   if (last) {
@@ -313,12 +285,10 @@ export function initialQuickProject(projects: string[]): string | null {
   return projects[0] ?? null;
 }
 
-/** Use the Providers default, not a separate last-used quick-composer model. */
 export function initialQuickChoice(): QuickChoice {
   return defaultSessionChoice();
 }
 
-/** Keep the requested provider/model intact while its live catalog loads. */
 export function resolveQuickModel(
   choice: QuickChoice,
   accountId?: string,
@@ -338,7 +308,6 @@ export function rememberQuickProject(cwd: string) {
   try {
     localStorage.setItem(LAST_PROJECT_KEY, cwd);
   } catch {
-    // private mode / quota
   }
 }
 

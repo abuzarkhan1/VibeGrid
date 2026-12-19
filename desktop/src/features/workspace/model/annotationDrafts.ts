@@ -1,8 +1,3 @@
-// FILE: annotationDrafts.ts
-// Purpose: Captured annotations per session, held outside React so the pane
-//          chrome, the picker poll, and a banner can share one list.
-// Layer: Workspace (external store)
-
 import type { BrowserAnnotation } from "../../../platform/tauri/browserAnnotations";
 
 const drafts = new Map<string, BrowserAnnotation[]>();
@@ -13,7 +8,8 @@ function announce(): void {
   for (const listener of listeners) listener();
 }
 
-/** Stable snapshot per store version — required by `useSyncExternalStore`. */
+// EXTERNAL(React): React's useSyncExternalStore requires getSnapshot to return a referentially
+// stable snapshot when the store version has not changed.
 export function annotationDrafts(
   sessionId: string | null | undefined,
 ): BrowserAnnotation[] {
@@ -62,7 +58,6 @@ export function subscribeAnnotationDrafts(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Marker projection payload for the in-page badges, keyed oldest-first. */
 export function annotationMarkers(
   sessionId: string | null | undefined,
 ): { selector: string; comment: string; index: number }[] {

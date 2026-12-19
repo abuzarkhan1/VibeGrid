@@ -1,4 +1,5 @@
 import type { MouseEventHandler } from "react";
+import type { TourAnchorId } from "../onboarding/model/featureTour";
 import type { IconComponent } from "../../shared/ui/icons";
 
 type Props = {
@@ -12,8 +13,7 @@ type Props = {
   dot?: boolean;
   shortcut?: string;
   ariaLabel?: string;
-  /** Marks the control as a step in the feature tour. */
-  tourAnchor?: string;
+  tourAnchor?: TourAnchorId;
 };
 
 export function RailAction({

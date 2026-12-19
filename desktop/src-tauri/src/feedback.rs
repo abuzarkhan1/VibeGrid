@@ -8,9 +8,6 @@ fn same_origin(feedback: &str, analytics: &str) -> bool {
     }
 }
 
-/// The collector route on the same origin as the compiled-in telemetry
-/// endpoint. The endpoint carries `/api/telemetry`, so appending a path to it
-/// produces the wrong URL; the path is replaced instead.
 fn collector_url(analytics: &str, path: &str) -> Result<String, String> {
     let mut url = url::Url::parse(analytics)
         .map_err(|_| "Analytics is unavailable in this build".to_string())?;
@@ -23,8 +20,6 @@ fn collector_url(analytics: &str, path: &str) -> Result<String, String> {
     Ok(url.into())
 }
 
-/// Delivers one feedback report through the host, so the webview never needs a
-/// CORS grant and the app version comes from the bundle rather than the page.
 #[tauri::command]
 pub async fn feedback_submit(
     app: AppHandle,
@@ -67,9 +62,6 @@ pub async fn feedback_submit(
     delivered
 }
 
-/// Uploads one redacted diagnostic attachment to the report this installation
-/// just filed. The host redacts it again, logs access and expires it in seven
-/// days, and only reports filed with contact consent accept attachments.
 #[tauri::command]
 pub async fn feedback_attachment_upload(
     installation: InstallationIdentity,
@@ -118,8 +110,6 @@ pub async fn feedback_attachment_upload(
     .map_err(|_| "The attachment could not be uploaded".to_string())?
 }
 
-/// Fetch pending in-app replies for the same installation that filed them.
-/// Only reports with contact consent are returned; fetching marks them delivered.
 #[tauri::command]
 pub async fn feedback_replies(
     installation: InstallationIdentity,

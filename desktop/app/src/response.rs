@@ -1,5 +1,3 @@
-//! Response actions use the same prose and recap rules as transcriptActivity.ts,
-//! secondOpinion.ts and handoff.ts. Tool chrome and private reasoning aren't copied.
 use crate::{tool::ToolCall, transcript::Row};
 use serde::{Deserialize, Serialize};
 
@@ -32,7 +30,6 @@ pub fn local_clock(epoch_ms: u64) -> String {
     {
         let time = (epoch_ms / 1000) as libc::time_t;
         let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-        // localtime_r writes the caller-owned buffer and doesn't share tm storage.
         if !unsafe { libc::localtime_r(&time, local.as_mut_ptr()) }.is_null() {
             let local = unsafe { local.assume_init() };
             return format!("{:02}:{:02}", local.tm_hour, local.tm_min);
@@ -74,7 +71,6 @@ pub fn prose(rows: &[Row]) -> String {
         .collect::<Vec<_>>()
         .join("\n\n")
 }
-/// The final assistant message, including its virtualized continuation rows.
 pub fn final_prose(rows: &[Row]) -> String {
     let start = rows
         .iter()

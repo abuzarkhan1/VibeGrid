@@ -1,4 +1,3 @@
-/** Matches the composer's `max-h-40`, so the field stops growing where it clips. */
 export const COMPOSER_MAX_HEIGHT = 160;
 
 type Resizable = {
@@ -26,20 +25,20 @@ function measurementKey(el: HTMLTextAreaElement): string {
   ].join("\0");
 }
 
-/** A warm tab already has the right height; don't collapse and reflow it twice. */
 export function restoreComposerSize(el: HTMLTextAreaElement) {
   if (measured.get(el) === measurementKey(el)) return;
   resizeComposer(el);
 }
 
-/** A hidden tab stays mounted with no layout box, so it reports 0 here. */
+// EXTERNAL(Browser DOM): Hidden DOM elements with no layout box report `scrollHeight === 0`
+// even when populated, so resizing must bail out to avoid collapsing mounted hidden tabs.
 export function resizeComposer(el: Resizable, maxHeight = COMPOSER_MAX_HEIGHT) {
   if (el.scrollHeight === 0) return;
   const wrapper = el.parentElement;
   const minHeight = wrapper?.style.minHeight ?? "";
-  // Measuring at `auto` briefly collapses the composer. Keep its space until
-  // the final height is ready so the browser cannot clamp the transcript's
-  // scroll position while its viewport temporarily grows.
+  // EXTERNAL(Browser DOM): Temporarily setting `height: auto` to measure a textarea's
+  // `scrollHeight` causes the browser to expand the sibling scroll viewport and clamp its
+  // scroll position unless the wrapper's `minHeight` is locked during measurement.
   if (wrapper) wrapper.style.minHeight = `${wrapper.offsetHeight}px`;
   try {
     el.style.height = "auto";

@@ -117,7 +117,6 @@ type FakeAnimation = {
   finish: () => void;
 };
 
-/** Records each slide and lets a test end it. */
 function fakeAnimations(): FakeAnimation[] {
   const animations: FakeAnimation[] = [];
   vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
@@ -173,7 +172,6 @@ describe("pane enter animation", () => {
     render(leaf("a"), ["a"]);
     render(split("right", leaf("b"), leaf("a")), ["a", "b"]);
     expect(enterFrom("b")).toBe("left");
-    // The new pane grows from the left edge and pushes its neighbour over.
     const boxes = animations.filter((entry) => entry.target.dataset.paneId);
     expect(boxes.map((entry) => entry.target.dataset.paneId)).toEqual([
       "b",

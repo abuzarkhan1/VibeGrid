@@ -1,6 +1,3 @@
-// Layer panel tree flattening and drop-target rules for the Design Canvas
-// layers panel.
-
 import {
   layerAncestors,
   layerHoldsLayers,
@@ -22,7 +19,6 @@ export interface LayerRow {
   hasChildren: boolean;
 }
 
-/** Depth-first visible rows in paint order (parents before children). */
 export function flattenLayerRows(
   tree: DesignLayerTree,
   collapsed?: ReadonlySet<string>,
@@ -51,7 +47,6 @@ export function flattenLayerRows(
   return rows;
 }
 
-/** Drop zone within a row: outer quarters reorder, the middle nests. */
 export function layerDropZone(
   pointerY: number,
   rowTop: number,
@@ -81,10 +76,6 @@ export function canDropLayer(
   return true;
 }
 
-/**
- * Builds the `move` edit for a layer drop. `before`/`after` keep the target's
- * parent and reorder around it; `inside` appends as the target's last child.
- */
 export function moveEditForDrop(
   tree: DesignLayerTree,
   draggingId: string,
@@ -113,7 +104,6 @@ export function moveEditForDrop(
   };
 }
 
-/** Computes the `move` edits for moving selected layers up/down one step. */
 export function reorderLayerEdits(
   tree: DesignLayerTree,
   layerIds: readonly string[],
@@ -128,7 +118,6 @@ export function reorderLayerEdits(
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= siblings.length) continue;
     if (direction < 0) {
-      // Move before the previous sibling.
       edits.push({
         op: "move",
         layerId: id,
@@ -136,7 +125,6 @@ export function reorderLayerEdits(
         beforeId: siblings[index - 1],
       });
     } else {
-      // Move after the next sibling: before whatever follows it.
       const nextNext = siblings[index + 2] ?? null;
       edits.push({
         op: "move",

@@ -1,6 +1,3 @@
-// Editable Design Canvas fixture with two pages and a divider, used by the
-// page management browser tests.
-
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";
 import { applyCanvasWorkSnapshot } from "../../src/features/canvas/model/canvasStore";

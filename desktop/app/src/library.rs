@@ -1,7 +1,3 @@
-//! A per-project, git-versioned file Library. Every mutation is a commit; files
-//! carry history and can be restored at any commit. Shared by the Tauri host and
-//! the GPUI app, mirroring the desktop `git.rs` discipline (literal pathspecs, no
-//! terminal prompts, a fixed Library author identity).
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -99,17 +95,12 @@ pub struct LibraryCommit {
 pub struct LibraryStatus {
     pub root: String,
     pub remote_configured: bool,
-    /// The origin URL with any credentials replaced by `***`.
     pub remote_url: Option<String>,
     pub last_push_at: Option<String>,
     pub last_push_error: Option<String>,
-    /// Earliest time a push may be retried after repeated failures.
     pub retry_at: Option<String>,
 }
 
-/// Repo plumbing and seed files are reserved everywhere, not just hidden in
-/// listings: a write onto `.gitignore` would rewrite repo policy, and on
-/// case-insensitive filesystems `.GITIGNORE` resolves onto the same file.
 const RESERVED_NAMES: [&str; 6] = [
     ".DS_Store",
     "Thumbs.db",
@@ -129,9 +120,6 @@ fn is_reserved_name(name: &str) -> bool {
         .any(|reserved| reserved.eq_ignore_ascii_case(name))
 }
 
-/// A stable, filesystem-safe directory key for a project's library. The leaf
-/// prefix keeps it readable; the FNV-1a hash of the normalized path keeps it
-/// unique and deterministic across builds (no dependency, no random seed).
 pub fn project_key(cwd: &str) -> String {
     let key = crate::files::path_key(cwd);
     if key.trim().is_empty() || key == "~" || key == "/" {
@@ -169,14 +157,10 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// The library root for a project under the app's data directory.
 pub fn library_root(data_dir: &Path, cwd: &str) -> PathBuf {
     data_dir.join("library").join(project_key(cwd))
 }
 
-/// Caller-supplied relative path -> normalized forward-slash form, or a typed
-/// failure for empty/absolute/traversal/NUL/backslash inputs and reserved or
-/// repo-metadata segments.
 pub fn normalize_relative_path(raw: &str) -> Result<String, LibraryError> {
     if raw.is_empty() || raw.contains('\0') || raw.contains('\\') {
         return Err(LibraryError::invalid(format!(
@@ -222,8 +206,6 @@ fn io_err(error: std::io::Error) -> LibraryError {
     LibraryError::invalid(error.to_string())
 }
 
-/// Git runner with the fixed Library author identity, literal pathspecs and no
-/// terminal prompts. Mirrors `git.rs` but never touches the user's repo config.
 fn git(root: &Path, args: &[&str]) -> Result<String, LibraryError> {
     let mut command = std::process::Command::new("git");
     command
@@ -251,7 +233,6 @@ fn head_sha(root: &Path) -> Result<String, LibraryError> {
     Ok(git(root, &["rev-parse", "HEAD"])?.trim().to_string())
 }
 
-/// Stage everything and commit, unless nothing changed (then keep HEAD).
 fn commit_change(root: &Path, message: &str) -> Result<String, LibraryError> {
     git(root, &["add", "-A"])?;
     let staged = git(root, &["diff", "--cached", "--name-only"])?;
@@ -265,9 +246,6 @@ fn commit_change(root: &Path, message: &str) -> Result<String, LibraryError> {
     head_sha(root)
 }
 
-/// Normalize a caller path and confirm it stays inside the library root, even
-/// when an existing ancestor is a symlink. The returned path is the plain join;
-/// containment is proven by canonicalizing the deepest existing ancestor.
 fn resolve(root: &Path, relative: &str) -> Result<PathBuf, LibraryError> {
     let rel = normalize_relative_path(relative)?;
     let joined = root.join(&rel);
@@ -286,16 +264,9 @@ fn resolve(root: &Path, relative: &str) -> Result<PathBuf, LibraryError> {
     Ok(joined)
 }
 
-/// How long a losing initializer waits for the winner's marker file: the
-/// native app can reach the same root from another process.
 const INIT_WAIT_STEPS: u32 = 20;
 const INIT_WAIT_STEP: Duration = Duration::from_millis(50);
 
-/// Create the root and, on first use, seed and initialize the repo. Idempotent;
-/// refuses a foreign git repo (no marker) or one owned by another project key.
-/// Host commands arrive in parallel on the first open, so init is serialized
-/// and a concurrent process's winning init is adopted instead of surfacing its
-/// transient lock-file errors.
 pub fn ensure_repo(root: &Path, key: &str) -> Result<(), LibraryError> {
     static INIT_LOCK: Mutex<()> = Mutex::new(());
     let _guard = INIT_LOCK
@@ -306,7 +277,6 @@ pub fn ensure_repo(root: &Path, key: &str) -> Result<(), LibraryError> {
         match init_repo(root, key) {
             Ok(()) => return Ok(()),
             Err(cause) => {
-                // Another process may have won the same init mid-flight.
                 return match wait_for_marker(root, key) {
                     Ok(()) => Ok(()),
                     Err(_) => Err(cause),
@@ -330,9 +300,6 @@ fn init_repo(root: &Path, key: &str) -> Result<(), LibraryError> {
     Ok(())
 }
 
-/// Wait for the marker to name `key`. A missing or half-written marker means an
-/// initializer is still between `git init` and the marker write; a marker for a
-/// different key is a settled answer and fails immediately.
 fn wait_for_marker(root: &Path, key: &str) -> Result<(), LibraryError> {
     for attempt in 0..=INIT_WAIT_STEPS {
         if attempt > 0 {
@@ -375,8 +342,6 @@ fn sort_entries(entries: &mut [LibraryEntry]) {
     });
 }
 
-/// List a directory's entries, directories first then by name. Skips repo
-/// metadata, seed noise and symlinks.
 pub fn list(root: &Path, relative: Option<&str>) -> Result<Vec<LibraryEntry>, LibraryError> {
     let prefix = relative.map(normalize_relative_path).transpose()?;
     let dir = match &prefix {
@@ -420,9 +385,6 @@ pub fn list(root: &Path, relative: Option<&str>) -> Result<Vec<LibraryEntry>, Li
     Ok(entries)
 }
 
-/// Recursively search beyond the loaded directory cache. An empty query lists
-/// the bounded tree. The walk is on-demand and keeps the same reserved-name,
-/// repo-metadata and symlink exclusions as `list`; it never builds an index.
 pub fn search(
     root: &Path,
     query: &str,
@@ -498,8 +460,6 @@ fn path_to_relative(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// Create a directory (and missing parents), keeping it tracked with `.gitkeep`,
-/// then commit. Returns the new HEAD sha.
 pub fn mkdir(root: &Path, relative: &str) -> Result<String, LibraryError> {
     let rel = normalize_relative_path(relative)?;
     let path = resolve(root, &rel)?;
@@ -513,7 +473,6 @@ pub fn mkdir(root: &Path, relative: &str) -> Result<String, LibraryError> {
     commit_change(root, &format!("Create folder {rel}"))
 }
 
-/// Rename an entry, refusing to clobber an existing destination, then commit.
 pub fn rename(root: &Path, from: &str, to: &str) -> Result<String, LibraryError> {
     let from_rel = normalize_relative_path(from)?;
     let to_rel = normalize_relative_path(to)?;
@@ -536,7 +495,6 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<String, LibraryError>
     commit_change(root, &format!("Rename {from_rel} to {to_rel}"))
 }
 
-/// Delete an entry (a symlink is unlinked, never followed), then commit.
 pub fn delete(root: &Path, relative: &str) -> Result<String, LibraryError> {
     let rel = normalize_relative_path(relative)?;
     let path = resolve(root, &rel)?;
@@ -550,7 +508,6 @@ pub fn delete(root: &Path, relative: &str) -> Result<String, LibraryError> {
     commit_change(root, &format!("Delete {rel}"))
 }
 
-/// Write a file's bytes (creating missing parents), then commit.
 pub fn write(root: &Path, relative: &str, bytes: &[u8]) -> Result<String, LibraryError> {
     let rel = normalize_relative_path(relative)?;
     let path = resolve(root, &rel)?;
@@ -573,7 +530,6 @@ pub fn write(root: &Path, relative: &str, bytes: &[u8]) -> Result<String, Librar
     commit_change(root, &format!("Update {rel}"))
 }
 
-/// Read a file's bytes from the working tree.
 pub fn read(root: &Path, relative: &str) -> Result<Vec<u8>, LibraryError> {
     let rel = normalize_relative_path(relative)?;
     let path = resolve(root, &rel)?;
@@ -590,8 +546,6 @@ pub fn read(root: &Path, relative: &str) -> Result<Vec<u8>, LibraryError> {
     std::fs::read(&path).map_err(io_err)
 }
 
-/// Commit history, newest first. When `relative` is given, follows that path
-/// across renames.
 pub fn history(root: &Path, relative: Option<&str>) -> Result<Vec<LibraryCommit>, LibraryError> {
     let follow = relative.map(normalize_relative_path).transpose()?;
     let mut args: Vec<&str> = vec!["log", "--format=%H%x1f%an%x1f%aI%x1f%s"];
@@ -617,7 +571,6 @@ pub fn history(root: &Path, relative: Option<&str>) -> Result<Vec<LibraryCommit>
     Ok(commits)
 }
 
-/// The name `rel` had at `sha`, following renames backward from HEAD.
 fn historical_path(root: &Path, rel: &str, sha: &str) -> Result<String, LibraryError> {
     if git(root, &["cat-file", "-e", &format!("{sha}:{rel}")]).is_ok() {
         return Ok(rel.to_string());
@@ -654,8 +607,6 @@ fn historical_path(root: &Path, rel: &str, sha: &str) -> Result<String, LibraryE
     ))
 }
 
-/// Restore an entry to its content at `sha` (a full 40-hex commit), resolving a
-/// historical name across renames, then commit the restoration.
 pub fn restore(root: &Path, relative: &str, sha: &str) -> Result<String, LibraryError> {
     let rel = normalize_relative_path(relative)?;
     resolve(root, &rel)?;
@@ -711,10 +662,8 @@ fn write_push_status(root: &Path, push: &PushStatus) -> Result<(), LibraryError>
     std::fs::write(push_status_path(root), text).map_err(io_err)
 }
 
-/// Remote URLs cross a trust boundary: the `ext::`/`fd::` git transports run
-/// arbitrary commands, plain `http://` sends credentials in the clear, and a
-/// leading dash would be parsed as a git flag. Only ordinary HTTPS, SSH, scp
-/// style and local destinations are accepted.
+// EXTERNAL(Git): Git interprets `ext::`/`fd::` remote URLs as arbitrary command transports and
+// leading-dash values as CLI flags, requiring strict scheme and prefix validation.
 pub fn validate_remote_url(raw: &str) -> Result<String, LibraryError> {
     let url = raw.trim();
     let reject = || {
@@ -756,8 +705,6 @@ pub fn validate_remote_url(raw: &str) -> Result<String, LibraryError> {
     Err(reject())
 }
 
-/// Strip credentials before a remote URL is shown or logged. An ssh username
-/// is not a secret; a password, token or any credential on a web scheme is.
 pub fn redact_remote_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_owned();
@@ -776,8 +723,6 @@ pub fn redact_remote_url(url: &str) -> String {
     }
 }
 
-/// Point the library's `origin` at `url` (adding or replacing it) and start a
-/// fresh sync record. Returns the redacted URL.
 pub fn set_remote(root: &Path, url: &str) -> Result<String, LibraryError> {
     let url = validate_remote_url(url)?;
     let remotes = git(root, &["remote"])?;
@@ -786,12 +731,10 @@ pub fn set_remote(root: &Path, url: &str) -> Result<String, LibraryError> {
     } else {
         git(root, &["remote", "add", "origin", &url])?;
     }
-    // The previous failure belonged to a different destination.
     write_push_status(root, &PushStatus::default())?;
     Ok(redact_remote_url(&url))
 }
 
-/// 30s, 60s, 120s ... capped at 10 minutes.
 fn backoff_for(failures: u32) -> chrono::Duration {
     let exponent = failures.clamp(1, 10) - 1;
     let seconds = 30u64.saturating_mul(1u64 << exponent).min(600);
@@ -809,7 +752,6 @@ fn run_with_timeout(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // Own process group so a timeout kills any transport helper too.
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -849,7 +791,6 @@ fn push_to_origin(root: &Path) -> Result<(), LibraryError> {
         .args(["push", "origin", "HEAD:refs/heads/main"])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_LITERAL_PATHSPECS", "1");
-    // SSH must fail fast instead of waiting on a key or host-key prompt.
     if std::env::var_os("GIT_SSH_COMMAND").is_none() {
         command.env(
             "GIT_SSH_COMMAND",
@@ -869,9 +810,6 @@ fn push_to_origin(root: &Path) -> Result<(), LibraryError> {
     Ok(())
 }
 
-/// Push `HEAD` to the origin's `main`, recording the result. A failure stores
-/// the redacted error and schedules the next retry; calls inside that window
-/// are refused so a broken remote cannot spin. Returns the pushed sha.
 pub fn push(root: &Path) -> Result<String, LibraryError> {
     let remotes = git(root, &["remote"])?;
     if !remotes.lines().any(|name| name.trim() == "origin") {
@@ -914,7 +852,6 @@ pub fn push(root: &Path) -> Result<String, LibraryError> {
     }
 }
 
-/// Remote/push status for the library root.
 pub fn status(root: &Path) -> Result<LibraryStatus, LibraryError> {
     let remotes = git(root, &["remote"])?;
     let remote_configured = !remotes.trim().is_empty();
@@ -1053,9 +990,6 @@ mod tests {
 
     #[test]
     fn concurrent_ensure_repo_calls_all_succeed_on_first_open() {
-        // The web host fires library_list and library_status in parallel on the
-        // first open, and both call ensure_repo; neither may lose the `git init`
-        // race with a lock-file error.
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("library");
         let threads = 8;
@@ -1127,8 +1061,6 @@ mod tests {
         ] {
             std::fs::write(root.join("Docs/Nested").join(name), "").unwrap();
         }
-        // `.GIT` aliases `.git` on case-insensitive filesystems; only create a
-        // separate metadata directory where the two names can coexist.
         if !root.join(".GIT").exists() {
             std::fs::create_dir(root.join(".GIT")).unwrap();
             std::fs::write(root.join(".GIT/needle.md"), "hidden").unwrap();

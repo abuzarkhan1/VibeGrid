@@ -28,8 +28,8 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const CLIENT_CAPABILITIES = {
   fs: { readTextFile: false, writeTextFile: false },
   terminal: false,
-  // Without this claim MiniMax may omit configOptions from session/new, which
-  // would leave model selection unavailable for text generation.
+  // EXTERNAL(MiniMax CLI): MiniMax may omit configOptions from session/new unless the client
+  // advertises session.configOptions.boolean support.
   session: { configOptions: { boolean: {} } },
 };
 
@@ -46,7 +46,6 @@ export type MinimaxTextPromptInput = {
 
 let turns: Promise<void> = Promise.resolve();
 
-/** Serialized one-shot prompt on an isolated `mcode acp` child. */
 export function runMinimaxTextPrompt(
   input: MinimaxTextPromptInput,
 ): Promise<string> {

@@ -1,8 +1,3 @@
-// FILE: externalEditors.ts
-// Purpose: One shared catalogue of installed external editors, so every menu
-//          that offers "Open in editor" reads the same discovery result.
-// Layer: Platform (Tauri)
-
 import { useEffect, useSyncExternalStore } from "react";
 import { listExternalEditors, type ExternalEditor } from "./fs";
 
@@ -23,7 +18,6 @@ export function subscribeExternalEditors(listener: () => void): () => void {
   };
 }
 
-/** Null until discovery settles; `[]` when nothing is installed or it failed. */
 export function getExternalEditors(): ExternalEditor[] | null {
   return catalog;
 }

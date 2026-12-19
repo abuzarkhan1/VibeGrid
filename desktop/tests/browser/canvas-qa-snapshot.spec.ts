@@ -75,11 +75,9 @@ test("QA snapshot captures measured layers, focus and clipping", async ({
   expect(button?.rect.width).toBeCloseTo(20, 0);
   expect(button?.rect.height).toBeCloseTo(12, 0);
 
-  // The clipping container overflows its fixed box; its child does not clip.
   expect(byId.get("clip")?.clipped).toBe(true);
   expect(byId.get("clip-inner")?.clipped).toBeUndefined();
 
-  // The axe pass is optional and always returns an array.
   const axe = await page.evaluate(
     () => (window as unknown as { __qaAxe: unknown[] }).__qaAxe,
   );

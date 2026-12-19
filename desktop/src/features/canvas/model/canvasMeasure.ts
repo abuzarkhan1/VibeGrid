@@ -1,7 +1,3 @@
-// On-canvas measurement maths for the Design Canvas editor: the Alt distance
-// lines between the selection and a hovered layer (or its parent), and the
-// size badge text with its sizing-mode prefixes.
-
 export interface MeasureRect {
   x: number;
   y: number;
@@ -11,12 +7,10 @@ export interface MeasureRect {
 
 export interface MeasureLine {
   axis: "x" | "y";
-  /** Coordinate of the line: x for a vertical line, y for a horizontal one. */
   x: number;
   y: number;
   from: number;
   to: number;
-  /** Distance in design pixels. */
   value: number;
 }
 
@@ -44,11 +38,6 @@ const holds = (outer: Edges, inner: Edges): boolean =>
   inner.right <= outer.right &&
   inner.bottom <= outer.bottom;
 
-/**
- * Distance lines from the selection to the measured target: the four gaps to
- * the parent when one holds the other, otherwise the horizontal and vertical
- * gaps between their facing edges.
- */
 export function measureDistances(
   selection: MeasureRect,
   target: MeasureRect,
@@ -98,7 +87,6 @@ export function measureDistances(
 
 export type CanvasSizingName = "fixed" | "fit" | "fill" | "relative";
 
-/** "W × H", each side prefixed with its sizing mode when that is not fixed. */
 export function sizeBadgeText(
   rect: { width: number; height: number },
   modes?: { width: CanvasSizingName; height: CanvasSizingName } | null,
@@ -112,7 +100,6 @@ export function sizeBadgeText(
   return `${side(rect.width, modes?.width)} × ${side(rect.height, modes?.height)}`;
 }
 
-/** Sizing mode implied by a declared width/height value, or null when fixed. */
 export function sizingModeFromStyle(
   value: string | undefined,
 ): CanvasSizingName | null {

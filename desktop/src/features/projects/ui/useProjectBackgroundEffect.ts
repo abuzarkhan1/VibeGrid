@@ -23,7 +23,6 @@ function currentAccent(): string {
   return loadAccentColor() ?? (isLightScheme() ? "#0d0d0d" : "#fcfcfc");
 }
 
-/** Returns a pane-local image URL, leaving the global background untouched. */
 export function useProjectBackgroundEffect(
   path: string | null,
   effect: NewThreadBackgroundEffect,

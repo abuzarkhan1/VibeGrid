@@ -63,10 +63,8 @@ describe("ascii field transitions", () => {
     expect(first.calls.glyphs.length).toBeGreaterThan(0);
     for (const glyph of first.calls.glyphs)
       expect(SPINNER_FRAMES).toContain(glyph);
-    // Staggered phases show several frames of the cycle at once.
     expect(new Set(first.calls.glyphs).size).toBeGreaterThan(1);
 
-    // Two frames later every mark has stepped to a different glyph.
     const next = stubContext();
     value.step(0.24);
     value.paint(next.ctx);
@@ -111,21 +109,16 @@ describe("ascii field transitions", () => {
 
   it("reveals the field through a decode band: dark, scrambling, then settled", () => {
     const value = field();
-    // Nothing is painted before the band starts.
     const before = stubContext();
     value.paint(before.ctx);
     expect(before.calls.glyphs).toHaveLength(0);
 
-    // The band is already on screen at its own first frame: the sweep spans the
-    // marks' range, so it does not spend its opening off the corner.
     value.decode(4);
     const early = stubContext();
     value.paint(early.ctx);
     const total = early.calls.glyphs.length;
     expect(total).toBeGreaterThan(0);
 
-    // Partway across some marks have settled while the band still scrambles
-    // the ones it is over.
     value.step(0.5);
     const middle = stubContext();
     value.paint(middle.ctx);
@@ -136,7 +129,6 @@ describe("ascii field transitions", () => {
     expect(settledSoFar).toBeGreaterThan(0);
     expect(settledSoFar).toBeLessThan(middle.calls.glyphs.length);
 
-    // The band finishes: every mark is settled and the constellation is held.
     value.step(0.8);
     const after = stubContext();
     value.paint(after.ctx);
@@ -146,7 +138,6 @@ describe("ascii field transitions", () => {
     );
     expect(value.quiet()).toBe(false);
 
-    // Once the arrival's own window runs out the whole field sleeps.
     value.step(4);
     expect(value.quiet()).toBe(true);
     const slept = stubContext();
@@ -157,7 +148,6 @@ describe("ascii field transitions", () => {
   it("re-scrambles a banded glyph rather than holding it still", () => {
     const value = field();
     value.decode(6);
-    // Reach the middle of the sweep, where the band has cells under it.
     value.step(0.55);
     const first = stubContext();
     value.paint(first.ctx);

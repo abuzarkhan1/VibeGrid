@@ -1,4 +1,3 @@
-//! Context-window accounting, matching sessions/model/contextUsage.ts.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -6,7 +5,6 @@ use serde_json::Value;
 pub struct Usage {
     pub used: u64,
     pub window: Option<u64>,
-    /// Prompt-cache accounting of the last request, when the provider reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<CacheObservation>,
 }
@@ -26,13 +24,11 @@ impl Usage {
     }
 }
 
-/// Prompt-cache accounting of one completed request, matching
-/// sessions/model/claudeCache.ts. The provider reports cache lifetimes only in
-/// the nested `cache_creation` breakdown; the scalar totals carry no TTL.
+// EXTERNAL(Anthropic API): The provider reports prompt-cache lifetimes (TTLs) only inside the
+// nested cache_creation breakdown, while scalar usage totals carry no TTL.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CacheObservation {
-    /// Epoch ms when the request's usage was reported.
     pub at: u64,
     #[serde(default)]
     pub input_tokens: u64,
@@ -40,10 +36,8 @@ pub struct CacheObservation {
     pub cache_read_tokens: u64,
     #[serde(default)]
     pub cache_write_tokens: u64,
-    /// Longest prompt-cache lifetime the request wrote, in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ttl_seconds: Option<u64>,
-    /// A shorter lifetime also written, when the request wrote both buckets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partial_ttl_seconds: Option<u64>,
 }
@@ -61,13 +55,10 @@ pub struct CacheAssessment {
     pub idle_seconds: u64,
     pub ttl_seconds: Option<u64>,
     pub partial_ttl_seconds: Option<u64>,
-    /// Cacheable tokens in the last request: read + written.
     pub context_tokens: u64,
 }
 
 impl CacheObservation {
-    /// Warm is claimed only inside the observed lifetime; expired only once
-    /// the longest written lifetime has certainly elapsed.
     pub fn assess(&self, now_ms: u64) -> CacheAssessment {
         let idle_seconds = now_ms.saturating_sub(self.at) / 1000;
         let state = match self.ttl_seconds {
@@ -85,7 +76,6 @@ impl CacheObservation {
     }
 }
 
-/// Lifetimes written by a request, read from the nested `cache_creation` object.
 pub fn observed_ttl(usage: &Value) -> (Option<u64>, Option<u64>) {
     let breakdown = &usage["cache_creation"];
     let one_hour = breakdown["ephemeral_1h_input_tokens"]
@@ -102,8 +92,6 @@ pub fn observed_ttl(usage: &Value) -> (Option<u64>, Option<u64>) {
     }
 }
 
-/// A cache observation from one usage object, or `None` when the provider
-/// reported no cache fields at all.
 pub fn cache_observation(usage: &Value, at_ms: u64) -> Option<CacheObservation> {
     let reported = usage.get("cache_read_input_tokens").is_some()
         || usage.get("cache_creation_input_tokens").is_some();

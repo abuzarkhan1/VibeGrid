@@ -89,9 +89,7 @@ const GIT_STATUS_COLOR: Record<string, string> = {
 type Props = {
   cwd: string;
   compactHeader?: boolean;
-  /** Display identity for the root when it differs from the physical folder. */
   rootLabel?: string;
-  /** Extra source folders of a multi-folder project, shown as sibling roots. */
   additionalFolders?: readonly string[];
   onOpenFile: OpenFileFn;
   onOpenTerminal?: (cwd: string) => void;
@@ -172,7 +170,9 @@ async function copyText(text: string) {
   }
 }
 
-/** Non-Latin layouts put the local letter in `key`, so fall back to the physical key. */
+// EXTERNAL(DOM): On non-Latin keyboard layouts, DOM KeyboardEvent.key reports the localized
+// character rather than the Latin key, requiring a fallback to the physical key
+// (KeyboardEvent.code).
 function shortcutLetter(e: ReactKeyboardEvent): string {
   const key = e.key.toLowerCase();
   if (/^[a-z]$/.test(key)) return key;
@@ -293,8 +293,6 @@ function explorerItems(
   ];
 }
 
-// Chat updates rerender the sidebar even when Files is hidden. Keep its tree
-// intact unless file-tree props, local state, or subscriptions actually change.
 export const FileTree = memo(function FileTree({
   cwd,
   compactHeader = false,
@@ -397,8 +395,6 @@ export const FileTree = memo(function FileTree({
       preview.setAttribute("aria-hidden", "true");
       preview.classList.add("explorer-file-drag-preview");
 
-      // Keep the useful identity of the row without dragging its full-width
-      // layout, indentation spacer, selection state, or button behavior.
       const icon = handle.children.item(1)?.cloneNode(true);
       const label = handle.children.item(2)?.cloneNode(true);
       if (icon) preview.append(icon);
@@ -422,7 +418,6 @@ export const FileTree = memo(function FileTree({
         if (handle.hasPointerCapture(pointerId))
           handle.releasePointerCapture(pointerId);
       } catch {
-        /* already released */
       }
     };
 
@@ -448,7 +443,6 @@ export const FileTree = memo(function FileTree({
       try {
         handle.setPointerCapture(pointerId);
       } catch {
-        /* window listeners still track the gesture */
       }
     };
 
@@ -789,8 +783,6 @@ export const FileTree = memo(function FileTree({
 
   const typeahead = useRef({ text: "", at: 0 });
 
-  // VS Code-style list navigation. Rows are read from the DOM so the order
-  // always matches what's rendered (folders first, excluded files hidden).
   const onNavigationKey = (
     e: ReactKeyboardEvent<HTMLDivElement>,
     path: string,
@@ -834,7 +826,6 @@ export const FileTree = memo(function FileTree({
 
     switch (e.key) {
       case "ArrowDown":
-        // Cmd+Down opens, as in VS Code on macOS.
         if (e.metaKey) activate(false);
         else step(1);
         return true;
@@ -872,13 +863,11 @@ export const FileTree = memo(function FileTree({
         return true;
     }
 
-    // Type a name prefix to jump to the next matching row.
     if (e.metaKey || e.key.length !== 1 || e.key === " ") return false;
     const now = performance.now();
     const buffer = typeahead.current;
     buffer.text = now - buffer.at > 700 ? e.key : buffer.text + e.key;
     buffer.at = now;
-    // Repeating one letter cycles through its matches instead of narrowing.
     const lower = buffer.text.toLowerCase();
     const cycling = [...lower].every((ch) => ch === lower[0]);
     const needle = cycling ? lower[0] : lower;
@@ -1235,7 +1224,6 @@ function HeaderIcon({
   );
 }
 
-/** A sibling root for one additional folder of a multi-folder project. */
 function ExtraRoot({ path, label }: { path: string; label: string }) {
   const ctx = useTree();
   const open = ctx.expanded.has(path);

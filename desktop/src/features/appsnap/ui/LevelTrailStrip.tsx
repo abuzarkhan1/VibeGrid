@@ -1,7 +1,3 @@
-/**
- * Level-only view of the microphone while a capture runs. Heights are the
- * samples the host streamed; nothing is kept once the capture settles.
- */
 export function LevelTrailStrip({
   active,
   levels,

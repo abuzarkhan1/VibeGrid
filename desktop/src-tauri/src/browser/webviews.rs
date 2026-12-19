@@ -1,9 +1,5 @@
-//! One native child webview per browser pane.
-//!
-//! Rust owns the webview; React owns the chrome around it and reports the
-//! content rect it carved out. The webview floats above the React surface, so
-//! it must be hidden whenever its tab is inactive or an app overlay covers it —
-//! a native view cannot be z-ordered by CSS.
+// EXTERNAL(Tauri): Native child webviews float above the main webview and cannot be z-ordered
+// by CSS, so they must be explicitly hidden when inactive or covered by overlays.
 
 use std::collections::HashMap;
 use std::sync::{mpsc, Mutex};
@@ -18,19 +14,13 @@ use super::policy;
 
 pub const STATE_EVENT: &str = "vibegrid://browser-pane-state";
 pub const MAIN_WINDOW: &str = "main";
-/// Runs before every pane document's own script; see the file for what it takes
-/// away and why Tauri has no permission manifest entry to do it instead.
 const HARDENING_SCRIPT: &str = include_str!("page_hardening.js");
 
-/// One shared profile for every browser pane, so a cookie or a login survives a
-/// tab switch, a pane, a session and a restart — the whole point of a shared
-/// browser. WKWebView has no data directory, so macOS identifies the same store
-/// by a fixed UUID; below macOS 14 wry falls back to the default store.
+// EXTERNAL(WebKit): WKWebView identifies persistent data stores by a fixed 16-byte UUID rather
+// than a filesystem path, and wry falls back to the default store on macOS versions below 14.
 #[cfg(target_os = "macos")]
 pub(crate) const DATA_STORE_ID: [u8; 16] = *b"vibegrid-browser";
 
-/// The store lives under the app's data directory rather than the main
-/// webview's store.
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn browser_profile_dir(app: &AppHandle) -> std::path::PathBuf {
     app.path()
@@ -49,8 +39,6 @@ pub struct PaneRect {
 }
 
 impl PaneRect {
-    /// CSS pixels are logical; negatives and zero collapse to the smallest
-    /// view a webview will accept rather than erroring on every sash drag.
     pub fn sanitized(self) -> Self {
         Self {
             x: self.x.max(0.0).floor(),
@@ -60,10 +48,6 @@ impl PaneRect {
         }
     }
 
-    /// A rect measured while a panel is still animating in can outlive the box
-    /// it was measured in. Clamping to the window keeps the native view inside
-    /// the surface that owns it instead of drawing over the chrome or hanging
-    /// off the edge, which a child view is free to do.
     pub fn clamped_to(self, window: Self) -> Self {
         let x = self.x.min(window.width).max(0.0);
         let y = self.y.min(window.height).max(0.0);
@@ -94,15 +78,11 @@ fn committed_url(started: bool, raw: &str) -> Option<String> {
 #[derive(Default)]
 pub struct BrowserWebviews {
     panes: Mutex<HashMap<String, Webview>>,
-    /// The platform view behind each pane, so the keyboard monitor can tell
-    /// which page holds focus. Keyed by pointer because AppKit hands back the
-    /// first responder, not the pane.
     #[cfg(target_os = "macos")]
     pointers: std::sync::Arc<Mutex<HashMap<usize, String>>>,
 }
 
 impl BrowserWebviews {
-    /// The window's content area in the same logical pixels a pane rect uses.
     fn window_rect(app: &AppHandle) -> Option<PaneRect> {
         let window = app.get_window(MAIN_WINDOW)?;
         let size = window.inner_size().ok()?;
@@ -118,9 +98,6 @@ impl BrowserWebviews {
         })
     }
 
-    /// Every rect the native view is given passes through here: sanitized, then
-    /// held inside the window. Without the window size there is nothing to
-    /// clamp against, and the sanitized rect still applies.
     fn fit(app: &AppHandle, rect: PaneRect) -> PaneRect {
         let rect = rect.sanitized();
         match Self::window_rect(app) {
@@ -128,8 +105,6 @@ impl BrowserWebviews {
             None => rect,
         }
     }
-    /// The label is the only handle a browser page has to itself, so it never
-    /// carries a session id.
     pub fn label(pane: &str) -> String {
         format!("browser-{pane}")
     }
@@ -159,21 +134,10 @@ impl BrowserWebviews {
         let download = app.clone();
         let download_pane = pane.to_string();
         let builder = WebviewBuilder::new(label, WebviewUrl::External(parsed))
-            // Tauri injects its IPC globals into every webview it
-            // creates, child webviews included, and it re-injects them
-            // after any builder initialization script — measured with
-            // a probe on macOS, so deleting the global here would be
-            // theatre. The boundary that does hold is the ACL: the
-            // same probe asked for an app command from inside a page
-            // and was refused with "not allowed". A browser page must
-            // therefore never be given a capability entry.
-            //
-            // The policy is enforced here, not only in the toolbar: a
-            // link, a redirect or a page's own script all pass through.
+            // EXTERNAL(Tauri): Tauri injects and re-injects its IPC globals into child webviews
+            // after builder initialization scripts run, so isolation depends strictly on
+            // capability ACLs never granting commands to browser panes.
             .on_navigation(|url| policy::navigation_allowed(url.as_str()).is_ok())
-            // OAuth commonly needs a real child window. Rust owns its label,
-            // profile, navigation policy and lifetime; pages never get an
-            // unregistered native window or a nested popup budget.
             .on_new_window(move |url, features| {
                 match popup.state::<super::popup::PopupHost>().open(
                     &popup,
@@ -189,8 +153,6 @@ impl BrowserWebviews {
             .on_page_load(move |_webview, payload| {
                 let started = payload.event() == PageLoadEvent::Started;
                 if started {
-                    // A new document drops the previous page's tools and fails
-                    // any call still waiting on them.
                     super::webmcp::reset(&loaded, &loaded_pane, "The page changed.");
                 }
                 let committed = committed_url(started, payload.url().as_str());
@@ -209,9 +171,6 @@ impl BrowserWebviews {
                 );
             })
             .on_document_title_changed(move |_webview, title| {
-                // The registry is what `browser_status` reports, so a
-                // title change belongs there and not only in the pane
-                // chrome's own event.
                 let host = titled.state::<crate::browser::BrowserHost>();
                 let _ = host.with(|registry| registry.set_title(&titled_pane, &title));
                 let _ = titled.emit(
@@ -230,14 +189,7 @@ impl BrowserWebviews {
                     .native_event(&download, &download_pane, event)
             })
             .initialization_script(HARDENING_SCRIPT)
-            // WebMCP shim: a page registers tools through it, and it posts to
-            // the vibegridWebMcp handler registered below. The host decides
-            // whether anything may run; the shim only carries messages.
             .initialization_script(vibegrid_app::webmcp::SHIM_SCRIPT);
-        // The capture script watches for a submitted sign-in and posts it to
-        // the native vaultCapture handler registered below. macOS only: the
-        // handler is a WKScriptMessageHandler, and the GPUI browser is macOS
-        // only too. The password travels page-to-host, never to the frontend.
         #[cfg(target_os = "macos")]
         let builder = builder.initialization_script(vibegrid_app::browser_vault::capture::script(
             "window.webkit.messageHandlers.vaultCapture.postMessage(payload)",
@@ -348,10 +300,6 @@ impl BrowserWebviews {
             .map_err(|error| error.to_string())
     }
 
-    /// Snapshot the pane through WKWebView itself, so the file is the page and
-    /// not the app window around it. The registry has already decided the call
-    /// is allowed; the lock is released before the capture waits so a bounds
-    /// update is never held up by a slow page.
     #[cfg(target_os = "macos")]
     pub fn capture(&self, pane: &str, destination: &std::path::Path) -> Result<(), String> {
         let webview = {
@@ -373,9 +321,6 @@ impl BrowserWebviews {
             .map_err(|error| error.to_string())
     }
 
-    /// Evaluate script and wait for its answer. `eval_with_callback` is a
-    /// Rust-side callback, so the page needs no IPC and holds no token; the
-    /// answer is a JSON string produced by `agent_script.js`.
     pub fn eval_json(&self, pane: &str, script: &str, timeout: Duration) -> Result<Value, String> {
         let (sender, receiver) = mpsc::channel::<String>();
         {
@@ -393,15 +338,12 @@ impl BrowserWebviews {
         let outer: Value = serde_json::from_str(&raw)
             .map_err(|_| "The page returned an unreadable answer.".to_string())?;
         match outer {
-            // The script returns a JSON string; the wrapper encodes it again.
             Value::String(inner) => serde_json::from_str(&inner)
                 .map_err(|_| "The page returned an unreadable answer.".to_string()),
             other => Ok(other),
         }
     }
 
-    /// Destroying the webview is the only way to guarantee no orphan native
-    /// view is left behind when a tab, pane or session closes.
     pub fn close(&self, pane: &str) {
         if let Ok(mut panes) = self.panes.lock() {
             if let Some(webview) = panes.remove(pane) {
@@ -424,7 +366,6 @@ impl BrowserWebviews {
         }
     }
 
-    /// The pointer map the keyboard monitor walks the responder chain against.
     #[cfg(target_os = "macos")]
     pub fn pointer_index(&self) -> std::sync::Arc<Mutex<HashMap<usize, String>>> {
         self.pointers.clone()
@@ -476,7 +417,6 @@ mod tests {
 
     #[test]
     fn a_rect_measured_mid_animation_is_pulled_back_inside_the_window() {
-        // What the right panel reported on its first frame, mid slide-in.
         let stale = PaneRect {
             x: 1497.0,
             y: 96.0,

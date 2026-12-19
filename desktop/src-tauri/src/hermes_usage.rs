@@ -1,8 +1,3 @@
-//! Hermes Agent reports subscription usage through its official CLI:
-//! `hermes usage --json`. VibeGrid runs that command in the host process and
-//! parses the documented JSON; no cookies, browser storage, or internal
-//! endpoints are involved.
-
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Read;
@@ -177,7 +172,6 @@ fn timestamp(value: &Value) -> Option<i64> {
     if numeric <= 0 {
         return None;
     }
-    // 1e10 sits between a seconds epoch and a milliseconds epoch.
     Some(if numeric > 10_000_000_000 {
         numeric
     } else {

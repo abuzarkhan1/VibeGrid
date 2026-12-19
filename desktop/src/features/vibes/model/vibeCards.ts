@@ -1,28 +1,18 @@
 import { habitSchedule, type HabitSchedule } from "./vibeHabits";
 
-/**
- * Cards a Mono puts in its chat beside its words, with the app CLI's
- * `chat.card`. A card names what it is about and the app shows its current
- * state when it is drawn, so a PR card posted while the PR was open says
- * "Merged" the next day.
- */
 export type VibeCard =
   | {
       type: "pr";
-      /** owner/name; the project's own repository when left out. */
       repo?: string;
       number: number;
-      /** One line from the Mono on why it matters. */
       note?: string;
     }
   | { type: "session"; sessionId: string; note?: string }
   | {
-      /** Replies the user can send with a tap, after a question. */
       type: "choices";
       options: string[];
     }
   | {
-      /** A habit the Mono suggests; nothing runs until the user starts it. */
       type: "habit";
       name: string;
       instructions: string;
@@ -63,7 +53,6 @@ function only(input: Record<string, unknown>, allowed: string[]) {
     );
 }
 
-/** A card from the CLI's input, checked field by field. */
 export function parseCard(input: Record<string, unknown>): VibeCard {
   switch (input.type) {
     case "pr": {
@@ -118,7 +107,6 @@ export function parseCard(input: Record<string, unknown>): VibeCard {
   }
 }
 
-/* Cards a habit's hidden run makes go out with its report, or not at all. */
 const runCards = new Map<string, VibeCard[]>();
 
 export function holdRunCard(runId: string, card: VibeCard): void {
@@ -131,14 +119,12 @@ export function takeRunCards(runId: string): VibeCard[] {
   return cards;
 }
 
-/** What a session card shows about the session it points at. */
 export type CardSession = {
   id: string;
   title: string;
   harness: string;
   busy: boolean;
   needsInput: boolean;
-  /** The last thing its agent said, on one line. */
   lastLine?: string;
 };
 
@@ -150,7 +136,6 @@ type SessionIndex = {
 const index: SessionIndex = { sessions: new Map() };
 const INDEX_CHANGED = "vibegrid:mono-card-sessions";
 
-/** The app keeps session cards current by publishing what they point at. */
 export function publishCardSessions(
   sessions: CardSession[],
   open: (sessionId: string) => void,
@@ -175,7 +160,6 @@ export function subscribeCardSessions(onChange: () => void): () => void {
 
 const DECLINED_KEY = "vibegrid:mono-declined-habits";
 
-/** Habit suggestions the user said no to, by the card's block id. */
 export function declinedHabitCards(): Set<string> {
   try {
     const parsed = JSON.parse(localStorage.getItem(DECLINED_KEY) ?? "[]");
@@ -191,7 +175,6 @@ export function declineHabitCard(blockId: string): void {
   try {
     localStorage.setItem(DECLINED_KEY, JSON.stringify([...declined]));
   } catch {
-    // It shows as undecided again after a restart; nothing else breaks.
   }
   window.dispatchEvent(new CustomEvent(INDEX_CHANGED));
 }

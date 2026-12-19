@@ -1,22 +1,13 @@
-// The empty landing's ink field: a small smoke simulation stirred by the pointer.
-// Moves leave trails, holding charges a vortex, and letting go bursts a shockwave.
-// Ported from the native host's `ink_field.rs`; keep its constants in sync.
-
-/** Side of a smoke cell; the halftone samples the field every 3px. */
 export const FIELD = 6;
-/** Seconds of holding that fully charge a burst. */
 export const CHARGE = 1.2;
-/** The 4x4 Bayer threshold matrix the halftone inks against. */
 export const BAYER4 = [
   0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5,
 ] as const;
-/** The working spinner's slate, peach and pink: wisps cool, cores warm. */
 export const SPINNER_INK = [
   { hex: "#6f84a3", ink: 0.14, lit: 0.18 },
   { hex: "#e8b583", ink: 0.18, lit: 0.24 },
   { hex: "#e47fa6", ink: 0.24, lit: 0.3 },
 ] as const;
-/** Light backgrounds need denser ink to read. */
 export const LIGHT_ALPHA_BOOST = 1.3;
 
 export interface InkSplat {
@@ -47,7 +38,6 @@ export function rippleBand(ripple: InkRipple): number {
   return 7 + 12 * ripple.strength;
 }
 
-/** The ring's radius and how strongly it still shows, once it has started. */
 export function rippleFront(ripple: InkRipple): [number, number] | null {
   if (ripple.age < 0) return null;
   const t = Math.min(ripple.age / rippleLife(ripple), 1);
@@ -62,7 +52,6 @@ export function inked(col: number, row: number, tone: number): boolean {
   return tone > (BAYER4[((row & 3) * 4 + (col & 3)) as number] + 0.5) / 16;
 }
 
-/** The field at fractional cell coordinates, interpolated between cells. */
 export function sampleField(
   field: ArrayLike<number>,
   cols: number,
@@ -123,7 +112,6 @@ export class InkFieldSim {
       this.scratch = new Float32Array(cells);
       this.peak = 0;
     }
-    // A soft ring on arrival hints that the space is alive.
     if (!this.greeted && width > 0) {
       this.greeted = true;
       this.ripples.push({
@@ -135,7 +123,6 @@ export class InkFieldSim {
     }
   }
 
-  /** Records a pointer move at `now` seconds. Returns whether the field was asleep. */
   moved(x: number, y: number, now: number): boolean {
     const woke = this.quiet();
     const before = this.pointer;
@@ -180,7 +167,6 @@ export class InkFieldSim {
     const charge = Math.min(press.held / CHARGE, 1);
     const strength = 0.3 + 0.7 * charge;
     this.ripples.push({ x: press.x, y: press.y, age: 0, strength });
-    // A charged burst echoes.
     if (charge > 0.4) {
       this.ripples.push({
         x: press.x,
@@ -195,10 +181,6 @@ export class InkFieldSim {
     this.pointer = null;
   }
 
-  /**
-   * Visits the cells within `radius` of (x, y) with their offset from the
-   * centre and a falloff squared from 1 at the centre to 0 at the edge.
-   */
   private around(
     x: number,
     y: number,
@@ -229,7 +211,6 @@ export class InkFieldSim {
     if (this.cols < 2 || this.rows < 2 || this.quiet() || dt <= 0) return;
     this.time += dt;
 
-    // Trails: ink thickens with speed and inherits the pointer's motion.
     const splats = this.splats;
     this.splats = [];
     for (const splat of splats) {
@@ -241,7 +222,6 @@ export class InkFieldSim {
       });
     }
 
-    // Holding spins a vortex that drinks nearby ink, shedding two arms.
     if (this.press) {
       const press = this.press;
       press.held += dt;
@@ -266,8 +246,6 @@ export class InkFieldSim {
       }
     }
 
-    // Shockwaves shove the ink outward and leave a faint wake. Fronts are read
-    // before the age advances so a fresh ring starts from nothing.
     const ripples = this.ripples;
     this.ripples = [];
     for (const ripple of ripples) {
@@ -292,7 +270,6 @@ export class InkFieldSim {
       if (ripple.age < rippleLife(ripple)) this.ripples.push(ripple);
     }
 
-    // A slow curl keeps resting smoke wandering.
     const time = this.time;
     for (let row = 0; row < this.rows; row += 1) {
       for (let col = 0; col < this.cols; col += 1) {
@@ -311,7 +288,6 @@ export class InkFieldSim {
       }
     }
 
-    // Carry the ink along its velocity, then soften and fade it.
     const { cols, rows } = this;
     for (let row = 0; row < rows; row += 1) {
       for (let col = 0; col < cols; col += 1) {

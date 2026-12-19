@@ -27,8 +27,6 @@ function renderedTurns() {
 }
 
 async function warmHistory() {
-  // Each background turn waits for a frame and a timer, then a React commit.
-  // Drive those stages separately instead of racing CI's wall-clock speed.
   for (let count = 4; count <= 20; count++) {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(50);

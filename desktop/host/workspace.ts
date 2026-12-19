@@ -145,7 +145,6 @@ export async function listHostFiles(
       const output = await git(root, ["check-ignore", "-z", "--", ...paths]);
       ignored = new Set(output.split("\0").filter(Boolean));
     } catch {
-      /* no ignored entries or a non-Git folder */
     }
   }
   const out = await Promise.all(
@@ -176,10 +175,8 @@ export async function listHostFiles(
   );
 }
 
-/** Upper bound on paths sent for Go to File, as for a local project. */
 const MAX_INDEXED_FILES = 20_000;
 
-/** Every file in the worktree, honoring .gitignore when it is a repository. */
 async function hostFilePaths(root: string): Promise<string[]> {
   let paths: string[];
   let repository = false;
@@ -218,12 +215,10 @@ async function hostFilePaths(root: string): Promise<string[]> {
   return paths;
 }
 
-/** Relative paths of the worktree's files, for fuzzy Go to File on the client. */
 export async function indexHostFiles(root: string): Promise<string[]> {
   return (await hostFilePaths(root)).slice(0, MAX_INDEXED_FILES);
 }
 
-/** Bounded filename search for the remote Explorer. */
 export async function searchHostFiles(
   root: string,
   input: unknown,
@@ -311,7 +306,6 @@ function splitTopLevelCommas(value: string): string[] {
 
 const MAX_BRACE_EXPANSIONS = 64;
 
-/** Expands `{a,b}` alternations so every engine searches the same file set. */
 function expandBraces(pattern: string, depth = 0): string[] {
   if (depth >= 8) return [pattern];
   const open = pattern.indexOf("{");
@@ -478,7 +472,6 @@ function wordBounded(text: string, start: number, end: number): boolean {
   return !(before && word.test(before)) && !(after && word.test(after));
 }
 
-/** Returns the 1-based Unicode scalar column of the first valid match, or 0. */
 function findColumn(line: string, matcher: LineMatcher): number {
   const { regex } = matcher;
   regex.lastIndex = 0;
@@ -870,7 +863,6 @@ async function scanHostFiles(
   return collected;
 }
 
-/** Search file contents with the same controls and result shape as local search. */
 export async function searchHostContent(
   root: string,
   input: unknown,
@@ -878,8 +870,8 @@ export async function searchHostContent(
   const options = searchOptions(input);
   if (!options.query) return emptyHostResult();
   const matcher = lineMatcher(options);
-  // Regular expressions always use the JavaScript scan so git and non-git
-  // folders share one regex dialect instead of mixing POSIX ERE with JS.
+  // EXTERNAL(Git): git grep uses POSIX regex syntax rather than JavaScript regex syntax, so
+  // regex searches fall back to the JS scanner for a consistent regex dialect.
   const collected = options.regex
     ? await scanHostFiles(root, options, matcher)
     : (await gitGrepHost(root, options, matcher)) ??
@@ -920,7 +912,6 @@ export async function writeHostFile(
   await writeFile(path, content, "utf8");
 }
 
-/** Create a new file or folder under an existing workspace directory. */
 export async function createHostPath(
   root: string,
   parent: unknown,
@@ -985,7 +976,6 @@ function statusName(code: string): string {
 }
 
 export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
-  // An ordinary folder has an empty Changes view, just as it does locally.
   const repository = await git(root, [
     "rev-parse",
     "--is-inside-work-tree",
@@ -1116,7 +1106,6 @@ export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
             : 0;
         }
       } catch {
-        /* a file may change during refresh */
       }
     }
     files.push({

@@ -26,12 +26,10 @@ describe("runtimeModeToCodexConfig", () => {
   });
 
   it("opens loopback for a lead, since every sandbox denies network by default", () => {
-    // Without this an orchestration lead cannot reach its own control CLI.
     for (const mode of ["supervised", "auto-accept-edits", "auto"] as const)
       expect(
         runtimeModeToCodexConfig(mode, true).sandboxPolicy,
       ).toMatchObject({ networkAccess: true });
-    // Ordinary sessions keep the default, and full access needs no flag.
     expect(runtimeModeToCodexConfig("auto").sandboxPolicy).not.toHaveProperty(
       "networkAccess",
     );
@@ -58,8 +56,6 @@ describe("runtimeModeToCodexConfig", () => {
   });
 
   it("opens the sandbox network only for a lead, which needs the control socket", () => {
-    // Both sandboxed policies default networkAccess to false, which denies
-    // loopback too, so the control CLI cannot reach VibeGrid without this.
     for (const mode of ["supervised", "auto-accept-edits", "auto"] as const) {
       expect(runtimeModeToCodexConfig(mode).sandboxPolicy).not.toHaveProperty(
         "networkAccess",
@@ -68,7 +64,6 @@ describe("runtimeModeToCodexConfig", () => {
         networkAccess: true,
       });
     }
-    // full-access already permits it, and its policy takes no such field.
     expect(runtimeModeToCodexConfig("full-access", true).sandboxPolicy).toEqual({
       type: "dangerFullAccess",
     });
@@ -568,9 +563,6 @@ describe("mapCodexNotification", () => {
     ).toBe("gh auth status");
   });
 
-  // The reported "Shell" row: Codex labels `rg --files` a path-less
-  // `listFiles`, which used to derive a bare "List" that the transcript then
-  // collapsed to "Shell" because no path was left to show.
   it("keeps the command when a path-less listing would hide the row", () => {
     const mapped = mapCodexNotification("item/started", {
       item: {
@@ -730,8 +722,6 @@ describe("mapCodexNotification", () => {
         agentsStates: {},
       },
     });
-    // Waiting is bookkeeping against rows that already exist, not a third
-    // subagent of its own.
     expect(started.events[0]).toMatchObject({
       type: "tool.started",
       callId: "collab_1",
@@ -1162,7 +1152,6 @@ describe("addCodexTurnUsage", () => {
       cacheReadTokens: 30_000,
       cacheHitPercent: 75,
     });
-    // Codex re-sends an unchanged reading after compaction or a usage limit.
     expect(
       addCodexTurnUsage(spent, reading(first, { totalTokens: 141_000 })),
     ).toBeNull();

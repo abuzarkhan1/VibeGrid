@@ -1,21 +1,8 @@
-// The prompt, context budget, and sanitizer behind composer predictions. Pure
-// text logic shared by the session model and the request hook; nothing here
-// touches React, storage, or a provider.
-
-/** Longest suggestion kept after sanitizing, in characters. */
 export const COMPOSER_PREDICTION_MAX_CHARS = 320;
 
-/**
- * The one place that bounds what a composer prediction reads. The context
- * builder selects exchanges with it and the prompt builder re-applies the
- * character cap, so the two cannot drift apart.
- */
 export const COMPOSER_PREDICTION_CONTEXT_BUDGET = {
-  /** Most recent exchanges (user request plus the reply that closed it). */
   maxExchanges: 4,
-  /** Total characters of transcript text across every included line. */
   maxChars: 12_000,
-  /** The latest user request keeps its head and tail past this many characters. */
   maxLatestRequestChars: 4_000,
 } as const;
 
@@ -37,8 +24,6 @@ const COMPOSER_PREDICTION_QUOTE_PAIRS: ReadonlyArray<readonly [string, string]> 
   ["\u300c", "\u300d"],
 ];
 
-// The response object written as the suggestion text: `{"suggestion":null}`, with or without
-// braces, and with escaped quotes when the model encoded it twice.
 const COMPOSER_PREDICTION_ECHO_PATTERN = /^\{?\s*\\*["']suggestion\\*["']\s*:/iu;
 
 function stripCodeFences(text: string): string {
@@ -70,12 +55,8 @@ function unwrapComposerPredictionQuotes(text: string): string {
   return text;
 }
 
-/**
- * A model filling the schema-enforced `suggestion` field sometimes writes the whole response
- * object into it, copying the prompt's `{"suggestion":null}` example. Returns the inner string
- * of such an echo, null when its value is not a string or it does not parse, and any other
- * text unchanged.
- */
+// EXTERNAL(LLM Providers): External LLM providers filling a schema-enforced `suggestion` field
+// sometimes echo the whole `{"suggestion":null}` JSON response object inside the string value.
 function unwrapEchoedComposerPrediction(text: string): string | null {
   if (!COMPOSER_PREDICTION_ECHO_PATTERN.test(text)) return text;
   const inner = tryParseJsonObject(text.startsWith("{") ? text : `{${text}}`)?.suggestion;
@@ -86,7 +67,6 @@ function clipComposerPrediction(text: string): string {
   if (text.length <= COMPOSER_PREDICTION_MAX_CHARS) return text;
   const window = text.slice(0, COMPOSER_PREDICTION_MAX_CHARS + 1);
   const boundary = window.lastIndexOf(" ");
-  // Prefer a word boundary unless it would throw away a large share of the cap.
   const clipped =
     boundary >= COMPOSER_PREDICTION_MAX_CHARS * 0.6
       ? window.slice(0, boundary)
@@ -94,12 +74,6 @@ function clipComposerPrediction(text: string): string {
   return clipped.replace(/[\s,;:\u2013\u2014-]+$/u, "");
 }
 
-/**
- * Normalizes a model's composer prediction into one short draft message:
- * strips code fences, a leading speaker label, wrapping quotes, and a response
- * object echoed into the field, collapses whitespace to a single line, caps the
- * length, and maps empty or literal "null" output to null.
- */
 export function sanitizeComposerPrediction(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   let text = stripCodeFences(raw.trim()).replace(COMPOSER_PREDICTION_SPEAKER_LABEL_PATTERN, "");
@@ -110,21 +84,17 @@ export function sanitizeComposerPrediction(raw: string | null | undefined): stri
     if (unwrapped === text) break;
     text = unwrapped;
   }
-  // An echo still wrapped after the last pass is dropped, never shown as the suggestion.
   if (COMPOSER_PREDICTION_ECHO_PATTERN.test(text)) return null;
   text = text.replace(/\s+/gu, " ").trim();
   if (text.length === 0 || COMPOSER_PREDICTION_NULL_LITERALS.has(text.toLowerCase())) {
     return null;
   }
-  // A leading slash is the composer's command trigger: an accepted draft must be a message,
-  // never something Enter would run as a command.
   if (text.startsWith("/")) return null;
   const clipped = clipComposerPrediction(text);
   return clipped.length > 0 ? clipped : null;
 }
 
 export function buildComposerPredictionPrompt(input: { readonly conversation: string }): string {
-  // Callers already budget the transcript; re-cap here keeping the newest text.
   const conversation = input.conversation
     .slice(-COMPOSER_PREDICTION_CONTEXT_BUDGET.maxChars)
     .replace(COMPOSER_PREDICTION_TRANSCRIPT_MARKER_PATTERN, "[marker removed]");

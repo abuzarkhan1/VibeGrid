@@ -19,7 +19,6 @@ afterEach(() => {
 
 function render(
   props: Partial<Parameters<typeof TerminalFindBar>[0]> = {},
-  /** The surface behind the bar, like the terminal that owns the view. */
   behind?: { onMouseDown: () => void },
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -69,8 +68,9 @@ function key(element: HTMLElement, init: KeyboardEventInit) {
 it("focuses the query field and reports typing", () => {
   const handlers = render();
   expect(document.activeElement).toBe(input());
-  // React tracks the last value it saw; go through the native setter so the
-  // dispatched input event counts as a change.
+  // EXTERNAL(React): React tracks controlled input values by overriding the element's value
+  // property, so DOM tests must call HTMLInputElement.prototype's native value setter before
+  // dispatching an input event.
   const setter = Object.getOwnPropertyDescriptor(
     HTMLInputElement.prototype,
     "value",

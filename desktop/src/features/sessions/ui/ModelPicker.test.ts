@@ -242,7 +242,6 @@ describe("model picker", () => {
     )!;
     expect(slider.getAttribute("aria-label")).toBe("Effort");
     expect(slider.getAttribute("aria-valuetext")).toBe("High");
-    // Grok declares Extra High → Low; the ladder still reads Low → Extra High.
     expect([slider.min, slider.max, slider.value]).toEqual(["0", "3", "2"]);
     expect(
       container.querySelector('[data-slot="effort-slider-label"]')?.textContent,
@@ -251,10 +250,52 @@ describe("model picker", () => {
 
     expect(onSettingsChange).toHaveBeenCalledWith({ effort: "xhigh" });
     expect(onChange).not.toHaveBeenCalled();
-    // Committing effort keeps the menu open, so the label and thumb update in place.
     expect(
       container.querySelector('[role="menu"][aria-label="Model and settings"]'),
     ).not.toBeNull();
+  });
+
+  it("mounts every picker menu inside a compact popover card", () => {
+    setHarnessModels("codex", [ULTRAFAST_MODEL]);
+    act(() =>
+      root.render(
+        createElement(ModelPicker, {
+          harness: "codex",
+          model: "codex:gpt-5.6-sol",
+          values: { serviceTier: "ultrafast" },
+          onChange: vi.fn(),
+          onSettingsChange: vi.fn(),
+        }),
+      ),
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
+        .click(),
+    );
+
+    const menu = container.querySelector<HTMLElement>(
+      '[role="menu"][aria-label="Model and settings"]',
+    )!;
+    expect(menu.classList.contains("compact-popover")).toBe(true);
+    const content = menu.querySelector<HTMLElement>(
+      ".compact-popover__content",
+    );
+    expect(content).not.toBeNull();
+    expect(
+      content!.querySelectorAll('[role^="menuitem"]').length,
+    ).toBeGreaterThan(0);
+
+    const speedRow = [
+      ...menu.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((button) => button.textContent?.startsWith("Speed"))!;
+    expect(speedRow).toBeTruthy();
+    hover(speedRow);
+    const submenu = container.querySelector<HTMLElement>(
+      '[role="menu"][aria-label="Speed"]',
+    )!;
+    expect(submenu.classList.contains("compact-popover")).toBe(true);
+    expect(submenu.querySelector(".compact-popover__content")).not.toBeNull();
   });
 
   it("resets the effort slider to the model default", () => {
@@ -280,7 +321,6 @@ describe("model picker", () => {
     const slider = container.querySelector<HTMLInputElement>(
       '[data-slot="effort-slider-card"] input[type="range"]',
     )!;
-    // Antigravity declares Low → High, so the ladder is already in slider order.
     expect([slider.min, slider.max, slider.value]).toEqual(["0", "2", "0"]);
 
     const reset = container.querySelector<HTMLButtonElement>(
@@ -290,7 +330,6 @@ describe("model picker", () => {
     act(() => reset.click());
     expect(onSettingsChange).toHaveBeenCalledWith({ effort: "high" });
 
-    // At the default the reset control is already done and goes quiet.
     act(() =>
       root.render(
         createElement(ModelPicker, {
@@ -489,7 +528,6 @@ describe("model picker", () => {
     pickOption("Beta");
 
     expect(onChange).toHaveBeenCalledWith("claude", "claude:beta");
-    // The footer slider now belongs to Beta, so the menu stays for its effort.
     expect(menuOpen()).toBe(true);
     expect(
       container.querySelector('[data-slot="effort-slider-card"]'),
@@ -530,7 +568,6 @@ describe("model picker", () => {
     ]);
     const onChange = openFlyout("claude:alpha");
 
-    // Re-picking the current model is the "done" gesture.
     pickOption("Alpha");
     expect(onChange).toHaveBeenCalledWith("claude", "claude:alpha");
     expect(menuOpen()).toBe(false);
@@ -576,7 +613,6 @@ describe("model picker", () => {
     act(() => option.click());
 
     expect(onChange).toHaveBeenCalledWith("claude", "claude:starred");
-    // A starred pick keeps the panel open even without an effort ladder.
     expect(menuOpen()).toBe(true);
   });
 
@@ -930,7 +966,6 @@ describe("model picker", () => {
   });
 
   it("groups omp models by provider in keyboard order", () => {
-    // omp sorts by model name, so providers arrive interleaved.
     setHarnessModels("omp", [
       {
         id: "omp:anthropic/claude-sonnet-5",
@@ -987,7 +1022,6 @@ describe("model picker", () => {
       "Claude Opus 5, Anthropic",
       "Claude Sonnet 5, GitHub Copilot",
     ]);
-    // The next row down is the next visible row, not the next catalog entry.
     options[0].focus();
     keyDown(options[0], "ArrowDown");
     keyDown(options[0], "Enter");
@@ -1357,7 +1391,6 @@ describe("model picker", () => {
     ].find((button) => button.textContent?.startsWith("Model"))!;
     hover(modelRow);
 
-    // Focus is deferred one frame so the popover is on screen first.
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
     const search = container.querySelector<HTMLInputElement>(
@@ -1789,7 +1822,6 @@ describe("model picker", () => {
     expect(flyout).not.toBeNull();
     expect(flyout.textContent).toContain("Composer 2.5");
 
-    // Search takes focus once the flyout is on screen.
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
     expect(document.activeElement).toBe(
       flyout.querySelector('input[aria-label="Search models"]'),
@@ -1841,7 +1873,6 @@ describe("model picker", () => {
         ...container.querySelectorAll<HTMLButtonElement>('[role="option"]'),
       ];
       expect(options).toHaveLength(2);
-      // Focus stays on the first row while arrows move the highlight.
       options[0].focus();
       keyDown(options[0], "ArrowDown");
       keyDown(options[0], key);
@@ -1933,7 +1964,6 @@ describe("model picker", () => {
     )!;
     star.focus();
     keyDown(star, "Enter");
-    // No model pick hijacks the favorite toggle (native click owns it).
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -2024,8 +2054,6 @@ describe("model picker", () => {
     expect(cursorModel.textContent).toContain("Cursor");
     expect(cursorModel.querySelector("svg")).not.toBeNull();
 
-    // The composer can retain focus after opening its toolbar menu. Recent
-    // model navigation still needs to own these keys in that state.
     trigger.focus();
     expect(grokModel.className).toContain("bg-selection");
     keyDown(trigger, "ArrowUp");
@@ -2247,7 +2275,6 @@ describe("codex ultrafast speed trio", () => {
       'button[aria-label="Speed: Ultrafast"]',
     )!;
     expect(pill.querySelector("[data-ultrafast-badge]")).not.toBeNull();
-    // Badge + chevron, no plain Zap.
     expect(pill.querySelectorAll("svg")).toHaveLength(2);
 
     act(() =>
@@ -2584,7 +2611,6 @@ describe("per-account codex catalogs", () => {
     )!;
     expect(trigger.textContent).toContain("GPT-5.6 Work");
 
-    // Switching the project back to the default account re-resolves the catalog.
     selectProviderAccount("codex", "/proj", "default");
     act(() => {
       window.dispatchEvent(new Event("vibegrid-provider-accounts-changed"));

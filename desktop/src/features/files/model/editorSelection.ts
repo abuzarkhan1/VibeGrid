@@ -4,7 +4,6 @@ export type EditorCodeSelection = {
   endLine: number;
 };
 
-/** Turn an editor range into a compact reference the agent can read on demand. */
 export function formatEditorSelectionReference({
   path,
   startLine,

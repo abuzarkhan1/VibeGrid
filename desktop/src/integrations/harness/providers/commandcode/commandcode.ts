@@ -8,7 +8,6 @@ const harness = createAcpHarness({
   resolveBinary: resolveCommandcodeBinary,
 });
 
-/** Live Commandcode adapter. Spawns the installed `commandcode acp` server. */
 export const sendCommandcodeTurn = harness.sendTurn;
 export const steerCommandcodeTurn = harness.steerTurn;
 export const respondCommandcodeApproval = harness.respondApproval;

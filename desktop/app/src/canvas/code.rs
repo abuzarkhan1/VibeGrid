@@ -1,6 +1,3 @@
-//! Code export for Design Canvas: React inline-style and Tailwind components
-//! generated from the validated layer tree.
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -20,7 +17,6 @@ const BOOLEAN_ATTRIBUTES: &[&str] = &[
     "disabled", "checked", "selected", "multiple", "inert", "required", "readonly", "hidden",
 ];
 
-/// Generates a React component for a frame or subtree.
 pub fn export_code(
     frame: &DesignFrame,
     format: CodeFormat,
@@ -29,8 +25,6 @@ pub fn export_code(
     export_code_with_variables(frame, format, root_id, &[])
 }
 
-/// `:root { --name: value; }` block for work-level design tokens. Returns an
-/// empty string when the work has no variables.
 pub fn tokens_css(variables: &[CanvasVariable]) -> String {
     if variables.is_empty() {
         return String::new();
@@ -67,9 +61,6 @@ fn apply_token(value: &str, tokens: &HashMap<String, String>) -> String {
     trimmed.to_string()
 }
 
-/// Generates a React component for a frame or subtree, replacing declaration
-/// values that match a work variable with `var(--name)` and documenting the
-/// `:root` token block above the component.
 pub fn export_code_with_variables(
     frame: &DesignFrame,
     format: CodeFormat,
@@ -646,7 +637,6 @@ mod tests {
             None,
         );
         let code = export_code(&frame, CodeFormat::ReactInline, Some("l1")).unwrap();
-        // The frame has a single root, so root_id l1 returns the div with the svg inside.
         assert!(code.contains("<svg viewBox=\"0 0 10 10\">"));
         assert!(code.contains("<path d=\"M0 0L10 10Z\""));
         assert!(code.contains("strokeWidth=\"2\""));
@@ -710,7 +700,6 @@ mod tests {
             tailwind.contains("gap-[var(--space-md)]"),
             "code: {tailwind}"
         );
-        // Without variables the output is unchanged.
         assert_eq!(
             export_code(&frame, CodeFormat::ReactInline, None).unwrap(),
             export_code_with_variables(&frame, CodeFormat::ReactInline, None, &[]).unwrap()

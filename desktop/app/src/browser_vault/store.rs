@@ -1,6 +1,3 @@
-//! The vault document: exact-origin login records, sealed as one AES-GCM
-//! blob so no username or password ever appears in the file.
-
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -35,8 +32,6 @@ struct VaultFile {
     data: String,
 }
 
-/// The one spelling a site is stored and compared under: scheme, host, and a
-/// non-default port. Anything that is not a plain web page is refused.
 pub fn normalize_origin(value: &str) -> Result<String, String> {
     let url = url::Url::parse(value.trim())
         .map_err(|_| "Enter a web address to save a login.".to_string())?;

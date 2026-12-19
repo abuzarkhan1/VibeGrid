@@ -1,10 +1,6 @@
-//! Trackpad pinch for in-app zoom surfaces such as the image lightbox.
-//!
-//! WKWebView keeps `allowsMagnification` off, and WebKit does not reliably turn a
-//! pinch into DOM events for the page, so a surface that wants pinch-to-zoom asks
-//! for it here. While a window has it enabled, its magnify events are swallowed
-//! and forwarded to that window as `trackpad_magnify` with AppKit's incremental
-//! magnification (`scale *= 1 + delta`).
+// EXTERNAL(WKWebView / AppKit): WKWebView with allowsMagnification off does not reliably emit
+// DOM events for trackpad pinch gestures, so AppKit NSEvent magnify deltas (scale *= 1 + delta)
+// must be forwarded instead.
 
 use std::collections::HashMap;
 use std::ptr::NonNull;
@@ -16,7 +12,6 @@ use tauri::{AppHandle, Emitter, Manager, Window};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static INSTALL: Once = Once::new();
-/// AppKit window number -> webview window label.
 static ENABLED: Mutex<Option<HashMap<isize, String>>> = Mutex::new(None);
 
 pub fn set_enabled(window: &Window, enabled: bool) {
@@ -33,7 +28,7 @@ pub fn set_enabled(window: &Window, enabled: bool) {
     }
     if enabled {
         let _ = APP.set(window.app_handle().clone());
-        // AppKit monitors must be added on the main thread.
+        // EXTERNAL(AppKit): AppKit local event monitors must be registered on the main thread.
         let _ = window.run_on_main_thread(|| INSTALL.call_once(install_monitor));
     }
 }
@@ -51,7 +46,6 @@ fn install_monitor() {
         let _ = app.emit_to(label.as_str(), "trackpad_magnify", ns_event.magnification());
         std::ptr::null_mut()
     });
-    // The monitor lives for the rest of the process, so the token is leaked.
     let monitor = unsafe {
         NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::Magnify, &handler)
     };

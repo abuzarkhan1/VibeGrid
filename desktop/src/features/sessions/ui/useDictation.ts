@@ -33,11 +33,6 @@ export type Dictation = {
   clearError: () => void;
 };
 
-/**
- * One dictation session at a time, owned by whichever composer started it.
- * macOS keeps the native broadcast contract; other platforms use the browser
- * only when its SpeechRecognition constructor is actually present.
- */
 export function useDictation(onFinal: (text: string) => void): Dictation {
   const [capability] = useState(() => detectDictationCapability());
   const [status, setStatus] = useState<DictationStatus>("idle");

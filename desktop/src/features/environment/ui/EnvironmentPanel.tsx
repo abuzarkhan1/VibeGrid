@@ -1,8 +1,3 @@
-// FILE: EnvironmentPanel.tsx
-// Purpose: The project-tools environment card: workspace facts now, per-thread
-//          sections (notes, pins, recap, scripts, servers) as they land.
-// Layer: Environment panel UI
-
 import {
   useCallback,
   useEffect,
@@ -155,7 +150,6 @@ export type EnvironmentPanelContext = {
     providerAccountId?: string;
     linkedWorkItem?: LinkedWorkItem;
     blocks?: Block[];
-    /** Running + settled background work (A3); the one-row summary reads it. */
     backgroundTaskInfos?: BackgroundTaskInfo[];
   } | null;
 };
@@ -228,7 +222,6 @@ function CollapsibleSection({
   defaultOpen?: boolean;
   icon?: ReactNode;
   trailing?: ReactNode;
-  /** "row" renders the full row skin (white label, down caret) like the servers header. */
   variant?: "label" | "row";
   divider?: boolean;
   children: ReactNode;
@@ -293,18 +286,13 @@ export function EnvironmentPanel({
   worktree = false,
 }: {
   context: EnvironmentPanelContext;
-  /** Open a project dock terminal and run the command. Omitted = cannot run. */
   onRunAction?: (cwd: string, action: ProjectAction) => void;
-  /** Open this session's working-copy diff. Omitted = the row is disabled. */
   onOpenDiff?: (
     path?: string,
     session?: { sessionId: string; cwd: string },
   ) => void;
-  /** Offer the commit flow for this session. Omitted = the row is disabled. */
   onCommitChanges?: (session: { sessionId: string; cwd: string }) => void;
-  /** Refresh the session after a branch switch from the card. */
   onBranchChange?: (sessionId: string) => void;
-  /** The session checks out a worktree; the environment row reads "Worktree". */
   worktree?: boolean;
 }) {
   const [visibility, setVisibility] = useState(loadEnvironmentSectionVisibility);
@@ -620,8 +608,6 @@ function ActionsSection({
     () => loadProjectActions(cwd),
   );
   const [editing, setEditing] = useState<ProjectAction | "new" | null>(null);
-
-  // Mounted with key={cwd}; a project switch remounts this section.
 
   return (
     <CollapsibleSection label="Actions" defaultOpen={false}>
@@ -1126,7 +1112,6 @@ function UsageProviderRows({
     (window): window is RateLimitWindow => window != null,
   );
 
-  // No account usage to show — the section disappears, like the reference card.
   if (
     windows.length === 0 &&
     (limits.status === "unavailable" || limits.status === "error")
@@ -1309,7 +1294,6 @@ function BackgroundTasksSection({
 }) {
   if (!session) return null;
   const tasks = normalizeBackgroundTasks(session.backgroundTaskInfos);
-  // No background work yet: hide the whole section instead of an empty row.
   if (tasks.length === 0) return null;
   const { running, settled, failed } = countBackgroundTasks(tasks);
   const rowLabel = running > 0 ? `${running} running` : `${settled} done`;
@@ -1358,7 +1342,6 @@ function RepositorySection({ label, cwd }: { label: string; cwd: string }) {
     };
   }, [cwd]);
 
-  // Nothing linked (or still being discovered) — the section disappears.
   if (!repo) return null;
   return (
     <LabeledSection label={label}>
@@ -1391,7 +1374,6 @@ function EditorSection({ label, cwd }: { label: string; cwd: string }) {
   const editors = useExternalEditors();
   const [failed, setFailed] = useState(false);
 
-  // Still discovering, or nothing installed — the section disappears.
   if (editors === null || editors.length === 0) return null;
   return (
     <LabeledSection label={label}>
@@ -1460,8 +1442,6 @@ function ProjectActionDialog({
   }, [onClose]);
 
   function save() {
-    // Store the same collapsed form the validator accepts: embedded
-    // newlines would execute line-by-line once written to the terminal.
     const action: ProjectAction = {
       id: initial?.id ?? crypto.randomUUID(),
       name: normalizeProjectActionName(name),
@@ -1661,7 +1641,6 @@ function NotesSection({
     };
   }, [sessionId]);
 
-  // Switching threads or closing the panel must not drop the last keystrokes.
   useEffect(() => () => flush(), [flush, sessionId]);
 
   function update(next: string) {

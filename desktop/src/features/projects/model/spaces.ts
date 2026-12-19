@@ -2,8 +2,6 @@ import { notifyProjectPathsChanged } from "./recents";
 
 const SPACES_UI_KEY = "vibegrid.spacesUi";
 
-/** Sentinel standing in for the unfiled default space wherever an optional
- * space id has to survive as a plain string (storage records, map keys). */
 export const VOID_SPACE_KEY = "__void__";
 
 export type SpacesUiState = {
@@ -20,12 +18,10 @@ export function emptySpacesUi(): SpacesUiState {
   };
 }
 
-/** The string key that stands in for a space id; the unfiled default maps to Void. */
 export function spaceKey(spaceId: string | null | undefined): string {
   return spaceId ?? VOID_SPACE_KEY;
 }
 
-/** Resolve a stale persisted selection to Void before space-scoped lists use it. */
 export function resolveActiveSpaceId(
   active: string | null,
   known: readonly string[],
@@ -33,8 +29,6 @@ export function resolveActiveSpaceId(
   return active !== null && known.includes(active) ? active : null;
 }
 
-/** Space ids in presentation order: the active space first, then Void, then the
- * remaining spaces in their user-defined order. */
 export function orderedSpaceIds(
   known: readonly string[],
   active: string | null,
@@ -45,8 +39,6 @@ export function orderedSpaceIds(
   return [active, ...rest];
 }
 
-/** Remembering a thread clears the space's project memory: the two are mutually
- * exclusive, so a space restores the last context the user worked in. */
 export function rememberThread(
   ui: SpacesUiState,
   spaceId: string | null,
@@ -91,8 +83,6 @@ export function lastProject(
   return ui.lastProjectIdBySpace[spaceKey(spaceId)] ?? null;
 }
 
-/** Drop a deleted active space and prune memory whose project moved to a
- * different space. A project absent from the assignments belongs to Void. */
 export function reconcileSpaces(
   ui: SpacesUiState,
   known: readonly string[],
@@ -151,6 +141,5 @@ export function saveSpacesUi(ui: SpacesUiState): void {
     localStorage.setItem(SPACES_UI_KEY, JSON.stringify(ui));
     notifyProjectPathsChanged();
   } catch {
-    // A blocked storage API must not make space switching unusable.
   }
 }

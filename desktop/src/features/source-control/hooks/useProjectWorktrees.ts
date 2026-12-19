@@ -38,8 +38,6 @@ function publish(entry: Entry, snapshot: Snapshot) {
 
 function load(entry: Entry, invalidated = false): Promise<boolean> {
   if (entry.inFlight) {
-    // A Git mutation during a read needs a follow-up; repeated focus/open
-    // events can share the request already in progress.
     entry.invalidated ||= invalidated;
     return entry.inFlight;
   }
@@ -50,8 +48,6 @@ function load(entry: Entry, invalidated = false): Promise<boolean> {
       publish(entry, { data });
       loaded = true;
     } catch (error) {
-      // A background failure must not replace a usable list with a loading or
-      // error screen. The caller can still surface the error beside the list.
       publish(entry, { ...entry.snapshot, error: String(error) });
     }
     entry.inFlight = undefined;
@@ -81,8 +77,6 @@ function start(entry: Entry) {
   };
 }
 
-/** Share cached working copies between settings and composers. Revalidation
- * never clears the last successful result, including across unmounts. */
 export function useProjectWorktrees(cwd: string, enabled = true) {
   const active = enabled && !!cwd && cwd !== "~";
   const subscribe = useCallback(

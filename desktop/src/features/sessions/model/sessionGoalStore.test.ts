@@ -72,7 +72,6 @@ describe("loading", () => {
     const { invoke, store } = await boot();
     invoke.mockRejectedValueOnce(new Error("disk is busy"));
     await expect(store.loadSessionGoal("session-1")).resolves.toBeNull();
-    // Unknown, not "no goal": the next read must be allowed to retry.
     expect(store.readSessionGoal("session-1")).toBeUndefined();
 
     invoke.mockResolvedValueOnce(goal());

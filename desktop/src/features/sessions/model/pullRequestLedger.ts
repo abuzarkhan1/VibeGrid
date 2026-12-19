@@ -1,22 +1,10 @@
-// FILE: pullRequestLedger.ts
-// Purpose: Remember the pull requests each thread mentions, so the rail can show
-//          a count and the thread can manage its own list without loading a
-//          transcript. Hidden links stay hidden across rescans of the same text.
-// Layer: Sessions model (local storage + a store subscription)
-// Exports: PullRequestBadge, threadPullRequestBadge, threadPullRequests,
-//          rememberThreadPullRequests, dismissThreadPullRequest,
-//          useThreadPullRequests, useRememberThreadPullRequests
-
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { Session } from "./session";
 import { collectionPullRequests, type PullRequestLink } from "./threadPullRequests";
 
 export type PullRequestBadge = {
-  /** How many pull requests this thread still shows. */
   readonly count: number;
-  /** The most recently mentioned visible pull request, opened on click. */
   readonly newestUrl: string | null;
-  /** Every visible pull request, newest mention last. */
   readonly items: readonly PullRequestLink[];
 };
 
@@ -28,7 +16,6 @@ export const EMPTY_PULL_REQUESTS: PullRequestBadge = {
   items: [],
 };
 
-/** Stored shape: the links a transcript mentioned, and the keys the user hid. */
 type Entry = { readonly items: PullRequestLink[]; readonly dismissed: string[] };
 type Ledger = Record<string, Entry>;
 
@@ -70,7 +57,6 @@ function write(ledger: Ledger): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(ledger));
   } catch {
-    // private mode / quota: the list simply is not remembered
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
@@ -85,20 +71,12 @@ function badgeOf(entry: Entry | undefined): PullRequestBadge {
   };
 }
 
-/** The visible pull requests of one thread. */
 export function threadPullRequestBadge(sessionId: string): PullRequestBadge {
   return badgeOf(read()[sessionId]);
 }
 
-/** Sessions whose stored transcript has been scanned, or is being scanned. */
 const indexed = new Set<string>();
 
-/**
- * Index a thread that has never been opened. The rail can then show a count
- * for its whole stored history, not just the blocks a pane happens to have
- * paged in. Remote threads are projected by their host instead, and a failed
- * read is retried the next time the row renders.
- */
 export function indexThreadPullRequests(sessionId: string): void {
   if (indexed.has(sessionId)) return;
   if (read()[sessionId]) return;
@@ -115,11 +93,6 @@ export function indexThreadPullRequests(sessionId: string): void {
   });
 }
 
-/**
- * Read a stored thread without a static binding: a test (or a build without the
- * store) may replace the module, and indexing is optional work that must never
- * take a row down with it.
- */
 async function readThread(sessionId: string): Promise<Session | null> {
   try {
     const store = await import("../data/sessionStore");
@@ -133,15 +106,10 @@ async function readThread(sessionId: string): Promise<Session | null> {
   }
 }
 
-/** Shorthand for callers that only need the list. */
 export function threadPullRequests(sessionId: string): readonly PullRequestLink[] {
   return threadPullRequestBadge(sessionId).items;
 }
 
-/**
- * Records the pull requests a transcript mentions. Hidden links stay hidden, and
- * nothing is written when the visible list is unchanged.
- */
 export function rememberThreadPullRequests(
   sessionId: string,
   links: readonly PullRequestLink[],
@@ -163,7 +131,6 @@ export function rememberThreadPullRequests(
   write(ledger);
 }
 
-/** Hides one pull request from a thread's list; the transcript keeps its mention. */
 export function dismissThreadPullRequest(sessionId: string, key: string): void {
   const ledger = read();
   const entry = ledger[sessionId];
@@ -181,10 +148,10 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-/** Reactive badge for a row that must stay cheap: one shared store, no blocks. */
 export function useThreadPullRequests(sessionId: string): PullRequestBadge {
-  // React compares snapshots by identity, so the store is read through a
-  // stable serialization and parsed only when it actually changed.
+  // EXTERNAL(React): React's useSyncExternalStore compares snapshots by reference identity, so
+  // returning a newly parsed object each call would trigger infinite re-renders unless backed
+  // by a stable serialized snapshot.
   const snapshot = useSyncExternalStore(
     subscribe,
     () => JSON.stringify(threadPullRequestBadge(sessionId)),
@@ -200,10 +167,6 @@ export function useThreadPullRequests(sessionId: string): PullRequestBadge {
   return badge;
 }
 
-/**
- * Keep the ledger in step with a loaded transcript. Only links are stored; the
- * transcript stays the source of truth.
- */
 export function useRememberThreadPullRequests(
   sessionId: string,
   blocks: readonly { readonly text?: string; readonly detail?: string }[],

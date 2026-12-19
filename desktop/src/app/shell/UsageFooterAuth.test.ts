@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-// Keep this as .ts because the project test glob intentionally excludes .test.tsx.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

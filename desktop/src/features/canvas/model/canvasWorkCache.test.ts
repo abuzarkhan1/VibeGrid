@@ -104,7 +104,6 @@ describe("canvas delta application", () => {
     expect(node(page.frames[0].layers, "l1")).toMatchObject({
       attributes: { class: "card hero", style: "padding: 16px" },
     });
-    // Source work is never mutated.
     expect(node(source.pages[0].frames[0].layers, "l2")).toMatchObject({
       text: "Title",
     });
@@ -438,7 +437,6 @@ describe("canvas change events", () => {
     expect(patched.hidden).toBe(true);
     expect(patched.locked).toBe(true);
     expect(patched.title).toBe("Renamed");
-    // The previous snapshot stays untouched so memoized views re-render.
     expect(original.hidden).toBeUndefined();
     expect(original.locked).toBeUndefined();
     expect(original.title).toBe("Hero");

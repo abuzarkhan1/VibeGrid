@@ -1,12 +1,6 @@
-//! Spotlight-style composer: a global shortcut floats a small panel over
-//! whatever app is in front, and its prompt starts a session in a workspace
-//! window without bringing that window forward.
-//!
-//! The panel is a WKWebView window re-classed as a non-activating `NSPanel`.
-//! A plain `NSWindow` would have to activate VibeGrid to take keys, which pulls
-//! the workspace window over the browser and leaves focus with VibeGrid after
-//! the panel hides. A non-activating panel takes keys while the other app
-//! stays active, and it can join a full-screen Space.
+// EXTERNAL(macOS AppKit): A standard NSWindow must activate the application to accept
+// keystrokes (pulling workspace windows forward), whereas a non-activating NSPanel takes keys
+// over active apps and full-screen Spaces.
 
 mod delivery;
 pub mod git_popup;
@@ -37,13 +31,10 @@ use crate::window::{workspace_windows, QUICK_COMPOSER_LABEL};
 const WIDTH: f64 = 680.0;
 const INITIAL_HEIGHT: f64 = 128.0;
 const MAX_HEIGHT: f64 = 520.0;
-/// Down from the top of the screen's work area, like Spotlight.
 const TOP_FRACTION: f64 = 0.22;
 const MAX_PROMPT_BYTES: usize = 256 * 1024;
 
-/// Workspace windows listen for this, then take the request.
 const LAUNCH: &str = "quick_composer_launch";
-/// The panel refreshes its projects and focuses the prompt on every show.
 const SHOWN: &str = "quick_composer_shown";
 pub(crate) const DEFAULT_SHORTCUT: &str = "Command+Shift+Space";
 
@@ -62,15 +53,12 @@ pub(crate) fn parse_shortcut(value: &str) -> Result<Shortcut, String> {
 #[serde(rename_all = "camelCase")]
 pub struct QuickLaunch {
     prompt: String,
-    /// Create an unsent user draft instead of starting an agent turn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     draft: bool,
-    /// Turn mode picked with a leading composer command, e.g. `plan`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     intent: Option<String>,
     cwd: String,
     harness: String,
-    /// Absent means the harness's default model.
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
@@ -85,11 +73,9 @@ pub struct QuickLaunch {
     worktree_cwd: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<QuickAttachment>,
-    /// Bring the new session's window forward instead of starting it quietly.
     reveal: bool,
 }
 
-/// Only disk-backed attachments cross webviews, never webview-local blob URLs.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct QuickAttachment {
@@ -106,8 +92,6 @@ pub struct QuickComposerState {
     pending: Mutex<delivery::LaunchQueue>,
     capturing: AtomicBool,
     shortcut: Mutex<Option<Shortcut>>,
-    /// A screenshot captured outside the quick composer, waiting for the panel
-    /// to open and adopt it (workspace capture routing).
     adopted_capture: Mutex<Option<String>>,
 }
 
@@ -116,14 +100,11 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     app.manage(git_popup::PopupState::default());
     app.manage(screenshots::Captures::default());
     std::thread::spawn(screenshots::cleanup_abandoned);
-    // The global-shortcut plugin is installed once, at builder time, by
-    // `hotkeys`: a second install would add a second handler for every chord.
     Ok(())
 }
 
-/// The workspace calls this after painting, during idle time. Wry activates
-/// the application on webview creation, so recheck native focus at execution
-/// time: the user may have switched apps since the frontend scheduled it.
+// EXTERNAL(wry): wry activates the application when creating a webview, so native focus must be
+// rechecked at execution time to avoid stealing focus.
 #[tauri::command]
 pub async fn quick_composer_prepare(app: AppHandle, window: Window) -> Result<bool, String> {
     if !crate::window::is_workspace_window(window.label()) {
@@ -170,8 +151,6 @@ fn prepare(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Workspace windows own the setting, so the shortcut is only claimed once
-/// one has read it. Idempotent: every window reports on boot.
 #[tauri::command]
 pub fn quick_composer_set_enabled(
     app: AppHandle,
@@ -186,8 +165,6 @@ pub fn quick_composer_set_enabled(
         if *current == Some(next) {
             return Ok(());
         }
-        // Claim the replacement first. If the OS rejects it, keep the old
-        // shortcut active so a failed edit cannot strand the composer.
         shortcuts
             .register(next)
             .map_err(|err| format!("Could not claim {next}: {err}"))?;
@@ -211,8 +188,6 @@ pub fn quick_composer_set_enabled(
     Ok(())
 }
 
-/// Grow or shrink to the card, keeping the top edge where it was so the
-/// prompt does not jump while the project list opens.
 #[tauri::command]
 pub fn quick_composer_fit(window: Window, height: f64) -> Result<(), String> {
     if window.label() != QUICK_COMPOSER_LABEL || !height.is_finite() {
@@ -224,8 +199,8 @@ pub fn quick_composer_fit(window: Window, height: f64) -> Result<(), String> {
             let Some(ns_window) = crate::macos::ns_window(&panel) else {
                 return;
             };
-            // AppKit's origin is at the bottom left. Change size and origin in
-            // one frame update so resizing never briefly moves the top edge.
+            // EXTERNAL(macOS AppKit): AppKit uses a bottom-left coordinate origin, so height
+            // changes shift the top edge unless origin and size are updated in one frame call.
             let mut frame = ns_window.frame();
             let height = height.clamp(1.0, MAX_HEIGHT);
             frame.origin.y += frame.size.height - height;
@@ -274,8 +249,6 @@ pub async fn quick_composer_submit(
                     "Too many sessions are waiting to start. Please try again shortly.".into(),
                 );
             }
-            // Window creation and enqueueing are serialized on the main thread:
-            // a second submission sees the first submission's mounting window.
             let target = target_or_create(launch_target(&handle), request.reveal, |reveal| {
                 crate::window::open_session_window(&handle, reveal)
             })?;
@@ -346,7 +319,6 @@ fn validate_attachments(files: &[QuickAttachment], harness: &str) -> Result<(), 
     Ok(())
 }
 
-/// User-initiated region/window capture. Cancellation leaves the draft intact.
 #[tauri::command]
 pub async fn quick_composer_capture(
     window: Window,
@@ -385,7 +357,9 @@ pub async fn quick_composer_capture(
 fn capture_screenshot() -> Result<Option<String>, String> {
     let path = screenshots::new_path()?;
     let dir = path.parent().ok_or("Missing capture directory")?;
-    // Let WindowServer remove the panel before the system capture overlay appears.
+    // EXTERNAL(macOS WindowServer): macOS WindowServer removes hidden panels asynchronously, so
+    // a brief delay is needed before invoking /usr/sbin/screencapture to avoid capturing the
+    // panel.
     std::thread::sleep(std::time::Duration::from_millis(150));
     let result = std::process::Command::new("/usr/sbin/screencapture")
         .args(["-i", "-x", "-t", "png"])
@@ -403,9 +377,6 @@ fn capture_screenshot() -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// Workspace capture: same region picker, but the main window stays up. The
-/// caller routes the path; when no recent task fits, it is parked here for the
-/// quick composer to adopt on open.
 #[tauri::command]
 pub async fn workspace_screenshot_capture(app: AppHandle) -> Result<Option<String>, String> {
     let result = tauri::async_runtime::spawn_blocking(capture_screenshot)
@@ -418,7 +389,6 @@ pub async fn workspace_screenshot_capture(app: AppHandle) -> Result<Option<Strin
     result
 }
 
-/// Park a captured path for the quick composer's next open.
 #[tauri::command]
 pub fn quick_composer_stage_adopt(
     app: tauri::AppHandle,
@@ -429,8 +399,6 @@ pub fn quick_composer_stage_adopt(
         .adopted_capture
         .lock()
         .map_err(|_| "Quick composer state unavailable")?;
-    // A displaced capture is still a live temp file; release it to the same
-    // sweep the rejected quick-composer captures use instead of leaking it.
     if let Some(previous) = slot.take() {
         if previous != path {
             screenshots::discard(&app, &previous);
@@ -440,7 +408,6 @@ pub fn quick_composer_stage_adopt(
     Ok(())
 }
 
-/// Consume the parked capture, if any. Called once when the panel opens.
 #[tauri::command]
 pub fn quick_composer_take_adopt(
     state: State<'_, QuickComposerState>,
@@ -452,8 +419,6 @@ pub fn quick_composer_take_adopt(
         .take())
 }
 
-/// Reading claims a launch without removing it. Failed parsing or handoff can
-/// retry the same ID; only the owning workspace's acknowledgement removes it.
 #[tauri::command]
 pub fn quick_composer_take(
     app: AppHandle,
@@ -498,8 +463,6 @@ fn target_or_create<T>(
     }
 }
 
-/// The window the user last looked at, else the first one. Hidden windows
-/// count: close-to-dock keeps them running.
 fn launch_target(app: &AppHandle) -> Option<Window> {
     let windows = workspace_windows(app);
     windows
@@ -518,16 +481,12 @@ pub(crate) fn toggle(app: &AppHandle) {
     reveal(app, true);
 }
 
-/// Show the composer from the main window (a routed screenshot with no recent
-/// task parks itself here).
 #[tauri::command]
 pub fn quick_composer_open(app: AppHandle) -> Result<(), String> {
     open(&app);
     Ok(())
 }
 
-/// Show the composer from the menu bar, where a second click should not
-/// put it away again.
 pub fn open(app: &AppHandle) {
     reveal(app, false);
 }
@@ -571,8 +530,6 @@ fn build(app: &AppHandle) -> tauri::Result<Window> {
     .minimizable(false)
     .decorations(false)
     .transparent(true)
-    // The window is exactly the card, so the native shadow follows the
-    // rounded surface instead of a CSS shadow being clipped at the window edge.
     .shadow(true)
     .always_on_top(true)
     .visible_on_all_workspaces(true)
@@ -586,8 +543,6 @@ fn build(app: &AppHandle) -> tauri::Result<Window> {
 
     make_panel(&panel);
 
-    // Keep the drop target visible when users switch apps to collect files.
-    // Escape, the close button, the shortcut, and submission dismiss it.
     Ok(panel)
 }
 
@@ -596,20 +551,16 @@ fn show(app: &AppHandle, panel: &Window) {
     present(panel);
     let _ = panel.emit(SHOWN, ());
     if let Err(err) = git_popup::prepare(app, panel) {
-        // Opening the picker retries; a failed preload must not block drafting.
         eprintln!("vibegrid: prepare git picker: {err}");
     }
 }
 
-/// Restore focus without resetting a draft or moving the panel after capture.
 pub(crate) fn present(panel: &Window) {
     match crate::macos::ns_window(panel) {
         Some(ns_window) if is_panel(&ns_window) => {
             ns_window.orderFrontRegardless();
             ns_window.makeKeyWindow();
         }
-        // Could not become a panel: an ordinary window still works, it just
-        // brings VibeGrid forward with it.
         _ => {
             let _ = panel.show();
             let _ = panel.set_focus();
@@ -617,7 +568,6 @@ pub(crate) fn present(panel: &Window) {
     }
 }
 
-/// Center on the screen under the pointer, since that is where the user is.
 fn place(app: &AppHandle, panel: &Window) {
     let monitor = app
         .cursor_position()
@@ -636,22 +586,22 @@ fn place(app: &AppHandle, panel: &Window) {
     let _ = panel.set_position(PhysicalPosition::new(x, y));
 }
 
-/// A runtime `NSPanel` subclass rather than `define_class!`, because it has to
-/// carry Tao's `focusable` ivar: objc2 only re-classes an object into a class
-/// of exactly the same instance size, and Tao reads that ivar by name.
+// EXTERNAL(Tao / objc2): objc2 requires identical instance sizes when re-classing an allocated
+// object, and Tao reads a named focusable ivar on its window class.
 fn panel_class() -> Option<&'static AnyClass> {
     static CLASS: OnceLock<Option<&'static AnyClass>> = OnceLock::new();
     *CLASS.get_or_init(|| {
         let mut builder = ClassBuilder::new(c"VibeGridQuickComposerPanel", NSPanel::class())?;
         builder.add_ivar::<Bool>(c"focusable");
         unsafe {
-            // Borderless windows refuse key status by default, and the prompt
-            // needs keys.
+            // EXTERNAL(macOS AppKit): AppKit borderless windows return NO for
+            // canBecomeKeyWindow by default and must override it to accept keyboard input.
             builder.add_method(
                 sel!(canBecomeKeyWindow),
                 can_become_key_window as extern "C-unwind" fn(_, _) -> _,
             );
-            // Never main: that is what would pull the workspace window forward.
+            // EXTERNAL(macOS AppKit): Overriding canBecomeMainWindow to return NO prevents
+            // AppKit from activating and pulling the app's main workspace window forward.
             builder.add_method(
                 sel!(canBecomeMainWindow),
                 can_become_main_window as extern "C-unwind" fn(_, _) -> _,
@@ -673,8 +623,6 @@ fn is_panel(ns_window: &NSWindow) -> bool {
     panel_class().is_some_and(|class| ns_window.isKindOfClass(class))
 }
 
-/// Swap Tao's window class for a non-activating panel subclass in place, the
-/// way tauri-nspanel does. Tao and wry keep their delegate and views.
 pub(crate) fn make_panel(window: &Window) {
     let Some(ns_window) = crate::macos::ns_window(window) else {
         return;
@@ -682,9 +630,8 @@ pub(crate) fn make_panel(window: &Window) {
     let Some(panel_class) = panel_class() else {
         return;
     };
-    // The object was allocated for Tao's class. Re-classing into a different
-    // size is undefined behavior (and objc2 panics on it), so fall back to an
-    // ordinary window if a Tao update ever changes its layout.
+    // EXTERNAL(Tao / objc2): Re-classing a Tao-allocated window into a class with a different
+    // instance size is undefined behavior and panics in objc2.
     if panel_class.instance_size() != ns_window.class().instance_size() {
         eprintln!("vibegrid: quick composer: panel class does not match Tao's window size");
         return;
@@ -697,8 +644,8 @@ pub(crate) fn make_panel(window: &Window) {
         return;
     };
     panel.setStyleMask(panel.styleMask() | NSWindowStyleMask::NonactivatingPanel);
-    // Setting the mask after creation does not update WindowServer's
-    // activation tag on its own; this private setter does.
+    // EXTERNAL(macOS AppKit): Updating the non-activating style mask after window creation does
+    // not update WindowServer's activation tag unless _setPreventsActivation: is called.
     let prevents = sel!(_setPreventsActivation:);
     let responds: bool = unsafe { msg_send![panel, respondsToSelector: prevents] };
     if responds {

@@ -176,21 +176,15 @@ describe("buildVectorPdf", () => {
     expect(text).toContain("/MediaBox [0 0 400 200]");
     expect(text.trimEnd().endsWith("%%EOF")).toBe(true);
 
-    // Scale CTM and page clip.
     expect(text).toContain("q\n2 0 0 2 0 0 cm\n0 0 200 100 re W n");
-    // White page background.
     expect(text).toContain("1 1 1 rg 0 0 200 100 re f");
-    // Rect fill and stroke with y flipped (100 - 20 - 40 = 40).
     expect(text).toContain("1 0 0 rg 10 40 30 40 re f");
     expect(text).toContain("0 0 1 RG 2 w 10 40 30 40 re S");
-    // Rounded rect uses cubic curves; alpha 0.5 gets an ExtGState.
     expect(text).toContain("/GS1 gs");
     expect(text).toContain("0 0.5 0 rg");
     expect(text).toMatch(/ c h f/);
-    // Path y flip: (0,0) -> (0,100), (10,0) -> (10,100), cubic y flipped.
     expect(text).toContain("0 100 m 10 100 l 12 98 14 96 16 94 c h");
     expect(text).toContain("f*");
-    // Text uses Helvetica-Bold, WinAnsi escapes and a flipped baseline (100-30=70).
     expect(text).toContain("/F2 14 Tf");
     expect(text).toContain("1 0 0 1 12 70 Tm");
     expect(text).toContain("(Hello \\(PDF\\) \\\\ caf\\351 \\227) Tj");
@@ -198,7 +192,6 @@ describe("buildVectorPdf", () => {
     expect(text).toContain("/BaseFont /Courier");
     expect(text).toContain("/Encoding /WinAnsiEncoding");
     expect(text).not.toContain("/BaseFont /Helvetica ");
-    // Image XObject with JPEG dimensions and intact bytes.
     expect(text).toContain("/XObject << /Im1 5 0 R >>");
     expect(text).toContain("/Width 3 /Height 2");
     expect(text).toContain("/Filter /DCTDecode");
@@ -208,7 +201,6 @@ describe("buildVectorPdf", () => {
     expect(Array.from(pdf.slice(streamStart, streamStart + 21))).toEqual(
       Array.from(fakeJpeg(3, 2)),
     );
-    // Group clip is a rounded path with W n.
     expect(text).toMatch(/W n\n/);
     expect(text).toContain("/ca 0.500 /CA 0.500");
     expect(text).toContain("/GS1 gs\nBT\n/F9 10 Tf");
@@ -289,7 +281,6 @@ describe("buildVectorPdf", () => {
     expect(text).toContain("/MediaBox [0 0 240 180]");
     expect(text).toContain("/MediaBox [0 0 240 240]");
     expect(text).toContain("(First) Tj");
-    // Page 1 uses objects 3/4, page 2 uses 5/6 and its image is object 7.
     expect(text).toContain("3 0 obj\n<< /Type /Page");
     expect(text).toContain("4 0 obj\n<< /Length");
     expect(text).toContain("5 0 obj\n<< /Type /Page");

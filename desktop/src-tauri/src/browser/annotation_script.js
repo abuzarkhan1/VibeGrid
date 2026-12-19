@@ -1,11 +1,3 @@
-// FILE: annotation_script.js
-// Purpose: In-page element picker for user annotations. Injected through eval,
-//          so it self-installs into a shadow-DOM overlay and exposes a tiny
-//          window.__vibeAnnotations API (start/stop/collect) that the pane
-//          chrome drives: hover an outline, click to select, write a comment,
-//          commit — collected later over eval_json, never through page IPC.
-// Layer: Browser pane (page script)
-
 (function () {
   "use strict";
 
@@ -32,9 +24,6 @@
   };
 
   function fnv1a64(input) {
-    // Proper 64-bit FNV-1a over the structural path; 32-bit JS numbers lose
-    // the low bits once products exceed 2^53, so this uses BigInt like the
-    // reference preload does.
     var h = 0xcbf29ce484222325n;
     for (var i = 0; i < input.length; i += 1) {
       h ^= BigInt(input.charCodeAt(i));
@@ -100,9 +89,6 @@
       }
     }
     var built = segments.join(" > ");
-    // A truncated selector can cut mid-token and stop resolving; refuse it
-    // (empty selector projects no marker) rather than hand back an invalid
-    // badge key, the way the reference drops the commit.
     return built.length <= MAX_SELECTOR ? built : "";
   }
 
@@ -147,8 +133,6 @@
     if (element.isContentEditable) return true;
     var autocomplete = element.getAttribute && element.getAttribute("autocomplete");
     if (autocomplete && /(?:password|cc-|card)/i.test(autocomplete)) return true;
-    // A form container's text can carry option labels around a password or
-    // payment field, so the reference treats containers as sensitive too.
     try {
       return element.querySelector(
         "input[type='password'], [autocomplete*='cc-' i], [autocomplete*='password' i], [contenteditable]",
@@ -367,8 +351,6 @@
   function collect() {
     var out = state.buffer;
     state.buffer = [];
-    // Pathname only: query strings can carry session tokens, and this
-    // envelope crosses to Rust on every poll.
     return JSON.stringify({ annotations: out, url: String(location.pathname || "") });
   }
 

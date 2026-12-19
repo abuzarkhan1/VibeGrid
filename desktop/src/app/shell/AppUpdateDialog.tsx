@@ -100,8 +100,6 @@ function UpdatePanel({ snapshot }: { snapshot: UpdaterSnapshot }) {
               className="rounded-md bg-accent/15 px-3 py-1.5 text-[12px] font-medium text-content hover:bg-accent/25"
               onClick={() => {
                 if (canInstall) {
-                  // Hand progress over to the floating rail popup so the
-                  // download continues behind the app instead of a modal.
                   dismissUpdateDialog();
                   void installPendingUpdate();
                 } else {

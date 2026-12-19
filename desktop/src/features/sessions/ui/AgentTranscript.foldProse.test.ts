@@ -52,8 +52,6 @@ describe("prose folded into the work trail", () => {
     ];
     act(() => root.render(createElement(AgentTranscript, { blocks })));
 
-    // The trail stays collapsed until asked for, so none of what it holds —
-    // the note included — is in the DOM yet.
     expect(container.querySelector(".zen-fold-prose")).toBeNull();
     const toggle = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Show the work"]',
@@ -62,8 +60,6 @@ describe("prose folded into the work trail", () => {
 
     act(() => toggle.click());
 
-    // Only the mid-turn note carries the marker; the tool rows it sits
-    // between stay ordinary rail entries.
     const prose = container.querySelectorAll(".zen-fold-prose");
     expect(prose).toHaveLength(1);
     expect(prose[0].textContent).toContain("Trying the other config.");
@@ -71,7 +67,6 @@ describe("prose folded into the work trail", () => {
       "The investigation is complete.",
     );
 
-    // The answer renders the same markdown root, outside the demoted wrapper.
     const answer = Array.from(
       container.querySelectorAll(".agent-markdown"),
     ).find((el) => el.textContent?.includes("The investigation is complete."));

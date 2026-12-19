@@ -1,4 +1,5 @@
-/** Hugeicons chrome set. Glyphs are deep-imported so the 5MB catalog is not bundled. */
+// EXTERNAL(Hugeicons): Hugeicons barrel imports bundle the entire 5MB icon catalog, requiring
+// deep per-glyph imports.
 import {
   HugeiconsIcon,
   type HugeiconsIconProps,
@@ -121,7 +122,6 @@ import WholeWordIcon from "@hugeicons/core-free-icons/WholeWordIcon";
 import Wrench01Icon from "@hugeicons/core-free-icons/Wrench01Icon";
 import { forwardRef, type Ref } from "react";
 
-/** Props shared by every chrome icon. `icon` is filled in by the named wrappers. */
 export type IconProps = Omit<HugeiconsIconProps, "icon">;
 
 export type IconComponent = ReturnType<typeof wrap>;
@@ -151,7 +151,6 @@ const stroke = {
   strokeWidth: "1.5",
 } as const;
 
-/** Catalog FoldVertical/UnfoldVertical use filled chevrons; keep these stroke-only. */
 const foldDashes: IconSvgElement = [
   ["path", { d: "M2 12H4", ...stroke, key: "0" }],
   ["path", { d: "M8 12H10", ...stroke, key: "1" }],
@@ -266,7 +265,6 @@ export const Pause = wrap(PauseIcon, "Pause");
 export const PanelBottom = wrap(LayoutBottomIcon, "PanelBottom");
 export const PanelLeft = wrap(LayoutAlignRightIcon, "PanelLeft");
 export const PanelRight = wrap(SidebarRight01Icon, "PanelRight");
-/** `PanelLeft` mirrored, for panels docked on the right. */
 export const PanelRightToggle = wrap(LayoutAlignLeftIcon, "PanelRightToggle");
 export const PanelTop = wrap(LayoutTopIcon, "PanelTop");
 export const PenLine = wrap(PencilEdit01Icon, "PenLine");
@@ -292,9 +290,7 @@ export const SlidersHorizontal = wrap(
 export const SmartPhone = wrap(SmartPhone01Icon, "SmartPhone");
 export const SmilePlus = wrap(SmilePlusIcon, "SmilePlus");
 export const Sparkles = wrap(SparklesIcon, "Sparkles");
-/** Side-by-side panes: a vertical divider between them. */
 export const SplitRight = wrap(SquareSplitHorizontalIcon, "SplitRight");
-/** Stacked panes: a horizontal divider between them. */
 export const SplitDown = wrap(SquareSplitVerticalIcon, "SplitDown");
 export const Square = wrap(SquareIcon, "Square");
 export const SquarePlus = wrap(AddSquareIcon, "SquarePlus");

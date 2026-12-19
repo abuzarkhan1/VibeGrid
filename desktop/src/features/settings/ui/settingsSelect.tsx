@@ -1,9 +1,3 @@
-// FILE: settingsSelect.tsx
-// Purpose: The settings dropdown: a labelled trigger that opens a keyboard-driven
-//          option list. Shared by every Settings page.
-// Layer: Settings UI primitive
-// Exports: Select
-
 import { Check, ChevronDown } from "../../../shared/ui/icons";
 import { Popover } from "../../../shared/ui/Popover";
 import {

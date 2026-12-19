@@ -17,7 +17,6 @@ type Tip = {
   deletions: number;
 };
 
-/** Any rail control carrying this attribute gets an instant tooltip. */
 const TIP = "[data-rail-tip]";
 
 function tipFor(target: EventTarget | null): Tip | null {
@@ -34,13 +33,6 @@ function tipFor(target: EventTarget | null): Tip | null {
   };
 }
 
-/**
- * One tooltip for the whole icon rail, wired by delegation so each control
- * only has to declare `data-rail-tip` (and optionally `data-rail-tip-detail`,
- * or `data-rail-tip-additions` / `-deletions` for a colored diff stat).
- * Shows on hover with no delay, or on keyboard focus, and steps aside once a
- * control is clicked until the pointer moves to another.
- */
 export function useRailTooltip(side: PopoverSide = "right"): {
   handlers: {
     onPointerOver: (event: PointerEvent) => void;

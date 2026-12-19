@@ -195,7 +195,6 @@ describe("flattenRichText", () => {
       expect(span.attributes?.style).toContain("text-transform: uppercase");
     }
 
-    // A complex decoration stays verbatim instead of being reduced to a flag.
     const complex: DesignLayerTree = {
       roots: ["p"],
       nodes: [
@@ -266,7 +265,6 @@ describe("range state and toggles", () => {
     const disabled = toggleRichTextFormat(runs, 6, 10, "bold");
     expect(disabled.map((run) => run.text).join("")).toBe("Hello bold and red");
     expect(plainTextFromRuns(disabled)).toBe("Hello bold and red");
-    // The un-bolded run merges with the surrounding plain runs.
     expect(disabled).toHaveLength(2);
     expect(disabled[0]).toMatchObject({ text: "Hello bold and ", bold: false });
     expect(disabled[1]).toMatchObject({ text: "red", italic: true });
@@ -274,7 +272,6 @@ describe("range state and toggles", () => {
     const enabled = toggleRichTextFormat(runs, 0, 6, "bold");
     expect(enabled[0]).toMatchObject({ text: "Hello bold", bold: true });
 
-    // Mixed range becomes fully enabled.
     const mixed = toggleRichTextFormat(runs, 3, 8, "underline");
     expect(mixed.find((run) => run.text === "lo ")?.underline).toBe(true);
     expect(mixed.find((run) => run.text === "bo")?.underline).toBe(true);
@@ -400,7 +397,6 @@ describe("buildRichTextOperations", () => {
       "insert_layers",
     ]);
 
-    // Optimistic application mirrors what the Rust edit layer does.
     const work = workWith(frameWith(tree));
     const applied = applyLayerEditsOptimistic(work, "page-1", "frame-1", ops!.redo);
     expect(applied.applied).toBe(true);

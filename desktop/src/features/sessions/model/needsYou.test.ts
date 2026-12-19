@@ -292,9 +292,6 @@ describe("stable attention ordering", () => {
 
   it("holds a resolved row briefly, then releases it past the grace window", () => {
     const first = resolveNeedsYouOrder(items(["a", "b", "c"]), null);
-    // `b` stops needing attention: within the grace window it keeps its slot
-    // (a transient recompute must not reorder the list), though it no longer
-    // renders because it is not a candidate.
     const during = resolveNeedsYouOrder(items(["c", "a"]), first);
     expect(during.slots).toEqual(["a", "b", "c"]);
     expect(
@@ -302,7 +299,6 @@ describe("stable attention ordering", () => {
         (item) => item.sessionId,
       ),
     ).toEqual(["a", "c"]);
-    // Past the grace window the release drops it for good.
     const released = resolveNeedsYouOrder(
       items(["c", "a"]),
       during,
@@ -314,7 +310,6 @@ describe("stable attention ordering", () => {
   it("keeps the slot of a row that briefly stops being a candidate", () => {
     const first = resolveNeedsYouOrder(items(["a", "b"]), null);
     expect(first.slots).toEqual(["a", "b"]);
-    // `a` flickers out for one render (transient state) and comes back.
     const during = resolveNeedsYouOrder(items(["b"]), first);
     const after = resolveNeedsYouOrder(items(["a", "b"]), during);
     expect(after.slots).toEqual(["a", "b"]);

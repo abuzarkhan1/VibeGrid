@@ -1,9 +1,3 @@
-// FILE: editorEdits.ts
-// Purpose: Applies language-service edits to whichever editor holds a path.
-//          Rename and other multi-file actions are computed in one request but
-//          land in several CodeMirror views, each with its own undo history.
-// Layer: Files model (no React, no CodeMirror)
-
 import { pathKey } from "../../../shared/lib/paths";
 
 export type EditorEdit = {
@@ -24,7 +18,6 @@ export function registerEditorEdits(path: string, apply: Applier): () => void {
   };
 }
 
-/** Returns false when no mounted editor holds the file. */
 export function applyEditorEdits(
   path: string,
   edits: readonly EditorEdit[],
@@ -35,7 +28,6 @@ export function applyEditorEdits(
   return true;
 }
 
-/** Test hook: drop every registration. */
 export function resetEditorEdits(): void {
   appliers.clear();
 }

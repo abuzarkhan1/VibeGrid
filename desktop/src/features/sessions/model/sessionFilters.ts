@@ -12,7 +12,6 @@ export type SessionStatusFilter = {
 
 export type SessionSidebarFilters = {
   showArchived: boolean;
-  /** Narrows a Mono's sessions to launches since deleted. */
   showUnavailable?: boolean;
   hiddenHarnesses: HarnessId[];
   time: SessionTimeFilter;
@@ -72,7 +71,6 @@ export function saveSessionSidebarFilters(filters: SessionSidebarFilters) {
   try {
     localStorage.setItem(FILTERS_KEY, JSON.stringify(filters));
   } catch {
-    // private mode / quota
   }
 }
 

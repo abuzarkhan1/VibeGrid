@@ -1,9 +1,3 @@
-// FILE: RemoteDevicesPanel.tsx
-// Purpose: Who can reach one machine, and revoking a device that should not.
-//          The list comes from the host; a revocation is a request to it, and a
-//          failure is reported rather than shown as done.
-// Layer: UI
-
 import { useCallback, useEffect, useState } from "react";
 import {
   describeKeyAdded,
@@ -24,9 +18,6 @@ export function RemoteDevicesPanel({
   host,
 }: {
   machine: RemoteMachine;
-  /** The descriptor decides what to say: not connected, too old, or a list. A
-   * host that predates `devices.manage` cannot answer at all, and an empty list
-   * would read as "no devices" instead of "this host cannot tell you". */
   host: HostDescriptor | undefined;
 }) {
   const canManage = hostSupports(host, HOST_CAPABILITY.devicesManage);
@@ -35,8 +26,6 @@ export function RemoteDevicesPanel({
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState<string>();
   const [revoking, setRevoking] = useState(false);
-  // A device can disappear from the list while its confirmation is open; the
-  // confirmation is then dropped rather than racing a device that is gone.
   const confirmingDevice = devices.find((device) => device.id === confirming);
 
   const load = useCallback(async () => {
@@ -62,12 +51,8 @@ export function RemoteDevicesPanel({
     try {
       const revoked = await revokeRemoteDevice(machine.id, device.id);
       setConfirming(undefined);
-      // Reload first: it clears the previous message, so a notice set before it
-      // would be wiped by the refresh it is describing.
       await load();
       if (!revoked) {
-        // The host did not know this device: say so rather than pretend it was
-        // just removed, which would hide a list that is out of date.
         setError(`${device.name} was not on this machine any more.`);
       }
     } catch (reason) {

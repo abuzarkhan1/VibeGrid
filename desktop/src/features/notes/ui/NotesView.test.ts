@@ -95,7 +95,6 @@ function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: string) 
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-// https://github.com/hardbeat920/vibegrid/issues/768
 it.each([
   { title: "Untitled", body: "This is the note body.", fallback: "This is the note body." },
   { title: "Custom title", body: "Intro\n# Generated title\nBody", fallback: "Generated title" },
@@ -168,7 +167,6 @@ it.each(["refocus", "unmount"] as const)(
       note: expect.objectContaining({ body: "Updated body." }),
     });
     if (action === "refocus") {
-      // Blur queues a commit, then a new edit begins before the save finishes.
       await act(async () => title.blur());
       act(() => {
         title.focus();
@@ -231,7 +229,6 @@ it("refreshes an open note after an Operator write", async () => {
   expect(container.textContent).toContain("New text");
 });
 
-// https://github.com/hardbeat920/vibegrid/issues/591
 it("keeps a note's consecutive lines on their own lines", async () => {
   stored = { ...stored, body: "> first line\n> second line\n> third line" };
   await render();
@@ -528,7 +525,6 @@ it.each(["title", "body", "tags"] as const)(
     if (field === "body") await editBody("Content after reopening");
     if (field === "tags") await editInput("Add note tag", "after,");
     await act(async () => vi.advanceTimersByTime(400));
-    // Cover both an open editor and saves finishing after it unmounts.
     if (field !== "title") await selectNote("Second");
     await act(async () => finishMove());
 
@@ -654,8 +650,6 @@ it("clears a failed move error when the saved project is selected again", async 
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
-// Models the backend: only a note created with a blank title has a pending
-// slug, replaced once by a finalizing save with a real title.
 const upserts = () =>
   invoke.mock.calls
     .filter(([command]) => command === "notes_upsert")
@@ -797,8 +791,8 @@ it("does not let a queued blur finalize a newer partial title", async () => {
     typeInto(title, "Full title");
   });
   hold = true;
-  await act(async () => vi.advanceTimersByTime(400)); // in-flight save
-  await act(async () => title.blur()); // queued, finalizing "Full title"
+  await act(async () => vi.advanceTimersByTime(400));
+  await act(async () => title.blur());
   act(() => {
     title.focus();
     typeInto(title, "Full title ext");
@@ -838,8 +832,8 @@ it("does not let a queued blur finalize a title edited away and back", async () 
     typeInto(title, "Plan");
   });
   hold = true;
-  await act(async () => vi.advanceTimersByTime(400)); // in-flight save
-  await act(async () => title.blur()); // queued, finalizing "Plan"
+  await act(async () => vi.advanceTimersByTime(400));
+  await act(async () => title.blur());
   act(() => {
     title.focus();
     typeInto(title, "Plan extended");
@@ -879,13 +873,13 @@ it("keeps a newer finalization request when an older finalizing save completes",
   const title = container.querySelector<HTMLInputElement>('[aria-label="Note title"]')!;
   await act(async () => {
     title.focus();
-    title.blur(); // finalizing save for "Untitled" held in flight
+    title.blur();
   });
   act(() => {
     title.focus();
     typeInto(title, "Real title");
   });
-  await act(async () => title.blur()); // queued, finalizing "Real title"
+  await act(async () => title.blur());
   await act(async () => release());
 
   expect(upserts().at(-1)).toMatchObject({ title: "Real title", finalizeSlug: true });
@@ -972,7 +966,6 @@ it("lists only the scoped project's notes, plus project-less ones", async () => 
   expect(listed).toContain("There");
   expect(listed).toContain("Loose");
   expect(listed).not.toContain("Here");
-  // Opens on a note in scope rather than one remembered from elsewhere.
   expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value)
     .not.toBe("Here");
 });

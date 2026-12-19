@@ -1,4 +1,3 @@
-//! Persisted automations, scheduling, event deduplication, and run history.
 use std::collections::HashMap;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -231,8 +230,6 @@ pub(crate) fn ensure_tables(conn: &Connection) -> rusqlite::Result<()> {
          );",
     )?;
 
-    // Backfill claims from pre-ledger run history. Invalid legacy rows should not
-    // prevent the session store from opening.
     let mut statement =
         conn.prepare("SELECT automation_id, created_at, run_json FROM automation_runs")?;
     let rows = statement.query_map([], |row| {
@@ -654,8 +651,6 @@ fn apply_run_summary(automation: &mut Automation, run: &AutomationRun) {
     }
 }
 
-/// Access to the same tables and JSON used by the Tauri application.
-/// Open with the session database path to preserve existing definitions and history.
 pub struct Service {
     conn: Connection,
 }
@@ -747,8 +742,6 @@ impl Service {
         validate_id(automation_id, "automation")?;
         let conn = self.lock_conn()?;
         let mut runs = list_runs(conn, automation_id)?;
-        // Launch prompts can be large and are only needed by restart recovery, not
-        // by the run-history surface.
         for run in &mut runs {
             run.prompt = None;
         }
@@ -1064,13 +1057,11 @@ impl AutomationTrigger {
             _ => format!("Weekdays at {}", self.time),
         }
     }
-    /// Calendar arithmetic in the user's time zone, including daylight-saving changes.
     pub fn next_at(&self, after: i64) -> i64 {
         let Some(start) = Local.timestamp_millis_opt(after).single() else {
             return after.saturating_add(86_400_000);
         };
         if self.schedule_kind == "hourly" {
-            // Enumerating actual clock minutes also handles repeated/nonexistent DST hours.
             let mut candidate = (after / 60_000 + 1) * 60_000;
             for _ in 0..180 {
                 if Local
@@ -1099,8 +1090,6 @@ impl AutomationTrigger {
                 continue;
             }
             if let Some(naive) = date.and_hms_opt(hour.min(23), minute.min(59), 0) {
-                // A repeated clock time fires once. For a spring-forward gap use the first
-                // valid clock minute after the requested wall time, as Date.setHours does.
                 for gap in 0..=180 {
                     let target = naive + chrono::Duration::minutes(gap);
                     if let Some(candidate) = Local.from_local_datetime(&target).earliest() {
@@ -1243,8 +1232,6 @@ impl Service {
         draft.sync_triggers(now_millis());
         self.upsert(draft)
     }
-    /// Atomically claims each due occurrence, including skipped occurrences outside
-    /// the grace period. Bounded work prevents an offline period monopolizing UI polling.
     pub fn claim_due(&mut self, now: i64) -> Result<Vec<DueAutomationRun>, String> {
         let mut due = Vec::new();
         for mut automation in self.list()? {
@@ -1266,9 +1253,6 @@ impl Service {
                     now,
                 ) {
                     Ok(Some(claim)) => claim,
-                    // A failed transaction leaves this occurrence due for the
-                    // next poll. Preserve already committed claims so callers
-                    // can dispatch them instead of stranding pending runs.
                     Ok(None) | Err(_) => break,
                 };
                 automation = claim.automation.clone();
@@ -1281,8 +1265,6 @@ impl Service {
     }
 }
 
-/// Matches the original Inbox appeared-event filters before using the durable
-/// claim ledger. Polling, restarting and overlapping refreshes cannot rerun an item.
 pub fn claim_inbox_events(
     service: &mut Service,
     items: &[crate::inbox::Item],
@@ -1291,8 +1273,6 @@ pub fn claim_inbox_events(
     claim_inbox_events_retry(service, items, now).map(|(runs, _)| runs)
 }
 
-/// A failed match leaves its Inbox item retryable while successful claims are
-/// still returned for dispatch. The ledger makes retries of partial batches safe.
 pub fn claim_inbox_events_retry(
     service: &mut Service,
     items: &[crate::inbox::Item],

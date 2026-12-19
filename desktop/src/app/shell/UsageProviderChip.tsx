@@ -55,7 +55,6 @@ type UsageWindowEntry = {
   window: RateLimitWindow;
 };
 
-/** `composer` is the usage row under a Mono's composer. */
 export type UsageChipVariant = "footer" | "composer";
 
 export const USAGE_CHIP_CLASSES: Record<UsageChipVariant, string> = {
@@ -64,8 +63,6 @@ export const USAGE_CHIP_CLASSES: Record<UsageChipVariant, string> = {
   composer:
     "inline-flex h-6 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-content-muted transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-ring",
 };
-
-/** The refresh button beside the usage chips, per variant. */
 
 export const USAGE_REFRESH_CLASSES: Record<UsageChipVariant, string> = {
   footer:
@@ -100,7 +97,6 @@ export function UsageProviderChip({
   onManageAccounts?: () => void;
   onConsumeReset?: (creditId?: string) => Promise<CodexRateLimitResetOutcome>;
   onReconnect?: () => Promise<void>;
-  /** `composer` matches the quiet tool buttons under a Mono's composer. */
   variant?: UsageChipVariant;
 }) {
   const showRemaining = useShowRemainingUsage();
@@ -183,7 +179,6 @@ export function UsageProviderChip({
       enabled: open && Boolean(accountProvider) && otherAccounts.length > 0,
     },
   );
-  // The footer's own snapshot is fresher for the active account.
   const usageFor = (account: ProviderAccount) =>
     account.id === accountId
       ? limits
@@ -384,7 +379,6 @@ export function UsageProviderChip({
                     <div
                       className="pointer-events-none relative mt-1 -ml-1 inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-[10px] text-content-muted"
                     >
-                      {/* Keep account switching separate from email revelation. */}
                       <button
                         type="button"
                         className="pointer-events-auto absolute inset-0 rounded hover:bg-content/10 focus-visible:outline-2 focus-visible:outline-ring"
@@ -578,7 +572,6 @@ function ProviderAccountPicker({
                   : "bg-content/[0.035] text-content/70 ring-content/[0.06]"
               }`}
             >
-              {/* A sibling target keeps the email button out of the selection button. */}
               <button
                 type="button"
                 aria-pressed={selected}
@@ -603,7 +596,6 @@ function ProviderAccountPicker({
                 <span className="mt-1 flex min-w-0 items-center gap-3 text-[10px]">
                   <span
                     id={`${statusId}-${account.id}`}
-                    // Without meters, a long "unknown" reason truncates.
                     className={meters.length > 0 ? "shrink-0" : "min-w-0"}
                   >
                     <AccountStatusLabel
@@ -614,7 +606,6 @@ function ProviderAccountPicker({
                   {meters.length > 0 ? (
                     <span className="flex min-w-0 flex-1 gap-2.5">
                       {meters.map((entry) => (
-                        // Short "5h" / "wk" titles, as on the footer chip.
                         <UsageMeter
                           key={entry.title}
                           title={formatWindowLabel(entry.window.windowMinutes)}
@@ -934,8 +925,6 @@ function BankedResets({
     </section>
   );
 }
-
-/** Fill only the middle of each face row before cutting the mood back out. */
 
 function BankedResetRow({
   credit,

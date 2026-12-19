@@ -50,7 +50,6 @@ fn records_shell_changes_and_preserves_the_index_head_and_saved_result() {
     let index = std::fs::read(f.repo.join(".git/index")).unwrap();
     let head = run_git(&f.repo, &["rev-parse", "HEAD"]).unwrap();
     f.store.begin_turn("session", f.cwd(), "first").unwrap();
-    // No structured edit events: the actual file state is authoritative.
     f.write("a.txt", "user change\nagent change\n");
     f.write("new.txt", "one\ntwo\n");
     std::fs::remove_file(f.repo.join("delete.txt")).unwrap();
@@ -73,8 +72,6 @@ fn records_shell_changes_and_preserves_the_index_head_and_saved_result() {
     assert_eq!(run_git(&f.repo, &["rev-parse", "HEAD"]).unwrap(), head);
 
     f.write("a.txt", "a later editor change\n");
-    // Reopening the store proves the review survives a restart and never reads
-    // later contents as though they were this turn's result.
     let reopened = Store::new(f.dir.join("checkpoints"));
     let diff = reopened.file_diff("session", f.cwd(), "a.txt").unwrap();
     assert_eq!(diff.original, "user change\n");
@@ -126,7 +123,6 @@ fn continuing_an_unfinished_turn_preserves_its_baseline_and_edit_evidence() {
         .capture("session", f.cwd(), &["a.txt".into()])
         .unwrap();
     f.write("foreign.txt", "other session\n");
-    // The UI reloads before it can finish the first checkpoint, then continues.
     let reopened = Store::new(f.dir.join("checkpoints"));
     reopened.begin_turn("session", f.cwd(), "continue").unwrap();
     reopened
@@ -148,8 +144,6 @@ fn recovers_edits_when_an_older_version_replaced_an_unfinished_baseline() {
         f.store.begin_turn("session", f.cwd(), "first").unwrap();
         f.write("a.txt", "session edit\n");
         f.write("foreign.txt", "other session\n");
-        // Simulate the old Continue path losing the active metadata, but
-        // leaving its original Git-backed baseline reference intact.
         let mut review = read_review(&f.store.session_dir("session"))
             .unwrap()
             .unwrap();
@@ -251,7 +245,6 @@ fn shared_turns_only_review_files_with_their_own_successful_edit_events() {
     f.store
         .capture("writer", f.cwd(), &["a.txt".into()])
         .unwrap();
-    // The reader's temporary test fixture is removed before it finishes.
     f.write("temporary.txt", "temporary test\n");
     f.store
         .capture("reader", f.cwd(), &["temporary.txt".into()])
@@ -266,7 +259,6 @@ fn shared_turns_only_review_files_with_their_own_successful_edit_events() {
     assert_eq!(status.files.len(), 1);
     assert_eq!(status.files[0].relative, "a.txt");
     assert!(!status.files[0].undoable);
-    // The complete workspace recording is retained separately from attribution.
     assert_eq!(
         reopened
             .file_diff("reader", f.cwd(), "a.txt")
@@ -282,8 +274,8 @@ fn shared_turns_with_different_edits_do_not_claim_each_others_files() {
     f.store.begin_turn("a", f.cwd(), "first").unwrap();
     f.store.begin_turn("b", f.cwd(), "second").unwrap();
     f.write("a.txt", "edited by a\n");
-    // Windows strips trailing spaces from file names, so only the leading
-    // space can be exercised there.
+    // EXTERNAL(Windows): Windows/NTFS strips trailing spaces from filenames, preventing test
+    // fixtures with trailing-space filenames from being created or tested on Windows.
     let literal = if cfg!(windows) {
         " literal name .txt"
     } else {
@@ -416,7 +408,6 @@ fn failures_and_incomplete_turns_never_fall_back_to_the_previous_result() {
         .status("session", f.cwd())
         .unwrap_err()
         .contains("without a final"));
-    // Stale completion from a cancelled turn must not settle a newer turn.
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
     assert!(f.store.status("session", f.cwd()).is_err());
     run_git(&f.repo, &["config", "core.sparseCheckout", "true"]).unwrap();
@@ -494,7 +485,6 @@ fn commits_after_the_turn_clear_modified_created_and_deleted_files() {
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
     assert_eq!(f.store.status("session", f.cwd()).unwrap().files.len(), 3);
 
-    // The commit can include further edits made after the recorded turn.
     f.write("a.txt", "agent change\nuser addition\n");
     run_git(&f.repo, &["add", "-A"]).unwrap();
     run_git(&f.repo, &["commit", "-m", "accept changes"]).unwrap();
@@ -562,7 +552,6 @@ fn committed_results_do_not_reappear_after_later_edits_or_restarts() {
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
     run_git(&f.repo, &["add", "a.txt"]).unwrap();
     run_git(&f.repo, &["commit", "-m", "accept changes"]).unwrap();
-    // A later edit must not keep the already committed turn's card alive.
     f.write("a.txt", "later editor change\n");
     assert!(f.store.status("session", f.cwd()).unwrap().files.is_empty());
 
@@ -623,7 +612,6 @@ fn presentation_status_never_writes_the_recording_index_head_or_dirty_files() {
         std::fs::read_to_string(f.repo.join("user.txt")).unwrap(),
         "untracked user work\n"
     );
-    // The ordinary review read still durably dismisses accepted paths.
     assert!(f.store.status("session", f.cwd()).unwrap().files.is_empty());
     assert_ne!(std::fs::read(&review).unwrap(), recording);
 }
@@ -817,7 +805,6 @@ fn checkpoints_scope_nested_workspaces_and_repositories_without_head() {
     assert!(!unborn.join("new.txt").exists());
 }
 
-/// A commit from before the turn, carrying files the turn only merged in.
 fn older_branch(repo: &Path, name: &str, files: &[(&str, &str)]) {
     run_git(repo, &["checkout", "-b", name]).unwrap();
     for (path, text) in files {
@@ -825,9 +812,6 @@ fn older_branch(repo: &Path, name: &str, files: &[(&str, &str)]) {
         std::fs::write(repo.join(path), text).unwrap();
     }
     run_git(repo, &["add", "."]).unwrap();
-    // Dated 2020 so the commit is older than any turn that merges it: the
-    // attribution window must exclude it on time alone, with no help from the
-    // first-parent walk.
     let date = "2020-01-01T00:00:00+0000";
     run_git_with(
         repo,
@@ -860,7 +844,6 @@ fn a_turn_that_only_merges_history_leaves_its_files_out() {
     f.store.begin_turn("session", f.cwd(), "first").unwrap();
     run_git(&f.repo, &["merge", "--no-ff", "-m", "merge", "incoming"]).unwrap();
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
-    // The merge brought two files in; the turn edited nothing, so nothing shows.
     assert!(
         f.store.status("session", f.cwd()).unwrap().files.is_empty(),
         "{:?}",
@@ -877,8 +860,6 @@ fn a_turn_that_edits_and_commits_keeps_its_own_files() {
     run_git(&f.repo, &["add", "-A"]).unwrap();
     run_git(&f.repo, &["commit", "-m", "agent changes"]).unwrap();
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
-    // The commit resolves the card, as it always did, but the recorded diff —
-    // which is also what Undo restores — keeps every file the turn authored.
     assert!(f.store.status("session", f.cwd()).unwrap().files.is_empty());
     for path in ["a.txt", "authored.txt"] {
         assert_eq!(
@@ -898,8 +879,6 @@ fn a_turn_that_edits_and_commits_keeps_its_own_files() {
 #[test]
 fn attribution_that_git_cannot_answer_is_an_error_not_a_yes() {
     let f = Fixture::new();
-    // A root git cannot read: the question "did the turn author these commits?"
-    // has no answer, and no answer must not read as "no authored commits".
     let missing = f.dir.join("not-a-repository");
     let result = super::head_moved_only_by_history(
         &missing,
@@ -910,8 +889,6 @@ fn attribution_that_git_cannot_answer_is_an_error_not_a_yes() {
     assert!(result.is_err(), "expected an error, got {result:?}");
 }
 
-/// A branch that commits right now, which is what merging a teammate's local
-/// branch looks like: the incoming commit is younger than the turn.
 fn recent_branch(repo: &Path, name: &str, files: &[(&str, &str)]) {
     run_git(repo, &["checkout", "-b", name]).unwrap();
     for (path, text) in files {
@@ -931,9 +908,6 @@ fn a_merge_of_commits_younger_than_the_turn_still_leaves_undo_available() {
     f.write("a.txt", "turn work\n");
     run_git(&f.repo, &["merge", "--no-ff", "-m", "merge", "teammate"]).unwrap();
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
-    // The incoming commit carries no file the turn touched, so it is history the
-    // turn let in even though it is seconds old: attribution walks the branch's
-    // first-parent chain, not the clock.
     let files = f.store.status("session", f.cwd()).unwrap().files;
     assert_eq!(files.len(), 1, "{files:?}");
     assert_eq!(files[0].relative, "a.txt");
@@ -1007,8 +981,6 @@ fn a_turn_that_commits_after_merging_is_still_not_undoable() {
     run_git(&f.repo, &["add", "-A"]).unwrap();
     run_git(&f.repo, &["commit", "-m", "turn committed its work"]).unwrap();
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
-    // Excluding merge commits must not excuse the turn's own linear commit: that
-    // work is history now, so Undo stays refused.
     let files = f.store.status("session", f.cwd()).unwrap().files;
     assert!(
         files.iter().all(|file| !file.undoable),
@@ -1037,8 +1009,6 @@ fn undo_after_a_merge_leaves_the_incoming_files_alone() {
     f.write("a.txt", "turn work\n");
     run_git(&f.repo, &["merge", "--no-ff", "-m", "merge", "incoming"]).unwrap();
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
-    // The card shows the authored edit only, so Undo reverts only that: the file
-    // the merge brought in is history, not this turn's work.
     let files = f.store.status("session", f.cwd()).unwrap().files;
     assert_eq!(files.len(), 1, "{files:?}");
     assert_eq!(files[0].relative, "a.txt");
@@ -1060,7 +1030,6 @@ fn an_older_recording_without_head_history_keeps_the_full_diff() {
     f.store.begin_turn("session", f.cwd(), "first").unwrap();
     f.write("a.txt", "turn change\n");
     f.store.finish_turn("session", f.cwd(), "first").unwrap();
-    // Rewrite the recording the way a version without HEAD tracking left it.
     let path = f.dir.join("checkpoints/session/turns/first.json");
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();

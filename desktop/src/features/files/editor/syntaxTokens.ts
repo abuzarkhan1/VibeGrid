@@ -77,7 +77,6 @@ export async function highlightDiffFile(
         current.push(line);
         currentChars += line.text.length + 1;
       }
-      // Rendering remains complete; only decorative parsing is skipped.
       if (
         originalChars > MAX_DIFF_HIGHLIGHT_CHARS ||
         currentChars > MAX_DIFF_HIGHLIGHT_CHARS

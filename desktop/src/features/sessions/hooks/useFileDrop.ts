@@ -14,11 +14,6 @@ import {
 
 type FileDropState = { attachmentsSupported: boolean; remote: boolean };
 
-/**
- * Files dropped anywhere on the session pane around `anchor` attach to its
- * composer: from the OS (native and DOM drops) and from the file explorer.
- * Returns whether a file is being dragged over the pane.
- */
 export function useFileDrop({
   anchor,
   enabled,
@@ -28,7 +23,6 @@ export function useFileDrop({
 }: {
   anchor: RefObject<HTMLElement | null>;
   enabled: boolean;
-  /** Read at event time; native listener registration crosses IPC hops. */
   state: RefObject<FileDropState>;
   read: (read: () => Promise<Attachment[]>) => void;
   onError: (message: string) => void;

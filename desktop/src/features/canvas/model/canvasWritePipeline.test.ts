@@ -76,7 +76,6 @@ describe("optimistic canvas cache updates", () => {
     const frame = result.work.pages[0].frames[0];
     expect(frame.layers.nodes[1]).toMatchObject({ text: "Changed" });
     expect(frame.layers.nodes[0].attributes?.style).toBe("color: blue; padding: 4px");
-    // Original work is untouched.
     expect(work().pages[0].frames[0].layers.nodes[1]).toMatchObject({ text: "Hello" });
   });
 

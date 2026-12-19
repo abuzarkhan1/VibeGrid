@@ -28,12 +28,8 @@ import { sessionNeedsInput } from "../src/features/sessions/model/session";
 
 const CACHED_SESSIONS = 32;
 
-/** A day outlives any retry window by a wide margin. */
 const OPERATION_TTL_MS = 24 * 60 * 60_000;
 const PRUNE_INTERVAL_MS = 60 * 60_000;
-/** Larger answers are not kept; replay then returns null, not a wrong value. */
-/** How long a session credential is good for. Short enough that a copy taken
- * from a proxy stops working within a working day. */
 export const SESSION_CREDENTIAL_TTL_MS = 12 * 60 * 60_000;
 const MAX_OPERATION_RESULT = 64 * 1024;
 
@@ -41,12 +37,8 @@ export class HostStore {
   readonly db: DatabaseSync;
   readonly environmentId: string;
   readonly attachmentDir: string;
-  // This process is the only session writer, so recently used snapshots are
-  // served from memory instead of re-parsing whole transcripts. Callers must
-  // treat returned values as immutable.
   private cache = new Map<string, HostSession>();
 
-  /** This host's own data directory: its database and the files it keeps. */
   readonly dataDir: string;
 
   constructor(path: string) {
@@ -76,21 +68,13 @@ export class HostStore {
     const columns = this.db.prepare("PRAGMA table_info(sessions)").all();
     if (!columns.some((column) => column.name === "summary"))
       this.db.exec("ALTER TABLE sessions ADD COLUMN summary TEXT");
-    // A project can span several source folders. Additive, so a database written
-    // by an older host keeps working and simply has no extra folders.
-    // A device that predates proofs has no key: it keeps working with its
-    // bearer credential, and a key appears here only when it enrols one.
     const deviceColumns = this.db.prepare("PRAGMA table_info(devices)").all();
     for (const [name, definition] of [
       ["public_jwk", "TEXT"],
       ["jkt", "TEXT"],
       ["key_generation", "INTEGER NOT NULL DEFAULT 0"],
       ["last_used", "INTEGER NOT NULL DEFAULT 0"],
-      // Set once a device has opened a session: from then on its long-lived
-      // credential buys a new session and nothing else.
       ["session_only", "INTEGER NOT NULL DEFAULT 0"],
-      // When this device last bound a key, so a person reading the list can see
-      // a key that appeared when they did not expect one.
       ["key_added", "INTEGER NOT NULL DEFAULT 0"],
     ] as const)
       if (!deviceColumns.some((column) => column.name === name))
@@ -98,9 +82,6 @@ export class HostStore {
     const projectColumns = this.db.prepare("PRAGMA table_info(projects)").all();
     if (!projectColumns.some((column) => column.name === "folders"))
       this.db.exec("ALTER TABLE projects ADD COLUMN folders TEXT");
-    // Command receipts gain a timestamp so an old one can be dropped. Existing
-    // rows read as 0, which the first prune clears: a receipt is only needed
-    // while the desktop might still be retrying.
     const receiptColumns = this.db.prepare("PRAGMA table_info(receipts)").all();
     if (!receiptColumns.some((column) => column.name === "created"))
       this.db.exec(
@@ -133,8 +114,6 @@ export class HostStore {
     }
   }
 
-  /// The settings this machine owns, as a flat key/value document. A desktop can
-  /// read and write them without this host having to know every section.
   settings(): Record<string, string> {
     const rows = this.db
       .prepare("SELECT key, value FROM settings ORDER BY key")
@@ -144,8 +123,6 @@ export class HostStore {
     return out;
   }
 
-  /// Replace the given keys. An empty string removes a key, so a desktop can go
-  /// back to the host's own default rather than pinning a blank value.
   setSettings(values: Record<string, unknown>): Record<string, string> {
     const write = this.db.prepare(
       "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
@@ -155,8 +132,6 @@ export class HostStore {
       for (const [key, raw] of Object.entries(values)) {
         if (!/^[A-Za-z0-9._-]{1,64}$/.test(key))
           throw new Error(`"${key}" is not a settings key`);
-        // A desktop says "no value" with null or an empty string; both mean the
-        // key goes away. JSON.stringify(null) would store the word "null".
         const value =
           raw === null
             ? ""
@@ -177,10 +152,6 @@ export class HostStore {
     return publicProject(row as ProjectRow);
   }
 
-  /**
-   * The host's own project for chats that belong to none. Created on first use
-   * so a host that never gets one keeps a project list unchanged.
-   */
   chatProject(): HostProject {
     const cwd = join(this.dataDir, "chats");
     mkdirSync(cwd, { recursive: true });
@@ -203,7 +174,6 @@ export class HostStore {
     ).map(publicProject);
   }
 
-  /** The extra source folders this machine grants a project, if any. */
   projectFolders(projectId: string): string[] {
     const row = this.db
       .prepare("SELECT folders FROM projects WHERE id=?")
@@ -212,9 +182,6 @@ export class HostStore {
     return parseFolders(row.folders);
   }
 
-  /// Replace a project's extra source folders. Each one must be an absolute
-  /// directory on this machine that is not the project itself, so a desktop
-  /// cannot widen a provider's reach to something that is not a folder here.
   setProjectFolders(cwd: string, folders: unknown): HostProject {
     const row = this.db
       .prepare("SELECT * FROM projects WHERE cwd=?")
@@ -238,20 +205,12 @@ export class HostStore {
         throw new Error(`There is no folder at ${path} on this computer`);
       }
       if (!isDirectory) throw new Error(`${path} is not a folder`);
-      // The resolved path is what the operating system will grant, so it is
-      // what the checks run on: a symlink cannot launder a folder past them.
       const actual = realpathSync(path);
-      // Dedupe on that same resolved path, but keep the path as it was given —
-      // the desktop renders what it asked for, and on macOS a temp folder's
-      // real name (/private/var/...) is not the one anyone typed. Saying "you
-      // already have this folder" is right even when the folder is one of the
-      // two below: there is nothing new to grant either way.
+      // EXTERNAL(macOS): On macOS, realpathSync resolves paths such as /var or /tmp to
+      // /private/var or /private/tmp, so deduplication compares resolved paths while preserving
+      // the user-supplied path.
       const key = normalizeFolder(actual);
       if (seen.has(key)) continue;
-      // The point of an extra folder is source a provider may edit. The
-      // filesystem root is not that, and this host's own data directory holds
-      // credentials, the database and the files it serves: a grant there would
-      // hand a turn everything the host keeps private, so both are refused.
       if (isFilesystemRoot(actual))
         throw new Error("The whole filesystem is not a project folder");
       if (keepsHostData(realpathSync(this.dataDir), actual))
@@ -267,9 +226,6 @@ export class HostStore {
     return this.project(row.id);
   }
 
-  /// Drop a project this machine registered, but only when it holds no
-  /// conversations: a removal that silently orphaned a thread's history would
-  /// lose the user's work. Returns the cwd that was removed.
   removeEmptyProject(cwd: string): string {
     const row = this.db
       .prepare("SELECT id FROM projects WHERE cwd=?")
@@ -314,9 +270,6 @@ export class HostStore {
       .prepare("SELECT snapshot FROM sessions WHERE id=?")
       .get(id);
     if (!row) return undefined;
-    // A snapshot read from disk cannot be running work: no provider process
-    // survived this host's restart. A persisted `running` task would offer a
-    // Stop that can never reach anything, so it settles as lost instead.
     const value = reconcileRestoredTasks(
       JSON.parse(String(row.snapshot)) as HostSession,
     );
@@ -385,13 +338,10 @@ export class HostStore {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  /** Returns the saved value, stamped with per-block change revisions. */
   save(input: HostSession, event: unknown): HostSession {
     const previous = this.find(input.session.id);
     const value = {
       ...input,
-      // Older snapshots have no creation time. Preserve their last recorded
-      // timestamp when they are first written by this version of the host.
       createdAt:
         input.createdAt ?? previous?.createdAt ?? previous?.updatedAt ?? input.updatedAt,
       blockRevisions: blockRevisions(previous, input),
@@ -451,7 +401,6 @@ export class HostStore {
       this.db.prepare("DELETE FROM events WHERE session_id=?").run(id);
       this.db.prepare("DELETE FROM sessions WHERE id=?").run(id);
       this.cache.delete(id);
-      // A chat with no project owns a folder; deleting it deletes the folder.
       if (relative(join(this.dataDir, "chats"), current.session.cwd) === id)
         removeChatWorkspace(this.dataDir, id);
     });
@@ -465,9 +414,6 @@ export class HostStore {
     return JSON.parse(String(row.receipt)) as CommandReceipt;
   }
 
-  /** The answer this request id already produced, if the same request repeats.
-   * A different payload under the same id is a desktop bug worth reporting, not
-   * a replay: returning the old answer would silently drop the new request. */
   operation(
     method: string,
     id: string,
@@ -482,9 +428,6 @@ export class HostStore {
     if (row.method !== method || row.signature !== signature)
       throw new Error("Request ID was already used with a different payload");
     const kept = JSON.parse(String(row.result)) as unknown;
-    // An answer too large to keep is still recorded as "this id ran", which is
-    // what stops a second effect. The reply says so, rather than pretending the
-    // call returned null.
     return kept === null ? { result: null, truncated: true } : { result: kept };
   }
 
@@ -496,8 +439,6 @@ export class HostStore {
     now = Date.now(),
   ): void {
     this.pruneOperations(now);
-    // A mutating answer is small (an id, a path, a URL). Anything larger is not
-    // kept: replaying a request is worth a request, not an unbounded payload.
     const serialized = JSON.stringify(result ?? null);
     this.db
       .prepare("INSERT OR REPLACE INTO operations VALUES (?, ?, ?, ?, ?)")
@@ -510,7 +451,6 @@ export class HostStore {
       );
   }
 
-  /** Drops replay records and command receipts older than a day. */
   pruneStale(now = Date.now()): void {
     const cut = now - OPERATION_TTL_MS;
     this.db.prepare("DELETE FROM operations WHERE created<?").run(cut);
@@ -560,7 +500,6 @@ export class HostStore {
     };
   }
 
-  /** A single-use pairing code; only its digest is stored. */
   issuePairingCode(now = Date.now(), ttlMs = PAIRING_TTL_MS): string {
     return this.transaction(() => {
       this.db.prepare("DELETE FROM pairing WHERE expires<=?").run(now);
@@ -577,8 +516,6 @@ export class HostStore {
     });
   }
 
-  /** Consumes a code and issues one device credential. Every rejection is
-   * indistinguishable to the caller. */
   redeemPairing(
     code: string,
     now = Date.now(),
@@ -625,9 +562,6 @@ export class HostStore {
     return { id, token };
   }
 
-  /** Issues a short-lived credential for one device, and remembers that this
-   * device has opted into them. The generation is stamped in, so re-keying the
-   * device invalidates every session it holds. */
   openSession(
     deviceId: string,
     now = Date.now(),
@@ -640,8 +574,6 @@ export class HostStore {
     const token = randomBytes(32).toString("base64url");
     const expires = now + ttlMs;
     this.transaction(() => {
-      // Expired rows are dead weight; a live one is kept so a second window
-      // holding it keeps working until it expires on its own.
       this.db
         .prepare("DELETE FROM session_credentials WHERE device_id=? AND expires<=?")
         .run(deviceId, now);
@@ -655,8 +587,6 @@ export class HostStore {
     return { sessionToken: token, expiresAt: expires };
   }
 
-  /** The device a session credential belongs to, if it is live, unexpired and
-   * still matches the device's current key generation. */
   sessionDevice(
     token: string,
     now = Date.now(),
@@ -685,8 +615,6 @@ export class HostStore {
     return row ? deviceFrom(row, false) : undefined;
   }
 
-  /** Takes a proof id, or answers that it was already used. A proof outlives a
-   * restart only for the minute it is valid, so the rows are pruned by age. */
   claimProofId(deviceId: string, jti: string, now = Date.now()): boolean {
     this.pruneProofIds(now);
     const changes = Number(
@@ -704,7 +632,6 @@ export class HostStore {
     this.db.prepare("DELETE FROM proof_ids WHERE seen<?").run(now - 5 * 60_000);
   }
 
-  /** Whether this device has opted into session credentials. */
   usesSessions(id: string): boolean {
     const row = this.db
       .prepare("SELECT session_only FROM devices WHERE id=?")
@@ -712,9 +639,6 @@ export class HostStore {
     return Number(row?.session_only) > 0;
   }
 
-  /** Binds a key to a credential that already exists, so a device that paired
-   * before proofs adds it without re-pairing. A key that is already bound is
-   * replaced only when the device asks with the credential that owns it. */
   bindDeviceKey(
     id: string,
     publicJwk: DeviceKeyRow["publicJwk"],
@@ -725,8 +649,6 @@ export class HostStore {
       .prepare("SELECT jkt, key_added FROM devices WHERE id=?")
       .get(id) as { jkt: string | null; key_added: number } | undefined;
     if (!row) return false;
-    // The same key again is the same device state: bumping the generation would
-    // end the sessions a desktop is using for no reason and cost it a handshake.
     if (row.jkt === jkt) return true;
     return (
       Number(
@@ -755,9 +677,6 @@ export class HostStore {
     };
   }
 
-  /** When each device last made a request, so a person can see the one they do
-   * not recognise. Written at most once a minute per device: it is for a human
-   * reading a list, not for an audit trail. */
   noteDeviceUse(id: string, now = Date.now()): void {
     this.db
       .prepare("UPDATE devices SET last_used=? WHERE id=? AND last_used<?")
@@ -768,9 +687,6 @@ export class HostStore {
     id: string;
     name: string;
     hasKey: boolean;
-    /** The key's fingerprint, short enough to compare by eye with the desktop
-     * that holds it. This is how a person tells their laptop's key from one
-     * that appeared without them. */
     keyId: string | null;
     keyAdded: number;
     lastUsed: number;
@@ -805,12 +721,10 @@ export class HostStore {
     return removed;
   }
 
-  /** Lets a desktop revoke only the credential it is using. */
   revokeToken(token: string): boolean {
     const row = this.db
       .prepare("SELECT id FROM devices WHERE hash=?")
       .get(this.hash(token)) as { id: string } | undefined;
-    // A session credential belongs to the same device, so it goes too.
     if (!row) return false;
     return this.revokeDevice(String(row.id));
   }
@@ -820,16 +734,12 @@ export class HostStore {
   }
 
   authenticatedDevice(token: string): AuthenticatedDevice | undefined {
-    // One lookup: this runs on every request, and the device's own row already
-    // carries whether it has opted into sessions.
     const row = this.db
       .prepare(
         "SELECT id, name, public_jwk, jkt, last_used, key_generation, session_only FROM devices WHERE hash=?",
       )
       .get(this.hash(token)) as DeviceRow | undefined;
     if (!row) return undefined;
-    // The key travels with the caller: the request has to be checked against it
-    // before anything is dispatched.
     return deviceFrom(row, false);
   }
 
@@ -841,7 +751,6 @@ export class HostStore {
   }
 }
 
-/** A device row as SQLite holds it. */
 type DeviceRow = {
   id: string;
   name: string;
@@ -867,8 +776,6 @@ function deviceFrom(row: DeviceRow, fromSession: boolean): AuthenticatedDevice {
   };
 }
 
-/** One device, as the host knows it. A device with no key paired before proofs
- * existed; it keeps its bearer credential and gains a key when it enrols one. */
 export type DeviceKeyRow = {
   id: string;
   name: string;
@@ -877,20 +784,13 @@ export type DeviceKeyRow = {
   lastUsed: number;
 };
 
-/** A device as a request presents itself: the row, plus whether this credential
- * is a short-lived session one. */
 export type AuthenticatedDevice = DeviceKeyRow & {
-  /** This device has opted into session credentials, so its long-lived one only
-   * buys a new session. */
   sessionOnly: boolean;
-  /** This request presented a session credential, not the device's own. */
   fromSession: boolean;
   keyGeneration: number;
 };
 
 export function summary(value: HostSession): HostSessionSummary {
-  // The host owns the whole transcript, so the count is authoritative even for
-  // a thread a desktop has never opened or has only partly paged in.
   const pullRequests = collectionPullRequests(value.session.blocks);
   return {
     projectId: value.projectId,
@@ -915,8 +815,6 @@ export function summary(value: HostSession): HostSessionSummary {
   };
 }
 
-/** Unchanged blocks keep their previous stamp. Identity is the fast path;
- * values re-read from disk fall back to a structural comparison. */
 export function blockRevisions(
   previous: HostSession | undefined,
   next: HostSession,
@@ -938,7 +836,6 @@ export function blockRevisions(
   return revisions;
 }
 
-/** A project row as SQLite stores it: `folders` is the raw JSON column. */
 type ProjectRow = {
   id: string;
   cwd: string;
@@ -958,12 +855,10 @@ function parseFolders(raw: string | null | undefined): string[] {
   }
 }
 
-/** The shape the protocol promises: folders are a list, not a JSON column. */
 function publicProject(row: ProjectRow): HostProject {
   return { id: row.id, cwd: row.cwd, name: row.name, folders: parseFolders(row.folders) };
 }
 
-/** Two paths that name the same folder on this machine. */
 function normalizeFolder(path: string): string {
   const resolved = resolve(path).replace(/\\/g, "/").replace(/\/+$/, "");
   return process.platform === "win32" || process.platform === "darwin"
@@ -971,21 +866,16 @@ function normalizeFolder(path: string): string {
     : resolved;
 }
 
-/** Whether a path names the root of a filesystem, where every file lives. */
 function isFilesystemRoot(path: string): boolean {
   const resolved = resolve(path);
   return parse(resolved).root === resolved;
 }
 
-/** Whether `path` is the host's own data directory or inside it. The database,
- * the attachments and the credentials all live under it, so a grant of any part
- * of it hands a turn what this host keeps private. */
 function keepsHostData(dataDir: string, path: string): boolean {
   const inside = relative(dataDir, path);
   return inside === "" || (!inside.startsWith("..") && !isAbsolute(inside));
 }
 
-/** Settle background work that no live process can still own after a restart. */
 export function reconcileRestoredTasks(value: HostSession): HostSession {
   const session = value.session;
   const tasks = Array.isArray(session.backgroundTaskInfos)

@@ -15,7 +15,6 @@ const CHANGE_EVENT = "vibegrid-provider-accounts-changed";
 export const DEFAULT_PROVIDER_ACCOUNT_ID = "default";
 const DEFAULT_PROVIDER_ACCOUNT_LABEL = "Default account";
 
-/** Legacy sessions predate persisted account ids and belong to the default profile. */
 export function sameProviderAccountId(
   left: string | undefined,
   right: string | undefined,
@@ -26,7 +25,6 @@ export function sameProviderAccountId(
   );
 }
 
-/** Providers listed under Accounts, each with at least its CLI's own login. */
 export {
   PROVIDER_ACCOUNT_PROVIDERS,
   PROFILE_PROVIDERS as PROVIDER_ACCOUNT_PROFILE_PROVIDERS,
@@ -41,10 +39,8 @@ export function supportsProviderAccounts(
   return providerSupportsAccounts(provider);
 }
 
-/**
- * Providers whose CLIs can keep isolated, locally named profiles. Devin has
- * no config-dir override on Windows, so it offers only its default login.
- */
+// EXTERNAL(Devin CLI): Devin CLI has no config-directory override on Windows, so isolated
+// multi-account profiles cannot be supported there.
 export type ProfileAccountProvider = (typeof PROFILE_PROVIDERS)[number];
 
 export function supportsAccountProfiles(
@@ -57,7 +53,6 @@ export type ProviderAccount = {
   id: string;
   provider: ProviderAccountProvider;
   label: string;
-  /** Portable terminal command for this profile, when the user chose one. */
   cliAlias?: string;
   isDefault?: boolean;
 };
@@ -160,7 +155,6 @@ export function renameProviderAccount(
   const accounts = providerAccounts(provider);
   const target = accounts.find((account) => account.id === accountId);
   if (!target) return null;
-  // An omitted alias keeps the stored one; an empty string clears it.
   const cliAlias =
     alias === undefined ? target.cliAlias : normalizeCliAlias(alias);
   const renamed: ProviderAccount = { ...target, label: nextLabel };
@@ -175,7 +169,6 @@ export function renameProviderAccount(
   return renamed;
 }
 
-/** Remove account metadata after native credential cleanup has succeeded. */
 export function removeProviderAccount(
   provider: ProviderAccountProvider,
   accountId: string,
@@ -325,7 +318,6 @@ function writeJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // A private or full storage area should not block the provider itself.
   }
 }
 

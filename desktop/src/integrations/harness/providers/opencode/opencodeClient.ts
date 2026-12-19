@@ -47,6 +47,8 @@ export type OpenCodeMessage = {
   parts?: unknown[];
 };
 
+export const OPENCODE_SUMMARIZE_TIMEOUT_MS = 30 * 60_000;
+
 export class OpenCodeClient {
   private readonly permissionSessions = new Map<string, string>();
   private readonly configuredModels = new Map<string, string>();
@@ -137,11 +139,8 @@ export class OpenCodeClient {
     );
   }
 
-  /**
-   * Copy a session into `directory`. v2 forks stay in the source folder until
-   * moved, so the move is confirmed before the fork is handed out; a fork that
-   * cannot be moved is deleted rather than left behind in the wrong folder.
-   */
+  // EXTERNAL(OpenCode): OpenCode v2 session forks remain in the source directory until
+  // explicitly moved.
   async forkSession(
     sessionID: string,
     directory: string,
@@ -187,7 +186,6 @@ export class OpenCodeClient {
     ).catch(() => undefined);
   }
 
-  /** Drop a throwaway session. Interrupt only stops the run. */
   async deleteSession(sessionID: string): Promise<void> {
     await this.request<unknown>(
       "DELETE",
@@ -213,10 +211,9 @@ export class OpenCodeClient {
     });
   }
 
-  /**
-   * v1 responds once the summary is written. v2 only admits the compaction
-   * and resolves to its inbox id; completion arrives on the event stream.
-   */
+  // EXTERNAL(OpenCode): OpenCode v1 summarizeSession resolves after writing the summary,
+  // whereas v2 only admits compaction and returns an inbox id with completion arriving over
+  // SSE.
   async summarizeSession(
     sessionID: string,
     model: { providerID: string; modelID: string },
@@ -235,13 +232,12 @@ export class OpenCodeClient {
       `/session/${enc(sessionID)}/summarize`,
       {
         body: model,
-        timeoutMs: 30 * 60_000,
+        timeoutMs: OPENCODE_SUMMARIZE_TIMEOUT_MS,
       },
     );
     return undefined;
   }
 
-  /** Resolves to the v2 inbox id of the admitted prompt, when reported. */
   async promptAsync(input: {
     sessionID: string;
     model: { providerID: string; modelID: string };
@@ -346,8 +342,6 @@ export class OpenCodeClient {
         );
         if (field.type === "number" || field.type === "integer") {
           const text = (mapped[0] ?? "").trim();
-          // Blank stays unanswered so the server enforces `required`; text
-          // that is not a number goes through for the server to reject.
           if (!text) return;
           const number = Number(text);
           answer[field.key] = Number.isFinite(number) ? number : text;
@@ -724,7 +718,7 @@ function v2PromptBody(
   };
 }
 
-/** v2 reports a session's folder as `location.directory`. */
+// EXTERNAL(OpenCode): OpenCode v2 reports a session's directory under location.directory.
 function normalizeSession(session: OpenCodeSession): OpenCodeSession {
   const rec = asRecord(session);
   if (!rec) return session;

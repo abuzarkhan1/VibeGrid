@@ -373,7 +373,6 @@ describe("Composer prompt enhancement", () => {
     await flush();
     expect(textarea.value).toBe("Fix the login flow and verify it.");
 
-    // A failed second enhancement leaves an error visible next to Restore.
     textPrompt.mockRejectedValueOnce(new Error("provider offline"));
     await act(async () => {
       enhanceButton()!.click();
@@ -381,7 +380,6 @@ describe("Composer prompt enhancement", () => {
     await flush();
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
 
-    // Restore starts another in-flight request, then is clicked again.
     let resolvePrompt: (value: string) => void = () => {};
     let signal: AbortSignal | undefined;
     textPrompt.mockImplementation(

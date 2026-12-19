@@ -1,5 +1,3 @@
-//! Native Inbox services. Provider adapters preserve the Tauri API's requests,
-//! validation, response parsers and credential file formats.
 mod avatar;
 mod media;
 pub use media::png as media_png;
@@ -513,9 +511,6 @@ pub struct Snapshot {
     pub jira_projects: Vec<OptionRow>,
 }
 
-/// The Tauri InboxNotificationTracker: provider baselines and revisions are
-/// separate from the user's read state. Startup and query changes never
-/// trigger automations for an existing backlog.
 #[derive(Default)]
 pub struct NotificationTracker {
     revisions: HashMap<String, i64>,
@@ -584,9 +579,6 @@ pub struct Service {
     pub data_dir: PathBuf,
     pub cwd: PathBuf,
 }
-/// Pairs each repository with one checkout to fetch it through. Several
-/// checkouts of the same repository share its rows, so the active checkout
-/// goes first and keeps them when the inbox is scoped to it.
 fn repo_checkouts<'a>(
     projects: &'a [PathBuf],
     cwd: &Path,
@@ -955,8 +947,6 @@ impl Service {
     pub fn action(&self, item: &Item, action: &str) -> Result<Item, String> {
         let result =
             github::git_github_pr_action_for(self.project(item), &item.repo, item.number, action)?;
-        // The mutation stands even when the fresh state could not be read, so a
-        // missing item is reported as the read's warning rather than as failure.
         let mut updated: Item = convert(result.item.ok_or_else(|| {
             result
                 .warning
@@ -970,8 +960,6 @@ impl Service {
 pub(super) fn run_git(root: &Path, args: &[&str]) -> Result<String, String> {
     run_command("git", root, args, true)
 }
-/// githubWorkItem: one GitHub issue or pull request a message links to,
-/// looked up with `gh` from `cwd` (any folder, when the session's is gone).
 pub fn github_work_item(cwd: &Path, repo: &str, kind: &str, number: i64) -> Result<Item, String> {
     let mut item: Item = convert(github::git_github_work_item_for(
         &gh_root(cwd),
@@ -982,7 +970,6 @@ pub fn github_work_item(cwd: &Path, repo: &str, kind: &str, number: i64) -> Resu
     item.provider = "github".into();
     Ok(item)
 }
-/// githubWorkItemDetails for [`github_work_item`]'s item.
 pub fn github_work_item_details(
     cwd: &Path,
     repo: &str,
@@ -1010,9 +997,8 @@ pub(super) fn run_gh(root: &Path, args: &[&str], allow_empty: bool) -> Result<St
     run_command("gh", root, args, allow_empty)
 }
 
-/// A `gh` call's stdout and stderr, for the actions whose answer is printed
-/// rather than returned as JSON (a merge queue handover is on stdout, and a
-/// refusal that still exits zero can be on stderr).
+// EXTERNAL(GitHub CLI): `gh` prints merge-queue handovers on stdout instead of returning JSON,
+// and refusals that still exit zero can be written to stderr.
 pub(super) fn run_gh_output(root: &Path, args: &[&str]) -> Result<(String, String), String> {
     let binary = crate::scm::resolve_gui_binary("gh")
         .ok_or_else(|| crate::github_failure::GhFailure::NotInstalled.message())?;
@@ -1062,9 +1048,6 @@ fn run_command(
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        // `gh` says everything in prose; a failure that names its own cause is
-        // the difference between "run gh auth login" and a 401 the user cannot
-        // act on. Only `gh` is classified: a git error reads correctly already.
         let text = if stderr.is_empty() { stdout } else { stderr };
         return Err(if program == "gh" {
             crate::github_failure::classify(&text, std::time::SystemTime::now()).message()

@@ -1,10 +1,3 @@
-//! Tool execution against a browser pane.
-//!
-//! Every call goes through the pane registry first, so ownership, visibility,
-//! the access toggle and takeover are decided before a webview is touched. The
-//! DOM work happens in `agent_script.js`; its answer comes back through
-//! `eval_with_callback`, which is a Rust-side callback and not a page channel.
-
 use std::time::Duration;
 
 use serde::Serialize;
@@ -17,10 +10,7 @@ use super::BrowserHost;
 
 const SCRIPT: &str = include_str!("agent_script.js");
 const CALL_TIMEOUT: Duration = Duration::from_secs(8);
-/// How often a wait re-probes the page while it is waiting for a condition.
 const WAIT_POLL_MS: u64 = 100;
-/// The chrome shows which call is running, so a burst of tool calls never looks
-/// like an idle pane that is doing something on its own.
 pub const ACTIVITY_EVENT: &str = "vibegrid://browser-tool-activity";
 const TEXT_DEFAULT: u64 = 20_000;
 const TEXT_MIN: u64 = 1_000;
@@ -57,28 +47,21 @@ pub fn execute(app: &AppHandle, session: &str, tool: &str, args: &Value) -> Resu
     if tool == "browser_status" {
         return status(app, session);
     }
-    // The Computer family shares this bridge: one authenticated loopback, one
-    // session identity, two capabilities. It never touches a pane.
     if crate::computer_use_agent::handles(tool) {
         return crate::computer_use_agent::call(app, session, tool, args);
     }
 
     let host = app.state::<BrowserHost>();
     let pane_arg = args.get("pane").and_then(Value::as_str);
-    // `with` answers with the registry's own Result nested in its lock guard.
     let guard = host
         .with(|registry| registry.begin_call(session, pane_arg))?
         .map_err(|error| error.message().to_string())?;
 
-    // One call at a time per pane: snapshots would otherwise interleave with a
-    // click that is still scrolling the page.
     let serial = host.pane_lock(&guard.pane);
     let held = serial.lock().map_err(|_| "Browser pane is unavailable")?;
     announce(app, &guard.pane, tool, true);
     let outcome = run(app, &guard.pane, tool, args);
     drop(held);
-    // Paired with the start even on failure, so the chrome never keeps a chip
-    // for a call that already ended.
     announce(app, &guard.pane, tool, false);
 
     let value = outcome?;
@@ -171,8 +154,6 @@ fn run(app: &AppHandle, pane: &str, tool: &str, args: &Value) -> Result<Value, S
                 .and_then(Value::as_u64)
                 .unwrap_or(5_000)
                 .clamp(100, 30_000);
-            // The page cannot block for us, so the deadline lives here and
-            // every iteration asks for a cheap synchronous probe.
             let waited_ms = wait_for_condition(
                 &mut SystemClock,
                 Duration::from_millis(timeout_ms),
@@ -209,8 +190,6 @@ fn run(app: &AppHandle, pane: &str, tool: &str, args: &Value) -> Result<Value, S
     }
 }
 
-/// What a wait loop needs from time. Real runs sleep on the calling thread; a
-/// test advances a counter instead of waiting in real time.
 trait WaitClock {
     fn now_ms(&self) -> u64;
     fn sleep_ms(&mut self, millis: u64);
@@ -231,12 +210,8 @@ impl WaitClock for SystemClock {
     }
 }
 
-/// `browser_wait` cannot loop inside the page: wry's macOS
-/// `eval_with_callback` serializes the script's synchronous completion value
-/// and never awaits a Promise, so a page-side timer returns `{}` before it
-/// settles and every wait reports success. The page answers a synchronous
-/// probe instead and this loop owns the deadline, so a real timeout is a
-/// timeout and a satisfied condition reports how long it took.
+// EXTERNAL(wry): wry's macOS eval_with_callback never awaits Promises and returns {}
+// immediately, forcing wait loops to poll a synchronous probe from Rust.
 fn wait_for_condition(
     clock: &mut impl WaitClock,
     timeout: Duration,
@@ -255,7 +230,6 @@ fn wait_for_condition(
                 "Timed out waiting for {subject} after {timeout_ms}ms"
             ));
         }
-        // Never sleep past the deadline, so short timeouts stay short.
         clock.sleep_ms(WAIT_POLL_MS.min(timeout_ms - elapsed));
     }
 }
@@ -267,8 +241,6 @@ fn text_arg(args: &Value, name: &str) -> Result<String, String> {
     }
 }
 
-/// One `browser_text` answer lands in the agent's context, so the caller sets
-/// the ceiling but never below a useful snippet or above a sane one.
 fn page_text_limit(args: &Value) -> u64 {
     args.get("max_chars")
         .and_then(Value::as_u64)
@@ -365,7 +337,6 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(error, "Timed out waiting for ref e12 after 250ms");
-        // It stops at the deadline rather than overshooting it by a poll.
         assert_eq!(clock.millis, 250);
     }
 

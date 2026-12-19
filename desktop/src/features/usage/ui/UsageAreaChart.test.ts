@@ -101,7 +101,6 @@ describe("usage area chart", () => {
       "3,600",
       "2",
     ]);
-    // Four stacked bands plus the top edge line.
     expect(container.querySelectorAll("path").length).toBeGreaterThanOrEqual(5);
   });
 

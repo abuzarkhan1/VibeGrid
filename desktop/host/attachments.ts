@@ -21,7 +21,6 @@ export function attachmentPath(store: HostStore, id: string): string {
   return join(store.attachmentDir, id);
 }
 
-/** An offset makes a repeated chunk safe when its HTTP response was lost. */
 export function writeAttachmentChunk(
   store: HostStore,
   input: Record<string, unknown>,
@@ -112,8 +111,6 @@ export function resolveAttachments(
   });
 }
 
-/** Reads only an attachment already accepted into this session. Paths supplied
- * by the client are never used, and each response stays below the RPC cap. */
 export function readAttachmentChunk(store: HostStore, input: Record<string, unknown>) {
   const session = store.session(String(input.sessionId ?? ""));
   const attachment = session.session.blocks.flatMap((block) => block.attachments ?? [])
@@ -124,7 +121,8 @@ export function readAttachmentChunk(store: HostStore, input: Record<string, unkn
     throw new Error("Invalid attachment offset");
   const path = attachmentPath(store, attachment.id);
   if (statSync(path).size !== attachment.size) throw new Error("Attachment is incomplete");
-  // Non-final chunks are divisible by three, so the client can join base64.
+  // EXTERNAL(Base64): Base64 encodes 3-byte groups, so non-final chunk byte lengths must be
+  // multiples of 3 to avoid mid-stream padding and allow concatenating chunk strings.
   const bytes = Buffer.alloc(Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), attachment.size - Number(offset)));
   const fd = openSync(path, "r");
   try {

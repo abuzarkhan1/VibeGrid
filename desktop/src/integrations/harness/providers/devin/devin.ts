@@ -65,17 +65,13 @@ type Live = {
   acpSessionId: string;
   cwd: string;
   providerAccountId?: string;
-  /** Spawned with the Supervised edit-approval rule. */
   asksBeforeEdits: boolean;
-  /** A saved model Devin no longer lists, reported once. */
   staleModel?: string;
   configOptions: SessionConfigOption[];
-  /** Effort/speed variants behind each grouped picker model. */
   modelFamilies: DevinModelFamily[];
   modeId: DevinModeId | "";
   muteUpdates: boolean;
   cancelled: boolean;
-  /** Permission requests are only answered while a prompt is running. */
   promptInFlight: boolean;
   runtimeMode: RuntimeMode;
   planning: boolean;
@@ -91,12 +87,9 @@ type Resume = {
   providerAccountId?: string;
 };
 
-/** A child that is still starting; stop and cancel must reach it before it is live. */
 type Startup = {
   rpc: JsonRpcClient | null;
-  /** Stopped or deleted: tear the child down and never bind it. */
   stopped: boolean;
-  /** The turn was cancelled: keep the child, skip the prompt. */
   cancelled: boolean;
 };
 
@@ -112,8 +105,8 @@ export const DEVIN_CLIENT_CAPABILITIES = {
   fs: { readTextFile: false, writeTextFile: false },
   terminal: false,
   session: { configOptions: { boolean: {} } },
-  // Streams each subagent's own thoughts and replies, tagged with its agent
-  // id, so they land on its row instead of only its tool calls.
+  // EXTERNAL(Devin CLI): Devin ACP requires _meta["cognition.ai/subagentSupport"]: true to
+  // stream each subagent's own thoughts and replies tagged with its agent ID.
   _meta: { "cognition.ai/subagentSupport": true },
 };
 
@@ -127,7 +120,6 @@ const commandListeners = new Set<
 const titleWaiters = new Map<string, Set<(title: string) => void>>();
 let approvalSeq = 0;
 
-/** Live Devin adapter. Spawns `devin acp` over standard ACP. */
 export async function sendDevinTurn(input: SendTurnInput): Promise<void> {
   await runTurn(input, async (live) => {
     await applyModelSelection(live, input);
@@ -142,7 +134,6 @@ export async function sendDevinTurn(input: SendTurnInput): Promise<void> {
   });
 }
 
-/** Devin advertises `/compact`; run it as an ordinary command turn. */
 export async function compactDevinContext(
   input: CompactContextInput,
 ): Promise<void> {
@@ -199,7 +190,6 @@ export function respondDevinApproval(
 export async function cancelDevinTurn(sessionId: string): Promise<void> {
   const live = liveByThread.get(sessionId);
   if (!live) {
-    // An idle thread has nothing to cancel; a stale marker would drop the next prompt.
     const startup = startups.get(sessionId);
     if (startup) startup.cancelled = true;
     return;
@@ -218,7 +208,6 @@ export async function stopDevinSession(sessionId: string): Promise<void> {
   if (startup) {
     startups.delete(sessionId);
     startup.stopped = true;
-    // Fails the in-flight initialize/authenticate/session request at once.
     startup.rpc?.close(new Error("Devin session stopped"));
   }
   const live = liveByThread.get(sessionId);
@@ -254,7 +243,6 @@ export function bindDevinSession(
   });
 }
 
-/** The slash commands the live Devin session advertised, if any yet. */
 export function devinSessionCommands(
   threadId: string,
 ): NativeCommand[] | undefined {
@@ -270,10 +258,6 @@ export function subscribeDevinCommands(
   };
 }
 
-/**
- * Devin titles its sessions on its own and reports the result in
- * `session_info_update`; wait for that instead of paying for a second model.
- */
 export function waitForDevinSessionTitle(
   threadId: string,
   timeoutMs = TITLE_TIMEOUT_MS,
@@ -294,11 +278,6 @@ export function waitForDevinSessionTitle(
   });
 }
 
-/**
- * Spawn and authenticate a `devin acp` child. The CLI's stored key is used
- * when present; otherwise Devin's own browser sign-in runs for this process,
- * unless the caller is a background probe that must never open a browser.
- */
 export async function startDevinAcp(
   childId: string,
   cwd: string,
@@ -317,7 +296,6 @@ export async function startDevinAcp(
   if (!apiKey && options.allowBrowser === false) {
     throw new Error(`Devin is not logged in. ${DEVIN_AUTH_HELP}`);
   }
-  // Stopped while the binary and login were being resolved: spawn nothing.
   if (rpc.isClosed) throw new Error("Devin session stopped");
   throwIfTurnAborted(options.signal);
   await spawnChild(
@@ -358,10 +336,6 @@ export async function startDevinAcp(
   throwIfTurnAborted(options.signal);
 }
 
-/**
- * The thread's live child, started when needed. Null when the session was
- * stopped, deleted or cancelled before the child finished starting.
- */
 async function ensureLive(
   input: HarnessSessionInput & { signal?: AbortSignal },
 ): Promise<Live | null> {
@@ -379,8 +353,6 @@ async function ensureLive(
     return existing;
   }
   if (existing) {
-    // Toggling Supervised or switching accounts restarts the child; session/load
-    // resumes the same conversation. Another directory is another conversation.
     if (
       !sameCwd ||
       !sameProviderAccountId(existing.providerAccountId, input.providerAccountId)
@@ -478,8 +450,6 @@ async function startLive(
     });
     throwIfTurnAborted(input.signal);
 
-    // Browser + Design Canvas MCP servers ride in with the session so no
-    // project file or token leaves the app.
     const mcpServers = await acpBrowserServers(input.sessionId);
     throwIfTurnAborted(input.signal);
 
@@ -487,8 +457,8 @@ async function startLive(
     let acpSessionId: string | undefined;
     let didLoad = false;
     if (canLoad && resume) {
-      // session/load replays the whole conversation as updates; the
-      // transcript already holds it.
+      // EXTERNAL(ACP): ACP session/load replays the entire conversation history as
+      // session/update notifications.
       muteGate.current = true;
       try {
         setup = await rpc.request(
@@ -501,8 +471,6 @@ async function startLive(
         didLoad = true;
       } catch (error) {
         if (input.signal?.aborted) throw error;
-        // Only a conversation Devin no longer has may be replaced. A timeout
-        // or other failure keeps the binding so the next turn retries it.
         if (startup.stopped || !devinSessionMissing(error)) {
           throw devinRestoreError(error);
         }
@@ -532,7 +500,6 @@ async function startLive(
       }
     }
     if (!acpSessionId) throw new Error("Devin did not return a session id");
-    // Stopped, deleted, or cancelled while starting: a late bind would resurrect it.
     if (startup.stopped) throw new Error("Devin session stopped");
     throwIfTurnAborted(input.signal);
 
@@ -573,7 +540,6 @@ async function startLive(
     return live;
   } catch (error) {
     rpc.close(error instanceof Error ? error : new Error(String(error)));
-    // Children are keyed by thread: once stopped, a newer start may own the id.
     const superseded =
       startup.stopped &&
       (startups.has(input.sessionId) || liveByThread.has(input.sessionId));
@@ -604,8 +570,8 @@ async function applyModelSelection(
     item.variants.some((variant) => variant.value === modelId),
   );
   if (modelId && modelId !== "default") {
-    // Devin rejects ids it no longer lists (CLI updates rename models), which
-    // would fail every turn of a session saved before the update.
+    // EXTERNAL(Devin CLI): Devin rejects model IDs it no longer lists (such as after CLI model
+    // renames), which would fail every turn of a previously saved session.
     if (offered || live.modelFamilies.length === 0) {
       await setConfigOption(live, "model", modelId);
     } else if (live.staleModel !== modelId) {
@@ -617,12 +583,8 @@ async function applyModelSelection(
     }
   }
   for (const [settingId, value] of Object.entries(input.modelSettings ?? {})) {
-    // Speed only picks a model variant; Devin has no fast config option.
     if (settingId === "fast") continue;
     if (settingId === "effort") {
-      // Already spent on the variant pick (old catalogs) or, for Fusion, the
-      // lead effort riding inside the model id. Newer CLIs take the rest as
-      // the session-wide `thought_level` select.
       const spent =
         !!family &&
         (family.variants.some((variant) => variant.fusion) ||
@@ -632,9 +594,8 @@ async function applyModelSelection(
     }
     const configId = resolveSettingConfigId(live.configOptions, settingId);
     if (!configId || configId === "model" || configId === "mode") continue;
-    // A value this model does not offer would fail every turn with Invalid
-    // params. Efforts differ per model, so a saved one maps to the nearest
-    // level the model has; anything else keeps the session's value.
+    // EXTERNAL(Devin CLI): Devin thought_level options vary per model, and passing an
+    // unsupported value fails turns with Invalid params.
     const option = live.configOptions.find((entry) => entry.id === configId);
     const next =
       option?.choices && !option.choices.includes(value)
@@ -652,7 +613,6 @@ async function setConfigOption(
   value: string,
 ): Promise<void> {
   const current = live.configOptions.find((option) => option.id === configId);
-  // Only options the session advertised are valid targets.
   if (!current || String(current.currentValue ?? "") === value) return;
   const result = await live.rpc.request(
     "session/set_config_option",
@@ -670,7 +630,6 @@ async function applyRuntimeMode(
 ): Promise<void> {
   const modeId = devinModeId(runtimeMode, planning);
   if (modeId === live.modeId) return;
-  // Fail closed: a rejected downgrade must not leave bypass active.
   await live.rpc.request(
     "session/set_mode",
     { sessionId: live.acpSessionId, modeId },
@@ -733,7 +692,6 @@ function handleUpdate(
   }
   if (!live) return;
   const update = asRecord(asRecord(params)?.update);
-  // Config state stays fresh while muted so set_config_option is not resent.
   if (
     update?.sessionUpdate === "config_option_update" &&
     Array.isArray(update.configOptions)
@@ -773,7 +731,8 @@ async function handlePermission(
   params: unknown,
 ): Promise<void> {
   const request = permissionRequestFromAcp(params);
-  // Devin's request names only the call id; the row was described earlier.
+  // EXTERNAL(Devin CLI): Devin permission requests identify the tool only by callId without
+  // repeating the tool row description.
   const known = request.callId ? live.tools.get(request.callId) : undefined;
   const command = devinPermissionCommand(params);
   const kind = request.kind ?? known?.kind;
@@ -830,11 +789,8 @@ async function handlePermission(
   });
 }
 
-/**
- * A single approval must never grant standing access: Devin's `allow_always`
- * option is `switch_bypass`, which flips the session into bypass mode. With no
- * one-time allow on offer the request is cancelled instead.
- */
+// EXTERNAL(Devin CLI): Devin's allow_always permission option (switch_bypass) flips the entire
+// session into bypass mode rather than allowing a single action type.
 function oneTimeOptionId(
   decision: ApprovalDecision,
   optionIds: string[],

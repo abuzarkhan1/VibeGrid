@@ -1,7 +1,3 @@
-// Chat tab of the Design Canvas side panel: bound agent chats, the current
-// canvas selection as context, and a composer that routes the prompt to the
-// active session draft (or copies it when no session is attached).
-
 import { useState, type KeyboardEvent } from "react";
 import { Chatting, CornerDownRight, Sparkles } from "../../../../shared/ui/icons";
 import { formatRelativeCompact } from "../../../../shared/lib/relativeTime";

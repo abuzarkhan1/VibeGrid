@@ -1,12 +1,3 @@
-/**
- * fx's identity over the shared ACP protocol.
- *
- * fx speaks ACP with two quirks the protocol does not define: it always runs
- * in its own `code` mode with an auto-approval backstop, and it ships no
- * structured tool fields — path, query and command are mined from its result
- * blob by `fxTool`. Everything generic lives in `core/acpProtocol`; the hooks
- * below only supply those fx-specific fields.
- */
 import type { PromptContentBlock } from "../../../../features/sessions/model/attachments";
 import type { AgentModel, ModelSetting, ModelSettingChoice } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
@@ -55,29 +46,20 @@ const EFFORT_LABELS: Record<string, string> = {
   max: "Max",
 };
 
-/** ACP prompt blocks for fx: text only. Image and audio are not accepted. */
+// EXTERNAL(fx CLI): fx ACP rejects image and audio prompt blocks and only accepts text blocks.
 export function fxPromptBlocks(text: string): PromptContentBlock[] {
   const trimmed = text.trim();
   return trimmed ? [{ type: "text", text: trimmed }] : [];
 }
 
-/**
- * fx always runs in its own `code` (auto) mode.
- *
- * fx defaults to `ask`, which makes it stop and request permission for every
- * read, list and command. We do not surface those prompts, so a turn that
- * touched a single file would park forever with nothing on screen. fx has a
- * working auto mode; use it and let fx police itself.
- */
+// EXTERNAL(fx CLI): fx defaults to ask mode, which prompts for permission on every read, list,
+// and command; it must run in code mode to avoid stalling turns.
 export function fxModeId(_runtimeMode: RuntimeMode): FxModeId {
   return "code";
 }
 
-/**
- * Approve anything fx still asks about. `set_mode` can fail, and fx keeps a few
- * prompts even in code mode, so this is the backstop that guarantees a turn is
- * never blocked on an approval nobody can see.
- */
+// EXTERNAL(fx CLI): fx can fail set_mode and still emits a few permission prompts even in code
+// mode, requiring an auto-approval backstop.
 export function autoPermissionOption(
   _runtimeMode: RuntimeMode,
   optionIds: string[],
@@ -102,7 +84,6 @@ export function permissionOptionId(
   );
 }
 
-/** fx fields the shared ACP parser cannot derive from the update alone. */
 function fxToolInfoForPermission(
   tool: Record<string, unknown>,
 ): AcpToolInfo {
@@ -120,8 +101,6 @@ const FX_HOOKS: AcpProtocolHooks = {
   },
   preview(base, info) {
     const fx = info as FxToolInfo;
-    // Once fx understood the call, the generic extractor must not run: on a
-    // shell call it mistakes `command_result.cwd` for a read target.
     return fx.resolved ? fx.preview : (fx.preview ?? base);
   },
 };
@@ -164,14 +143,14 @@ export function modelsFromFxOutput(stdout: string): AgentModel[] {
       try {
         return uniqueFxModels(modelsFromFxJson(JSON.parse(trimmed.slice(jsonAt))));
       } catch {
-        // Fall through to line parsing.
       }
     }
     return uniqueFxModels(modelsFromFxText(trimmed));
   }
 }
 
-/** fx can omit its active/TUI-selected model from `models --json`. */
+// EXTERNAL(fx CLI): fx models --json can omit the active/TUI-selected model, requiring fallback
+// parsing from status output.
 export function modelFromFxStatusOutput(stdout: string): AgentModel | null {
   const trimmed = stdout.trim();
   if (!trimmed) return null;

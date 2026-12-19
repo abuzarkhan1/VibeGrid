@@ -1,4 +1,3 @@
-// Usage: node gen.mjs <@hugeicons/core-free-icons dir> <out dir> name=Icon@stroke ...
 import { pathToFileURL } from "node:url";
 import { writeFileSync } from "node:fs";
 const [dir, out, ...specs] = process.argv.slice(2);
@@ -6,7 +5,6 @@ const attr = (k) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 for (const spec of specs) {
   const [name, rest] = spec.split("=");
   const [icon, width] = rest.split("@");
-  // icons.tsx's stroke-only FoldVertical/UnfoldVertical.
   const dashes = [["path",{d:"M2 12H4"}],["path",{d:"M8 12H10"}],["path",{d:"M14 12H16"}],["path",{d:"M20 12H22"}]];
   const folds = {
     FoldVertical: [...dashes, ["path",{d:"M7 2L12 7L17 2"}], ["path",{d:"M7 22L12 17L17 22"}]],

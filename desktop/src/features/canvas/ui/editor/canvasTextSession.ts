@@ -1,8 +1,3 @@
-// Session state for one inline text edit. Text changes preserve the
-// formatting of surrounding rich text runs; range formatting (bold, italic,
-// underline, strike, color, size, family) updates runs directly and a
-// collapsed caret arms a pending format for the next typed characters.
-
 import {
   applyRichTextStyle,
   applyRichTextTextChange,
@@ -175,7 +170,6 @@ export class CanvasTextSession {
     this.state = { ...state, pendingFormat: pending };
   }
 
-  /** Commits the edit if the text or its formatting changed; ends the session. */
   commit(): void {
     const state = this.state;
     if (!state) return;

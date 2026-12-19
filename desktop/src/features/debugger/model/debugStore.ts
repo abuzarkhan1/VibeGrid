@@ -1,9 +1,3 @@
-// FILE: debugStore.ts
-// Purpose: Per-project Node.js debug state: launch/attach, the event poll
-//          loop, stack/variable selection, breakpoints and watches. One store
-//          per cwd survives editor surface changes without a new process.
-// Layer: Debugger (external store)
-
 import { useSyncExternalStore } from "react";
 import {
   debugAction,
@@ -48,8 +42,9 @@ const EMPTY_OUTPUT: readonly string[] = [];
 const EMPTY_BREAKPOINTS: readonly DebugBreakpoint[] = [];
 const EMPTY_WATCHES: readonly Watch[] = [];
 
-// The empty constants above keep useSyncExternalStore callers stable: a fresh
-// `[]` per call re-renders forever.
+// EXTERNAL(React): React's useSyncExternalStore requires snapshot getters to return
+// referentially stable values when unchanged; returning fresh empty arrays per call causes an
+// infinite re-render loop.
 
 const initial = (): DebugState => ({
   phase: "idle",
@@ -118,8 +113,6 @@ export class DebugStore {
     });
     const generation = ++this.generation;
     try {
-      // The debuggee runs the on-disk file; unsaved editor drafts are not
-      // visible to the adapter (VibeGrid autosave persists them by default).
       const { sessionId } = await debugStart({
         ...input,
         cwd,
@@ -182,8 +175,6 @@ export class DebugStore {
     }
     if (snapshot) this.absorb(snapshot);
     if (generation !== this.generation) return;
-    // A terminated snapshot ends the session; polling on would only keep the
-    // dead server-side session fresh (its touch lease) forever.
     if (snapshot?.terminated) return;
     this.pollTimer = window.setTimeout(
       () => void this.poll(generation),
@@ -191,9 +182,7 @@ export class DebugStore {
     );
   }
 
-  /** Applies one snapshot's events to the visible state. */
   private absorb(snapshot: DebugSnapshot) {
-    // A target can stop before its launch handshake finishes becoming ready.
     const trackedTargets = new Set(snapshot.connections.map((item) => item.id));
     for (const id of this.targetStates.keys())
       if (!trackedTargets.has(id)) this.targetStates.delete(id);
@@ -335,8 +324,6 @@ export class DebugStore {
         this.targetStates.get(connectionId) === execution
       )
         this.targetStates.set(connectionId, { phase: "running" });
-      // Polling can deliver the next stop (or termination) before the control
-      // response. That newer state must remain authoritative.
       if (
         generation === this.generation &&
         connectionId === this.state.connectionId &&
@@ -572,7 +559,6 @@ export class DebugStore {
   }
 }
 
-/** One debug session per project directory, shared by every editor on it. */
 const registries = new Map<string, DebugStore>();
 
 export function getDebugStore(cwd: string): DebugStore {
@@ -584,7 +570,6 @@ export function getDebugStore(cwd: string): DebugStore {
   return store;
 }
 
-/** React binding: the per-project debug state snapshot. */
 export function useDebugState(cwd: string): DebugState {
   const store = getDebugStore(cwd);
   return useSyncExternalStore(
@@ -594,7 +579,6 @@ export function useDebugState(cwd: string): DebugState {
   );
 }
 
-/** Test/refresh hook: drop every per-project store. */
 export function resetDebugStores(): void {
   registries.clear();
 }

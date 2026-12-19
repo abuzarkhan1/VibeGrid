@@ -35,7 +35,6 @@ export function removeSessionFromWorkspace({
   activeTabId: string;
   scope: WorkspaceTabCloseScope;
   createReplacement: (seed: Session | undefined) => Session;
-  /** Preserve file panes changed while an asynchronous close was pending. */
   canCloseTab?: (tab: WorkspaceTab) => boolean;
 }): SessionWorkspaceRemoval {
   const seed = sessions.find((session) => session.id === sessionId);

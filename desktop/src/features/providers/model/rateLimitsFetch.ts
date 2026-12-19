@@ -33,10 +33,8 @@ type OpencodeGoUsageFetch = {
   error?: string | null;
 };
 
-/**
- * Fetch OpenCode Go 5h / weekly / monthly usage via the official API.
- * Runs through a Tauri command so the webview CORS policy does not apply.
- */
+// EXTERNAL(WebView): Fetches OpenCode Go usage via a Tauri backend command so the webview CORS
+// policy does not block the request.
 export async function fetchOpencodeGoRateLimits(): Promise<ProviderRateLimits> {
   let result: OpencodeGoUsageFetch;
   try {
@@ -56,8 +54,6 @@ export async function fetchOpencodeGoRateLimits(): Promise<ProviderRateLimits> {
     } catch {
       return errorRateLimits("opencode", "OpenCode Go response was not JSON");
     }
-    // A 200 with no usable windows is malformed: report an error so the
-    // footer retries instead of sticking in "unavailable" forever.
     return errorRateLimits(
       "opencode",
       "OpenCode Go usage response was unexpected",
@@ -84,15 +80,10 @@ type DevinUsageFetch = {
 
 let devinIdentity: ProviderAccountIdentity | null = null;
 
-/** Identity from the latest Devin usage read; Devin caches none on disk. */
 export function cachedDevinIdentity(): ProviderAccountIdentity | null {
   return devinIdentity;
 }
 
-/**
- * Devin's API server reports the plan's daily and weekly quota. The request
- * names the installed CLI's version, read from the binary rather than pinned.
- */
 export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
   let cliVersion: string | undefined;
   try {
@@ -123,8 +114,6 @@ export async function fetchDevinRateLimits(): Promise<ProviderRateLimits> {
     devinIdentity = null;
     return unavailableRateLimits("devin", result.error?.trim() || "Devin not signed in");
   }
-  // A rejected key means that account is no longer signed in; a network
-  // failure keeps the identity beside the last usage snapshot.
   if (result.httpStatus === 401 || result.httpStatus === 403) devinIdentity = null;
   return errorRateLimits("devin", result.error?.trim() || "Devin usage unavailable");
 }
@@ -244,9 +233,6 @@ export async function consumeCodexRateLimitResetCredit(
   throw new Error("Codex returned an unknown reset result");
 }
 
-// Every probe reuses USAGE_CHILD_ID and kills whatever holds it first, so
-// probes for different accounts (footer, Settings, account picker) must not
-// overlap or they terminate each other.
 let codexUsageQueue: Promise<unknown> = Promise.resolve();
 
 function requestCodexAccount<T>(

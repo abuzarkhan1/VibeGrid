@@ -1,7 +1,3 @@
-/**
- * SVG path data for pixel art given as rows of "#" and ".". Each row's filled
- * runs merge into one rect, so the path stays short.
- */
 export function pixelPath(rows: readonly string[]): string {
   let path = "";
   rows.forEach((row, y) => {

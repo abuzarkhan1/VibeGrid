@@ -2,11 +2,6 @@ import { createRoot } from "react-dom/client";
 import { LibraryPanel } from "../../src/features/library";
 import "../../src/styles/index.css";
 
-// Exercise the real Library panel against an in-memory stand-in for the
-// git-versioned host store. The fixture mirrors the core listing/mutation
-// contract (dirs-first listing, per-directory children, rename/delete fan-out)
-// so the panel's load/mutation discipline is tested with the native bridge
-// isolated. Restores are recorded for the spec to assert.
 const CWD = "/fixture/project";
 const ROOT = "/fixture/data/library/project-0000000000000000";
 
@@ -24,7 +19,6 @@ const pushes: { url: string; at: string }[] = [];
 const searches: { cwd: string; query: string; searchId: string }[] = [];
 const cancellations: { cwd: string; searchId: string }[] = [];
 
-// Mirrors `redact_remote_url` in the core: credentials never reach the panel.
 const redact = (url: string) => {
   const match = url.match(/^([a-z]+:\/\/)([^/@]+)@(.+)$/i);
   if (!match) return url;

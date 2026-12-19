@@ -1,5 +1,3 @@
-//! A view adapter over the desktop schema: no imported sessions, replacement IDs,
-//! persistent native_* tables, or history conversion on open.
 mod accounts;
 pub(super) mod blocks;
 mod edit;
@@ -24,11 +22,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Explicit schema-v2 topology columns, by UI handle: a session's provenance
-/// creator, its creation source and its ownership parent.
 type TopologyLinks = (HashMap<i64, i64>, HashMap<i64, String>, HashMap<i64, i64>);
-/// One `sessions` row as the topology read sees it: handle, source, creation,
-/// parent. Pre-v22 databases leave the last three NULL.
 type TopologyRow = (String, Option<String>, Option<String>, Option<String>);
 pub(super) struct Shared {
     columns: HashSet<String>,
@@ -36,7 +30,6 @@ pub(super) struct Shared {
     extras: RefCell<BTreeMap<String, String>>,
     extras_db: Option<Connection>,
     snapshots: RefCell<HashMap<i64, HistoryRevision>>,
-    /// The first block sequence of each indexed Mono's row numbering.
     windows: RefCell<HashMap<i64, i64>>,
     queues: RefCell<HashMap<i64, String>>,
     account_source: RefCell<Option<crate::accounts::Book>>,
@@ -44,9 +37,6 @@ pub(super) struct Shared {
     read_only: bool,
 }
 
-/// A revision guard, rather than another owned copy of every rich source block.
-/// Keep this small guard even when a view releases its history: pending writes
-/// must still refuse a source edit made by another window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct HistoryRevision([u8; 32]);
 impl HistoryRevision {
@@ -72,8 +62,9 @@ impl HistoryRevision {
                 Value::Bool(boolean) => hash.update([1, u8::from(*boolean)]),
                 Value::Number(number) => {
                     hash.update([2]);
-                    // serde_json treats floating negative zero as equal to
-                    // positive zero, while retaining its distinction from an integer.
+                    // EXTERNAL(serde_json): `serde_json::Number` compares `-0.0` as equal to
+                    // `0.0` while keeping floats distinct from integers, so canonical hashing
+                    // must normalize zero floats rather than formatting them verbatim.
                     let number = if number.is_f64() && number.as_f64() == Some(0.0) {
                         "0.0".into()
                     } else {
@@ -97,7 +88,10 @@ impl HistoryRevision {
                 Value::Object(fields) => {
                     hash.update([5]);
                     size(hash, fields.len());
-                    // Be canonical even if another crate enables preserve_order.
+                    // EXTERNAL(serde_json): Enabling `serde_json`'s `preserve_order` Cargo
+                    // feature anywhere in the workspace switches `serde_json::Map` globally
+                    // from `BTreeMap` to insertion-ordered `IndexMap`, requiring explicit key
+                    // sorting for canonical hashing.
                     let mut fields: Vec<_> = fields.iter().collect();
                     fields.sort_unstable_by(|a, b| a.0.cmp(b.0));
                     for (key, item) in fields {
@@ -121,8 +115,6 @@ fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
 fn parse<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, String> {
     serde_json::from_str(raw).map_err(|e| e.to_string())
 }
-/// Desktop app CLI requests name children `app-<caller>-<request>`.
-/// Both parts can contain hyphens, so the longest existing caller wins.
 fn started_caller<'a>(id: &'a str, ids: &HashSet<String>) -> Option<&'a str> {
     let rest = id.strip_prefix("app-")?;
     rest.match_indices('-')
@@ -144,10 +136,7 @@ pub(super) fn has_table(conn: &Connection, table: &str) -> Result<bool, String> 
         |r| r.get(0),
     ))
 }
-/// Clock slack between a prompt's send time and its run's start.
 const START_SLACK_MS: u64 = 1_000;
-/// A prompt's run start. No run starts before its prompt was sent: an earlier
-/// start was copied from another turn and marks a steer, not a new turn.
 fn turn_start(block: &Value) -> Option<u64> {
     block["startedAt"].as_u64().filter(|at| {
         block["sentAt"]
@@ -155,8 +144,6 @@ fn turn_start(block: &Value) -> Option<u64> {
             .is_none_or(|sent| at.saturating_add(START_SLACK_MS) >= sent)
     })
 }
-/// Turn keys are row offsets, including invisible document/card metadata rows.
-/// Never substitute the session's current model for missing historical provenance.
 pub(super) fn project_turns(
     blocks: &[Value],
 ) -> Result<HashMap<usize, crate::agent::TurnInfo>, String> {
@@ -212,8 +199,6 @@ pub(super) fn project_turns(
 }
 
 impl Store {
-    /// Open the same sessions, notes and reminders as the desktop app. Only a
-    /// brand-new file gets a schema; existing schema/data is not migrated.
     pub fn open_vibegrid(path: &Path) -> Result<Self, String> {
         Self::open_shared(path, false, None)
     }
@@ -307,7 +292,6 @@ impl Store {
                 read_only,
             }),
         };
-        // Register only identities here. No blocks_json is read at startup.
         let mut query = sql(store.conn.prepare("SELECT id FROM sessions"))?;
         for id in sql(query.query_map([], |r| r.get::<_, String>(0)))? {
             store.shared_register(&sql(id)?)?;
@@ -321,16 +305,12 @@ impl Store {
     pub fn uses_vibegrid_schema(&self) -> bool {
         self.shared.is_some()
     }
-    /// Where native-only tables live: the sidecar beside a desktop database,
-    /// which the desktop schema never sees, or a prototype database itself.
     pub(super) fn native_db(&self) -> Option<&Connection> {
         match &self.shared {
             Some(shared) => shared.extras_db.as_ref(),
             None => Some(&self.conn),
         }
     }
-    /// A read-only snapshot of desktop preferences, shared by this store's
-    /// consumers. Reopening the store refreshes it without per-message WebKit I/O.
     pub fn desktop_preferences(&self) -> Option<&crate::desktop_preferences::DesktopPreferences> {
         self.shared
             .as_ref()
@@ -347,8 +327,6 @@ impl Store {
         )
     }
 
-    /// Resolve only a persisted identity; unlike CLI handle parsing this never
-    /// treats a stale numeric-looking desktop ID as an existing session.
     pub fn resolve_existing_session_id(&self, id: &str) -> Option<i64> {
         if self.shared.is_some() {
             let exists = self
@@ -368,7 +346,6 @@ impl Store {
             .any(|s| s.id == id)
             .then_some(id)
     }
-    /// UI handles are stable hashes; the database always retains its original IDs.
     pub fn persisted_session_id(&self, id: i64) -> Result<String, String> {
         if id < 0 {
             if let Some(remote) = self.remote_session(id)? {
@@ -500,7 +477,6 @@ impl Store {
                 params![key, value],
             ))?;
         }
-        // Publish only committed values. A failed save must remain retryable.
         shared.extras.borrow_mut().insert(key.into(), value.into());
         Ok(())
     }
@@ -572,9 +548,6 @@ impl Store {
                 work_item: sql(row.get::<_, Option<String>>(9))?.and_then(|raw| parse(&raw).ok()),
             });
         }
-        // Keep the source sidebar's compatibility exception for hidden
-        // /operator launches. A Mono's own hidden conversation cannot be a
-        // listed caller. The UI also checks project/worktree and Mono scope.
         let shown: HashMap<_, _> = result
             .iter()
             .filter(|s| !hidden.contains(&s.id) && s.has_messages)
@@ -586,7 +559,6 @@ impl Store {
                 return true;
             }
             let original = &originals[&s.id];
-            // Explicit schema-v2 provenance first, id convention as fallback.
             let explicit = sources
                 .get(&s.id)
                 .and_then(|source| source.as_deref())
@@ -713,8 +685,6 @@ impl Store {
             .transpose()?
             .unwrap_or_default();
         settings.model = super::vibegrid_import::native_model(&model, &provider);
-        // A prior native launch may have created an untouched default blank.
-        // Seed only that blank, never a saved or resumed conversation's model.
         let default_controls = controls.iter().all(|(key, value)| {
             (key == "fast" && value == "false") || (key == "serviceTier" && value == "default")
         });
@@ -753,8 +723,6 @@ impl Store {
             settings.worktree_base = None;
         }
         settings.account.id = account.unwrap_or_else(|| crate::accounts::DEFAULT.into());
-        // Desktop blocks are authoritative. Native-only legacy metadata remains
-        // available, but cannot override a saved desktop turn's identity/time.
         let blocks = self.shared_blocks(id)?;
         settings.operator_enabled |= blocks.iter().any(|block| {
             block["role"] == "user"
@@ -804,9 +772,6 @@ impl Store {
         self.shared_save_turns(id, &settings.turns)?;
         self.shared_save_agent_preferences(id, settings)
     }
-    /// Preference-only updates for validated operations which already preserve
-    /// their source transcript inside a surrounding transaction (rewind and
-    /// worktree cleanup). These must not re-save or re-index turn receipts.
     fn shared_save_agent_preferences(&self, id: i64, settings: &Settings) -> Result<(), String> {
         let current = self.shared_agent(id)?.unwrap_or_default();
         let mut controls = current.model_settings;
@@ -857,8 +822,6 @@ impl Store {
         self.shared_patch(id, &fields)?;
         self.shared_save_setting(&format!("agent:{id}"), &encode(settings)?)
     }
-    /// Add native turn receipts to their original desktop prompt objects.
-    /// Unknown rich fields and existing provenance are retained verbatim.
     fn shared_save_turns(
         &self,
         id: i64,
@@ -926,9 +889,6 @@ impl Store {
                 fields.push(("providerTurnId", json!(id)));
             }
             if let Some(at) = info.started_at {
-                // A native root prompt is written with its send time before
-                // its turn receipt arrives; the desktop schema calls it startedAt.
-                // A message sent after that start is a steer, never its root.
                 if block["id"]
                     .as_str()
                     .is_some_and(|id| id.starts_with("gpui-"))
@@ -998,8 +958,6 @@ impl Store {
             cache: None,
         }))
     }
-    /// The blocks whose rows this store numbers: an indexed Mono's window, or
-    /// the whole history of one stored as a blob.
     pub(super) fn shared_blocks(&self, id: i64) -> Result<Vec<Value>, String> {
         let original = self.persisted_session_id(id)?;
         if let Some(from) = self.shared_window(id, &original)? {
@@ -1016,9 +974,6 @@ impl Store {
     pub(super) fn shared_load(&self, id: i64) -> Result<Transcript, String> {
         let original = self.persisted_session_id(id)?;
         if let Some(from) = self.shared_window(id, &original)? {
-            // Project one source block at a time. A long Mono must not retain
-            // a second complete JSON history alongside its display rows.
-            // The scalar count and the rows share one SQLite read snapshot.
             let mut query = sql(self.conn.prepare(
                 "SELECT block_json,(SELECT count(*) FROM mono_blocks WHERE session_id=?1 AND seq>=?2)
                  FROM mono_blocks WHERE session_id=?1 AND seq>=?2 ORDER BY seq",
@@ -1059,7 +1014,6 @@ impl Store {
         let original = self.persisted_session_id(id)?;
         let (has_user, draft) = if let Some(from) = self.shared_window(id, &original)? {
             self.shared_store_indexed_blocks(&original, from, blocks)?;
-            // Blocks before the window count too, and were never read.
             sql(self.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM mono_blocks WHERE session_id=?1 AND is_user=1),
                  EXISTS(SELECT 1 FROM mono_blocks WHERE session_id=?1 AND is_user=1 AND is_draft=1)",
@@ -1083,8 +1037,6 @@ impl Store {
             ],
         )
     }
-    /// Replace the window's blocks, from sequence `from` on. Earlier blocks are
-    /// outside every row index this store handed out, so they stay untouched.
     fn shared_store_indexed_blocks(
         &self,
         original: &str,
@@ -1095,7 +1047,6 @@ impl Store {
             "SELECT seq,block_id,block_json FROM mono_blocks WHERE session_id=?1 AND seq>=?2 ORDER BY seq",
         ))?;
         let mut old = HashMap::new();
-        // New blocks always land inside the window, after everything stored.
         let first = from.max(1);
         let mut max_seq = sql(self.conn.query_row(
             "SELECT coalesce(max(seq),0) FROM mono_blocks WHERE session_id=?1",
@@ -1131,8 +1082,6 @@ impl Store {
             }
         }
         if resequence {
-            // An explicit insertion/reorder changes turn positions. Payloads
-            // and block identities survive, in one enclosing transaction.
             sql(self.conn.execute(
                 "DELETE FROM mono_turns WHERE session_id=?1 AND seq>=?2",
                 params![original, from],
@@ -1268,7 +1217,6 @@ impl Store {
             .snapshots
             .borrow_mut()
             .insert(id, HistoryRevision::of(&next));
-        // The source appRequestId is the durable, transactional receipt.
         Ok(())
     }
     pub(super) fn shared_reset_provider_id_if(
@@ -1375,11 +1323,7 @@ impl Store {
             .collect();
         let mut links = HashMap::new();
         for (id, hidden, source) in &rows {
-            // Hidden launches only resolve against listed callers, as before.
             let candidates = if *hidden { &shown } else { &ids };
-            // Explicit schema-v2 provenance wins; the `app-<caller>-<request>`
-            // id convention stays the fallback for pre-v22 sessions. Empty,
-            // self-referential and dangling sources fall through to it.
             let caller = source
                 .as_deref()
                 .filter(|source| {
@@ -1392,10 +1336,6 @@ impl Store {
         }
         Ok(links)
     }
-    /// Explicit schema-v2 topology fields by UI handle: provenance sources,
-    /// creation sources and ownership parents. Pre-v22 databases lack the
-    /// columns; the fallback reads leave these maps empty without altering
-    /// the schema, exactly as `worktree_cwd` does.
     pub(super) fn shared_session_topology(&self) -> Result<TopologyLinks, String> {
         let mut query = sql(self.conn.prepare(&format!(
             "SELECT id,{},{},{} FROM sessions",
@@ -1494,8 +1434,6 @@ impl Store {
                         ),
                     );
                 } else if let Some(saved) = workspace.as_mut().and_then(Value::as_object_mut) {
-                    // Preserve the source snapshot alongside native layouts;
-                    // unsupported panes can be recovered without rewriting it.
                     saved
                         .entry("desktop_workspace_snapshot")
                         .or_insert(snapshot);

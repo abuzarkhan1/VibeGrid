@@ -187,7 +187,6 @@ it("refuses a chord another command already owns", async () => {
     '[aria-label="Change quick composer shortcut"]',
   )!;
   await act(async () => input.click());
-  // Command+K is App: Search's default.
   await act(async () =>
     document.body.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -201,8 +200,6 @@ it("refuses a chord another command already owns", async () => {
   );
   expect(container.textContent).toContain("Already used by App: Search");
   expect(data.has("vibegrid.quickComposerShortcut")).toBe(false);
-  // A rejected chord must never reach native registration, or the OS would
-  // hold a live global hotkey that is not in settings.
   expect(invoke).not.toHaveBeenCalled();
 });
 
@@ -226,8 +223,6 @@ it("reserves its live custom chord so no other command can claim it", async () =
   );
   expect(data.get("vibegrid.quickComposerShortcut")).toBe("Command+Shift+KeyQ");
 
-  // The chord is stored outside the override table, so this is the path the
-  // reviewer flagged: it must still be treated as taken.
   expect(() =>
     saveKeybindingOverride("App: Search", {
       shortcut: "Command+Shift+KeyQ",

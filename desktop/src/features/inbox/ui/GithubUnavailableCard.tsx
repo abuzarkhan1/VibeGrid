@@ -5,8 +5,6 @@ import { playCue } from "../../settings/model/sounds";
 import { githubFixFor } from "../model/githubUnavailable";
 import { ACTION_OUTLINE } from "./InboxShared";
 
-/** What to do when the list could not be read at all: name the fix, let it be
- * copied, and offer a re-check rather than leaving the reader to reload. */
 export function GithubUnavailableCard({
   message,
   onRetry,
@@ -47,8 +45,6 @@ export function GithubUnavailableCard({
           </button>
         </div>
       ) : null}
-      {/* The command is copyable, not run: this desktop does not install software
-          for the person without being asked. */}
       <button
         type="button"
         className={`self-start ${ACTION_OUTLINE}`}

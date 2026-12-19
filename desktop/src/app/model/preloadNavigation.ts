@@ -1,4 +1,3 @@
-/** Warm navigation code and data after the workspace has painted. */
 export function preloadNavigationWhenIdle(
   preloaders: ReadonlyArray<() => Promise<unknown>>,
   {
@@ -13,7 +12,6 @@ export function preloadNavigationWhenIdle(
   const events = ["pointerdown", "keydown", "wheel"] as const;
   const preload = () => {
     for (const load of preloaders) {
-      // A failed warmup must not prevent opening a page on demand.
       void load().catch(() => undefined);
     }
   };
@@ -24,8 +22,6 @@ export function preloadNavigationWhenIdle(
       timeout = window.setTimeout(preload, 0);
     }
   };
-  // Warming nine screens competes with the chat the person is opening. Wait
-  // for the first sign of use, so the first screen owns the thread.
   const start = () => {
     for (const event of events) window.removeEventListener(event, onInput);
     if (settleTimer !== undefined) window.clearTimeout(settleTimer);
@@ -33,7 +29,6 @@ export function preloadNavigationWhenIdle(
     schedule();
   };
   const onInput = () => start();
-  // Effects can run before paint; allow the workspace to appear first.
   frame = requestAnimationFrame(() => {
     frame = requestAnimationFrame(() => {
       if (!waitForInput) {

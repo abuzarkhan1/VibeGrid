@@ -186,8 +186,6 @@ it("offers selection actions for a whole last paragraph above the turn actions",
         }),
       ),
     );
-    // A paragraph selection ends at the start of what follows; after the
-    // last paragraph that is the turn's action row, outside the response.
     const actions = container.querySelector("[data-turn-actions]")!;
     const walker = document.createTreeWalker(actions, NodeFilter.SHOW_TEXT);
     const actionText = walker.nextNode()!;
@@ -201,7 +199,6 @@ it("offers selection actions for a whole last paragraph above the turn actions",
     await act(async () => notes.click());
     expect(save).toHaveBeenCalledWith("Last paragraph.");
 
-    // Reaching into the action row's own text still leaves the response.
     expect(await select(actionText, 1)).toBeNull();
   } finally {
     act(() => root.unmount());

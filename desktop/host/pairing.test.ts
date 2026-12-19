@@ -85,7 +85,6 @@ describe("handshake limiter", () => {
     for (let index = 0; index < 10; index++)
       expect(limiter.attempt(now + index)).toBe(true);
     expect(limiter.attempt(now + 10)).toBe(false);
-    // A blocked attempt does not extend the window: it ages out on schedule.
     expect(limiter.attempt(now + 60_000)).toBe(true);
   });
 

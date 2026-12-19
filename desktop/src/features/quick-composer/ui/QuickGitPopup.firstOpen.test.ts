@@ -87,7 +87,6 @@ it.each(["workspace", "base", "branch"] as const)(
       kind === "workspace" ? "New worktree" : "main",
     );
     expect(gitBranches).toHaveBeenCalledWith(`/cold-${kind}`);
-    // The carried snapshot does not disable normal Git refreshes.
     await act(async () =>
       resolveBranches({
         ...snapshot,

@@ -1,4 +1,3 @@
-//! Skill discovery ported from the retired Tauri backend. No UI or transport dependencies.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -47,8 +46,6 @@ fn valid_policy_plugin_id(value: &str) -> bool {
         && !value.chars().any(char::is_control)
 }
 
-/// VibeGrid's restrictive Claude catalog gate. Provider `enabledPlugins`
-/// settings are checked separately and can only further restrict this result.
 pub fn claude_plugin_policy_allows(
     provider_account_id: Option<&str>,
     entries: Option<&[PluginPolicyEntry]>,
@@ -164,10 +161,6 @@ fn normalize_path_for_compare(path: &str) -> String {
     path.to_string()
 }
 
-/// Skills visible for the open project: `.agents/skills` first, then native
-/// harness folders. Same name: earlier roots win.
-/// Excludes disabled paths before deduplication so lower-priority enabled
-/// same-name files can fall through.
 pub fn list_skills(
     cwd: String,
     disabled_paths: Option<Vec<String>>,
@@ -175,8 +168,6 @@ pub fn list_skills(
     list_skills_impl(cwd, disabled_paths, None, None, false, false)
 }
 
-/// Discover skills with the local plugin policy applied to Claude
-/// plugin-contributed entries. Other skill roots retain their existing behavior.
 pub fn list_skills_with_plugin_policy(
     cwd: String,
     disabled_paths: Option<Vec<String>>,
@@ -302,7 +293,6 @@ where
         }
     };
 
-    // Highest priority first so later roots cannot replace a name.
     add_root(project.join(".agents/skills"), "project", "agents");
     if let Some(home) = home {
         add_root(home.join(".agents/skills"), "user", "agents");
@@ -327,14 +317,13 @@ where
     if let Some(home) = home {
         add_root(home.join(".pi/agent/skills"), "user", "pi");
         add_root(home.join(".omp/agent/skills"), "user", "omp");
-        // New-provider roots come after every pre-existing root so an
-        // identically named skill can never shadow an established provider.
         let root = home.join(".gemini/antigravity/skills");
         if root.is_dir() {
             add_root(root, "user", "antigravity");
         }
         add_root(home.join(".config/devin/skills"), "user", "devin");
-        // Windows keeps Devin's user config under %APPDATA% instead.
+        // EXTERNAL(Devin CLI / Windows): Devin stores its user configuration under %APPDATA% on
+        // Windows.
         #[cfg(windows)]
         add_root(
             std::env::var_os("APPDATA")
@@ -623,9 +612,6 @@ fn read_prefix(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Decodes the bytes from `read_prefix`, which can stop in the middle of a
-/// multi-byte character. Removes an incomplete character at the end.
-/// Rejects other invalid UTF-8.
 fn utf8_prefix(bytes: Vec<u8>) -> Option<String> {
     match String::from_utf8(bytes) {
         Ok(text) => Some(text),
@@ -764,7 +750,6 @@ pub fn slug_name(raw: &str) -> String {
     out
 }
 
-/// Create the same starter SKILL.md as React. Existing skills are never overwritten.
 pub fn create_blank(cwd: &str, raw: &str, personal: bool) -> Result<PathBuf, String> {
     let name = slug_name(raw)
         .chars()
@@ -1140,7 +1125,6 @@ mod tests {
 
     #[test]
     fn utf8_prefix_drops_only_a_cut_character() {
-        // 2-byte, 3-byte and 4-byte characters, with each possible cut.
         for text in ["abж", "ab€", "ab😀"] {
             let bytes = text.as_bytes();
             let last = text.chars().last().unwrap().len_utf8();
@@ -1158,7 +1142,6 @@ mod tests {
         let project = tmp("proj");
         let home = tmp("home");
         let mut body = String::from("---\nname: big-cyrillic\ndescription: Big skill\n---\n");
-        // Put the first byte of a 2-byte character at the last byte of the prefix.
         while body.len() < MAX_FRONTMATTER_BYTES - 1 {
             body.push('x');
         }
@@ -1620,14 +1603,12 @@ mod tests {
         let personal_skill_path =
             crate::scm::path_to_js(&home.0.join(".agents/skills/review/SKILL.md"));
 
-        // 1. When neither is disabled, project skill wins.
         let enabled_skills = list_skills_from(&project.0, Some(&home.0), None);
         let review = enabled_skills.iter().find(|s| s.name == "review").unwrap();
         assert_eq!(review.description, "Project review");
         assert_eq!(review.path, project_skill_path);
         assert_eq!(review.scope, "project");
 
-        // 2. When only project skill is disabled, personal skill is active fallback.
         let fallback_skills = list_skills_from(
             &project.0,
             Some(&home.0),
@@ -1638,13 +1619,11 @@ mod tests {
         assert_eq!(review.path, personal_skill_path);
         assert_eq!(review.scope, "user");
 
-        // 3. When project skill is re-enabled, project skill wins again.
         let restored_skills = list_skills_from(&project.0, Some(&home.0), Some(&[]));
         let review = restored_skills.iter().find(|s| s.name == "review").unwrap();
         assert_eq!(review.description, "Project review");
         assert_eq!(review.path, project_skill_path);
 
-        // 4. When both are disabled, skill is omitted from catalog.
         let none_skills = list_skills_from(
             &project.0,
             Some(&home.0),
@@ -1652,7 +1631,6 @@ mod tests {
         );
         assert!(none_skills.iter().all(|s| s.name != "review"));
 
-        // 5. When lower-priority personal skill is disabled, project winner is unaffected.
         let winner_skills = list_skills_from(
             &project.0,
             Some(&home.0),
@@ -1679,7 +1657,6 @@ mod tests {
             "---\nname: fmt\ndescription: Personal fmt\n---\n",
         );
 
-        // Windows: verify both backslash separator handling and case-insensitivity
         let raw_project_path = project
             .0
             .join(".agents/skills/fmt/SKILL.md")

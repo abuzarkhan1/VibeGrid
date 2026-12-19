@@ -30,7 +30,6 @@ import { ProjectDot } from "./ProjectDot";
 import { VibeStatusDot } from "../../vibes/ui/VibeStatusDot";
 import { VIBE_STATUS_LABEL, type VibeStatus } from "../../vibes/model/vibe";
 
-/** A Mono the picker offers beside the projects. */
 export type PickerMono = {
   id: string;
   name: string;
@@ -38,10 +37,8 @@ export type PickerMono = {
   status?: VibeStatus;
 };
 
-/** Monos listed above the projects; picking one opens it. */
 export type PickerMonos = {
   items: readonly PickerMono[];
-  /** The Mono open in the main area; then no project is the current one. */
   activeId?: string;
   onOpen: (monoId: string) => void;
   onCreate?: () => void;
@@ -50,7 +47,6 @@ export type PickerMonos = {
 type Props = {
   cwd: string;
   recents: RecentProject[];
-  /** Project whose rail supplies the choices when it differs from `cwd`. */
   railCwd?: string;
   mode?: "switch" | "move";
   className?: string;
@@ -59,16 +55,13 @@ type Props = {
   compact?: boolean;
   onSelectProject: (path: string) => void;
   onOpenProject?: () => void;
-  /** Opens the project's context menu; the search input receives focus back. */
   onProjectContextMenu?: (
     path: string,
     x: number,
     y: number,
     trigger: HTMLElement | null,
   ) => void;
-  /** Keeps the dropdown open while the project's context menu or its dialogs show. */
   projectMenuActive?: boolean;
-  /** Lists Monos first, for the compact rail where they have no row of their own. */
   monos?: PickerMonos;
 };
 
@@ -125,7 +118,6 @@ export function SearchableProjectPicker({
                 ? cwd
                 : undefined
         }
-        // The compact rail draws its own instant tooltip from these.
         data-rail-tip={
           compact
             ? (activeMono?.name ?? (inProject ? label : action))
@@ -213,7 +205,6 @@ export function SearchableProjectPicker({
   );
 }
 
-/** The rail's projects with the current one first, even when it is unlisted. */
 export function pickerProjects(
   recents: RecentProject[],
   cwd: string,
@@ -246,12 +237,9 @@ type ProjectPickerPopoverProps = Pick<
   onDismiss: (reason?: PopoverDismissReason) => void;
   label?: string;
   emptyMessage?: string;
-  /** A flyout off another menu opens beside it, and that menu owns outside
-   * clicks for both. */
   flyout?: { layer: number; attributes?: Record<`data-${string}`, boolean> };
 };
 
-/** Shared searchable project menu for switching projects or adding them to a Mono. */
 export function ProjectPickerPopover({
   onGeneralChat,
   anchor,
@@ -275,7 +263,6 @@ export function ProjectPickerPopover({
     useProjectAppearance();
   const groupLogos = useTabGroupLogos();
   const activeMono = monos?.items.find((mono) => mono.id === monos.activeId);
-  // With a Mono open, no project is current: each one is a way back.
   const isCurrent = (path: string) =>
     !activeMono &&
     currentProject != null &&
@@ -316,7 +303,6 @@ export function ProjectPickerPopover({
     monos?.onOpen(monoId);
   };
 
-  /** Keyboard rows: the Monos, then the projects. */
   const rowCount = filteredMonos.length + filteredProjects.length;
   const pickRow = (index: number) => {
     if (index < filteredMonos.length) pickMono(filteredMonos[index].id);
@@ -334,7 +320,6 @@ export function ProjectPickerPopover({
       rows &&
       (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
     ) {
-      // A Tab-focused row opens its own menu; the search input opens the highlighted one.
       const index =
         target instanceof HTMLInputElement
           ? active

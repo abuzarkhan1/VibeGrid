@@ -49,7 +49,6 @@ describe.each([
       title: "Read auth.ts",
       status: "in_progress",
     });
-    // Sparse completions may omit the parent metadata entirely.
     push({
       sessionUpdate: "tool_call_update",
       toolCallId: "read",

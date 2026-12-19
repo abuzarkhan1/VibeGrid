@@ -58,7 +58,6 @@ test("lists the seeded library with the Artifacts folder expanded", async ({ pag
   await boot(page);
   await expect(row(page, "Artifacts")).toBeVisible();
   await expect(row(page, "script.ts")).toBeVisible();
-  // Artifacts is seeded-expanded, so its child renders without a click.
   await expect(row(page, "diagram.png")).toBeVisible();
   await expect(page.getByRole("button", { name: "Collapse Artifacts" })).toBeVisible();
   await expect(page.getByText("/fixture/data/library/project-0000000000000000")).toBeVisible();
@@ -91,7 +90,6 @@ test("deletes a file after a two-click confirm", async ({ page }) => {
   await boot(page);
   await hoverRow(page, "script.ts");
   await page.getByRole("button", { name: "Delete script.ts" }).click();
-  // The first click only arms the confirm; the row is still present.
   await expect(row(page, "script.ts")).toBeVisible();
   await page.getByRole("button", { name: "Confirm delete script.ts" }).click();
   await expect(row(page, "script.ts")).toHaveCount(0);
@@ -162,8 +160,6 @@ test("toggles between list and grid view", async ({ page }) => {
     "aria-pressed",
     "true",
   );
-  // In grid view the whole card is one button (name + size), so match the name
-  // text rather than the card's composite accessible name.
   await expect(page.getByText("notes.md", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "List view" }).click();
   await expect(page.getByRole("button", { name: "List view" })).toHaveAttribute(

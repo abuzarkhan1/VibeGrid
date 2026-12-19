@@ -12,7 +12,6 @@ type Props = {
   listKey?: string;
   items: TaskListItem[];
   explanation?: string;
-  /** Where the list came from; only the activity trail is inferred. */
   source?: "tool" | "markdown" | "activity";
   onSaveAsTask?: (item: TaskListItem) => void | Promise<void>;
   saveBlockedReason?: string;

@@ -107,7 +107,6 @@ export function mergeGitStatusMaps(
   return { files, dirs };
 }
 
-/** One git index per project folder; a folder without a repo contributes nothing. */
 export async function collectGitStatuses(
   roots: readonly string[],
   fetchIndex: (cwd: string) => Promise<GitDiffIndex>,

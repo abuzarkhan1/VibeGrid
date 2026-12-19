@@ -50,7 +50,6 @@ type Props = {
   onCloseOtherTerminals: (fileId: string) => void;
   onReorderTerminals: (ids: string[]) => void;
   onTerminalMetaChange?: (fileId: string, patch: TerminalMetaPatch) => void;
-  /** Pending first input for a terminal tab (e.g. a saved project action). */
   terminalInitialInput?: (fileId: string) => string | undefined;
   onTerminalStart?: (fileId: string, outcome: "ready" | "failed") => void;
   onOpenAgents?: () => void;

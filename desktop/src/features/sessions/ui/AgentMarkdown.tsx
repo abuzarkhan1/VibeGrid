@@ -107,8 +107,9 @@ const MARKDOWN_PLUGINS = { code: boundedCode, mermaid };
 const MARKDOWN_HARDEN: Pluggable = [
   harden,
   {
-    // MarkdownImage remains the final allowlist. The wildcard lets app-owned
-    // relative note URLs reach that component without changing link parsing.
+    // EXTERNAL(Streamdown): Streamdown's prefix filter would block app-owned relative note URLs
+    // before reaching MarkdownImage, requiring a wildcard prefix while MarkdownImage enforces
+    // the allowlist.
     allowedImagePrefixes: ["*"],
     allowedLinkPrefixes: ["*"],
     allowDataImages: true,
@@ -124,8 +125,6 @@ const MARKDOWN_REHYPE_PLUGINS: PluggableList = [
   rehypeImageRows,
 ];
 
-// A project document keeps its image paths as written for MarkdownImage, which
-// resolves them and keeps them inside the project.
 const DOCUMENT_REHYPE_PLUGINS: PluggableList = [
   defaultRehypePlugins.raw,
   defaultRehypePlugins.sanitize,
@@ -152,7 +151,6 @@ const INBOX_MEDIA_REHYPE_PLUGINS: PluggableList = [
   rehypeImageRows,
 ];
 
-// A reply that streams renders its words as spans that fade in as they land.
 const FADING_MARKDOWN_REHYPE_PLUGINS: PluggableList = [
   ...MARKDOWN_REHYPE_PLUGINS,
   rehypeWordFade,
@@ -183,15 +181,10 @@ const FileOpenContext = createContext<{
     path: string,
     navigation?: EditorNavigation,
   ) => void;
-  /**
-   * The Markdown file a preview shows and the project it may load images
-   * from. Unset in chat, where images keep their own rules.
-   */
   documentImages?: { documentPath: string; root: string };
 }>({});
 
 const RemoteMediaContext = createContext(false);
-/** Show local images and videos a reply links to, rather than the links. */
 const LocalMediaContext = createContext(false);
 
 const REVEAL_LABEL = IS_MAC
@@ -279,8 +272,6 @@ const LANGUAGE_FILE_NAMES: Record<string, string> = {
   zsh: "code.sh",
 };
 
-// Prose and command output must not enter a programming-language grammar:
-// slashes and apostrophes can otherwise carry regex/string colors across lines.
 const PLAINTEXT_FENCE_LANGUAGES = new Set(["text", "plaintext", "txt", ""]);
 
 function highlightLanguageFor(language: string): string {
@@ -291,7 +282,6 @@ function highlightLanguageFor(language: string): string {
 
 type MarkdownLinkProps = ComponentProps<"a"> & { node?: unknown };
 
-/** Muted once the loaded index proves a wiki target is absent. */
 function isMissingWikiFile(path: string, cwd: string): boolean {
   const files = peekProjectFiles(cwd);
   const relative = displayPath(path, cwd);
@@ -432,7 +422,6 @@ function MarkdownCode({
   if (fence.language.toLowerCase() === INLINE_VISUAL_FENCE_LANGUAGE) {
     const body = textContent(children);
     if (incomplete) {
-      // The fence is still streaming; a partial spec would only flicker.
       return (
         <div
           className="not-prose my-1 rounded-lg border border-stroke bg-content/[0.02] px-3 py-2"
@@ -448,16 +437,12 @@ function MarkdownCode({
     if (parsed.ok) {
       return <InlineVisualBlocks spec={parsed.value} />;
     }
-    // An invalid spec falls through to the ordinary code block so the raw
-    // JSON stays visible and copyable.
   }
   const iconName =
     fence.fileName ??
     (fence.language ? fileNameForLanguage(fence.language) : "");
   const lineNumbers = !/\bnoLineNumbers\b/.test(meta);
   const code = textContent(children);
-  // Keep the original label when plaintext aliases normalize to "text",
-  // including the empty label of an untagged fence.
   const isPlaintextFallback = PLAINTEXT_FENCE_LANGUAGES.has(
     fence.language.toLowerCase(),
   );
@@ -620,11 +605,8 @@ function MarkdownImage({
   return <InboxMedia src={url} alt={alt} />;
 }
 
-/**
- * A document's `<picture>` shows its `<img>`, which loads through
- * MarkdownImage. A `<source>` would make the webview fetch its own URL
- * instead, so documents drop them.
- */
+// EXTERNAL(HTML / WebView): In HTML/WebView rendering, <source> inside <picture> causes the
+// webview to fetch its own URL directly instead of routing through MarkdownImage.
 function MarkdownPictureSource({
   node: _node,
   ...props
@@ -640,14 +622,8 @@ const MARKDOWN_COMPONENTS = {
   source: MarkdownPictureSource,
 } satisfies Components;
 
-/**
- * With dir="auto" Streamdown wraps each block in
- * `<div dir="..." style="display: contents">`. WebKit's triple-click then runs
- * past the block to the end of the reply, because a contents box gives the
- * selection no block boundary to stop at (#496). Keep the per-block direction
- * but put it on a real block box; index.css zeroes its margins so spacing still
- * comes from the block inside it.
- */
+// EXTERNAL(WebKit / Streamdown): Streamdown wraps dir="auto" blocks in display: contents, which
+// causes WebKit's triple-click selection to run past the block to the end of the reply.
 const MarkdownCommit = createContext<
   ((index: number, content: string) => void) | null
 >(null);
@@ -657,10 +633,6 @@ function DirectionalBlock({ dir, ...props }: BlockProps) {
   useLayoutEffect(() => {
     committed?.(props.index, props.content);
   }, [committed, props.index, props.content]);
-  // The word-fade plugin marks changed ancestors for Streamdown's memoized
-  // elements, so removing its spans can reconcile the existing block.
-  // A fade-end key change also tears down nested code/media in lists and can
-  // briefly collapse the reply, clamping the transcript's scroll position.
   const block = <Block {...props} />;
   return dir ? (
     <div dir={dir} className="agent-markdown-block">
@@ -687,20 +659,13 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   text: string;
   measurement?: StreamMeasurement;
   streaming?: boolean;
-  /** Pace newly arrived output even if it finished before its first paint. */
   revealOnMount?: boolean;
   className?: string;
   cwd?: string;
   onOpenFile?: OpenFileFn;
   allowRemoteMedia?: boolean;
-  /** Show local images and videos the text links to, in place of the links. */
   localMedia?: boolean;
-  /** Show a newline inside a block as a line break, as a document does (#591). */
   hardBreaks?: boolean;
-  /**
-   * The Markdown file this text is, which shows the images it refers to in its
-   * project, `cwd`.
-   */
   documentPath?: string;
 }) {
   const [fileMenu, setFileMenu] = useState<FileLinkMenu | null>(null);
@@ -725,7 +690,6 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   );
   const remarkPlugins = useMemo<PluggableList>(
     () => [
-      // Wiki links resolve from the raw source before any URL rewriting.
       [remarkWikiLinks, { cwd }],
       ...Object.values(defaultRemarkPlugins),
       [remarkWorkspaceFileLinks, { cwd }],
@@ -737,7 +701,6 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   const pace = useContext(TranscriptPacing);
   const pacingEnabled = usePacedReveal();
   const pacedReveal = pace && pacingEnabled && pacedRevealPreferred();
-  // Both hooks keep their identity when the preference changes during a reply.
   const smooth = usePacedText(
     text,
     !!streaming,
@@ -752,8 +715,6 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   );
   const paced = pacedReveal ? smooth : immediate;
   const presented = useStreamPresentation(measurement, text.length, visible);
-  // Only instrumentation needs the expected block list outside Streamdown.
-  // Feed that same list to its parser so measuring never doubles the parsing.
   const measuredBlocks = useMemo(
     () => (measurement ? parseStreamingMarkdown(paced.text) : undefined),
     [measurement, paced.text],
@@ -781,10 +742,6 @@ export const AgentMarkdown = memo(function AgentMarkdown({
         "--word-fade-ms": `${fadeMs}ms`,
         "--word-fade-ease": cadence.easing,
       } as CSSProperties);
-  // Spans stay while words are fading so a word already on screen keeps its
-  // element. Dropping one mid-fade would remount it and fade it again. Once
-  // the fade is over they come off, or a finished reply would keep a span per
-  // word for as long as this transcript stays mounted.
   const isDocument = !!fileOpen.documentImages;
   const baseRehypePlugins = fading
     ? remoteMedia
@@ -797,8 +754,6 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       : isDocument
         ? DOCUMENT_REHYPE_PLUGINS
         : MARKDOWN_REHYPE_PLUGINS;
-  // Hard breaks go last, so nothing after them undoes them, and after the word
-  // fade, whose word spans would otherwise hide the newlines from them.
   const rehypePlugins = useMemo(
     () =>
       hardBreaks ? [...baseRehypePlugins, rehypeHardBreaks] : baseRehypePlugins,
@@ -847,7 +802,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       <LocalMediaContext.Provider value={!!localMedia}>
         <FileOpenContext.Provider value={fileOpen}>
           <>
-            {/* Streamdown takes no style; a contents box passes the fade timing down. */}
+            {/* EXTERNAL(Streamdown): Streamdown's root component does not accept a style prop, requiring a display: contents wrapper to pass CSS custom properties down. */}
             <div className="contents" style={fadeStyle}>
               <MarkdownCommit.Provider value={blockCommitted}>
                 <Streamdown
@@ -905,7 +860,6 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   onOpenFile?: OpenFileFn;
   header?: ReactNode;
   hardBreaks?: boolean;
-  /** The Markdown file shown, whose images load from the project, `cwd`. */
   documentPath?: string;
 }) {
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();

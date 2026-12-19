@@ -164,7 +164,6 @@ describe("transcript turn cache", () => {
         text: "Private completion prompt",
         internal: true,
         appRequestId: "mono-completion-result",
-        // A day later, so the reply opens a turn of its own.
         startedAt: 24 * 60 * 60 * 1000,
       },
       { id: "reply", role: "assistant", text: "Done" },

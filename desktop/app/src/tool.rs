@@ -1,10 +1,8 @@
-//! Provider-neutral tool presentation, persisted as a native `tool` row.
 use serde::{Deserialize, Serialize};
 mod presentation;
 pub mod tasks;
 pub use presentation::{visual_tool, CommandStep, ToolPresentation, VisualStep};
 
-/// The app's own step while a conversation carries over from another model.
 pub const HANDOFF: &str = "providerHandoff";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,7 +23,6 @@ pub struct ToolCall {
     pub state: ToolState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel: Option<tasks::Panel>,
-    /// Descriptive provider/desktop metadata, separate from actual arguments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<serde_json::Value>,
 }
@@ -47,7 +44,6 @@ impl ToolCall {
     pub fn is_handoff(&self) -> bool {
         self.name == HANDOFF
     }
-    /// Session milestones read as a status line rather than a tool step.
     pub fn is_milestone(&self) -> bool {
         self.is_compaction() || self.is_handoff()
     }
@@ -56,7 +52,6 @@ impl ToolCall {
         self.bound_output();
     }
     pub fn bound_output(&mut self) {
-        // Keep a useful tail without retaining unbounded command output in the UI.
         const LIMIT: usize = 64 * 1024;
         if self.output.len() > LIMIT {
             let mut at = self.output.len() - LIMIT;
@@ -66,7 +61,6 @@ impl ToolCall {
             self.output = format!("… earlier output omitted …\n{}", &self.output[at..]);
         }
     }
-    /// One of VibeGrid's own visual tools, under any provider's naming.
     pub fn visual_step(&self) -> Option<VisualStep> {
         visual_tool(&self.name)
     }
@@ -82,14 +76,12 @@ impl ToolCall {
 }
 
 impl ToolCall {
-    /// Provider metadata affects display only. The persisted arguments stay intact.
     pub fn presentation(&self) -> ToolPresentation {
         presentation::present(self, None)
     }
     pub fn presentation_in(&self, cwd: Option<&str>) -> ToolPresentation {
         presentation::present(self, cwd)
     }
-    /// Show the provider's actual input rather than the desktop adapter envelope.
     pub fn input_detail(&self) -> String {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&self.input) else {
             return self.input.clone();
@@ -108,7 +100,6 @@ impl ToolCall {
     }
 }
 
-/// Strip a recognized shell launcher for display without executing its script.
 pub fn shell_command(command: &str) -> String {
     presentation::shell_command(command)
 }

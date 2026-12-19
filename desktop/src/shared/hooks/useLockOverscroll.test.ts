@@ -16,7 +16,6 @@ const box = (over: Partial<Record<string, number>> = {}) => ({
   ...over,
 });
 
-/** happy-dom reports 0 for every layout box, so the sizes are declared. */
 function sized(el: HTMLElement, sizes: Record<string, number>) {
   for (const [name, value] of Object.entries(sizes)) {
     Object.defineProperty(el, name, { value, configurable: true });
@@ -223,8 +222,6 @@ describe("useLockOverscroll wheel guard", () => {
   });
 
   it("leaves the gesture alone when a scroller inside still has room", () => {
-    // A pinned transcript with a part-scrolled field in it: cancelling the
-    // wheel here would cancel the field's own scrolling too.
     const scroller = sized(document.createElement("div"), {
       scrollTop: 400,
       clientHeight: 400,
@@ -252,7 +249,6 @@ describe("useLockOverscroll wheel guard", () => {
     field.dispatchEvent(down);
     expect(down.defaultPrevented).toBe(false);
 
-    // Once the field bottoms out the lock takes over again.
     Object.defineProperty(field, "scrollTop", {
       value: 440,
       configurable: true,

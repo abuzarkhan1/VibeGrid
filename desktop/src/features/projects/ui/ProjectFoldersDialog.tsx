@@ -24,17 +24,11 @@ import { knownRemoteMachine } from "../../connections/model/connections";
 import { isRemoteProjectPath } from "../model/recents";
 
 type Props = {
-  /** The project's primary folder; its identity stays fixed. */
   cwd: string;
   name: string;
   onClose: () => void;
 };
 
-/**
- * Adds and removes the additional source folders of an existing project. The
- * primary folder is shown but cannot be removed here; changes are committed on
- * Save and announced through the folder store.
- */
 export function ProjectFoldersDialog({ cwd, name, onClose }: Props) {
   const [folders, setFolders] = useState<string[]>(() => loadProjectFolders(cwd));
   const [draft, setDraft] = useState("");
@@ -43,16 +37,12 @@ export function ProjectFoldersDialog({ cwd, name, onClose }: Props) {
   const [saving, setSaving] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  // A project on another computer keeps its folder list there, and only that
-  // computer's own filesystem can say which folders exist in it.
   const remote = isRemoteProjectPath(cwd) ? remoteProjectFor(cwd) : undefined;
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
-  // Ask that computer once, up front, so a host too old to store folders says
-  // so before the user types a path and presses Save.
   useEffect(() => {
     if (!remote) return;
     let cancelled = false;
@@ -81,8 +71,6 @@ export function ProjectFoldersDialog({ cwd, name, onClose }: Props) {
     const clean = paths.map((path) => path.trim()).filter(Boolean);
     if (clean.length === 0) return;
     if (remote) {
-      // Rail keys are not filesystem paths, so the check runs on that
-      // computer's own paths and the list keeps the keys every view reads.
       const host = (key: string) => hostPathOfRemoteFolder(key) ?? key;
       const problem = findProjectFolderProblem([
         remote.cwd,
@@ -126,7 +114,6 @@ export function ProjectFoldersDialog({ cwd, name, onClose }: Props) {
 
   const save = () => {
     if (remote) {
-      // The host validates again and answers with the list it actually kept.
       setSaving(true);
       setError(null);
       void saveRemoteProjectFolders(cwd, folders)

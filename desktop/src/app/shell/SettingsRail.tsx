@@ -48,7 +48,6 @@ type Props = {
   onClose: () => void;
 };
 
-/** Body of the project rail while settings are open. */
 export function SettingsNav({ section, onSelect, onClose }: Props) {
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
 

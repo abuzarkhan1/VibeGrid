@@ -1,9 +1,3 @@
-// FILE: editorPalette.ts
-// Purpose: The command palette's editor surface: mode prefixes, go-to-line
-//          parsing, the editor command catalog and the active-editor handle
-//          that the global picker queries while an editor is focused.
-// Layer: Files model (no React, no CodeMirror)
-
 import { ALT, MOD } from "../../../platform/tauri/platform";
 
 export type PaletteMode =
@@ -32,7 +26,6 @@ export function paletteModeFor(query: string): PaletteMode {
   return "files";
 }
 
-/** Everything after the mode prefix, trimmed. Files keep their raw query. */
 export function paletteQuery(query: string, mode: PaletteMode): string {
   if (mode === "files") return query;
   return query.trimStart().slice(1).trim();
@@ -61,7 +54,6 @@ export type PaletteSymbol = {
   to: number;
 };
 
-/** A symbol anywhere in the project, opened by file and position. */
 export type PaletteWorkspaceSymbol = {
   name: string;
   kind: string;
@@ -79,7 +71,6 @@ export type PaletteProblem = {
   source?: string;
 };
 
-/** What the palette can ask the focused editor to do. */
 export type EditorPaletteContext = {
   path: string;
   lineCount(): number;
@@ -89,7 +80,6 @@ export type EditorPaletteContext = {
   symbols(): Promise<PaletteSymbol[]>;
   workspaceSymbols(query: string): Promise<PaletteWorkspaceSymbol[]>;
   problems(): PaletteProblem[];
-  /** Diagnostics arrive after the palette opens; the list has to follow them. */
   subscribeProblems(listener: () => void): () => void;
   find(): void;
   replace(): void;
@@ -126,10 +116,6 @@ function emit() {
   for (const listener of [...listeners]) listener();
 }
 
-/**
- * Publishes the editor that owns focus. Editors can mount in several panes;
- * the newest registration wins and releasing it falls back to the previous.
- */
 export function registerActiveEditor(context: EditorPaletteContext): () => void {
   editors = [...editors, context];
   emit();
@@ -146,11 +132,6 @@ export function activeEditor(): EditorPaletteContext | null {
   return editors.length > 0 ? editors[editors.length - 1]! : null;
 }
 
-/**
- * Split panes register in mount order, which is not focus order. A palette
- * command must run in the editor the user is typing in, so focus promotes that
- * editor to the front; the older one stays registered as the fallback.
- */
 export function focusActiveEditor(context: EditorPaletteContext): void {
   const index = editors.indexOf(context);
   if (index < 0 || index === editors.length - 1) return;

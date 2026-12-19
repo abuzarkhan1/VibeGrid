@@ -2,7 +2,6 @@ import type { Tab } from "../../../app/shell/TitleBar";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { knownProjectPaths, notifyProjectPathsChanged } from "../../projects/model/recents";
 
-/** Chrome-like palette — saturated enough to read on a dark surface. */
 export const TAB_GROUP_COLORS = [
   "hsl(210 8% 58%)",
   "hsl(211 92% 62%)",
@@ -75,28 +74,13 @@ const APPEARANCE_KEYS = [
 
 const KEY_VERSION_KEY = "vibegrid:tab-group:key-version";
 const KEY_VERSION = "2";
-/** Guards the reads the migration itself makes. */
 let migrating = false;
-/** One attempt per storage instance, so an unfinished pass is not re-run hot. */
 let attemptedFor: unknown = null;
 
-/** Folder names carry no separator; every path key does, drive roots aside. */
 function looksLikeFolderNameKey(key: string): boolean {
   return !key.includes("/") && key !== "~" && !/^[A-Za-z]:$/.test(key);
 }
 
-/**
- * Appearance used to be filed under the project's folder name, so checkouts that
- * share a name — `cortex/agentbase` and `cortex-finance/agentbase` — overwrote
- * each other's label, color and logo. Keys are full paths now; each old
- * entry moves to every remembered project that carries its name, which keeps
- * both rails looking the same until one of them is changed.
- *
- * A project we do not remember yet — evicted from recents, never pinned — cannot
- * be matched, so its entry stays under the old name and the pass is left unfinished.
- * Later launches retry until every name is claimed, which is what stops a
- * reopened project from losing its label for good.
- */
 export function migrateProjectAppearanceKeys(): void {
   if (migrating) return;
   let store: Storage;
@@ -112,13 +96,11 @@ export function migrateProjectAppearanceKeys(): void {
   try {
     if (migrateNow()) store.setItem(KEY_VERSION_KEY, KEY_VERSION);
   } catch {
-    /* quota or storage loss: the pass stays unfinished and retries next launch */
   } finally {
     migrating = false;
   }
 }
 
-/** `true` once nothing folder-name-shaped is left to claim. */
 function migrateNow(): boolean {
   const byName = new Map<string, string[]>();
   for (const path of knownProjectPaths()) {
@@ -140,7 +122,6 @@ function migrateNow(): boolean {
         changed = true;
         continue;
       }
-      // A name nothing claims stays put, and keeps the pass unfinished.
       next[name] = value;
       done &&= !looksLikeFolderNameKey(name);
     }
@@ -250,7 +231,6 @@ export function saveTabGroupLogo(project: string, path: string | null): void {
   writeRecord(LOGO_KEY, next);
 }
 
-/** Drops every saved appearance override for a project. */
 export function clearTabGroupSettings(project: string): void {
   for (const key of APPEARANCE_KEYS) {
     const next = readRecord(key);
@@ -262,7 +242,6 @@ export function clearTabGroupSettings(project: string): void {
   }
 }
 
-/** Move project appearance overrides to the key derived from its new path. */
 export function rebaseProjectTabGroupSettings(from: string, to: string): void {
   const oldKey = projectKey(from);
   const newKey = projectKey(to);
@@ -353,14 +332,8 @@ export type TabGroupSegment =
 
 export type GroupedTab = { id: string; groupId?: string };
 
-/**
- * Groups never span projects, so every membership change is checked against the
- * project each tab belongs to. Callers supply the lookup because the project is
- * derived from the tab's session, not stored on the tab.
- */
 export type TabProjectLookup = (tabId: string) => string | undefined;
 
-/** An unknown project is a wildcard — nothing to scope against. */
 function groupScopeKey(project: string | undefined): string {
   return project?.trim() ?? "";
 }
@@ -369,7 +342,6 @@ function sameProject(a: string, b: string): boolean {
   return !a || !b || a === b;
 }
 
-/** The project a group belongs to, or null when it has none in common. */
 export function tabGroupProject<T extends GroupedTab>(
   tabs: T[],
   groupId: string,
@@ -385,7 +357,6 @@ export function tabGroupProject<T extends GroupedTab>(
   return project;
 }
 
-/** Whether a tab may join an existing group. */
 export function canJoinTabGroup<T extends GroupedTab>(
   tabs: T[],
   tabId: string,
@@ -398,7 +369,6 @@ export function canJoinTabGroup<T extends GroupedTab>(
   return sameProject(project, groupScopeKey(projectOf(tabId)));
 }
 
-/** Whether dropping one tab onto another may form or extend a group. */
 export function canJoinTabOnto<T extends GroupedTab>(
   tabs: T[],
   draggedId: string,
@@ -474,7 +444,6 @@ export function segmentTabs(tabs: Tab[]): TabGroupSegment[] {
   return segments;
 }
 
-/** Move a whole segment (group or single tab) to a new position. */
 export function reorderTabSegments(
   tabs: Tab[],
   fromSegmentIndex: number,
@@ -514,7 +483,6 @@ function permutationOf<T extends GroupedTab>(
   return orderedIds.map((id) => byId.get(id)!);
 }
 
-/** Push a tab that landed inside a group it cannot join back out of the run. */
 function slideOutOfGroup<T extends GroupedTab>(
   tabs: T[],
   ordered: T[],
@@ -539,7 +507,6 @@ function slideOutOfGroup<T extends GroupedTab>(
   return next;
 }
 
-/** Reorder tabs, joining a drop in the middle of a group and leaving when dragged out. */
 export function applyGroupedReorder<T extends GroupedTab>(
   tabs: T[],
   orderedIds: string[],
@@ -560,8 +527,6 @@ export function applyGroupedReorder<T extends GroupedTab>(
 
   let groupId = moved.groupId;
   if (prevGroup && prevGroup === nextGroup) {
-    // A drop inside a run joins it, unless the group belongs to another
-    // project — then the tab slides past the group instead of splitting it.
     if (!canJoinTabGroup(tabs, movedId, prevGroup, projectOf)) {
       return slideOutOfGroup(tabs, ordered, movedIndex, prevGroup);
     }
@@ -570,7 +535,6 @@ export function applyGroupedReorder<T extends GroupedTab>(
     groupId &&
     (prev?.groupId === groupId || next?.groupId === groupId)
   ) {
-    // Keep membership when sliding along the edge of the same group.
   } else {
     groupId = undefined;
   }
@@ -669,7 +633,6 @@ export function removeTabFromGroup<T extends GroupedTab>(
   );
 }
 
-/** New tab inherits the active tab's group and sits beside it. */
 export function insertTabBesideActive<T extends GroupedTab>(
   tabs: T[],
   tab: T,
@@ -718,7 +681,6 @@ export function saveCollapsedTabGroups(collapsed: Set<string>): void {
   try {
     localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
   } catch {
-    /* ignore quota errors */
   }
 }
 

@@ -1,9 +1,3 @@
-// Editable Design Canvas work surface: toolbar, viewport with frames,
-// selection/gesture handling, inspector, comments, export dialog, assets,
-// layers panel, inline text editing and toasts. All writes go through
-// `runCanvasWrite`; gestures paint through refs and the gesture layer so
-// pointer moves never commit React state.
-
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   useCallback,
@@ -211,7 +205,6 @@ import { useCanvasTextEditing } from "./useCanvasTextEditing";
 let memoryClipboardText = "";
 let memoryClipboardHtml = "";
 
-/** Platform-formatted shortcut key label for a canvas action, for menus. */
 function menuKeys(action: string): string | undefined {
   const keys = CANVAS_SHORTCUTS.find((entry) => entry.action === action)?.keys;
   return keys ? formatShortcutKeys(keys) : undefined;
@@ -223,17 +216,11 @@ interface CanvasWorkEditorProps {
   readOnly?: boolean;
   onError?: (message: string) => void;
   className?: string;
-  /** Session whose composer draft receives "Ask agent" comment prompts. */
   askAgentSessionId?: string | null;
-  /** Custom handler for "Ask agent"; defaults to draft seeding or clipboard. */
   onAskAgentPrompt?: (prompt: string) => void;
-  /** Receives a handler that opens the export dialog, or null on unmount. */
   registerExport?: (handler: (() => void) | null) => void;
-  /** Switches the page shown by the work view. */
   onSelectPage?: (pageId: string) => void;
-  /** Sets or clears the work's library cover from the frame context menu. */
   onSetCover?: (frameId: string | null) => void;
-  /** Leaves the work view for the canvas library (⌘⇧D). */
   onOpenLibrary?: () => void;
 }
 
@@ -243,7 +230,6 @@ interface CanvasContextMenuState {
   target: "layer" | "frame" | "canvas";
   frameId?: string;
   layerId?: string | null;
-  /** Every layer under the pointer, deepest first (the "Select layer…" rows). */
   layersAt?: string[];
   world?: { x: number; y: number };
 }
@@ -313,7 +299,6 @@ function layerIsFlex(layer: DesignLayer | undefined): boolean {
   return (parseInlineStyle(layer.attributes?.style).display ?? "").includes("flex");
 }
 
-/** Created layer roots in document order, given every node id the edit created. */
 function createdRootsInOrder(
   tree: DesignLayerTree,
   createdIds: readonly string[],
@@ -384,8 +369,6 @@ export function CanvasWorkEditor({
     setSelectionState(next);
   }, []);
 
-  // Selection chips for the linked chat: the next turn carries these trusted
-  // ids, and `canvas_read_selection` reads the same record.
   useEffect(() => {
     const sessionId = askAgentSessionIdRef.current;
     if (!sessionId) return;
@@ -453,8 +436,6 @@ export function CanvasWorkEditor({
     },
     [],
   );
-  // The inspector column is part of the editor surface (shown unless the
-  // viewer closes it or hides the UI), matching the work view layout.
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [uiHidden, setUiHidden] = useState(false);
   const uiHiddenRef = useRef(false);
@@ -514,8 +495,6 @@ export function CanvasWorkEditor({
   );
 
   const onFrameRendered = useCallback(() => {
-    // Layer overlay boxes and comment pin anchors are measured from the
-    // rendered DOM; skip the extra render when neither is needed.
     if (
       selectionRef.current.layerIds.length === 0 &&
       pageRef.current.comments.length === 0
@@ -554,7 +533,6 @@ export function CanvasWorkEditor({
     [reportError],
   );
 
-  // Imperative gesture overlay root.
   useEffect(() => {
     const root = gestureLayerDomRef.current;
     if (!root) return;
@@ -568,7 +546,6 @@ export function CanvasWorkEditor({
     };
   }, []);
 
-  // Reset local editing state when the work or page changes.
   useEffect(() => {
     historyRef.current = createCanvasHistory();
     bumpHistory();
@@ -589,13 +566,11 @@ export function CanvasWorkEditor({
     setExportBusy(null);
   }, [work.id, page.id, bumpHistory, setSelection, setTool]);
 
-  // Keep the selection valid as frames/layers are added or removed.
   useEffect(() => {
     const pruned = pruneSelection(selectionRef.current, page);
     if (!sameSelection(pruned, selectionRef.current)) setSelection(pruned);
   }, [page, setSelection]);
 
-  // Track the Alt key so the overlay can show distance lines while it is held.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Alt") setAltHeld(true);
@@ -614,7 +589,6 @@ export function CanvasWorkEditor({
     };
   }, []);
 
-  // Drop comment UI state that points at deleted threads or frames.
   useEffect(() => {
     if (activeThreadId && !page.comments.some((thread) => thread.id === activeThreadId)) {
       setActiveThreadId(null);
@@ -627,7 +601,6 @@ export function CanvasWorkEditor({
     }
   }, [page.frames, commentDraft]);
 
-  // Load the curated font catalog once (falls back to the bundled list).
   useEffect(() => {
     let cancelled = false;
     void canvasFontCatalog()
@@ -641,19 +614,13 @@ export function CanvasWorkEditor({
     };
   }, []);
 
-  // Register uploaded WOFF2 fonts for the work.
   useEffect(() => {
     try {
       ensureDocumentFontFaces(workFontFaceCss(work, (assetId) => canvasAssetUrl(assetId)));
     } catch {
-      // Font registration is best effort (no document in some test contexts).
     }
   }, [work.assets]);
 
-  // Measure selected layer boxes in world coordinates for the overlay, plus
-  // the hovered layer and the single selection's parent (used by the Alt
-  // distance lines and the inspector constraints). Flex containers also get
-  // their padding and gap handle positions here, from the rendered DOM.
   useEffect(() => {
     const activeFrameId = selection.activeFrameId;
     const hasSelection = selection.layerIds.length > 0;
@@ -702,8 +669,10 @@ export function CanvasWorkEditor({
         width: elRect.width / camera.zoom,
         height: elRect.height / camera.zoom,
       };
-      // The bounding rect of a rotated element is its axis-aligned box; draw
-      // the overlay around the real layout box so it rotates with the layer.
+      // EXTERNAL(Browser DOM): In the browser DOM, `getBoundingClientRect()` returns the
+      // axis-aligned bounding box for CSS-rotated elements rather than their unrotated layout
+      // dimensions, so selection overlays must compute from `offsetWidth`/`offsetHeight`
+      // centered on the rect.
       if (rotation !== 0 && layoutWidth > 0 && layoutHeight > 0) {
         const centerX = (elRect.left + elRect.right) / 2;
         const centerY = (elRect.top + elRect.bottom) / 2;
@@ -755,7 +724,6 @@ export function CanvasWorkEditor({
       setOverlayRects(rects);
     }
 
-    // Flex padding and gap handles of the selected flex container.
     let nextSpacing: OverlaySpacingHandle[] = [];
     const singleId = selection.layerIds.length === 1 ? selection.layerIds[0] : null;
     const singleRect = singleId
@@ -840,7 +808,6 @@ export function CanvasWorkEditor({
     }
   }, [selection, hoveredLayerId, renderTick, page, cameraRef, cameraController.camera.zoom]);
 
-  // Measure frame-local boxes of layers that anchor comment pins.
   useEffect(() => {
     const threads = page.comments;
     if (threads.length === 0) {
@@ -994,13 +961,11 @@ export function CanvasWorkEditor({
         await invoke("copy_text_to_clipboard", { text });
         return;
       } catch {
-        // Fall through to the web clipboard below.
       }
     }
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      // Clipboard permission denied; the in-memory copy still works.
     }
   }, []);
 
@@ -1019,7 +984,6 @@ export function CanvasWorkEditor({
           return;
         }
       } catch {
-        // Fall back to plain text when the rich clipboard is unavailable.
       }
     }
     await writeClipboardText(text);
@@ -1032,7 +996,6 @@ export function CanvasWorkEditor({
           const text = await navigator.clipboard.readText();
           if (text) return text;
         } catch {
-          // Fall through to the in-memory clipboard.
         }
         return memoryClipboardText;
       },
@@ -1048,7 +1011,6 @@ export function CanvasWorkEditor({
             }
           }
         } catch {
-          // Fall through to the in-memory clipboard.
         }
         return memoryClipboardHtml;
       },
@@ -1066,7 +1028,6 @@ export function CanvasWorkEditor({
             }
           }
         } catch {
-          // Clipboard read denied or unsupported; fall back to text.
         }
         return null;
       },
@@ -1147,7 +1108,6 @@ export function CanvasWorkEditor({
     onCommit: commitText,
   });
 
-  // Bring a frame an agent starts writing to into view when it is off screen.
   useCanvasAgentReveal({
     root: viewportRef,
     workId: work.id,
@@ -1491,8 +1451,6 @@ export function CanvasWorkEditor({
       if (!layer || layer.type !== "element") return;
       const existing = layer.attributes?.["data-name"]?.trim() ?? "";
       const next = name.trim();
-      // An untouched default label is not a custom name: skip the write so
-      // pressing Enter without editing does not pin `data-name` to the tag.
       if (next === existing) return;
       if (!existing && next === layerLabel(layer)) return;
       const action = buildLayerAttributeAction(frame, layerId, {
@@ -1697,7 +1655,6 @@ export function CanvasWorkEditor({
     try {
       viewportRef.current?.focus({ preventScroll: true });
     } catch {
-      // ignore
     }
   }, []);
 
@@ -1726,7 +1683,6 @@ export function CanvasWorkEditor({
     try {
       viewportRef.current?.focus({ preventScroll: true });
     } catch {
-      // ignore
     }
   }, []);
 
@@ -1755,10 +1711,6 @@ export function CanvasWorkEditor({
     },
     [cameraController],
   );
-
-  // -------------------------------------------------------------------------
-  // Comments
-  // -------------------------------------------------------------------------
 
   const showHiddenComments = useCallback(() => {
     if (!commentsHiddenRef.current) return;
@@ -1879,7 +1831,6 @@ export function CanvasWorkEditor({
       void runCommentOperation(buildResolveCommentOperation(threadId, resolved)).then(
         (saved) => {
           if (!saved || !resolved) return;
-          // Resolving offers an Undo for 8 seconds.
           pushCanvasToast("Comment resolved", "info", {
             durationMs: 8000,
             action: {
@@ -1986,10 +1937,6 @@ export function CanvasWorkEditor({
     [writeClipboardText],
   );
 
-  // -------------------------------------------------------------------------
-  // Inspector
-  // -------------------------------------------------------------------------
-
   const onApplyStyles = useCallback(
     (changesByLayer: Map<string, Record<string, string | null>>, label: string) => {
       const frame = findFrame(pageRef.current, selectionRef.current.activeFrameId);
@@ -2042,10 +1989,6 @@ export function CanvasWorkEditor({
   const onAddFont = useCallback(() => {
     fontInputRef.current?.click();
   }, []);
-
-  // -------------------------------------------------------------------------
-  // Export
-  // -------------------------------------------------------------------------
 
   const exportTarget = useMemo(() => {
     const active = findFrame(page, selection.activeFrameId);
@@ -2279,10 +2222,6 @@ export function CanvasWorkEditor({
     [readOnly, reportError],
   );
 
-  // -------------------------------------------------------------------------
-  // Assets and fonts
-  // -------------------------------------------------------------------------
-
   const insertImageFile = useCallback(
     async (file: File, dropWorld?: { x: number; y: number }) => {
       if (readOnly) return;
@@ -2474,7 +2413,6 @@ export function CanvasWorkEditor({
     [insertFontFile],
   );
 
-  // Image paste and drag/drop on the editor root.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -2524,10 +2462,6 @@ export function CanvasWorkEditor({
       root.removeEventListener("drop", onDrop);
     };
   }, [cameraRef]);
-
-  // -------------------------------------------------------------------------
-  // Gestures and shortcuts
-  // -------------------------------------------------------------------------
 
   commandHooksRef.current = {
     zoomSelection: () => {
@@ -2665,7 +2599,6 @@ export function CanvasWorkEditor({
   };
   const handlers = useCanvasGestures({ viewportRef, callbacks: gestureCallbacks });
 
-  // Keyboard shortcuts, scoped to the editor and disabled in editable targets.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const root = rootRef.current;
@@ -2695,7 +2628,6 @@ export function CanvasWorkEditor({
       }
       event.preventDefault();
       if (match.action === "opacity" && match.opacity !== undefined) {
-        // Two digits pressed within 600 ms set an exact opacity value.
         const digit = match.opacity === 1 ? 0 : Math.round(match.opacity * 10);
         const now = Date.now();
         const pending = opacityDigitRef.current;
@@ -2781,7 +2713,6 @@ export function CanvasWorkEditor({
     try {
       viewportRef.current?.focus({ preventScroll: true });
     } catch {
-      // ignore
     }
   }, []);
 
@@ -2822,7 +2753,6 @@ export function CanvasWorkEditor({
               let node: Element | null = start;
               while (node) {
                 const rawId = node.getAttribute?.("data-vc-layer");
-                // Inner shapes of an inline SVG resolve to the SVG layer itself.
                 const id = rawId
                   ? resolveSelectionLayerId(frame.layers, rawId)
                   : null;
@@ -2844,7 +2774,6 @@ export function CanvasWorkEditor({
                 }
               }
             } catch {
-              // elementsFromPoint is unavailable in some test environments.
             }
           }
         }

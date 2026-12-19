@@ -7,6 +7,15 @@ type Options = {
   reload?: () => void;
 };
 
+// EXTERNAL(ResizeObserver): Browsers surface benign ResizeObserver loop notifications as window
+// error events when a callback resizes an observed element and follow-up work defers to the
+// next frame.
+export function isResizeObserverLoopError(message: string): boolean {
+  return /^(?:ResizeObserver loop completed with undelivered notifications\.|ResizeObserver loop limit exceeded)$/.test(
+    message.trim(),
+  );
+}
+
 function errorDetail(error: unknown): string {
   return error instanceof Error
     ? `${error.message}\n${error.stack ?? ""}`

@@ -27,7 +27,6 @@ describe("isPdf", () => {
     expect(isPdf(text("hello"))).toBe(false);
     expect(isPdf(text("%PDF"))).toBe(false);
     expect(isPdf(bytes())).toBe(false);
-    // A header further in does not make the file a PDF for routing purposes.
     expect(isPdf(text("%%EOF\n%PDF-1.7"))).toBe(false);
   });
 });

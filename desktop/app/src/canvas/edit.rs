@@ -1,11 +1,3 @@
-//! Layer edit operations for Design Canvas.
-//!
-//! A batch of edits applies atomically to a cloned frame: any failing
-//! operation aborts the whole batch, naming the failing operation index. Each
-//! successful batch bumps the frame revision, records a receipt keyed by
-//! `mutationId` (so retries return the original result) and produces an
-//! applied delta for live subscribers.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -37,8 +29,6 @@ pub struct CanvasEditLayersInput {
     pub operations: Vec<DesignLayerEdit>,
 }
 
-/// One layer edit. Placement fields treat an omitted/`null` `parentId` as the
-/// frame root; `beforeId` inserts before that sibling, else appends.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum DesignLayerEdit {
@@ -48,7 +38,6 @@ pub enum DesignLayerEdit {
     },
     SetStyles {
         layer_id: String,
-        /// Property -> value; `null` or an empty value removes the property.
         styles: BTreeMap<String, Option<String>>,
     },
     SetFrameStyles {
@@ -56,7 +45,6 @@ pub enum DesignLayerEdit {
     },
     SetAttributes {
         layer_id: String,
-        /// Attribute -> value; `null` removes the attribute.
         attributes: BTreeMap<String, Option<String>>,
     },
     InsertHtml {
@@ -100,8 +88,6 @@ pub enum DesignLayerEdit {
     },
 }
 
-/// Applied change for subscribers. Style edits are full `set_attributes`
-/// snapshots so applying a delta never needs to re-parse CSS.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum CanvasLayerDelta {
@@ -147,8 +133,6 @@ pub struct CanvasEditOutcome {
     pub revision: u64,
 }
 
-/// Stable fingerprint of a batch, used to reject a reused `mutationId` with
-/// different edits. FNV-1a over the frame id and serialized operations.
 pub fn input_fingerprint(input: &CanvasEditLayersInput) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
@@ -180,7 +164,6 @@ pub fn op_name(operation: &DesignLayerEdit) -> &'static str {
     }
 }
 
-/// Applies `input.operations` to `frame` atomically.
 pub fn apply_layer_edits(
     frame: &mut DesignFrame,
     input: &CanvasEditLayersInput,
@@ -363,9 +346,6 @@ impl Editor {
         }
     }
 
-    /// Whether `layer_id` is an inline `<span>` inside a text block: its parent
-    /// lays its children out as text flow, so the span is a styled text range
-    /// and may carry typography only (no class, background, padding or layout).
     fn is_inline_span(&self, layer_id: &str) -> bool {
         let Ok(DesignLayer::Element { tag, .. }) = self.node(layer_id) else {
             return false;
@@ -391,7 +371,6 @@ impl Editor {
         )
     }
 
-    /// Whether the layer new children are inserted into lays out as text flow.
     fn parent_is_text_flow(&self, parent_id: Option<&str>) -> bool {
         let Some(parent_id) = parent_id else {
             return false;
@@ -583,10 +562,6 @@ impl Editor {
         Ok(inserted)
     }
 
-    /// Inserts a pre-built layer tree (clipboard paste, rich-text runs, undo
-    /// re-inserts). Client-provided ids are kept when they are valid and not
-    /// already used, so callers (and undo stacks) can address the inserted
-    /// layers by the ids they sent; colliding or invalid ids get fresh ones.
     fn insert_layers_preserving_ids(
         &mut self,
         parent_id: Option<&str>,
@@ -966,9 +941,6 @@ impl Editor {
     }
 }
 
-/// Restricts spans that end up inline inside a text block: only a typography
-/// style is kept, everything else is dropped and reported. `parent_text_flow`
-/// says whether the insertion parent lays its children out as text flow.
 fn restrict_inline_spans(
     tree: &mut DesignLayerTree,
     parent_text_flow: bool,
@@ -1078,7 +1050,6 @@ fn merge_declarations(
     Ok(style)
 }
 
-/// Rewrites scoped SVG ids (`vc.<layerId>.<id>`) for duplicated subtrees.
 fn rewrite_scoped_ids(value: &str, id_map: &BTreeMap<String, String>) -> String {
     let mut output = value.to_string();
     for (old, new) in id_map {
@@ -1187,7 +1158,6 @@ mod tests {
         ));
         assert_eq!(frame.last_layer_edit.as_ref().unwrap().mutation_id, "m1");
 
-        // Removing a style property and clearing text are both allowed.
         let mut second = input(vec![
             DesignLayerEdit::SetStyles {
                 layer_id: "l1".into(),
@@ -1276,7 +1246,6 @@ mod tests {
     #[test]
     fn insert_html_assigns_fresh_ids_and_inserts_at_position() {
         let mut frame = frame_with_html(r#"<div><p>One</p><p>Two</p></div>"#);
-        // l1 div, l2 p, l3 text One, l4 p, l5 text Two
         let outcome = apply_layer_edits(
             &mut frame,
             &input(vec![DesignLayerEdit::InsertHtml {
@@ -1580,8 +1549,6 @@ mod tests {
         let mut frame = frame_with_html(
             r#"<p>Hello <span style="color: #ff0000">red</span> world</p><div style="display:flex"><span style="background: #eeeeee; padding: 4px">Chip</span></div>"#,
         );
-        // l1 p, l2 text "Hello", l3 span, l4 text "red", l5 text "world",
-        // l6 flex div, l7 span, l8 text "Chip".
         let mut batch = input(vec![DesignLayerEdit::SetStyles {
             layer_id: "l3".into(),
             styles: BTreeMap::from([
@@ -1606,7 +1573,6 @@ mod tests {
             .iter()
             .any(|entry| entry.contains("padding") && entry.contains("typography only")));
 
-        // The flex chip span is its own box layer and keeps box styles.
         let mut batch = input(vec![DesignLayerEdit::SetStyles {
             layer_id: "l7".into(),
             styles: BTreeMap::from([("border-radius".into(), Some("999px".into()))]),
@@ -1619,7 +1585,6 @@ mod tests {
         assert!(style.contains("border-radius: 999px"), "{style}");
         assert!(outcome.dropped.is_empty(), "{:?}", outcome.dropped);
 
-        // set_attributes drops classes and non-typography declarations on it.
         let mut batch = input(vec![DesignLayerEdit::SetAttributes {
             layer_id: "l3".into(),
             attributes: BTreeMap::from([
@@ -1644,8 +1609,6 @@ mod tests {
             .iter()
             .any(|entry| entry.contains("background") && entry.contains("typography only")));
 
-        // insert_html into a text block restricts the inline span; into a flex
-        // row the span is a box of its own and keeps its look.
         let mut batch = input(vec![
             DesignLayerEdit::InsertHtml {
                 parent_id: Some("l1".into()),
@@ -1680,7 +1643,6 @@ mod tests {
             .iter()
             .any(|entry| entry.contains("background") && entry.contains("typography only")));
 
-        // insert_layers follows the same rule for the destination parent.
         let tree = DesignLayerTree {
             roots: vec!["s1".into()],
             nodes: vec![
@@ -1736,8 +1698,6 @@ mod tests {
         let mut frame = frame_with_html(
             r#"<p>Hello <strong>bold</strong> and <span style="color: #ff0000; font-style: italic">red</span></p>"#,
         );
-        // l1 = p, l2 = text "Hello ", l3 = strong, l4 = text "bold",
-        // l5 = text " and ", l6 = span, l7 = text "red".
         let (tag, _, children) = element(&frame, "l1");
         assert_eq!(tag, "p");
         assert_eq!(children, &["l2", "l3", "l5", "l6"]);
@@ -1750,7 +1710,6 @@ mod tests {
         assert!(span_style.contains("color: #ff0000"), "{span_style}");
         assert!(span_style.contains("font-style: italic"), "{span_style}");
 
-        // Editing the text inside a styled span keeps the span wrapper.
         let outcome = apply_layer_edits(
             &mut frame,
             &input(vec![DesignLayerEdit::SetText {
@@ -1771,8 +1730,6 @@ mod tests {
             |delta| matches!(delta, CanvasLayerDelta::SetText { layer_id, .. } if layer_id == "l7")
         ));
 
-        // Replacing a range with formatted runs inserts inline layers under the
-        // paragraph in order and reports the created ids.
         let mut insert = input(vec![DesignLayerEdit::InsertLayers {
             parent_id: Some("l1".into()),
             before_id: Some("l2".into()),
@@ -1794,8 +1751,6 @@ mod tests {
         }]);
         insert.mutation_id = "m2".into();
         let outcome = apply_layer_edits(&mut frame, &insert).unwrap();
-        // `insert_layers` keeps valid unused client ids, so callers can address
-        // the inserted layers (and undo them) by the ids they sent.
         assert_eq!(
             outcome.created_node_ids,
             vec!["r1".to_string(), "r2".to_string()]

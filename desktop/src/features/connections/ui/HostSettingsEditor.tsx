@@ -1,11 +1,3 @@
-// FILE: HostSettingsEditor.tsx
-// Purpose: Edit the settings a connected computer owns — its default provider and
-//          model, and whether it announces finished turns. These live on the host,
-//          so every desktop connected to it sees the same values, and the host
-//          applies them itself: a new session that names no provider takes these.
-// Layer: Connections UI
-// Exports: HostSettingsEditor
-
 import { useEffect, useMemo, useState } from "react";
 import { useHostSettings } from "../model/hostSettings";
 import {
@@ -23,7 +15,6 @@ import {
 const input =
   "w-full rounded-lg border border-content/15 bg-content/3 px-3 py-2 text-[13px] outline-none focus:border-content/35";
 
-/** A provider needs a model, so the model field states the `provider:model` shape. */
 function modelHint(provider: RemoteProvider | undefined): string {
   return provider
     ? `The model a new turn starts with, as ${provider}:<model>.`
@@ -36,9 +27,7 @@ export function HostSettingsEditor({
   catalog,
 }: {
   machine: RemoteMachine;
-  /** The handshake answer, so the editor can say what the host supports. */
   host?: HostDescriptor;
-  /** The host's model catalog, when it has been read. */
   catalog?: HostModelCatalog;
 }) {
   const { settings, error, loading, save } = useHostSettings(machine.id);
@@ -46,7 +35,6 @@ export function HostSettingsEditor({
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
 
-  // The saved document is the starting point; edits stay local until saved.
   useEffect(() => {
     setDraft({
       defaultProvider: settings.defaultProvider ?? "",
@@ -102,7 +90,6 @@ export function HostSettingsEditor({
       await save(values);
       setStatus("Saved on this computer.");
     } catch {
-      // The hook keeps the host's message; nothing is claimed as saved.
       setStatus("");
     } finally {
       setSaving(false);

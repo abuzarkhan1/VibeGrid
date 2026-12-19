@@ -339,8 +339,6 @@ test("cache filesystem errors are surfaced without downloading", async (t) => {
   f.assertDelays([]);
 });
 
-// HTTPS uses Node's HTTP response streams. Exercise those real streams over
-// loopback, injecting only the connection so tests need no TLS keys or internet.
 async function nativeTransport(t, handler) {
   const server = createServer(handler);
   await new Promise((resolve, reject) => {
@@ -436,7 +434,6 @@ for (const phase of ["headers", "body"]) {
       const operation =
         phase === "body" ? (await headers).arrayBuffer() : headers;
       const rejected = assert.rejects(operation, (error) => {
-        // Aborting the request may surface as a reset on its response stream.
         assert.match(error.code, /^(ABORT_ERR|ECONNRESET)$/);
         return true;
       });

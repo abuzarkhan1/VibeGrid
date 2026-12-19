@@ -47,12 +47,10 @@ export function updateHookSettings(patch: Partial<HookSettings>) {
   try {
     localStorage.setItem(HOOK_SETTINGS_STORAGE_KEY, JSON.stringify(next));
   } catch {
-    // Storage may be unavailable in isolated tests; runtime state still updates.
   }
   apply(next);
 }
 
-/** Replace the app-level hook list while keeping the master toggles. */
 export function replaceAppHooks(hooks: HookDefinition[]) {
   updateHookSettings({ hooks });
 }
@@ -72,7 +70,6 @@ export function useHookSettings(): HookSettings {
   );
 }
 
-/** Re-read localStorage, e.g. after a storage event from another window. */
 export function reloadHookSettings() {
   apply(loadHookSettings());
 }

@@ -43,7 +43,6 @@ function Fixture() {
       streaming: state.streaming,
     },
   ];
-  // Like App: inactive workspace tabs stay mounted under display: none.
   return (
     <div className={hidden ? "hidden" : "flex h-full flex-col"}>
       <AgentTranscript blocks={blocks} busy={state.busy} visible={!hidden} />

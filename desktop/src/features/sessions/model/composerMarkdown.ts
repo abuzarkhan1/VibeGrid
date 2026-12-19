@@ -1,10 +1,3 @@
-// FILE: composerMarkdown.ts
-// Purpose: Splits a composer draft into markdown-styled runs for the highlight
-//          layer that sits under the transparent textarea. Every part keeps
-//          its exact source characters so the overlay stays in lockstep with
-//          the textarea's caret, selection and wrapping.
-// Layer: Sessions model (pure text parsing)
-
 export type ComposerMarkdownKind =
   | "plain"
   | "heading-marker"
@@ -33,7 +26,6 @@ export type ComposerMarkdownPart = {
   kind: ComposerMarkdownKind;
 };
 
-/** CSS class applied to each non-plain part in the highlight layer. */
 export const COMPOSER_MARKDOWN_CLASSES: Record<
   Exclude<ComposerMarkdownKind, "plain">,
   string
@@ -60,11 +52,6 @@ export const COMPOSER_MARKDOWN_CLASSES: Record<
   hr: "composer-md-hr",
 };
 
-/**
- * Skill, mention and MCP tokens only make sense in prose runs. Code, fenced
- * lines, quotes and URLs stay literal, matching the previous behaviour where
- * blockquotes never resolved `@file` or `/skill` tokens.
- */
 export function composerMarkdownAllowsTokens(
   kind: ComposerMarkdownKind,
 ): boolean {
@@ -81,18 +68,11 @@ export function composerMarkdownAllowsTokens(
 type Push = (text: string, kind: ComposerMarkdownKind) => void;
 
 const MAX_INLINE_DEPTH = 4;
-/** Very long drafts skip styling so typing and pasting stay instant. */
 const MAX_STYLED_CHARS = 50_000;
-/** One enormous line skips inline scanning to avoid repeated delimiter scans. */
 const MAX_INLINE_CHARS = 4_000;
 const ESCAPABLE = /[\\`*_{}\[\]()#+\-.!~>|]/;
 const WORD_CHAR = /[A-Za-z0-9]/;
 
-/**
- * Tokenizes one composer draft into styled runs. Concatenating every part's
- * `text` reproduces the input exactly, so the overlay never drifts from the
- * textarea underneath.
- */
 export function composerMarkdownParts(text: string): ComposerMarkdownPart[] {
   const parts: ComposerMarkdownPart[] = [];
   if (!text) return parts;
@@ -174,7 +154,6 @@ export function composerMarkdownParts(text: string): ComposerMarkdownPart[] {
       push(quote[1]!, "plain");
       push(quote[2]!, "quote-marker");
       push(quote[3]!, "plain");
-      // Quoted excerpts stay literal: no nested markdown, mentions or skills.
       push(quote[4]!, "quote");
       if (newline) push("\n", "plain");
       continue;

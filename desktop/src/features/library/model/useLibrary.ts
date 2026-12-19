@@ -16,9 +16,6 @@ type LibrarySearchState = {
 const errorMessage = (cause: unknown, fallback: string) =>
   cause instanceof Error ? cause.message : typeof cause === "string" ? cause : fallback;
 
-// Project-scoped Library state over the `library_*` host commands. A cwd switch
-// bumps a generation guard so a slow reply for the previous project can never
-// surface in the new one; listing refreshes coalesce into a single follow-up.
 export function useLibrary(cwd: string | null, enabled: boolean, query = "") {
   const [entriesByDir, setEntriesByDir] = useState<ReadonlyMap<string, readonly LibraryEntry[]>>(
     new Map(),
@@ -43,8 +40,6 @@ export function useLibrary(cwd: string | null, enabled: boolean, query = "") {
     return next;
   };
 
-  // Mutations push silently. A refused retry (backoff) and a failed push both
-  // land in the status record, so the footer shows them without an error toast.
   const autoPush = (project: string) => {
     void (async () => {
       await invoke("library_push", { cwd: project }).catch(() => undefined);
@@ -71,8 +66,6 @@ export function useLibrary(cwd: string | null, enabled: boolean, query = "") {
     }
   };
 
-  // Refresh in place: keep each cached listing until its fresh one lands so
-  // expanded subfolders never flash empty.
   const load = () => {
     const project = cwdRef.current;
     if (!available() || project === null) return;
@@ -135,8 +128,6 @@ export function useLibrary(cwd: string | null, enabled: boolean, query = "") {
           invoke<LibraryEntry[]>("library_list", { cwd: project, relative: null }),
           invoke<LibraryStatus>("library_status", { cwd: project }),
         ]);
-        // Eagerly list root directories so the seeded-expanded Artifacts folder
-        // renders its contents on first open instead of an empty expander.
         const rootDirs = listed.filter((entry) => entry.kind === "directory");
         const childListings = await Promise.all(
           rootDirs.map((entry) =>
@@ -215,8 +206,6 @@ export function useLibrary(cwd: string | null, enabled: boolean, query = "") {
 
     return () => {
       if (activeSearchId.current === searchId) activeSearchId.current = null;
-      // Cancel even after completion: the host may still be finishing cleanup,
-      // and the request id makes a repeated cancellation harmless.
       void invoke("library_cancel_search", { cwd: project, searchId }).catch(() => undefined);
     };
   }, [cwd, enabled, searchQuery, searchRevision]);

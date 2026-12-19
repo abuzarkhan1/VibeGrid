@@ -63,7 +63,6 @@ function write(value: Record<string, StoredProjectChatBackground>) {
   try {
     localStorage.setItem(KEY, JSON.stringify(value));
   } catch {
-    // private mode / quota
   }
 }
 

@@ -1,8 +1,3 @@
-// Pages list above the layer tree: pages with their icons, page colors and
-// dividers in one ordered run. Pages support selection, inline rename
-// (double-click / F2), icon picking, drag and Alt+Arrow reordering, a
-// context menu (Rename, Add divider, Delete page) and a resizable height.
-
 import {
   useEffect,
   useMemo,

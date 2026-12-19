@@ -65,7 +65,6 @@ import {
   sessionCheckpointStatus,
 } from "../../sessions/model/checkpoint";
 
-/** Locate the attached projects' folders, then the session's files. */
 function locateAs(
   files: (GitFileLocation | null)[],
   attached: (GitFileLocation | null)[] = [],
@@ -75,7 +74,6 @@ function locateAs(
 
 let container: HTMLDivElement;
 let root: Root;
-// The view caches each session's projects, so every test is its own session.
 let sessionCount = 0;
 let session = "mono";
 

@@ -469,8 +469,9 @@ export function nudgeOpenEditors(event: HarnessEvent, cwd: string) {
     .map((path) => resolveWorkspacePath(path, cwd) ?? path)
     .filter((path, index, paths) => paths.indexOf(path) === index);
   if (completed) {
-    // A successful edit is authoritative. Reload it even if a startup race or
-    // coarse filesystem timestamp makes the mtime appear unchanged.
+    // EXTERNAL(POSIX / Filesystem): Coarse filesystem mtime granularity can leave timestamps
+    // unchanged across rapid edits, causing mtime-based file watchers to miss updates without
+    // explicit invalidation.
     invalidateWatchedFiles(resolved.length > 0 ? resolved : undefined);
   } else if (resolved.length > 0) {
     nudgeWatchedFiles(resolved);

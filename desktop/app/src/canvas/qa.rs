@@ -1,14 +1,3 @@
-//! Automated Design QA over measured frame layers.
-//!
-//! The renderer measures the off-screen frame (layout boxes and computed
-//! styles) and sends a [`QaFrame`] snapshot; this module runs deterministic
-//! checks that need no browser: WCAG text contrast, layers overflowing the
-//! frame or clipping their content, interactive target size and focusable
-//! accessible names. Optional `axe-core` violations collected by the renderer
-//! are merged in as `axe:<rule>` issues.
-//!
-//! The module is pure so it can be unit-tested with `cargo test`.
-
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
@@ -17,7 +6,6 @@ pub const MAX_QA_LAYERS: usize = 500;
 pub const MAX_QA_ISSUES: usize = 100;
 pub const MAX_QA_AXE_VIOLATIONS: usize = 50;
 
-/// WCAG 2.5.8 minimum target size in CSS pixels.
 pub const MIN_TAP_TARGET: f64 = 24.0;
 pub const CONTRAST_NORMAL: f32 = 4.5;
 pub const CONTRAST_LARGE: f32 = 3.0;
@@ -50,7 +38,6 @@ impl Default for QaBox {
     }
 }
 
-/// One rendered layer as measured in the off-screen frame.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QaLayer {
@@ -74,13 +61,10 @@ pub struct QaLayer {
     pub disabled: bool,
     #[serde(default)]
     pub tab_index: Option<i32>,
-    /// True when the element clips content that overflows its box.
     #[serde(default)]
     pub clipped: bool,
     #[serde(default)]
     pub rect: QaBox,
-    /// Computed styles the checks read (`color`, `background-color`,
-    /// `font-size`, `font-weight`, `opacity`, `visibility`, `display`).
     #[serde(default)]
     pub styles: BTreeMap<String, String>,
 }
@@ -112,7 +96,6 @@ pub struct QaFrame {
 #[serde(rename_all = "camelCase")]
 pub struct QaIssue {
     pub rule: String,
-    /// `error` or `warning`.
     pub severity: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer_id: Option<String>,
@@ -129,10 +112,6 @@ impl QaIssue {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Color parsing and contrast
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Rgba {
@@ -201,9 +180,6 @@ fn parse_function_args(body: &str) -> Option<(Vec<&str>, Option<&str>)> {
     Some((parts, alpha))
 }
 
-/// Parses the CSS color forms the renderer reports (`#hex`, `rgb()`,
-/// `rgba()`, a few named colors). Returns `None` for values the checks cannot
-/// evaluate (for example `currentColor` or gradients).
 pub fn parse_css_color(raw: &str) -> Option<[f32; 4]> {
     let value = raw.trim().to_ascii_lowercase();
     if value.is_empty() {
@@ -297,7 +273,6 @@ fn relative_luminance(color: Rgba) -> f32 {
     0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
 }
 
-/// WCAG contrast ratio between two opaque colors (1.0–21.0).
 pub(crate) fn contrast_ratio(foreground: Rgba, background: Rgba) -> f32 {
     let lighter = relative_luminance(foreground).max(relative_luminance(background));
     let darker = relative_luminance(foreground).min(relative_luminance(background));
@@ -326,8 +301,6 @@ fn is_hidden(layer: &QaLayer) -> bool {
         || layer_opacity(layer) <= 0.01
 }
 
-/// Effective background behind `layer`: the frame starts white and every
-/// ancestor's `background-color` (and the layer's own) is composited inward.
 fn effective_background(layer: &QaLayer, index: &HashMap<&str, &QaLayer>) -> Rgba {
     let mut chain: Vec<&QaLayer> = Vec::new();
     let mut cursor = Some(layer);
@@ -427,8 +400,6 @@ fn format_px(value: f64) -> String {
     }
 }
 
-/// Runs every check over a frame snapshot and returns the issues found, at
-/// most [`MAX_QA_ISSUES`] (errors first, then warnings, discovery order).
 pub fn analyze(frame: &QaFrame) -> Vec<QaIssue> {
     let mut issues: Vec<QaIssue> = Vec::new();
     let layers: &[QaLayer] = if frame.layers.len() > MAX_QA_LAYERS {
@@ -457,7 +428,6 @@ pub fn analyze(frame: &QaFrame) -> Vec<QaIssue> {
             .to_ascii_lowercase();
         let interactive = interactive_tag(&tag) || interactive_role(&role);
 
-        // Contrast: text-bearing layers with a parseable color.
         if has_text(layer.text.as_deref().unwrap_or("")) {
             if let Some(foreground) = parse_css_color(style(layer, "color")) {
                 let background = effective_background(layer, &index);
@@ -497,7 +467,6 @@ pub fn analyze(frame: &QaFrame) -> Vec<QaIssue> {
             }
         }
 
-        // Overflow: the layer box leaves the frame bounds.
         let right = layer.rect.x + layer.rect.width;
         let bottom = layer.rect.y + layer.rect.height;
         let mut overflow: Vec<String> = Vec::new();
@@ -598,7 +567,6 @@ pub fn analyze(frame: &QaFrame) -> Vec<QaIssue> {
         ));
     }
 
-    // Errors first, discovery order within each severity.
     let mut ordered: Vec<QaIssue> = Vec::with_capacity(issues.len());
     for severity in ["error", "warning"] {
         for issue in &issues {
@@ -611,7 +579,6 @@ pub fn analyze(frame: &QaFrame) -> Vec<QaIssue> {
     ordered
 }
 
-/// Counts `(errors, warnings)` in an issue list.
 pub fn counts(issues: &[QaIssue]) -> (usize, usize) {
     let errors = issues
         .iter()
@@ -620,8 +587,6 @@ pub fn counts(issues: &[QaIssue]) -> (usize, usize) {
     (errors, issues.len() - errors)
 }
 
-/// Strict-mode notice for a write result, or `None` when no error-level
-/// issues were found.
 pub fn strict_notice(issues: &[QaIssue]) -> Option<String> {
     let (errors, warnings) = counts(issues);
     if errors == 0 {
@@ -732,7 +697,6 @@ mod tests {
                 &[("color", "#112233"), ("font-size", "16px")],
             )
         };
-        // #777 on white is 4.48:1: fails normal text, passes large/bold 3:1.
         let large_ok = QaLayer {
             parent: Some("root".into()),
             text: Some("Large ok".into()),
@@ -778,7 +742,6 @@ mod tests {
 
     #[test]
     fn composites_translucent_backgrounds_through_ancestors() {
-        // White text over rgba(0,0,0,0.5) over white ≈ #808080: 3.95:1, fails.
         let root = styled(layer("root", "div"), &[("background-color", "#ffffff")]);
         let overlay = QaLayer {
             parent: Some("root".into()),
@@ -807,7 +770,6 @@ mod tests {
             contrast[0]
         );
 
-        // Opaque dark background makes the same text pass.
         let dark = styled(layer("overlay", "div"), &[("background-color", "#112233")]);
         let dark = QaLayer {
             parent: Some("root".into()),
@@ -938,7 +900,6 @@ mod tests {
         assert!(!rules.iter().any(|(_, id)| *id == Some("b3")));
         assert!(!rules.iter().any(|(_, id)| *id == Some("i1")));
         assert!(!rules.iter().any(|(_, id)| *id == Some("h1")));
-        // The unlabeled link is too small, lacks a name and uses a positive tabindex.
         let link_issues: Vec<&QaIssue> = issues
             .iter()
             .filter(|issue| issue.layer_id.as_deref() == Some("a1"))

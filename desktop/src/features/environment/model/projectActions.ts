@@ -1,9 +1,3 @@
-// FILE: projectActions.ts
-// Purpose: Saved runnable scripts per project — name, shell command, and an
-//          icon. Stored locally per project path; the environment panel lists,
-//          edits, and runs them in a dock terminal.
-// Layer: Environment panel (pure model)
-
 export const PROJECT_ACTION_ICONS = [
   "play",
   "test",
@@ -77,7 +71,6 @@ function writeStore(store: Record<string, ProjectAction[]>): void {
     if (Object.keys(store).length === 0) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
-    /* storage unavailable */
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
@@ -94,8 +87,6 @@ function subscribe(onChange: () => void): () => void {
 let cachedSnapshot: Record<string, ProjectAction[]> | null = null;
 const EMPTY_ACTIONS: readonly ProjectAction[] = [];
 
-// Writes from another window (or a test seeding localStorage) invalidate the
-// snapshot through the shared change event.
 if (typeof window !== "undefined") {
   window.addEventListener(CHANGE_EVENT, () => {
     cachedSnapshot = null;
@@ -107,20 +98,15 @@ function getSnapshot(): Record<string, ProjectAction[]> {
   return cachedSnapshot;
 }
 
-/** Local-project guard: scripts run in a local dock terminal only. */
 export function canRunProjectActions(cwd: string | undefined | null): boolean {
   if (!cwd) return false;
-  // POSIX absolute, Windows drive-letter (C:\repo), or Windows backslash
-  // roots — but never a UNC network path (\\server/share).
   return /^[A-Za-z]:[/\\]/.test(cwd) || (/^[/\\]/.test(cwd) && !cwd.startsWith("\\\\"));
 }
 
-/** Actions saved for one project, in saved order. Stable snapshot per store. */
 export function loadProjectActions(cwd: string): readonly ProjectAction[] {
   return getSnapshot()[cwd] ?? EMPTY_ACTIONS;
 }
 
-/** Cache hook for `useSyncExternalStore`. */
 export function subscribeProjectActions(onChange: () => void): () => void {
   return subscribe(() => {
     cachedSnapshot = null;
@@ -151,11 +137,6 @@ export function normalizeProjectActionName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, PROJECT_ACTION_NAME_MAX_LENGTH);
 }
 
-/**
- * Validate one action for save. Returns an error reason, or null when valid.
- * The command is trimmed/collapsed but otherwise verbatim — it runs in a
- * terminal exactly as typed.
- */
 export function validateProjectAction(
   action: Pick<ProjectAction, "name" | "command" | "icon">,
 ): "name" | "command" | "icon" | "count" | null {
@@ -165,12 +146,10 @@ export function validateProjectAction(
   return null;
 }
 
-/** Whether one more action still fits under the per-project cap. */
 export function projectActionCapReached(cwd: string): boolean {
   return loadProjectActions(cwd).length >= PROJECT_ACTION_MAX_COUNT;
 }
 
-/** Create-or-update by id; enforces the count cap. Throws nothing. */
 export function upsertProjectAction(
   cwd: string,
   action: ProjectAction,
@@ -191,7 +170,6 @@ export function deleteProjectAction(cwd: string, id: string): ProjectAction[] {
   return next;
 }
 
-/** Terminal input for a run: the command followed by a carriage return. */
 export function projectActionTerminalInput(command: string): string {
   return `${command}\r`;
 }

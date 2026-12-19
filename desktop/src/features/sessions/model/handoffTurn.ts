@@ -58,7 +58,6 @@ export async function requestOutgoingHandoff(input: {
       },
     });
   } catch {
-    // Caller falls back to the deterministic packet.
   } finally {
     clearTimeout(timer);
   }

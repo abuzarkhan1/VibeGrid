@@ -1,9 +1,3 @@
-// FILE: pages/integrations.tsx
-// Purpose: One Settings page, split out of SettingsView so the shell owns the
-//          navigation, the header and search, and each page owns its own rows.
-// Layer: Settings UI
-// Exports: InboxPage
-
 import { useContext } from "react";
 import {
   JiraSettings,

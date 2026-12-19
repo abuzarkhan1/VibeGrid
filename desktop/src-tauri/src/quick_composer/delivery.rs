@@ -31,8 +31,6 @@ impl LaunchQueue {
         });
     }
 
-    // Claims are repeatable until acknowledged. Only the owning window can
-    // accept a delivery; a destroyed owner can be replaced by a live window.
     pub fn claim(&mut self, window: &str, exists: impl Fn(&str) -> bool) -> Option<Delivery> {
         let next = self
             .0
@@ -84,7 +82,7 @@ mod tests {
         let second = queue.claim("booting", |_| true).unwrap();
         assert_eq!(second.request.prompt, "second");
         assert_ne!(first.id, second.id);
-        queue.acknowledge("booting", &first.id); // lost ACK response / retry
+        queue.acknowledge("booting", &first.id);
         assert_eq!(queue.claim("booting", |_| true).unwrap().id, second.id);
         queue.acknowledge("booting", &second.id);
         assert!(queue.claim("booting", |_| true).is_none());

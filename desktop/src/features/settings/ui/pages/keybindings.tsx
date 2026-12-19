@@ -1,9 +1,3 @@
-// FILE: pages/keybindings.tsx
-// Purpose: One Settings page, split out of SettingsView so the shell owns the
-//          navigation, the header and search, and each page owns its own rows.
-// Layer: Settings UI
-// Exports: KeybindingsPage
-
 import { invoke } from "@tauri-apps/api/core";
 import { ShortcutEditor } from "../ShortcutEditor";
 import { withShortcutTransaction } from "../../model/shortcutTransaction";
@@ -31,10 +25,19 @@ import {
   QUICK_COMPOSER_DEFAULT_SHORTCUT,
   quickComposerShortcutLabel,
 } from "../../../quick-composer/model/quickComposerShortcut";
-import {
-  canvasShortcutGroups,
-  formatShortcutKeys,
-} from "../../../canvas/model/canvasShortcuts";
+import { CANVAS_INCLUDED } from "../../../canvas/model/canvasFeature";
+import type { CanvasShortcutGroupView } from "../../../canvas/ui/CanvasShortcutSheet";
+import { lazySurface } from "../../../../shared/ui/lazySurface";
+
+const CanvasShortcutSheet = lazySurface<{
+  groups: CanvasShortcutGroupView[];
+}>(async () => {
+  if (CANVAS_INCLUDED) {
+    const module = await import("../../../canvas/ui/CanvasShortcutSheet");
+    return { default: module.CanvasShortcutSheet };
+  }
+  return { default: () => null };
+});
 
 function QuickComposerShortcutEditor() {
   const [shortcut, setShortcut] = useState(loadQuickComposerShortcut);
@@ -43,10 +46,7 @@ function QuickComposerShortcutEditor() {
     withShortcutTransaction(async () => {
       if (!isGlobalShortcut(next))
         throw new Error("Quick Composer needs ⌘ or Ctrl as a global hotkey");
-      // Validate before the native call: a rejected chord must not leave the OS
-      // holding a registered global hotkey that settings does not know about.
       validateKeybindingShortcut("App: Quick Composer", next);
-      // Recording while the feature is off must not silently switch it back on.
       if (loadQuickComposerEnabled())
         await setQuickComposerShortcut(true, next);
       saveQuickComposerShortcut(next);
@@ -54,7 +54,6 @@ function QuickComposerShortcutEditor() {
     });
   const reset = () =>
     withShortcutTransaction(async () => {
-      // Reset restores the whole default state, including the enabled flag.
       validateKeybindingShortcut(
         "App: Quick Composer",
         QUICK_COMPOSER_DEFAULT_SHORTCUT,
@@ -129,10 +128,29 @@ export function KeybindingsPage() {
     loadCanvasEnabled,
     () => true,
   );
+  const [canvasShortcutGroups, setCanvasShortcutGroups] = useState<
+    CanvasShortcutGroupView[]
+  >([]);
+  useEffect(() => {
+    if (!CANVAS_INCLUDED) return undefined;
+    if (!canvasEnabled) {
+      setCanvasShortcutGroups([]);
+      return undefined;
+    }
+    let active = true;
+    void import("../../../canvas/model/canvasShortcuts")
+      .then((module) => {
+        if (active) setCanvasShortcutGroups(module.canvasShortcutGroups());
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [canvasEnabled]);
   const canvasGroups = useMemo(() => {
     if (!canvasEnabled) return [];
     const needle = query.trim().toLowerCase();
-    return canvasShortcutGroups()
+    return canvasShortcutGroups
       .map((group) => ({
         group: group.group,
         shortcuts: needle
@@ -144,7 +162,7 @@ export function KeybindingsPage() {
           : group.shortcuts,
       }))
       .filter((group) => group.shortcuts.length > 0);
-  }, [query, canvasEnabled]);
+  }, [query, canvasEnabled, canvasShortcutGroups]);
 
   const save = (command: string, override: KeybindingOverride) =>
     saveKeybindingTransaction(
@@ -233,38 +251,7 @@ export function KeybindingsPage() {
             </div>
           ) : null}
           {canvasGroups.length > 0 ? (
-            <section
-              data-canvas-shortcut-sheet
-              aria-label="Design Canvas shortcuts"
-              className="space-y-2"
-            >
-              <h3 className="text-[12px] font-medium text-content">
-                Design Canvas
-              </h3>
-              <div className="grid grid-cols-1 gap-3 overflow-hidden rounded-xl border border-content/10 bg-content/[0.025] p-4 @min-[520px]/settings:grid-cols-2 @min-[880px]/settings:grid-cols-4">
-                {canvasGroups.map((group) => (
-                  <div key={group.group} className="min-w-0 space-y-1.5">
-                    <div className="text-[11px] font-medium text-content-muted">
-                      {group.group}
-                    </div>
-                    <ul className="space-y-1">
-                      {group.shortcuts.map((entry) => (
-                        <li
-                          key={entry.action}
-                          data-canvas-shortcut={entry.action}
-                          className="flex min-w-0 items-center justify-between gap-2 text-[12px] text-content/90"
-                        >
-                          <span className="min-w-0 truncate">{entry.label}</span>
-                          <kbd className="shrink-0 rounded-md border border-content/10 bg-content/5 px-1.5 py-0.5 font-mono text-[11px] text-content/60">
-                            {formatShortcutKeys(entry.keys)}
-                          </kbd>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            </section>
+            <CanvasShortcutSheet groups={canvasGroups} />
           ) : null}
         </>
       )}

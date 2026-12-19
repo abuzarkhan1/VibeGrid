@@ -1,40 +1,17 @@
-//! Why a GitHub CLI call failed, and what the person can do about it.
-//!
-//! The `gh` CLI reports every failure as prose on stderr, and passing that
-//! through unchanged leaves the user reading `HTTP 401: Bad credentials` with no
-//! idea that `gh auth login` is the fix, or `API rate limit exceeded` with no
-//! idea when to retry. Every `gh` failure is therefore classified once, here,
-//! into a category that names the cause and carries the fix.
-//!
-//! Only `gh` is described: `git` failures are the repository's business and read
-//! correctly as they are. A message is classified by the matchers below, which
-//! mirror the CLI's own wording; an unrecognised failure keeps its text so a new
-//! `gh` version never turns a real error into a generic one.
-
 use std::time::{Duration, SystemTime};
 
-/// How long a rate-limited caller should wait when GitHub does not say.
 pub const DEFAULT_RATE_LIMIT_WAIT: Duration = Duration::from_secs(60);
 
-/// One `gh` failure, in the terms the interface needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GhFailure {
-    /// The CLI is not on PATH.
     NotInstalled,
-    /// The CLI is installed but signed out.
     NotAuthenticated,
-    /// GitHub refused for volume. `retry_after` is present when a reset time
-    /// could be derived from the message.
     RateLimited { retry_after: Option<Duration> },
-    /// The item or repository is gone, or the number is wrong.
     NotFound,
-    /// Anything else, with the CLI's own text kept intact.
     Other(String),
 }
 
 impl GhFailure {
-    /// A stable code for callers that branch on the reason. Adding a variant is
-    /// additive; existing codes never change meaning.
     pub fn code(&self) -> &'static str {
         match self {
             Self::NotInstalled => "gh-not-installed",
@@ -45,8 +22,6 @@ impl GhFailure {
         }
     }
 
-    /// The sentence the person sees. Each category names its own fix; none of
-    /// them tells the user to "try again" when trying again cannot work.
     pub fn message(&self) -> String {
         match self {
             Self::NotInstalled => {
@@ -72,11 +47,8 @@ impl GhFailure {
     }
 }
 
-/// `2 minutes`, `45 seconds` — a wait the reader can act on.
 fn humanize(wait: Duration) -> String {
     let seconds = wait.as_secs().max(1);
-    // Seconds below a minute and a half read better as seconds; above that the
-    // reader thinks in minutes, so round up rather than understate the wait.
     if seconds < 90 {
         return format!("{seconds} seconds");
     }
@@ -88,8 +60,7 @@ fn humanize(wait: Duration) -> String {
     }
 }
 
-/// Classify one `gh` failure from its stderr (or stdout, which the CLI uses for
-/// some refusals). `now` is the clock a reset time is measured against.
+// EXTERNAL(GitHub CLI): The gh CLI writes some refusal messages to stdout instead of stderr.
 pub fn classify(stderr: &str, now: SystemTime) -> GhFailure {
     let lower = stderr.to_ascii_lowercase();
     let has = |needle: &str| lower.contains(needle);
@@ -137,10 +108,8 @@ fn rate_limited(lower: &str) -> bool {
         || (lower.contains("http 403") && lower.contains("rate limit"))
 }
 
-/// GitHub's refusals sometimes carry `(retry after 90 seconds)`; the REST API's
-/// reset timestamp (`X-RateLimit-Reset`) reaches `gh` errors as
-/// `rate limit ... (retry after ...)`. A message that says nothing answers with
-/// the documented default so the interface still has a number to show.
+// EXTERNAL(GitHub CLI): gh surfaces GitHub REST API X-RateLimit-Reset refusals as prose
+// containing "(retry after ...)" and sometimes omits any duration.
 fn reset_in(lower: &str, _now: SystemTime) -> Option<Duration> {
     if !lower.contains("retry after") {
         return None;
@@ -155,8 +124,6 @@ fn reset_in(lower: &str, _now: SystemTime) -> Option<Duration> {
     }
 }
 
-/// The wait to show for a rate limit: what the message said, otherwise the
-/// documented default.
 pub fn rate_limit_wait(retry_after: Option<Duration>) -> Duration {
     retry_after.unwrap_or(DEFAULT_RATE_LIMIT_WAIT)
 }
@@ -213,7 +180,6 @@ mod tests {
             Duration::from_secs(90)
         );
 
-        // A message without a number still answers with the default.
         let bare = classify("secondary rate limit exceeded", now());
         assert_eq!(bare.code(), "rate-limited");
         assert!(bare.message().contains("Wait for the limit"));
@@ -234,13 +200,11 @@ mod tests {
         let failure = classify("gh: something new happened", now());
         assert_eq!(failure.code(), "other");
         assert_eq!(failure.message(), "gh: something new happened");
-        // A rate limit word without a status is not invented into one.
         assert_eq!(classify("", now()), GhFailure::Other(String::new()));
     }
 
     #[test]
     fn codes_are_stable_strings() {
-        // Callers branch on these; renaming one silently changes behaviour.
         assert_eq!(GhFailure::NotInstalled.code(), "gh-not-installed");
         assert_eq!(GhFailure::NotAuthenticated.code(), "gh-not-authenticated");
         assert_eq!(GhFailure::NotFound.code(), "not-found");

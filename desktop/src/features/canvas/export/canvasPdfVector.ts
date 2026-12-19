@@ -1,14 +1,4 @@
-// Dependency-free PDF 1.4 writers for Design Canvas export.
-//
-// `buildRasterPdf` embeds one JPEG page image (DCTDecode). `buildVectorPdf`
-// writes a real content stream: rectangles and rounded paths with fill/stroke
-// colors, base-14 PDF text runs (WinAnsi encoded), embedded JPEG image
-// XObjects, clipping groups and constant alpha ExtGStates. Both builders are
-// pure and binary-safe so they can be unit tested without a DOM; the browser
-// side collects the page description (`canvasPdfScene.ts`).
-
 export interface PdfRgba {
-  /** Channels are 0..1. */
   r: number;
   g: number;
   b: number;
@@ -35,7 +25,6 @@ export interface VectorPdfRect {
   y: number;
   width: number;
   height: number;
-  /** Uniform radius or `[topLeft, topRight, bottomRight, bottomLeft]`. */
   radius?: number | [number, number, number, number];
   fill?: PdfRgba | null;
   stroke?: PdfRgba | null;
@@ -69,9 +58,7 @@ export interface VectorPdfPath {
 export interface VectorPdfText {
   kind: "text";
   text: string;
-  /** Left edge of the run, top-left page coordinates. */
   x: number;
-  /** Baseline, top-left page coordinates. */
   y: number;
   fontSize: number;
   font: VectorPdfFont;
@@ -86,12 +73,9 @@ export interface VectorPdfImage {
   y: number;
   width: number;
   height: number;
-  /** JPEG bytes (DCTDecode) or deflated RGB bytes when `encoding` is `flate`. */
   data: Uint8Array;
-  /** Image encoding; defaults to `jpeg` (`DCTDecode`). `flate` is lossless RGB. */
   encoding?: "jpeg" | "flate";
   opacity?: number;
-  /** Fallback pixel dimensions when the JPEG header cannot be parsed. */
   pixelWidth?: number;
   pixelHeight?: number;
 }
@@ -118,13 +102,10 @@ export type VectorPdfItem =
   | VectorPdfGroup;
 
 export interface VectorPdfPage {
-  /** Logical page size in CSS pixels / points before `scale`. */
   width: number;
   height: number;
-  /** Output scale applied to the page MediaBox (defaults to 1). */
   scale?: number;
   background?: PdfRgba | null;
-  /** Clips content to the page box (defaults to true). */
   clip?: boolean;
   items: VectorPdfItem[];
 }
@@ -222,7 +203,6 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   return output;
 }
 
-/** Parses `#hex`, `rgb()/rgba()`, `color(srgb ...)` and `transparent`. */
 export function parseCssColor(
   input: string | null | undefined,
 ): PdfRgba | null {
@@ -312,7 +292,6 @@ export function parseCssColor(
   return null;
 }
 
-/** Parses a CSS length in px; returns null for `auto`, percentages, etc. */
 export function parseCssPx(input: string | null | undefined): number | null {
   if (!input) return null;
   const trimmed = input.trim().toLowerCase();
@@ -321,10 +300,6 @@ export function parseCssPx(input: string | null | undefined): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-/**
- * Reads the pixel dimensions from a JPEG's SOF marker. Returns null when the
- * bytes are not a JPEG or no frame header is found.
- */
 export function jpegDimensions(
   bytes: Uint8Array,
 ): { width: number; height: number } | null {
@@ -370,11 +345,6 @@ export function jpegDimensions(
   return null;
 }
 
-/**
- * Encodes text as a PDF literal string in WinAnsi encoding. Parentheses and
- * backslashes are escaped, bytes outside printable ASCII use octal escapes and
- * characters WinAnsi cannot represent become `?`.
- */
 export function encodePdfWinAnsi(text: string): string {
   let output = "";
   for (const character of text) {
@@ -399,12 +369,6 @@ export function encodePdfWinAnsi(text: string): string {
   return output;
 }
 
-/**
- * Builds a minimal single-page PDF 1.4 document embedding `jpegBytes` as a
- * `DCTDecode` image XObject. The page MediaBox is `width` × `height` points
- * (1 px = 1 pt), and the image fills the page. Pure and binary-safe so it can
- * be unit tested without a DOM.
- */
 export function buildRasterPdf(
   jpegBytes: Uint8Array,
   width: number,
@@ -428,7 +392,8 @@ export function buildRasterPdf(
     push(`${id} 0 obj\n`);
   };
 
-  // Binary comment marker tells readers the file carries binary data.
+  // EXTERNAL(PDF 1.4 spec): PDF 1.4 requires a comment line containing at least four bytes >=
+  // 0x80 immediately after the header so parsers and transfer tools recognize binary content.
   push("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
 
   startObject(1);
@@ -811,7 +776,6 @@ function buildVectorPageLayout(page: VectorPdfPage): BuiltVectorPage {
   lines.push("Q");
   const contentBytes = encodePdfText(`${lines.join("\n")}\n`);
 
-  // Resource dictionaries are inline; only fonts actually used are declared.
   const fontEntries: string[] = [];
   for (const font of FONT_ORDER) {
     if (!usedFonts.has(font)) continue;
@@ -858,18 +822,10 @@ function vectorPageResources(
   return resourceParts.length > 0 ? `<< ${resourceParts.join(" ")} >>` : "<< >>";
 }
 
-/**
- * Builds a vector PDF 1.4 document with one page per `VectorPdfPage`.
- * Text uses the standard base-14 fonts (WinAnsi), shapes become PDF path
- * operators, and images are embedded as `DCTDecode` (JPEG) or `FlateDecode`
- * (lossless RGB) XObjects.
- */
 export function buildVectorPdfPages(pages: readonly VectorPdfPage[]): Uint8Array {
   if (pages.length === 0) throw new Error("PDF needs at least one page");
   const built = pages.map((page) => buildVectorPageLayout(page));
 
-  // Object 1 is the catalog and 2 the page tree; pages, contents and images
-  // follow in order so a single page keeps the 3/4/5… numbering.
   interface PageIds {
     pageId: number;
     contentId: number;
@@ -964,7 +920,6 @@ export function buildVectorPdfPages(pages: readonly VectorPdfPage[]): Uint8Array
   return concatBytes(parts);
 }
 
-/** Builds a single-page vector PDF 1.4 document from a page description. */
 export function buildVectorPdf(page: VectorPdfPage): Uint8Array {
   return buildVectorPdfPages([page]);
 }

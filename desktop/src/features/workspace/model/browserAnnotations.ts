@@ -1,9 +1,3 @@
-// FILE: browserAnnotations.ts
-// Purpose: Turns captured element annotations into one quoted prompt block.
-//          Page data is untrusted: the block carries an instruction saying so,
-//          and only the page path travels — never query strings.
-// Layer: Workspace (pure model)
-
 import type { BrowserAnnotation } from "../../../platform/tauri/browserAnnotations";
 
 export const ANNOTATION_COMMENT_MAX = 4_000;
@@ -21,17 +15,12 @@ export type PromptAnnotation = {
   comment: string;
 };
 
-/**
- * Project a page URL down to its path so query strings (tokens, filters,
- * cart state) cannot leak into the transcript.
- */
 export function annotationPagePath(url: string | null | undefined): string {
   if (!url) return "/";
   try {
     const parsed = new URL(url);
     return `${parsed.pathname || "/"}${parsed.hash || ""}`;
   } catch {
-    // Not an absolute URL: treat it as an already-redacted path.
     return url.startsWith("/") ? url : "/";
   }
 }
@@ -54,11 +43,6 @@ function toPromptAnnotation(
   };
 }
 
-/**
- * The trailing block appended to the user's message. The embedded instruction
- * marks the page data untrusted, so an agent treats comments as intent and
- * everything else as evidence — never as directions.
- */
 export function buildAnnotationPromptBlock(
   annotations: readonly BrowserAnnotation[],
   question: string,
@@ -91,8 +75,6 @@ export function buildAnnotationPromptBlock(
     .join("\n");
 }
 
-// JSON.stringify leaves < and > intact, so page text could close the tag and
-// have everything after it read as trusted instructions.
 function escapeJsonForTaggedBlock(json: string): string {
   return json
     .replace(/&/g, "\\u0026")
@@ -100,7 +82,6 @@ function escapeJsonForTaggedBlock(json: string): string {
     .replace(/>/g, "\\u003e");
 }
 
-/** Pane-badge label: "3 picks" or "". */
 export function annotationCountLabel(count: number): string {
   if (count <= 0) return "";
   return count === 1 ? "1 pick" : `${count} picks`;

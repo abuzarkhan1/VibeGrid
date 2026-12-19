@@ -178,7 +178,6 @@ describe("OMP persisted interjection repair", () => {
     expect(backfillOmpInterjections(repaired, [first, last])).toBe(repaired);
   });
 
-  /** Ordered active-path source messages; a string is one message in both forms. */
   function source(...messages: (string | OmpAssistantText)[]): OmpAssistantText[] {
     return messages.map(message => typeof message === "string" ? { text: message, concat: message } : message);
   }
@@ -439,13 +438,10 @@ describe("OMP persisted interjection repair", () => {
     };
     const joined = (count: number) =>
       Array.from({ length: count }, (_, index) => `p${index}.`).join("");
-    // Control: a short chain of the same shape welds into one assistant block.
     const merged = backfillOmpInterjections(chain(3), [], source(joined(3)));
     expect(merged.map(block => [block.id, block.text])).toEqual([
       ["f0", joined(3)], ["f0-status", "Reviewed"], ["f1-status", "Reviewed"],
     ]);
-    // 2_500 fragments drive the recursive alignment past its depth budget;
-    // the persisted repair must fail closed, not weld by a weaker rule.
     const deep = chain(2_500);
     const result = backfillOmpInterjections(deep, [], source(joined(2_500)));
     expect(result).toBe(deep);

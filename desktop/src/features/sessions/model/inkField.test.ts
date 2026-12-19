@@ -13,7 +13,6 @@ import {
 function sim(): InkFieldSim {
   const field = new InkFieldSim();
   field.resize(600, 400);
-  // The arrival greeting is not part of these cases.
   field.ripples.length = 0;
   return field;
 }

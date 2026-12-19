@@ -320,7 +320,6 @@ describe("orchestration composer and card", () => {
       container.querySelector("[data-orchestration-review]"),
     ).not.toBeNull();
     expect(container.textContent).not.toContain("Readable plan");
-    // The lead's summary stays out of the card; the task rows carry the plan.
     expect(container.textContent).not.toContain("Split UI and persistence");
     expect(confirm).not.toHaveBeenCalled();
     await click(
@@ -329,8 +328,6 @@ describe("orchestration composer and card", () => {
     expect(document.activeElement).toBe(
       document.querySelector('[aria-label="Search assignment models"]'),
     );
-    // Marks the surface as a picker, which is what keeps the composer from
-    // pulling focus straight back out of the search field.
     expect(
       document
         .querySelector('[aria-label="Search assignment models"]')
@@ -343,7 +340,6 @@ describe("orchestration composer and card", () => {
     expect(
       document.querySelector("[data-popover-side]")?.textContent,
     ).not.toContain("Worker One");
-    // Arrows walk the list, then Enter opens and chooses its effort.
     await input(
       document.querySelector('[aria-label="Search assignment models"]')!,
       "Worker",
@@ -368,7 +364,6 @@ describe("orchestration composer and card", () => {
       "Enter",
     );
     expect(container.textContent).toContain("Worker Two · Extra High");
-    // The pointer reaches the same rows.
     await click(
       document.querySelector('[aria-label="Model for Settings UI"]')!,
     );
@@ -662,7 +657,6 @@ describe("orchestration composer and card", () => {
       );
     }
     await act(async () => root.render(createElement(LeadPane)));
-    // Agents live on the sidebar card now; nothing narrows the lead's pane.
     expect(container.querySelector("[data-orchestration-agents]")).toBeNull();
     expect(container.textContent).toContain("I am coordinating the work.");
     expect(container.textContent).not.toContain("UI worker");
@@ -738,8 +732,6 @@ describe("orchestration composer and card", () => {
     }
     await act(async () => root.render(createElement(Card)));
     expect(container.textContent).toContain("UI worker");
-    // A blocked agent expands itself so its model is visible, but the
-    // approval still belongs to the lead, not to this card.
     expect(
       container.querySelector(
         '[data-orchestration-agent="worker"] [aria-expanded="true"]',
@@ -786,7 +778,6 @@ describe("orchestration composer and card", () => {
     await click(
       container.querySelector('[aria-label="Agent details: UI worker"]')!,
     );
-    // Expanding a row is not a request to open the lead's tab.
     expect(selectCard).not.toHaveBeenCalled();
     await click(button("See details"));
     expect(openDetails).toHaveBeenCalledWith({
@@ -830,7 +821,6 @@ describe("orchestration composer and card", () => {
     await click(row("one"));
     await click(row("three"));
     expect(openIds()).toEqual(["one", "three"]);
-    // Collapsing one leaves the other where it was.
     await click(row("one"));
     expect(openIds()).toEqual(["three"]);
   });

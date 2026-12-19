@@ -1,10 +1,5 @@
 import type { HarnessId } from "../../../features/sessions/model/session";
 
-/**
- * The probed installer state for every harness. Kept free of the binary
- * resolvers so the model layer can consult it without loading the whole
- * harness integration graph.
- */
 export type HarnessAvailability = Record<HarnessId, boolean>;
 
 let availability: HarnessAvailability = {
@@ -57,7 +52,6 @@ export function setHarnessAvailability(next: HarnessAvailability): void {
   availability = next;
 }
 
-/** When the probe last finished, or `0` before the first probe. */
 export function harnessAvailabilityProbedAt(): number {
   return probedAt;
 }

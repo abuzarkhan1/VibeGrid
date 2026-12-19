@@ -1,4 +1,3 @@
-//! Visual-only tool captions shared by restored desktop blocks and live tools.
 use super::{ToolCall, ToolState};
 use serde_json::Value;
 
@@ -6,24 +5,16 @@ use serde_json::Value;
 pub struct ToolPresentation {
     pub action: String,
     pub target: String,
-    /// Original path, before shortening it against the working directory.
     pub file_path: Option<String>,
     pub start_line: Option<u64>,
-    /// Readable script, even when the caption describes a Read/Find/List.
     pub command: Option<String>,
-    /// The model's own one-line explanation of a shell command, when it gave one.
     pub description: Option<String>,
-    /// Live provider progress for a standalone tool call.
     pub progress: Option<String>,
-    /// Top-level `&&`/`||`/`;` steps of an opaque chained command. Empty unless
-    /// the command really chains two or more steps.
     pub steps: Vec<CommandStep>,
 }
 
-/// One step of a chained shell command, captioned like a standalone command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandStep {
-    /// Operator joining this step to the previous one; `None` for the first.
     pub op: Option<&'static str>,
     pub command: String,
     pub action: &'static str,
@@ -33,7 +24,6 @@ pub struct CommandStep {
 }
 
 impl ToolPresentation {
-    /// Only separate simple regex alternatives; preserve literal and complex queries.
     pub fn search_patterns(&self) -> Vec<&str> {
         let query = self.target.as_str();
         let single = || vec![query];
@@ -217,7 +207,6 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
     };
     if execute {
         shown.description = field(&["description"]).map(|d| d.lines().next().unwrap_or("").into());
-        // Trust the provider's parsed stages; skip unknown pipeline filters.
         for key in ["commandActions", "parsed_cmd", "parsedCmd"] {
             for action in records
                 .iter()
@@ -279,7 +268,6 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
             .next()
             .unwrap_or("")
             .into();
-        // An execution working directory is never a file target.
         shown.file_path = None;
         return shown;
     }
@@ -322,7 +310,6 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
     shown.target = shown.target.lines().next().unwrap_or("").into();
     shown
 }
-/// A step of VibeGrid's own visual tools.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VisualStep {
     Docs,
@@ -330,9 +317,6 @@ pub enum VisualStep {
     Show,
 }
 
-/// Recognizes VibeGrid's visual tools however a provider names an MCP tool:
-/// `visual_show`, `vibegrid_visual:visual_show`,
-/// `mcp__vibegrid_visual__visual_show` or `vibegrid_visual.visual_show`.
 pub fn visual_tool(name: &str) -> Option<VisualStep> {
     let (server, tool) = name
         .rsplit_once("__")
@@ -357,8 +341,6 @@ fn location(value: &Value) -> Option<&Value> {
         .and_then(|items| items.iter().find(|item| item.is_object()))
         .or_else(|| locations.is_object().then_some(locations))
 }
-// Parse nested argument bags on the disposable display copy only. Raw input
-// stays byte-for-byte available through ToolCall::input_detail.
 fn normalize_inputs(value: &mut Value, depth: usize) {
     if depth > 5 {
         return;
@@ -462,7 +444,6 @@ fn display_path(path: &str, cwd: Option<&str>) -> String {
         .unwrap_or(path)
         .into()
 }
-/// Render argv faithfully enough to preserve quoted filenames in details.
 fn command_value(value: &Value) -> Option<String> {
     if let Some(text) = value.as_str() {
         return Some(text.into());
@@ -531,8 +512,6 @@ fn intent(action: &'static str, target: String, line: Option<u64>) -> Intent {
         line,
     }
 }
-/// Split only at top-level `&&`, `||`, `;` and newlines. Pipelines stay one step,
-/// and anything opaque (substitution, subshells, heredocs) keeps the raw command.
 fn command_steps(command: &str, cwd: Option<&str>) -> Vec<CommandStep> {
     if command.len() > 4000 || command.contains("<<") {
         return Vec::new();
@@ -618,8 +597,6 @@ fn command_steps(command: &str, cwd: Option<&str>) -> Vec<CommandStep> {
         })
         .collect()
 }
-/// Deliberately conservative fallback: reject substitution, redirects and opaque
-/// stages. A command that happens to mention `cat` must never become a Read.
 fn shell_intent(command: &str) -> Option<Intent> {
     if command.len() > 2000 {
         return None;
@@ -711,14 +688,12 @@ fn shell_intent(command: &str) -> Option<Intent> {
         last = match bin {
             "cd" | "pwd" | "echo" | "printf" | "true" | "wc" => last,
             "cat" | "bat" | "batcat" | "nl" | "less" | "more" | "tac" | "head" | "tail" => {
-                // Multiple files need their real command, not a misleading single-file caption.
                 if positional.len() != 1 {
                     return None;
                 }
                 Some(intent("Read", positional[0].clone(), None))
             }
             "sed" => {
-                // Only a print-address script is known to be a read. Never sed -i.
                 if args
                     .iter()
                     .any(|a| a == "-i" || a.starts_with("-i") || a.starts_with("--in-place"))
@@ -740,7 +715,6 @@ fn shell_intent(command: &str) -> Option<Intent> {
                 Some(intent("Find", "files".into(), None))
             }
             "rg" | "grep" | "egrep" | "fgrep" | "ag" | "ack" => {
-                // Pattern files and replacement/preprocessor modes aren't simple searches.
                 if args
                     .iter()
                     .any(|a| matches!(a.as_str(), "-f" | "--file" | "--pre" | "--replace" | "-r"))

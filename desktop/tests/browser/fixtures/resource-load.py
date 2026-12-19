@@ -13,7 +13,6 @@ import sys
 import tempfile
 import time
 
-
 def child(mode, deadline):
     if mode == "cpu":
         data = os.urandom(65536)
@@ -36,11 +35,8 @@ def child(mode, deadline):
                 data[offset] = (data[offset] + 1) % 256
             time.sleep(0.05)
 
-
 if __name__ == "__main__":
     if sys.argv[1] == "--version":
-        # The isolated fixture is copied to a disposable `claude` executable
-        # and goes through the normal configured-CLI validation path.
         print("Claude benchmark fixture 0.0.0")
     elif sys.argv[1] == "--child":
         child(sys.argv[2], float(sys.argv[3]))
@@ -50,8 +46,6 @@ if __name__ == "__main__":
         count = max(1, math.ceil((os.cpu_count() or 4) / 4)) if mode == "cpu" else 1
         deadline = time.monotonic() + 45
         children = [subprocess.Popen([sys.executable, __file__, "--child", mode, str(deadline)]) for _ in range(count)]
-        # Stopping a child leaves this agent root alive for the remainder of the
-        # fixture, making conversation-preserving process control observable.
         while time.monotonic() < deadline:
             time.sleep(0.1)
         for process in children:

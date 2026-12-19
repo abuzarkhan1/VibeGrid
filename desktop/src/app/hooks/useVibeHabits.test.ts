@@ -43,8 +43,6 @@ vi.mock("../../features/vibes/model/vibeFiles", async (original) => {
       text: JSON.stringify(stored),
       hash: String(fileVersion),
     })),
-    // Model the native store's atomic compare-and-save, including conflicts
-    // between independent window schedulers.
     writeAgentFile: vi.fn(async (_monoId, _path, text, expectedHash) => {
       if (expectedHash !== String(fileVersion))
         throw new actual.VibeFileConflict();
@@ -158,7 +156,6 @@ function makeHost(reply: string, approve?: { wait: Promise<void> }) {
     }),
     remove: vi.fn(async () => {}),
     post: vi.fn(),
-    // Like the app: the request is relayed, so later polls skip it.
     askApproval: vi.fn(
       (monoId: string, _habit: Habit, runId: string, block: Block) =>
         relayApproval({
@@ -187,7 +184,6 @@ function mountHost(
   vi.stubGlobal("window", originalWindow);
 }
 
-/** Separate native windows have separate owner slots and share the file store. */
 function isolatedWindow(): Window {
   let owner: unknown;
   return new Proxy(originalWindow, {
@@ -233,9 +229,7 @@ it("runs a due habit in a hidden session and posts what it found", async () => {
   expect(prompt.startsWith("/operator ")).toBe(true);
   expect(prompt).toContain("Habit: Morning CI check");
   const runId = host.add.mock.calls[0][0].id;
-  // Nobody watches a habit's run, so it never stops to ask before each step.
   expect(host.add.mock.calls[0][0].runtimeMode).toBe("full-access");
-  // Never saved, so it can never show up with the project's chats.
   expect(host.add.mock.calls[0][0].ephemeral).toBe(true);
   expect(shouldPersistSession(host.add.mock.calls[0][0])).toBe(false);
   expect(host.endApprovals).toHaveBeenCalledWith(runId);
@@ -267,7 +261,6 @@ it("puts the sessions a run started on its report", async () => {
   };
   host.run.mockImplementation(async (id: string, prompt: string) => {
     noteHabitRunLaunch(id, launch);
-    // A retried request must not list it twice.
     noteHabitRunLaunch(id, launch);
     return run(id, prompt);
   });
@@ -377,7 +370,6 @@ it(
       7,
     ]);
     expect(runId).toBe(host.add.mock.calls[0][0].id);
-    // Still waiting on the user through the next poll: not asked again.
     await new Promise((resolve) => setTimeout(resolve, 2_500));
     allow();
     await vi.waitFor(() => expect(host.post).toHaveBeenCalled(), {

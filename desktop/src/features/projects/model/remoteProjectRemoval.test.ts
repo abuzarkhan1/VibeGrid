@@ -52,18 +52,15 @@ it("allows an empty remote project", () => {
 it("names the folder from its host path, trailing slashes aside", () => {
   expect(remoteProjectLabel("remote://m/home/me/app")).toBe("app");
   expect(remoteProjectLabel("remote://m/C:/work/repo/")).toBe("repo");
-  // A key with no folder behind it keeps its own name rather than inventing one.
   expect(remoteProjectLabel("remote://m/")).toBe("remote://m/");
 });
 
 it("offers removal only for an empty remote project a surface can count", () => {
   expect(canRemoveRemoteProject("remote://m/home/me/app", 0)).toBe(true);
   expect(canRemoveRemoteProject("remote://m/home/me/app", 2)).toBe(false);
-  // A surface that cannot count its conversations must not offer this.
   expect(canRemoveRemoteProject("remote://m/home/me/app", undefined)).toBe(
     false,
   );
-  // A local folder is the Delete action's job, not this one.
   expect(canRemoveRemoteProject("/Users/me/app", 0)).toBe(false);
 });
 
@@ -79,10 +76,7 @@ vi.mock(
         typeof import("../../../features/connections/model/connections")
       >();
     return {
-      // The real reader, so a cached host list is read from where it is stored.
       cachedRemoteProjectThreadCount: actual.cachedRemoteProjectThreadCount,
-      // A project key names the environment; a request is addressed to the
-      // connection record that environment belongs to.
       machineIdForEnvironment: vi.fn(
         async (environmentId: string) => `machine-for-${environmentId}`,
       ),
@@ -120,7 +114,6 @@ it("says the computer needs an update instead of leaking a method name", async (
   const outcome = await removeRemoteProject("remote://m/home/me/app");
   expect(outcome.removed).toBe(false);
   expect(outcome.reason).toMatch(/does not support removing a project/);
-  // The removal itself is never attempted, so nothing fails halfway.
   expect(calls.map((call) => call.method)).toEqual(["environment.describe"]);
 });
 
@@ -150,8 +143,6 @@ describe("counting a remote project's conversations", () => {
   const KEY = "remote://env-1/home/me/app";
 
   it("is unknown until the host's list has been read", () => {
-    // The host can hold conversations this desktop has never seen, so an unread
-    // list must not be offered a removal: unknown is not zero.
     expect(remoteProjectThreadCount(KEY)).toBeUndefined();
     expect(canRemoveRemoteProject(KEY, remoteProjectThreadCount(KEY))).toBe(
       false,

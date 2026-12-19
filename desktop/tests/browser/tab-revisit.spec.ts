@@ -39,7 +39,6 @@ async function streamWords(page: Page, from: number, to: number) {
     });
     await frames(page, 1);
   }
-  // Include the final chunk even when its word count is not a multiple of three.
   const text = words.slice(0, end).join(" ");
   await setReply(page, { text, streaming: true, busy: true });
   await frames(page, 1);
@@ -47,14 +46,11 @@ async function streamWords(page: Page, from: number, to: number) {
 }
 
 async function waitForRevealedText(page: Page, text: string) {
-  // The paced reveal can still have a backlog while the tab is hidden.
-  // Wait for the actual paragraphs so new spans cannot race with reopening.
   await expect(
     page.locator('[data-chat-message="reply-1"] .agent-markdown p'),
   ).toHaveText(text.split("\n\n"), { timeout: 10_000 });
 }
 
-/** Word fades running inside the reply, a few frames after the tab shows. */
 async function fadesAfterShowing(page: Page) {
   await page.evaluate(() => (window as unknown as Fixture).showTab());
   await frames(page, 3);
@@ -130,8 +126,6 @@ test("a reply still streaming does not replay what arrived while its tab was hid
   await page.evaluate(() => (window as unknown as Fixture).showTab());
   await frames(page, 3);
 
-  // The catch-up lands after the tab shows; none of it fades in, and the
-  // working line does not open again above the reply.
   await expect(
     page.locator('[data-chat-message="reply-1"] .agent-markdown'),
   ).toContainText(words.slice(50, 59).join(" "));

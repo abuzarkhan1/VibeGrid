@@ -1,5 +1,3 @@
-//! Desktop identities live in the workspace webview, while their conversations
-//! and provider configuration remain in the shared desktop database.
 use super::*;
 use crate::desktop_preferences::DesktopPreferences;
 use serde_json::Value;
@@ -64,8 +62,6 @@ impl Roster {
             }
             let old = previous.iter().find(|m| m.id == incoming.id);
             let saved = self.get(&incoming.id);
-            // An identity present in the baseline and absent locally was
-            // deliberately deleted in native UI. Do not recreate it on open.
             if old.is_some() && saved.is_none() {
                 continue;
             }
@@ -77,9 +73,6 @@ impl Roster {
                 .transpose()
                 .map_err(|e| e.to_string())?;
             for &field in IDENTITY_FIELDS {
-                // Preserve native changes only when a baseline proves that
-                // the native value was changed. Old sidecars never hide the
-                // authoritative roster on the first compatible launch.
                 if baseline
                     .as_ref()
                     .is_none_or(|old| value.get(field) == old.get(field))
@@ -93,8 +86,6 @@ impl Roster {
             }
             merged.push(serde_json::from_value(value).map_err(|e| e.to_string())?);
         }
-        // Native-created identities have no desktop baseline. Desktop removals
-        // disappear; native identities retain their original UUID and state.
         merged.extend(
             self.monos
                 .iter()
@@ -175,7 +166,6 @@ fn desktop_mono(store: &Store, value: &Value, backgrounds: Option<&Value>) -> Op
     Some(mono)
 }
 
-/// The desktop palette/custom picker persists CSS HSL or six-digit hex.
 fn css_color(raw: &str) -> Option<u32> {
     let raw = raw.trim();
     if let Some(hex) = raw.strip_prefix('#').filter(|s| s.len() == 6) {
@@ -212,8 +202,6 @@ fn css_color(raw: &str) -> Option<u32> {
     Some((byte(r) << 16) | (byte(g) << 8) | byte(b))
 }
 
-/// Reuse the provider-owned rollout directory prepared by the desktop app.
-/// Nothing is created or copied when the native UI opens a Mono.
 pub(crate) fn codex_home(root: &Path, account: &str) -> Result<Option<PathBuf>, String> {
     crate::accounts::validate_id(account)?;
     let home = root

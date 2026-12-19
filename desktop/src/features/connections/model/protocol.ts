@@ -33,8 +33,6 @@ export type HostProject = {
   id: string;
   cwd: string;
   name: string;
-  /** Extra source folders this machine grants the project, if it has any. The
-   * host stores them, so every desktop sees the same list. */
   folders?: string[];
 };
 export type HostDirectory = {
@@ -59,14 +57,11 @@ export type HostSession = {
   revision: number;
   runId?: string;
   status: "idle" | "running" | "interrupted";
-  /** Missing from snapshots written before creation time was stored. */
   createdAt?: number;
   updatedAt: number;
   archived?: boolean;
   pinned?: boolean;
-  /** Temporary branch created by the composer for automatic first-turn naming. */
   autoWorktreeBranch?: string;
-  /** Host-only: the revision at which each block last changed. */
   blockRevisions?: Record<string, number>;
 };
 export type HostSessionSummary = Omit<
@@ -83,7 +78,6 @@ export type HostSessionSummary = Omit<
   createdAt?: number;
   linkedWorkItem?: LinkedWorkItem;
   needsInput?: boolean;
-  /** Pull requests the whole stored transcript mentions, projected by the host. */
   pullRequests?: import("../../sessions/model/threadPullRequests").PullRequestLink[];
   branch?: string;
   worktreeCwd?: string;
@@ -99,8 +93,6 @@ export type RemoteAttachment = {
   size: number;
 };
 
-/** `sessions.sync` sends only the blocks that changed after the client's
- * revision, so a long transcript is not re-downloaded on every poll. */
 export type SessionSync =
   | { kind: "unchanged"; revision: number }
   | { kind: "snapshot"; value: HostSession }
@@ -114,18 +106,18 @@ export type SessionSync =
       blocks: Block[];
     };
 
-/** A sync too large for one response. Its serialized JSON is read in bounded
- * pieces with `sessions.syncChunk`, so every piece describes one revision. */
 export type SessionSyncTransfer = {
   kind: "chunked";
   transfer: string;
-  /** UTF-16 length of the serialized `SessionSync`. */
+  // EXTERNAL(UTF-16): Documents the wire-format encoding constraint that
+  // `SessionSyncTransfer.length` is measured in UTF-16 code units (matching JavaScript
+  // `string.length`) rather than UTF-8 bytes so chunked `sessions.syncChunk` slicing agrees
+  // across runtimes.
   length: number;
 };
 export type SessionSyncChunk = { data: string };
 export type SessionSyncResponse = SessionSync | SessionSyncTransfer;
 
-/** Throws when the delta does not apply to `known`; request a snapshot then. */
 export function applySessionSync(
   known: HostSession | undefined,
   sync: SessionSync,
@@ -157,18 +149,9 @@ export type HostCommand =
   | {
       type: "create";
       commandId: string;
-      /**
-       * Omitted for a chat that belongs to no project; the host allocates a
-       * private folder under its own data directory instead.
-       */
       projectId?: string;
       worktreeCwd?: string;
       autoWorktreeBranch?: string;
-      /**
-       * Omitted when the caller wants this computer's own default. A desktop
-       * that has a choice of its own always sends one, so the host default is
-       * the fallback, never an override.
-       */
       harness?: RemoteProvider;
       model?: string;
       modelSettings?: Record<string, string>;
@@ -229,33 +212,23 @@ export type CommandReceipt = {
   revision: number;
 };
 
-/**
- * A machine's identity, as the machine itself reports it, and the id of the
- * stored connection that reaches it. They are different strings, and passing
- * one where the other belongs fails silently: the request asks for a machine
- * that does not exist. Branding them makes that a compile error instead.
- */
 declare const environmentIdBrand: unique symbol;
 declare const machineIdBrand: unique symbol;
 export type EnvironmentId = string & { readonly [environmentIdBrand]: true };
 export type MachineId = string & { readonly [machineIdBrand]: true };
-/** Parse boundaries (a host's handshake, a stored record, a `remote://` key). */
 export const asEnvironmentId = (value: string) => value as EnvironmentId;
 export const asMachineId = (value: string) => value as MachineId;
 
-/** Credentials never leave the desktop's native connection store. */
 export type RemoteMachineKind = "url" | "ssh" | "tunnel";
 export type RemoteMachine = {
   id: MachineId;
   name: string;
   endpoint: string;
   environmentId: EnvironmentId;
-  /** Missing from records written before transports were labeled. */
   kind?: RemoteMachineKind;
   ssh?: { target: string; port?: number | null; remotePort: number } | null;
 };
 
-/** Rows written before `kind` existed derive it from the transport. */
 export function remoteMachineKind(machine: RemoteMachine): RemoteMachineKind {
   return machine.kind ?? (machine.ssh ? "ssh" : "url");
 }

@@ -33,7 +33,6 @@ describe("pendingInputNotifications", () => {
     };
     const after = pendingInputNotifications([next]);
     expect([...after.keys()].filter((key) => !before.has(key))).toHaveLength(1);
-    // An ordinary transcript update must not repeat either notification.
     expect([
       ...pendingInputNotifications([{ ...next, title: "changed" }]).keys(),
     ]).toEqual([...after.keys()]);

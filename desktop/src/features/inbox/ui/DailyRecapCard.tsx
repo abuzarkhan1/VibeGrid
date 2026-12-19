@@ -14,7 +14,6 @@ function tileDetailClass(tone: "good" | "bad" | undefined): string {
   return "text-[11px] text-content/45";
 }
 
-/** The day's digest and tiles; nothing at all when the ledger has no story to tell. */
 export function DailyRecapCard({ recap }: { recap: DailyRecap | null }) {
   if (!recap || (recap.sentences.length === 0 && recap.tiles.length === 0)) {
     return null;
@@ -65,7 +64,6 @@ export function DailyRecapCard({ recap }: { recap: DailyRecap | null }) {
   );
 }
 
-/** Reads the ledger and renders the card; hides itself while empty or loading. */
 export function DailyRecapPanel({ refreshToken }: { refreshToken: number }) {
   const { recap } = useDailyRecap(refreshToken);
   return <DailyRecapCard recap={recap} />;

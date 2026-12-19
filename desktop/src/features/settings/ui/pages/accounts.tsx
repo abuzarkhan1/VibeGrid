@@ -1,9 +1,3 @@
-// FILE: pages/accounts.tsx
-// Purpose: One Settings page, split out of SettingsView so the shell owns the
-//          navigation, the header and search, and each page owns its own rows.
-// Layer: Settings UI
-// Exports: AccountsPage
-
 import { useEffect, useState } from "react";
 import {
   saveMaskEmails,
@@ -21,7 +15,6 @@ import {
 import { Group, PageHeader, Row, Toggle } from "../settingsPrimitives";
 import { ProviderAccountsSettings } from "../../../providers/ui/ProviderAccountsSettings";
 
-/** Accounts, on their own page: one group per provider, each listing its accounts. */
 export function AccountsPage() {
   return (
     <>

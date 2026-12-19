@@ -1,12 +1,5 @@
-//! A projectless chat gets a folder of its own under the app's data directory
-//! instead of running in the user's home. The agent then has somewhere private to
-//! write, checkpoints stay out of any real repository, and nothing lands in `$HOME`.
-
 use std::path::{Path, PathBuf};
 
-/// The folder a chat runs in when it belongs to no project: `<data>/chats/<id>`.
-/// The id is a session id, so anything that could climb out of the folder is
-/// refused rather than sanitized into a surprise path.
 fn workspace_dir(data_dir: &Path, session_id: &str) -> Result<PathBuf, String> {
     if session_id.is_empty()
         || session_id.len() > 128
@@ -20,16 +13,12 @@ fn workspace_dir(data_dir: &Path, session_id: &str) -> Result<PathBuf, String> {
     Ok(data_dir.join("chats").join(session_id))
 }
 
-/// Create the folder if it is not there yet.
 pub fn chat_workspace(data_dir: &Path, session_id: &str) -> Result<PathBuf, String> {
     let dir = workspace_dir(data_dir, session_id)?;
     std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     Ok(dir)
 }
 
-/// Remove a deleted chat's own folder, so the data directory does not collect a
-/// folder for every chat ever deleted. Only a path this module would create is
-/// touched, and a folder that is already gone is not an error.
 pub fn remove_chat_workspace(data_dir: &Path, session_id: &str) -> Result<bool, String> {
     let dir = workspace_dir(data_dir, session_id)?;
     if !dir.is_dir() {
@@ -40,7 +29,6 @@ pub fn remove_chat_workspace(data_dir: &Path, session_id: &str) -> Result<bool, 
         .map_err(|error| format!("{}: {error}", dir.display()))
 }
 
-/// Whether this cwd means "no project", so the chat needs a workspace of its own.
 pub fn needs_chat_workspace(cwd: &str) -> bool {
     let cwd = cwd.trim();
     cwd.is_empty() || cwd == "~"
@@ -96,9 +84,7 @@ mod tests {
         std::fs::write(dir.join("notes.txt"), "work").unwrap();
         assert!(remove_chat_workspace(&data, "session-2").unwrap());
         assert!(!dir.exists());
-        // A second delete has nothing to do and is not an error.
         assert!(!remove_chat_workspace(&data, "session-2").unwrap());
-        // Nothing outside the chats folder is ever removed.
         assert!(remove_chat_workspace(&data, "../outside").is_err());
         std::fs::remove_dir_all(&data).unwrap();
     }

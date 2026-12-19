@@ -89,7 +89,9 @@ import {
 } from "../src/integrations/harness/core/child";
 
 const exec = promisify(execFile);
-// Providers also add models server-side, without a CLI update.
+// EXTERNAL(Provider CLIs): External agent providers add models server-side without updating the
+// local CLI binary, so model catalog caching cannot rely solely on CLI binary modification
+// time.
 const CATALOG_MAX_AGE_MS = 5 * 60_000;
 const resolveBinary: Record<RemoteProvider, () => Promise<{ path: string }>> = {
   codex: () => resolveCodexBinary(),
@@ -107,8 +109,6 @@ const resolveBinary: Record<RemoteProvider, () => Promise<{ path: string }>> = {
   commandcode: () => resolveCommandcodeBinary(),
   minimax: () => resolveMinimaxBinary(),
 };
-// A 1 MiB text file can expand to 6 MiB when JSON escapes control characters.
-// Existing files.write sends both the original and replacement contents.
 const MAX_BODY = 16 * 1024 * 1024;
 const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel[]>> = {
   codex: discoverCodexModels,
@@ -137,8 +137,6 @@ async function body(
     if (size > MAX_BODY) throw new Error("Request is too large");
     chunks.push(chunk);
   }
-  // The text, not the parsed value, is what a device proof signs: a body edited
-  // in flight is then a body the host refuses, with no canonical JSON to agree on.
   const text = Buffer.concat(chunks).toString("utf8");
   const value: unknown = JSON.parse(text);
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -146,8 +144,6 @@ async function body(
   return { value: value as Record<string, unknown>, text };
 }
 
-/** Requests that set up a connection rather than use it. They do not stamp a
- * device as "used", which is what lets a first key binding happen at setup. */
 const HANDSHAKE_METHODS = new Set([
   "environment.describe",
   "session.open",
@@ -155,9 +151,6 @@ const HANDSHAKE_METHODS = new Set([
   "devices.list",
 ]);
 
-/** Proofs already accepted, so one cannot be replayed inside its window. Kept in
- * the database: an in-memory set forgets everything on restart, and a restart
- * inside the minute a proof is valid would let it through again. */
 class StoredProofGuard {
   constructor(private readonly store: HostStore) {}
   claim(deviceId: string, jti: string, now = Date.now()): boolean {
@@ -165,7 +158,6 @@ class StoredProofGuard {
   }
 }
 
-/** Null when the request is proved, or the sentence to refuse it with. */
 function checkProof(input: {
   guard: { claim(deviceId: string, jti: string): boolean };
   device: DeviceKeyRow;
@@ -195,30 +187,22 @@ function checkProof(input: {
     proof,
   });
   if (failure) {
-    // A proof refused for its moment is almost always two clocks that disagree,
-    // so say what this host's clock reads and what the proof claimed.
     const skew = Math.abs(Math.floor(Date.now() / 1_000) - Number(proof.iat));
     return skew > PROOF_WINDOW_SECS
       ? `${failure} This host's clock says ${new Date().toISOString()}; the request was signed for ${new Date(Number(proof.iat) * 1_000).toISOString()}.`
       : failure;
   }
-  // Only after the signature checks out is the id worth remembering: an
-  // unsigned request must not be able to burn an id a real proof would use.
   if (!input.guard.claim(input.device.id, String(proof.jti)))
     return "This request's proof was already used. Pair this computer again.";
   return null;
 }
 
-/** The payload a request id is bound to. A repeat with a different payload is a
- * desktop bug: answering it with the old result would drop the new request. */
 function requestSignature(method: string, params: unknown): string {
   return createHash("sha256")
     .update(JSON.stringify({ method, params }))
     .digest("hex");
 }
 
-/** Identifies each installed provider CLI. An update changes its real path or
- * modification time, which invalidates the catalog the old version reported. */
 async function providerBinaries(providers: RemoteProvider[]): Promise<string> {
   const binaries = await Promise.all(
     providers.map(async (provider) => {
@@ -308,8 +292,6 @@ export function createHostServer(
       response.setHeader("Cache-Control", "no-store");
       response.setHeader("X-Content-Type-Options", "nosniff");
       try {
-        // Desktop native HTTP supplies credentials. This endpoint intentionally
-        // accepts no browser origin and provides no permissive CORS escape hatch.
         if (
           request.headers.origin ||
           request.method !== "POST" ||
@@ -330,8 +312,6 @@ export function createHostServer(
           (!engine.store.authenticated(token) &&
             !engine.store.sessionDevice(token))
         ) {
-          // The only unauthenticated operation exchanges a single-use pairing
-          // code for one device credential. Every rejection looks the same.
           const { value: input } = await body(request);
           if (input.method !== "pair.exchange") {
             response.writeHead(401).end(
@@ -359,8 +339,6 @@ export function createHostServer(
             typeof params.deviceName === "string"
               ? params.deviceName.trim().slice(0, 100)
               : "";
-          // A device may offer its key as it pairs; a client that does not is
-          // paired exactly as before, with a credential and no proof.
           let pairingKey: { publicJwk: DevicePublicJwk; jkt: string } | undefined;
           if (params.publicJwk !== undefined) {
             try {
@@ -403,8 +381,6 @@ export function createHostServer(
           return;
         }
         const { value: input, text: rawBody } = await body(request);
-        // Reading a request body yields: a device may have been revoked since
-        // the headers arrived. Reject it before dispatching any operation.
         const device =
           engine.store.authenticatedDevice(token) ??
           engine.store.sessionDevice(token);
@@ -414,9 +390,6 @@ export function createHostServer(
           }));
           return;
         }
-        // A device that has opened a session keeps its long-lived credential for
-        // exactly one thing: opening the next session. A copy of that credential
-        // is then worth at most the twelve hours the session has left.
         if (
           device.sessionOnly &&
           !device.fromSession &&
@@ -434,9 +407,6 @@ export function createHostServer(
             .end(JSON.stringify({ error: "Too many requests" }));
           return;
         }
-        // A device that bound a key must prove every request with it. A device
-        // that never bound one keeps the bearer credential it has always used,
-        // so an older desktop is not locked out by a host update.
         if (device.publicJwk) {
           const failure = checkProof({
             guard: proofGuard,
@@ -451,11 +421,6 @@ export function createHostServer(
             return;
           }
         }
-        // Every device is stamped, not only a keyed one: "last used" is what
-        // tells a person a device they do not recognise has been working, and it
-        // is also what makes a first key binding provable below. The handshake
-        // and the enrolment itself do not count: a desktop that connects and
-        // then binds its key in the next breath has not been used yet.
         if (!HANDSHAKE_METHODS.has(String(input.method)))
           engine.store.noteDeviceUse(device.id);
         if (input.version !== HOST_PROTOCOL_VERSION)
@@ -473,9 +438,6 @@ export function createHostServer(
           !Array.isArray(input.params)
             ? (input.params as Record<string, unknown>)
             : {};
-        // A request the desktop may repeat carries an id it minted once. A
-        // repeat answers with the first answer instead of running again, so a
-        // lost response costs a request rather than a second commit.
         const retry = policyFor(String(input.method), params);
         const requestId =
           typeof input.requestId === "string" ? input.requestId.trim() : "";
@@ -489,8 +451,6 @@ export function createHostServer(
             response.end(
               JSON.stringify({
                 result: previous.result,
-                // The first answer was too large to keep. The id still proves
-                // the call ran, so the desktop must not run it again.
                 ...(previous.truncated ? { truncated: true } : {}),
               }),
             );
@@ -505,7 +465,6 @@ export function createHostServer(
               environmentId: engine.store.environmentId,
               name: hostname(),
               platform: process.platform,
-              // Older clients validate this list against Codex and Claude only.
               providers: providers.filter((provider) =>
                 Array.isArray(params.supportedProviders)
                   ? params.supportedProviders.includes(provider)
@@ -521,10 +480,6 @@ export function createHostServer(
             result = await browseHostDirectories(params.path);
             break;
           case "tasks.stop":
-            // Authorisation is the paired device's token: a paired device may
-            // act on any session in this environment, the same trust boundary
-            // every other RPC here uses. The session must still belong to this
-            // host, which the engine checks before it reaches a provider.
             await engine.stopBackgroundTask(
               String(params.sessionId ?? ""),
               String(params.taskId ?? ""),
@@ -668,8 +623,6 @@ export function createHostServer(
             result = readAttachmentChunk(engine.store, params);
             break;
           case "session.open": {
-            // Takes the device's own credential, gives back a short-lived one.
-            // A device that never calls this is never asked for one.
             if (device.fromSession)
               throw new Error("A session credential cannot open a session");
             const issued = engine.store.openSession(device.id);
@@ -678,15 +631,7 @@ export function createHostServer(
             break;
           }
           case "devices.registerKey": {
-            // Binds a key to the credential that is already in use: only its
-            // holder can make this call, and only for itself.
             const publicJwk = validatePublicJwk(params.publicJwk);
-            // Replacing a key already needs that key, because a keyed device
-            // must prove every request. A *first* key is the one case where the
-            // credential alone would do, and a stolen credential could then bind
-            // its own key and lock the real desktop out. A device that has never
-            // talked to this host binds one as it first connects; one that has a
-            // history has to pair again.
             if (!device.publicJwk && device.lastUsed > 0)
               throw new Error(
                 "This device has been used before, so it cannot be given a key for the first time. Pair it again.",
@@ -701,8 +646,6 @@ export function createHostServer(
             break;
           }
           case "devices.list":
-            // Who can reach this host, so a person can spot a device they do
-            // not recognise. Nothing here is a credential.
             result = {
               devices: engine.store.devices().map((entry) => ({
                 ...entry,
@@ -712,17 +655,10 @@ export function createHostServer(
             break;
           case "devices.revoke": {
             const id = String(params.deviceId ?? "");
-            // Revoking the caller is allowed: it is what `revokeSelf` does, and
-            // refusing it here would make the list's own row a special case.
             result = { revoked: id ? engine.store.revokeDevice(id) : false };
             break;
           }
           case "devices.revokeSelf":
-            // Only the caller's own device. The credential that asked may be
-            // the short-lived one, so the device is taken from what the request
-            // resolved to rather than from the token it arrived on: looking the
-            // token up as a device credential would answer "not found" to a
-            // desktop that is very much connected.
             result = { revoked: engine.store.revokeDevice(device.id) };
             break;
           case "git.diff": {

@@ -23,7 +23,6 @@ function blank(id: string, cwd: string): Session {
   return { ...newSession("cursor", cwd), id };
 }
 
-/** Two projects open, `/beta` active; `/alpha` is the first in the list. */
 function workspace(
   sessions: Session[] = [chat("a1", "/alpha", "codex"), chat("b1", "/beta")],
 ) {
@@ -69,7 +68,6 @@ describe("planning a run of folders", () => {
     expect(made.map((step) => step.tab.focusedId)).toEqual(
       made.map((step) => step.session.id),
     );
-    // Each tab is anchored to the one created before it, not to the active tab.
     expect(made.map((step) => step.besideTabId)).toEqual([
       "tab-b1",
       made[0].tab.id,
@@ -149,7 +147,6 @@ describe("planning a run of folders", () => {
         original.memory,
       );
       const restored = hydrateWorkspaceSnapshot(snapshot, new Map())!;
-      // Remote transcripts arrive from the host after workspace restoration.
       expect(restored.sessions[0].blocks).toEqual([]);
 
       const steps = planProjectOpenRun({

@@ -74,12 +74,6 @@ type OpenCodeForkMessage = {
   parts?: unknown[];
 };
 
-/**
- * User turns a fork can truncate at, in provider order. Text parts join with a
- * blank line, matching the Rust core's `fork_user_entries`. Rows sort by
- * creation time only when every row carries one, so a partial timestamp never
- * reorders history the server returned in sequence.
- */
 export function openCodeForkUserEntries(
   messages: ReadonlyArray<OpenCodeForkMessage>,
 ): Array<{ id: string; text: string }> {
@@ -112,7 +106,6 @@ export function openCodeForkUserEntries(
   return rows.map(({ id, text }) => ({ id, text }));
 }
 
-/** The latest user message whose trimmed text equals `turnText`, if any. */
 export function openCodeForkMessageIdForTurn(
   messages: ReadonlyArray<OpenCodeForkMessage>,
   turnText: string,
@@ -219,7 +212,6 @@ export function sameDirectory(left: string, right: string): boolean {
   return normalize(left) === normalize(right);
 }
 
-/** Inserts into an insertion-ordered map, dropping the oldest entry past `limit`. */
 export function rememberBounded<K, V>(
   map: Map<K, V>,
   key: K,
@@ -315,11 +307,6 @@ export type OpenCodePromptPart =
   | { type: "text"; text: string }
   | { type: "file"; mime: string; filename: string; url: string };
 
-/**
- * OpenCode forwards native file parts to the selected model provider. Keep
- * those parts to formats its provider adapters consistently support; local
- * files of every other type remain available to the agent through their path.
- */
 export function toOpenCodePromptParts(
   text: string,
   attachments: Attachment[] | undefined,
@@ -398,8 +385,6 @@ export function inferDefaultVariant(
   if (providerID === "anthropic" || providerID.startsWith("google")) {
     return variants.includes("high") ? "high" : undefined;
   }
-  // Variants are reasoning levels on every provider (e.g. minimal/low/medium
-  // /high/xhigh), so prefer medium, then high, regardless of provider.
   if (variants.includes("medium")) return "medium";
   if (variants.includes("high")) return "high";
   return undefined;
@@ -429,7 +414,6 @@ const VARIANT_ORDER = [
   "ultra",
 ];
 
-/** Human label for an OpenCode variant value, matching Codex/Cursor effort labels. */
 export function openCodeVariantLabel(value: string): string {
   return (
     VARIANT_LABELS[value] ??
@@ -438,7 +422,6 @@ export function openCodeVariantLabel(value: string): string {
   );
 }
 
-/** Sort variant values from lowest to highest effort; unknown values sort last. */
 export function sortOpenCodeVariants(values: string[]): string[] {
   const rank = (value: string): number => {
     const index = VARIANT_ORDER.indexOf(value.toLowerCase());
@@ -553,12 +536,6 @@ export function sessionErrorMessage(error: unknown): string {
   return message ?? "OpenCode session failed.";
 }
 
-/**
- * Context level from an OpenCode assistant message `info`.
- *
- * Cached reads still occupy the window, so they count alongside fresh input;
- * output counts because it carries into the next request.
- */
 export function contextUsedFromMessageInfo(
   info: Record<string, unknown> | null,
 ): number | undefined {
@@ -642,11 +619,6 @@ export function aggregateTurnMetrics(
   };
 }
 
-/**
- * The session a `task` tool spawned, when OpenCode names it on the call. A
- * subagent runs as its own session, so this is what ties the child's stream
- * back to the row that started it.
- */
 export function openCodeChildSessionId(
   part: OpenCodePart,
 ): string | undefined {

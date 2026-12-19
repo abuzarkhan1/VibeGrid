@@ -26,7 +26,6 @@ export type MonoWorkStatus = {
   active: boolean;
 };
 
-/** A short status for the latest activity, stable across its streamed chunks. */
 export function monoWorkStatus(
   blocks: Block[],
   active: boolean,

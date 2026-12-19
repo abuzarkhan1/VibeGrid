@@ -39,8 +39,6 @@ describe("resizeComposer", () => {
         parentElement: wrapper,
         get scrollHeight() {
           if (style.height === "auto") {
-            // Reading layout here must not briefly expand the transcript's
-            // viewport and clamp its scroll position before the final resize.
             expect(wrapper.style.minHeight).toBe(`${height}px`);
             measured = true;
           }

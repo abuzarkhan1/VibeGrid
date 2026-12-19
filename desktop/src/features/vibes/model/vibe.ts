@@ -14,13 +14,11 @@ import {
 } from "../../sessions/model/session";
 import { removeVibeBackground } from "./vibeBackground";
 
-/** The project palette's colors, plus indigo for a Vibe's ninth preset. */
 export const VIBE_COLORS = [
   ...TAB_GROUP_COLORS.slice(1),
   "hsl(245 75% 65%)",
 ] as const;
 
-/** The colors' names, which seed a Mono's default name. */
 const MONO_COLOR_NAMES = [
   "Blue",
   "Coral",
@@ -33,30 +31,15 @@ const MONO_COLOR_NAMES = [
   "Indigo",
 ] as const;
 
-/**
- * A Mono is a long-lived agent of its own: a name and a color, one
- * conversation, and the projects it works on. It is not tied to any one of
- * them; it lives on the rail beside the projects and can be given more.
- */
 export type Vibe = {
   id: string;
-  /** Its conversation; absent until it is first opened. */
   sessionId?: string;
-  /** Replaces the default name the color seeds. */
   name?: string;
   color: string;
-  /** Project folders it works on, in the order they were added. */
   projects: string[];
-  /** New sessions stay out of the project sidebar unless turned on. */
   showStartedSessionsInSidebar?: boolean;
-  /** Files the sessions it starts into a sidebar folder named after it. */
   useSidebarFolders?: boolean;
-  /** Superseded by SOUL.md; only read once, to seed it. */
   instructions?: string;
-  /**
-   * From when each project had its own Mono: the project whose agent folder
-   * it inherits. The folder moves under its id the first time it is read.
-   */
   legacyProject?: string;
 };
 
@@ -65,10 +48,8 @@ const LEGACY_ROSTER_KEY = "vibegrid:mono-roster";
 const MONOS_CHANGED = "vibegrid:monos-changed";
 export const HANDED_KEY = "vibegrid:mono-handed";
 
-/** Storage from when each project had one Mono, keyed by project. */
 const LEGACY_AGENTS_KEY = "vibegrid:monos";
 const LEGACY_PROFILES_KEY = "vibegrid:mono-profiles";
-/** And from before Monos had their name. */
 const LEGACY_KEYS: [string, string][] = [
   ["vibegrid:project-agents", LEGACY_AGENTS_KEY],
   ["vibegrid:project-agent-profiles", LEGACY_PROFILES_KEY],
@@ -92,10 +73,6 @@ function record(value: unknown): Record<string, unknown> {
 
 let migrated = false;
 
-/**
- * Turns each project's Mono into one of its own that works on that project,
- * keeping its conversation, name and look. One never claimed is dropped.
- */
 export function migrateLegacyVibeStorage(): void {
   if (migrated) return;
   migrated = true;
@@ -145,7 +122,6 @@ export function migrateLegacyVibeStorage(): void {
     localStorage.removeItem?.(LEGACY_AGENTS_KEY);
     localStorage.removeItem?.(LEGACY_PROFILES_KEY);
   } catch {
-    // Retry on the next access if storage becomes available again.
     migrated = false;
   }
 }
@@ -185,7 +161,6 @@ function parseMono(value: unknown): Vibe | undefined {
   };
 }
 
-/** Every Mono, in the order the rail shows them. */
 export function listVibes(): Vibe[] {
   migrateLegacyVibeStorage();
   const parsed = readJson(ROSTER_KEY) ?? readJson(LEGACY_ROSTER_KEY);
@@ -206,7 +181,6 @@ export function findVibe(id: string): Vibe | undefined {
   return listVibes().find((mono) => mono.id === id);
 }
 
-/** The Mono whose conversation this is. */
 export function vibeForSession(sessionId: string): Vibe | undefined {
   return listVibes().find((mono) => mono.sessionId === sessionId);
 }
@@ -215,7 +189,6 @@ export function isVibeSession(sessionId: string): boolean {
   return !!vibeForSession(sessionId);
 }
 
-/** The color the next Mono gets: one the others are not using yet, if any. */
 export function nextVibeLook(
   roster: readonly Pick<Vibe, "color">[] = listVibes(),
 ): { color: string } {
@@ -228,7 +201,6 @@ export function nextVibeLook(
   };
 }
 
-/** A new Mono with the next look, starting with the projects given, if any. */
 export function createVibe(projects: readonly string[] = []): Vibe {
   const roster = listVibes();
   const mono: Vibe = {
@@ -242,7 +214,6 @@ export function createVibe(projects: readonly string[] = []): Vibe {
 
 const OPEN_MONO_KEY = "vibegrid:open-mono";
 
-/** The Mono whose conversation was open, so the next launch reopens it. */
 export function loadOpenVibe(): string | undefined {
   try {
     return localStorage.getItem(OPEN_MONO_KEY) ?? undefined;
@@ -256,7 +227,6 @@ export function saveOpenVibe(monoId: string | undefined): void {
     if (monoId) localStorage.setItem(OPEN_MONO_KEY, monoId);
     else localStorage.removeItem(OPEN_MONO_KEY);
   } catch {
-    // The next launch opens the workspace instead; harmless.
   }
 }
 
@@ -286,16 +256,11 @@ export function updateVibe(
   return next;
 }
 
-/** Forgets the Mono and its background. Its folder of files stays on disk. */
 export function removeVibe(id: string): void {
   removeVibeBackground(id);
   saveRoster(listVibes().filter((mono) => mono.id !== id));
 }
 
-/**
- * Puts the given Monos in this order. Given only some, as a project's list
- * is, they swap among their own places and the rest stay where they are.
- */
 export function reorderVibes(ids: readonly string[]): void {
   const roster = listVibes();
   const byId = new Map(roster.map((mono) => [mono.id, mono]));
@@ -330,7 +295,6 @@ export function removeVibeProject(monoId: string, path: string): void {
   }));
 }
 
-/** Whether the Mono has been given this project. */
 export function vibeWorksOn(mono: Pick<Vibe, "projects">, path: string) {
   const key = projectKey(path);
   return mono.projects.some((project) => projectKey(project) === key);
@@ -341,10 +305,6 @@ export function subscribeVibes(onChange: () => void): () => void {
   return () => window.removeEventListener(MONOS_CHANGED, onChange);
 }
 
-/**
- * Snapshot for `useSyncExternalStore`; stable while storage is unchanged.
- * Project labels are part of it, since a Mono's look names its projects.
- */
 export function vibesSnapshot(): string {
   migrateLegacyVibeStorage();
   try {
@@ -356,23 +316,19 @@ export function vibesSnapshot(): string {
   }
 }
 
-/** The name a Mono goes by until the user names it: "VibeBlue", "VibeCoral". */
 export function defaultVibeName(color: string): string {
   const index = VIBE_COLORS.indexOf(color as (typeof VIBE_COLORS)[number]);
   return `Vibe${MONO_COLOR_NAMES[index] ?? "Vibe"}`;
 }
 
-/** One project a Mono works on, as the rail labels it. */
 export type VibeProject = { path: string; name: string };
 
 export type VibeLook = {
-  /** The user's name for it, or its default: "VibeBlue", "VibeCoral". */
   name: string;
   color: string;
   projects: VibeProject[];
 };
 
-/** How a Mono looks, and the projects it works on by their rail labels. */
 export function vibeLook(mono: Vibe): VibeLook {
   const labels = loadTabGroupLabels();
   return {
@@ -385,14 +341,12 @@ export function vibeLook(mono: Vibe): VibeLook {
   };
 }
 
-/** Its projects as a phrase: "app", "app and site", "app, site and api". */
 export function vibeProjectsPhrase(projects: readonly VibeProject[]): string {
   const names = projects.map((project) => project.name);
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** Plain one-line take on a step's title, for the Mono's status. */
 function plainLine(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, " ")
@@ -404,12 +358,10 @@ function plainLine(text: string): string {
     .trim();
 }
 
-/** What the agent is doing right now, as the Monos roster shows it. */
 export type VibeStatus = "working" | "needs-you" | "idle";
 
 export type VibeState = {
   status: VibeStatus;
-  /** Short present-tense note while working or waiting. */
   activity?: string;
 };
 
@@ -419,7 +371,6 @@ export const VIBE_STATUS_LABEL: Record<VibeStatus, string> = {
   idle: "Idle",
 };
 
-/** The agent's state, with the step it is on or the call it is waiting for. */
 export function vibeState(
   session: Pick<
     Session,
@@ -453,7 +404,6 @@ export function vibeState(
   if (last?.role === "assistant" && !last.tool && last.streaming) {
     return { status: "working", activity: "Writing a reply" };
   }
-  // Only a step from the current turn says what it is doing now.
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i];
     if (block.role === "user") break;

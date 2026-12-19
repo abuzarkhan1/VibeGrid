@@ -2,8 +2,6 @@ import { setRemoteCommandRunner } from "../../../platform/tauri/fs";
 import { remoteMachineFor, remoteRequest } from "./connections";
 import { parseRemotePath, remotePath } from "./remoteProjects";
 
-/** File commands a connected machine answers exactly as this computer does
- * (see host/workspace-commands.ts). */
 const HOST_COMMANDS = new Set([
   "list_dir",
   "list_project_files",
@@ -48,24 +46,19 @@ const HOST_COMMANDS = new Set([
   "git_worktrees",
   "search_project",
 ]);
-/** Arguments that hold paths; everything else is passed through untouched. */
 const PATH_ARGS = ["path", "cwd", "parent", "from", "destParent", "paths"];
-/** Commands whose string result is a path. */
 const PATH_RESULTS = new Set([
   "create_path",
   "rename_path",
   "copy_path",
   "move_path",
 ]);
-/** Commands whose result entries carry a `path`. */
 const ENTRY_RESULTS = new Set(["list_dir", "list_project_files", "stat_files"]);
 
 const UNAVAILABLE = "This isn’t available for projects on another machine yet.";
 const OUTDATED =
   "Update VibeGrid Host in Connections settings to use this project’s files.";
 
-/** Runs a file command whose paths are `remote://` paths on the machine that
- * owns them, translating paths both ways so callers never see host paths. */
 export async function runRemoteCommand(
   command: string,
   args: Record<string, unknown>,

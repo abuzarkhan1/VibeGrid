@@ -36,15 +36,10 @@ import { GradientBlurBackground } from "../../settings/ui/GradientBlurBackground
 type Props = {
   project: string;
   name: string;
-  /**
-   * Only the image can change: it shows as a dimmed Haze on every chat, and
-   * nothing falls back to the global background. A Mono's chat is like this.
-   */
   locked?: boolean;
   onClose: () => void;
 };
 
-/** What a locked background always looks like. */
 const LOCKED_LOOK = {
   emptyOpacity: CHAT_BACKGROUND_OPACITY_DEFAULT,
   sessionOpacity: CHAT_BACKGROUND_OPACITY_DEFAULT,

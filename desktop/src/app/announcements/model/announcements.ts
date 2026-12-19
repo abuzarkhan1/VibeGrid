@@ -44,6 +44,5 @@ export function markAnnouncementSeen(id: string) {
       JSON.stringify({ seen: [...ledger.seen, id] }),
     );
   } catch {
-    // private mode / quota
   }
 }

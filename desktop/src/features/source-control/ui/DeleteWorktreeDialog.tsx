@@ -69,8 +69,6 @@ export function DeleteWorktreeDialog({
     setBusy(true);
     setError(undefined);
     try {
-      // Confirmation covers the complete destructive action, including any
-      // local changes that appeared after the last status refresh.
       await onRemove(cwd, tree.path, true, deleteSessions);
       onDeleted();
     } catch (e) {

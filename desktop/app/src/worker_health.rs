@@ -1,13 +1,6 @@
-//! Programmatic worker-health ladder for orchestration workers. Pure rules,
-//! independent of the lead model: a stuck worker is nudged, then interrupted and
-//! re-dispatched, then flagged "needs you" once automatic recovery is exhausted.
-//! Mirrors `workerHealth.ts`; the clock is a parameter so tests never sleep.
-
 pub const HEALTH_INTERVAL_MS: u64 = 60_000;
 pub const STUCK_RUNNING_QUIET_MS: u64 = 10 * 60_000;
 pub const STUCK_WAITING_MS: u64 = 5 * 60_000;
-/// A tool call still in flight counts as activity; past this cap the ladder only
-/// nudges and never interrupts the running tool.
 pub const TOOL_OVERTIME_MS: u64 = 45 * 60_000;
 pub const NEVER_STARTED_MS: u64 = 3 * 60_000;
 pub const DISCONNECT_GRACE_MS: u64 = 90_000;
@@ -54,8 +47,6 @@ pub struct MonitorNotice {
     pub phrase: &'static str,
 }
 
-/// Normalized worker state the ladder reads; each surface builds it from its own
-/// worker model. All times are epoch milliseconds.
 #[derive(Clone, Debug)]
 pub struct WorkerObservation {
     pub status: WorkerStatus,
@@ -71,13 +62,10 @@ pub struct WorkerObservation {
     pub now: u64,
 }
 
-/// Why a running worker is stuck, or `None` when it is healthy or settled.
 pub fn stuck_verdict(obs: &WorkerObservation) -> Option<StuckKind> {
     if obs.status != WorkerStatus::Running {
         return None;
     }
-    // A worker whose live session vanished is dead past the grace; a fresh
-    // dispatch can lag the provider listing by a few seconds.
     if !obs.session_present {
         return match obs.dispatched_at {
             Some(start) if obs.now.saturating_sub(start) > DISCONNECT_GRACE_MS => {
@@ -120,9 +108,6 @@ pub fn stuck_verdict(obs: &WorkerObservation) -> Option<StuckKind> {
     }
 }
 
-/// The ladder step for the current observation. Only running-quiet drives the
-/// nudge → interrupt+re-dispatch → needs-you progression; tool overtime only
-/// nudges.
 pub fn recovery_action(obs: &WorkerObservation) -> RecoveryAction {
     match stuck_verdict(obs) {
         Some(StuckKind::RunningQuiet) => {
@@ -137,13 +122,11 @@ pub fn recovery_action(obs: &WorkerObservation) -> RecoveryAction {
                 _ => RecoveryAction::None,
             }
         }
-        // A running tool is never interrupted; nudge once per episode.
         Some(StuckKind::ToolOvertime) if obs.nudged_at.is_none() => RecoveryAction::Nudge,
         _ => RecoveryAction::None,
     }
 }
 
-/// The compact row for a stuck episode.
 pub fn stuck_notice(kind: StuckKind) -> MonitorNotice {
     match kind {
         StuckKind::NeverStarted => MonitorNotice {
@@ -174,7 +157,6 @@ pub fn stuck_notice(kind: StuckKind) -> MonitorNotice {
     }
 }
 
-/// The compact row for a settled worker status, or `None` while it is still live.
 pub fn settle_notice(status: &str) -> Option<MonitorNotice> {
     match status {
         "completed" => Some(MonitorNotice {
@@ -206,7 +188,6 @@ pub fn settle_notice(status: &str) -> Option<MonitorNotice> {
     }
 }
 
-/// A settled status stops monitoring; queued/running/cancelling do not.
 pub fn is_terminal_status(status: &str) -> bool {
     matches!(
         status,
@@ -262,7 +243,6 @@ mod tests {
         let mut obs = running(10 * MIN + 1);
         obs.last_activity = 0;
         assert_eq!(stuck_verdict(&obs), Some(StuckKind::RunningQuiet));
-        // Exactly at the threshold is not yet stuck.
         obs.now = 10 * MIN;
         assert_eq!(stuck_verdict(&obs), None);
     }
@@ -313,16 +293,12 @@ mod tests {
     fn the_ladder_nudges_first_then_redispatches_then_gives_up() {
         let mut obs = running(10 * MIN + 1);
         obs.last_activity = 0;
-        // Step 1: no nudge yet.
         assert_eq!(recovery_action(&obs), RecoveryAction::Nudge);
-        // Nudged, but the re-deliver delay has not elapsed.
         obs.nudged_at = Some(10 * MIN + 1);
         obs.now = 10 * MIN + 1 + RECOVERY_REDELIVER_DELAY_MS - 1;
         assert_eq!(recovery_action(&obs), RecoveryAction::None);
-        // Step 2: delay elapsed, attempts remain.
         obs.now = 10 * MIN + 1 + RECOVERY_REDELIVER_DELAY_MS;
         assert_eq!(recovery_action(&obs), RecoveryAction::InterruptRedispatch);
-        // Cap exhausted: needs you.
         obs.recovery_attempts = RECOVERY_MAX_ATTEMPTS;
         assert_eq!(recovery_action(&obs), RecoveryAction::NeedsYou);
     }

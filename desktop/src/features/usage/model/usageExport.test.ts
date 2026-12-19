@@ -69,8 +69,6 @@ describe("usage export", () => {
     );
   });
 
-  // The two export buttons are labeled after their payloads: the CSV export
-  // is the filtered model rows only; the JSON export carries every section.
   it("scopes CSV to model rows and JSON to the whole snapshot", () => {
     const snapshot: UsageSnapshot = {
       providerRows: [{ key: "claude", provider: "claude", totals: TOTALS }],
@@ -95,9 +93,6 @@ describe("usage export", () => {
       hourCells: [],
     };
     const csv = usageExportCsv(snapshot.modelRows);
-    // One CSV row per model; nothing else in the payload.
-    // CSV is the model-rows schema, one data row; the series buckets and
-    // heatmap live only in the JSON payload.
     expect(csv.trimEnd().split("\n")).toHaveLength(2);
     expect(csv.startsWith("provider,model,")).toBe(true);
     const parsed = JSON.parse(usageExportJson(snapshot, meta));

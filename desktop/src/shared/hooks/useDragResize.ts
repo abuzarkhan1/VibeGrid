@@ -21,7 +21,6 @@ function clampTo(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-/** Drag a pane's width by writing the DOM directly so React re-renders can't fight the cursor. */
 export function useDragResize({
   direction = "right",
   min,
@@ -83,7 +82,6 @@ export function useDragResize({
     document.documentElement.classList.add("is-resizing");
     const endTransition = beginLayoutTransition();
 
-    // Write once per frame: each width change lays out the panes beside it.
     let frame = 0;
     let pendingX = startX;
     const onMove = (ev: PointerEvent) => {
@@ -112,7 +110,6 @@ export function useDragResize({
       try {
         handle.releasePointerCapture(pointerId);
       } catch {
-        /* already released */
       }
       commit(startW + (pendingX - startX) * (direction === "left" ? -1 : 1));
       endTransition();
@@ -135,7 +132,6 @@ export function useDragResize({
     commit(defaultRef.current);
   };
 
-  /** Takes a width set elsewhere, without reporting it back as a commit. */
   const setPaneWidth = useCallback(
     (next: number) => {
       const value = clamp(next);

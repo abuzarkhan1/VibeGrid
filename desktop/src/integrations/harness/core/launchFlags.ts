@@ -3,29 +3,13 @@ import type {
   RuntimeMode,
 } from "../../../features/sessions/model/session";
 
-/**
- * Per-harness autonomy surface for terminal fleet launches. Every entry was
- * checked against upstream docs on `verified`; these flags drift often (Codex
- * and Devin both changed historically), so re-verify before editing one.
- *
- * Modes:
- * - "flag": the harness takes a CLI flag for full autonomy.
- * - "always": autonomous by default; no flag exists or is needed (Pi).
- * - "config": autonomy comes from the harness's own config or session rules,
- *   not a launch flag (OpenCode, fx).
- * - "unverified": no documented flag found — launch plain rather than guess
- *   a dangerous flag (omp, Hermes, Kimi, Command Code, MiniMax Code).
- */
 export type LaunchFlagMode = "flag" | "always" | "config" | "unverified";
 
 export type HarnessLaunchFlags = {
   mode: LaunchFlagMode;
-  /** The verified autonomy flag, for mode "flag". */
   flag?: string;
-  /** Launcher hint when the toggle cannot grant full autonomy. */
   hint?: string;
   source: string;
-  /** Date the flag was last verified against upstream docs (YYYY-MM-DD). */
   verified: string;
 };
 
@@ -38,13 +22,11 @@ export const LAUNCH_FLAGS: Record<HarnessId, HarnessLaunchFlags> = {
   },
   codex: {
     mode: "flag",
-    // `--yolo` is a documented alias; this is the canonical spelling.
     flag: "--dangerously-bypass-approvals-and-sandbox",
     source: "https://learn.chatgpt.com/docs/agent-approvals-security",
     verified: "2026-12-14",
   },
   cursor: {
-    // `--yolo` is a documented alias; `--force` is the canonical spelling.
     mode: "flag",
     flag: "--force",
     source: "https://cursor.com/docs/cli/using",
@@ -113,7 +95,8 @@ export const LAUNCH_FLAGS: Record<HarnessId, HarnessLaunchFlags> = {
     verified: "2026-12-14",
   },
   devin: {
-    // `dangerous` is Devin's documented mode name, not Claude's spelling.
+    // EXTERNAL(Devin CLI): Devin CLI's `--permission-mode` flag expects `dangerous`, unlike
+    // Claude CLI's permission mode spellings.
     mode: "flag",
     flag: "--permission-mode dangerous",
     source: "https://docs.devin.ai/cli/reference/commands",
@@ -121,32 +104,20 @@ export const LAUNCH_FLAGS: Record<HarnessId, HarnessLaunchFlags> = {
   },
 };
 
-/** True when the launcher can enable autonomy with a launch flag. */
 export function supportsAutonomousFlag(id: HarnessId): boolean {
   return LAUNCH_FLAGS[id].mode === "flag";
 }
 
-/** Hint for a harness whose autonomy cannot be enabled by a flag. */
 export function harnessAutonomyHint(id: HarnessId): string | undefined {
   return LAUNCH_FLAGS[id].hint;
 }
 
-/**
- * Autonomy arguments for one pane launch. Empty unless the harness takes a
- * flag and autonomy is requested — "always" harnesses need nothing, and
- * config/unverified harnesses never get a guessed flag.
- */
 export function autonomyArgs(id: HarnessId, autonomous: boolean): string {
   const flags = LAUNCH_FLAGS[id];
   if (!autonomous || flags.mode !== "flag") return "";
   return flags.flag ?? "";
 }
 
-/**
- * The autonomy posture a launch will actually take: "always" harnesses are
- * autonomous no matter the switch, config/unverified harnesses never are,
- * and flag harnesses follow the switch.
- */
 export function effectiveAutonomy(id: HarnessId, autonomous: boolean): boolean {
   const mode = LAUNCH_FLAGS[id].mode;
   if (mode === "always") return true;
@@ -154,11 +125,6 @@ export function effectiveAutonomy(id: HarnessId, autonomous: boolean): boolean {
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// Per-session sandbox / permission capability table
-// ---------------------------------------------------------------------------
-
-/** The five access levels shared by TS `RuntimeMode` and Rust `AccessMode`. */
 export type AccessModeId = RuntimeMode | "read-only";
 
 export const ACCESS_MODE_IDS: readonly AccessModeId[] = [
@@ -169,20 +135,6 @@ export const ACCESS_MODE_IDS: readonly AccessModeId[] = [
   "full-access",
 ];
 
-/**
- * How a provider applies one access level:
- * - "flag": a documented CLI launch flag carries the mode.
- * - "rpc": a documented session/config RPC field or session permission rule
- *   carries the mode.
- * - "client": the provider has no documented mode for this level; VibeGrid's
- *   approval handler enforces it (fail-closed, no guessed flag).
- * - "config": the provider runs in its own configured auto mode; users manage
- *   permissions in its config file.
- * - "always": the provider has no permission system and always runs with the
- *   launching user's permissions.
- * - "unverified": no documented mechanism was found; launch plain and let the
- *   provider's own default apply.
- */
 export type SandboxCapabilityMode =
   | "flag"
   | "rpc"
@@ -193,12 +145,9 @@ export type SandboxCapabilityMode =
 
 export type SandboxCapability = {
   mode: SandboxCapabilityMode;
-  /** The exact documented flag or RPC/config field, for "flag" and "rpc". */
   flag?: string;
-  /** Explanation when no launch flag carries this mode. */
   hint?: string;
   source: string;
-  /** Date this row was last verified against upstream docs (YYYY-MM-DD). */
   verified: string;
 };
 
@@ -224,13 +173,6 @@ function cap(
   };
 }
 
-/**
- * Documented sandbox/permission surface for all 14 providers and all five
- * access levels. Rows with mode "flag" or "rpc" name the exact documented
- * flag or RPC field wired in the TS adapter and Rust transport; every other
- * row carries a hint and deliberately has no flag, so unsupported providers
- * never receive a guessed (and potentially dangerous) launch flag.
- */
 export const SANDBOX_CAPABILITIES: Record<
   HarnessId,
   HarnessSandboxCapabilities
@@ -641,7 +583,6 @@ export const SANDBOX_CAPABILITIES: Record<
   },
 };
 
-/** Documented capability row for one harness and access level. */
 export function sandboxCapability(
   id: HarnessId,
   mode: AccessModeId,
@@ -649,11 +590,6 @@ export function sandboxCapability(
   return SANDBOX_CAPABILITIES[id][mode];
 }
 
-/**
- * The documented flag or RPC field for a harness/access level, if one exists.
- * Client-enforced, config, always-autonomous and unverified rows return
- * undefined so callers never guess a flag.
- */
 export function sandboxFlag(
   id: HarnessId,
   mode: AccessModeId,

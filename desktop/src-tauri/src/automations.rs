@@ -236,8 +236,6 @@ fn default_attempt() -> i64 {
     1
 }
 
-/// Returns the next one-based attempt and its earliest retry time. The delay is
-/// exponential, capped by the policy, and never shorter than its cooldown.
 fn retry_decision(
     policy: Option<&AutomationRetryPolicy>,
     attempt: i64,
@@ -292,8 +290,6 @@ pub(crate) fn ensure_tables(conn: &Connection) -> rusqlite::Result<()> {
            WHERE next_retry_at IS NOT NULL;",
     )?;
 
-    // Backfill claims from pre-ledger run history. Invalid legacy rows should not
-    // prevent the session store from opening.
     let mut statement =
         conn.prepare("SELECT automation_id, created_at, run_json FROM automation_runs")?;
     let rows = statement.query_map([], |row| {
@@ -813,9 +809,6 @@ fn schedule_label(run: &AutomationRun) -> String {
     }
 }
 
-/// Reconciles a due retry against the current policy and conditionally claims
-/// its existing run row. The original event key, trigger, prompt, and scheduled
-/// time are never replaced or inserted into the event-claim ledger again.
 fn transition_due_retry(
     conn: &Connection,
     mut automation: Automation,
@@ -841,8 +834,6 @@ fn transition_due_retry(
         return Ok((None, true));
     };
 
-    // Policy edits may tighten cooldown/backoff after a failure was persisted.
-    // Never move a retry earlier than its durable schedule.
     let effective_retry_at = scheduled_retry_at.max(policy_retry_at);
     if effective_retry_at > now {
         run.next_retry_at = Some(effective_retry_at);
@@ -1186,8 +1177,6 @@ pub fn automation_runs_list(
     validate_id(&automation_id, "automation")?;
     let conn = store.lock_conn()?;
     let mut runs = list_runs(&conn, &automation_id)?;
-    // Launch prompts can be large and are only needed by restart recovery, not
-    // by the run-history surface.
     for run in &mut runs {
         run.prompt = None;
     }

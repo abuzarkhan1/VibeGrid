@@ -1,10 +1,3 @@
-// FILE: providerFailure.ts
-// Purpose: Name an edge/Cloudflare refusal that reached a provider turn, so a
-//          chat shows what happened instead of an opaque API error string.
-// Layer: Harness core (pure)
-// Exports: classifyProviderFailure
-
-/** The first Ray ID in a provider error, when the edge supplied one. */
 export function cloudflareRayId(message: string): string | undefined {
   return (
     /(?:cf-ray|ray id)\s*[:=]?\s*([a-z0-9][a-z0-9-]{7,})/i.exec(message)?.[1] ??
@@ -12,12 +5,6 @@ export function cloudflareRayId(message: string): string | undefined {
   );
 }
 
-/**
- * A provider turn that failed behind Cloudflare keeps the edge's own category:
- * a blocked request is retryable in a moment, and the Ray ID is what an operator
- * needs to look it up. Anything else is passed through untouched — a guessed
- * cause is worse than the provider's own words.
- */
 export function classifyProviderFailure(
   provider: "Claude" | "Codex" | string,
   message: string,

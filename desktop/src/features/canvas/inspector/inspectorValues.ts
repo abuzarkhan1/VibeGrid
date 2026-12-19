@@ -1,7 +1,3 @@
-// Pure value helpers for the Design Canvas inspector: CSS length parsing,
-// numeric arithmetic in inputs, drag-scrubbing, mixed-value aggregation and
-// box shorthand edits.
-
 export interface CssNumber {
   value: number;
   unit: string;
@@ -9,7 +5,6 @@ export interface CssNumber {
 
 const LENGTH_PATTERN = /^(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)$/i;
 
-/** Parses a simple CSS number + unit (`12px`, `1.5`, `50%`, `-0.5em`). */
 export function parseCssNumber(raw: string | null | undefined): CssNumber | null {
   if (raw == null) return null;
   const trimmed = raw.trim();
@@ -21,11 +16,12 @@ export function parseCssNumber(raw: string | null | undefined): CssNumber | null
   return { value, unit: match[2] ?? "" };
 }
 
-/** Formats a number without trailing zeros (max `precision` decimals). */
 export function formatNumber(value: number, precision = 2): string {
   if (!Number.isFinite(value)) return "0";
   const factor = 10 ** Math.max(0, Math.min(6, precision));
-  // Nudge by an epsilon so values like 1.005 (stored as 1.00499999…) round up.
+  // EXTERNAL(IEEE 754): IEEE 754 binary floating-point represents decimals like 1.005 slightly
+  // below exact value (1.00499999...), so rounding requires an epsilon nudge to round halfway
+  // cases up.
   const adjusted = value + Math.sign(value) * Number.EPSILON;
   const rounded = Math.round(adjusted * factor) / factor;
   const text = rounded.toFixed(Math.max(0, Math.min(6, precision)));
@@ -36,11 +32,6 @@ export function formatCssNumber(value: number, unit = "", precision = 2): string
   return `${formatNumber(value, precision)}${unit}`;
 }
 
-/**
- * Evaluates a small arithmetic expression (`12 + 4`, `100/2`, `(8+2)*3`)
- * with + - * / and parentheses. Returns null when the input is not a valid
- * expression or contains anything other than numbers/operators/space.
- */
 export function evaluateNumericExpression(input: string): number | null {
   const source = input.trim().replace(/^=\s*/, "");
   if (!source) return null;
@@ -119,17 +110,11 @@ export function evaluateNumericExpression(input: string): number | null {
 }
 
 export interface NumericEditResult {
-  /** Formatted CSS value ready for a style declaration. */
   value: string;
   number: number;
   unit: string;
 }
 
-/**
- * Applies user input to a numeric CSS field. Accepts plain numbers, numbers
- * with units, or arithmetic expressions; keeps the existing unit unless the
- * input names one. Returns null when the input is not numeric.
- */
 export function applyNumericEdit(
   current: string | null | undefined,
   input: string,
@@ -158,7 +143,6 @@ export function applyNumericEdit(
   };
 }
 
-/** Computes the next value while dragging a numeric field's label. */
 export function scrubNumericValue(
   start: number,
   dx: number,
@@ -179,7 +163,6 @@ export type AggregatedValue =
   | { kind: "single"; value: string }
   | { kind: "mixed" };
 
-/** Collapses the values of a property across selected layers. */
 export function aggregateValues(
   values: ReadonlyArray<string | null | undefined>,
 ): AggregatedValue {
@@ -202,7 +185,6 @@ export function aggregatedText(result: AggregatedValue): string {
   return "";
 }
 
-/** Splits a CSS box shorthand (`padding`, `margin`) into top/right/bottom/left. */
 export function expandBoxShorthand(
   shorthand: string | null | undefined,
 ): { top: string; right: string; bottom: string; left: string } {
@@ -236,11 +218,6 @@ export function boxShorthand(parts: {
   return `${top} ${right} ${bottom} ${left}`;
 }
 
-/**
- * Computes style changes to set one side of a box shorthand property.
- * When a shorthand exists it is expanded into the four longhands and removed
- * in the same batch, so clearing a side works even with a shorthand present.
- */
 export function boxSideChanges(
   style: Record<string, string>,
   property: "padding" | "margin",
@@ -274,7 +251,6 @@ export function boxSideChanges(
   return changes;
 }
 
-/** Numeric constraints used by inspector fields. */
 export const INSPECTOR_NUMERIC_LIMITS: Record<
   string,
   { min?: number; max?: number; step?: number }
@@ -327,12 +303,7 @@ export function numericLimitsFor(property: string) {
   return INSPECTOR_NUMERIC_LIMITS[property] ?? { step: 1 };
 }
 
-// ---------------------------------------------------------------------------
-// Constraints (absolute layers)
-// ---------------------------------------------------------------------------
-
 export type PinAxis = "x" | "y";
-/** Which edge an absolute layer keeps its distance to: start, end, both or centre. */
 export type Pin = "start" | "end" | "center" | "stretch";
 
 const PIN_PROPERTIES = {
@@ -345,7 +316,6 @@ export const pinProperties = (axis: PinAxis) => PIN_PROPERTIES[axis];
 const isSetInset = (value: string | undefined): boolean =>
   value !== undefined && value.trim() !== "" && value.trim() !== "auto";
 
-/** The pin of one axis from the specified inset and size values of the layer. */
 export function readPin(input: { start?: string; end?: string; size?: string }): Pin {
   if (isSetInset(input.start) && /^(?:calc\(\s*)?50%/.test(input.start!.trim())) {
     return "center";
@@ -357,7 +327,6 @@ export function readPin(input: { start?: string; end?: string; size?: string }):
   return "start";
 }
 
-/** `left: calc(50% + 12px)`: the start edge kept at a distance from the container's centre. */
 export function centeredInset(delta: number): string {
   const amount = Number(formatNumber(Math.abs(delta)));
   if (amount === 0) return "50%";
@@ -366,10 +335,6 @@ export function centeredInset(delta: number): string {
 
 const pxValue = (value: number) => `${formatNumber(value)}px`;
 
-/**
- * Expands a declared `inset` shorthand into its longhands before one of them
- * changes, so editing `left` never leaves a stale `inset` overriding it.
- */
 export function insetExpansion(
   style: Record<string, string>,
 ): Record<string, string | null> {
@@ -393,11 +358,6 @@ export function insetExpansion(
   return patch;
 }
 
-/**
- * The patch that pins `axis` to `pin` and keeps the layer where it is. `start`
- * and `end` are the used insets, `size` the layer's border box and `container`
- * its containing block, all in px. Leaving a stretch fixes the size it had.
- */
 export function pinPatch(input: {
   axis: PinAxis;
   pin: Pin;
@@ -428,10 +388,6 @@ export function pinPatch(input: {
   }
 }
 
-/**
- * Moves the start edge to `next` (the X or Y field) through whichever inset the
- * pin keeps, so a layer pinned right or centre stays pinned.
- */
 export function pinnedPositionPatch(input: {
   axis: PinAxis;
   pin: Pin;
@@ -454,7 +410,6 @@ export function pinnedPositionPatch(input: {
   }
 }
 
-/** Parses an inset or size declaration to px against a container size. */
 export function parsePinNumber(
   raw: string | undefined,
   container: number,
@@ -483,7 +438,6 @@ export interface PinGeometry {
   container: number;
 }
 
-/** Resolves the numeric pin geometry of one axis from declared styles and measurements. */
 export function pinGeometry(input: {
   axis: PinAxis;
   style: Record<string, string>;

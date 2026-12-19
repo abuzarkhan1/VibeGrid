@@ -1,4 +1,3 @@
-//! Bounded hover-card metadata. Never read transcripts or discover agent state.
 use super::Store;
 use rusqlite::OptionalExtension;
 
@@ -11,8 +10,6 @@ pub struct SessionPreviewData {
 impl Store {
     pub fn session_preview(&self, id: i64) -> Result<SessionPreviewData, String> {
         let result = if self.shared.is_some() {
-            // Old desktop schemas may not have worktree metadata. Read just
-            // these two scalar columns, never blocks_json/model_settings.
             let cwd = self.shared_field("worktree_cwd", "NULL");
             self.conn
                 .query_row(
@@ -65,7 +62,6 @@ mod tests {
         let session = store.create("codex", "/project").unwrap();
         store.conn.execute("INSERT INTO native_settings(key,value) VALUES('agent:'||?1,?2)",
             rusqlite::params![session.id, serde_json::json!({"model":"m".repeat(1000),"worktree_cwd":"/worktree","unknown":"ignored"}).to_string()]).unwrap();
-        // The preview must still work when full history cannot be read.
         store.conn.execute_batch("DROP TABLE native_rows").unwrap();
         let preview = store.session_preview(session.id).unwrap();
         assert_eq!(preview.model.unwrap().len(), 512);

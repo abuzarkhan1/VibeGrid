@@ -26,8 +26,6 @@ vi.mock("../../../platform/tauri/computerUse", () => ({
   computerUseRequestRearm: vi.fn(),
   computerUseRevoke: vi.fn(),
 }));
-// The panel subscribes to the kill event so the chord works while it is open;
-// the subscription is mocked here like every other native surface.
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => {}),
 }));

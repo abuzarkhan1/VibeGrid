@@ -374,8 +374,6 @@ fn definition(id: &str) -> Option<&'static EditorDefinition> {
     EDITORS.iter().find(|editor| editor.id == id)
 }
 
-/// Split a `path` or `path:line[:column]` target without breaking Windows
-/// drive letters: only numeric trailing segments count as a position.
 fn parse_target(raw: &str) -> LaunchTarget {
     let mut path_text = raw;
     let mut line = None;
@@ -458,7 +456,6 @@ fn terminal_arguments(command: &str, directory: &Path) -> Vec<String> {
         "konsole" => vec!["--workdir".to_string(), directory],
         "kitty" => vec!["--directory".to_string(), directory],
         "wezterm" => vec!["start".to_string(), "--cwd".to_string(), directory],
-        // Muxy's CLI opens a project from a bare path.
         "muxy" => vec![directory],
         _ => vec![format!("--working-directory={directory}")],
     }
@@ -573,9 +570,8 @@ fn mac_open_arguments(editor: &EditorDefinition, app: &Path, target: &LaunchTarg
             }
         }
         LaunchStyle::DirectPath => {
-            // `open -a` cannot resolve a `path:line:col` string as a file;
-            // position the file only through the editor's CLI, which is
-            // preferred for positioned targets before this fallback runs.
+            // EXTERNAL(macOS): `open -a` cannot resolve a `path:line:col` string as a file;
+            // positioned targets require the editor's CLI.
             args.push(target.path.to_string_lossy().into_owned());
         }
     }
@@ -637,8 +633,8 @@ fn launch_editor_sync(editor_id: &str, target: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut command = match launcher {
         EditorLauncher::MacApp(app) => {
-            // Positioned launches need the editor's CLI: `open -a` only hands
-            // the app a path, while the CLI understands --goto/--line.
+            // EXTERNAL(macOS): `open -a` only accepts plain file paths, whereas editor CLIs
+            // understand --goto/--line positioning flags.
             let needs_cli = target.line.is_some()
                 && matches!(
                     editor.launch_style,
@@ -946,8 +942,8 @@ mod tests {
         );
 
         let zed = definition("zed").unwrap();
-        // DirectPath editors get the plain file from `open -a`; a raw
-        // `path:line:col` string is not a file `open` can resolve.
+        // EXTERNAL(macOS): `open -a` only resolves plain file paths and rejects raw
+        // `path:line:col` strings.
         assert_eq!(
             mac_open_arguments(zed, Path::new("/Applications/Zed.app"), &target),
             ["-a", "/Applications/Zed.app", "/repo/a.ts"]

@@ -13,7 +13,6 @@ function trimSlash(path: string): string {
   return slash(path).replace(/\/+$/, "") || "/";
 }
 
-/** Stable comparison key for Windows paths without changing their display case. */
 export function pathKey(path: string): string {
   const normalized = trimSlash(path);
   return /^[A-Za-z]:(?:\/|$)/.test(normalized) || normalized.startsWith("//")
@@ -91,7 +90,6 @@ export function joinPath(parent: string, relative: string): string {
 
 const DOCUMENT_IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i;
 
-/** True for references that never name a file in the project. */
 function isForeignImageReference(value: string): boolean {
   return (
     /^[a-z][a-z0-9+.-]*:/i.test(value) ||
@@ -102,14 +100,6 @@ function isForeignImageReference(value: string): boolean {
   );
 }
 
-/**
- * The project file an image in a Markdown document refers to, as GitHub reads
- * it: relative to the document's folder, or to the project root when it starts
- * with `/`. The document is untrusted, so anything that is not a plain image
- * path inside `root` is refused: URLs of any scheme, `//host` and `~` paths,
- * backslashes, and `..` that climbs out of the project. `relative` is the
- * same file relative to `root`.
- */
 export function resolveDocumentImage(
   src: string,
   documentPath: string,
@@ -137,32 +127,12 @@ export function resolveDocumentImage(
   return relative ? { path, relative } : undefined;
 }
 
-/**
- * The real OS home directory, primed once at startup from `fs.homeDir()`
- * (see `setHomeDir`). This module has no direct OS access of its own, so
- * until it is primed - or in a context that never primes it, like a test -
- * a `~/` reference falls back to `homeDirFromCwd`, which only works when the
- * project's own cwd happens to sit under a recognisable home.
- */
 let cachedHomeDir: string | undefined;
 
-/**
- * Record the OS's actual home directory so `~/` references resolve exactly,
- * instead of only being inferred from `cwd`. That inference fails whenever a
- * project lives outside the usual `/Users/<name>` or `/home/<name>` shape -
- * a custom install location, a container, a drive letter this module does
- * not recognise - even though the real home directory is known. Pass
- * `undefined` to clear it, e.g. between tests.
- */
 export function setHomeDir(path: string | undefined): void {
   cachedHomeDir = path ? trimSlash(slash(path)) : undefined;
 }
 
-/**
- * Home directory, recognised the same way `prettyCwd` finds one inside a
- * project path. This module has no direct OS access, so a `~/` reference can
- * only be expanded when the project's own cwd sits under a recognisable home.
- */
 function homeDirFromCwd(cwd: string): string | undefined {
   const remoteRoot = /^remote:\/\/[^/]+\//.exec(cwd)?.[0];
   const trimmed = trimSlash(remoteRoot ? `/${cwd.slice(remoteRoot.length)}` : cwd);
@@ -183,7 +153,6 @@ function homeDirFromCwd(cwd: string): string | undefined {
   return undefined;
 }
 
-/** Absolute path for a workspace file href, local or on a connected machine. */
 export function resolveWorkspacePath(
   href: string,
   cwd?: string,
@@ -191,7 +160,6 @@ export function resolveWorkspacePath(
   return parseWorkspaceFileReference(href, cwd, false)?.path;
 }
 
-/** Keep source positions while resolving a local Markdown file reference. */
 export function resolveWorkspaceFileReference(
   href: string,
   cwd?: string,
@@ -207,7 +175,6 @@ function parseWorkspaceFileReference(
   let value = href.trim();
   if (!value) return undefined;
 
-  // Strip heading anchors before decoding, keeping encoded '#' in filenames.
   if (decodeUrl) {
     const hash = value.indexOf("#");
     if (hash > 0 && !/^L\d+(?:-L\d+)?$/.test(value.slice(hash + 1)))
@@ -231,7 +198,6 @@ function parseWorkspaceFileReference(
     try {
       value = decodeURIComponent(value);
     } catch {
-      // A literal percent sign is valid in a local filename.
     }
   }
 
@@ -239,25 +205,16 @@ function parseWorkspaceFileReference(
   const remoteRoot = cwd ? /^remote:\/\/[^/]+\//.exec(cwd)?.[0] : undefined;
   if (remoteRoot && value.startsWith(remoteRoot))
     return { path: value, navigation };
-  // File URLs can also decode to UNC paths. Windows accepts mixed separators.
   if ((decodeUrl || fileUrl) && /^[\\/]{2}/.test(value)) return undefined;
-  // A provider-relative `~/` reference means the user's home directory, not a
-  // path relative to the project's cwd. Expand it to an absolute path up
-  // front when a home directory can be recognised, so it flows through the
-  // same absolute-path handling below instead of being joined onto cwd.
   if (value === "~" || value.startsWith("~/")) {
     const home = remoteRoot
       ? homeDirFromCwd(cwd!)
       : cachedHomeDir ?? (cwd ? homeDirFromCwd(cwd) : undefined);
-    // Without a recognisable home, joining "~/..." onto cwd like an ordinary
-    // relative path would silently produce a nonsense location instead of
-    // the file the reference actually means.
     if (!home) return undefined;
     value = value === "~" ? home : joinPath(home, value.slice(2));
   }
   if (remoteRoot && value.startsWith(remoteRoot))
     return { path: value, navigation };
-  // A bare filename's :line[:column] suffix must be removed before this check.
   if (/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[A-Za-z]:\//.test(value))
     return undefined;
   if (!value || value === "." || value.startsWith("#") || value.startsWith("?") || value.includes("://")) {
@@ -296,7 +253,6 @@ export function prettyParent(path: string): string {
   return prettyCwd(parentPath(path));
 }
 
-/** Path relative to cwd when it lives under the project, otherwise unchanged. */
 export function displayPath(path: string, cwd?: string): string {
   const normalized = trimSlash(path);
   const base = cwd ? trimSlash(cwd) : undefined;
@@ -314,7 +270,6 @@ export function displayPath(path: string, cwd?: string): string {
   return normalized;
 }
 
-/** Folder name for tab labels — `~` when the cwd is home. */
 export function projectName(cwd: string): string {
   if (!cwd || prettyCwd(cwd) === "~") return "~";
   const trimmed = trimSlash(cwd);
@@ -323,11 +278,6 @@ export function projectName(cwd: string): string {
   return parts[parts.length - 1] ?? trimmed;
 }
 
-/**
- * Identity for a project's saved appearance and data. Folder names repeat across
- * checkouts (`cortex/agentbase` and `cortex-finance/agentbase`), so the whole
- * path is the key — `projectName` is for display only.
- */
 export function projectKey(cwd: string): string {
   return pathKey(cwd);
 }

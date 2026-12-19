@@ -1,4 +1,3 @@
-//! SessionFiltersMenu/sessionFilters.ts, shared by native sidebar consumers.
 use crate::{provider::Kind, store::Session};
 use chrono::{Local, TimeZone};
 use serde::{Deserialize, Serialize};
@@ -32,8 +31,10 @@ impl TimeFilter {
                 .single()
                 .and_then(|date| {
                     let day = date.date_naive();
-                    // Some time zones advance past midnight. Use the first
-                    // valid local minute of the day, including ambiguous dates.
+                    // EXTERNAL(IANA Time Zones): In time zones where DST springs forward at
+                    // midnight, `00:00` local time does not exist, and fall-back transitions
+                    // create ambiguous local times, requiring a search for the first valid
+                    // local minute.
                     (0..1440).find_map(|minute| {
                         Local
                             .from_local_datetime(&day.and_hms_opt(minute / 60, minute % 60, 0)?)

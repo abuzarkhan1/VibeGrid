@@ -1,5 +1,3 @@
-//! Display-path helpers ported from paths.ts and fileTree.ts. Paths use `/`;
-//! Windows drive and UNC paths compare without case.
 use super::name::path_segments;
 
 fn is_drive(path: &str) -> bool {
@@ -36,7 +34,6 @@ fn trim_slash(path: &str) -> String {
     }
 }
 
-/// Stable comparison key for Windows paths without changing their display case.
 pub fn path_key(path: &str) -> String {
     if let Some(remote) = crate::remote::parse_remote_path(path) {
         return crate::remote::remote_path(&remote.environment_id, &path_key(&remote.host_path));
@@ -51,7 +48,6 @@ pub fn path_key(path: &str) -> String {
     }
 }
 
-/// Text after the first `chars` characters.
 fn skip_chars(text: &str, chars: usize) -> &str {
     text.char_indices()
         .nth(chars)
@@ -82,7 +78,6 @@ pub fn parent_path(path: &str) -> String {
     parent.to_string()
 }
 
-/// `path` with its `from` prefix replaced by `to`; unrelated paths are unchanged.
 pub fn rebase_path(path: &str, from: &str, to: &str) -> String {
     let normalized = trim_slash(path);
     let source = trim_slash(from);
@@ -134,7 +129,6 @@ pub fn join_path(parent: &str, relative: &str) -> String {
     out
 }
 
-/// Path relative to `cwd` when it lives under the project, otherwise unchanged.
 pub fn display_path(path: &str, cwd: Option<&str>) -> String {
     let normalized = trim_slash(path);
     if let Some(base) = cwd.map(trim_slash).filter(|base| base != "~") {
@@ -153,8 +147,6 @@ pub fn display_path(path: &str, cwd: Option<&str>) -> String {
     normalized
 }
 
-/// Folder to create into, given the explorer selection. `is_dir_at` reports
-/// whether a path is known to be a folder.
 pub fn create_parent_of(
     cwd: &str,
     at_path: Option<&str>,
@@ -168,7 +160,6 @@ pub fn create_parent_of(
     }
 }
 
-/// Directories whose children change when creating `name` under `parent`.
 pub fn dirs_touched_by_create(parent: &str, name: &str) -> Vec<String> {
     let segments = path_segments(name);
     let mut out = vec![parent.to_string()];
@@ -180,7 +171,6 @@ pub fn dirs_touched_by_create(parent: &str, name: &str) -> Vec<String> {
     out
 }
 
-/// Directories whose children change when moving `from` to `to`.
 pub fn dirs_touched_by_move(from: &str, to: &str) -> Vec<String> {
     let from_parent = parent_path(from);
     let to_parent = parent_path(to);

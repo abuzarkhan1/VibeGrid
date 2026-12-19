@@ -36,7 +36,6 @@ function mockLocalStorage() {
   data.set("vibegrid:tab-group:key-version", "2");
 }
 
-/** The logo store announces changes on the window; nothing here listens. */
 function mockWindow() {
   Object.defineProperty(globalThis, "window", {
     value: { dispatchEvent: () => true },
@@ -46,7 +45,6 @@ function mockWindow() {
 
 const FINANCE = projectKey("/Users/me/cortex-finance/agentbase");
 const CORTEX = projectKey("/Users/me/cortex/agentbase");
-// Both migrated projects still point at the one file saved under the old key.
 const SHARED = "/logos/agentbase.png";
 
 describe("pickAndSetProjectLogo", () => {

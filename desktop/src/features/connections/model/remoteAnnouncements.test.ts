@@ -17,8 +17,6 @@ const {
   settledBetween,
 } = await import("./remoteAnnouncements");
 
-/** The moment the announcements are measured against, so a test never races the
- * clock. Every fixture's `updatedAt` is relative to it. */
 const NOW = 1_700_000_000_000;
 
 function row(
@@ -58,7 +56,6 @@ describe("settledBetween", () => {
   });
 
   it("does not announce a settle this desktop never saw start", () => {
-    // It finished while the app was closed: the list is the first sight of it.
     expect(settledBetween([], [row("a", "idle")])).toEqual([]);
   });
 
@@ -111,7 +108,6 @@ describe("announceSettledTurns", () => {
       boolean,
     ];
     expect(session.id).toBe("a");
-    // The rail's own remote key, so the project's notification rule applies.
     expect(session.cwd).toBe("remote://machine/repos/a");
     expect(typeof visible).toBe("boolean");
   });
@@ -133,7 +129,6 @@ describe("announceSettledTurns", () => {
     const after = [row("a", "idle", NOW - 42)];
     await announceSettledTurns({ machineId: "m1", before, after, now: NOW });
     await announceSettledTurns({ machineId: "m1", before, after, now: NOW });
-    // A second settle (new updatedAt) is a new turn's end and does announce.
     await announceSettledTurns({
       machineId: "m1",
       before: [row("a", "running", NOW - 43)],
@@ -145,8 +140,6 @@ describe("announceSettledTurns", () => {
 
   it("leaves the session the person is looking at alone", async () => {
     request.mockResolvedValue({ settings: { notifyOnFinish: "true" } });
-    // A window with focus means the person is here: the app's own indicator
-    // carries it, so no system banner is raised.
     await announceSettledTurns({
       machineId: "m1",
       before: [row("a", "running")],
@@ -160,8 +153,6 @@ describe("announceSettledTurns", () => {
 describe("a turn that settled while the app was closed", () => {
   it("is history, not a banner about something that just happened", async () => {
     request.mockResolvedValue({ settings: { notifyOnFinish: "true" } });
-    // The list cached on disk said "running" hours ago; the first poll after
-    // opening sees it settled. That is not news the person can act on now.
     await announceSettledTurns({
       machineId: "m1",
       before: [row("a", "running", NOW - 3 * 60 * 60_000)],
@@ -170,7 +161,6 @@ describe("a turn that settled while the app was closed", () => {
     });
     expect(announce).not.toHaveBeenCalled();
 
-    // A settle from a moment ago still announces.
     await announceSettledTurns({
       machineId: "m1",
       before: [row("b", "running", NOW - 20_000)],

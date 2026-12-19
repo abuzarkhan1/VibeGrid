@@ -71,8 +71,8 @@ pub(super) fn fetch() -> Result<OpencodeGoUsageFetch, String> {
 }
 
 fn opencode_go_error(status: u16) -> OpencodeGoUsageFetch {
-    // 403 means a valid key without a Go subscription — not a failure,
-    // so the footer can hide the chip instead of showing an error.
+    // EXTERNAL(OpenCode): OpenCode's API returns HTTP 403 for a valid key without a Go
+    // subscription rather than an auth failure.
     if status == 403 {
         return opencode_go_result(
             "unavailable",
@@ -89,9 +89,8 @@ fn opencode_go_error(status: u16) -> OpencodeGoUsageFetch {
     opencode_go_result("error", Some(status), None, Some(message))
 }
 
-/// Resolve the OpenCode data directory the same way OpenCode does:
-/// `OPENCODE_DATA_DIR`, then `$XDG_DATA_HOME/<app>`, then the default
-/// `~/.local/share/<app>`, where `<app>` is `OPENCODE_APPNAME` or "opencode".
+// EXTERNAL(OpenCode): OpenCode resolves its data directory via `OPENCODE_DATA_DIR`,
+// `$XDG_DATA_HOME/<app>`, then `~/.local/share/<app>` using `OPENCODE_APPNAME`.
 fn opencode_data_dir() -> Option<PathBuf> {
     if let Some(dir) = env_var("OPENCODE_DATA_DIR") {
         return Some(PathBuf::from(dir));
@@ -113,13 +112,11 @@ fn env_var(name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// The Go key lives at `auth.json -> "opencode-go" -> "key"` inside the
-/// OpenCode data directory. Resolution mirrors OpenCode's own precedence:
-/// the `OPENCODE_AUTH_CONTENT` blob, then an explicit provider key in
-/// opencode config, then stored credentials on disk.
+// EXTERNAL(OpenCode): OpenCode reads the Go key at `auth.json -> "opencode-go" -> "key"` with
+// precedence: `OPENCODE_AUTH_CONTENT`, config provider key, then disk.
 fn read_opencode_go_api_key() -> Option<String> {
-    // Env-injected auth blob is authoritative when it parses: a valid blob
-    // without opencode-go means "no key", not "look elsewhere".
+    // EXTERNAL(OpenCode): When `OPENCODE_AUTH_CONTENT` parses as valid JSON without
+    // `opencode-go`, OpenCode treats it as authoritative (no key) rather than falling back.
     if let Some(blob) = env_var("OPENCODE_AUTH_CONTENT") {
         if let Ok(value) = serde_json::from_str::<Value>(&blob) {
             if value.is_object() {
@@ -133,7 +130,6 @@ fn read_opencode_go_api_key() -> Option<String> {
     let primary = opencode_data_dir()?.join("auth.json");
     let raw = std::fs::read_to_string(&primary)
         .or_else(|_| {
-            // Legacy macOS location.
             dirs_home()
                 .or_else(|| {
                     std::env::var_os("USERPROFILE")
@@ -152,10 +148,8 @@ fn read_opencode_go_api_key() -> Option<String> {
     extract_opencode_go_api_key(&raw)
 }
 
-/// Explicit `provider.options.apiKey` for the Go provider in opencode
-/// config: `OPENCODE_CONFIG_CONTENT`, then `OPENCODE_CONFIG`, then the
-/// global `opencode.json`. Only the Go provider IDs are considered so keys
-/// for unrelated providers are never picked up.
+// EXTERNAL(OpenCode): OpenCode resolves explicit `provider.options.apiKey` across
+// `OPENCODE_CONFIG_CONTENT`, `OPENCODE_CONFIG`, then global `opencode.json`.
 fn read_opencode_config_api_key() -> Option<String> {
     if let Some(content) = env_var("OPENCODE_CONFIG_CONTENT") {
         if let Some(value) = parse_opencode_config(&content) {
@@ -191,8 +185,6 @@ fn opencode_config_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// Parse OpenCode configuration using JSONC semantics: comments and trailing
-/// commas are accepted, while ordinary JSON stays on serde_json's fast path.
 fn parse_opencode_config(raw: &str) -> Option<Value> {
     serde_json::from_str(raw.trim()).ok().or_else(|| {
         let without_comments = strip_jsonc_comments(raw)?;

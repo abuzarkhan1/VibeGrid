@@ -41,7 +41,6 @@ export function subscribeSessionGoals(listener: () => void): () => void {
   };
 }
 
-/** `undefined` means this session's goal has not been read yet. */
 export function readSessionGoal(
   sessionId: string,
 ): SessionGoal | null | undefined {
@@ -65,7 +64,6 @@ export function loadSessionGoal(
       publish(sessionId, goal ?? null);
       return goal;
     })
-    // A failed read leaves the value unknown so a later send can retry it.
     .catch(() => null)
     .finally(() => {
       pending.delete(sessionId);
@@ -82,7 +80,6 @@ export async function saveSessionGoal(
     sessionId,
     goal,
   });
-  // A fresh or replaced goal starts its auto-continue budget over.
   resetGoalContinuations(sessionId);
   publish(sessionId, saved);
   return saved;
@@ -96,7 +93,6 @@ export async function setSessionGoalPaused(
     sessionId,
     paused,
   });
-  // Resuming is a user decision; the loop gets a fresh budget from it.
   if (!paused) resetGoalContinuations(sessionId);
   publish(sessionId, goal ?? null);
   return goal;
@@ -113,7 +109,6 @@ export type SessionGoalSignalContext = {
 const EVIDENCE_TIMEOUT_MS = Math.floor(GOAL_VERIFICATION_TIMEOUT_MS / 3);
 const EVIDENCE_PATCH_FILES = 5;
 
-/** Races a read against a deadline and the caller's abort signal. */
 function withDeadline<T>(
   promise: Promise<T>,
   ms: number,
@@ -182,8 +177,6 @@ async function collectDiffEvidence(
     const patchSummary = goalPatchSummary(patches);
     return patchSummary ? `${summary}\n\n${patchSummary}` : summary;
   } catch {
-    // Not every project is a git checkout, and evidence reads are bounded so a
-    // slow repository cannot consume the verifier's whole timeout.
     return undefined;
   }
 }
@@ -195,11 +188,6 @@ function verificationErrorNote(error: unknown): string {
   return `Goal verification failed: ${message || "unknown error"}`;
 }
 
-/**
- * Runs an isolated, read-only text prompt to check whether the goal is really
- * complete. Any missing runner, timeout, abort, model error, or malformed
- * reply fails closed and never reports "verified".
- */
 export async function verifySessionGoalCompletion(
   goal: SessionGoal,
   context?: SessionGoalSignalContext,
@@ -244,8 +232,6 @@ export async function verifySessionGoalCompletion(
       harness,
       cwd: context?.cwd ?? ".",
       providerAccountId: context?.providerAccountId,
-      // Read-only intent makes the runner deny edits (Claude plan mode, Codex
-      // read-only, OpenCode plan agent) instead of trusting the prompt alone.
       intent: "plan",
       prompt,
       timeoutMs: remaining,
@@ -295,8 +281,6 @@ export async function signalSessionGoal(
       sessionId,
       outcome,
       verification,
-      // The server refuses the transition if the goal was replaced while the
-      // verifier ran, so stale evidence can never mark a newer goal achieved.
       expectedGoal: current?.goal,
       expectedStartedAt: current?.startedAt,
     });

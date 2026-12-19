@@ -104,7 +104,6 @@ describe("useComposerPrediction", () => {
     expect(call.ephemeral).toBe(true);
     expect(call.harness).toBe("claude");
     expect(call.providerAccountId).toBe("acct-2");
-    // The chat's own model would bill the user for a throwaway suggestion.
     expect(call.model).toBe("claude-haiku-4-5");
     expect(call.modelSettings).toEqual({ effort: "low" });
     expect(call.cwd).toBe("/repo");
@@ -235,7 +234,6 @@ describe("useComposerPrediction", () => {
       modelSettings?: Record<string, string>;
     };
     expect(call.harness).toBe("codex");
-    // The fallback uses its own login, catalog model, and low-effort settings.
     expect(call.providerAccountId).toBeUndefined();
     expect(call.model).not.toBe("fx:model-x");
     expect(call.modelSettings).not.toEqual({ effort: "high" });

@@ -10,7 +10,6 @@ import { normalizeServiceTier } from "./serviceTier";
 export type ModelSettingChoice = {
   value: string;
   label: string;
-  /** Catalog-supplied hint, e.g. a Codex speed tier's description. */
   description?: string;
 };
 
@@ -28,15 +27,12 @@ export type AgentModel = {
   harness: HarnessId;
   name: string;
   nativeId?: string;
-  /** Concrete native id a moving alias (`opus`) currently launches. */
   aliasTarget?: string;
-  /** Upstream provider inside a multi-provider harness such as OpenCode. */
   provider?: {
     id: string;
     name: string;
   };
   settings?: ModelSetting[];
-  /** Context window, when the harness catalog reports one. */
   contextWindow?: number;
 };
 
@@ -157,22 +153,79 @@ export const MODELS: AgentModel[] = [
     ],
   },
 
-  { id: "opencode:glm-5", harness: "opencode", name: "GLM 5" },
-  { id: "opencode:minimax-m2.5", harness: "opencode", name: "MiniMax M2.5" },
-  { id: "opencode:kimi-k2.5", harness: "opencode", name: "Kimi K2.5" },
+  // EXTERNAL(OpenCode): OpenCode's live model discovery returns IDs formatted as
+  // `${providerID}/${modelID}`, so fallback IDs must match that external format to survive
+  // discovery.
   {
-    id: "opencode:deepseek-v4-flash",
+    id: "opencode:opencode/deepseek-v4.1-flash-free",
     harness: "opencode",
-    name: "DeepSeek V4 Flash",
+    name: "DeepSeek V4.1 Flash 1214 Free",
+    nativeId: "opencode/deepseek-v4.1-flash-free",
+    provider: { id: "opencode", name: "OpenCode" },
   },
-  { id: "opencode:qwen-3.5", harness: "opencode", name: "Qwen 3.5" },
-  { id: "opencode:grok-4.5", harness: "opencode", name: "Grok 4.5" },
   {
-    id: "opencode:claude-sonnet-4.6",
+    id: "opencode:opencode/muse-ember-1.1-free",
     harness: "opencode",
-    name: "Claude Sonnet 4.6",
+    name: "Muse Ember 1.1 Free",
+    nativeId: "opencode/muse-ember-1.1-free",
+    provider: { id: "opencode", name: "OpenCode" },
   },
-  { id: "opencode:gpt-5.4", harness: "opencode", name: "GPT-5.4" },
+  {
+    id: "opencode:opencode/subq-savant-1.4-free",
+    harness: "opencode",
+    name: "SubQ Savant 1.4 Free",
+    nativeId: "opencode/subq-savant-1.4-free",
+    provider: { id: "opencode", name: "OpenCode" },
+  },
+  {
+    id: "opencode:opencode/flint-v1.1-free",
+    harness: "opencode",
+    name: "Flint 1.1 Free",
+    nativeId: "opencode/flint-v1.1-free",
+    provider: { id: "opencode", name: "OpenCode" },
+  },
+  {
+    id: "opencode:opencode/hy4-flash-free",
+    harness: "opencode",
+    name: "Hy4 flash Free",
+    nativeId: "opencode/hy4-flash-free",
+    provider: { id: "opencode", name: "OpenCode" },
+  },
+  {
+    id: "opencode:opencode/iceman-free",
+    harness: "opencode",
+    name: "Iceman Free",
+    nativeId: "opencode/iceman-free",
+    provider: { id: "opencode", name: "OpenCode" },
+  },
+  {
+    id: "opencode:opencode/nemotron-3.5-super-vl-free",
+    harness: "opencode",
+    name: "Nemotron 3.5 Super VL Free",
+    nativeId: "opencode/nemotron-3.5-super-vl-free",
+    provider: { id: "opencode", name: "OpenCode" },
+  },
+  {
+    id: "opencode:opencode/mimo-v2.6-flash-free",
+    harness: "opencode",
+    name: "MiMo-V2.6-Flash Free",
+    nativeId: "opencode/mimo-v2.6-flash-free",
+    provider: { id: "opencode", name: "OpenCode" },
+  },
+  {
+    id: "opencode:opencode/nemotron-3.5-lightning-free",
+    harness: "opencode",
+    name: "Nemotron 3.5 Lightning Free",
+    nativeId: "opencode/nemotron-3.5-lightning-free",
+    provider: { id: "opencode", name: "OpenCode" },
+  },
+  {
+    id: "opencode:opencode/big-pickle",
+    harness: "opencode",
+    name: "Big Pickle",
+    nativeId: "opencode/big-pickle",
+    provider: { id: "opencode", name: "OpenCode" },
+  },
   {
     id: "pi:default",
     harness: "pi",
@@ -232,7 +285,7 @@ export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
   codex: "",
   cursor: "cursor:composer-2.5",
   grok: "grok:grok-4.6",
-  opencode: "opencode:glm-5",
+  opencode: "opencode:opencode/deepseek-v4.1-flash-free",
   pi: "pi:default",
   omp: "omp:default",
   fx: "fx:zai/glm-5.2-fast",
@@ -279,7 +332,6 @@ const HARNESS_ORDER: HarnessId[] = [
 
 const EMPTY_MODELS: AgentModel[] = [];
 
-/** Account id used when a caller does not name one (the CLI's own login). */
 export const DEFAULT_MODEL_ACCOUNT_ID = "default";
 
 function modelAccountKey(accountId?: string): string {
@@ -289,12 +341,6 @@ function modelAccountKey(accountId?: string): string {
 
 let overlays: Partial<Record<HarnessId, AgentModel[]>> = {};
 let overlayDefaults: Partial<Record<HarnessId, string>> = {};
-/**
- * Per-account catalogs, keyed by provider account id. A named account's CLI
- * home advertises its own models and tiers (e.g. Codex Ultrafast), so its
- * catalog must not leak into another account's picker. The default account
- * keeps using the global overlay above.
- */
 let accountOverlays: Partial<
   Record<HarnessId, Record<string, AgentModel[]>>
 > = {};
@@ -332,7 +378,6 @@ export function setHarnessModels(harness: HarnessId, models: AgentModel[]) {
   emit();
 }
 
-/** Store a named account's catalog; the default account uses the global one. */
 export function setHarnessModelsForAccount(
   harness: HarnessId,
   accountId: string | undefined,
@@ -358,18 +403,12 @@ export function setHarnessModelsForAccount(
   emit();
 }
 
-/** True after a live CLI catalog has replaced the built-in fallback list. */
 export function hasLiveCatalog(harness: HarnessId, accountId?: string): boolean {
   const key = modelAccountKey(accountId);
   if (key === DEFAULT_MODEL_ACCOUNT_ID) return overlays[harness] != null;
   return accountOverlays[harness]?.[key] != null;
 }
 
-/**
- * Every named account catalog held for a harness, for windows that relay
- * per-account lists to another webview (the quick composer panel). The default
- * account is intentionally excluded; its list travels as the plain catalog.
- */
 export function harnessAccountCatalogs(
   harness: HarnessId,
 ): Array<{ accountId: string; models: AgentModel[] }> {
@@ -381,7 +420,6 @@ export function harnessAccountCatalogs(
   }));
 }
 
-/** Test seam. */
 export function resetHarnessModelOverlays() {
   overlays = {};
   overlayDefaults = {};
@@ -399,9 +437,6 @@ export function defaultModelId(harness: HarnessId, accountId?: string): string {
   return overlayDefaults[harness] ?? DEFAULT_MODEL_ID[harness];
 }
 
-// `modelsFor`/`findModel` sit in render bodies (every session card, every
-// provider row, the picker itself), so they must not rebuild the catalog on
-// each call. These caches are dropped in `emit()` whenever an overlay lands.
 let baseByHarness: Partial<Record<HarnessId, AgentModel[]>> | null = null;
 let allCache: AgentModel[] | null = null;
 let indexById: Map<string, AgentModel> | null = null;
@@ -444,7 +479,6 @@ export function findModel(id: string, accountId?: string): AgentModel | undefine
   }
   if (!indexById) {
     const index = new Map<string, AgentModel>();
-    // First writer wins, matching the previous `allModels().find(...)` order.
     for (const model of allModels()) {
       if (!index.has(model.id)) index.set(model.id, model);
     }
@@ -453,24 +487,13 @@ export function findModel(id: string, accountId?: string): AgentModel | undefine
   return indexById.get(id);
 }
 
-/** Harness prefix of a compound model id, for per-account lookups. */
 function allModelsHarness(id: string): HarnessId {
   const colon = id.indexOf(":");
   return (colon >= 0 ? id.slice(0, colon) : id) as HarnessId;
 }
 
-/** The bundled list never changes, so index it once for `lookupModel`. */
 const bundledById = new Map(MODELS.map((model) => [model.id, model]));
 
-/**
- * Catalog entry for a saved model id, live list first and bundled list second.
- *
- * A live overlay replaces the bundled list rather than adding to it, so a
- * model the CLI stops advertising misses `findModel` entirely. Falling back to
- * the bundle keeps the full native id (`claude:opus-5-5` → `claude-opus-5-5`)
- * instead of re-deriving one from the key, which strips the provider prefix
- * and hands the CLI an id it rejects.
- */
 function lookupModel(id: string): AgentModel | undefined {
   return findModel(id) ?? bundledById.get(id);
 }
@@ -489,7 +512,6 @@ export function resolveModel(
       (model) => (model.nativeId ?? nativeIdFrom(model.id)) === slug,
     );
     if (byNative) return byNative;
-    // Keep moving Claude aliases as aliases until the CLI advertises them.
     if (harness === "claude" && /^(opus|sonnet|haiku)$/.test(slug)) {
       return {
         id: `claude:${slug}`,
@@ -498,8 +520,6 @@ export function resolveModel(
         nativeId: slug,
       };
     }
-    // A versioned id may differ only by Claude's provider prefix. Do not
-    // resolve it to a moving alias or another version via a prefix match.
     const comparableSlug = comparableNativeId(harness, slug);
     const hits = available.filter((model) => {
       const native = model.nativeId ?? nativeIdFrom(model.id);
@@ -539,8 +559,6 @@ export function resolveModel(
       return withAliasSettings(bundled, available);
     }
 
-    // A saved concrete Claude version may be absent from both catalogs.
-    // Keep the requested id so a new session does not silently switch models.
     const requested = id.trim();
     if (harness === "claude" && /^claude:[a-z][a-z0-9-]*-\d/.test(requested)) {
       const nativeId = nativeIdForUnknownKey(requested);
@@ -550,8 +568,6 @@ export function resolveModel(
       );
     }
   }
-  // Codex has no built-in catalog. During startup, retain the saved model
-  // until discovery finishes instead of borrowing another provider's model.
   if (available.length === 0) {
     const requested = id?.trim() ?? "";
     const modelId =
@@ -578,11 +594,9 @@ export function resolveModel(
   return (fallbackId ? findModel(fallbackId, accountId) : undefined) ?? available[0];
 }
 
-/**
- * A concrete version missing from the live catalog borrows the settings of the
- * alias that launches it. Claude lists Opus 5.5 only as `opus`, so a saved
- * `claude:opus-5-5` would otherwise lose its effort and fast options.
- */
+// EXTERNAL(Claude CLI): Claude CLI's live catalog lists moving family aliases like `opus`
+// rather than concrete version IDs such as `opus-5-5`, so concrete saved models lack live
+// settings metadata.
 function withAliasSettings(
   model: AgentModel,
   available: AgentModel[],
@@ -601,7 +615,6 @@ function withAliasSettings(
   return alias ? { ...model, settings: alias.settings } : model;
 }
 
-/** Catalog-reported context window for a model id, when known. */
 export function modelContextWindow(id: string): number | undefined {
   const window = findModel(id)?.contextWindow;
   return window && window > 0 ? window : undefined;
@@ -624,31 +637,22 @@ export function nativeModelId(model: AgentModel | string): string {
   return nativeIdForUnknownKey(model);
 }
 
-/**
- * Last-resort native id for a saved key no catalog knows.
- *
- * Every concrete Claude model is `claude-` plus a digit-bearing slug
- * (`claude:opus-5-5` → `claude-opus-5-5`); only family aliases (`opus`,
- * `sonnet`) reach the CLI bare. Reconstructing from that convention keeps the
- * provider prefix instead of emitting `opus-5-5`, which the CLI rejects.
- */
+// EXTERNAL(Claude CLI): Claude CLI rejects digit-bearing concrete model slugs without a
+// `claude-` prefix while accepting bare family aliases like `opus` and `sonnet`.
 function nativeIdForUnknownKey(id: string): string {
   const trimmed = id.trim();
   const slug = nativeIdFrom(trimmed);
   const colon = trimmed.indexOf(":");
   const harness = colon >= 0 ? trimmed.slice(0, colon).toLowerCase() : "";
-  // Picker keys can use dotted versions (`opus-4.8`), while Claude's CLI
-  // expects hyphenated native ids (`claude-opus-4-8`).
+  // EXTERNAL(Claude CLI): Claude CLI expects hyphenated version numbers in native model IDs
+  // (e.g. `claude-opus-4-8`) rather than dotted versions (`opus-4.8`).
   return harness === "claude"
     ? claudeNativeId("claude", slug.replace(/\.(?=\d)/g, "-"))
     : slug;
 }
 
-/**
- * Claude's CLI rejects digit-bearing slugs without the `claude-` prefix
- * (`opus-5-5` is invalid; `claude-opus-5-5` and the alias `opus` both work).
- * Live `list_models` can still advertise the short form as `value`.
- */
+// EXTERNAL(Claude CLI): Claude CLI rejects digit-bearing slugs lacking the `claude-` prefix
+// even though its own `list_models` output can advertise the short form as `value`.
 function claudeNativeId(harness: HarnessId, native: string): string {
   if (harness !== "claude" || !native || native.startsWith("claude-")) {
     return native;
@@ -669,11 +673,6 @@ export function defaultModelSettings(
 export function mergeModelSettings(
   model: AgentModel,
   current?: Record<string, string>,
-  /**
-   * The model `current` belongs to, when known. A different target model
-   * means the values are inherited, and an inherited Codex Ultrafast tier
-   * must reset to Standard instead of silently following the switch.
-   */
   previousModel?: string,
 ): Record<string, string> {
   if (modelsFor(model.harness).length === 0) return { ...current };
@@ -709,19 +708,18 @@ const EFFORT_SETTING_IDS = new Set([
   "effort",
   "reasoning",
   "reasoningEffort",
-  // Pi and OMP expose their reasoning level as a `thinking` select.
+  // EXTERNAL(Pi / OMP): Pi and OMP harnesses expose their reasoning effort setting under the
+  // `"thinking"` key rather than `"effort"`.
   "thinking",
-  // OpenCode exposes reasoning levels as `variant`; treat it as effort so the
-  // standalone effort control and dedup behave like Codex/Cursor/Grok.
+  // EXTERNAL(OpenCode): OpenCode exposes its reasoning effort setting under the `"variant"` key
+  // rather than `"effort"`.
   "variant",
 ]);
 
-/** True for the select setting ids that control reasoning effort. */
 export function isEffortSettingId(id: string): boolean {
   return EFFORT_SETTING_IDS.has(id);
 }
 
-/** The select setting that controls reasoning effort for this model, if any. */
 export function modelEffortSetting(
   model: AgentModel,
 ): ModelSetting | undefined {
@@ -743,11 +741,9 @@ export function modelEffortLabel(
   );
 }
 
-/** Last chosen effort/fast/etc., applied to any model that supports those values. */
 export function preferredModelSettings(
   model: AgentModel,
   current?: Record<string, string>,
-  /** The model the inherited values belong to, when the caller knows it. */
   previousModel?: string,
 ): Record<string, string> {
   if (modelsFor(model.harness).length === 0) return { ...current };
@@ -763,20 +759,12 @@ export function preferredModelSettings(
     },
     previous,
   );
-  // Remember which model these preferred values were produced for, so the
-  // next model switch can tell an inherited Ultrafast from an explicit pick.
   saveLastPreferredModel(model.id);
   return merged;
 }
 
 const MODEL_BY_PROVIDER_KEY = "vibegrid.lastModelByProvider";
 
-/**
- * The model each provider's next session should start from: the one last
- * picked while driving that provider. Switching to Codex after a morning on
- * Claude should not send the Codex thread to Claude's default. Best effort —
- * an unreadable store simply means no memory.
- */
 export function saveModelForProvider(harness: string, modelId: string): void {
   if (!harness || !modelId) return;
   const stored = readModelByProvider();
@@ -785,11 +773,9 @@ export function saveModelForProvider(harness: string, modelId: string): void {
   try {
     localStorage.setItem(MODEL_BY_PROVIDER_KEY, JSON.stringify(stored));
   } catch {
-    // private mode / quota: the pick still applies to this session
   }
 }
 
-/** The stored map, or an empty one when it is missing or unreadable. */
 function readModelByProvider(): Record<string, string> {
   try {
     const raw = localStorage.getItem(MODEL_BY_PROVIDER_KEY);
@@ -799,7 +785,6 @@ function readModelByProvider(): Record<string, string> {
   }
 }
 
-/** The model last picked for a provider, when one was. */
 export function loadModelForProvider(harness: string): string | undefined {
   return readModelByProvider()[harness] || undefined;
 }
@@ -807,7 +792,6 @@ export function loadModelForProvider(harness: string): string | undefined {
 const LAST_MODEL_SETTINGS_MODEL_KEY = "vibegrid.lastModelSettingsModel";
 const LAST_PREFERRED_MODEL_KEY = "vibegrid.lastPreferredModel";
 
-/** The model id the persisted last-used settings belong to, when stamped. */
 export function loadLastModelSettingsModel(): string | undefined {
   try {
     return localStorage.getItem(LAST_MODEL_SETTINGS_MODEL_KEY) ?? undefined;
@@ -820,7 +804,6 @@ function saveLastPreferredModel(modelId: string) {
   try {
     localStorage.setItem(LAST_PREFERRED_MODEL_KEY, modelId);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -845,7 +828,6 @@ export function loadLastModelSettings(): Record<string, string> {
 export function saveLastModelSettings(
   settings: Record<string, string>,
   mode: "overwrite" | "fill" = "overwrite",
-  /** Stamp which model these settings belong to, for the tier-reset check. */
   modelId?: string,
 ) {
   const prev = loadLastModelSettings();
@@ -856,11 +838,9 @@ export function saveLastModelSettings(
     localStorage.setItem(LAST_MODEL_SETTINGS_KEY, JSON.stringify(next));
     if (modelId) localStorage.setItem(LAST_MODEL_SETTINGS_MODEL_KEY, modelId);
   } catch {
-    // private mode / quota
   }
 }
 
-/** Compound launch id, e.g. `claude-opus-4-8[effort=high,fast=false]`. */
 export function encodeModelLaunchId(
   modelId: string,
   settings?: Record<string, string>,
@@ -891,7 +871,6 @@ export function saveFavoriteModels(ids: string[]) {
   try {
     localStorage.setItem(FAVORITES_KEY, JSON.stringify(ids));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -915,7 +894,6 @@ export function saveModelPickerTab(tab: ModelPickerTab) {
   try {
     localStorage.setItem(MODEL_PICKER_TAB_KEY, tab);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -968,17 +946,10 @@ export function savePickerProviderVisible(id: HarnessId, visible: boolean) {
       JSON.stringify([...hidden]),
     );
   } catch {
-    // private mode / quota
   }
   emitPickerVisibility();
 }
 
-/**
- * Every provider the user has not hidden appears as a picker tab, including
- * one whose CLI is missing: the tab then explains how to install it instead
- * of the provider silently disappearing from the strip. Availability only
- * gates picking a model and the new-session default.
- */
 export function showProviderInModelPicker(id: HarnessId): boolean {
   return isPickerProviderVisible(id);
 }
@@ -1034,11 +1005,9 @@ export function saveDefaultModel(harness: HarnessId, model: string) {
   try {
     localStorage.setItem(DEFAULT_MODELS_KEY, JSON.stringify(next));
   } catch {
-    // private mode / quota
   }
 }
 
-/** User-picked model for a provider, else the catalog default. */
 export function preferredModelId(harness: HarnessId): string {
   const saved = loadDefaultModels()[harness];
   if (saved) return saved;
@@ -1047,11 +1016,6 @@ export function preferredModelId(harness: HarnessId): string {
   return defaultModelId(harness);
 }
 
-/**
- * `preferred` unless the project hides it, in which case the first provider the
- * project still allows. Falls back to `preferred` when a project has hidden
- * everything, so a conversation always has a provider.
- */
 export function firstEnabledHarness(
   cwd: string | undefined,
   preferred: HarnessId,
@@ -1066,7 +1030,6 @@ export function firstEnabledHarness(
   return HARNESSES.find(enabled) ?? preferred;
 }
 
-/** Provider + model new conversations should start with. */
 export function defaultSessionChoice(cwd?: string): LastModelChoice {
   const project = loadProjectProviderSettings(cwd);
   const last = loadLastModelChoice();
@@ -1108,7 +1071,6 @@ export function saveLastModelChoice(harness: HarnessId, model: string) {
   try {
     localStorage.setItem(LAST_MODEL_KEY, JSON.stringify({ harness, model }));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -1158,7 +1120,6 @@ export function saveRecentModelChoice(
   try {
     localStorage.setItem(RECENT_MODELS_KEY, JSON.stringify(next));
   } catch {
-    // private mode / quota
   }
   return next;
 }
@@ -1172,7 +1133,8 @@ function parseStringRecord(value: unknown): Record<string, string> {
   return out;
 }
 
-/** Cursor CLI uses `extra-high`; Claude uses `xhigh`. */
+// EXTERNAL(Cursor CLI / Claude CLI): Cursor CLI expects `"extra-high"` for the reasoning effort
+// tier where Claude CLI expects `"xhigh"`.
 const SETTING_VALUE_ALIASES: Record<string, string> = {
   "extra-high": "xhigh",
   xhigh: "extra-high",
@@ -1199,7 +1161,6 @@ function nativeIdFrom(id: string): string {
   return bracket >= 0 ? slug.slice(0, bracket) : slug;
 }
 
-/** Match Claude ids with and without the provider prefix. */
 function comparableNativeId(harness: HarnessId, id: string): string {
   return harness === "claude" ? id.replace(/^claude-/, "") : id;
 }
@@ -1226,6 +1187,19 @@ function pickDefaultId(harness: HarnessId, models: AgentModel[]): string {
   }
   if (harness === "codex") {
     return models[0]?.id ?? "";
+  }
+  if (harness === "opencode") {
+    const preferred = DEFAULT_MODEL_ID.opencode;
+    return (
+      models.find((model) => model.id === preferred)?.id ??
+      models.find(
+        (model) =>
+          model.nativeId === "deepseek-v4.1-flash-free" ||
+          model.nativeId?.endsWith("/deepseek-v4.1-flash-free"),
+      )?.id ??
+      models[0]?.id ??
+      preferred
+    );
   }
   if (harness === "grok") {
     return (

@@ -10,8 +10,6 @@ import { codexAdapter } from "../../src/integrations/harness/providers/codex/cod
 import type { ForkFromTurnInput } from "../../src/integrations/harness/core/types";
 import "../../src/styles/index.css";
 
-// The real workspace, reducer and fork handler run; only native IPC and the
-// provider fork RPC are fake, so no agent process is ever launched.
 const projectRoot = "/fixture/project";
 const commands = new Set<string>();
 const source = "export const value = 1;";
@@ -159,8 +157,6 @@ const { initTypography } = await import(
 initTypography();
 const { default: App } = await import("../../src/app/App");
 
-// App registers the builtin adapters at import time. Replace only the fork
-// primitive so the handler runs end to end without spawning a provider.
 let forkInput: ForkFromTurnInput | undefined;
 piAdapter.forkFromTurn = async (input) => {
   forkInput = input;

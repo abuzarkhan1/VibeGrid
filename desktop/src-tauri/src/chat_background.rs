@@ -96,7 +96,6 @@ fn save_chat_background_sync(app: &AppHandle, source_path: &str) -> Result<Strin
     let dest = dir.join(format!("chat-background.{ext}"));
     let temp = dir.join(".chat-background-upload");
 
-    // Copy first so choosing the currently saved image remains safe.
     std::fs::copy(&source, &temp).map_err(|e| format!("{}: {e}", temp.display()))?;
     remove_existing_backgrounds(&dir)?;
     std::fs::rename(&temp, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;

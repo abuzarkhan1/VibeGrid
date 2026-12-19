@@ -10,7 +10,6 @@ import {
 import { ProjectLogoIcon } from "./ProjectLogoIcon";
 import { ProjectDot } from "./ProjectDot";
 
-/** The project's name as the rail and pickers show it, renames included. */
 export function useProjectLabel(cwd: string): string {
   const { groupLabels } = useProjectAppearance();
   return resolveTabGroupLabel(
@@ -20,7 +19,6 @@ export function useProjectLabel(cwd: string): string {
   );
 }
 
-/** The project's saved logo, or its color dot when it has none. */
 export function CurrentProjectIcon({
   cwd,
   className = "size-5",

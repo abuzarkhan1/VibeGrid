@@ -4,7 +4,6 @@ import type { RemoteAttachment } from "./protocol";
 import { remoteRequest } from "./connections";
 
 const MAX_BYTES = 20 * 1024 * 1024;
-// Keep each request well below the host's 4 MiB JSON limit.
 const CHUNK_CHARS = 4 * Math.floor((512 * 1024) / 3);
 
 export async function uploadRemoteAttachments(

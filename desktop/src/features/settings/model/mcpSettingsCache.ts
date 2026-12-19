@@ -39,7 +39,6 @@ function publish(cwd: string, snapshot: McpSettingsSnapshot) {
   listeners.get(cwd)?.forEach((listener) => listener(snapshot));
 }
 
-/** Discovery is shared across settings and pickers; health never delays the list. */
 export function loadMcpSettings(
   cwd: string,
   force = false,
@@ -107,7 +106,6 @@ function loadClaudeHealth(
               ? (health.get(server.name) ?? "Configured")
               : server.status,
       }));
-      // Claude can supply connections that are not stored in a local config file.
       for (const [name, status] of health) {
         if (
           servers.some(

@@ -1,33 +1,38 @@
-//! Sandboxed interactive visual programs and the native trees they produce.
-//!
-//! Programs are JavaScript function bodies that return a synchronous render
-//! function. The only application capability is the frozen `visual` component
-//! API; there is no filesystem, network, shell, DOM, or module loader.
 mod model;
 pub use model::*;
 
 use rquickjs::{Context, Function, Object, Persistent, Runtime};
 use std::{
     cell::Cell,
+    mem::ManuallyDrop,
     rc::Rc,
     time::{Duration, Instant},
 };
 
-/// Conservative per-interpreter bound for transcript cache accounting.
 pub const MEMORY_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 const TREE_BYTES: usize = 1024 * 1024;
 const CALL_DEADLINE: Duration = Duration::from_millis(60);
 
-/// An isolated program. Keep it alive to preserve state between native events.
-/// Field order ensures all persistent JS values are dropped before their VM.
 pub struct VisualRuntime {
-    controller: Persistent<Object<'static>>,
-    context: Context,
-    _runtime: Runtime,
+    controller: ManuallyDrop<Persistent<Object<'static>>>,
+    context: ManuallyDrop<Context>,
+    runtime: ManuallyDrop<Runtime>,
     deadline: Rc<Cell<Instant>>,
     interrupted: Rc<Cell<bool>>,
     stopped: bool,
     current: Option<Node>,
+}
+
+impl Drop for VisualRuntime {
+    fn drop(&mut self) {
+        // SAFETY: Each field is dropped once in reverse ownership order so
+        // persistent JS values are released before their context and VM.
+        unsafe {
+            ManuallyDrop::drop(&mut self.controller);
+            ManuallyDrop::drop(&mut self.context);
+            ManuallyDrop::drop(&mut self.runtime);
+        }
+    }
 }
 
 impl VisualRuntime {
@@ -59,9 +64,9 @@ impl VisualRuntime {
             result.map_err(|e| execution_error(&ctx, e, &interrupted))
         })?;
         Ok(Self {
-            controller,
-            context,
-            _runtime: runtime,
+            controller: ManuallyDrop::new(controller),
+            context: ManuallyDrop::new(context),
+            runtime: ManuallyDrop::new(runtime),
             deadline,
             interrupted,
             stopped: false,
@@ -73,9 +78,6 @@ impl VisualRuntime {
         self.call("render", None)
     }
 
-    /// Dispatch only the current render's handler. Values are checked against the
-    /// original control before script code sees them (slider bounds, tab index,
-    /// boolean toggle). Stale callbacks cannot mutate a replacement render.
     pub fn dispatch(&mut self, handler: &str, value: serde_json::Value) -> Result<Node, String> {
         if handler.len() > 64 {
             return Err("Invalid visual event handler".into());
@@ -99,7 +101,7 @@ impl VisualRuntime {
         self.interrupted.set(false);
         let result = self.context.with(|ctx| {
             let result = (|| -> rquickjs::Result<String> {
-                let controller = self.controller.clone().restore(&ctx)?;
+                let controller = (*self.controller).clone().restore(&ctx)?;
                 let function: Function = controller.get(method)?;
                 match event {
                     Some((handler, payload)) => function.call((handler, payload)),
@@ -167,8 +169,6 @@ fn validate_event(node: &Node, id: &str, value: &serde_json::Value) -> Option<Re
     })
 }
 
-/// Validate the initial view and a bounded sample of its interactive controls.
-/// Each event runs in a fresh VM so checking never changes the published state.
 pub fn check(source: &str) -> Result<Node, String> {
     let initial = VisualRuntime::new(source)?.render()?;
     let mut probes = Vec::new();
@@ -232,7 +232,9 @@ fn execution_error(
     interrupted: &Cell<bool>,
 ) -> String {
     if interrupted.get() {
-        // Clear the exception without invoking an untrusted exception accessor.
+        // EXTERNAL(JavaScript): Reading properties of a thrown JavaScript exception can invoke
+        // an untrusted getter, so timed-out execution must clear the exception via catch()
+        // without accessing it.
         let _ = ctx.catch();
         return "Visual execution exceeded its 60 ms time budget".into();
     }
@@ -245,8 +247,8 @@ fn execution_error(
     } else {
         error.to_string()
     };
-    // Reading an Error.message getter can execute script too; it runs under
-    // the same interrupt deadline as the operation that threw the exception.
+    // EXTERNAL(JavaScript): Reading Error.message on a thrown JavaScript value can execute
+    // arbitrary getter code and must remain bounded by the active interrupt deadline.
     if interrupted.get() {
         let _ = ctx.catch();
         return "Visual execution exceeded its 60 ms time budget".into();

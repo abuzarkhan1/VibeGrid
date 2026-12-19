@@ -62,15 +62,11 @@ type RowIcon =
 type PaletteRow = {
   id: string;
   label: string;
-  /** Secondary text: a line number, a column, a location. */
   detail?: string;
-  /** Shortcut chord, formatted for the platform. */
   hint?: string;
-  /** Symbol kind or diagnostic severity. */
   badge?: string;
   tone?: "danger" | "warning" | "info";
   icon: RowIcon;
-  /** Mode switches keep the palette open with a new prefix. */
   keepOpen?: boolean;
   run: () => void;
 };
@@ -538,7 +534,6 @@ export function FilePicker({
   );
 }
 
-/** Workspace symbols carry absolute paths; the picker shows project-relative. */
 function relativeTo(cwd: string, path: string): string {
   const base = cwd.endsWith("/") ? cwd : `${cwd}/`;
   return path.startsWith(base) ? path.slice(base.length) : path;

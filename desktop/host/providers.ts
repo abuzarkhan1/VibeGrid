@@ -43,11 +43,6 @@ export interface HostProvider {
   compact?(input: CompactContextInput): Promise<void>;
   cancel(id: string): Promise<void>;
   stop(id: string): Promise<void>;
-  /**
-   * Stop one background task the provider is still running, without touching
-   * the turn. Only providers that report tasks one by one offer it; a provider
-   * whose Stop settles every task it started leaves this undefined.
-   */
   stopTask?(id: string, taskId: string): Promise<void | boolean>;
   bind(id: string, providerId: string, cwd: string): void;
   approve(id: string, request: number, decision: ApprovalDecision): void;

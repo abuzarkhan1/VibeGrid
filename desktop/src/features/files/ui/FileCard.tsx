@@ -7,7 +7,6 @@ import {
   revealPath,
 } from "../../../platform/tauri/fs";
 
-/** The fallback card a preview shows when its media cannot be displayed. */
 export function FileCard({
   path,
   cwd,

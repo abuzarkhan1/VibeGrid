@@ -1,9 +1,3 @@
-// FILE: composerAttachments.ts
-// Purpose: Attachments handed to a session's composer from outside it — a
-//          routed screenshot today. The bridge holds them until the composer
-//          consumes them, so the handoff works across mounts and tabs.
-// Layer: Sessions (external store)
-
 import type { Attachment } from "./session";
 
 const pending = new Map<string, Attachment[]>();
@@ -13,7 +7,6 @@ function announce(): void {
   for (const listener of listeners) listener();
 }
 
-/** Queue attachments for a composer; the composer consumes them on sight. */
 export function pushPendingComposerAttachments(
   sessionId: string,
   attachments: readonly Attachment[],
@@ -24,7 +17,6 @@ export function pushPendingComposerAttachments(
   announce();
 }
 
-/** Stable snapshot for `useSyncExternalStore`. */
 export function peekPendingComposerAttachments(
   sessionId: string | null | undefined,
 ): Attachment[] {
@@ -32,7 +24,6 @@ export function peekPendingComposerAttachments(
   return pending.get(sessionId) ?? EMPTY;
 }
 
-/** Take (and clear) everything queued for this composer. */
 export function takePendingComposerAttachments(
   sessionId: string,
 ): Attachment[] {

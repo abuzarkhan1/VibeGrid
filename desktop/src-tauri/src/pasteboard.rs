@@ -1,7 +1,5 @@
-//! The webview only sees text on paste. Finder puts file URLs on the native
-//! pasteboard as `public.file-url` items, one per file, and screenshot tools
-//! put image data there, so pasted images are read from the native clipboard
-//! instead of the paste event.
+// EXTERNAL(macOS / WebView): WebView paste events only expose text, omitting Finder's
+// public.file-url pasteboard items and native screenshot image data.
 
 #[cfg(target_os = "macos")]
 fn write_file_to(pb: &objc2_app_kit::NSPasteboard, path: &std::path::Path) -> Result<(), String> {
@@ -35,40 +33,34 @@ fn file_paths_from(pb: &objc2_app_kit::NSPasteboard) -> Vec<String> {
     items
         .iter()
         .filter_map(|item| item.stringForType(file_url))
-        // Foundation drops remote hosts when resolving file URLs. Preserve
-        // the old parser's empty/localhost host restriction first.
+        // EXTERNAL(macOS Foundation): Foundation's NSURL file-path resolution drops remote
+        // hosts, so remote file URLs must be rejected before NSURL resolves them.
         .filter(|s| url::Url::parse(&s.to_string()).is_ok_and(|url| url.to_file_path().is_ok()))
         .filter_map(|s| NSURL::URLWithString(&s))
         .filter(|url| url.isFileURL())
-        // The parsers disagree on some URLs, so check Foundation's host too
-        // before filePathURL can discard it.
+        // EXTERNAL(macOS Foundation): NSURL and standard URL parsing disagree on hosts for some
+        // file URLs, and filePathURL() discards the host on resolution.
         .filter(|url| {
             url.host().is_none_or(|host| {
                 let host = host.to_string();
                 host.is_empty() || host.eq_ignore_ascii_case("localhost")
             })
         })
-        // Finder can publish file reference URLs (file:///.file/id=...),
-        // which must be resolved by Foundation before using a filesystem path.
+        // EXTERNAL(macOS): macOS Finder puts file reference URLs (file:///.file/id=...) on the
+        // pasteboard that must be resolved via Foundation's filePathURL() before obtaining a
+        // filesystem path.
         .filter_map(|url| url.filePathURL())
         .filter_map(|url| url.path())
         .map(|path| path.to_string())
         .collect()
 }
 
-/// A Wayland clipboard read through the normal data-device offer.
-///
-/// arboard's data-control protocol is not implemented by Mutter, so on GNOME
-/// it falls back to X11 and misses the Wayland clipboard entirely. `wl-paste`
-/// reads the offer a focused client is allowed to see.
+// EXTERNAL(Wayland / arboard): GNOME's Mutter does not implement the wlr-data-control protocol
+// used by arboard, causing arboard to fall back to X11 and miss Wayland clipboard offers.
 enum WlPaste {
-    /// Bytes of the requested type.
     Got(Vec<u8>),
-    /// `wl-paste` ran, and the clipboard has no such type.
     Empty,
-    /// Not a Wayland session, or `wl-paste` is not installed.
     Unavailable,
-    /// The clipboard could not be read.
     Failed,
 }
 
@@ -129,10 +121,6 @@ fn wl_paste(mime: &str) -> WlPaste {
     }
 }
 
-/// File paths from a `text/uri-list`, skipping comments and non-file URIs.
-///
-/// macOS reads `public.file-url` instead, so this stays out of that library
-/// build. `cargo clippy --all-targets` still typechecks it via the tests.
 #[cfg(any(test, not(target_os = "macos")))]
 fn paths_from_uri_list(bytes: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(bytes);
@@ -165,15 +153,9 @@ fn wayland_file_paths() -> WlPaths {
     }
 }
 
-/// Paths for files copied in a file manager, empty when it holds none.
-///
-/// A file manager puts a URI list on the clipboard (`text/uri-list` on X11 and
-/// Wayland, `public.file-url` on macOS, `CF_HDROP` on Windows) that a paste
-/// event does not surface, so the webview sees nothing to attach.
-///
-/// An empty clipboard is an empty list, not a failure: only a clipboard that
-/// cannot be read at all is an error, so the caller can tell "nothing was
-/// copied" from "the clipboard is unreachable" without inspecting a message.
+// EXTERNAL(WebView / OS Clipboard): File managers place copied files on platform-specific
+// clipboard formats (text/uri-list, public.file-url, CF_HDROP) that browser paste events do not
+// surface to the webview.
 #[tauri::command(async)]
 pub fn clipboard_file_paths() -> Result<Vec<String>, String> {
     #[cfg(target_os = "macos")]
@@ -184,8 +166,8 @@ pub fn clipboard_file_paths() -> Result<Vec<String>, String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        // A missing uri-list is an empty clipboard. Falling through to X11
-        // would read a different clipboard than the one the user copied from.
+        // EXTERNAL(Wayland / X11): Wayland and X11 maintain separate clipboards, so falling
+        // back to X11 when Wayland lacks text/uri-list reads the wrong clipboard.
         match wayland_file_paths() {
             WlPaths::Found(paths) => return Ok(paths),
             WlPaths::Failed => {
@@ -201,11 +183,8 @@ pub fn clipboard_file_paths() -> Result<Vec<String>, String> {
     }
 }
 
-/// Drop the line terminator a URI list leaves on every path.
-///
-/// A file manager writes `text/uri-list` CRLF-terminated and arboard splits on
-/// `\n` without trimming, so each path arrives as `/home/me/a.pdf\r` and
-/// matches no file on disk.
+// EXTERNAL(arboard): File managers write CRLF-terminated text/uri-list entries and arboard
+// splits on '\n' without trimming '\r', leaving a trailing carriage return on every path.
 fn clean_clipboard_paths<T: AsRef<std::path::Path>>(paths: Vec<T>) -> Vec<String> {
     paths
         .iter()
@@ -238,11 +217,8 @@ pub fn copy_file_to_clipboard(path: String) -> Result<(), String> {
     }
 }
 
-/// Write plain text onto the native clipboard.
-///
-/// Canvas copy actions (copy layers, Copy React, Copy Tailwind) use this in
-/// the desktop app because the webview can reject `navigator.clipboard`
-/// writes, leaving the toast claiming success with an unchanged clipboard.
+// EXTERNAL(WebView): The webview can reject navigator.clipboard text writes, requiring native
+// clipboard writes to ensure the copy succeeds.
 #[tauri::command]
 pub fn copy_text_to_clipboard(text: String) -> Result<(), String> {
     arboard::Clipboard::new()
@@ -250,11 +226,8 @@ pub fn copy_text_to_clipboard(text: String) -> Result<(), String> {
         .map_err(|_| "The text could not be copied to the clipboard.".to_string())
 }
 
-/// Write PNG bytes onto the native clipboard as an image.
-///
-/// The webview's async clipboard API rejects `image/png` writes ("not allowed
-/// by the user agent"), so Canvas "Copy PNG" hands the encoded bytes to the
-/// native pasteboard instead of `navigator.clipboard.write`.
+// EXTERNAL(WebView): The webview's async clipboard API rejects image/png writes with "not
+// allowed by the user agent", requiring native pasteboard writes.
 #[tauri::command]
 pub async fn copy_image_to_clipboard(png_base64: String) -> Result<(), String> {
     let encoded: String = png_base64
@@ -325,13 +298,8 @@ fn write_clipboard_png(png: &[u8]) -> Result<(), String> {
         .map_err(|_| "The image could not be copied to the clipboard.".to_string())
 }
 
-/// Read an image off the native clipboard as PNG bytes.
-///
-/// Screenshot tools put `image/png` on the system clipboard, which the
-/// webview's paste event never surfaces as a file, so `clipboardData.files`
-/// stays empty and the paste looks like a no-op. This is the fallback for
-/// that: callers only reach it when the paste event carried no file, so a
-/// clipboard without an image just reports the empty clipboard.
+// EXTERNAL(WebView): Webview paste events leave clipboardData.files empty for system clipboard
+// image/png entries from screenshot tools.
 #[tauri::command]
 pub async fn clipboard_image() -> Result<tauri::ipc::Response, String> {
     let bytes = tauri::async_runtime::spawn_blocking(clipboard_png)
@@ -340,9 +308,6 @@ pub async fn clipboard_image() -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// Bounds the PNG encode, not the decode: arboard has already turned the
-/// clipboard bytes into RGBA by the time we see them, so this only rejects an
-/// image too large to re-encode. 40 MP covers an 8000x5000 capture.
 const MAX_CLIPBOARD_PIXELS: u64 = 40_000_000;
 
 const EMPTY_CLIPBOARD_IMAGE: &str = "The clipboard does not contain an image.";
@@ -361,8 +326,6 @@ fn clipboard_png() -> Result<Vec<u8>, String> {
     }
     let image = match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_image()) {
         Ok(image) => image,
-        // An empty clipboard is not a failure. The raw arboard message is not
-        // something to put in the composer.
         Err(arboard::Error::ContentNotAvailable) => return Err(EMPTY_CLIPBOARD_IMAGE.into()),
         Err(_) => return Err("The clipboard could not be read on this system.".into()),
     };
@@ -371,8 +334,6 @@ fn clipboard_png() -> Result<Vec<u8>, String> {
         .zip(u32::try_from(image.height).ok())
         .ok_or(EMPTY_CLIPBOARD_IMAGE)?;
     let png = encode_png(width, height, &image.bytes)?;
-    // Guard the encoded size, not the pixels: a 4K screenshot is 33 MB of RGBA
-    // but only a few MB of PNG, and that is what the harness receives.
     bounded_png(png)
 }
 
@@ -397,8 +358,6 @@ fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
         return Err("The clipboard image could not be read.".into());
     }
 
-    // arboard hands back decoded pixels, so the clipboard's original encoding
-    // is gone; PNG keeps the screenshot lossless for the harness.
     let mut png = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut png, width, height);
@@ -415,11 +374,11 @@ fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod path_tests {
     use super::clean_clipboard_paths;
-    // `Url::to_file_path` rejects `file:///home/...` on Windows.
+    // EXTERNAL(url crate / Windows): url::Url::to_file_path rejects Unix-style file:///home/...
+    // URLs when compiled on Windows.
     #[cfg(unix)]
     use super::paths_from_uri_list;
 
-    /// What arboard hands back for a `text/uri-list` copied in a file manager.
     #[test]
     fn drops_the_carriage_return_a_uri_list_leaves_behind() {
         assert_eq!(
@@ -461,9 +420,6 @@ mod path_tests {
         assert!(clean_clipboard_paths(vec!["\r", "\n", ""]).is_empty());
     }
 
-    /// The chain a file-manager copy takes: the path arboard hands over, through
-    /// the cleaner, to something the filesystem can stat. Without the carriage
-    /// return trimmed this resolves to nothing.
     #[test]
     fn a_uri_list_line_resolves_to_the_file_it_names() {
         let dir = std::env::temp_dir().join(format!("vibegrid-uri-list-{}", std::process::id()));
@@ -471,8 +427,6 @@ mod path_tests {
         let file = dir.join("All_BTech_Affiliated_2022_23.pdf");
         std::fs::write(&file, b"%PDF-1.7").unwrap();
 
-        // arboard strips the `file://` prefix and percent-decodes, then leaves
-        // the CRLF terminator attached.
         let from_clipboard = format!("{}\r\n", file.to_string_lossy());
         let infos = crate::fs::inspect_paths(clean_clipboard_paths(vec![from_clipboard]));
 
@@ -577,7 +531,6 @@ mod tests {
                 NSPasteboardTypeFileURL
             })
         );
-        // A file reference follows the file even after its name changes.
         let renamed = dir.join("renamed image #1.png");
         std::fs::rename(&original, &renamed).unwrap();
         let paths = file_paths_from(&pb);

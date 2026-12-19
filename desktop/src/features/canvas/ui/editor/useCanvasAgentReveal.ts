@@ -1,7 +1,3 @@
-// Brings a frame an agent starts writing to into view when it is mostly off
-// screen: the camera fits it, but never while the user is busy with the
-// canvas, and at most once per agent turn and frame.
-
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import {
   canvasActivityKey,
@@ -11,9 +7,7 @@ import {
 import type { CanvasCamera } from "../../model/canvasCamera";
 import type { DesignFrame } from "../../model/types";
 
-/** A press, key or wheel on the canvas this recently means the user is still at work. */
 export const CANVAS_REVEAL_IDLE_MS = 1500;
-/** A frame with less of its area than this on the canvas counts as out of view. */
 export const CANVAS_REVEAL_MIN_VISIBLE_SHARE = 0.25;
 
 type Rect = Pick<DesignFrame, "x" | "y" | "width" | "height">;
@@ -35,7 +29,6 @@ const visibleShare = (
   return (shownWidth * shownHeight) / area;
 };
 
-/** Whether `rects` together have less than a quarter of their area on screen. */
 export function mostlyOutOfView(
   rects: readonly Rect[],
   view: CanvasCamera,
@@ -86,14 +79,12 @@ export function useCanvasAgentReveal({
   frames: readonly DesignFrame[];
   cameraRef: RefObject<CanvasCamera>;
   fit: (frames: readonly DesignFrame[]) => void;
-  /** The user is mid-gesture, typing into a text layer or writing a comment. */
   busy: () => boolean;
 }) {
   const latest = useRef({ frames, fit, busy });
   useLayoutEffect(() => {
     latest.current = { frames, fit, busy };
   });
-  /** `threadId\nframeId` pairs already handled in the agent's current turn. */
   const handled = useRef(new Set<string>());
   const lastInput = useRef(0);
   const checkNow = useRef<() => void>(() => {});
@@ -133,14 +124,12 @@ export function useCanvasAgentReveal({
         const pair = `${entry.threadId}\n${frameId}`;
         if (handled.current.has(pair)) continue;
         const frame = frameById.get(frameId);
-        // The activity can arrive before the new frame does; look again when it lands.
         if (!frame) continue;
         handled.current.add(pair);
         const width = element.clientWidth;
         const height = element.clientHeight;
         const view = cameraRef.current;
         if (width < 40 || height < 40) continue;
-        // Mostly in view already: leave the camera alone.
         if (!mostlyOutOfView([frame], view, width, height)) continue;
         if (
           current.busy() ||
@@ -156,6 +145,5 @@ export function useCanvasAgentReveal({
     return subscribeCanvasActivityStore(check);
   }, [cameraRef, key, root]);
 
-  // The frame an agent is writing can land after its activity: check once it does.
   useEffect(() => checkNow.current(), [frames.length]);
 }

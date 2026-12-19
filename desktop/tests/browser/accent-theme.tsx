@@ -4,8 +4,6 @@ import { applyAccentColor } from "../../src/features/settings/model/appearance";
 import { Toggle } from "../../src/features/settings/ui/settingsPrimitives";
 import "../../src/styles/index.css";
 
-// The real accent API and settings toggle on the real stylesheet, so the
-// spec measures the paint each accent role actually gets.
 function Fixture() {
   return (
     <div className="flex flex-col gap-4 text-content">

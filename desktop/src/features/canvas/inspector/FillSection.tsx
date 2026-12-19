@@ -1,7 +1,3 @@
-// Fill stack for the inspector: a base solid color plus layered background
-// images (linear/radial gradients and images), each editable in place.
-// Layers are stored in CSS `background-image` order (first is on top).
-
 import { useState } from "react";
 import { ColorField } from "./inspectorFields";
 import type { AggregatedValue } from "./inspectorValues";
@@ -26,7 +22,6 @@ const INTERPOLATION_OPTIONS: ReadonlyArray<{ value: FillInterpolation; label: st
   { value: "oklch", label: "OKLCH" },
 ];
 
-/** Splits a leading `in <space>` interpolation token off a gradient's first argument. */
 function splitInterpolation(arg: string): {
   interpolation?: FillInterpolation;
   rest: string;
@@ -79,7 +74,6 @@ function extractColors(body: string): string[] {
   return body.match(COLOR_TOKEN) ?? [];
 }
 
-/** Parses a CSS `background-image` value into editable fill layers. */
 export function parseFillLayers(value: string | null | undefined): FillLayer[] {
   if (!value) return [];
   const trimmed = value.trim();
@@ -141,7 +135,6 @@ export function parseFillLayers(value: string | null | undefined): FillLayer[] {
     .filter((layer): layer is FillLayer => layer !== null);
 }
 
-/** Serializes fill layers back to a CSS `background-image` value (null: none). */
 export function formatFillLayers(layers: readonly FillLayer[]): string | null {
   if (layers.length === 0) return null;
   const css = layers.map((layer) => {

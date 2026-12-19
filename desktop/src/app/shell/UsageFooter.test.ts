@@ -116,7 +116,6 @@ describe("UsageFooter terminal control", () => {
       }),
     );
 
-    // Label still reflects "has terminals" in both states.
     expect(open).toContain('aria-label="Terminal"');
     expect(collapsed).toContain('aria-label="Terminal"');
     expect(open).toContain('aria-pressed="true"');

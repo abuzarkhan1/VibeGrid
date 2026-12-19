@@ -153,7 +153,6 @@ describe("preview tabs", () => {
       );
       return openWorkspaceFile(tabs, file, created, append, pin).tabs;
     };
-    // Each open reads the previous result, as chained state updaters do.
     let tabs = open([newTab("s")], "/r/a.ts", "/r");
     tabs = open(tabs, "/r/b.ts", "/r");
     tabs = open(tabs, "/other/c.ts", "/other");

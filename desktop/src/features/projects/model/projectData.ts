@@ -23,13 +23,11 @@ import {
 } from "../../settings/model/projectSidebarTab";
 import { clearProjectFolders, rebaseProjectFolders } from "./projectFolders";
 
-/** Saved chats filed under this project, so the confirm prompt can count them. */
 export async function projectSessionCount(path: string): Promise<number> {
   const sessions = await listSessionsByProject(path).catch(() => []);
   return sessions.length;
 }
 
-/** Everything we persist for a project: saved chats plus its rail appearance. */
 export async function removeProjectData(path: string): Promise<void> {
   const normalized = normalizeProjectPath(path);
   const key = projectKey(normalized);
@@ -37,7 +35,6 @@ export async function removeProjectData(path: string): Promise<void> {
   for (const session of sessions) {
     await deleteSession(session.id).catch(() => undefined);
   }
-  // Drops the copied image from app data; the localStorage entry goes with it.
   await clearProjectLogo(key).catch(() => undefined);
   await clearProjectChatBackground(key).catch(() => undefined);
   clearProjectChatBackgroundSetting(key);
@@ -48,7 +45,6 @@ export async function removeProjectData(path: string): Promise<void> {
   clearProjectFolders(normalized);
 }
 
-/** Move local project settings after the filesystem resolver finds a rename. */
 export function rebaseProjectData(from: string, to: string): void {
   const oldKey = projectKey(normalizeProjectPath(from));
   const newKey = projectKey(normalizeProjectPath(to));

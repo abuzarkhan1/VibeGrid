@@ -1,6 +1,3 @@
-//! Holds the operating system out of idle sleep for the React window. The GPUI
-//! shell uses `App::prevent_idle_sleep`; both honor the same saved mode.
-
 use std::sync::Mutex;
 use tauri::State;
 
@@ -54,7 +51,6 @@ mod platform {
     impl Hold {
         pub fn acquire() -> Result<Self, String> {
             let child = Command::new("/usr/bin/caffeinate")
-                // Display, idle, and disk sleep stay off until this process exits.
                 .args(["-dims", "-w", &std::process::id().to_string()])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())

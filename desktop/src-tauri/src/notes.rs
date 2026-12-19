@@ -28,9 +28,6 @@ pub struct Note {
     pub source_session_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_cwd: Option<String>,
-    /// The slug was generated for a note created without a title and is
-    /// replaced once, from the first real title. Notes that predate this
-    /// column, or were created with a title, keep their slug permanently.
     pub slug_pending: bool,
     pub created_at: i64,
     pub updated_at: i64,
@@ -48,9 +45,6 @@ pub struct NoteUpsert {
     pub source_session_id: Option<String>,
     #[serde(default)]
     pub source_cwd: Option<String>,
-    /// Set once the title is done being typed (blur/close), not on debounced
-    /// saves, so a half-typed title doesn't become the permanent slug. Only
-    /// affects notes whose slug is still pending.
     #[serde(default)]
     pub finalize_slug: bool,
 }
@@ -96,8 +90,6 @@ pub fn ensure_notes_table(conn: &Connection) -> rusqlite::Result<()> {
         |row| row.get(0),
     )?;
     if pending_present == 0 {
-        // Existing slugs may already be referenced, so every existing row
-        // starts established (0) whatever its slug looks like.
         conn.execute(
             "ALTER TABLE notes ADD COLUMN slug_pending INTEGER NOT NULL DEFAULT 0",
             [],
@@ -172,8 +164,6 @@ pub fn notes_delete(
     let conn = store.lock_conn()?;
     delete_note(&conn, &id).map_err(|e| e.to_string())?;
     drop(conn);
-    // The note deletion is authoritative. A cleanup failure should not leave a
-    // successfully deleted note visible in the UI.
     let _ = remove_note_assets(&app, &id);
     Ok(())
 }
@@ -396,16 +386,12 @@ pub(crate) fn upsert_content(
 
     if let Some(existing) = get_content(conn, &note.id, kind)? {
         let project_cwd = source_cwd.map(str::to_string).or(existing.source_cwd);
-        // Project changes keep the note in its current position in the list.
         let updated_at =
             if title == existing.title && body == existing.body && tags == existing.tags {
                 existing.updated_at
             } else {
                 now
             };
-        // A pending slug is replaced once, by the first finalizing save with
-        // a real title; every other slug stays put so @note/ references keep
-        // working. Nothing here sets pending back on.
         let (slug, slug_pending) =
             if note.finalize_slug && existing.slug_pending && !is_placeholder_title(&title) {
                 (unique_slug(conn, &title)?, false)
@@ -441,8 +427,6 @@ pub(crate) fn upsert_content(
             updated_at,
         })
     } else {
-        // Decided before normalization: a blank title gets a generated slug,
-        // while an explicit "Untitled" or "Untitled 2" owns the slug it gets.
         let slug_pending = note.title.trim().is_empty();
         let slug = unique_slug(conn, &title)?;
         conn.execute(
@@ -539,7 +523,6 @@ fn normalize_title(title: &str) -> String {
     }
 }
 
-/// Lowercase ASCII words of `title` joined by single hyphens, untruncated.
 fn slug_words(title: &str) -> String {
     let mut out = String::new();
     let mut dash = false;
@@ -566,10 +549,6 @@ fn slugify(title: &str) -> String {
     }
 }
 
-/// "Untitled" and "Untitled 2" read like generated slugs, so finalizing a
-/// pending note under such a title would just trade one placeholder for
-/// another; the note stays pending until it gets a real title. Checks the
-/// whole title so text past the slug length cutoff still counts.
 fn is_placeholder_title(title: &str) -> bool {
     let words = slug_words(title);
     match words.strip_prefix("untitled") {
@@ -795,7 +774,6 @@ mod tests {
         assert_eq!(updated.tags, vec!["ideas", "project-docs"]);
         assert_eq!(updated.created_at, first.created_at);
         assert!(updated.updated_at > first.updated_at);
-        // Keep the source session when changing the note's project.
         assert_eq!(updated.source_session_id, None);
         assert_eq!(updated.source_cwd.as_deref(), Some("/tmp/a"));
         assert_eq!(
@@ -929,7 +907,6 @@ mod tests {
         assert_eq!(finalized.slug, "this-is-my-first-note");
         assert!(!finalized.slug_pending);
 
-        // Renaming or clearing an established note never makes it pending.
         for title in ["Renamed", "", "Another name"] {
             let renamed = save(&store, "n1", title, true);
             assert_eq!(renamed.slug, "this-is-my-first-note");
@@ -1037,7 +1014,6 @@ mod tests {
         assert!(!is_placeholder_title("Untitled draft"));
         assert!(!is_placeholder_title("Untitled2"));
         assert!(!is_placeholder_title("My untitled"));
-        // The slug cuts off at 48 chars; the meaningful suffix still counts.
         let long = format!("Untitled {} draft", "1".repeat(40));
         assert!(slugify(&long).len() <= 48);
         assert!(!is_placeholder_title(&long));

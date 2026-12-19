@@ -11,9 +11,7 @@ let onSseEvent: ((event: Record<string, unknown>) => void) | undefined;
 let onSseEnd: ((error?: string) => void) | undefined;
 let sessionMessages: unknown[] = [];
 let openCodeVersion = "opencode 1.14.19";
-/** v2 inbox ids handed out, in order, by the prompt and compact routes. */
 let admittedIds: Record<string, string[]> = {};
-/** Runs before an admission response returns, as a fast server would. */
 let onAdmit:
   ((path: string, id: string | undefined) => void | Promise<void>) | undefined;
 let v2SessionDirectory = "/repo";
@@ -39,7 +37,6 @@ const harnessHttp = vi.fn(
     body?: string;
   }): Promise<{ status: number; body: string }> => {
     const url = new URL(input.url);
-    // v2 reports a session's folder only under `location`.
     const v2Session = (id: string, directory: string) => ({
       status: 200,
       body: JSON.stringify({ data: { id, location: { directory } } }),
@@ -533,7 +530,6 @@ it("spawns the OpenCode server under the selected account and restarts on a chan
       ),
     "second prompt",
   );
-  // A new account starts a new provider session, never resuming the old one.
   expect(
     harnessHttp.mock.calls.some(
       ([request]) =>
@@ -756,8 +752,6 @@ describe("OpenCode 2.x completion correlation", () => {
     await cancelOpenCodeTurn("opencode-live");
     await first;
 
-    // The interrupt response returns before its event; the event lands while
-    // the next prompt is being admitted.
     onAdmit = (_path, id) => {
       if (id === "msg_second")
         v2("session.execution.interrupted", { reason: "user" });
@@ -991,7 +985,6 @@ describe("OpenCode 2.x completion correlation", () => {
     await compaction;
     await waitFor(() => calls(PROMPT) === 1, "prompt after compaction");
     await drain();
-    // The compaction's execution goes on to run the queued prompt.
     v2("session.inbox.delivered", { inboxID: "msg_after" });
     v2("session.text.delta", {
       assistantMessageID: "msg_reply",
@@ -1236,7 +1229,6 @@ describe("OpenCode subagent trails", () => {
       messageID: "assistant_msg",
       state: { status: "running", metadata: { sessionId: "grandchild" } },
     });
-    // Another session on the same server is not part of this run.
     sessionCreated("unrelated");
     message("unrelated", "other_msg");
     part("unrelated", {

@@ -9,7 +9,7 @@ await build({
   format: "esm",
   target: "node24",
   loader: { ".ps1": "text" },
-  define: { "import.meta.hot": "undefined" },
+  define: { "import.meta.hot": "undefined", "__VIBEGRID_CANVAS__": "false" },
   sourcemap: true,
 });
 await copyFile("host/provider-guard.mjs", "build/host/provider-guard.mjs");

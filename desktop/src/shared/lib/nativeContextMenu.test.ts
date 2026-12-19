@@ -30,7 +30,6 @@ function menuEvent(
   };
 }
 
-/** A selection drawn as one rectangle, left 0 to 100 and top 0 to 20. */
 function selectionAt(isCollapsed = false): ContextMenuSelection {
   const rect = { left: 0, right: 100, top: 0, bottom: 20 };
   return {

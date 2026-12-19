@@ -1,6 +1,5 @@
-// Typed invoke wrappers for the Design Canvas Tauri commands
-// (desktop/src-tauri/src/canvas.rs). Keep argument names in the camelCase shape
-// Tauri expects for each command's parameters.
+// EXTERNAL(Tauri): Tauri's #[tauri::command] macro automatically maps Rust snake_case parameter
+// names to camelCase keys in JS invoke payloads.
 
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
@@ -46,7 +45,6 @@ import type {
 
 export const CANVAS_ASSET_SCHEME = "vibegridcanvas";
 
-/** Resolves a `vg-asset:<id>` reference to the app's asset scheme URL. */
 export function canvasAssetUrl(assetId: string): string {
   return convertFileSrc(assetId, CANVAS_ASSET_SCHEME);
 }
@@ -79,7 +77,6 @@ export function canvasUpdate(
   return invoke<CanvasEntryPayload>("canvas_update", { input });
 }
 
-/** Permanently deletes a work (with assets and frame shots) or an empty folder. */
 export function canvasDelete(id: string): Promise<{ id: string; deleted: boolean }> {
   return invoke<{ id: string; deleted: boolean }>("canvas_delete", { id });
 }
@@ -179,12 +176,10 @@ export function canvasRestoreTurn(
   return invoke<CanvasRestoreTurnResult>("canvas_restore_turn", { input });
 }
 
-/** Before/after frame screenshots for one turn card (visual diff viewer). */
 export function canvasTurnVisual(historyId: number): Promise<CanvasTurnVisual> {
   return invoke<CanvasTurnVisual>("canvas_turn_visual", { historyId });
 }
 
-/** Replaces a work's design tokens; literals matching them export as var(). */
 export function canvasSetVariables(input: {
   workId: string;
   variables: CanvasVariable[];
@@ -192,7 +187,6 @@ export function canvasSetVariables(input: {
   return invoke<CanvasEntryPayload>("canvas_set_variables", { input });
 }
 
-/** Writes exported code (and optional tokens CSS) into a project folder. */
 export function canvasExportToWorkspace(
   input: CanvasExportToWorkspaceInput,
 ): Promise<CanvasExportToWorkspaceResult> {
@@ -202,7 +196,6 @@ export function canvasExportToWorkspace(
   );
 }
 
-/** Mirrors the "Strict design QA" setting into the canvas tool backend. */
 export function canvasSetQaStrict(enabled: boolean): Promise<boolean> {
   return invoke<boolean>("canvas_set_qa_strict", { enabled });
 }
@@ -214,7 +207,6 @@ export function canvasSubmitRender(
   return invoke<boolean>("canvas_submit_render", { requestId, result });
 }
 
-/** Called by the hidden render worker once it listens for render requests. */
 export function canvasRenderWorkerReady(): Promise<boolean> {
   return invoke<boolean>("canvas_render_worker_ready");
 }
@@ -239,11 +231,9 @@ export function canvasBridgeStop(sessionId: string): Promise<boolean> {
   return invoke<boolean>("canvas_bridge_stop", { sessionId });
 }
 
-/**
- * Register this session's canvas MCP server in the project's `opencode.json`.
- * OpenCode v2's shared background service never inherits the per-session
- * capability environment, so the host writes the entry before the reload.
- */
+// EXTERNAL(OpenCode): OpenCode v2's shared background service does not inherit per-session
+// capability environment variables, requiring the host to write the MCP entry into
+// opencode.json before reload.
 export function canvasRegisterSession(
   sessionId: string,
   provider: string,

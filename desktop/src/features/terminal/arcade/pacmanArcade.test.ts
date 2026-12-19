@@ -1,26 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HARNESSES } from "../../sessions/model/session";
 import type { ArcadeSprite } from "./gridArcade";
-import { createPacmanArcade } from "./pacmanArcade";
+import { createPacmanArcade, LOGO_LIFE_MS } from "./pacmanArcade";
 
-/** Roughly what a normal window gives us: 6px cells, a 192px-tall band. */
 const COLS = 172;
 const ROWS = 28;
 const FRAME_MS = 33;
-/** Matches the arcade's own logo lifetime. */
-const LOGO_LIFE_MS = 12000;
 
-/**
- * The maze, the logo drops, the ghost pen and the chatter all come off
- * Math.random, so a run is only as repeatable as that stream. Pin it, and the
- * same board plays out everywhere; leave it loose and a thin tail of unlucky
- * boards — pac-man walled off from a logo until it times out — turns the
- * counts below into a coin toss on CI. Override ARCADE_SEED to sweep other
- * boards and check the counts still hold.
- */
 const SEED = Number(process.env.ARCADE_SEED) || 0x5eed;
 
-/** mulberry32: small, fast, and good enough to play a maze with. */
 function seededRandom(seed: number) {
   let state = seed;
   return () => {
@@ -48,7 +36,6 @@ const HEADINGS = [
 
 type Arcade = ReturnType<typeof createPacmanArcade>;
 
-/** Math.sign, minus the negative zero that trips strict equality. */
 const sign = (value: number) => (value > 0 ? 1 : value < 0 ? -1 : 0);
 
 function pacman(arcade: Arcade): ArcadeSprite {
@@ -61,10 +48,6 @@ function ghosts(arcade: Arcade) {
   return arcade.sprites().filter((sprite) => sprite.kind === "ghost");
 }
 
-/**
- * Pac-man spawns stopped and only takes a heading that opens onto a corridor,
- * which the maze picks at random — so try each in turn until one lands.
- */
 function startMoving(arcade: Arcade) {
   for (const heading of HEADINGS) {
     arcade.steer(heading.x, heading.y);
@@ -110,7 +93,6 @@ function idle(cols: number, rows: number, ms: number) {
       expect(pickup.y + pickup.cells).toBeLessThanOrEqual(rows);
       onBoardFor += FRAME_MS;
     } else if (onBoardFor) {
-      // Gone well before its lifetime ran out means pac-man got it.
       if (onBoardFor < LOGO_LIFE_MS - FRAME_MS * 2) eaten++;
       else expired++;
       onBoardFor = 0;
@@ -127,7 +109,6 @@ describe("pac-man arcade", () => {
   });
 
   it("detours to swallow the provider logos", () => {
-    // Logos arrive every 4-10s, so two minutes should clear a good handful.
     const { eaten } = idle(COLS, ROWS, 120_000);
     expect(eaten).toBeGreaterThanOrEqual(4);
   });
@@ -155,8 +136,6 @@ describe("pac-man arcade", () => {
       alphas.push(pickup.alpha);
       if (pickup.alpha < 1) continue;
 
-      // It starts invisible and walks up a frame at a time — the board pauses
-      // on a death, so this is counted in frames rather than wall time.
       expect(alphas[0]).toBeLessThan(0.2);
       for (let i = 1; i < alphas.length; i++) {
         expect(alphas[i]).toBeGreaterThanOrEqual(alphas[i - 1]!);
@@ -184,8 +163,6 @@ describe("pac-man arcade", () => {
       const row = (y: number) =>
         Array.from({ length: COLS }, (_, x) => x).some((x) => lit(x, y));
 
-      // The border ring hangs off the pane, so the edge lands mid-maze — a
-      // tile's worth of corridor is as much dead margin as there should be.
       const margin = 4;
       expect(Array.from({ length: margin }, (_, x) => column(x))).toContain(
         true,
@@ -211,7 +188,6 @@ describe("pac-man arcade", () => {
     arcade.resize(COLS, ROWS);
     let most = 0;
 
-    // They leave the pen staggered, and a caught pac-man puts them back.
     for (let t = 0; t < 30_000; t += FRAME_MS) {
       arcade.step(FRAME_MS);
       most = Math.max(most, ghosts(arcade).length);
@@ -221,7 +197,6 @@ describe("pac-man arcade", () => {
   });
 
   it("turns the ghosts edible once an energizer goes down", () => {
-    // A short board so the corners, where the energizers sit, come up quickly.
     const { frightened } = idle(90, 24, 180_000);
     expect(frightened).toBeGreaterThan(0);
   });
@@ -274,7 +249,6 @@ describe("pac-man arcade", () => {
         said.push(bubble.text);
         spots = new Set();
       }
-      // A line said on the move rides along with whoever said it.
       spots.add(`${bubble.x},${bubble.y}`);
       travelled = Math.max(travelled, spots.size);
     }
@@ -325,7 +299,6 @@ describe("player control", () => {
     expect(heading).not.toBeNull();
 
     const after = pacman(arcade);
-    // He goes exactly the way he was pointed, and nowhere else.
     expect(sign(after.cx - before.cx)).toBe(heading!.x);
     expect(sign(after.cy - before.cy)).toBe(heading!.y);
   });
@@ -376,7 +349,6 @@ describe("player control", () => {
       expect(heading).not.toBeNull();
 
       const before = pacman(arcade);
-      // Short enough that he can't reach the next tile and turn.
       arcade.step(60);
       const after = pacman(arcade);
       return Math.abs(after.cx - before.cx) + Math.abs(after.cy - before.cy);

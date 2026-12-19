@@ -21,10 +21,8 @@ const device = (over: Partial<RemoteDevice> = {}): RemoteDevice => ({
 describe("remote devices", () => {
   it("says when a device was last seen in words a person can check", () => {
     const now = Date.UTC(2025, 0, 10, 12, 0, 0);
-    // Zero is the host's "no request has ever arrived", not 1970.
     expect(describeLastUsed(0, now)).toBe("Never used");
     expect(describeLastUsed(now - 30_000, now)).toBe("Just now");
-    // A host whose clock is slightly ahead still reads as recent, not future.
     expect(describeLastUsed(now + 5_000, now)).toBe("Just now");
     expect(describeLastUsed(now - 60_000, now)).toBe("1 minute ago");
     expect(describeLastUsed(now - 5 * 60_000, now)).toBe("5 minutes ago");
@@ -35,7 +33,6 @@ describe("remote devices", () => {
 
   it("says when a key appeared, and nothing when there is none", () => {
     const now = Date.UTC(2025, 0, 10, 12, 0, 0);
-    // A device with no key says nothing rather than "Key added 0 minutes ago".
     expect(describeKeyAdded(0, now)).toBe("");
     expect(describeKeyAdded(now - 30_000, now)).toBe("Key added just now");
     expect(describeKeyAdded(now - 90 * 60_000, now)).toBe("Key added 1 hour ago");
@@ -49,7 +46,6 @@ describe("remote devices", () => {
     expect(revocationWarning(device({ name: "Studio Mac" }))).toContain(
       "Studio Mac will lose access",
     );
-    // The host and its sessions are never stopped by a revocation.
     expect(revocationWarning(device({ name: "Studio Mac" }))).toContain(
       "keep running",
     );

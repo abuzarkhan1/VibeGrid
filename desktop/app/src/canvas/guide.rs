@@ -1,29 +1,16 @@
-//! Design method and rules served by the `canvas_guide` tool.
-//!
-//! The guide is loaded on demand once per chat so the system prompt stays
-//! small. Tool descriptions carry the short version of these rules where the
-//! agent reads them at call time.
-
 pub const TOPIC_GUIDE: &str = "guide";
 pub const TOPIC_MOBILE_STATUS_BAR: &str = "mobile-status-bar";
 
-/// Upper bound for the main guide text (characters). The test below keeps the
-/// guide compact enough to read in one tool result.
 pub const MAX_GUIDE_CHARS: usize = 24_000;
 
-/// Upper bound for the paste-ready mobile status bar topic.
 pub const MAX_MOBILE_GUIDE_CHARS: usize = 4_000;
 
-/// Closes every screenshot result: the review is the verdict line, not the
-/// image.
 pub const SCREENSHOT_REVIEW: &str = "Review it before your next write: judge it against the checklist (spacing, type, contrast, colour, lanes, fit, sameness), send one line, \"Verdict: <what passes>; fixing <what fails>\", as `verdict` on that write, then fix what fails.";
 
 pub fn topics() -> &'static [&'static str] {
     &[TOPIC_GUIDE, TOPIC_MOBILE_STATUS_BAR]
 }
 
-/// Returns the guide text for a topic. An absent or empty topic selects the
-/// main guide.
 pub fn guide(topic: Option<&str>) -> Result<&'static str, String> {
     match topic.map(str::trim).unwrap_or("") {
         "" | TOPIC_GUIDE => Ok(GUIDE),
@@ -441,10 +428,6 @@ Before you finish a turn:
   design itself.
 "##;
 
-/// Paste-ready status bar markup for the top of a phone frame. It uses only
-/// the inline SVG subset, so one `color` on the root recolors the time and
-/// every icon (they paint with `currentColor`), and it carries no whitespace
-/// between tags so a paste adds no blank text layers.
 pub const MOBILE_STATUS_BAR: &str = r##"# Mobile status bar
 
 Paste this as the first child of every 390×844 phone frame, with no top
@@ -544,7 +527,6 @@ mod tests {
                 "status bar is missing {part:?}"
             );
         }
-        // No whitespace between tags: a paste adds no blank text layers.
         assert!(!markup.contains("> <"));
         assert!(!markup.trim_end().contains(">\n"));
     }
@@ -576,8 +558,6 @@ mod tests {
         use crate::canvas::html::import_html;
         use crate::canvas::model::DesignLayer;
 
-        // Paste-ready mobile status bar: every tag, attribute and declaration
-        // must survive, with no dropped entries.
         let markup = MOBILE_STATUS_BAR
             .split_once("<div data-name=\"Status bar\"")
             .map(|(_, rest)| format!("<div data-name=\"Status bar\"{rest}"))
@@ -595,7 +575,6 @@ mod tests {
             DesignLayer::Element { tag, .. } if tag == "svg"
         )));
 
-        // The row and styled-span examples from the HTML section.
         let row = example_line(GUIDE, "<div data-name=\"File row\"");
         let row_outcome = import_html(row, None).unwrap();
         assert!(
@@ -611,8 +590,6 @@ mod tests {
             span_outcome.dropped
         );
 
-        // The frame defaults the guide recommends survive declaration
-        // sanitizing.
         for (property, value) in [
             ("display", "flex"),
             ("flex-direction", "column"),

@@ -15,7 +15,6 @@ export type ConnectorPreset = {
   appSetupUrl: string | null;
 };
 
-/** The IPC shape; the host never puts token material in it. */
 export type ConnectorView = {
   id: string;
   preset: string | null;

@@ -11,10 +11,6 @@ const ROLE_HEADING: Partial<Record<Block["role"], string>> = {
   system: "System",
 };
 
-/**
- * A partial assistant response would be serialized as if it were complete, so
- * an in-flight conversation cannot be exported (same rule as VibeGrid's).
- */
 export function sessionExportBlockedReason(
   session: Pick<Session, "busy" | "blocks">,
 ): string | null {

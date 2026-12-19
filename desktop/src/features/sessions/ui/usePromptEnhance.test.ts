@@ -156,6 +156,40 @@ describe("usePromptEnhance", () => {
     expect(latest?.error).toBe("Prompt enhancement timed out. Try again.");
   });
 
+  it("surfaces a provider HTTP refusal instead of blaming the connection", async () => {
+    const refusal = Object.assign(
+      new Error(
+        "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going.",
+      ),
+      { name: "OpenCodeHttpError", status: 503 },
+    );
+    textPrompt.mockRejectedValue(refusal);
+    await render(request);
+    let outcome: Awaited<ReturnType<UsePromptEnhanceResult["enhance"]>> | null =
+      null;
+    await act(async () => {
+      outcome = await latest!.enhance("fix login");
+    });
+    expect(outcome).toMatchObject({ kind: "failed" });
+    expect(latest?.error).toBe(
+      "Couldn't enhance the prompt: Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going.",
+    );
+    expect(latest?.error).not.toContain("Check your provider connection");
+  });
+
+  it("keeps the connection hint for an HTTP error without a provider message", async () => {
+    textPrompt.mockRejectedValue(
+      Object.assign(new Error("OpenCode HTTP 503"), { status: 503 }),
+    );
+    await render(request);
+    await act(async () => {
+      await latest!.enhance("fix login");
+    });
+    expect(latest?.error).toBe(
+      "Couldn't enhance the prompt. Check your provider connection and try again.",
+    );
+  });
+
   it("does not treat unrelated upstream cancellation wording as the user cancelling", async () => {
     textPrompt.mockRejectedValue(new Error("request canceled by upstream"));
     await render(request);
@@ -200,7 +234,6 @@ describe("usePromptEnhance", () => {
       providerAccountId?: string;
     };
     expect(call.harness).toBe("codex");
-    // A fallback runner keeps its own login instead of inheriting the chat's.
     expect(call.providerAccountId).toBeUndefined();
   });
 

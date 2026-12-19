@@ -42,7 +42,6 @@ import { VibeChangesView, type VibeChangesRequest } from "./VibeChangesView";
 export type VibeOverviewTab =
   "activity" | "sessions" | "habits" | "documents" | "changes";
 
-// Activity sits apart, beside the panel toggle, since it follows the chat.
 const TABS: {
   id: Exclude<VibeOverviewTab, "activity">;
   label: string;
@@ -54,15 +53,12 @@ const TABS: {
   { id: "changes", label: "Changes", icon: FileDiff },
 ];
 
-/** The conversation's recorded changes, reviewed and committed on their tab. */
 export type VibeOverviewChanges = {
   sessionId: string;
   cwd: string;
-  /** Null while the conversation has no changes. */
   totals: SessionChangeTotals | null;
   request: VibeChangesRequest;
   textHarness?: HarnessId;
-  /** The projects the Mono works on. */
   projects: readonly string[];
 };
 
@@ -71,27 +67,21 @@ type Route = { kind: "new-habit" } | { kind: "habit"; id: string };
 type Props = {
   open: boolean;
   monoId: string;
-  /** Its conversation's folder, which habits run in. */
   cwd: string;
   agent: VibeLook;
   state: VibeState;
-  /** Every session it has started, oldest first. */
   launches: readonly MonoSpawnedSession[];
   sessions: readonly Session[];
   history?: readonly SessionSummary[];
-  /** Documents it has written, oldest first. */
   documents: readonly ArtifactCard[];
   changes?: VibeOverviewChanges;
-  /** The steps of the turn picked from the chat, if one is. */
   activity?: ReactNode;
   tab: VibeOverviewTab;
   onTabChange: (tab: VibeOverviewTab) => void;
   onOpenSession: (sessionId: string) => void | Promise<void>;
-  /** A session it started, open over the list until Back. */
   shownSession?: ShownVibeSession;
   onBackFromSession?: () => void;
   onOpenSessionInWorkspace?: (sessionId: string) => void | Promise<void>;
-  /** A document it wrote, open over the list until Back. */
   shownDocumentId?: string;
   onBackFromDocument?: () => void;
   onOpenFile?: (path: string) => void;
@@ -100,10 +90,6 @@ type Props = {
   windowControls?: ReactNode;
 };
 
-/**
- * The Mono's work at a glance: the sessions it started, its habits and the
- * documents it wrote. Who it is and how it works live in its settings.
- */
 export function VibeOverview({
   open,
   monoId,
@@ -137,16 +123,12 @@ export function VibeOverview({
   const [filters, setFilters] = useState<SessionSidebarFilters>(
     DEFAULT_SESSION_SIDEBAR_FILTERS,
   );
-  // Once opened, the changes stay mounted so a commit draft survives a look
-  // at another tab.
   const [changesVisited, setChangesVisited] = useState(tab === "changes");
   if (tab === "changes" && !changesVisited) setChangesVisited(true);
-  // The activity button toggles back to the tab it was opened from.
   const lastTab = useRef<VibeOverviewTab>(
     tab === "activity" ? "sessions" : tab,
   );
   if (tab !== "activity") lastTab.current = tab;
-  // Another Mono starts at its own front page, with all its sessions.
   useEffect(() => {
     setRoutes([]);
     setQuery("");
@@ -163,7 +145,6 @@ export function VibeOverview({
           node: <NewHabitPage monoId={monoId} onBack={back} onCreated={back} />,
         },
       ];
-    // A habit removed while open closes its page.
     const habit = habits?.find((entry) => entry.id === route.id);
     if (!habit) return [];
     return [
@@ -187,8 +168,6 @@ export function VibeOverview({
     ];
   });
 
-  // What the overview opened goes on top of everything, the way it would
-  // from the list beneath.
   if (shownSession)
     pages.push({
       key: `session:${shownSession.sessionId}`,
@@ -238,7 +217,6 @@ export function VibeOverview({
       windowControls={windowControls}
     >
       <PanelStack pages={pages}>
-        {/* Pages replace this header too, keeping their back button at the top. */}
         <VibeSidebarHeader
           title="Overview"
           heading={
@@ -325,8 +303,6 @@ export function VibeOverview({
             ))
           ) : tab === "sessions" ? (
             launches.length ? (
-              // Cards carry their own inset; this lines their icons up with
-              // the tabs above, as the habit and document rows do.
               <div className="-mx-0.5">
                 <VibeSessionList
                   agent={agent}
@@ -373,7 +349,6 @@ export function VibeOverview({
   );
 }
 
-/** The sidebar's session search and filters, over the Mono's sessions. */
 function SessionSearchBar({
   query,
   onQueryChange,
@@ -446,10 +421,6 @@ function SessionSearchBar({
   );
 }
 
-/**
- * The overview's tabs: the open one names itself and how many it holds, the
- * others are just their icons.
- */
 function OverviewTabs({
   tab,
   counts,
@@ -474,8 +445,6 @@ function OverviewTabs({
             icon={icon}
             selected={selected}
             count={counts[id]}
-            // Folded tabs dot their icon, as the rail does, when they hold
-            // something new.
             dot={id === "changes" && !selected && !!counts[id]}
             role="tab"
             aria-selected={selected}
@@ -488,10 +457,6 @@ function OverviewTabs({
   );
 }
 
-/**
- * An icon that, while selected, opens out into its name and count, and folds
- * back into the icon when it is not.
- */
 function TabButton({
   label,
   icon: Icon,
@@ -559,7 +524,6 @@ function TabButton({
   );
 }
 
-/** A document it wrote, laid out like a habit; opens in the reader. */
 function DocumentRow({
   card,
   onOpen,

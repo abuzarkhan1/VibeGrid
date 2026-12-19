@@ -6,9 +6,7 @@ export type CheckpointFile = {
   status: string;
   additions: number;
   deletions: number;
-  /** True when an exact recorded before/after diff is available. */
   exact: boolean;
-  /** False when restoring could overwrite a change made outside this session. */
   undoable: boolean;
 };
 
@@ -54,7 +52,6 @@ function enqueueCheckpoint<T>(
   return result;
 }
 
-/** Wait until every queued checkpoint write for this session is durable. */
 export function flushSessionCheckpoint(sessionId: string): Promise<void> {
   return checkpointQueues.get(sessionId) ?? Promise.resolve();
 }
@@ -84,7 +81,6 @@ export function ensureSessionCheckpoint(
   );
 }
 
-/** Record the workspace before execution, including existing uncommitted files. */
 export async function beginSessionTurn(
   sessionId: string,
   cwd: string,
@@ -93,7 +89,6 @@ export async function beginSessionTurn(
   if (!cwd || cwd === "~") return undefined;
   const id = crypto.randomUUID();
   activeTurns.set(sessionId, { id, cwd });
-  // Capture errors are also persisted by the backend and shown in the review.
   await enqueueCheckpoint(sessionId, () =>
     invoke<void>("session_checkpoint_begin_turn", {
       sessionId,
@@ -106,7 +101,6 @@ export async function beginSessionTurn(
   return id;
 }
 
-/** Capture the settled workspace before exposing the turn's recorded diff. */
 export function finishSessionTurn(
   sessionId: string,
   cwd: string,
@@ -116,7 +110,6 @@ export function finishSessionTurn(
   const id = options?.turnId ?? (active?.cwd === cwd ? active.id : undefined);
   if (!id) return Promise.resolve();
   return enqueueCheckpoint(sessionId, async () => {
-    // Cancellation must stop the provider before its final snapshot is taken.
     await options?.after;
     await invoke<void>("session_checkpoint_finish_turn", {
       sessionId,
@@ -131,7 +124,6 @@ export function finishSessionTurn(
     });
 }
 
-/** Capture a file immediately before a structured edit starts. */
 export function prepareSessionCheckpoint(
   sessionId: string,
   cwd: string,
@@ -176,7 +168,6 @@ export function sessionCheckpointStatus(
   );
 }
 
-/** Apply one isolated worker's captured delta to its lead checkout. */
 export function applySessionCheckpoint(
   sessionId: string,
   fromCwd: string,
@@ -191,7 +182,6 @@ export function applySessionCheckpoint(
   );
 }
 
-/** True only when the checkout still matches its seeded, pre-worker state. */
 export function sessionCheckpointCleanupSafe(
   sessionId: string,
   cwd: string,
@@ -210,7 +200,6 @@ export function forgetSessionCheckpoint(sessionId: string): Promise<void> {
   });
 }
 
-/** The before/after contents saved in the session's recorded checkpoint. */
 export function sessionCheckpointFileDiff(
   sessionId: string,
   cwd: string,

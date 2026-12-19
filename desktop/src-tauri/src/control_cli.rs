@@ -1,4 +1,3 @@
-//! The desktop executable also provides a small, JSON-only control client.
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
@@ -441,10 +440,6 @@ Use --input - to pass JSON on stdin. Never print VibeGrid credentials.
 Keep the same --request-id when retrying a call after an uncertain result.
 "#;
 
-/// Quote for the shell the lead agent actually runs commands in, and only when
-/// the path needs it. The path is absolute, so a leading slash means a POSIX
-/// shell — where a backslash escapes rather than separates, and so is never
-/// safe bare.
 fn quoted(value: &str) -> String {
     if !value.starts_with('/') {
         return if value.contains([' ', '\t', '"']) {
@@ -633,14 +628,9 @@ pub(crate) fn run_with(
 }
 
 fn with_retry_hint(mut value: Value, request_id: &str) -> Value {
-    // A denied app call never reached the executor. Repeating the same ID
-    // cannot grant access, and suggesting it sends agents in loops.
     if value.get("retryable").and_then(Value::as_bool) == Some(false) {
         return value;
     }
-    // Legacy hosts omit `retryable`: only timeout/remote failures have an
-    // unknown outcome. Deterministic validation/auth failures must not be
-    // presented as retryable.
     if value.get("retryable").and_then(Value::as_bool).is_none() {
         let code = value.get("code").and_then(Value::as_str);
         let exit_code = value.get("exitCode").and_then(Value::as_i64);
@@ -670,7 +660,6 @@ struct Failure {
     error: String,
     code: &'static str,
     exit_code: i32,
-    /// The request was already on the wire, so the run may have applied it.
     sent: bool,
 }
 impl Failure {
@@ -713,8 +702,6 @@ fn write_failure(out: &mut dyn Write, failure: &Failure, request_id: &str) {
         "code": failure.code,
         "exitCode": failure.exit_code,
     });
-    // Only failures with an unknown outcome (timeout/transport) are safe to
-    // retry with the same request ID; validation/auth failures are final.
     if failure.sent && matches!(failure.code, CODE_TIMEOUT | CODE_RUN_ERROR) {
         response["requestId"] = json!(request_id);
         response["retryWith"] = json!(format!("--request-id {request_id}"));
@@ -722,9 +709,6 @@ fn write_failure(out: &mut dyn Write, failure: &Failure, request_id: &str) {
     let _ = writeln!(out, "{response}");
 }
 
-/// Map a failed response without machine-readable fields to the exit-code
-/// table. Server responses normally carry `code`/`exitCode`; this fallback
-/// keeps older hosts and TypeScript validation errors mapped consistently.
 pub(crate) fn classify_remote_error(error: &str) -> i32 {
     let lower = error.to_ascii_lowercase();
     let has = |needle: &str| lower.contains(needle);
@@ -1099,7 +1083,6 @@ fn parse_args_for(args: &[String], app_mode: bool) -> Result<Parsed, String> {
     let mut index = 1;
     while index < args.len() {
         let raw = &args[index];
-        // `control delegate --help` should explain the command, not fail.
         if is_help(raw) {
             return Ok(Parsed::Help);
         }
@@ -1500,7 +1483,6 @@ mod tests {
     fn explains_help_and_malformed_invocations() {
         assert!(matches!(parse_args(&args(&[])), Ok(Parsed::Help)));
         assert!(matches!(parse_args(&args(&["--help"])), Ok(Parsed::Help)));
-        // Agents commonly probe a subcommand for its own usage text.
         assert!(matches!(
             parse_args(&args(&["delegate", "--help"])),
             Ok(Parsed::Help)
@@ -1537,7 +1519,6 @@ mod tests {
             quoted("C:\\Program Files\\VibeGrid\\vibegrid.exe"),
             "\"C:\\Program Files\\VibeGrid\\vibegrid.exe\""
         );
-        // A backslash escapes in a POSIX shell, so bare would rewrite the path.
         assert_eq!(quoted("/Users/a\\b/VibeGrid"), "'/Users/a\\b/VibeGrid'");
         assert_eq!(quoted("/Users/it's/VibeGrid"), r"'/Users/it'\''s/VibeGrid'");
     }
@@ -1801,7 +1782,6 @@ mod tests {
         assert!(parse_args_for(&args(&["notes.list", "--follow"]), true)
             .unwrap_err()
             .contains("--follow"));
-        // App mode accepts connection flags too.
         assert!(matches!(
             parse_args_for(
                 &args(&[
@@ -2192,7 +2172,6 @@ mod tests {
             (code, text, last)
         };
 
-        // Full lifecycle through the loopback transport.
         let (code, text, value) = run(&["list", "--headless", "--json", "{}"]);
         assert_eq!(code, 0, "{text}");
         assert_eq!(value["ok"], true);
@@ -2241,7 +2220,6 @@ mod tests {
             assert_eq!(value["ok"], true, "{action}: {text}");
         }
 
-        // --follow polls wait until the run is no longer active.
         let (code, text, _) = run(&[
             "wait",
             "--headless",
@@ -2259,7 +2237,6 @@ mod tests {
         assert_eq!(first["result"]["status"], "active");
         assert_eq!(second["result"]["status"], "finished");
 
-        // finish auto-revokes the headless grant and its token.
         let (code, text, value) = run(&["finish", "--headless", "--json", "{}"]);
         assert_eq!(code, 0, "{text}");
         assert_eq!(value["result"]["finished"], true);
@@ -2268,8 +2245,6 @@ mod tests {
         assert_eq!(code, 4, "{text}");
         assert_eq!(value["code"], "unauthorized");
 
-        // Flags override the environment, and a headless token also works on
-        // the normal control namespace.
         let (code, text, _) = run(&[
             "list",
             "--endpoint",
@@ -2279,7 +2254,7 @@ mod tests {
             "--json",
             "{}",
         ]);
-        assert_eq!(code, 4, "{text}"); // token revoked
+        assert_eq!(code, 4, "{text}");
         let (code, text, value) = run(&[
             "list",
             "--headless",
@@ -2304,7 +2279,6 @@ mod tests {
         assert_eq!(code, 0, "{text}");
         assert_eq!(value["ok"], true);
 
-        // Wrong token and missing credentials are auth errors.
         let (code, text, value) = run(&[
             "list",
             "--headless",
@@ -2334,7 +2308,6 @@ mod tests {
         assert_eq!(code, 4);
         assert!(String::from_utf8(out).unwrap().contains("credential"));
 
-        // Non-loopback endpoints are rejected without connecting.
         let (code, text, value) = run(&[
             "list",
             "--endpoint",
@@ -2359,7 +2332,6 @@ mod tests {
         assert_eq!(code, 2, "{text}");
         assert_eq!(value["code"], "validation");
 
-        // Malformed input and scope violations fail validation before sending.
         let (code, text, value) = run(&["delegate", "--headless", "--json", "{"]);
         assert_eq!(code, 2, "{text}");
         assert_eq!(value["code"], "validation");
@@ -2376,7 +2348,6 @@ mod tests {
             .unwrap()
             .contains("Invalid file scope"));
 
-        // Unknown run/task maps to exit 6.
         let errors_grant = test_support::create_headless(
             &inner,
             Some("run-errors"),
@@ -2398,7 +2369,6 @@ mod tests {
         assert_eq!(value["code"], "not_found");
         assert_eq!(value["exitCode"], 6);
 
-        // Server-side action allowlist rejection maps to exit 4.
         let (code, text, value) = run(&[
             "delegate",
             "--headless",
@@ -2413,7 +2383,6 @@ mod tests {
         assert_eq!(value["code"], "forbidden");
         assert!(value["error"].as_str().unwrap().contains("not allowed"));
 
-        // Connection refused is a remote error.
         let unused = {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             listener.local_addr().unwrap().to_string()
@@ -2430,7 +2399,6 @@ mod tests {
         assert_eq!(code, 5, "{text}");
         assert_eq!(value["code"], "run_error");
 
-        // Client-side --timeout expiry exits 3 with retry hints.
         let slow = test_support::create_headless(
             &inner,
             Some("run-slow"),
@@ -2473,7 +2441,6 @@ mod tests {
         assert_eq!(value["requestId"], "slow-1");
         assert_eq!(value["retryWith"], "--request-id slow-1");
 
-        // --follow deadline expiry exits 3.
         let active_host = test_support::spawn(
             inner.clone(),
             Duration::from_secs(2),

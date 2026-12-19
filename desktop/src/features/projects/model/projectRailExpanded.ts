@@ -1,8 +1,3 @@
-// FILE: projectRailExpanded.ts
-// Purpose: Which projects in the rail show their chats, kept between launches.
-//          No stored entry means "expanded only while the project is active".
-// Layer: Projects (pure model)
-
 import { useEffect, useState } from "react";
 import { pathKey } from "../../../shared/lib/paths";
 
@@ -33,7 +28,6 @@ export function saveProjectRailExpanded(value: ProjectRailExpanded): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
   } catch {
-    /* storage unavailable */
   }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(CHANGE_EVENT));

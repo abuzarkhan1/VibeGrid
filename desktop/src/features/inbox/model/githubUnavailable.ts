@@ -1,14 +1,3 @@
-// FILE: githubUnavailable.ts
-// Purpose: Turn the GitHub CLI's failure into the one action that fixes it.
-//          `gh` reports everything as prose, and a message alone leaves the
-//          reader to work out that `gh auth login` is the fix.
-// Layer: model
-//
-// The phrases below are the ones `app/src/github_failure.rs`
-// produces, and its tests assert those exact sentences. Matching on them keeps
-// the UI from needing a second protocol field; an unrecognised failure is shown
-// as it came, never as a generic "something went wrong".
-
 export type GithubUnavailableReason =
   | "not-installed"
   | "not-authenticated"
@@ -16,17 +5,15 @@ export type GithubUnavailableReason =
 
 export type GithubFix = {
   reason: GithubUnavailableReason;
-  /** The command that fixes it, when one does. Shown to be copied, not run. */
   command?: string;
-  /** What the reader should do, in one line. */
   hint: string;
 };
 
 export function githubFixFor(message: string): GithubFix | null {
   const text = message.toLowerCase();
-  // A missing item is not a missing sign-in, even though that message mentions
-  // `gh auth login` as one of the two things to check: it already says what to
-  // do, and a command card would send the reader down the wrong path.
+  // EXTERNAL(GitHub CLI): gh error prose for a missing item or repository also mentions `gh
+  // auth login` as a diagnostic step, so "not found" must be excluded before matching auth
+  // failures.
   if (text.includes("not found")) return null;
   if (text.includes("gh-not-installed") || text.includes("not installed"))
     return {
@@ -47,7 +34,6 @@ export function githubFixFor(message: string): GithubFix | null {
   if (text.includes("rate-limited") || text.includes("rate limiting"))
     return {
       reason: "rate-limited",
-      // GitHub's own wait is in the message; nothing this desktop can do but wait.
       hint: "Nothing is lost. Check again once the limit resets.",
     };
   return null;

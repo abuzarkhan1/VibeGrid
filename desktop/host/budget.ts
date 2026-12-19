@@ -1,5 +1,3 @@
-/** A per-device runaway-abuse cap, not a throttle: normal desktop polling
- * stays far below it. */
 export class RequestBudget {
   private buckets = new Map<string, { tokens: number; updated: number }>();
   constructor(

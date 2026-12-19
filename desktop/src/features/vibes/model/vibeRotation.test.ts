@@ -148,7 +148,6 @@ it("remembers a completion report without overwriting the answer to the user's c
 it("carries earlier lines across rotations, briefing only what came since", () => {
   const first = [...turn("one", "1", T0), ...turn("two", "2", T0 + HOUR)];
   const planned = planRotation(first, undefined, "context", T0 + 2 * HOUR);
-  // A saved rotation from before idle rotation was removed still carries over.
   saveVibeRotation("mono-1", { ...planned.rotation, reason: "idle" });
   const blocks = [
     ...first,

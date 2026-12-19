@@ -17,13 +17,11 @@ import {
 
 const COLUMNS = 8;
 
-/** One face per Emojibase group, for the bar that jumps to it. */
 const CATEGORY_ICONS = ["😀", "👋", "🐻", "🍔", "🚗", "⚽", "💡", "🔣", "🏳️"];
 
 const CELL =
   "grid size-8 place-items-center rounded-md text-[20px] leading-none outline-none";
 
-// Module-level, so the list's memoized rows keep their components.
 const LIST_COMPONENTS: EmojiPickerListComponents = {
   CategoryHeader: ({ category, ...props }) => (
     <div
@@ -49,11 +47,6 @@ const LIST_COMPONENTS: EmojiPickerListComponents = {
   ),
 };
 
-/**
- * An emoji picker that looks and works the same on every platform: search,
- * recents, categories and a skin tone, with the data bundled in the app.
- * Picking hands the emoji over and closes; Escape or a click outside closes.
- */
 export function EmojiPickerPopover({
   anchor,
   onPick,
@@ -68,8 +61,6 @@ export function EmojiPickerPopover({
   const [initialTone] = useState(loadEmojiSkinTone);
   const viewport = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
-  // The popover measures itself hidden first, which `autoFocus` cannot
-  // reach, so focus search once it is placed.
   useEffect(() => {
     const frame = requestAnimationFrame(() => searchField.current?.focus());
     return () => cancelAnimationFrame(frame);
@@ -80,7 +71,8 @@ export function EmojiPickerPopover({
   };
   const jumpTo = (index: number) => {
     const el = viewport.current;
-    // The list keeps a hidden copy of a category to measure; skip it.
+    // EXTERNAL(frimousse): The frimousse emoji list renders a hidden duplicate category node
+    // for layout measurement, which must be skipped when querying visible categories.
     const category = [
       ...(el?.querySelectorAll<HTMLElement>("[frimousse-category]") ?? []),
     ].filter((entry) => !entry.closest("[aria-hidden]"))[index];

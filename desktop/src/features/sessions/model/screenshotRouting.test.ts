@@ -31,7 +31,6 @@ describe("screenshotRouting", () => {
   it("honours the sixty-second window boundary", () => {
     touchSessionInteraction("a", "send", 0);
     const at = SCREENSHOT_RECENT_WINDOW_MS;
-    // Exactly at the window edge the interaction is still recent.
     expect(resolveScreenshotTarget(at).target).toBe("session");
     expect(resolveScreenshotTarget(at + 1).target).toBe("fresh");
   });
@@ -39,7 +38,6 @@ describe("screenshotRouting", () => {
   it("keeps consecutive captures glued to one chat", () => {
     touchSessionInteraction("a", "composer", 5_000);
     touchSessionInteraction("a", "screenshot", 6_000);
-    // A later capture with no interaction lands on the same chat.
     expect(resolveScreenshotTarget(50_000)).toEqual({
       target: "session",
       sessionId: "a",

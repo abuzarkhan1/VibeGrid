@@ -689,7 +689,6 @@ describe("groupTurns", () => {
       { id: "u3", role: "user", text: "Ship it" },
       { id: "a3", role: "assistant", text: "Done." },
     ]);
-    // One thread: the app's turn neither splits it nor shows up in it.
     expect(turns.map((turn) => turn.map((block) => block.id))).toEqual([
       ["u1", "a1", "a2"],
       ["u3", "a3"],
@@ -767,7 +766,6 @@ describe("buildActivityPhases", () => {
       return inspected;
     };
 
-    // Count input accesses instead of timing the test on a particular CPU.
     expect(toolReads(400)).toBeLessThan(toolReads(200) * 2.5);
   });
 
@@ -1112,16 +1110,12 @@ describe("the subagent stack", () => {
     const fold = foldableWork(items);
 
     expect(fold).toBeDefined();
-    // The stack does not cut the fold short: it starts at the turn's first
-    // work, which is where the "working for" line sits.
     expect(fold!.start).toBe(0);
     expect(items.slice(fold!.start, fold!.end + 1).map((i) => i.type)).toEqual([
       "block",
       "subagents",
       "activity",
     ]);
-    // The stack keeps its own rows, so it is not part of what the fold
-    // collapses or summarises.
     expect(foldedBlocks(items, fold!).map((block) => block.id)).toEqual([
       "lead",
       "s1",
@@ -1233,9 +1227,6 @@ describe("the settled work trail", () => {
       "activity",
       "block",
     ]);
-    // The fold spans the failed run's row, which the transcript parks under
-    // the fold line rather than collapsing into it — so the reason it died
-    // stays one click away, exactly as it was while live.
     const fold = foldableWork(items)!;
     expect(fold).toEqual({ start: 1, end: 3 });
     expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
@@ -1292,8 +1283,6 @@ describe("the settled work trail", () => {
       "block",
       "activity",
     ]);
-    // The fold covers the work the answer answered for; the answer itself and
-    // the notes after it stay out.
     expect(foldableWork(items)).toEqual({ start: 1, end: 1 });
     const trailing = items[3];
     if (trailing?.type !== "activity") throw new Error("expected activity");
@@ -1377,9 +1366,7 @@ describe("the settled work trail", () => {
       shell("t2"),
       note("done", "All set."),
     ];
-    // Live: the interjection stands alone and bounds the fold.
     expect(foldableWork(groupTurnItems(turn))).toEqual({ start: 4, end: 4 });
-    // Settled: it joins the trail and the fold spans the turn's work.
     const items = groupTurnItems(turn, { settled: true });
     const fold = foldableWork(items)!;
     expect(fold).toEqual({ start: 1, end: 3 });
@@ -1423,12 +1410,10 @@ describe("the settled work trail", () => {
         "block",
       ]);
       expect(items[2]).toMatchObject({ type: "block", block: { id: "e1" } });
-      // And on the bare sequence — user, done call, error — all the same.
       expect(
         groupTurnItems(turn.slice(0, 3), options).map((item) => item.type),
       ).toEqual(["block", "activity", "block"]);
     }
-    // And the fold the answer puts away stops short of the error's row.
     const items = groupTurnItems(turn, { settled: true });
     const fold = foldableWork(items)!;
     expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual(["t1"]);
@@ -1456,7 +1441,6 @@ describe("the settled work trail", () => {
     const phases = buildActivityPhases(statuses);
     expect(activityPhaseTitle(phases[0])).toBe("Status update");
     expect(workKind(statuses)).toBe("note");
-    // A thought among the statuses still reads as thinking, not a status line.
     expect(workSummaryLine([status("s1"), thought("r1")])).toBe("Thought");
   });
 });
@@ -1687,9 +1671,6 @@ describe("editVerb", () => {
 
 describe("resolveToolCallDisplay", () => {
   it("opens the exact path shown in the label, even when preview.path disagrees", () => {
-    // Two skills named SKILL.md: one under the provider's own skills folder
-    // (what the label names, from issue #322) and one under the project's
-    // .claude/skills that a preview field points at instead.
     const label = "Read /Users/dev/.codex/skills/zuse/SKILL.md";
     const preview = {
       kind: "read" as const,
@@ -1728,9 +1709,6 @@ describe("resolveToolCallDisplay", () => {
   });
 
   it("flags a write preview whose own path disagrees with the label's file", () => {
-    // Same two-SKILL.md situation as above, but for a write: the row must
-    // still open the label's file, and must not show it a diff meant for the
-    // other one.
     const label = "Edit /Users/dev/.codex/skills/zuse/SKILL.md";
     const preview = {
       kind: "write" as const,
@@ -1769,10 +1747,6 @@ describe("resolveToolCallDisplay", () => {
   });
 
   it("falls back to the write preview's path when the label's target is plain English, not a filename", () => {
-    // A harness can phrase an edit's label as a description ("dependency
-    // versions") rather than a path. That description does not look like a
-    // file, so the row must still open and diff the preview's real file
-    // instead of failing to resolve anything.
     const label = "Edit dependency versions";
     const preview = {
       kind: "write" as const,
@@ -1797,9 +1771,6 @@ describe("resolveToolCallDisplay", () => {
   });
 
   it("does not treat an unresolved write-preview path as a confirmed match", () => {
-    // The preview's own path is relative and cwd is unknown here, so it
-    // cannot be resolved at all - that is not the same as it agreeing with
-    // the label's file, and must not be shown as though it were.
     const label = "Edit /Users/dev/project/src/App.tsx";
     const preview = {
       kind: "write" as const,
@@ -1812,10 +1783,6 @@ describe("resolveToolCallDisplay", () => {
   });
 
   it("trusts a label target with a line:column suffix over a disagreeing write preview", () => {
-    // "main.ts:12" does not end in ".ts" once the location suffix is
-    // counted, so a plain extension check on the label text alone rejects
-    // it. resolveWorkspacePath already strips that suffix, so the trust
-    // check must go through it instead of looksLikeFilePath directly.
     const label = "Edit src/main.ts:12";
     const preview = {
       kind: "write" as const,
@@ -1829,10 +1796,6 @@ describe("resolveToolCallDisplay", () => {
   });
 
   it("trusts a Windows-style label target ending in an extensionless filename", () => {
-    // Backslash separators mean looksLikeFilePath's own "/" check never
-    // fires, and "Dockerfile" alone has no dot extension - resolving through
-    // resolveWorkspacePath (which normalises slashes first) is what makes
-    // this recognisable as a real path instead of plain English.
     const label = "Read C:\\repo\\docker\\Dockerfile";
     const result = resolveToolCallDisplay(label, undefined, "C:/repo");
     expect(result.target).toBe("C:\\repo\\docker\\Dockerfile");

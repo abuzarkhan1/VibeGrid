@@ -23,10 +23,8 @@ import {
 } from "../model/session";
 
 type Options = {
-  /** False when this session cannot take side questions right now. */
   available: boolean;
   blocks: Block[];
-  /** The session's current harness; each tab resolves its own from its turn. */
   harness: HarnessId;
   managed?: boolean;
   model?: string;
@@ -79,10 +77,6 @@ function reducedMotion() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-/**
- * State for `/btw` side conversations. The session's own composer asks the
- * questions while this is open; the sheet shows one tab per side thread.
- */
 export function useBtwConversation({
   available,
   blocks,
@@ -98,7 +92,6 @@ export function useBtwConversation({
 }: Options) {
   const [requestedOpen, setRequestedOpen] = useState(false);
   const open = requestedOpen && available;
-  // Stay mounted while the close animation plays.
   const [rendered, setRendered] = useState(false);
   if (open && !rendered) setRendered(true);
   const [drafts, setDrafts] = useState<{ id: string; turnId: string }[]>([]);
@@ -113,7 +106,6 @@ export function useBtwConversation({
     threadId: string;
     message: BtwMessage;
   } | null>(null);
-  // Unsent text the side composer starts from; a new key remounts it.
   const [seed, setSeed] = useState({ key: 0, text: "" });
 
   const turns = useMemo(() => groupTurns(blocks, managed), [blocks, managed]);
@@ -157,7 +149,6 @@ export function useBtwConversation({
   const optimisticForTab =
     optimistic?.threadId === activeTabId ? optimistic.message : undefined;
   const persistedMessages = persisted?.messages ?? NO_MESSAGES;
-  // Stable while nothing changes, so the transcript is not re-fed each render.
   const messages = useMemo(
     () =>
       optimisticForTab &&
@@ -212,9 +203,6 @@ export function useBtwConversation({
   }, [entries]);
 
   const finishClose = () => {
-    // Availability can disappear without an explicit close (for example when
-    // the session changes harness). Do not leave a latent open request that
-    // reopens the sheet if availability later returns.
     setRequestedOpen(false);
     setRendered(false);
     setDrafts([]);
@@ -247,7 +235,6 @@ export function useBtwConversation({
     return true;
   };
 
-  // A new tab reads from the latest finished turn at the moment it opens.
   const startDraft = (): BtwTab | null => {
     const turnId = btwOpenTargetTurnId(turns, blocks, harness, managed);
     const turn = turnId
@@ -292,10 +279,6 @@ export function useBtwConversation({
     canStartDraft: btwOpenTargetTurnId(turns, blocks, harness, managed) != null,
     finishClose,
     selectTab,
-    /**
-     * Open a new tab. `text` is sent right away, or left unsent in the side
-     * composer with `draft`.
-     */
     openWith(text: string, options?: { draft?: boolean }): boolean {
       if (!available) return false;
       const question = text.trim();
@@ -353,7 +336,6 @@ export function useBtwConversation({
     close() {
       setRequestedOpen(false);
     },
-    /** False keeps the text in the composer. */
     submit(text: string): boolean {
       const question = text.trim();
       if (!question || running || !active || !tabHarness) return false;
@@ -373,7 +355,6 @@ export function useBtwConversation({
         selectTab(remaining[Math.min(index, remaining.length - 1)].id);
       }
     },
-    /** Stop the active tab's streaming answer, keeping what arrived. */
     stop() {
       if (!active) return;
       setOptimistic((current) =>
@@ -426,7 +407,6 @@ const CLOSE_MOTION = {
   fill: "forwards" as const,
 };
 
-/** An element's box relative to a host element. */
 function rectIn(el: HTMLElement, host: HTMLElement): BurstRect {
   const rect = el.getBoundingClientRect();
   const frame = host.getBoundingClientRect();
@@ -447,7 +427,6 @@ function box(rect: BurstRect) {
   };
 }
 
-/** The full sheet and the composer box it grows out of, as clip paths. */
 function morphClips(sheet: HTMLElement, origin: HTMLElement | null) {
   if (!origin) return null;
   const box = origin.getBoundingClientRect();
@@ -465,11 +444,6 @@ function morphClips(sheet: HTMLElement, origin: HTMLElement | null) {
   };
 }
 
-/**
- * The side conversation over the transcript: tabs for every side thread in
- * the session, the active thread, and a composer for it. It morphs out of
- * the session's composer box and folds back into it on close.
- */
 export function BtwSheet({
   btw,
   cwd,
@@ -482,7 +456,6 @@ export function BtwSheet({
   btw: BtwConversation;
   cwd?: string;
   visible?: boolean;
-  /** The session composer's box, which the sheet grows out of. */
   origin?: () => HTMLElement | null;
   onSaveNote?: (text: string) => void | Promise<void>;
   onOpenFile?: (path: string) => void;
@@ -494,7 +467,6 @@ export function BtwSheet({
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const motionRef = useRef<Animation[] | null>(null);
-  // The session composer stays hidden under an open sheet, past the morph.
   const homeFadeRef = useRef<Animation | null>(null);
   const startRef = useRef<number[]>([]);
   const [burst, setBurst] = useState<(BurstRect & { key: number }) | null>(
@@ -504,8 +476,6 @@ export function BtwSheet({
     btw;
   const harness = btw.harness;
   const finishClose = btw.finishClose;
-  // The side thread renders through the main transcript, so it anchors,
-  // follows, and folds its work exactly like the conversation behind it.
   const threadBlocks = useMemo(
     () =>
       btwThreadBlocks({
@@ -526,14 +496,6 @@ export function BtwSheet({
     ],
   );
 
-  // Morph between the composer box and the full sheet. The panel grows out
-  // of the session composer's box and folds back into it; a frame in the
-  // composer's shape carries the input from one box to the other while the
-  // two composers cross-fade inside it, so the input itself reads as
-  // reshaping. Opening also sets off a burst of question marks. Starting
-  // from the current frame lets a quick reopen or close reverse mid-flight.
-  // Like popovers, the surface layer is never inside an animating ancestor:
-  // it and the content each run the same morph.
   useLayoutEffect(() => {
     const sheet = sheetRef.current;
     const overlay = overlayRef.current;
@@ -601,8 +563,6 @@ export function BtwSheet({
         ),
       );
       if (open) {
-        // The side composer surfaces inside the frame once it has mostly
-        // taken the new shape.
         motions.push(
           sheetComposer!.animate(
             [{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }],
@@ -626,9 +586,6 @@ export function BtwSheet({
       motions.push(fade);
     }
 
-    // Opening mounts the whole sheet, and its first paint can take longer
-    // than a frame. Hold everything on its first frame until that paint has
-    // landed, so the morph plays from the start instead of mid-way.
     if (open) {
       motions.forEach((motion) => motion.pause());
       overlay.dataset.morph = "pending";
@@ -653,8 +610,6 @@ export function BtwSheet({
     };
   }, [open, rendered]);
 
-  // Esc collapses the sheet from anywhere in this pane, and focus follows
-  // the sheet in so typing goes to the side question.
   useEffect(() => {
     const sheet = sheetRef.current;
     if (!open || !visible || !sheet) return;
@@ -820,7 +775,6 @@ export function BtwSheet({
             </div>
           ) : null}
 
-          {/* Same inset as the docked composer, so the morph starts on its box. */}
           <div className="btw-sheet-composer shrink-0 p-1.5 pt-0">
             {activeTabId ? (
               <Composer

@@ -1,4 +1,3 @@
-//! Read desktop webview preferences without modifying WebKit storage or its schema.
 mod session_defaults;
 mod webview;
 mod workspace_preferences;
@@ -33,10 +32,6 @@ impl DesktopPreferences {
             available: true,
         }
     }
-    /// Only the actual desktop data directory may read the desktop webview.
-    /// Isolated development databases and copies never inherit personal settings.
-    /// Read committed SQLite/WAL data once when opening a store. The store owns
-    /// the verified snapshot so session reads never rescan WebKit directories.
     pub fn load(data_dir: &Path) -> Self {
         let desktop = crate::store::vibegrid_database();
         if data_dir
@@ -60,8 +55,6 @@ impl DesktopPreferences {
         serde_json::from_str(self.get(key)?).ok()
     }
 
-    /// Reconcile current desktop project settings on every workspace read.
-    /// Baselines distinguish deliberate native changes from stale sidecar data.
     pub fn apply_workspace(&self, workspace: &mut Value) {
         if !self.available {
             return;
@@ -80,7 +73,6 @@ impl DesktopPreferences {
             let merged = merge_projects(baseline.get("projects"), &current, &source);
             object.insert("projects".into(), merged.clone());
             next.insert("projects".into(), source);
-            // A stale sidecar selection may point at an internal Mono chat.
             if !merged
                 .as_array()
                 .is_some_and(|paths| paths.iter().any(|p| Some(p) == object.get("project")))
@@ -176,7 +168,6 @@ impl DesktopPreferences {
                 json!(provider),
             );
         }
-        // Convert desktop model IDs before they reach native launch controls.
         let projects = self.json("vibegrid.projectProviderSettings.v1");
         if projects.is_some() || baseline.get("project_providers").is_some() {
             let empty = Map::new();
@@ -418,8 +409,6 @@ fn reconcile_preference(
     next.insert(field.into(), source);
 }
 
-// Preserve native edits at individual map keys when an unrelated desktop key
-// changes. A desktop edit to the same scalar wins on the next store open.
 fn reconcile_value(
     old: Option<&Value>,
     current: Option<&Value>,
@@ -482,7 +471,6 @@ fn merge_projects(old: Option<&Value>, current: &Value, source: &Value) -> Value
         return source.clone();
     };
     let current = current.as_array().cloned().unwrap_or_default();
-    // An unchanged desktop list keeps the native order the user arranged.
     if Some(old) == source.as_array() {
         return Value::Array(
             current
@@ -715,7 +703,6 @@ mod tests {
         workspace["preferences"]["default_provider"] = json!("codex");
         source.apply_workspace(&mut workspace);
         assert_eq!(workspace["preferences"]["default_provider"], "codex");
-        // Removing a desktop override clears its old source-backed value.
         prefs(&[]).apply_workspace(&mut workspace);
         assert!(workspace["preferences"]["default_provider"].is_null());
         assert_eq!(workspace["preferences"]["project_providers"], json!({}));

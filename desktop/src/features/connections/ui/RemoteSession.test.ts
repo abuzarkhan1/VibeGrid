@@ -264,7 +264,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** A minimal host engine: persists commands the way the real one does. */
 function dispatch(command: HostCommand) {
   commands.push(command);
   if (command.type === "create") {
@@ -413,7 +412,6 @@ async function chooseEffort(label: string) {
 it("uses the shared composer and shows the host branch in the context strip", async () => {
   await render();
   expect(container.querySelector("textarea")).not.toBeNull();
-  // The machine is named in the project rail, not the composer.
   expect(container.textContent).not.toContain("Home server");
   expect(byLabel("Branch main")).not.toBeNull();
   expect(
@@ -421,12 +419,10 @@ it("uses the shared composer and shows the host branch in the context strip", as
       (button) => button.textContent === "Changes",
     ),
   ).toBe(false);
-  // The host's model, keeping the tab's effort where the model supports it.
   expect(byLabel("Reasoning:")?.getAttribute("aria-label")).toBe(
     "Reasoning: High",
   );
   expect(container.textContent).toContain("GPT Test");
-  // Nothing from the old standalone remote view or local-only tools.
   expect(container.textContent).not.toContain("New remote session");
   expect(container.textContent).not.toContain("Apply settings");
   expect(byLabel("Attach files")?.disabled).toBe(false);
@@ -536,7 +532,6 @@ it("shows a preloaded conversation's transcript on its first render", async () =
   };
   await preloadRemoteSession(machine.id, "preloaded-session");
   rememberRemoteSession("shell", "preloaded-session");
-  // Hold every later sync: what shows must come from the preload alone.
   syncDelay = new Promise<void>(() => {});
 
   await act(async () =>
@@ -963,7 +958,6 @@ it("applies effort changes directly and uses them on the next turn", async () =>
   await send("Second");
   expect(commands.at(-1)).toMatchObject({ type: "send", text: "Second" });
 
-  // Reopening the tab shows the saved setting.
   await act(async () => root.unmount());
   root = createRoot(container);
   await render();

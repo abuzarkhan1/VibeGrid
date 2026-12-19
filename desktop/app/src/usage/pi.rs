@@ -198,7 +198,8 @@ fn read_usage(
         Err(result) => return result,
     };
     let result = request(&credentials);
-    // Pi owns token rotation. Never refresh or write its credentials here.
+    // EXTERNAL(Pi CLI): Pi CLI owns its rotating token refresh; refreshing or writing its
+    // credentials externally breaks its active session.
     if credential(dir, provider).ok().as_ref() != Some(&credentials) {
         return error("Pi credentials changed. Refresh usage to read the current account.");
     }

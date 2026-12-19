@@ -20,21 +20,13 @@ type Props = {
   provider: HarnessId;
   accountId: string;
   label: string;
-  /** The profile command the shim directory exposes for this account. */
   command: string;
   onCancel: () => void;
   onSignedIn: () => void;
-  /** Test hooks; production uses the watcher's own limits. */
   pollIntervalMs?: number;
   timeoutMs?: number;
 };
 
-/**
- * Runs the provider's own login inside an embedded terminal, under the
- * account's profile command. Providers whose CLI exposes a sign-in status
- * close on their own once it confirms the session; the others ask the user to
- * confirm once the terminal shows they are signed in.
- */
 export function SignInTerminalDialog({
   provider,
   accountId,
@@ -52,8 +44,6 @@ export function SignInTerminalDialog({
   onSignedInRef.current = onSignedIn;
   const loginArgs =
     harnessTerminalLoginArgs(provider) ?? harnessLoginArgs(provider) ?? ["login"];
-  // An empty argument list means the CLI signs in from its own TUI (Kimi's
-  // `/login`), so the profile command alone is typed into the terminal.
   const usesTui = harnessTerminalLoginUsesTui(provider);
   const initialInput =
     loginArgs.length > 0
@@ -93,8 +83,6 @@ export function SignInTerminalDialog({
       );
       return stop;
     }
-    // Providers without a status probe rely on the user's confirmation, but
-    // the dialog still expires so an abandoned sign-in cannot linger forever.
     const timer = window.setTimeout(() => {
       trackProviderAuth(provider, "provider_sign_in_timed_out");
       setTimedOut(true);

@@ -34,13 +34,11 @@ export type TitleInput = {
   providerAccountId?: string;
 };
 
-/** One-shot, isolated text generation shared by titles and side questions. */
 export type TextPromptInput = {
   cwd: string;
   providerAccountId?: string;
   model?: string;
   modelSettings?: Record<string, string>;
-  /** Codex defaults to unsaved threads; false allows resumable side questions. */
   ephemeral?: boolean;
   codexStore?: "mono";
   threadId?: string;
@@ -52,23 +50,14 @@ export type TextPromptInput = {
   onEvent?: (event: HarnessEvent) => void;
 };
 
-/**
- * Lifecycle contract for a live harness adapter.
- * App.tsx dispatches through the registry instead of harness-specific branches.
- */
 export type HarnessAdapter = {
   id: HarnessId;
-  /** True when this adapter can run live turns. */
   live: boolean;
-  /** False when the harness cannot accept a follow-up while a turn is running. Default: same as live. */
   canSteer?: boolean;
   commands?: NativeCommandProvider;
   sendTurn(input: SendTurnInput): Promise<void>;
-  /** Trigger provider-owned compaction outside VibeGrid's normal user-turn path. */
   compactContext?(input: CompactContextInput): Promise<void>;
-  /** Rewind provider state so the last user turn can be replaced. */
   rewindLastTurn?(input: RewindLastTurnInput): Promise<RewindLastTurnResult>;
-  /** Fork a new provider session at a chosen turn, leaving the original untouched. */
   forkFromTurn?(input: ForkFromTurnInput): Promise<ForkFromTurnResult>;
   steerTurn(input: SteerTurnInput): Promise<void>;
   cancelTurn(sessionId: string): Promise<void>;
@@ -82,65 +71,42 @@ export type HarnessAdapter = {
     requestId: number,
     reply: UserQuestionReply,
   ): void;
-  /** Keep a timed question open once the user starts answering it. */
   keepQuestionOpen?(sessionId: string, requestId: number): void;
-  /** Kill the child but keep resume state for later rebind. */
   stopSession(sessionId: string): Promise<void>;
-  /** Drop resume state and kill the child (delete, harness switch, idle detach). */
   forgetSession(sessionId: string): Promise<void>;
-  /** Seed resume state from a restored VibeGrid session. */
   bindSession(
     threadId: string,
     providerSessionId: string,
     cwd: string,
     providerAccountId?: string,
   ): void;
-  /** Seed provider task state from a restored session's persisted panels. */
   restoreTaskLists?(threadId: string, lists: TaskListMeta[]): void;
-  /** Refresh the model catalog overlay when supported. */
   refreshCatalog?(): Promise<void>;
-  /** Optional LLM tab title for the first turn. */
   generateTitle?(input: TitleInput): Promise<GeneratedSessionTitle | null>;
-  /** Optional LLM commit message from staged changes. */
   generateCommitMessage?(
     cwd: string,
     signal?: AbortSignal,
     paths?: readonly string[],
     providerAccountId?: string,
   ): Promise<string>;
-  /** Optional LLM pull request title/body from branch diff context. */
   generatePrContent?(
     cwd: string,
     providerAccountId?: string,
   ): Promise<(PrContent & { base: string; head: string }) | null>;
-  /** Optional LLM branch name from a user message. */
   generateBranchName?(
     cwd: string,
     message: string,
     providerAccountId?: string,
   ): Promise<string | null>;
-  /** Optional warmup for text-generation backends. */
   warmupText?(cwd: string): Promise<void>;
-  /** Run an isolated, read-only prompt without mutating the main session. */
   runTextPrompt?(input: TextPromptInput): Promise<string>;
-  /** Stop an isolated text-generation backend. */
   stopTextPrompt?(): Promise<void>;
 };
 
 const adapters = new Map<HarnessId, HarnessAdapter>();
 
-/**
- * After a turn settles, keep the child warm for follow-ups, then park it.
- * Resume state stays, so the next prompt respawns instead of starting over.
- */
 export const HARNESS_IDLE_PARK_MS = 3 * 60_000;
 
-/**
- * Each warm child is a CLI process of a few hundred MB, plus its MCP servers.
- * Past `limit` idle ones, the least recently settled is parked early, never
- * one `keep` claims (the conversation on screen) unless the limit is zero.
- * Running turns are not idle, so they never count.
- */
 export type HarnessIdleParkPolicy = {
   limit: () => number;
   keep: (sessionId: string) => boolean;
@@ -152,7 +118,6 @@ let idleParkPolicy: HarnessIdleParkPolicy = {
 };
 let idleLimitCheck: ReturnType<typeof setTimeout> | undefined;
 
-/** Map order is settle order: the first entry has been idle longest. */
 const idleParkTimers = new Map<
   string,
   { harness: HarnessId; timer: ReturnType<typeof setTimeout> }
@@ -232,8 +197,6 @@ function queueSteerOperation<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   const previousSteer = sessionSteerTails.get(sessionId) ?? Promise.resolve();
-  // A live turn must remain steerable while its long-running send is pending.
-  // Other provider-state operations still form a barrier for the steer.
   const barrier = activeTurnSessions.has(sessionId)
     ? Promise.resolve()
     : (sessionOperationTails.get(sessionId) ?? Promise.resolve());
@@ -269,8 +232,6 @@ function scheduleIdlePark(harness: HarnessId, sessionId: string): void {
       void stopHarnessSession(harness, sessionId).catch(() => undefined);
     }, HARNESS_IDLE_PARK_MS),
   });
-  // Checked once the settling operation has left the queue, so a session
-  // with a follow-up already queued is told apart from the one finishing.
   if (idleLimitCheck === undefined) {
     idleLimitCheck = setTimeout(enforceHarnessIdleLimit, 0);
   }
@@ -280,7 +241,6 @@ export function configureHarnessIdlePark(policy: HarnessIdleParkPolicy) {
   idleParkPolicy = policy;
 }
 
-/** Park the longest-idle children past the limit; also run when it drops. */
 export function enforceHarnessIdleLimit(): void {
   clearTimeout(idleLimitCheck);
   idleLimitCheck = undefined;
@@ -295,7 +255,6 @@ export function enforceHarnessIdleLimit(): void {
   }
 }
 
-/** Test seam. */
 export function resetHarnessIdlePark(): void {
   for (const { timer } of idleParkTimers.values()) clearTimeout(timer);
   idleParkTimers.clear();
@@ -459,7 +418,6 @@ export function rewindHarnessLastTurn(
   });
 }
 
-/** Whether the live adapter implements a provider-native turn-fork primitive. */
 export function canForkHarnessFromTurnNatively(id: HarnessId): boolean {
   const adapter = adapters.get(id);
   return (
@@ -469,7 +427,6 @@ export function canForkHarnessFromTurnNatively(id: HarnessId): boolean {
   );
 }
 
-/** Dispatch a provider-native fork; seeded forks are built by the session model. */
 export function forkHarnessFromTurn(
   input: ForkFromTurnInput & { harness: HarnessId },
 ): Promise<ForkFromTurnResult> {
@@ -593,7 +550,6 @@ export function bindHarnessSession(
   providerSessionId: string,
   cwd: string,
   providerAccountId?: string,
-  /** Restored transcript, so the adapter can reseed its task state. */
   blocks?: Block[],
 ): void {
   const adapter = getHarness(harness);
@@ -605,12 +561,6 @@ export function bindHarnessSession(
   if (lists.length > 0) adapter.restoreTaskLists(threadId, lists);
 }
 
-/**
- * Continue a provider conversation under another account of the same provider.
- * The old process stops first so its transcript is complete, then the native
- * transcript is copied to the new account and the thread resumes from it.
- * Throws when the transcript cannot be carried, leaving the thread unbound.
- */
 export async function transferHarnessSessionAccount(input: {
   harness: "claude" | "codex";
   threadId: string;
@@ -637,12 +587,6 @@ export async function transferHarnessSessionAccount(input: {
   );
 }
 
-/**
- * Probe model lists only for the harnesses the caller actually needs.
- * Boot used to refresh every adapter; that spawned unused CLIs (Pi with
- * extensions can sit at ~1GB) even when the workspace never touched them.
- */
-/** `force` re-reads a catalog that already loaded, e.g. after a CLI update. */
 export async function refreshHarnessCatalogs(
   ids: Iterable<HarnessId>,
   options?: { force?: boolean },
@@ -654,8 +598,6 @@ export async function refreshHarnessCatalogs(
       .filter((adapter) => wanted.has(adapter.id))
       .map(async (adapter) => {
         if (!adapter.refreshCatalog) return;
-        // `force` marks an explicit user action (opening the model dropdown);
-        // routine refreshes keep skipping adapters with a live catalog.
         if (!options?.force && hasLiveCatalog(adapter.id)) return;
         await adapter.refreshCatalog().catch((error: unknown) => {
           console.debug(`[vibegrid] ${adapter.id} catalog`, error);

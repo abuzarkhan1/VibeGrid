@@ -1,4 +1,3 @@
-//! GUI-launch environment for git and gh, ported from src-tauri harness.rs.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -112,8 +111,8 @@ fn passwd_identity() -> Option<PasswdIdentity> {
     }
 }
 
-/// Resolve `name` the way a terminal would, then fall back to common install
-/// dirs. Finder-launched apps inherit launchd's bare PATH.
+// EXTERNAL(macOS): Finder-launched apps inherit launchd's minimal PATH, so binary lookup falls
+// back to common install directories.
 pub(crate) fn resolve_gui_binary(name: &str) -> Option<PathBuf> {
     which_in_path(&gui_search_path(), name)
 }
@@ -122,8 +121,6 @@ pub(crate) fn gui_search_path() -> String {
     gui_search_path_from(login_shell_path(), dirs_home(), std::env::var("PATH").ok())
 }
 
-/// `gui_search_path` without ever starting the login shell: its PATH is used
-/// only when something already read it.
 pub(crate) fn cached_gui_search_path() -> String {
     gui_search_path_from(
         peek_login_shell_path(&LOGIN_SHELL_ENV),
@@ -138,7 +135,6 @@ fn gui_search_path_from(
     existing: Option<String>,
 ) -> String {
     let mut parts: Vec<PathBuf> = Vec::new();
-    // Login-shell PATH first, inherited PATH next, fixed dirs last.
     if let Some(path) = login_path {
         parts.extend(std::env::split_paths(&path));
     }
@@ -182,7 +178,6 @@ fn gui_search_path_from(
         .into_owned()
 }
 
-/// Login-shell PATH, HOME/USER/SHELL from passwd, and a UTF-8 locale.
 pub(crate) fn apply_gui_env(cmd: &mut Command) {
     cmd.env("PATH", gui_search_path());
     if let Some(id) = passwd_identity() {
@@ -267,7 +262,6 @@ fn login_shell_path() -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// `try_lock`, not `lock`: the read holds the lock while the shell runs.
 fn peek_login_shell_path(cache: &Mutex<Option<HashMap<String, String>>>) -> Option<String> {
     let cache = cache.try_lock().ok()?;
     cache
@@ -290,8 +284,8 @@ fn load_login_shell_env() -> HashMap<String, String> {
     load_unix_login_shell_env()
 }
 
-/// `-lic`, not `-lc`: zsh reads `.zshrc` only for interactive shells, and
-/// version managers initialize from there.
+// EXTERNAL(zsh): `zsh` only reads `.zshrc` (where version managers initialize) for interactive
+// shells, so `-lic` is required instead of `-lc`.
 #[cfg(not(windows))]
 fn load_unix_login_shell_env() -> HashMap<String, String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| {

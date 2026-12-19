@@ -1,5 +1,3 @@
-//! Suppress Wry's synchronous application activation only while constructing a
-//! hidden window. Do not change Dock policy or reactivate another application.
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::{msg_send, sel, MainThreadMarker};
 use objc2_app_kit::NSApplication;
@@ -52,8 +50,9 @@ fn quiet_class(original: &'static AnyClass) -> Result<&'static AnyClass, String>
     }
     let mut builder = ClassBuilder::new(&name, original)
         .ok_or("Could not prepare background window activation guard.")?;
-    // No ivars: inherited object layout is unchanged. All other application
-    // behavior, including Tao's delegates, continues to use its original class.
+    // EXTERNAL(Objective-C runtime): Swizzling an Objective-C object's class at runtime with
+    // `AnyObject::set_class` requires the subclass to declare no ivars so the object's memory
+    // layout stays unchanged.
     unsafe {
         if original.instance_method(sel!(activate)).is_some() {
             builder.add_method(sel!(activate), activate as extern "C" fn(_, _));
@@ -80,8 +79,6 @@ fn guarded<T>(object: &AnyObject, run: impl FnOnce() -> T) -> Result<T, String> 
         if quiet.instance_size() != original.instance_size() {
             return Err("Background application class layout mismatch.".into());
         }
-        // A layout-identical subclass preserves all superclass behavior. The
-        // override forwards normally except inside this synchronous scope.
         unsafe {
             AnyObject::set_class(object, quiet);
         }
@@ -91,8 +88,6 @@ fn guarded<T>(object: &AnyObject, run: impl FnOnce() -> T) -> Result<T, String> 
     Ok(run())
 }
 
-/// Call only on the main thread and keep the closure synchronous. The original
-/// activation behavior is restored before any later user interaction or reveal.
 pub fn without_activation<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     let mtm =
         MainThreadMarker::new().ok_or("Background windows must be created on the main thread.")?;
@@ -115,7 +110,6 @@ mod tests {
     }
     #[test]
     fn suppresses_both_activation_paths_and_restores_after_error_and_panic() {
-        // Test against a private Objective-C object, never the user's app or clipboard.
         let mut builder =
             ClassBuilder::new(c"VibeGridActivationGuardTest", NSObject::class()).unwrap();
         unsafe {

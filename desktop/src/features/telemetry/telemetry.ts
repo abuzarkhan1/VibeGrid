@@ -172,11 +172,10 @@ function enqueue(event: Event) {
     save(data);
     void flushAnalytics();
   } catch {
-    /* Analytics must never interrupt the app. */
   }
 }
 function safeTrack(name: Event["eventName"], props: Partial<Event> = {}) {
-  try { enqueue(makeEvent(name, props)); } catch { /* Analytics must never interrupt product actions. */ }
+  try { enqueue(makeEvent(name, props)); } catch { }
 }
 export function hasAnalyticsIdentity(): boolean {
   return load() !== null;
@@ -206,11 +205,9 @@ export async function deleteSharedAnalytics(): Promise<void> {
       installationKey: data.key,
     }),
   });
-  // Do not erase a new identity created while the deletion was in flight.
   if (load()?.id === data.id) localStorage.removeItem(KEY);
   window.dispatchEvent(new Event(CHANGE));
 }
-/** What the host hands back for one captured native crash. */
 export type PendingCrashReport = {
   version: number;
   signal: string;
@@ -219,10 +216,6 @@ export type PendingCrashReport = {
   stack: string[];
 };
 
-/**
- * Crash sharing is its own opt-in: it is stored by the host and works with
- * analytics off, and turning analytics off leaves it as it is.
- */
 export async function crashReportingEnabled(): Promise<boolean> {
   try {
     return await invoke<boolean>("crash_report_enabled");
@@ -235,10 +228,6 @@ export async function setCrashReportingEnabled(enabled: boolean): Promise<void> 
   await invoke("crash_consent_set_enabled", { enabled });
 }
 
-/**
- * Sends the crash captured before the last exit, if sharing is on. The host
- * normalizes, fingerprints and delivers it, and only then drops it.
- */
 export async function flushCrashReports(): Promise<boolean> {
   try {
     return (await invoke<PendingCrashReport | null>("crash_report_take")) !== null;
@@ -275,7 +264,6 @@ export function trackAppError(
 ) {
   safeTrack("app_error", { errorCode: code });
 }
-/** Only the root boundary calls this after replacing the workspace with its recovery screen. */
 export function trackRendererFailure() {
   safeTrack("app_crash", { errorCode: "react_render" });
 }
@@ -323,7 +311,6 @@ export async function flushAnalytics() {
       save(current);
     }
   } catch {
-    /* Retain queued events for the next retry. */
   } finally {
     flushing = false;
   }
@@ -368,7 +355,7 @@ export async function syncCostUsage() {
     data.queue = data.queue.slice(-500);
     save(data);
     void flushAnalytics();
-  } catch { /* Reporting is optional and must never interrupt usage. */ }
+  } catch { }
   finally { syncingCost = false; }
 }
 export async function syncUsage() {
@@ -378,8 +365,6 @@ export async function syncUsage() {
     const initial = load();
     if (!initial?.enabled) return;
     const models = await usageQueryModels({ from: initial.since });
-    // Daily records use UTC and never include usage before consent. The bounded
-    // lookback prevents a long offline period from generating an unbounded queue.
     const lookbackDay = new Date(Date.now() - 28 * 86400_000).toISOString().slice(0, 10);
     const earliest = Math.max(initial.since, Date.parse(`${lookbackDay}T00:00:00Z`));
     let daily;
@@ -395,16 +380,12 @@ export async function syncUsage() {
     data.snapshots ??= {};
     const modelRows = models.slice();
     const seenModels = new Set(models.map(row => `${row.provider}/${row.modelId}`));
-    // A successful full-ledger query can remove a previously reported model.
-    // Send a higher revision so the collector does not retain stale totals.
     for (const key of Object.keys(data.snapshots)) {
       if (key.startsWith("daily:")) continue;
       const match = /^([^/]+)\/(.+)$/.exec(key);
       if (match && !seenModels.has(key)) modelRows.push({ provider: match[1], modelId: match[2], avgTokensPerSecond: 0, lastUsed: 0, totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 0, usageNotReported: 0, total: 0, reportedCost: 0 } });
     }
     const dailyRows = daily?.slice().sort((a, b) => b.bucket.localeCompare(a.bucket)).slice(0, 300) ?? [];
-    // If local history is cleared, retract previously reported daily totals.
-    // Never infer removal from a failed or truncated source query.
     if (daily && daily.length <= 300) {
       const seen = new Set(daily.map(row => `daily:${row.bucket}:${row.provider}/${row.modelId}`));
       for (const key of Object.keys(data.snapshots)) {
@@ -484,7 +465,6 @@ export async function syncUsage() {
     save(data);
     void flushAnalytics();
   } catch {
-    /* Usage reporting is best effort and never blocks the app. */
   } finally {
     syncing = false;
   }
@@ -504,8 +484,6 @@ export async function beginAnalytics() {
 export function startAnalytics() {
   if (started) return;
   started = true;
-  // Crash sharing is its own consent, so a pending crash is sent whether or
-  // not analytics is on.
   void flushCrashReports();
   const boot = load();
   const sameConsent = () => {

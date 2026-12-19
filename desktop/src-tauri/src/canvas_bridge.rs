@@ -1,13 +1,3 @@
-//! Tauri-side Design Canvas agent bridge.
-//!
-//! Mirrors the browser bridge's spawn hooks: every harness child inherits
-//! `VIBEGRID_CANVAS_*` environment variables for its session, and the session
-//! capability token stays stable across turns. A turn attaches a
-//! [`vibegrid_app::canvas::bridge::Server`] with [`canvas_bridge_start`]; tool
-//! calls arriving over the loopback listener are validated by the shared
-//! gateway in `vibegrid_app::canvas::tools` and executed here against the
-//! canvas store, emitting change, activity and pane-request events.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -53,14 +43,11 @@ struct LiveTurn {
     thread_id: String,
 }
 
-/// Active canvas turns, one per harness session.
 #[derive(Default)]
 pub struct CanvasBridgeHost {
     turns: Mutex<HashMap<String, LiveTurn>>,
 }
 
-/// Design QA strict mode, mirrored from the user's setting. When enabled,
-/// write results with error-level QA issues carry a strict-mode `notice`.
 #[derive(Default)]
 pub struct CanvasQaSettings {
     strict: std::sync::atomic::AtomicBool,
@@ -154,12 +141,6 @@ fn emit_ended(app: &AppHandle, thread_id: &str) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Turn cards and activity
-// ---------------------------------------------------------------------------
-
-/// Executes canvas tools against the store and records one restore card per
-/// work touched in this turn (the snapshot is the work before its first write).
 struct TauriCanvasBackend {
     app: AppHandle,
     thread_id: String,
@@ -262,8 +243,6 @@ impl TauriCanvasBackend {
             .is_some_and(|settings| settings.strict_enabled())
     }
 
-    /// Renders one frame through the render channel with a QA snapshot.
-    /// Returns `None` when no renderer answered (the write still succeeds).
     fn render_frame_qa(
         &self,
         work_id: &str,
@@ -327,8 +306,6 @@ impl TauriCanvasBackend {
         .is_ok()
     }
 
-    /// Adds `issues` / `issueCounts` to a tool result and, in strict mode,
-    /// a `notice` when error-level issues were found without a `verdict`.
     fn attach_qa_result(&self, value: &mut Value, issues: &[qa::QaIssue], verdict_present: bool) {
         let (errors, warnings) = qa::counts(issues);
         let Some(object) = value.as_object_mut() else {
@@ -354,7 +331,6 @@ impl TauriCanvasBackend {
     }
 }
 
-/// One frame screenshot captured from a render answer.
 struct CapturedShot {
     sha256: String,
     width: u32,
@@ -362,8 +338,6 @@ struct CapturedShot {
     data_base64: String,
 }
 
-/// Outcome of a QA render: the analyzed issues (when the renderer returned a
-/// snapshot) and the screenshot to keep for visual regression.
 struct FrameRenderOutcome {
     issues: Option<Vec<qa::QaIssue>>,
     shot: Option<CapturedShot>,
@@ -1095,8 +1069,6 @@ impl CanvasToolBackend for TauriCanvasBackend {
                             "height": answer.get("height").cloned().unwrap_or(Value::Null),
                             "dataBase64": answer.get("dataBase64").cloned().unwrap_or(Value::Null),
                         });
-                        // Full-frame screenshots are kept for visual regression
-                        // (per-revision hash + turn diff viewer).
                         if layer_id.is_none() {
                             if let Some(shot) = shot_from_answer(&answer) {
                                 self.store_frame_shot(
@@ -1314,12 +1286,6 @@ impl CanvasToolBackend for TauriCanvasBackend {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Turn commands
-// ---------------------------------------------------------------------------
-
-/// Starts a canvas turn for one harness session: attaches the loopback
-/// listener and spawns the worker that executes tool calls until stopped.
 #[tauri::command(async)]
 pub fn canvas_bridge_start(
     app: AppHandle,
@@ -1370,16 +1336,11 @@ pub fn canvas_bridge_start(
         .name("canvas-bridge".into())
         .spawn(move || {
             let session = worker.session().to_string();
-            // `recv_timeout` yields `None` on an idle poll as well as when the
-            // turn ends, so only a turn that is no longer active ends the
-            // worker. Exiting on the first idle timeout killed the bridge 200ms
-            // after start, long before an agent's first tool call arrived.
             loop {
-                let Some(invocation) = worker.recv_timeout(Duration::from_millis(200)) else {
-                    if !worker.is_active() {
-                        break;
-                    }
-                    continue;
+                let invocation = match worker.recv_timeout(Duration::from_millis(200)) {
+                    vibegrid_app::canvas::bridge::RecvOutcome::Invocation(invocation) => invocation,
+                    vibegrid_app::canvas::bridge::RecvOutcome::Idle => continue,
+                    vibegrid_app::canvas::bridge::RecvOutcome::Ended => break,
                 };
                 run_invocation(
                     &worker_app,
@@ -1408,8 +1369,6 @@ pub fn canvas_bridge_start(
     }))
 }
 
-/// Runs one canvas tool through the real gateway and Tauri backend for the
-/// hidden-render-worker runtime proof (feature `runtime-proof` only).
 #[cfg(feature = "runtime-proof")]
 pub(crate) fn runtime_proof_tool(
     app: &AppHandle,
@@ -1457,7 +1416,6 @@ fn run_invocation(
     invocation.respond(outcome.map(|outcome| outcome.value));
 }
 
-/// Ends the active canvas turn for a session; pending calls are refused.
 #[tauri::command(async)]
 pub fn canvas_bridge_stop(
     host: State<'_, CanvasBridgeHost>,
@@ -1477,13 +1435,6 @@ pub fn canvas_bridge_stop(
     }
 }
 
-/// Register this session's canvas MCP server in the project's `opencode.json`.
-///
-/// OpenCode v2 runs as a shared background service that never inherits the
-/// per-session capability environment, so the renderer asks for the entry to
-/// be merged before it reloads the service (the same flow the browser server
-/// takes). Without it an OpenCode v2 session sees neither the
-/// `vibegrid_canvas` MCP tools nor `VIBEGRID_CANVAS_*` in its shell.
 #[tauri::command]
 pub fn canvas_register_session(
     app: AppHandle,
@@ -1519,7 +1470,6 @@ pub fn canvas_register_session(
     });
     let path = std::path::Path::new(&cwd).join("opencode.json");
     crate::browser::mcp::merge_opencode_server(&path, SERVER_NAME, entry)?;
-    // Remembered so app exit can undo the entry, like the browser's teardown.
     if let Ok(mut registered) = opencode_registrations().lock() {
         let session = session_id.trim().to_string();
         if !registered
@@ -1532,14 +1482,12 @@ pub fn canvas_register_session(
     Ok(())
 }
 
-/// Project `opencode.json` files this process added the canvas server to.
 fn opencode_registrations() -> &'static Mutex<Vec<(std::path::PathBuf, String)>> {
     static REGISTRATIONS: std::sync::OnceLock<Mutex<Vec<(std::path::PathBuf, String)>>> =
         std::sync::OnceLock::new();
     REGISTRATIONS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-/// The stdio MCP server descriptor an ACP provider starts for one session.
 #[tauri::command(async)]
 pub fn canvas_mcp_server(session_id: String) -> Result<Value, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -1556,21 +1504,12 @@ pub fn canvas_mcp_server(session_id: String) -> Result<Value, String> {
     }))
 }
 
-// ---------------------------------------------------------------------------
-// Harness spawn hooks
-// ---------------------------------------------------------------------------
-
-/// The canvas capability environment for a harness child, if the bridge host
-/// is installed. `configure_child` and `augment_child` share it so the spawn
-/// args and the child environment always agree.
 pub fn child_environment(app: &AppHandle, session: &str) -> Option<HashMap<String, String>> {
     app.try_state::<CanvasBridgeHost>()?;
     let executable = std::env::current_exe().ok()?;
     bridge::session_environment(session, &executable).ok()
 }
 
-/// Every harness child inherits this session's canvas capability. The token is
-/// stable per session and only an attached turn accepts calls.
 pub fn configure_child(app: &AppHandle, session: &str, cmd: &mut Command) {
     for key in ENV_KEYS {
         cmd.env_remove(key);
@@ -1583,11 +1522,6 @@ pub fn configure_child(app: &AppHandle, session: &str, cmd: &mut Command) {
     }
 }
 
-/// Appends the canvas MCP server arguments for CLIs that accept an MCP config
-/// on the command line (Claude, Codex). Returns `None` when nothing should be
-/// added: unknown provider, missing capability environment, or a spawn that
-/// already carries its own MCP config (isolated/utility calls) or already
-/// includes the canvas server.
 fn augment_args(
     provider: &str,
     args: &[String],
@@ -1642,7 +1576,8 @@ fn augment_args(
                 ("args", json!(["canvas-mcp"])),
                 ("env_vars", json!(ENV_KEYS)),
             ] {
-                // JSON strings and arrays are valid TOML literals for these values.
+                // EXTERNAL(Codex CLI): Codex CLI -c overrides expect TOML literals, and JSON
+                // strings and string arrays are valid TOML syntax for these config values.
                 next.push("-c".into());
                 next.push(format!("{prefix}{key}={value}"));
             }
@@ -1652,11 +1587,6 @@ fn augment_args(
     }
 }
 
-/// Adds the canvas MCP server to provider spawn args for CLIs that accept an
-/// MCP config on the command line (Claude, Codex). This makes the tools
-/// available even when the session has no per-account config directory to
-/// register into. Providers that receive servers through their own protocol
-/// (ACP `mcpServers`, opencode.json) are left untouched.
 pub fn augment_child(
     app: &AppHandle,
     session: &str,
@@ -1739,10 +1669,6 @@ fn run_cli(
     }
 }
 
-/// Best-effort per-session registration at spawn: codex and claude get the MCP
-/// server written inside this session's config directory, opencode gets a
-/// project config entry. A failure is never fatal: the child still has the
-/// `VIBEGRID_CANVAS_*` environment for the CLI fallback.
 pub fn register_for_harness(
     app: &AppHandle,
     session: &str,
@@ -1793,7 +1719,6 @@ pub fn register_for_harness(
     }
 }
 
-/// Closes every live canvas turn when the app shuts down.
 pub fn shutdown(app: &AppHandle) {
     if let Some(host) = app.try_state::<CanvasBridgeHost>() {
         if let Ok(mut turns) = host.turns.lock() {
@@ -1802,8 +1727,6 @@ pub fn shutdown(app: &AppHandle) {
             }
         }
     }
-    // Undo the project `opencode.json` entries this process wrote so a quit
-    // leaves no stale endpoint or token in the user's project.
     if let Ok(mut registered) = opencode_registrations().lock() {
         for (path, session) in registered.drain(..) {
             let _ = crate::browser::mcp::remove_opencode_server(&path, SERVER_NAME, &session, true);
@@ -1911,12 +1834,10 @@ mod tests {
         assert!(overrides
             .iter()
             .any(|value| value.starts_with("mcp_servers.vibegrid_canvas=env_vars=")));
-        // Other codex commands and providers that pass servers in-protocol stay as-is.
         assert!(augment_args("codex", &["exec".to_string()], &env).is_none());
         assert!(augment_args("opencode", &args, &env).is_none());
         assert!(augment_args("cursor", &args, &env).is_none());
         assert!(augment_args("pi", &args, &env).is_none());
-        // Missing capability environment disables augmentation entirely.
         assert!(augment_args("claude", &args, &HashMap::new()).is_none());
     }
 }

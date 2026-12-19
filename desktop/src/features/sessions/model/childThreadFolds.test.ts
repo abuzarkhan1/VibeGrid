@@ -14,7 +14,6 @@ describe("child thread folds", () => {
   it("starts empty and remembers a fold across a reload", () => {
     expect(loadCollapsedChildParentIds().size).toBe(0);
     saveCollapsedChildParentIds(new Set(["parent-1", "parent-2"]));
-    // A fresh read is what a restart does.
     expect([...loadCollapsedChildParentIds()]).toEqual(["parent-1", "parent-2"]);
   });
 
@@ -23,7 +22,6 @@ describe("child thread folds", () => {
     expect(folded.has("parent-1")).toBe(true);
     const unfolded = toggleChildThreadFold(folded, "parent-1");
     expect(unfolded.has("parent-1")).toBe(false);
-    // The input set is never mutated: React state replaces it.
     expect(folded.has("parent-1")).toBe(true);
   });
 

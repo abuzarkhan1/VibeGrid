@@ -1,7 +1,6 @@
 import { useMemo, useRef, type CSSProperties } from "react";
 import { useCelebrationBox, useTurnCelebration } from "./turnCelebration";
 
-// Last mark's delay plus its flight through the bubble, with fade slack.
 const CELEBRATE_MS = 3200;
 const FIRST_STEP_MS = 250;
 const STEP_GAP_MS = 170;
@@ -9,7 +8,6 @@ const STEP_RISE_MS = 1650;
 const EMBER_COUNT = 6;
 const CHECK_PATH = "M3.2 6.3 5.1 8.2 8.8 4.2";
 
-/** Roomy bubbles get more steps; a one-word prompt still gets a short plan. */
 export function planStepCount(width: number): number {
   return Math.max(2, Math.min(6, Math.floor(width / 64)));
 }
@@ -28,7 +26,6 @@ function makeEmbers(stepSpanMs: number) {
   }));
 }
 
-/** Numbered plan marks tick off as they float up and out of a fresh turn. */
 export function PlanStepsBurst({
   blockId,
   startedAt,
@@ -41,7 +38,6 @@ export function PlanStepsBurst({
   const box = useCelebrationBox(ref, active);
   const count = box ? planStepCount(box.width) : 0;
   const spanMs = (count - 1) * STEP_GAP_MS;
-  // Parent re-renders mid-burst must not reshuffle the embers.
   const embers = useMemo(() => makeEmbers(spanMs), [spanMs]);
 
   if (!active) return null;

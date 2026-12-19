@@ -1,9 +1,5 @@
-// Injected into every browser pane document before the page's own script runs.
-//
-// Tauri has no per-webview permission hook, so the browser capabilities a page
-// can reach without asking the app are refused here instead of in a permission
-// manifest. This file holds no secret, reads no app state and never talks to
-// the app: it only takes away the prompts a page could otherwise raise.
+// EXTERNAL(Tauri): Tauri provides no per-webview permission manifest or hook for child
+// webviews, requiring browser permission APIs to be blocked via a pre-page injected script.
 (function () {
   function denied(what) {
     var error = new Error(what + ' is blocked in a VibeGrid browser pane');
@@ -22,7 +18,6 @@
       }
     }
   } catch (error) {
-    /* a page that froze this keeps its own */
   }
 
   try {
@@ -39,7 +34,6 @@
       },
     });
   } catch (error) {
-    /* ignore */
   }
 
   try {
@@ -52,11 +46,8 @@
     };
     window.Notification = Blocked;
   } catch (error) {
-    /* ignore */
   }
 
-  // A file picker is the one upload path a page can open on its own. The click
-  // is cancelled in the capture phase, before the platform dialog exists.
   document.addEventListener(
     'click',
     function (event) {
@@ -69,7 +60,6 @@
     true,
   );
 
-  // A dropped file is the other one.
   window.addEventListener(
     'drop',
     function (event) {

@@ -30,12 +30,7 @@ import { synchronizeProjectLocation } from "../../features/projects/model/projec
 import { isLocalProject, looksLikeProject } from "../../features/projects/model/recents";
 import { projectInstructionsContext } from "../../features/projects/model/projectInstructions";
 import { buildProjectFoldersPreamble, loadProjectFolders, projectFoldersSessionIssue } from "../../features/projects/model/projectFolders";
-import { canvasBridgeStart, canvasBridgeStop, canvasMcpServer, canvasTurnActivity } from "../../features/canvas/model/canvasApi";
-import { consumeDesignCommand, DESIGN_TURN_DIRECTIVE } from "../../features/canvas/model/designCommand";
-import {
-  buildCanvasToolsNotice,
-  buildCanvasTurnContext,
-} from "../../features/canvas/model/canvasTurnContext";
+import { CANVAS_INCLUDED } from "../../features/canvas/model/canvasFeature";
 import { shouldGenerateSessionTitle } from "../../features/sessions/model/sessionTitle";
 import { providerAccountExists, selectedProviderAccountId, supportsProviderAccounts } from "../../features/providers/model/providerAccounts";
 import { HARNESS_LABEL, canReplaceSessionTitle, formatSessionTitle, sessionWorkCwd, titleFromPrompt, type Attachment, type Block, type Session } from "../../features/sessions/model/session";
@@ -76,7 +71,6 @@ import type { useWorkspaceSessionsOutput } from "./useWorkspaceSessions";
 export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput & useWorkspaceSessionsOutput) {
   const { sessionsRef, editedResends, flushHarnessEvents, setColdResumePrompt, enqueueHarnessEvent, removingSessionIds, switchingWorktrees, workspaceNavigation, removingWorktreePaths, setSessions, dismissNoticesForContinuedSession, turnGen, tabsRef, projectLocationSyncs, applyProjectLocationChange, submitAfterProjectSyncRef, workspacePins, activeSessionIdRef, settleSessionGoal, persistSession, ensureOpenSession, stopSessionForRemoval, monoReplies } = input;
 
-
   const submitSession = useCallback(
     async (
       sessionId: string,
@@ -94,11 +88,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           options,
         ) ?? false);
       if (editedResends.isActive(sessionId)) return false;
-      // Output already received belongs before the submitted user message.
-      // Flush before reading the session too, since pending errors can settle it.
       flushHarnessEvents();
-      // A long-idle, large context would resend an expired prompt cache. Ask
-      // first; the composer restores its draft because the send is rejected.
       if (!options?.coldCacheBypass) {
         const target = sessionsRef.current.find((s) => s.id === sessionId);
         const endedAt = target ? lastTurnEndedAt(target.blocks) : undefined;
@@ -131,8 +121,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           return false;
         }
       }
-      // A real user send renews the goal auto-continue budget (a queued goal
-      // continuation never does — only fresh human input does).
       if (renewsGoalBudget(options)) resetGoalContinuations(sessionId);
       const controlError = orchestrator.submissionError(
         sessionId,
@@ -211,8 +199,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
       if (options?.resendEdited && !editedResend) return false;
       const editedProviderTurnId = editedResend?.providerTurnId;
       if (editedResend) {
-        // Seeded-rewind providers also clear the provider binding and append a
-        // handoff recap; native-rewind providers just drop the last turn.
         current = replaceEditedResend(current);
       }
       const intent = options?.intent ?? "default";
@@ -314,7 +300,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         flushHarnessEvents();
         return false;
       }
-      // The Mono has app access in every turn, without the command.
       const mono = isVibeSession(sessionId);
       const queuedMonoMessage =
         mono && options?.queuedMessageId
@@ -333,11 +318,18 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         ? operatorCommand.text.trim() ||
           "Explain what you can do in VibeGrid with the app CLI."
         : submittedText;
-      // `/design` starts a Design Canvas turn: the command is stripped from
-      // the prompt and the canvas directive below tells the agent to build in
-      // the canvas and open the pane for the user.
-      const designCommand = consumeDesignCommand(operatorPrompt);
-      const designTurn = designCommand.matched && loadCanvasEnabled();
+      let designCommand: { text: string; matched: boolean } = {
+        text: operatorPrompt,
+        matched: false,
+      };
+      if (CANVAS_INCLUDED) {
+        if (loadCanvasEnabled()) {
+          designCommand = (
+            await import("../../features/canvas/model/designCommand")
+          ).consumeDesignCommand(operatorPrompt);
+        }
+      }
+      const designTurn = designCommand.matched;
       const promptText = designCommand.matched
         ? designCommand.text.trim() ||
           "Create a polished design for this project in the canvas."
@@ -374,8 +366,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
 
       const pendingSwitch = pendingComposerSwitch(current);
 
-      // A Mono accepts consecutive messages before its provider is connected.
-      // The pending head is delivered once ready; later messages cannot overtake it.
       if (
         mono &&
         !options?.queuedMessageId &&
@@ -507,13 +497,11 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           intent === "orchestrate" ||
           operatorCommand.matched
             ? "queue"
-            : // Background work can keep a session busy indefinitely. Only
-              // steer it when the sender did not explicitly choose Queue.
+            :
               current.backgroundTasks?.length &&
               options?.followUpBehavior !== "queue"
               ? "steer"
-              : // Messaging a Mono mid-reply is like texting a friend twice:
-                // it reads the new message now, or right after if it can't.
+              :
                 mono
                 ? steerable
                   ? "steer"
@@ -531,7 +519,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                     queuedMessages: [
                       ...(s.queuedMessages ?? []),
                       {
-                        // An app request's ID, so a retried request finds it queued.
                         id: options?.appRequestId ?? crypto.randomUUID(),
                         text,
                         attachments,
@@ -550,8 +537,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           return true;
         }
         if (!steerable) {
-          // Harnesses that cannot steer (fx) used to drop the message on the
-          // floor here, so a follow-up sent mid-turn just vanished. Say so.
           enqueueHarnessEvent(sessionId, {
             type: "status",
             text: `${current.harness} cannot take a follow-up mid-turn — wait for this turn to finish, or stop it first.`,
@@ -628,8 +613,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           leafIds(tab.layout).includes(sessionId),
         )?.id;
         const fleetGroupId = current.fleet?.launchGroupId;
-        // A new prompt may resume an already-stopped fleet; a prompt that was
-        // waiting when Kill Fleet ran must still be rejected below.
         const submittingToStoppedFleet =
           fleetGroupId != null && getFleet(fleetGroupId)?.phase === "aborted";
         const submissionFleetEpoch = fleetGroupId
@@ -711,9 +694,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         });
       }
 
-      // A Mono's chat never ends, but the provider session behind it does:
-      // once it fills most of the model's context window, this turn starts
-      // a fresh one, briefed on where the conversation was.
       const monoRotationReason =
         mono && !pendingSwitch && !editedResend
           ? rotationReason(current)
@@ -789,7 +769,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         ...(options?.appRequestId
           ? { appRequestId: options.appRequestId }
           : {}),
-        // The orchestrator writes these turns, not the user; hide them.
         ...(options?.managed || options?.monoSessionCompletion
           ? { internal: true }
           : {}),
@@ -829,9 +808,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               ...selected,
               providerAccountId,
               usageLimit: undefined,
-              // Durable lifecycle: the turn is dispatched but not accepted.
-              // The provider-only prompt rides along until acceptance so a
-              // crash before delivery can resend it.
               turnState: "starting",
               turnStateAt: Date.now(),
               pendingRequest: text,
@@ -915,8 +891,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                   to: next.providerAccountId,
                 },
               );
-              // A hidden continuation gains no user bubble; the handoff still
-              // reveals once the incoming provider accepts the turn.
               if (options?.hiddenPrompt) {
                 return { ...prepared, busy: true, turnReady: false };
               }
@@ -969,8 +943,8 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         }
         const titleMessage =
           harnessText || attachments.map((file) => file.name).join(", ");
-        // OpenCode accounts may allow only one request at a time. Keep the
-        // message-based title rather than competing with the first turn.
+        // EXTERNAL(OpenCode): OpenCode accounts may enforce a single concurrent request limit,
+        // so generating an LLM title in parallel would compete with the first turn.
         const generatedTitle =
           current.harness === "opencode"
             ? Promise.resolve(null)
@@ -1042,9 +1016,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         syncDockBadge(locked);
         setSessions(locked);
       } else if (editedResend) {
-        // VibeGrid-owned rewind for providers without a native rewind RPC:
-        // release the old provider conversation so the next send starts a
-        // fresh thread seeded with the remaining transcript's handoff.
         await forgetHarnessSession(current.harness, sessionId).catch(
           () => undefined,
         );
@@ -1070,7 +1041,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         text: "",
         error: "Turn did not complete",
       };
-      // Preflight rejections never reach the provider and must not pause a goal.
       let turnStarted = false;
       let canvasTurnId = "";
       let telemetryTurnStart: number | null = null;
@@ -1344,15 +1314,10 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               ephemeral: current.ephemeral === true,
               codexStore: mono ? "mono" : undefined,
               intent: intent === "orchestrate" ? "plan" : intent,
-              // A /operator user turn enables app access for this thread;
-              // orchestration leads retain their separate control access.
               controlsAgents:
                 operatorAccess ||
                 orchestrator.run(sessionId)?.status === "active",
               appAccess: operatorAccess,
-              // Extra folders are a grant the local provider receives; a
-              // remote project's folders belong to that computer, which
-              // applies them itself when it spawns the turn.
               additionalFolders: isLocalProject(current.cwd)
                 ? loadProjectFolders(current.cwd)
                 : undefined,
@@ -1376,8 +1341,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                 : turnPrompt,
             ),
           );
-          // A VibeGrid-owned compaction seeded a fresh provider thread. Its
-          // brief rides with this first prompt, not with every later turn.
           if (current.compactionBrief && !rawCommand) {
             sendText = wrapCompactionPrompt(current.compactionBrief, sendText);
           }
@@ -1406,15 +1369,11 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
             setSessions((prev) => prev.map(fresh));
             saveVibeRotation(sessionId, monoRotation.rotation);
           }
-          // The agent's soul and memory live in its folder. A native session
-          // is handed them once, and memory again only when it changes.
           const monoRecord = mono ? vibeForSession(sessionId) : undefined;
           const agentLook = monoRecord ? vibeLook(monoRecord) : undefined;
           const agentFiles = monoRecord
             ? await loadVibeFiles(monoRecord.id).catch(() => undefined)
             : undefined;
-          // Who it is counts as part of its soul: a rename or a change to its
-          // projects is handed over too, and so is a change to the fixed rules.
           const handedFiles = agentFiles &&
             agentLook && {
               ...agentFiles,
@@ -1430,13 +1389,10 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               )
             : undefined;
           const handAgent = agentPlan ? agentPlan.soul : monoFirstTurn;
-          // What the app adds to the user's message rather than them.
           const appContext: string[] = [];
           if (monoRotation) {
             appContext.push(monoRotation.brief(sessionId));
           }
-          // Habit posts land in the chat outside any turn, so the Mono's
-          // session has not seen them; the next message carries them once.
           const habitPosts = mono ? unseenHabitPosts(current.blocks) : [];
           if (habitPosts.length) {
             appContext.push(habitPostsContext(habitPosts));
@@ -1449,20 +1405,12 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           ) {
             appContext.push(vibeContext(agentLook, agentFiles, agentPlan));
           }
-          // A set goal rides along on every turn, so a provider that lost the
-          // objective is reminded of it without the user repeating themselves.
           const goalContext = sessionGoalContext(
             await loadSessionGoal(sessionId),
           );
           if (goalContext) appContext.push(goalContext);
-          // The project's saved instructions apply to every thread in it.
           const instructionsContext = projectInstructionsContext(current.cwd);
           if (instructionsContext) appContext.push(instructionsContext);
-          // A multi-folder project spans extra source folders. Only Codex and
-          // Claude can be granted them, so that refusal surfaces instead of
-          // silently dropping folders. A worktree chat is allowed: it isolates
-          // the primary folder while the others stay live, and the preamble
-          // says which checkout it shadows. The grant rides on sendTurn.
           const projectFolders = isLocalProject(current.cwd)
             ? loadProjectFolders(current.cwd)
             : [];
@@ -1478,13 +1426,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
             });
             if (foldersContext) appContext.push(foldersContext);
           }
-          // The transcript draws typed visuals, so every turn carries the
-          // fence contract; otherwise the renderer never sees one.
           appContext.push(inlineVisualPrompt());
-          // Every provider gets the same directive: publish a plan with a
-          // todo tool when it has one, as a Markdown checklist when it does
-          // not. An Operator command runs one CLI action; a planning
-          // directive there is noise.
           if (
             intent !== "plan" &&
             intent !== "orchestrate" &&
@@ -1498,22 +1440,14 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               `<vibegrid_app>\n${handAgent ? "App access is always enabled in this thread." : "The user's Operator command enables app access in this thread, including later turns without the command."} You can start sessions, list and create project worktrees, choose a new session's checkout, read, continue, stop, archive or delete other project sessions, save unsent drafts, organize session folders, and read or write saved notes through its local CLI. Run \`${cli} --help\` when you need the exact commands and JSON fields. When reading another session, start with its latest two or three user/assistant exchanges. Request older exchanges with nextBefore or a larger excerpt only if needed. The CLI uses a session credential already in your environment; never print it. New sessions inherit this session's permission mode unless runtimeMode is set explicitly. For a new session with a draft, call sessions.start with its prompt and draft:true; do not submit a seed prompt. Sessions you start appear in the user's sidebar under this session without opening; the user opens them when they want. Only set placement right or down, or reveal:true, when the user asks to see a session open or side by side. The returned ID can be used as besideSessionId to split its pane again or moved into a folder immediately. A normal sessions.start submits its prompt but returns after acceptance, so do not wait for that agent to finish before organizing it.\n</vibegrid_app>`,
             );
           }
-          // Design Canvas: attach this turn's bridge and tell the agent which
-          // work and selection the chat is linked to (trusted ids only).
-          if (!mono && loadCanvasEnabled()) {
-            const turnId = crypto.randomUUID();
-            try {
-              await canvasBridgeStart({
-                sessionId,
-                threadId: sessionId,
-                turnId,
-              });
-              canvasTurnId = turnId;
-            } catch {
-              // A turn that ended without a clean stop leaves its bridge
-              // attached; drop it once and retry so the agent still gets tools.
+          if (CANVAS_INCLUDED) {
+            if (!mono && loadCanvasEnabled()) {
+              const { canvasBridgeStart, canvasBridgeStop, canvasMcpServer } =
+                await import("../../features/canvas/model/canvasApi");
+              const { buildCanvasToolsNotice, buildCanvasTurnContext } =
+                await import("../../features/canvas/model/canvasTurnContext");
+              const turnId = crypto.randomUUID();
               try {
-                await canvasBridgeStop(sessionId);
                 await canvasBridgeStart({
                   sessionId,
                   threadId: sessionId,
@@ -1521,26 +1455,36 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                 });
                 canvasTurnId = turnId;
               } catch {
-                canvasTurnId = "";
+                try {
+                  await canvasBridgeStop(sessionId);
+                  await canvasBridgeStart({
+                    sessionId,
+                    threadId: sessionId,
+                    turnId,
+                  });
+                  canvasTurnId = turnId;
+                } catch {
+                  canvasTurnId = "";
+                }
+              }
+              if (canvasTurnId) {
+                const canvasCli = await canvasMcpServer(sessionId)
+                  .then((server) => server.command)
+                  .catch(() => undefined);
+                appContext.push(buildCanvasToolsNotice(canvasCli));
+                if (designTurn) {
+                  const { DESIGN_TURN_DIRECTIVE } = await import(
+                    "../../features/canvas/model/designCommand"
+                  );
+                  appContext.push(DESIGN_TURN_DIRECTIVE);
+                }
+                const canvasContext = await buildCanvasTurnContext(
+                  sessionId,
+                ).catch(() => null);
+                if (canvasContext) appContext.push(canvasContext);
               }
             }
-            if (canvasTurnId) {
-              // Tool availability + CLI fallback applies to every provider.
-              // The executable path rides along so the CLI fallback works even
-              // for providers whose shell never saw VIBEGRID_CANVAS_*.
-              const canvasCli = await canvasMcpServer(sessionId)
-                .then((server) => server.command)
-                .catch(() => undefined);
-              appContext.push(buildCanvasToolsNotice(canvasCli));
-              if (designTurn) appContext.push(DESIGN_TURN_DIRECTIVE);
-              const canvasContext = await buildCanvasTurnContext(
-                sessionId,
-              ).catch(() => null);
-              if (canvasContext) appContext.push(canvasContext);
-            }
           }
-          // A Mono reads who it is ahead of the message, so it never takes it
-          // for something the user pasted. A command must stay first.
           if (mono && !rawCommand) sendText = vibeTurn(sendText, appContext);
           else if (appContext.length)
             sendText += `\n\n${appContext.join("\n\n")}`;
@@ -1610,22 +1554,15 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           }
           if (turnGen.current.get(sessionId) !== gen) return;
           if (wrap) {
-            // Settle the ref too: the flush in `finally` rebuilds sessions from
-            // it, and a stale ref would drop the consumed flag and resend the
-            // recap with every later turn.
             sessionsRef.current = sessionsRef.current.map((s) => {
               if (s.id !== sessionId) return s;
               const ready = isPreparingHandoff(s)
                 ? completeHandoff(s, wrap.text)
                 : s;
-              // A command owns its arguments; deliver the recap with the next chat prompt.
               return rawCommand ? ready : consumeHandoff(ready);
             });
             setSessions(sessionsRef.current);
           }
-          // The brief has been accepted by the fresh thread and must not be
-          // repeated on the next turn. Keep it on failure so a retry still
-          // seeds the provider with the earlier conversation.
           if (current.compactionBrief && !rawCommand) {
             sessionsRef.current = sessionsRef.current.map((s) =>
               s.id === sessionId ? consumeCompactionBrief(s) : s,
@@ -1651,8 +1588,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           }
           turnEvents.providerFailureSeen = true;
         } finally {
-          // A failed provider can leave its process writing after the event
-          // stream ends. Stop it before recording the final workspace state.
           if (turnEvents.providerFailureSeen && turnGen.current.get(sessionId) === gen) {
             await stopHarnessSession(current.harness, sessionId).catch(
               () => undefined,
@@ -1684,17 +1619,12 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               const providerFailed =
                 turnEvents.providerFailureSeen ||
                 isProviderFailureText(lastAssistantTextInTurn(settled));
-              // Settle the durable lifecycle: a failed provider turn stays
-              // resumable via the banner; a clean finish closes the turn.
               const stopped: Session = {
                 ...settled,
                 turnState: providerFailed ? "failed" : "completed",
                 turnStateAt: Date.now(),
                 pendingRequest: undefined,
               };
-              // A handoff whose first turn never landed leaves the thread on
-              // the account it came from, so the user can retry there instead
-              // of being stranded on an account that could not answer.
               const restoredAccount = providerFailed
                 ? restoreAccountAfterFailedHandoff(
                     stopped,
@@ -1743,15 +1673,12 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                   };
             }),
           );
-          // A worktree removed outside the app fails every turn. Detach the
-          // session as an in-app removal would, so it can pick a new checkout.
           const worktreePath = current.worktreeCwd;
           if (turnEvents.providerFailureSeen && worktreePath) {
             void worktreeDeletedExternally(worktreePath)
               .then((deleted) => {
                 if (!deleted || switchingWorktrees.current.has(sessionId))
                   return;
-                // Through the ref too, or a pending event flush puts it back.
                 sessionsRef.current = sessionsRef.current.map((s) =>
                   s.id === sessionId &&
                   !s.busy &&
@@ -1764,14 +1691,11 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               })
               .catch(() => undefined);
           }
-          // Next tick: the flush above has rendered by then, so the banner
-          // quotes the reply's final text rather than the previous batch.
           window.setTimeout(() => {
             const finished = sessionsRef.current.find(
               (s) => s.id === sessionId,
             );
             const visible = sessionId === activeSessionIdRef.current;
-            // A habit's hidden run speaks through its Mono's chat instead.
             if (finished && !isHabitRun(sessionId))
               void announceSessionFinished(finished, visible);
           }, 0);
@@ -1855,38 +1779,43 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
             .catch(() => undefined);
           options?.onSettled?.(settled);
           if (turnStarted) void settleSessionGoal(sessionId, settled.status);
-          if (canvasTurnId) {
-            const turnId = canvasTurnId;
-            void (async () => {
-              await canvasBridgeStop(sessionId).catch(() => undefined);
-              const cards = await canvasTurnActivity({
-                threadId: sessionId,
-                limit: 20,
-              }).catch(() => []);
-              const mine = cards.filter((card) => card.turnId === turnId);
-              if (!mine.length) return;
-              const attach = (session: Session): Session => {
-                let index = -1;
-                for (let i = session.blocks.length - 1; i >= 0; i -= 1) {
-                  const block = session.blocks[i];
-                  if (block.role === "user" && !block.draft) {
-                    index = i;
-                    break;
+          if (CANVAS_INCLUDED) {
+            if (canvasTurnId) {
+              const turnId = canvasTurnId;
+              void (async () => {
+                const { canvasBridgeStop, canvasTurnActivity } = await import(
+                  "../../features/canvas/model/canvasApi"
+                );
+                await canvasBridgeStop(sessionId).catch(() => undefined);
+                const cards = await canvasTurnActivity({
+                  threadId: sessionId,
+                  limit: 20,
+                }).catch(() => []);
+                const mine = cards.filter((card) => card.turnId === turnId);
+                if (!mine.length) return;
+                const attach = (session: Session): Session => {
+                  let index = -1;
+                  for (let i = session.blocks.length - 1; i >= 0; i -= 1) {
+                    const block = session.blocks[i];
+                    if (block.role === "user" && !block.draft) {
+                      index = i;
+                      break;
+                    }
                   }
-                }
-                if (index < 0) return session;
-                return {
-                  ...session,
-                  blocks: session.blocks.map((block, i) =>
-                    i === index ? { ...block, canvasCards: mine } : block,
-                  ),
+                  if (index < 0) return session;
+                  return {
+                    ...session,
+                    blocks: session.blocks.map((block, i) =>
+                      i === index ? { ...block, canvasCards: mine } : block,
+                    ),
+                  };
                 };
-              };
-              sessionsRef.current = sessionsRef.current.map((session) =>
-                session.id === sessionId ? attach(session) : session,
-              );
-              setSessions(sessionsRef.current);
-            })().catch(() => undefined);
+                sessionsRef.current = sessionsRef.current.map((session) =>
+                  session.id === sessionId ? attach(session) : session,
+                );
+                setSessions(sessionsRef.current);
+              })().catch(() => undefined);
+            }
           }
         });
       return true;
@@ -1900,11 +1829,8 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
     ],
   );
   submitAfterProjectSyncRef.current = submitSession;
-  // Interactive callers use the immediate result to clear their composer. The
-  // queued-launch receiver uses submitSession to await the actual acceptance.
   const onSubmit = useCallback(
     (...args: Parameters<Submit>): SubmissionAcceptance => {
-      // Reject before async preparation can make the composer clear its draft.
       if (workspaceNavigation.isSwitching(args[0])) return false;
       touchSessionInteraction(args[0], "send");
       return submitSession(...args);
@@ -1912,7 +1838,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
     [submitSession],
   );
 
-  // onApproval is created once; it reaches the current helper through this.
   const decideMonoBlockRef = useRef<
     (
       monoId: string,
@@ -1920,7 +1845,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
       decided: "allow" | "deny" | "cancelled",
     ) => void
   >(() => {});
-  /** Adds a block to a Vibe's chat outside any turn, once no reply is streaming. */
   const appendToMono = (
     monoId: string,
     block: Block,
@@ -2020,8 +1944,6 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           );
         },
       ),
-    // The chat shows it like any approval, and the usual approval banner
-    // fires for the Mono; the answer is routed back in onApproval.
     askApproval: (monoId, habit, runId, block) => {
       const blockId = crypto.randomUUID();
       const requestId = relayApproval({

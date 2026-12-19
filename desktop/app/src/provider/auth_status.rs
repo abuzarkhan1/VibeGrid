@@ -1,6 +1,3 @@
-//! Whether a provider CLI holds a signed-in session, asked through its own
-//! status command under the account's profile.
-
 use super::Kind;
 use crate::{accounts::Profile, process};
 use std::io::Read;
@@ -10,7 +7,6 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// A status command answers long before this; a hung CLI reads as unknown.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +16,6 @@ pub enum AuthState {
     Unknown,
 }
 
-/// Prompt-free status arguments, for the CLIs that offer one.
 pub fn status_args(kind: Kind) -> Option<&'static [&'static str]> {
     match kind {
         Kind::Claude => Some(&["auth", "status", "--json"]),
@@ -29,8 +24,8 @@ pub fn status_args(kind: Kind) -> Option<&'static [&'static str]> {
     }
 }
 
-/// Read a status command's exit code and output. Claude prints its JSON flag on
-/// either exit code; Codex only names a signed-out session, on stderr.
+// EXTERNAL(Claude / Codex CLI): Claude prints its auth status JSON on either exit code, whereas
+// Codex only reports a signed-out session on stderr.
 pub fn parse(kind: Kind, code: Option<i32>, stdout: &str, stderr: &str) -> AuthState {
     match kind {
         Kind::Claude => match serde_json::from_str::<serde_json::Value>(stdout.trim()) {
@@ -52,8 +47,6 @@ pub fn parse(kind: Kind, code: Option<i32>, stdout: &str, stderr: &str) -> AuthS
     }
 }
 
-/// Ask the provider's own CLI under the account's profile. A spawn failure or
-/// timeout reads as unknown, never as signed out.
 pub fn probe(kind: Kind, profile: &Profile, binary: &Path) -> AuthState {
     let Some(args) = status_args(kind) else {
         return AuthState::Unknown;
@@ -176,7 +169,6 @@ mod tests {
             AuthState::Unknown
         );
         assert_eq!(parse(Kind::Codex, None, "", ""), AuthState::Unknown);
-        // A provider without a status command stays unknown even on success.
         assert_eq!(parse(Kind::Cursor, Some(0), "", ""), AuthState::Unknown);
     }
 

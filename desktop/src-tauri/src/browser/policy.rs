@@ -1,23 +1,12 @@
-//! Native URL policy for the integrated browser.
-//!
-//! One policy, two callers. The tool surface is strict: an agent may ask for an
-//! absolute `http`/`https` URL and nothing else. The address bar is lenient: a
-//! bare host or a search phrase is a person typing, not a URL. Both end in
-//! [`navigation_allowed`], which is also what the child webview's navigation
-//! handler consults, so a page cannot talk its way past the toolbar.
-
 use url::Url;
 
-/// Tool-surface error contract. The strings are the contract: the sidecar
-/// passes them through as MCP tool errors, so they are asserted in tests.
 pub const NO_PANE: &str = "No browser pane open for this session. Ask the user to open one.";
 pub const ACCESS_OFF: &str = "Browser access is off for this session";
 pub const TAKEN_OVER: &str = "User took over control. Wait until they hand back.";
 pub const HIDDEN: &str = "Browser pane is not visible. Switch to its tab and try again.";
 pub const STALE_REF: &str = "Ref is stale; take a new snapshot.";
 pub const UNSUPPORTED_SCHEME: &str = "Only http and https URLs are allowed in a browser pane.";
-/// Returned by `browser_screenshot` on platforms without a capture path.
-#[allow(dead_code)] // used on every non-macOS build
+#[allow(dead_code)]
 pub const SCREENSHOT_UNSUPPORTED: &str =
     "Screenshots are only supported on macOS in this version. Use browser_snapshot.";
 
@@ -48,7 +37,6 @@ impl std::fmt::Display for ToolError {
 
 impl std::error::Error for ToolError {}
 
-/// Strict policy: the input must already be an absolute http(s) URL.
 pub fn navigation_allowed(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -64,9 +52,6 @@ pub fn navigation_allowed(raw: &str) -> Result<String, String> {
     Ok(url.to_string())
 }
 
-/// What a brand-new pane may show before anyone has navigated: a blank
-/// document, or an ordinary http(s) URL. Everything a page later asks for
-/// still goes through [`navigation_allowed`].
 pub fn initial_document(raw: &str) -> Result<String, String> {
     if raw.trim() == "about:blank" {
         return Ok("about:blank".into());
@@ -74,7 +59,6 @@ pub fn initial_document(raw: &str) -> Result<String, String> {
     navigation_allowed(raw)
 }
 
-/// Address-bar policy: a URL, a bare host, or a search phrase.
 pub fn address_bar_target(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -123,8 +107,6 @@ fn looks_like_host(value: &str) -> bool {
     })
 }
 
-/// The host part of an authority, with an IPv6 literal kept bracketed so
-/// `[::1]:3000` is one host instead of an empty label before its first colon.
 fn authority_host(value: &str) -> &str {
     let authority = value.split(['/', '?', '#']).next().unwrap_or_default();
     if let Some(rest) = authority.strip_prefix('[') {
@@ -219,9 +201,6 @@ mod tests {
 
     #[test]
     fn address_bar_recognizes_loopback_in_any_case() {
-        // Host names are case-insensitive, and the scheme decision happens
-        // before the URL parser lowercases anything. Sending LOCALHOST to
-        // https would fail to connect.
         assert_eq!(
             address_bar_target("LOCALHOST:3000").unwrap(),
             "http://localhost:3000/"
@@ -238,8 +217,6 @@ mod tests {
 
     #[test]
     fn address_bar_accepts_a_bracketed_ipv6_host() {
-        // A bracket is what tells a person's input apart from a search phrase;
-        // without it the address bar would search for the literal text.
         assert_eq!(
             address_bar_target("[2001:db8::1]:8080").unwrap(),
             "https://[2001:db8::1]:8080/"
@@ -275,8 +252,6 @@ mod tests {
 
     #[test]
     fn address_bar_searches_with_the_default_engine() {
-        // A new pane starts at Google, so a phrase must not take a detour
-        // through another provider.
         let target = address_bar_target("tauri child webview").unwrap();
         assert_eq!(
             target,

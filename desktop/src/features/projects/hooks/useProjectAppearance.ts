@@ -14,7 +14,6 @@ function loadAppearance() {
   };
 }
 
-/** Projects' names and colors as picked in the project menu. */
 export function useProjectAppearance() {
   const [appearance, setAppearance] = useState(loadAppearance);
   useEffect(

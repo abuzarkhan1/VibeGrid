@@ -13,26 +13,23 @@ const TICK_MS = 70;
 const TICK_FAST_MS = 52;
 const FAST_AT_LENGTH = 10;
 
-const PLAYER_TICK: Record<ArcadeMode, { base: number; fast: number }> = {
+export const PLAYER_TICK: Record<ArcadeMode, { base: number; fast: number }> = {
   low: { base: 72, fast: 54 },
   mid: { base: 38, fast: 26 },
   hard: { base: 22, fast: 16 },
 };
 
-/** How many grid cells across the logo pickup sits. */
 export const LOGO_CELLS = 3;
 
 const LOGO_FADE_MS = 500;
-const LOGO_LIFE_MS = 12000;
+export const LOGO_LIFE_MS = 12000;
 const LOGO_GAP_MIN_MS = 4200;
 const LOGO_GAP_MAX_MS = 10500;
 const LOGO_GROWTH = 5;
 
 const SPEECH_FADE_MS = 260;
-/** How long the line stays up after the snake takes a logo. */
 const SPEECH_HOLD_MS = 2200;
 
-/** What the snake pipes up with once it has swallowed a logo. */
 const CHATTER = [
   "HELLO THERE!",
   "GENERAL KENOBI",
@@ -56,18 +53,12 @@ const CHATTER = [
   "CACHE MISS, SNACK HIT",
 ];
 
-/**
- * How far the snake can realistically travel before a logo times out. Its
- * steering is greedy, not optimal, so this budgets well under the straight-line
- * distance — on a wide monitor a logo parked at the far edge would just expire.
- */
 const LOGO_REACH = Math.floor((LOGO_LIFE_MS * 0.7) / TICK_MS);
 
 const PELLET_VALUE = 1;
 const HEAD_VALUE = 0.9;
 
-/** How far ahead of a fresh player snake the first pellet sits. */
-const PLAYER_PELLET_AHEAD = 8;
+export const PLAYER_PELLET_AHEAD = 8;
 
 function wrap(value: number, max: number) {
   if (max <= 0) return 0;
@@ -134,7 +125,6 @@ export function createSnakeArcade(): GridArcade {
   const nextLogoDelay = () =>
     LOGO_GAP_MIN_MS + Math.random() * (LOGO_GAP_MAX_MS - LOGO_GAP_MIN_MS);
 
-  /** Never the same line twice running. */
   const nextChatter = () => {
     let index = lastChatter;
     while (index === lastChatter && CHATTER.length > 1) {
@@ -158,7 +148,6 @@ export function createSnakeArcade(): GridArcade {
     return Math.min(fadeIn, fadeOut);
   };
 
-  /** True when (x, y) falls inside the logo's footprint. */
   const onLogo = (x: number, y: number) =>
     !!logo &&
     x >= logo.x &&
@@ -208,8 +197,6 @@ export function createSnakeArcade(): GridArcade {
     const harness = HARNESSES[Math.floor(Math.random() * HARNESSES.length)];
     if (!harness) return;
 
-    // Keep it landable: far enough away to be worth a detour, close enough that
-    // the snake can actually get there before the logo times out.
     const minReach = LOGO_CELLS + 4;
     const maxReach = clamp(Math.floor(cols * 0.55), minReach + 6, LOGO_REACH);
 
@@ -229,10 +216,6 @@ export function createSnakeArcade(): GridArcade {
     }
   };
 
-  /**
-   * Greedy steering. A logo on the board outranks the pellet outright — that
-   * detour is the whole point.
-   */
   const think = () => {
     const head = body[0];
     if (!head) return;
@@ -367,7 +350,6 @@ export function createSnakeArcade(): GridArcade {
     return body.length > FAST_AT_LENGTH ? speeds.fast : speeds.base;
   };
 
-  /** 0 while fading in, ramping to 1 — keeps resizes from popping. */
   const bootAlpha = () => Math.min(1, booted / BOOT_FADE_MS);
 
   return {
@@ -381,7 +363,6 @@ export function createSnakeArcade(): GridArcade {
       else boot();
     },
 
-    /** Hands the heading over to the caller; the idle brain goes quiet. */
     takeControl() {
       if (player) return;
       player = true;
@@ -389,7 +370,6 @@ export function createSnakeArcade(): GridArcade {
       boot();
     },
 
-    /** Puts the idle brain back in the seat. */
     releaseControl() {
       if (!player) return;
       player = false;
@@ -397,10 +377,6 @@ export function createSnakeArcade(): GridArcade {
       boot();
     },
 
-    /**
-     * Queue the next heading. 180s against the current direction are ignored,
-     * same as any other snake — you cannot reverse into yourself.
-     */
     steer(x: number, y: number) {
       if (!player) return;
       if (Math.abs(x) + Math.abs(y) !== 1) return;
@@ -411,7 +387,6 @@ export function createSnakeArcade(): GridArcade {
     setMode(next: ArcadeMode) {
       if (mode === next) return;
       mode = next;
-      // Don't dump a slow-mode remainder as extra steps on a faster tick.
       tickAcc = 0;
     },
 
@@ -451,8 +426,6 @@ export function createSnakeArcade(): GridArcade {
         logoTimer -= dt;
         if (logoTimer <= 0) {
           spawnLogo();
-          // If nowhere suitable turned up, wait out another gap rather than
-          // re-running the search on every frame.
           if (!logo) logoTimer = nextLogoDelay();
         }
       }
@@ -469,7 +442,6 @@ export function createSnakeArcade(): GridArcade {
       }
     },
 
-    /** The line to float above the head, set going by swallowing a logo. */
     speechBubble(): SpeechBubble | null {
       const head = body[0];
       if (!speech || !head) return null;
@@ -481,7 +453,6 @@ export function createSnakeArcade(): GridArcade {
       };
     },
 
-    /** The logo to paint over the grid, if one is on the board. */
     logoPickup(): LogoPickup | null {
       if (!logo) return null;
       const fadeIn = Math.min(1, logo.age / LOGO_FADE_MS);
@@ -499,7 +470,6 @@ export function createSnakeArcade(): GridArcade {
       return [];
     },
 
-    /** 0 → 1 over the first paint after mount or resize. */
     fade() {
       return bootAlpha();
     },

@@ -1,8 +1,5 @@
-//! Child policy extracted from src-tauri/src/background_work.rs.
 use std::process::Command;
 
-/// Apply scheduling hints before exec so descendants inherit them.
-/// Best effort: a refused hint must not prevent a provider from launching.
 pub fn configure_child(command: &mut Command) {
     configure_child_with(command, true);
 }
@@ -11,13 +8,13 @@ fn configure_child_with(command: &mut Command, keep_responsive: bool) {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // Only system calls here: the post-fork child must not allocate or lock.
+        // EXTERNAL(POSIX): In a `pre_exec` post-fork hook before `exec`, only async-signal-safe
+        // system calls are permitted because allocating or locking can deadlock.
         unsafe {
             command.pre_exec(move || {
-                // A GUI executor's worker may block signals. exec preserves
-                // that mask; Tokio-based provider children then never receive
-                // SIGCHLD and their command sessions never finish. Give the
-                // provider the ordinary process mask before it starts.
+                // EXTERNAL(POSIX / Tokio): `exec` preserves the calling thread's blocked signal
+                // mask, preventing Tokio-based child processes from receiving `SIGCHLD` and
+                // causing their commands to hang.
                 let mut signals = std::mem::zeroed();
                 libc::sigemptyset(&mut signals);
                 if libc::sigprocmask(libc::SIG_SETMASK, &signals, std::ptr::null_mut()) != 0 {
@@ -27,14 +24,19 @@ fn configure_child_with(command: &mut Command, keep_responsive: bool) {
                     let priority = libc::getpriority(libc::PRIO_PROCESS, 0).max(10);
                     libc::setpriority(libc::PRIO_PROCESS, 0, priority);
                     #[cfg(target_os = "macos")]
-                    setiopolicy_np(0, 0, 3); // DISK, PROCESS, THROTTLE
+                    {
+                        const IOPOL_TYPE_DISK: libc::c_int = 0;
+                        const IOPOL_SCOPE_PROCESS: libc::c_int = 0;
+                        const IOPOL_THROTTLE: libc::c_int = 3;
+                        setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_THROTTLE);
+                    }
                 }
                 Ok(())
             });
         }
     }
-    // A GUI-subsystem parent gives every console child (git, gh) its own
-    // visible console window unless asked not to.
+    // EXTERNAL(Windows): On Windows, a GUI-subsystem parent process spawns console children
+    // (`git`, `gh`) with a visible console window unless creation flags suppress it.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -59,13 +61,10 @@ unsafe extern "C" {
     fn setiopolicy_np(kind: i32, scope: i32, policy: i32) -> i32;
 }
 
-/// New native provider processes use a separate group for cancellation.
 pub fn isolate(command: &mut Command) {
     isolate_with_priority(command, true);
 }
 
-/// Provider launches only: "Keep VibeGrid responsive" decides the scheduling
-/// hint. The signal reset and process-group isolation always apply.
 pub fn isolate_provider(command: &mut Command, keep_responsive: bool) {
     isolate_with_priority(command, keep_responsive);
 }
@@ -89,7 +88,6 @@ fn isolate_with_priority(command: &mut Command, keep_responsive: bool) {
     }
 }
 
-/// Called only by the provider worker. Always reap the immediate child.
 pub fn terminate(child: &mut std::process::Child) {
     #[cfg(unix)]
     unsafe {
@@ -110,12 +108,10 @@ pub fn terminate(child: &mut std::process::Child) {
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-/// A provider child that belongs to a session, for the running-work list.
 #[derive(Clone, Debug)]
 pub struct Agent {
     pub session: i64,
     pub pid: u32,
-    /// Birth stamp at spawn; a reused PID no longer matches it.
     pub identity: Option<String>,
 }
 fn active() -> &'static Mutex<HashMap<u32, Option<Agent>>> {
@@ -125,7 +121,6 @@ fn active() -> &'static Mutex<HashMap<u32, Option<Agent>>> {
 thread_local! {
     static OWNER: Cell<Option<i64>> = const { Cell::new(None) };
 }
-/// Children spawned by `run` on this thread are attributed to `session`.
 pub fn owned_by<T>(session: i64, run: impl FnOnce() -> T) -> T {
     struct Restore(Option<i64>);
     impl Drop for Restore {
@@ -136,7 +131,6 @@ pub fn owned_by<T>(session: i64, run: impl FnOnce() -> T) -> T {
     let _restore = Restore(OWNER.replace(Some(session)));
     run()
 }
-/// Live provider children that belong to a session.
 pub fn agents() -> Vec<Agent> {
     active()
         .lock()
@@ -184,8 +178,6 @@ impl Drop for Registration {
             .remove(&self.0);
     }
 }
-/// Explicit native-app quit hook. Run off the UI thread and wait briefly for the
-/// workers to reap their children, rather than leaving isolated provider groups.
 pub fn shutdown_all() {
     let pids: Vec<_> = active()
         .lock()
@@ -265,7 +257,6 @@ mod tests {
             Ok(mode) => mode,
             Err(_) => return,
         };
-        // The signal reset is not a scheduling hint: it applies either way.
         unsafe {
             let mut mask = std::mem::zeroed();
             libc::pthread_sigmask(libc::SIG_SETMASK, std::ptr::null(), &mut mask);

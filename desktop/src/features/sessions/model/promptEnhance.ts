@@ -1,20 +1,13 @@
-// The prompt, sanitizer, limits, and model choice behind the composer's
-// "Enhance prompt" action. Pure text logic shared by the request hook and its
-// tests; nothing here touches React, storage, or a provider.
-
 import type { HarnessId } from "./session";
 import {
   fastTextModelRequest,
   type TextModelRequest,
 } from "./textModelRequest";
 
-/** Longest draft accepted for enhancement, in characters. */
 export const PROMPT_ENHANCE_MAX_INPUT_CHARS = 12_000;
 
-/** Longest rewritten prompt kept after sanitizing, in characters. */
 export const PROMPT_ENHANCE_MAX_OUTPUT_CHARS = 16_000;
 
-/** Server parity: a request that has not answered by now is abandoned. */
 export const PROMPT_ENHANCE_TIMEOUT_MS = 20_000;
 
 const DRAFT_BEGIN = "<<<BEGIN DRAFT>>>";
@@ -47,8 +40,6 @@ function stripOuterCodeFence(text: string): string {
 
 function unwrapQuotes(text: string): string {
   for (const [open, close] of QUOTE_PAIRS) {
-    // Single backticks never wrap a multi-line or fenced prompt; stripping them
-    // would eat the fences of a code block the rewrite deliberately kept.
     if (open === "`" && (text.startsWith("```") || text.includes("\n"))) continue;
     if (
       text.length >= open.length + close.length &&
@@ -63,7 +54,6 @@ function unwrapQuotes(text: string): string {
 
 type OpenFence = { start: number; marker: string };
 
-/** End index that never splits a UTF-16 surrogate pair. */
 function safeSliceEnd(text: string, end: number): number {
   if (end <= 0) return 0;
   if (end >= text.length) return text.length;
@@ -85,7 +75,6 @@ function clipCodePoints(text: string, maxChars: number): string {
   return text.slice(0, safeSliceEnd(text, maxChars));
 }
 
-/** The unterminated fenced code block at the end of `text`, when there is one. */
 function openCodeFence(text: string): OpenFence | undefined {
   let open: OpenFence | undefined;
   let offset = 0;
@@ -108,10 +97,6 @@ function openCodeFence(text: string): OpenFence | undefined {
   return open;
 }
 
-/**
- * Keeps markdown valid after clipping: closes a fence cut mid-block, or drops
- * a trailing unclosed fence when there is not enough room to close it.
- */
 function closeOpenFence(text: string, maxChars: number): string {
   const fence = openCodeFence(text);
   if (!fence) return text;
@@ -142,12 +127,6 @@ function clipEnhancedPrompt(text: string): string {
     .trim();
 }
 
-/**
- * Normalizes a model's enhanced prompt: strips a wrapping code fence, a
- * "Here is the enhanced prompt:" style prefix, and wrapping quotes, tidies
- * line endings and trailing spaces, maps empty or literal "null" output to
- * null, treats an unchanged draft as null, and caps the length.
- */
 export function sanitizeEnhancedPrompt(
   raw: string | null | undefined,
   original: string,
@@ -211,11 +190,6 @@ export function buildPromptEnhancePrompt(input: {
   ].join("\n");
 }
 
-/**
- * The fast, low-effort model used for enhancement for the selected provider,
- * falling back to the chat's own model when the provider has no dedicated fast
- * model in its catalog.
- */
 export function promptEnhanceTextRequest(input: {
   readonly harness: HarnessId;
   readonly model?: string;

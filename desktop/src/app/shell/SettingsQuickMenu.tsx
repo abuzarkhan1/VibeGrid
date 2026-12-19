@@ -26,7 +26,6 @@ const THEMES: { value: ThemePreference; label: string }[] = [
 ];
 const ITEM = "flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[13px] text-content hover:bg-selection focus-visible:bg-selection focus-visible:outline-none";
 
-/** A small launcher anchored to Settings in both sidebar layouts. */
 export function SettingsQuickMenu({ compact = false, onOpenSettings, onSelectSection }: Props) {
   const [open, setOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);

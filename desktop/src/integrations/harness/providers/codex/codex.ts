@@ -81,7 +81,6 @@ type PendingApproval = {
 };
 
 type PendingQuestion = {
-  /** Async agentMessage questions have no pending server request. */
   rpcId: JsonRpcId | null;
   threadId: string;
   turnId?: string;
@@ -92,8 +91,6 @@ type PendingQuestion = {
   resolve: (reply: UserQuestionReply | "cancelled") => void;
 };
 
-// Match Codex's non-blocking question policy: a minute of grace, then a
-// minute of countdown. Interaction keeps the question open for the user.
 const QUESTION_AUTO_RESOLVE_MS = 120_000;
 const TURN_START_TIMEOUT_MS = 30_000;
 const TURN_INTERRUPT_TIMEOUT_MS = 10_000;
@@ -103,10 +100,8 @@ type Live = {
   threadId: string;
   cwd: string;
   providerAccountId?: string;
-  /** Model and service tier last sent to this thread (VibeGrid's live context). */
   model?: string;
   serviceTier?: string;
-  /** Thread-level network policy used when this app-server opened the thread. */
   controlsAgents: boolean;
   ephemeral: boolean;
   codexStore?: "mono";
@@ -121,28 +116,20 @@ type Live = {
   muteUpdates: boolean;
   activeTurnId: string | null;
   turns: Promise<void>;
-  /** Resolves when the current turn completes (or is cancelled). */
   turnDone: (() => void) | null;
   turnFailed: ((error: Error) => void) | null;
   turnSignal?: AbortSignal;
-  /** turn/completed arrived before runTurn registered turnDone. */
   turnEndPending: boolean;
-  /** Completed snapshots describe one item, not all text in the turn. */
   emittedAssistantByItem: Map<string, string>;
   emittedReasoningByItem: Map<string, string>;
   emittedGeneratedImages: Set<string>;
   emittedAsyncQuestions: Set<string>;
   turnGeneration: number;
   notificationQueue: Promise<void> | null;
-  /** Child thread id -> the agent tool row that spawned it. */
   subagentThreads: Map<string, string>;
-  /** Child notifications that arrived before their row was known. */
   pendingSubagent: Map<string, Array<{ method: string; params: unknown }>>;
-  /** Agent rows still running, by call id, with the name to settle them under. */
   openAgentRows: Map<string, string>;
-  /** Latest rate-limit windows by limit id, merged from sparse updates. */
   rateLimits: Map<string, Record<string, unknown>>;
-  /** The active turn failed on a spent usage limit. */
   usageLimited: boolean;
   turnUsage: CodexTurnUsage;
 };
@@ -160,7 +147,6 @@ type Resume = {
   providerAccountId?: string;
   ephemeral?: boolean;
   codexStore?: "mono";
-  /** Last model/tier sent to the thread, so a resume can reset Ultrafast. */
   model?: string;
   serviceTier?: string;
 };
@@ -169,12 +155,6 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
 
-/**
- * Tier ids the account's catalog advertises for a native model id.
- * `undefined` is reserved for the default account when it has no catalog.
- * For a named account, an unknown catalog is not evidence of entitlement, so
- * Ultrafast is withheld until that account's catalog is available.
- */
 function codexModelTiers(
   nativeId: string,
   accountId?: string,
@@ -184,8 +164,6 @@ function codexModelTiers(
   const model = modelsFor("codex", accountId).find(
     (entry) => (entry.nativeId ?? entry.id) === nativeId,
   );
-  // A catalog that is present but does not list this model is not entitlement
-  // evidence. Named-account tiers must come from that account's own catalog.
   if (!model) return catalogKnown ? [] : undefined;
   return advertisedTiers(model.settings);
 }
@@ -193,7 +171,6 @@ function codexModelTiers(
 let resolveCodexBinaryImpl: () => Promise<{ path: string }> =
   resolveCodexBinary;
 
-/** Test seam. */
 export function setCodexBinaryResolver(
   fn: () => Promise<{ path: string }>,
 ): void {
@@ -266,7 +243,6 @@ export async function compactCodexContext(
 export async function rewindCodexLastTurn(
   input: RewindLastTurnInput,
 ): Promise<RewindLastTurnResult> {
-  // An ephemeral helper has no native turn to revert after its process exits.
   if (input.ephemeral && !hasLiveCodexSession(input.sessionId, true)) {
     return { submitted: false };
   }
@@ -587,7 +563,6 @@ export async function migrateVibeCodexSession(input: {
   await prepareCodexMonoContext({ ...input, path, migrationOnly: true });
 }
 
-/** Ephemeral context exists only while its app-server is alive. */
 export function hasLiveCodexSession(
   sessionId: string,
   ephemeral?: boolean,
@@ -629,9 +604,8 @@ async function ensureLive(
     return existing;
   }
   if (existing) {
-    // Codex may retain the thread's sandbox network policy across turns.
-    // Switch it when this session gains /operator access or loses agent
-    // control, so its local CLI socket matches the current policy.
+    // EXTERNAL(Codex CLI): Codex app-server may retain a thread's sandbox network policy across
+    // turns, requiring a restart when the session's network access policy changes.
     if (
       existing.cwd !== input.cwd ||
       !sameProviderAccountId(
@@ -711,8 +685,8 @@ async function ensureLive(
       onRequest: (id, method, params) => {
         const live = liveRef.current;
         const turn = live?.turnDone;
-        // The external clock can be requested before thread/start or resume
-        // returns, so it must not depend on the live session being bound.
+        // EXTERNAL(Codex CLI): Codex app-server can send currentTime/read requests before
+        // thread/start or thread/resume returns.
         const response =
           method === "currentTime/read"
             ? rpc.respond(id, { currentTimeAt: Math.floor(Date.now() / 1000) })
@@ -778,8 +752,8 @@ async function ensureLive(
         version: "0.1.0",
       },
       capabilities: {
-        // Required by collaborationMode (including Plan); currentTime/read is
-        // handled above even while the thread is starting or resuming.
+        // EXTERNAL(Codex CLI): Codex app-server requires experimentalApi: true to enable
+        // collaborationMode (including Plan mode).
         experimentalApi: true,
       },
     });
@@ -879,7 +853,6 @@ async function ensureLive(
 
     if (!threadId) throw new Error("Codex did not return a thread id");
 
-    // Suppress unused warning for effort until first turn applies it.
     void effort;
 
     const live: Live = {
@@ -946,9 +919,6 @@ async function ensureLive(
 async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   const model = nativeModelId(input.model);
   const effort = input.modelSettings?.reasoningEffort;
-  // Ultrafast is model-scoped: a model switch must not inherit it silently,
-  // an unsupported request downgrades to Standard, and a Standard pick on a
-  // live Ultrafast thread sends an explicit reset (VibeGrid codexAppServerManager).
   const tierDecision = resolveTurnServiceTier({
     requested: input.modelSettings?.serviceTier,
     modelTiers: codexModelTiers(model, live.providerAccountId),
@@ -1000,7 +970,6 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
       ),
       input.signal,
     );
-    // The turn carries these values now; the next turn compares against them.
     live.model = model;
     live.serviceTier = tierDecision.serviceTier ?? live.serviceTier;
     const resume = resumeByThread.get(input.sessionId);
@@ -1010,8 +979,8 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
     }
     input.onAccepted?.();
     const turnId = response.turn?.id ?? live.activeTurnId;
-    // turn/completed can arrive before turn/start returns; don't resurrect a
-    // finished turn's id after finishActiveTurn cleared activeTurnId.
+    // EXTERNAL(Codex CLI): Codex app-server can deliver turn/completed notifications before the
+    // turn/start RPC response returns.
     if (turnId && live.turnDone) {
       live.activeTurnId = live.activeTurnId ?? turnId;
       live.onEvent({ type: "turn.started", providerTurnId: turnId });
@@ -1079,9 +1048,8 @@ function handleNotification(
     }
     return;
   }
-  // Child threads share this connection. Their lifecycle must not touch the
-  // parent's turn or clear its approvals, but what they do is the inside of a
-  // subagent — mirror it onto the row that spawned them.
+  // EXTERNAL(Codex CLI): Codex app-server multiplexes child subagent threads onto the parent
+  // thread's JSON-RPC connection.
   const threadId =
     stringField(rec, "threadId") ??
     (method === "thread/started"
@@ -1090,10 +1058,8 @@ function handleNotification(
   if (threadId && threadId !== live.threadId) {
     return handleSubagentNotification(live, threadId, method, params);
   }
-  // A Codex turn is a sequence of items. Completing an agentMessage does not
-  // mean the turn is over — more tools and messages can still arrive. Only
-  // turn/completed (and turn/aborted) settle sendCodexTurn, which is what the
-  // UI uses for busy / stop / "Working for".
+  // EXTERNAL(Codex CLI): Completing an agentMessage item does not finish a Codex turn; more
+  // tools and messages can follow until turn/completed or turn/aborted.
   const mapped = mapCodexNotification(method, params);
   if (mapped.diagnostic) {
     console.debug(
@@ -1101,9 +1067,8 @@ function handleNotification(
       mapped.diagnostic,
     );
   }
-  // Codex describes one spawned agent through more than one item type. The
-  // first row to name a child thread owns it; a later item for the same thread
-  // would otherwise stand up a second agent that never does anything.
+  // EXTERNAL(Codex CLI): Codex app-server can describe a single spawned subagent through more
+  // than one item type.
   const duplicate = bindSubagentThreads(live, method, rec);
   const snapshot = method === "item/completed";
   const itemId = snapshot
@@ -1134,7 +1099,8 @@ function handleNotification(
     }
     live.onEvent(event);
   }
-  // A resumed thread can replay an earlier turn's reading; count only this turn's.
+  // EXTERNAL(Codex CLI): A resumed Codex thread can replay an earlier turn's token usage
+  // notification.
   const usageTurnId = stringField(rec, "turnId");
   if (
     method === "thread/tokenUsage/updated" &&
@@ -1144,7 +1110,6 @@ function handleNotification(
     if (metrics) live.onEvent({ type: "turn.metrics", ...metrics });
   }
   if (method === "item/completed") showCodexAsyncQuestion(live, rec);
-  // Metadata and steps can arrive before the spawn. Create its row first.
   let replay: Promise<void> | undefined;
   for (const childId of codexSubagentThreadIds(asRecord(rec?.item) ?? {})) {
     const owner = live.subagentThreads.get(childId);
@@ -1170,7 +1135,6 @@ function handleNotification(
       live.activeTurnId = mapped.activeTurnId;
     }
     if (mapped.turnCompleted) {
-      // Report the limit before the turn settles so queued follow-ups hold.
       if (live.usageLimited && !live.cancelled) {
         const resetsAt = usageLimitResetAt(live);
         live.onEvent({
@@ -1298,7 +1262,8 @@ async function materializeGeneratedImage(
   }
 }
 
-/** Rate-limit updates are sparse: a missing window keeps its last reading. */
+// EXTERNAL(Codex CLI): Codex account/rateLimits/updated notifications are sparse and omit
+// unchanged rate-limit windows.
 function noteRateLimits(live: Live, update: Record<string, unknown>): void {
   const id = stringField(update, "limitId") ?? "";
   const current = live.rateLimits.get(id) ?? {};
@@ -1317,19 +1282,10 @@ function usageLimitResetAt(live: Live): number | null {
   return latest;
 }
 
-/**
- * How many notifications a not-yet-identified child thread may bank. Codex can
- * stream a subagent's first calls before the spawn item reports which thread it
- * created, and those calls are the most interesting ones — but an unrecognised
- * thread must not be able to grow this without bound.
- */
+// EXTERNAL(Codex CLI): Codex can stream a child subagent thread's initial item notifications
+// before the parent spawn item reports which child threadId was created.
 const MAX_PENDING_SUBAGENT = 64;
 
-/**
- * Learns which agent row a child thread belongs to.
- * Returns true when every thread this item names already belongs to another
- * row, which makes the item a second description of an agent we already show.
- */
 function bindSubagentThreads(
   live: Live,
   method: string,
@@ -1367,11 +1323,6 @@ function bindSubagentThreads(
   return children.length > 0 && claimed === children.length;
 }
 
-/**
- * An agent row for a child thread another row already owns. A failure still
- * gets its row — the reason a run died is the one thing worth a line of its
- * own — but a duplicate "running" or "done" is just noise.
- */
 function duplicateAgentRow(event: HarnessEvent): boolean {
   if (event.type !== "tool.started" && event.type !== "tool.updated") {
     return false;
@@ -1379,10 +1330,6 @@ function duplicateAgentRow(event: HarnessEvent): boolean {
   return event.kind === "agent" && event.status !== "failed";
 }
 
-/**
- * A child thread's notification. Until the spawn item says which row the thread
- * belongs to, keep it: dropping it loses the opening moves of the run.
- */
 function handleSubagentNotification(
   live: Live,
   threadId: string,
@@ -1428,7 +1375,6 @@ function emitSubagentSteps(
   }
 }
 
-/** Remembers an agent row while it runs, so the turn can close it out. */
 function trackAgentRow(live: Live, event: HarnessEvent): void {
   if (event.type !== "tool.started" && event.type !== "tool.updated") return;
   if (event.kind !== "agent") return;
@@ -1439,11 +1385,6 @@ function trackAgentRow(live: Live, event: HarnessEvent): void {
   live.openAgentRows.delete(event.callId);
 }
 
-/**
- * Settles spawned agents from the per-agent state a collab item reports. The
- * spawn call returns immediately; this is the first word on whether the agent
- * it started actually finished.
- */
 function settleSubagentRows(
   live: Live,
   rec: Record<string, unknown> | null,
@@ -1466,10 +1407,8 @@ function settleSubagentRows(
   }
 }
 
-/**
- * A turn cannot end with an agent still working. Codex does not always report
- * a closing state for every child, and a row left running would hop forever.
- */
+// EXTERNAL(Codex CLI): Codex does not always emit a closing state for every spawned child
+// thread before the parent turn completes.
 function closeOpenAgentRows(live: Live): void {
   for (const [callId, title] of live.openAgentRows) {
     live.onEvent({
@@ -1494,13 +1433,10 @@ function publishCodexText(
     role === "assistant"
       ? live.emittedAssistantByItem
       : live.emittedReasoningByItem;
-  // Keep id-less notifications compatible without mixing them into known items.
   const key = itemId ?? "";
   const already = emitted.get(key) ?? "";
   const emit = snapshot ? snapshotRemainder(already, text) : text;
   if (!emit) return;
-  // These are deltas (or a snapshot's missing suffix), so repeated tokens count.
-  // Retain completed items until the turn ends to ignore repeated completions.
   emitted.set(key, already + emit);
   if (role === "assistant") {
     live.onEvent({ type: "message.delta", text: emit });
@@ -1579,7 +1515,8 @@ async function handleServerRequest(
         threadId,
         event,
         resolve,
-        // Older servers omit this field and must keep their blocking behavior.
+        // EXTERNAL(Codex CLI): Older Codex app-server versions omit the isBlocking field on
+        // requests and expect blocking behavior by default.
         isBlocking: asRecord(params)?.isBlocking !== false,
       });
     }).finally(() => {
@@ -1629,7 +1566,6 @@ async function handleServerRequest(
     }
     const uiId = live.nextApprovalUiId++;
     const pending = waitApproval(live, uiId, id, "permissions", threadId);
-    // MCP consent requires an explicit decision outside non-plan Full Access turns.
     live.onEvent({
       type: "approval.requested",
       requestId: uiId,
@@ -1650,7 +1586,6 @@ async function handleServerRequest(
   const uiId = live.nextApprovalUiId++;
   const mapped = mapApprovalRequest(method, params, uiId);
   if (!mapped) {
-    // An empty success or invented denial hides protocol incompatibility.
     live.onEvent({
       type: "status",
       text: `Unsupported Codex request: ${method}`,
@@ -1663,9 +1598,8 @@ async function handleServerRequest(
   }
 
   if (live.planning || live.cancelled || live.muteUpdates) {
-    // Plan turns run in a non-escalating read-only sandbox. If an older
-    // app-server still asks for broader access, deny it silently instead of
-    // leaking a Supervised approval prompt into the user's selected mode.
+    // EXTERNAL(Codex CLI): Older Codex app-servers can still emit
+    // item/permissions/requestApproval requests during read-only Plan turns.
     if (method === "item/permissions/requestApproval") {
       await live.rpc.respond(id, { permissions: {} }).catch(() => undefined);
     } else {
@@ -1679,7 +1613,6 @@ async function handleServerRequest(
   }
 
   if (method === "item/permissions/requestApproval") {
-    // Auto-deny extra permission grants in supervised; allow in full-access.
     if (live.runtimeMode === "full-access") {
       const rec = asRecord(params);
       const permissions = rec?.permissions ?? {};
@@ -1710,7 +1643,6 @@ async function handleServerRequest(
       }
       return;
     }
-    // auto / auto-accept: grant requested permissions for the turn.
     const rec = asRecord(params);
     await live.rpc.respond(id, {
       scope: "turn",
@@ -1762,15 +1694,12 @@ function autoApproval(
   if (runtimeMode === "supervised") return null;
   if (runtimeMode === "full-access") return "allow";
   if (runtimeMode === "auto") {
-    // auto_review is set on the server; still prompt if Codex asks.
     return null;
   }
-  // auto-accept-edits: auto file changes, ask for commands.
   if (kind === "file-change") return "allow";
   return null;
 }
 
-/** Exported for tests. */
 export function __codexTestReset(): void {
   liveByThread.clear();
   resumeByThread.clear();

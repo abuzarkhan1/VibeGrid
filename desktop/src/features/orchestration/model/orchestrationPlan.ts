@@ -23,9 +23,7 @@ export type ProposedTask = {
 export type OrchestrationProposal = {
   version: 1;
   leadId: string;
-  /** Project identity retained for history and proposal ownership. */
   cwd: string;
-  /** Concrete checkout inspected while preparing this proposal. */
   checkoutCwd?: string;
   request: string;
   author: OrchestrationChoice;
@@ -35,7 +33,6 @@ export type OrchestrationProposal = {
   summary: string;
   tasks: ProposedTask[];
   error?: string;
-  /** Kept only for invalid cards so a retry can repair the response directly. */
   response?: string;
 };
 
@@ -154,7 +151,6 @@ export function validateOrchestrationSettings(
   };
 }
 
-/** Validate the entire graph before enabling any process or acquiring scopes. */
 export function validateProposedTasks(
   value: unknown,
   settings: OrchestrationSettings,
@@ -166,8 +162,6 @@ export function validateProposedTasks(
     const task = record(value);
     const label = `assignment ${index + 1}${typeof task.id === "string" ? ` (${task.id})` : ""}`;
     const model = required(task.model, `a model for ${label}`, 256);
-    // Models already identify their harness in our catalog. Recover an omitted
-    // redundant field without another model call, but never override a choice.
     const matches = settings.choices.filter((choice) => choice.model === model);
     const harnesses = [...new Set(matches.map((choice) => choice.harness))];
     const missingHarness = task.harness == null || task.harness === "";
@@ -307,7 +301,6 @@ export function orchestrationRepairPrompt(
   ].join("\n\n");
 }
 
-/** At most one corrective turn; provider failures and cancellation never loop. */
 export async function completeOrRepairOrchestrationProposal(
   draft: OrchestrationProposal,
   response: string,
@@ -364,7 +357,6 @@ export function proposalBlock(
   };
 }
 
-/** A reload must never turn a half-generated card into an executable plan. */
 export function restoreOrchestrationProposal(
   value: OrchestrationProposal,
 ): OrchestrationProposal {

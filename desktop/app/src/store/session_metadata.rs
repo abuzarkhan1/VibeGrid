@@ -1,4 +1,3 @@
-//! Small sidebar metadata can be gathered before the UI constructs chat entities.
 use super::Store;
 use crate::{agent::AccessMode, orchestration, session_groups};
 use std::collections::{HashMap, HashSet};
@@ -10,20 +9,14 @@ pub struct SessionSidebarMetadata {
     pub drafts: HashSet<i64>,
     pub sidebar_hidden: HashSet<i64>,
     pub started_by: HashMap<i64, i64>,
-    /// Explicit schema-v2 provenance: the session that created each session,
-    /// resolved to UI handles. Empty on pre-v22 databases (fallback reads).
     pub source_session_id: HashMap<i64, i64>,
-    /// How each session came to exist (e.g. "agent"), when recorded.
     pub creation_source: HashMap<i64, String>,
-    /// Provider-native subagent ownership links, when recorded.
     pub parent_session_id: HashMap<i64, i64>,
     pub orchestrations: HashMap<i64, orchestration::Summary>,
     pub groups: HashMap<String, session_groups::Groups>,
     pub reminders: Vec<super::Reminder>,
 }
 
-/// Scalar fields sent to paired phones, including sessions with no live view.
-/// Model IDs use the native representation, as agent_settings does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MobileSessionMetadata {
     pub model: Option<String>,
@@ -34,8 +27,6 @@ pub struct MobileSessionMetadata {
 }
 
 impl Store {
-    /// One bounded metadata query per publication. Never decode transcript
-    /// bodies or model controls, or load a Conversation just to list it.
     pub fn mobile_session_metadata(&self) -> Result<HashMap<i64, MobileSessionMetadata>, String> {
         let shared = self.shared.is_some();
         let query = if shared {
@@ -94,8 +85,6 @@ impl Store {
         Ok(result)
     }
 
-    /// Reads no transcript bodies or full agent settings. Call this on a loader
-    /// thread, before handing the snapshot to the interactive shell.
     pub fn session_sidebar_metadata(&self, projects: &[String]) -> SessionSidebarMetadata {
         let (source_session_id, creation_source, parent_session_id) = if self.shared.is_some() {
             self.shared_session_topology().unwrap_or_default()
@@ -153,7 +142,6 @@ mod tests {
         );
         assert_eq!(metadata.access, AccessMode::FullAccess);
         assert!(!metadata.worktree_removed);
-        // Scalar updates need not change updated_at to appear on the phone.
         store.conn.execute("UPDATE sessions SET model='claude:sonnet',branch='main',worktree_removed=1,runtime_mode='read-only' WHERE id=?1", [&id]).unwrap();
         let next = store
             .mobile_session_metadata()
@@ -193,7 +181,6 @@ mod tests {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let first = store.create("codex", "/work/first").unwrap();
         let second = store.create("claude", "/work/second").unwrap();
-        // A malformed body must not be decoded while gathering sidebar state.
         store.conn.execute("INSERT INTO native_rows(session_id,row_ix,role,body,first) VALUES(?1,0,'user','not JSON',1)", [first.id]).unwrap();
         let snapshot = store.session_sidebar_metadata(&["/work/first".into()]);
         assert!(snapshot.worktrees.contains_key(&first.id));
@@ -204,8 +191,6 @@ mod tests {
         assert!(!snapshot.groups.contains_key("/work/second"));
     }
 
-    /// Schema-v2 provenance: an explicit source_session_id outranks the
-    /// legacy app-<caller>-<request> id convention, which stays the fallback.
     #[test]
     fn started_links_prefer_explicit_source_session_id_over_the_id_convention() {
         let store = Store::open_vibegrid(Path::new(":memory:")).unwrap();
@@ -251,8 +236,6 @@ mod tests {
         assert!(metadata.parent_session_id.is_empty());
     }
 
-    /// Existing pre-v22 databases are validated, never altered: the fallback
-    /// reads keep the id convention and started-by settings working.
     #[test]
     fn started_links_fallback_reads_keep_pre_v22_schemas_working() {
         let dir = tempfile::tempdir().unwrap();
@@ -289,7 +272,6 @@ mod tests {
         assert!(metadata.source_session_id.is_empty());
         assert!(metadata.creation_source.is_empty());
         assert!(metadata.parent_session_id.is_empty());
-        // Saving a link still works: the setting lands, the absent columns are skipped.
         store.save_started_link(child, caller).unwrap();
         assert_eq!(store.started_links().unwrap()[&child], caller);
         drop(store);
@@ -306,8 +288,6 @@ mod tests {
         assert_eq!(columns, 0, "existing databases are never altered");
     }
 
-    /// New installs persist app-CLI links as explicit columns, and the
-    /// sidebar metadata exposes all three topology maps.
     #[test]
     fn started_links_save_writes_explicit_topology_columns() {
         let store = Store::open_vibegrid(Path::new(":memory:")).unwrap();
@@ -340,8 +320,6 @@ mod tests {
         assert_eq!(metadata.parent_session_id[&child.id], caller.id);
     }
 
-    /// The hidden-launch listing exception follows explicit provenance too,
-    /// so native and web agree on which operator children stay visible.
     #[test]
     fn started_links_keep_hidden_explicit_launches_listed() {
         let store = Store::open_vibegrid(Path::new(":memory:")).unwrap();

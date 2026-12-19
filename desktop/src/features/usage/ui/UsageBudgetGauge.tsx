@@ -3,11 +3,6 @@ import type { CostSummary } from "../model/usageCost";
 import { formatBudgetUsd } from "../model/usageBudgetAlert";
 import { formatTokenCount } from "../model/usageAnalytics";
 
-/**
- * Month-to-date budget line. It replaces the separate budget banner: the
- * colour carries the same severity (accent → amber ≥80% → red ≥100%) and the
- * caption states the unpriced exclusion once.
- */
 export function UsageBudgetGauge({
   budget,
   summary,

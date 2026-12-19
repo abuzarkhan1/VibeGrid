@@ -12,18 +12,9 @@ type Props = {
   confirmLabel?: string;
   onDismiss: () => void;
   onConfirm?: () => void;
-  /**
-   * "sheet" is the quiet one-time notice (Modal's `sm`: 420px, 64px band).
-   * "feature" is the launch presentation (Modal's `md`: 512px, full-bleed
-   * illustration, its own close) that a release with new capabilities earns.
-   */
   presentation?: "sheet" | "feature";
 };
 
-/** One-time announcement sheet, sized and spaced after the reference design:
- * 420px panel, 20px body padding, 64px hero, 32px actions. The "feature"
- * presentation follows the launch variant: the wider 512px panel, full-bleed
- * hero with its own close button, centered pitch, capsule actions. */
 export function AnnouncementSheet({
   hero,
   title,

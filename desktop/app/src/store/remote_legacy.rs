@@ -1,5 +1,3 @@
-//! Read-only bindings for the original desktop's remote shell tabs. Original
-//! session IDs, metadata, block history, and WebKit preferences stay intact.
 use super::{desktop_session_handle, RemoteSession, Session, Store};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -220,8 +218,6 @@ impl Store {
         Ok(result)
     }
 
-    /// Record a deterministic legacy claim with the journal, so immutable old
-    /// WebKit entries cannot later be adopted by another newly blank tab.
     pub(super) fn claim_legacy_remote_commands(
         &self,
         remote: &RemoteSession,
@@ -304,8 +300,6 @@ impl Store {
             .map_err(|error| error.to_string())
     }
 
-    /// Execution directory for a pre-existing remote tab, qualified for the
-    /// host filesystem even when its old pending-worktree preference was raw.
     pub(crate) fn legacy_remote_worktree(&self, id: i64) -> Result<Option<String>, String> {
         let Some(remote) = self.legacy_remote_session(id)? else {
             return Ok(None);

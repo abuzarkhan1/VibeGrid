@@ -1,12 +1,3 @@
-//! In-memory per-work lock table for Design Canvas mutations.
-//!
-//! The SQLite connection already serializes writes, but this table gives each
-//! work its own FIFO lock so concurrent mutations for the same work queue up
-//! in arrival order while mutations for different works do not wait on each
-//! other before reaching the store. Locks are reference-counted and pruned as
-//! soon as no thread holds or waits on them, so the table stays bounded by the
-//! number of in-flight works.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -16,14 +7,10 @@ pub struct CanvasWorkLocks {
 }
 
 impl CanvasWorkLocks {
-    /// Runs `run` while holding the lock for `work_id`.
     pub fn with_work_lock<T>(&self, work_id: &str, run: impl FnOnce() -> T) -> T {
         self.with_work_locks(&[work_id], run)
     }
 
-    /// Runs `run` while holding the locks for every non-empty work id in
-    /// `work_ids`. Keys are acquired in sorted order so multi-work operations
-    /// (duplicate, asset copy) cannot deadlock against each other.
     pub fn with_work_locks<T>(&self, work_ids: &[&str], run: impl FnOnce() -> T) -> T {
         let mut keys: Vec<&str> = work_ids
             .iter()
@@ -48,7 +35,6 @@ impl CanvasWorkLocks {
                 .collect()
         };
 
-        // Acquire in sorted key order, then release in reverse order.
         let mut guards: Vec<MutexGuard<'_, ()>> = Vec::with_capacity(held.len());
         for lock in &held {
             guards.push(lock.lock().unwrap_or_else(|error| error.into_inner()));
@@ -72,8 +58,6 @@ impl CanvasWorkLocks {
     }
 }
 
-/// Drops entries that are neither held nor awaited by another thread. The map
-/// itself owns one reference, so `strong_count == 1` means the lock is idle.
 fn prune_unused(map: &mut HashMap<String, Arc<Mutex<()>>>) {
     map.retain(|_, lock| Arc::strong_count(lock) > 1);
 }
@@ -134,8 +118,6 @@ mod tests {
             }));
         }
         drop(done_tx);
-        // If the table serialized different works the barrier would never
-        // release and this receive would time out.
         let first = done_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         let second = done_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         assert_ne!(first, second);
@@ -175,8 +157,6 @@ mod tests {
         })
         .join();
         assert!(outcome.is_err());
-        // The lock is free: another thread acquires it immediately and the
-        // stale entry is pruned during acquisition.
         let done = Arc::new(AtomicUsize::new(0));
         let done_clone = Arc::clone(&done);
         table.with_work_lock("work-1", || {

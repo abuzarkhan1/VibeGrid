@@ -1,16 +1,3 @@
-// Env-gated end-to-end check for the Design Canvas agent bridge.
-//
-// It runs the real loopback MCP bridge (`vibegrid_app::canvas::bridge`), the
-// real tool gateway, the real stdio MCP server (`canvas_bridge_fixture
-// --mcp-stdio`) and the real CanvasPane editor in Chromium. The golden
-// sequence is driven over MCP JSON-RPC exactly as a provider would call it:
-// create frame -> insert card -> read tree -> restyle one layer (no revision)
-// -> read tree again with IDs/order/parents unchanged -> activity ends with
-// the turn.
-//
-// Skipped unless VIBEGRID_CANVAS_E2E=1. See CONTRIBUTING.md for how to run it
-// and how to point it at an isolated instance or a prebuilt fixture binary.
-
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -340,8 +327,6 @@ test.describe("Design Canvas agent bridge", () => {
     const cardId = (cardLine as string).trim().split(/\s+/)[0];
     expect(cardId).not.toBe(rootId);
 
-    // The real editor picked up the created frame through the work-changed
-    // refetch path and renders the imported card layer.
     await expect(
       page.locator(`[data-canvas-frame-view="${FRAME_ID}"]`),
     ).toBeVisible({ timeout: 15_000 });
@@ -407,8 +392,6 @@ test.describe("Design Canvas agent bridge", () => {
     expect(editActivity.workId).toBe(WORK_ID);
     expect(editActivity.frameIds).toEqual([FRAME_ID]);
 
-    // Ending the turn closes the capability: the fixture state reports the
-    // turn ended and further MCP calls are refused.
     activeHost.child.stdin.write("end\n");
     await expect
       .poll(async () => (await readState()).ended, { timeout: 10_000 })

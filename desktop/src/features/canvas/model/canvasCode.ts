@@ -1,7 +1,3 @@
-// React / Tailwind code export for Design Canvas frames and subtrees.
-// Mirrors `export_code` in desktop/app/src/canvas/code.rs so the clipboard
-// copy in the app matches what `canvas_read_code` returns from Rust.
-
 import { parseInlineStyle } from "./canvasGestures";
 import type { CanvasVariable, DesignFrame, DesignLayer } from "./types";
 
@@ -651,10 +647,6 @@ function writeNode(
   lines.push(`${indent}</${node.tag}>`);
 }
 
-/**
- * `:root { --name: value; }` block for work-level design tokens. Mirrors
- * `tokens_css` in desktop/app/src/canvas/code.rs. Empty when there are none.
- */
 export function tokensCss(variables: readonly CanvasVariable[]): string {
   if (variables.length === 0) return "";
   const lines = [":root {"];
@@ -688,12 +680,6 @@ function applyToken(value: string, tokens: ReadonlyMap<string, string>): string 
   return trimmed;
 }
 
-/**
- * Generates a React component for a frame (or a subtree rooted at `rootId`).
- * Declaration values matching a work variable become `var(--name)` and the
- * `:root` token block is documented above the component.
- * Throws when `rootId` does not exist in the frame.
- */
 export function exportCanvasCode(
   frame: DesignFrame,
   format: CanvasCodeFormat = "react_inline",
@@ -739,7 +725,6 @@ export function exportCanvasCode(
   return `${lines.join("\n")}\n`;
 }
 
-/** Normalizes the wire format names accepted by `canvas_read_code`. */
 export function normalizeCanvasCodeFormat(
   raw: string | null | undefined,
 ): CanvasCodeFormat | null {

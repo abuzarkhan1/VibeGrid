@@ -55,7 +55,6 @@ type InboxCommit = {
 
 type InboxThread = {
   comments: InboxComment[];
-  /** When present, commits interleave with comments in time order. */
   commits?: InboxCommit[];
   truncated: boolean;
 };
@@ -64,7 +63,6 @@ type ActivityEntry =
   | { kind: "comment"; at: number; comment: InboxComment }
   | { kind: "commit"; at: number; commit: InboxCommit };
 
-/** Comments and commits as one stream, oldest first. */
 export function activityTimeline(thread: InboxThread): ActivityEntry[] {
   return [
     ...thread.comments.map((comment): ActivityEntry => ({
@@ -84,7 +82,6 @@ type TimelineItem =
   | { kind: "comment"; comment: InboxComment }
   | { kind: "commits"; author: string; commits: InboxCommit[] };
 
-/** Back-to-back commits by one author read as a single push on the rail. */
 function timelineItems(entries: ActivityEntry[]): TimelineItem[] {
   const items: TimelineItem[] = [];
   for (const entry of entries) {
@@ -269,7 +266,6 @@ export function InboxCommentForm({
       await onSubmit(body);
       setDraft("");
     } catch {
-      // Parent keeps the error next to the button.
     }
   };
 
@@ -355,7 +351,6 @@ function InboxComment({
   cwd: string;
   provider: InboxProvider;
   nested?: boolean;
-  /** The rail already shows the avatar, and long bodies start clamped. */
   timeline?: boolean;
   replyMode?: "thread" | "parent";
   onReply?: (target: InboxReplyTarget) => void;
@@ -506,7 +501,6 @@ function InboxComment({
 
 const CLAMPED_BODY_PX = 180;
 
-/** Bot reviews and long write-ups start clamped so the timeline stays scannable. */
 function CollapsibleBody({ children }: { children: ReactNode }) {
   const inner = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -515,7 +509,6 @@ function CollapsibleBody({ children }: { children: ReactNode }) {
   useEffect(() => {
     const el = inner.current;
     if (!el) return;
-    // A little slack so a body barely over the limit just shows in full.
     const measure = () => setOverflows(el.scrollHeight > CLAMPED_BODY_PX + 48);
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -551,7 +544,6 @@ function CollapsibleBody({ children }: { children: ReactNode }) {
   );
 }
 
-/** Reviews without a note are events, not conversation. */
 function isReviewEvent(comment: InboxComment): boolean {
   return (
     comment.kind === "review" &&
@@ -560,10 +552,8 @@ function isReviewEvent(comment: InboxComment): boolean {
   );
 }
 
-/** The single space between any two rail stops: headings, commits, reviews, comments. */
 const TIMELINE_GAP = "pb-3";
 
-/** One stop on the activity rail: a node, and a line down to the next stop. */
 function TimelineStop({
   node,
   first,
@@ -574,7 +564,6 @@ function TimelineStop({
   node: ReactNode;
   first: boolean;
   last: boolean;
-  /** Centres the node on a comment card's header instead of a 20px row. */
   card?: boolean;
   children: ReactNode;
 }) {
@@ -590,10 +579,6 @@ function TimelineStop({
   );
 }
 
-/**
- * Rail column shared by every stop. The lead segment sets where the node sits,
- * so avatars, review icons and commit dots all land on their row's centre.
- */
 function TimelineRail({
   first,
   last,
@@ -749,7 +734,6 @@ function InboxCommitRun({
   );
 }
 
-/** "name action · time" on a 20px row, the height every rail row shares. */
 function TimelineEventLine({
   name,
   action,
@@ -782,7 +766,6 @@ function InboxCommitStop({
 }) {
   return (
     <li className="flex gap-3">
-      {/* The rail runs through commit dots, so a push reads as one stretch. */}
       <div aria-hidden className="flex w-5 shrink-0 flex-col items-center">
         <span className="h-1.5 w-px shrink-0 bg-content/10" />
         <span className="size-2 shrink-0 rounded-full border-[1.5px] border-content/35" />

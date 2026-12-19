@@ -1,5 +1,3 @@
-//! Native provider transports, ported from VibeGrid's TS adapters.
-//! Blocking work belongs to a worker; never call `run` from a render/input handler.
 use crate::agent::{AccessMode, Approval, Control, Decision, Settings, TurnMetrics};
 use crate::tool::{ToolCall, ToolState};
 use crate::{process, transcript::snapshot_remainder};
@@ -88,7 +86,6 @@ pub enum Event {
         id: String,
         error: String,
     },
-    /// A per-task stop the provider refused or could not receive.
     BackgroundTaskStopFailed {
         id: String,
         error: String,
@@ -100,7 +97,6 @@ pub enum Event {
         used: Option<u64>,
         window: Option<u64>,
     },
-    /// Prompt-cache accounting the provider attached to the completed request.
     Cache(crate::context::CacheObservation),
     Metrics(TurnMetrics),
     Approval(Approval),
@@ -112,11 +108,8 @@ pub enum Event {
     Reasoning(String),
     Tool(ToolCall),
     Status(String),
-    /// What the turn still waits on after the provider yielded; empty clears it.
     Background(Vec<BackgroundTask>),
     UsageLimited(crate::usage::Limit),
-    /// The provider's approaching-limit reading; None clears it. Pushed live
-    /// per frame, unlike the reached limit which flushes at turn end.
     UsageWarning(Option<crate::usage::Warning>),
     Interjection {
         text: String,
@@ -130,8 +123,6 @@ pub enum Event {
     Done,
 }
 
-/// Lifecycle of a background task. Lowercase serde, like `TurnState`; the
-/// web mirror is `BackgroundTaskStatus` in sessions/model/backgroundTasks.ts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BackgroundTaskStatus {
@@ -142,31 +133,20 @@ pub enum BackgroundTaskStatus {
     Stopped,
 }
 
-/// A command or subagent left running after the provider yielded its answer,
-/// or one that has since settled. Serialized camelCase to match the web
-/// `BackgroundTaskInfo` shape; the lifecycle fields default so records written
-/// before they existed still parse (as running).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
     pub id: String,
     pub description: String,
     pub agent: bool,
-    /// The shell command behind a backgrounded Bash call, when known.
     pub command: Option<String>,
-    /// Unix milliseconds.
     pub started_at: u64,
     #[serde(default)]
     pub status: BackgroundTaskStatus,
-    /// Unix milliseconds when the task settled; None while running.
     #[serde(default)]
     pub completed_at: Option<u64>,
-    /// The process exit code, when the provider reported one.
     #[serde(default)]
     pub exit_code: Option<i64>,
-    /// The last line the task said, when the provider reported one: a
-    /// failure's reason or a finished run's closing line. Absent when the
-    /// provider said nothing, matching the web shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_tail: Option<String>,
 }
@@ -180,9 +160,9 @@ fn codex_error(error: &Value, fallback: &str) -> String {
     }
 }
 
-/// GUI apps may not inherit the login shell PATH. Try the same common user and
-/// system install locations as harness.rs, plus Claude's versioned native install.
-/// An explicit override wins and errors at launch rather than silently falling back.
+// EXTERNAL(macOS / Linux GUI): GUI applications may not inherit the user's login shell PATH, so
+// binary discovery must probe standard user/system install paths and Claude's versioned native
+// install.
 pub fn resolve(kind: Kind) -> Option<PathBuf> {
     if let Some(path) = crate::cli::configured(kind) {
         return Some(path);
@@ -234,7 +214,6 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
             candidates.extend(versions.into_iter().rev());
         }
         if kind == Kind::Antigravity {
-            // The pre-`agy acp` standalone server, kept as a last resort.
             legacy.push(home.join(".local/bin/agy_acp_server.par"));
             legacy.push(home.join(".local/share/agy-acp/agy_acp_server.par"));
         }
@@ -299,7 +278,6 @@ fn write_json(out: &mut impl Write, value: Value) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// State machine is deliberately testable without spawning a provider.
 struct Protocol {
     initialized: bool,
     compact: bool,
@@ -322,7 +300,6 @@ struct Protocol {
     tools: HashMap<String, ToolCall>,
     active_compaction: Option<String>,
     activities: tasks::Activities,
-    /// Streaming tool id and its partial input JSON, by content block index.
     claude_tools: HashMap<u64, (String, String)>,
     text_key: Option<String>,
     approvals: HashMap<String, (Value, String, Value)>,
@@ -337,7 +314,6 @@ struct Protocol {
     visible_question: Option<String>,
     async_question_items: std::collections::HashSet<String>,
     async_answers: HashMap<String, (Value, String, Value, crate::agent::Question)>,
-    /// control_request ids sent for a per-task stop, with the task they name.
     pending_stops: HashMap<String, String>,
 }
 impl Protocol {
@@ -400,12 +376,8 @@ impl Protocol {
         }
         events.push(Event::Text(text));
     }
-    /// The service tier this Codex turn should carry, plus whether Standard
-    /// must be sent explicitly. Applies VibeGrid's rules against the account's
-    /// cached catalog (never blocks a turn on discovery): an unsupported
-    /// ultrafast downgrades to Standard, and an inherited ultrafast resets to
-    /// Standard when the turn switches models. A reset that stayed omitted
-    /// would let a resumed thread keep Ultrafast.
+    // EXTERNAL(Codex CLI): In Codex, omitting `serviceTier` on a resumed thread lets it keep
+    // `Ultrafast`, so resetting to Standard requires sending it explicitly.
     fn codex_turn_tier(&self) -> (Option<String>, bool) {
         let requested = self.request.settings.service_tier.as_deref();
         let Some(model_id) = self.request.model.as_deref() else {
@@ -414,12 +386,8 @@ impl Protocol {
         let Some(tiers) =
             crate::catalog::cached_tiers(Kind::Codex, &self.request.settings.account, model_id)
         else {
-            // Catalog unknown: pass the request through unvalidated.
             return (requested.map(str::to_owned), false);
         };
-        // The latest recorded turn's model is the one these settings were
-        // chosen for; a different request model means the tier is inherited.
-        // An explicit serviceTier control entry is the user's own pick.
         let previous_model = self
             .request
             .settings
@@ -441,7 +409,8 @@ impl Protocol {
     }
     fn frame(&mut self, v: Value, stdin: &mut impl Write) -> Result<Vec<Event>, String> {
         if self.request.kind == Kind::Codex {
-            // Codex requests its clock before thread/start may have replied.
+            // EXTERNAL(Codex CLI): Codex can send a `currentTime/read` request before
+            // `thread/start` replies, so server requests must be handled during initialization.
             if v["method"] == "currentTime/read" && v.get("id").is_some() {
                 write_json(
                     stdin,
@@ -495,8 +464,6 @@ impl Protocol {
                 }
                 return Ok(events);
             }
-            // A refused stop names the task it could not stop; the row keeps
-            // running, so the reader is told why instead of guessing.
             if v["type"] == "control_response" && v["response"]["subtype"] == "error" {
                 let refused = v["response"]["request_id"]
                     .as_str()
@@ -652,8 +619,6 @@ impl Protocol {
                         }
                         let method = if let Some(id) = &self.request.provider_id {
                             params["threadId"] = id.clone().into();
-                            // The app already owns its transcript. Resume the
-                            // provider context without serializing its history.
                             params["excludeTurns"] = true.into();
                             "thread/resume"
                         } else {
@@ -799,8 +764,8 @@ impl Protocol {
                                 || v["method"] == "turn/aborted";
                         for item in p["turn"]["items"].as_array().into_iter().flatten() {
                             if interrupted && item["type"] == "contextCompaction" {
-                                // An aborted turn can include its unfinished
-                                // compaction item in the final snapshot.
+                                // EXTERNAL(Codex CLI): Codex can include an unfinished
+                                // compaction item in the final snapshot of an aborted turn.
                                 continue;
                             }
                             self.codex_tool(item, true, &mut events);
@@ -856,7 +821,6 @@ impl Protocol {
                         )?;
                     }
                     method if v.get("id").is_some() && !method.is_empty() => {
-                        // No approval UX in this gate: resolve every server request promptly.
                         write_json(
                             stdin,
                             json!({"id":v["id"],"error":{"code":-32601,"message":format!("Unsupported method: {method}")}}),
@@ -879,8 +843,6 @@ impl Protocol {
                     "rate_limit_event" if v["parent_tool_use_id"].is_null() => {
                         self.claude_usage_limit =
                             crate::usage::Limit::from_claude_info(&v["rate_limit_info"]);
-                        // Live, not at turn end: the warning changes while the
-                        // turn keeps working, and a refused window clears it.
                         events.push(Event::UsageWarning(if self.claude_usage_limit.is_some() {
                             None
                         } else {
@@ -912,8 +874,6 @@ impl Protocol {
                         if e["type"] == "content_block_delta"
                             && e["delta"]["type"] == "input_json_delta"
                         {
-                            // Like the desktop adapter, keep the last input that
-                            // parses; a half-streamed object is not shown.
                             if let Some((id, partial)) =
                                 self.claude_tools.get_mut(&e["index"].as_u64().unwrap_or(0))
                             {
@@ -982,7 +942,6 @@ impl Protocol {
                     "user" => {
                         for block in v["message"]["content"].as_array().into_iter().flatten() {
                             if block["type"] == "tool_result" {
-                                // A background Agent's launch receipt is not its final report.
                                 if block["is_error"] != true
                                     && block["tool_use_id"].as_str().is_some_and(|id| {
                                         self.activities.background_calls.contains(id)
@@ -1066,7 +1025,9 @@ impl Protocol {
                                 .unwrap_or_else(|| v["errors"].to_string());
                             return Err(self.claude_error(&error, &v));
                         }
-                        // Some versions omit partial/assistant frames in simple turns.
+                        // EXTERNAL(Claude CLI): Some Claude CLI versions omit streaming
+                        // partial/assistant frames on simple turns, requiring fallback text
+                        // emission from the final result.
                         if !self.begun {
                             self.text(
                                 &self.claude_message.to_string(),
@@ -1204,8 +1165,6 @@ impl Protocol {
         }));
         Ok(())
     }
-    /// Ask the provider to stop one background task. Only Claude answers this
-    /// one-at-a-time request; the other harnesses stop by ending the turn.
     fn stop_background_task(
         &mut self,
         task_id: &str,
@@ -1352,8 +1311,6 @@ impl Protocol {
                 .unwrap_or_default()
             });
         if name == "commandExecution" {
-            // Keep argv and parsed provider metadata intact. Presentation unwraps
-            // recognized launchers without changing the recorded execution.
             let previous = serde_json::from_str::<Value>(&previous_input).ok();
             let mut input = previous
                 .filter(Value::is_object)
@@ -1417,8 +1374,6 @@ impl Protocol {
     }
 }
 
-/// Stream at bounded memory cost. `emit` implements backpressure and must observe
-/// cancellation while waiting for the viewport. Errors are returned after reaping.
 pub fn run(
     request: Request,
     cancel: Arc<AtomicBool>,
@@ -1435,12 +1390,8 @@ pub fn run_with_controls(
     run_process(request, cancel, controls, false, emit).map(|_| ())
 }
 
-/// A bounded, separate conversation for titles and other background text work.
-/// Never resume the user's conversation or inherit its app capabilities/tools.
 pub fn run_text(mut request: Request, cancel: Arc<AtomicBool>) -> Result<String, String> {
     request.provider_id = None;
-    // An explicit text-job effort stands; Codex keeps its low default for titles
-    // and naming, which never set one.
     let effort = request
         .settings
         .effort
@@ -1513,8 +1464,6 @@ fn run_process(
     run_operation(request, cancel, controls, probe, false, false, emit)
 }
 
-/// Claude Code reads its artifacts opt-in once, at launch. Turning it off
-/// also strips a value inherited from the shell that started VibeGrid.
 pub fn with_claude_artifact_opt_in(
     command: &mut Command,
     enabled: bool,
@@ -1527,8 +1476,6 @@ pub fn with_claude_artifact_opt_in(
     }
 }
 
-/// Claude reads extra project folders through `--add-dir` flags. Codex grants
-/// them as writable roots in its sandbox policy instead.
 fn claude_folder_args(folders: &[String]) -> Vec<String> {
     crate::project_folders::additional_folder_args("claude", folders)
 }
@@ -1730,7 +1677,6 @@ fn run_operation(
             if request.kind == Kind::Antigravity
                 && request.binary.to_string_lossy().ends_with(".par")
             {
-                // The legacy .par locates sibling resources beside itself.
                 request.binary.parent().unwrap_or(&request.cwd)
             } else {
                 &request.cwd
@@ -1755,8 +1701,6 @@ fn run_operation(
         (cached.wire, protocol, true)
     } else {
         if eligible {
-            // A new process supersedes older warm launch configurations and
-            // any cancelled process still draining for this provider binding.
             parked::discard_session(&request);
         }
         (
@@ -1834,8 +1778,6 @@ fn run_operation(
                                     Err(error) => pending.push(Event::FollowUpFailed { id, error }),
                                 }
                             }
-                            // A stop names its task here, not a question, so it
-                            // never goes through the approval responder.
                             Decision::StopTask(task) => {
                                 if let Err(error) = protocol.stop_background_task(&task, &mut stdin)
                                 {
@@ -1876,7 +1818,8 @@ fn run_operation(
                 Ok(Ok(line)) => {
                     let value: Value = match serde_json::from_slice(&line) {
                         Ok(value) => value,
-                        // Some CLIs print startup banners before their NDJSON stream.
+                        // EXTERNAL(Provider CLIs): Some provider CLIs print non-JSON startup
+                        // banners to stdout before starting their NDJSON stream.
                         Err(_)
                             if line
                                 .iter()
@@ -1997,8 +1940,6 @@ fn run_operation(
                 pending_bytes = 0;
                 last_emit = Instant::now();
             }
-            // A visual publication may arrive while the provider is waiting
-            // for its tool result and therefore emits no stream events.
             if crate::visual_bridge::configured(&protocol.request.settings.environment)
                 || crate::canvas::bridge::configured(&protocol.request.settings.environment)
             {
@@ -2029,8 +1970,6 @@ fn run_operation(
             }
         }
     })();
-    // Cancellation can arrive while publishing an event batch. Its callback
-    // then returns Stopped before the next receive-loop iteration can interrupt.
     if cancel.load(Ordering::Relaxed) && protocol.interrupt_id.is_none() {
         let _ = protocol.interrupt(&mut wire.stdin);
     }
@@ -2096,7 +2035,6 @@ mod tests {
             .iter()
             .map(|(id, name)| (id.to_string(), name.to_string()))
             .collect();
-        // Push through the public cache path used by discovery.
         crate::catalog::cache_test_entry(Kind::Codex, account, vec![model]);
     }
     #[test]
@@ -2115,13 +2053,9 @@ mod tests {
         };
         p.request.model = Some("gpt-sol".into());
         p.request.settings.service_tier = Some("ultrafast".into());
-        // Supported explicit pick passes through.
         assert_eq!(p.codex_turn_tier(), (Some("ultrafast".into()), false));
-        // Unsupported model downgrades to an explicit Standard.
         p.request.model = Some("gpt-plain".into());
         assert_eq!(p.codex_turn_tier(), (Some("default".into()), true));
-        // An inherited ultrafast resets on a model switch even when the new
-        // model also advertises the tier (last turn ran gpt-plain).
         p.request.model = Some("gpt-sol".into());
         p.request.settings.turns.insert(
             1,
@@ -2131,18 +2065,15 @@ mod tests {
             },
         );
         assert_eq!(p.codex_turn_tier(), (Some("default".into()), true));
-        // An explicit serviceTier control entry is the user's own pick: kept.
         p.request
             .settings
             .model_settings
             .insert("serviceTier".into(), "ultrafast".into());
         assert_eq!(p.codex_turn_tier(), (Some("ultrafast".into()), false));
-        // Standard stays omitted when nothing needs resetting.
         p.request.settings.service_tier = Some("default".into());
         p.request.settings.model_settings.clear();
         p.request.settings.turns.clear();
         assert_eq!(p.codex_turn_tier(), (Some("default".into()), false));
-        // Unknown catalog: pass through without validation.
         p.request.model = Some("gpt-unknown".into());
         p.request.settings.service_tier = Some("ultrafast".into());
         assert_eq!(p.codex_turn_tier(), (Some("ultrafast".into()), false));
@@ -2392,8 +2323,6 @@ mod tests {
             Some("b1")
         );
 
-        // A successful acknowledgement clears the pending stop, and settles
-        // nothing on its own: the task's own patch ends the row.
         let events = claude
             .frame(
                 json!({"type":"control_response","response":{"subtype":"success","request_id":id}}),
@@ -2403,8 +2332,6 @@ mod tests {
         assert!(events.is_empty(), "{events:?}");
         assert!(claude.pending_stops.is_empty());
 
-        // Codex has no one-at-a-time stop: it says so instead of writing a
-        // request the harness would ignore.
         let mut codex = protocol(Kind::Codex);
         let mut codex_out = Vec::new();
         let error = codex
@@ -2651,8 +2578,6 @@ mod process_tests {
             let cancel = Arc::new(AtomicBool::new(false));
             let stop = cancel.clone();
             let timer = thread::spawn(move || {
-                // Wait until the descendant exists, then measure cancellation
-                // independently of provider startup and test-runner load.
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while !ready.exists() && Instant::now() < deadline {
                     thread::sleep(Duration::from_millis(5));
@@ -2674,7 +2599,6 @@ mod process_tests {
     }
     #[test]
     fn crash_preserves_coalesced_partial_text() {
-        // Read initialization before exiting so startup cannot race a closed stdin.
         let (_tmp, request) = fixture(
             "#!/bin/sh\nIFS= read -r init\nprintf '%s\\n' '{\"method\":\"item/agentMessage/delta\",\"params\":{\"itemId\":\"a\",\"delta\":\"partial\"}}'\n",
         );
@@ -2745,7 +2669,6 @@ for line in sys.stdin:
 
     #[test]
     fn malformed_provider_json_fails() {
-        // Exercise JSON parsing after startup, rather than a broken initialization pipe.
         let (_tmp, request) = fixture("#!/bin/sh\nIFS= read -r init\nprintf '{invalid json\\n'\n");
         let error = run(request, Arc::new(AtomicBool::new(false)), |_| Ok(())).unwrap_err();
         assert!(error.starts_with("Invalid provider JSON:"), "{error}");

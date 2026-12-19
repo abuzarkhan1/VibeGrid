@@ -59,11 +59,8 @@ const TerminalView = lazySurface(async () => {
 type Props = {
   pane: EditorPane;
   focused: boolean;
-  /** The containing workspace tab can stay mounted while hidden. */
   visible?: boolean;
-  /** The title bar already names a standalone file, so avoid repeating it. */
   showTabs?: boolean;
-  /** Shows the tabs but holds off mounting the files, as a pane slides in. */
   deferBody?: boolean;
   dirtyFileIds: Set<string>;
   fileErrorCounts: Map<string, number>;
@@ -86,11 +83,8 @@ type Props = {
   editorNavigation?: EditorNavigationTarget | null;
   onPaneDragStart?: (event: ReactPointerEvent<HTMLElement>) => void;
   onTerminalMetaChange?: (fileId: string, patch: TerminalMetaPatch) => void;
-  /** Initial command for a terminal, typed once its shell accepts input. */
   terminalInitialInput?: (fileId: string) => string | undefined;
-  /** A terminal spawned (and any initial input was accepted) or failed to. */
   onTerminalStart?: (fileId: string, outcome: "ready" | "failed") => void;
-  /** A terminal file's PTY exited with this code. */
   onTerminalExit?: (fileId: string, code: number | null) => void;
 };
 
@@ -147,8 +141,6 @@ function FilePaneComponent({
       ) : null}
       <div data-pane-body="" className="relative min-h-0 flex-1">
         {(deferBody ? [] : pane.files).map((file) => {
-          // Keep review state alive just like an editor; visibility suspends
-          // its rendering and background work until the tab is active again.
           const active = visible && file.id === pane.activeFileId;
           const unifiedReview =
             isChangesTab(file) ||
@@ -304,7 +296,6 @@ export const FilePane = memo(FilePaneComponent, (previous, next) => {
   }
 
   for (const file of next.pane.files) {
-    // Plans, agent and subagent tabs all read a live session object from this pane.
     const sessionId =
       file.plan?.sessionId ??
       file.agent?.sessionId ??

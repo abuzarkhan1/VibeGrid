@@ -64,7 +64,6 @@ function parseRgbChannels(value: string): RgbChannels | null {
   return null;
 }
 
-/** Active accent as 0..255 channels; null when no accent can be resolved. */
 function accentChannels(): RgbChannels | null {
   if (typeof document === "undefined" || !document.body) return null;
   const probe = document.createElement("span");
@@ -76,7 +75,6 @@ function accentChannels(): RgbChannels | null {
   return parseRgbChannels(computed);
 }
 
-/** Blends an "r,g,b" ice tone toward the accent while keeping it recognisably icy. */
 function tintIce(base: string, accent: RgbChannels | null, amount: number): string {
   const baseParts = base.split(",").map(Number);
   if (
@@ -159,7 +157,7 @@ function paintSnowRidge(
     const leftEnv = smoothstep(0, endFade, x);
     const rightEnv = smoothstep(0, endFade, width - x);
     const env = Math.min(leftEnv, rightEnv);
-    const n = (ridgeNoise(x) + 1) * 0.5; // [0..1]
+    const n = (ridgeNoise(x) + 1) * 0.5;
     const thickness = (2.1 + n * 4.2) * env;
     points.push({ x, y: baseline - thickness });
   }
@@ -199,7 +197,6 @@ function paintSnowRidge(
   ctx.fill();
   ctx.restore();
 
-  // Crisp top snow highlight
   ctx.beginPath();
   for (let i = 0; i < points.length; i++) {
     const pt = points[i];
@@ -212,7 +209,6 @@ function paintSnowRidge(
   ctx.lineWidth = 0.85;
   ctx.stroke();
 
-  // Subtle underside contact seam
   ctx.beginPath();
   ctx.moveTo(4, baseline);
   ctx.lineTo(width - 4, baseline);
@@ -294,8 +290,6 @@ function paintCornerFrost(
   const cornerR = Math.min(Math.max(0, radius), width / 2, height / 2);
   const rand = mulberry32(20261210);
   const accent = accentChannels();
-  // Icy base tones lean subtly toward the active accent so the frost sits in
-  // the same colour family as the rest of the themed UI.
   const rgb = tintIce(light ? "118,166,228" : "216,233,255", accent, 0.34);
   const mistRgb = tintIce(light ? "135,180,238" : "196,220,252", accent, 0.4);
 
@@ -306,7 +300,6 @@ function paintCornerFrost(
   traceRoundedRect(ctx, 0, 0, width, height, cornerR);
   ctx.clip();
 
-  // 1. Soft icy corner mist blooms (asymmetric: broader right, tighter bottom-left)
   const rightCenterX = width - rightReach * 0.04;
   const rightCenterY = height * 0.46;
   const rightMist = ctx.createRadialGradient(
@@ -351,7 +344,6 @@ function paintCornerFrost(
     return Math.max(wR, wL);
   };
 
-  // 2. Fine stippled ice dust concentrated near the edges
   const rightDustCount = Math.round(620 + rightReach * 1.1);
   for (let i = 0; i < rightDustCount; i++) {
     const u = Math.pow(rand(), 1.9);
@@ -378,7 +370,6 @@ function paintCornerFrost(
     ctx.fillRect(x, y, size, size);
   }
 
-  // 3. Sharp dendritic / needle-like ice crystal scratches radiating inward
   ctx.lineCap = "round";
   const rightNeedleCount = 96;
   for (let i = 0; i < rightNeedleCount; i++) {
@@ -388,31 +379,26 @@ function paintCornerFrost(
     let baseAngle: number;
 
     if (edgePick < 0.24 && cornerR > 4) {
-      // Top-right rounded arc
       const theta = -Math.PI * 0.5 + rand() * (Math.PI * 0.5);
       x0 = width - cornerR + Math.cos(theta) * cornerR;
       y0 = cornerR + Math.sin(theta) * cornerR;
       baseAngle = theta + Math.PI + (rand() - 0.5) * 0.7;
     } else if (edgePick < 0.44 && cornerR > 4) {
-      // Bottom-right rounded arc
       const theta = rand() * (Math.PI * 0.5);
       x0 = width - cornerR + Math.cos(theta) * cornerR;
       y0 = height - cornerR + Math.sin(theta) * cornerR;
       baseAngle = theta + Math.PI + (rand() - 0.5) * 0.7;
     } else if (edgePick < 0.62) {
-      // Right vertical edge
       x0 = width - rand() * 3;
       y0 = cornerR + rand() * Math.max(4, height - cornerR * 2);
       const centerBias = (height * 0.5 - y0) / (height * 0.5);
       baseAngle = Math.PI + centerBias * 0.4 + (rand() - 0.5) * 1.05;
     } else if (edgePick < 0.82) {
-      // Top-right horizontal edge radiating down-left
       const t = Math.pow(rand(), 1.4);
       x0 = width - cornerR - t * Math.max(10, rightReach * 0.85 - cornerR);
       y0 = rand() * 3;
       baseAngle = Math.PI * 0.65 + (rand() - 0.5) * 0.85;
     } else {
-      // Bottom-right horizontal edge radiating up-left
       const t = Math.pow(rand(), 1.4);
       x0 = width - cornerR - t * Math.max(10, rightReach * 0.75 - cornerR);
       y0 = height - rand() * 3;
@@ -425,7 +411,6 @@ function paintCornerFrost(
     const alpha = (0.11 + rand() * 0.23) * (0.4 + weight * 0.6);
     drawCrystalNeedle(ctx, x0, y0, baseAngle, len, lw, alpha, rgb);
 
-    // Occasional fern-frost offshoot branch
     if (rand() < 0.45 && len > 24) {
       const branchT = 0.25 + rand() * 0.45;
       const bx = x0 + Math.cos(baseAngle) * len * branchT;
@@ -445,7 +430,6 @@ function paintCornerFrost(
     }
   }
 
-  // Long diagonal crisscrossing rime scratches in top-right / right corner
   for (let i = 0; i < 14; i++) {
     const x0 = width - rand() * rightReach * 0.52;
     const y0 = rand() < 0.65 ? rand() * (height * 0.35) : height - rand() * 14;
@@ -457,7 +441,6 @@ function paintCornerFrost(
     drawCrystalNeedle(ctx, x0, y0, angle, len, 0.42, 0.1 + rand() * 0.1, rgb);
   }
 
-  // Bottom-left corner needles (including curved corner arc)
   const leftNeedleCount = 32;
   for (let i = 0; i < leftNeedleCount; i++) {
     const pick = rand();
@@ -484,7 +467,6 @@ function paintCornerFrost(
     drawCrystalNeedle(ctx, x0, y0, baseAngle, len, 0.42 + rand() * 0.38, alpha, rgb);
   }
 
-  // 4. Subtle icy inner rim highlight curving cleanly along frosted corners
   traceRoundedRect(ctx, 0.5, 0.5, width - 1, height - 1, Math.max(0, cornerR - 0.5));
   const rightRim = ctx.createRadialGradient(
     width,
@@ -764,10 +746,6 @@ function createAmbientFlakes(width: number, height: number): Snowflake[] {
   return flakes;
 }
 
-/**
- * Feather-light atmospheric winter drift across the upper empty-session pane so
- * the composer's snow crown connects naturally to the full window canvas.
- */
 export function LandingWinterAtmosphere() {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);

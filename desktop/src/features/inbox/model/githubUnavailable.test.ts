@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { githubFixFor } from "./githubUnavailable";
 
-// These are the sentences `app/src/github_failure.rs` produces.
 const NOT_INSTALLED =
   "GitHub CLI (`gh`) is not installed. Install it with `brew install gh` (or your package manager), then try again.";
 const NOT_AUTHENTICATED =
@@ -29,10 +28,7 @@ describe("what to do about a GitHub CLI failure", () => {
   });
 
   it("leaves an unrecognised failure to speak for itself", () => {
-    // A newer `gh` must not be turned into a generic message.
     expect(githubFixFor("fatal: could not read Username for 'https://github.com'")).toBeNull();
-    // A repository problem is not a CLI problem, even though its message names
-    // `gh auth login` as one of the two things to check.
     expect(
       githubFixFor(
         "That pull request or repository was not found. Check the number, or run `gh auth login` if it may be private.",

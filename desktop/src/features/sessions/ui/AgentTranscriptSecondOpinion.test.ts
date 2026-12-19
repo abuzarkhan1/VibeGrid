@@ -3,8 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
 
-// Only "claude" is an installed/available harness in this test, the same
-// shape as a user who only enabled one harness in Settings.
 vi.mock("../../../integrations/harness/core/availability", () => ({
   getHarnessAvailabilitySnapshot: () => 0,
   hasProbedHarnessAvailability: () => true,
@@ -33,7 +31,6 @@ describe("second opinion with only one harness installed", () => {
       }),
     );
 
-    // The button stays enabled when the same harness has another model.
     expect(markup).toContain('aria-label="Second opinion"');
     expect(markup).not.toContain(
       'aria-label="No different model available for a second opinion"',

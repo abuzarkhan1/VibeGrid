@@ -1,6 +1,3 @@
-//! Private-file reads and writes for the vault directory: symlinks refused,
-//! modes forced, bytes flushed before an atomic rename.
-
 use std::io::{Read, Write};
 use std::path::Path;
 use zeroize::Zeroizing;

@@ -169,7 +169,6 @@ export function FileEditor({
   } | null>(null);
   const markdown = isMarkdownPath(path);
   const svg = isSvgPath(path);
-  // Diff tabs open as source: the git gutter only renders in the editor.
   const [mode, setMode] = useMarkdownMode(
     showDiff ? `review:${path}` : path,
     showDiff ? "source" : loadFileViewMode(),
@@ -197,9 +196,9 @@ export function FileEditor({
 
   const applyDiskContent = useCallback(
     (raw: string) => {
-      // CodeMirror documents are LF-only; keep the editor in that convention
-      // and restore the file's own line endings on save. Feeding CRLF text
-      // into the LF document doubles every line (see editorDoc.ts).
+      // EXTERNAL(CodeMirror): CodeMirror documents use LF-only line endings; feeding CRLF text
+      // directly into an LF document doubles every line, requiring LF normalization on load and
+      // restoration on save.
       eolRef.current = detectLineEnding(raw);
       diskContentByPathRef.current.set(path, raw);
       const content = normalizeLineBreaks(raw);
@@ -288,7 +287,8 @@ export function FileEditor({
       void (async () => {
         const { files } = await gitDiffFiles(cwd);
         const file = files.find((entry) => entry.relative === relative);
-        // Normalized equality alone cannot distinguish autocrlf from a real change.
+        // EXTERNAL(Git): Git core.autocrlf can make normalized string equality differ from
+        // Git's own dirty-state assessment, requiring a Git diff check.
         const kind = file?.staged && !file.unstaged ? "staged" : "unstaged";
         const diff = await gitFileDiff(cwd, relative, kind);
         if (cancelled || request !== generation) return;
@@ -415,7 +415,6 @@ export function FileEditor({
         throw new Error("Only unstaged changes can be staged");
       }
       try {
-        // Keep the index convention outside the selected text hunk.
         await gitStageContents(
           cwd,
           relative,
@@ -474,8 +473,6 @@ export function FileEditor({
     },
     [cwd, onOpenFile, path],
   );
-  // Language-service targets share the debugger's reveal registry, so a file
-  // that is still opening receives the jump when its editor mounts.
   const navigateToLocation = useCallback(
     (target: string, line: number, column: number) => {
       if (target !== path) onOpenFile?.(target);
@@ -804,7 +801,6 @@ export function CodeMirrorEditor({
   onDocChangeRef.current = onDocChange;
   valueRef.current = value;
   gitOriginalRef.current = gitOriginal;
-  // Diff tabs annotate history, not current work; leave type checking off.
   const typeScript = !showDiff && isTypeScriptPath(path);
 
   const syncChunkNav = useCallback((view: EditorView, fromScroll = true) => {
@@ -876,8 +872,6 @@ export function CodeMirrorEditor({
     onDirtyChangeRef.current(nextDirty);
   };
 
-  // The nearest tsconfig supplies compiler options; without one the editor
-  // defaults apply. The worker rebuilds only when the config actually changes.
   useEffect(() => {
     if (!typeScript) return;
     const client = sharedTsLanguageClient();
@@ -988,8 +982,6 @@ export function CodeMirrorEditor({
       extensions: [
         minimalSetup,
         showDiff ? editorGitConfig.of(editorGit(gitOptions)) : [],
-        // Diff tabs put the fold arrows first so each line number sits right
-        // beside its +/- glyph.
         showDiff
           ? [foldGutter(), numbers]
           : [editorDebug({ onToggleBreakpoint: (line) => debugToggleRef.current?.(line) }), numbers, foldGutter()],
@@ -1058,7 +1050,6 @@ export function CodeMirrorEditor({
           if (!update.docChanged) return;
           onDocChangeRef.current?.(update.state.doc.toString());
           tsClient?.update(path, update.state.doc.toString());
-          // A shifted line makes the open attribution stale.
           setBlameTarget((current) => (current ? null : current));
           if (update.transactions.some((tr) => tr.annotation(diskReload))) {
             return;
@@ -1083,8 +1074,6 @@ export function CodeMirrorEditor({
     savedDocumentRef.current = view.state.doc;
     dirtyRef.current = false;
     viewRef.current = view;
-    // Rename and quick fixes may touch any open document; each editor applies
-    // its own slice so every change lands in the right undo history.
     const releaseEdits = tsClient
       ? registerEditorEdits(path, (edits) => {
           const changes = [...edits]
@@ -1140,8 +1129,6 @@ export function CodeMirrorEditor({
       saveRef.current(),
     );
     const release = registerActiveEditor(context);
-    // Two panes can both be active tabs; focus decides which one the palette
-    // commands run in. Blur is ignored so opening the palette keeps it.
     const promote = () => focusActiveEditor(context);
     view.dom.addEventListener("focusin", promote);
     return () => {
@@ -1158,8 +1145,6 @@ export function CodeMirrorEditor({
     });
   }, [colorScheme]);
 
-  // The debug gutter and paused-line highlight mirror the debug store; the
-  // update helpers compare first, so frequent store polls stay cheap.
   useEffect(() => {
     const view = viewRef.current;
     if (!view || showDiff || !debug) return;
@@ -1167,8 +1152,6 @@ export function CodeMirrorEditor({
     updateEditorPausedLine(view, debug.pausedLine);
   });
 
-  // Debugger stack frames (and other reveal requests) jump this editor to a
-  // line; the registry holds requests for files that are still opening.
   useEffect(() => {
     if (showDiff) return;
     return registerEditorReveal(path, (line, column) => {
@@ -1242,8 +1225,6 @@ export function CodeMirrorEditor({
     const run = () => {
       if (cancelled || pendingNavigationRef.current !== pending) return;
       revealNavigation(view, pending);
-      // Retry a clamped location only while its line has not arrived and
-      // the user has not moved the caret, edited the file, or left the editor.
       if (pending.line <= view.state.doc.lines) {
         pendingNavigationRef.current = null;
       }
@@ -1571,12 +1552,8 @@ function mergeLineRanges(ranges: LineRange[]): LineRange[] {
   return merged;
 }
 
-/**
- * SVG is text, so it stays editable in CodeMirror and renders through an
- * `<img>` rather than inline. In that context the webview runs no script and
- * fetches no external reference the document asks for, which is what makes it
- * safe to preview a file the agent may have just written.
- */
+// EXTERNAL(WebView): Rendering SVG via an <img> element rather than inline prevents the webview
+// from executing scripts or fetching external references inside untrusted SVG files.
 function SvgPreview({ source }: { source: string }) {
   const [url, setUrl] = useState<string | null>(null);
 

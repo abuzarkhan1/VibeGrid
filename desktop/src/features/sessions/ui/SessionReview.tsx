@@ -59,8 +59,6 @@ export function SessionReview({
     if (files.length <= 3) setExpanded(false);
   }, [files.length]);
 
-  // The card represents the result of a turn. Keep it out of the live turn,
-  // then refresh and reveal it once the turn has settled.
   if (busy) return null;
   if (error) {
     return (
@@ -214,7 +212,6 @@ export function SessionReview({
   );
 }
 
-/** Cached changes shared by the transcript card and compact review button. */
 function useSessionReviewFiles(
   sessionId: string,
   cwd: string,
@@ -267,10 +264,6 @@ export type SessionChangeTotals = {
   deletions: number;
 };
 
-/**
- * A session's recorded changes as one summary. A running turn keeps the
- * last settled summary, so the count does not drop out and back each turn.
- */
 export function useSessionChangeTotals(
   sessionId: string,
   cwd: string,

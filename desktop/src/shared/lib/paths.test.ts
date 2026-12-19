@@ -143,9 +143,6 @@ describe("workspace file references", () => {
   });
 
   it("recognises a Windows home directory regardless of the Users segment's case", () => {
-    // A cwd like "C:/users/dev/project" (lowercase "users") is just as valid
-    // a Windows home shape as "C:/Users/dev/project" - the OS itself is not
-    // case-sensitive here, so cwd-based inference should not be either.
     expect(
       resolveWorkspacePath("~/notes.md", "c:/users/dev/project"),
     ).toBe("c:/users/dev/notes.md");
@@ -166,8 +163,6 @@ describe("workspace file references", () => {
       expect(
         resolveWorkspacePath("~/.codex/skills/zuse/SKILL.md", "/data/project"),
       ).toBe("/opt/ci-runner-home/.codex/skills/zuse/SKILL.md");
-      // Wins even when cwd itself would resolve to a different home - it is
-      // the real OS home directory, not a guess.
       expect(
         resolveWorkspacePath("~/notes.md", "/Users/dev/project"),
       ).toBe("/opt/ci-runner-home/notes.md");

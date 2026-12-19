@@ -1,0 +1,46 @@
+import { formatShortcutKeys } from "../../../shared/ui/formatShortcutKeys";
+import type { CanvasShortcutDef } from "../model/canvasShortcuts";
+
+export type CanvasShortcutGroupView = {
+  group: string;
+  shortcuts: CanvasShortcutDef[];
+};
+
+export function CanvasShortcutSheet({
+  groups,
+}: {
+  groups: CanvasShortcutGroupView[];
+}) {
+  return (
+    <section
+      data-canvas-shortcut-sheet
+      aria-label="Design Canvas shortcuts"
+      className="space-y-2"
+    >
+      <h3 className="text-[12px] font-medium text-content">Design Canvas</h3>
+      <div className="grid grid-cols-1 gap-3 overflow-hidden rounded-xl border border-content/10 bg-content/[0.025] p-4 @min-[520px]/settings:grid-cols-2 @min-[880px]/settings:grid-cols-4">
+        {groups.map((group) => (
+          <div key={group.group} className="min-w-0 space-y-1.5">
+            <div className="text-[11px] font-medium text-content-muted">
+              {group.group}
+            </div>
+            <ul className="space-y-1">
+              {group.shortcuts.map((entry) => (
+                <li
+                  key={entry.action}
+                  data-canvas-shortcut={entry.action}
+                  className="flex min-w-0 items-center justify-between gap-2 text-[12px] text-content/90"
+                >
+                  <span className="min-w-0 truncate">{entry.label}</span>
+                  <kbd className="shrink-0 rounded-md border border-content/10 bg-content/5 px-1.5 py-0.5 font-mono text-[11px] text-content/60">
+                    {formatShortcutKeys(entry.keys)}
+                  </kbd>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

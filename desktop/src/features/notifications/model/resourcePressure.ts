@@ -18,7 +18,6 @@ export const emptyPressure = (): PressureState => ({
   reasons: [],
 });
 
-/** Three high samples to enter, six healthy samples to recover, 60s cooldown. */
 export function samplePressure(
   previous: PressureState,
   sample: ResourceSample,

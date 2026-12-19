@@ -1,7 +1,3 @@
-// Browser fixture for Design Canvas export: seeds an extra frame containing an
-// inline SVG layer so PNG exports can be checked for both regular layers and
-// SVG content rendered inside the SVG foreignObject pipeline.
-
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";
 import { applyCanvasWorkSnapshot } from "../../src/features/canvas/model/canvasStore";

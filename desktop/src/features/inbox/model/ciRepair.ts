@@ -19,14 +19,12 @@ const MAX_PROMPT_CHARS = 12_000;
 const MAX_CHECK_LIST_CHARS = 3_000;
 const EVIDENCE_SEPARATOR = "\n\nCI evidence:\n";
 
-/** The budget is soft: instructions and selected checks must survive compaction. */
 export function compactCiRepairContext(
   context: string,
   maxChars: number,
 ): string {
   if (context.length <= maxChars) return context;
   const evidenceStart = context.indexOf(EVIDENCE_SEPARATOR);
-  // Saved prompts without an explicit evidence section cannot be safely shortened.
   if (evidenceStart < 0) return context;
   const prefixEnd = evidenceStart + EVIDENCE_SEPARATOR.length;
   const prefix = context.slice(0, prefixEnd);

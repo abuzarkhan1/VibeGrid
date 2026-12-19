@@ -1,5 +1,3 @@
-//! Native OpenCode HTTP/SSE transport, ported from the Tauri adapter.
-//! v1 owns a local `serve` child; v2 connects to OpenCode's managed service.
 use super::*;
 use std::collections::VecDeque;
 use std::sync::{atomic::AtomicUsize, OnceLock};
@@ -182,8 +180,6 @@ fn exec(request: &Request, args: &[&str], cancel: &AtomicBool) -> Result<String,
     for stream in [Box::new(stdout) as Box<dyn Read + Send>, Box::new(stderr)] {
         let output = output.clone();
         readers.push(thread::spawn(move || {
-            // Lossy, as in Tauri: one invalid byte must not discard the whole
-            // stream (and with it the version line).
             let mut bytes = Vec::new();
             let _ = stream.take(8 * 1024 * 1024).read_to_end(&mut bytes);
             output
@@ -228,8 +224,6 @@ fn exec(request: &Request, args: &[&str], cancel: &AtomicBool) -> Result<String,
 }
 fn generation(request: &Request, cancel: &AtomicBool) -> Result<bool, String> {
     let output = exec(request, &["--version"], cancel)?;
-    // No word boundaries: `v1.14.20` and ANSI-colored output must still match,
-    // as with the Tauri parser.
     let re = regex::Regex::new(r"(\d+)\.(\d+)\.(\d+)").unwrap();
     let version = re.captures(&output).ok_or_else(|| {
         format!(
@@ -327,7 +321,6 @@ fn connect(
             let mut sent = false;
             for line in BufReader::new(stream).lines().map_while(Result::ok) {
                 if !sent && line.to_lowercase().contains("listening") {
-                    // The advertised URL may contain punctuation after it.
                     let url = line
                         .split_whitespace()
                         .find(|part| part.starts_with("http://") || part.starts_with("https://"));
@@ -472,8 +465,6 @@ pub(super) fn run(
                     let cancelled = cancel.clone();
                     thread::spawn(move || {
                         let result = client.prompt(&request, &session, false, compact);
-                        // An interrupt can arrive before the server admits the
-                        // prompt. Cancel again if admission finished after Stop.
                         if cancelled.load(Ordering::Relaxed) {
                             client.abort(&session);
                         }
@@ -539,8 +530,6 @@ pub(super) fn run(
         state.cancel(&client);
         aborted = true;
     }
-    // Stop aborts the prompt while retaining the local HTTP server, just as
-    // cancelOpenCodeTurn does. A transport failure still retires its server.
     if result.is_ok() || (aborted && cancel.load(Ordering::Relaxed)) {
         if let Some(server) = server.take() {
             park(server, &request, session);
@@ -718,8 +707,6 @@ pub(super) fn rewind(
         .as_deref()
         .filter(|id| !id.trim().is_empty())
         .ok_or("The conversation has no saved provider session to rewind")?;
-    // Retire every warm launch configuration for this binding before changing
-    // durable history, including a process parked with an older model.
     forget_session(session, &request.settings.account.id, &request.cwd);
     let v2 = generation(request, &cancel)?;
     let (client, server) = connect(request, &cancel, v2)?;
@@ -755,14 +742,10 @@ pub(super) fn rewind(
         message,
         provider_may_have_changed: true,
     })?;
-    // A reverted history must never be resumed by the old warm generation.
     drop(server);
     Ok(session.into())
 }
 
-/// OpenCode stores each message as `{info:{id,role,time},parts:[{type,text}]}`.
-/// Fork matches the chosen turn by its user text, so collect `(id, text)` for
-/// user rows in chronological order; the last match wins in `match_fork_entry`.
 fn fork_user_entries(messages: &Value) -> Vec<(String, String)> {
     let mut rows: Vec<(String, String, Option<f64>)> = messages
         .as_array()
@@ -794,9 +777,6 @@ fn fork_user_entries(messages: &Value) -> Vec<(String, String)> {
     rows.into_iter().map(|(id, text, _)| (id, text)).collect()
 }
 
-/// Fork a copy of the session and truncate the copy at the chosen user turn.
-/// The original is never mutated: only the disposable copy is reverted, and a
-/// copy that cannot be matched or reverted is deleted rather than left behind.
 pub(super) fn fork(request: &Request, turn_text: &str) -> Result<String, String> {
     let session = request
         .provider_id
@@ -810,8 +790,6 @@ pub(super) fn fork(request: &Request, turn_text: &str) -> Result<String, String>
     let v2 = generation(request, &cancel)?;
     let (client, server) = connect(request, &cancel, v2)?;
     let forked = client.fork(session)?;
-    // Past this point only the copy is touched; delete it on any failure so a
-    // half-forked session is never orphaned in the user's workspace.
     let result = (|| -> Result<String, String> {
         let messages = client.request(
             "GET",

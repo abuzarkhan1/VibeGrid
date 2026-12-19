@@ -26,7 +26,6 @@ const modelProbe = vi.hoisted(() => vi.fn());
 vi.mock("../src/integrations/harness/providers/codex/codexCatalog", () => ({
   discoverCodexModels: modelProbe,
 }));
-// Catalog tests point the host at a stand-in provider CLI.
 const binaries: { codex?: string } = {};
 configureChildBackend(new HostChildBackend(binaries));
 
@@ -38,7 +37,6 @@ afterEach(async () => {
 async function setup(
   providers: RemoteProvider[] = ["codex"],
   stopTask?: (id: string, taskId: string) => Promise<void>,
-  /** Providers the host can actually run, beyond the codex stub. */
   harnesses: RemoteProvider[] = [],
 ) {
   const directory = mkdtempSync(join(tmpdir(), "vibegrid-server-test-"));
@@ -64,8 +62,6 @@ async function setup(
     codex: stub(),
     ...Object.fromEntries(harnesses.map((harness) => [harness, stub()])),
   });
-  // Follow production's canonicalization, including Windows 8.3 paths such
-  // as RUNNER~1 in the CI runner's temporary directory.
   const project = await engine.openProject(directory);
   const server = createHostServer(engine, providers);
   try {
@@ -81,7 +77,6 @@ async function setup(
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/rpc`;
   const first = store.issueDevice("Laptop");
   const second = store.issueDevice("Other computer");
-  /** A device that paired with a key, the way a current desktop does. */
   const keyedDevice = (name = "Keyed laptop", jwkOverride?: DevicePublicJwk) => {
     const { privateKey, publicKey } = generateKeyPairSync("ec", {
       namedCurve: "P-256",
@@ -89,7 +84,6 @@ async function setup(
     const publicJwk = (jwkOverride ??
       publicKey.export({ format: "jwk" })) as DevicePublicJwk;
     const device = store.issueDevice(name, { publicJwk, jkt: thumbprint(publicJwk) });
-    /** Headers for one request, signed over the exact body that will be sent. */
     const proof = (
       method: string,
       params: unknown = {},
@@ -187,8 +181,6 @@ describe("device proofs", () => {
     const { device } = s.keyedDevice();
     const answered = await s.call("environment.describe", {}, device.token);
     expect(answered.status).toBe(401);
-    // The sentence names what to do. It does not say "invalid credential",
-    // because the credential is fine: the device is not proving itself.
     expect(answered.value.error).toMatch(/prove itself/);
     expect(answered.value.error).toMatch(/Update VibeGrid|pair it again/);
   });
@@ -200,7 +192,6 @@ describe("device proofs", () => {
     const answered = await s.raw(body, device.token, headers);
     expect(answered.status).toBe(200);
     expect(answered.value.result.environmentId).toBe(s.store.environmentId);
-    // The same body answers the same way when the proof is renewed.
     expect(
       (await s.raw(body, device.token, proof("environment.describe", {}).headers))
         .status,
@@ -212,7 +203,6 @@ describe("device proofs", () => {
     const { device, proof } = s.keyedDevice();
     const signed = proof("environment.describe", {});
     expect((await s.raw(signed.body, device.token, signed.headers)).status).toBe(200);
-    // Replaying a captured request is exactly what a proof has to stop.
     const replayed = await s.raw(signed.body, device.token, signed.headers);
     expect(replayed.status).toBe(401);
     expect(replayed.value.error).toMatch(/already used/);
@@ -222,8 +212,6 @@ describe("device proofs", () => {
     const s = await setup();
     const { device, proof } = s.keyedDevice();
     const signed = proof("environment.describe", {});
-    // A body swapped after signing is a body the host will not act on, even
-    // when the new body is one it would otherwise accept.
     const edited = signed.body.replace('"params":{}', '"params":{"x":1}');
     expect(edited).not.toBe(signed.body);
     expect((await s.raw(edited, device.token, signed.headers)).status).toBe(401);
@@ -236,13 +224,11 @@ describe("device proofs", () => {
   it("binds a key to a credential that already exists", async () => {
     const s = await setup();
     const { device, proof } = s.keyedDevice("Enrolling laptop");
-    // Simulate a device that paired before proofs: a credential with no key.
     s.store.revokeDevice(device.id);
     const legacy = s.store.issueDevice("Enrolling laptop");
     expect(s.store.deviceKey(legacy.id)?.jkt).toBeNull();
     expect((await s.call("environment.describe", {}, legacy.token)).status).toBe(200);
 
-    // A key that is not a JWK is refused instead of stored.
     expect(
       (await s.call("devices.registerKey", { publicJwk: proof("x").body }, legacy.token))
         .status,
@@ -253,7 +239,6 @@ describe("device proofs", () => {
     const bound = await s.call("devices.registerKey", { publicJwk }, legacy.token);
     expect(bound.value.result).toEqual({ bound: true });
     expect(s.store.deviceKey(legacy.id)?.jkt).toBe(thumbprint(publicJwk));
-    // From now on the credential alone is not enough for this device.
     expect((await s.call("environment.describe", {}, legacy.token)).status).toBe(401);
   });
 
@@ -270,8 +255,6 @@ describe("device proofs", () => {
       lastUsed: number;
       current: boolean;
     }[];
-    // The caller is flagged, and a device with a key says so; no token is
-    // anywhere in the answer.
     expect(entries.find((entry) => entry.id === device.id)).toMatchObject({
       name: "Keyed laptop",
       hasKey: true,
@@ -285,13 +268,10 @@ describe("device proofs", () => {
     expect(JSON.stringify(listed.value)).not.toContain(device.token);
     expect(JSON.stringify(listed.value)).not.toContain(s.first.token);
 
-    // Revoking another device takes effect on its next request. The caller is a
-    // keyed device, so its own revoke call is signed like every other.
     const revoke = proof("devices.revoke", { deviceId: s.first.id });
     const revoked = await s.raw(revoke.body, device.token, revoke.headers);
     expect(revoked.value.result).toEqual({ revoked: true });
     expect((await s.call("environment.describe", {}, s.first.token)).status).toBe(401);
-    // Revoking one that is already gone is answered, not an error.
     const again = proof("devices.revoke", { deviceId: s.first.id });
     expect(
       (await s.raw(again.body, device.token, again.headers)).value.result,
@@ -306,19 +286,15 @@ describe("device proofs", () => {
     expect(sessionToken).toHaveLength(43);
     expect(opened.value.result.expiresAt).toBeGreaterThan(Date.now());
 
-    // The session credential reaches everything the device could.
     expect(
       (await s.call("environment.describe", {}, sessionToken)).status,
     ).toBe(200);
-    // The device credential now buys sessions and nothing else, so a copy of it
-    // is worth at most the session's remaining lifetime.
     const rejected = await s.call("environment.describe", {}, s.first.token);
     expect(rejected.status).toBe(401);
     expect(rejected.value.error).toMatch(/session credential/);
     const renewed = await s.call("session.open", {}, s.first.token);
     expect(renewed.status).toBe(200);
 
-    // A session credential cannot open another session.
     const again = await s.call("session.open", {}, sessionToken);
     expect(again.status).toBe(400);
   });
@@ -327,11 +303,8 @@ describe("device proofs", () => {
     const s = await setup();
     const opened = await s.call("session.open", {}, s.first.token);
     const sessionToken = opened.value.result.sessionToken as string;
-    // The desktop's "Revoke access and remove" asks with whatever credential it
-    // is using, which after the first session is the short-lived one.
     const revoked = await s.call("devices.revokeSelf", {}, sessionToken);
     expect(revoked.value.result).toEqual({ revoked: true });
-    // Revoking ends every credential of that device, the session included.
     expect((await s.call("environment.describe", {}, sessionToken)).status).toBe(401);
   });
 
@@ -342,7 +315,6 @@ describe("device proofs", () => {
     const other = await s.call("session.open", {}, s.second.token);
     const otherSession = other.value.result.sessionToken as string;
 
-    // Re-keying this device ends the sessions issued under the old key.
     s.store.bindDeviceKey(s.first.id, {
       kty: "EC",
       crv: "P-256",
@@ -351,7 +323,6 @@ describe("device proofs", () => {
     }, "jkt-1");
     expect((await s.call("environment.describe", {}, sessionToken)).status).toBe(401);
 
-    // Revoking the device ends its live session at once.
     expect((await s.call("environment.describe", {}, otherSession)).status).toBe(200);
     s.store.revokeDevice(s.second.id);
     expect((await s.call("environment.describe", {}, otherSession)).status).toBe(401);
@@ -359,36 +330,27 @@ describe("device proofs", () => {
 
   it("refuses a session credential whose lifetime has run out", async () => {
     const s = await setup();
-    // Issued with a lifetime that is already over, as a host that waits too long
-    // to answer would produce.
     const issued = s.store.openSession(s.first.id, Date.now() - 13 * 60 * 60_000, 12 * 60 * 60_000)!;
     expect(issued).toBeTruthy();
     const answered = await s.call("environment.describe", {}, issued.sessionToken);
     expect(answered.status).toBe(401);
-    // The device credential still works for opening a fresh one.
     expect((await s.call("session.open", {}, s.first.token)).status).toBe(200);
   });
 
   it("will not let a credential that has been used bind its own key", async () => {
     const s = await setup();
-    // A device that has worked with its credential and never bound a key: the
-    // state a stolen credential would find itself in.
     s.store.noteDeviceUse(s.first.id);
     const { publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     const publicJwk = publicKey.export({ format: "jwk" }) as DevicePublicJwk;
     const refused = await s.call("devices.registerKey", { publicJwk }, s.first.token);
-    // Binding here would lock out the desktop that has been using that device.
     expect(refused.status).toBe(400);
     expect(refused.value.error).toMatch(/Pair it again/);
     expect(s.store.deviceKey(s.first.id)?.jkt).toBeNull();
-    // It keeps working as it did; it simply stays unkeyed.
     expect((await s.call("environment.describe", {}, s.first.token)).status).toBe(200);
   });
 
   it("keeps a device that never bound a key on its credential", async () => {
     const s = await setup();
-    // An older desktop sends no key and no proof. A host update must not lock
-    // it out: the credential it has is still the whole of what it proves.
     expect(s.store.deviceKey(s.first.id)?.jkt).toBeNull();
     const answered = await s.call("environment.describe", {}, s.first.token);
     expect(answered.status).toBe(200);
@@ -416,7 +378,6 @@ describe("device proofs", () => {
     expect(s.store.deviceKey(id)?.jkt).toBe(thumbprint(publicJwk));
     expect(s.store.devices().find((entry) => entry.id === id)?.hasKey).toBe(true);
 
-    // A key that is not a P-256 point is refused before a device row exists.
     const rejected = await s.raw(
       JSON.stringify({
         version: 1,
@@ -534,7 +495,6 @@ describe("remote host API", () => {
       (await s.call("git.switch", { projectId: s.project.id, branch: "main" }))
         .value.result.current,
     ).toBe("main");
-    // Prime the allowed-root cache before creating a checkout.
     expect((await s.call("workspace.run", { command: "list_dir", args: { path: s.project.cwd } })).status).toBe(200);
     const created = await s.call("git.worktreeCreate", {
       projectId: s.project.id,
@@ -758,13 +718,11 @@ describe("remote host API", () => {
     expect((await s.call("settings.get", {})).value.result).toEqual(
       written.value.result
     );
-    // An empty value returns the key to the host's own default.
     await s.call("settings.set", { values: { defaultProvider: "" } });
     expect(
       ((await s.call("settings.get", {})).value.result as { settings: object })
         .settings
     ).toEqual({ defaultModel: "codex:test", notify: "true" });
-    // A key that is not a plain settings name is refused, not stored.
     expect(
       (await s.call("settings.set", { values: { "../escape": "x" } })).status
     ).toBe(400);
@@ -772,8 +730,6 @@ describe("remote host API", () => {
 
   it("applies this computer's own defaults to a session that wants them", async () => {
     const s = await setup();
-    // With no defaults set, a caller that expresses no preference is told why
-    // rather than handed a session no provider can serve.
     const bare = await s.call("commands.dispatch", {
       type: "create",
       commandId: "defaults-missing",
@@ -814,7 +770,6 @@ describe("remote host API", () => {
     expect(stored?.harness).toBe("codex");
     expect(stored?.model).toBe("codex:test");
 
-    // The caller's own choice still wins over the host default.
     const explicit = await s.call("commands.dispatch", {
       type: "create",
       commandId: "defaults-explicit",
@@ -869,8 +824,6 @@ describe("remote host API", () => {
   });
 
   it("reports a stop the provider could not find instead of success", async () => {
-    // The adapter answers `false` when the task is not in its live set; the
-    // caller must hear that, or a running task would look stopped.
     const s = await setup(["codex"], async () => false);
     const created = await s.call("commands.dispatch", {
       type: "create",
@@ -901,16 +854,13 @@ describe("remote host API", () => {
     });
     expect(created.status).toBe(200);
     const sessionId = created.value.result.sessionId;
-    // Codex settles background work with its Stop; it has no per-task stop.
     const refused = await s.call("tasks.stop", { sessionId, taskId: "task-1" });
     expect(refused.status).toBe(400);
     expect(String(refused.value.error)).toContain("one at a time");
-    // A session this machine does not have is refused, not silently accepted.
     expect(
       (await s.call("tasks.stop", { sessionId: "missing", taskId: "task-1" }))
         .status
     ).toBe(400);
-    // Nor does an empty task id stop anything.
     expect((await s.call("tasks.stop", { sessionId, taskId: " " })).status).toBe(
       400
     );
@@ -919,7 +869,6 @@ describe("remote host API", () => {
   it("removes a project from this machine only once it holds no conversations", async () => {
     const s = await setup();
     const cwd = s.project.cwd;
-    // A project with a conversation refuses, and says how much is in the way.
     const created = await s.call("commands.dispatch", {
       type: "create",
       commandId: "remove-create",
@@ -933,7 +882,6 @@ describe("remote host API", () => {
     expect(refused.status).toBe(400);
     expect(String(refused.value.error)).toContain("conversation");
 
-    // Once its conversations are gone the host forgets the project itself.
     const projectId = String(s.project.id);
     for (const row of s.store.summaries(projectId)) {
       const deleted = await s.call("sessions.delete", {
@@ -948,7 +896,6 @@ describe("remote host API", () => {
     expect(s.store.projects().some((project) => project.cwd === cwd)).toBe(
       false
     );
-    // Removing it twice is refused rather than silently succeeding.
     expect((await s.call("projects.remove", { cwd })).status).toBe(400);
   });
 
@@ -962,7 +909,6 @@ describe("remote host API", () => {
       });
       expect(saved.status, JSON.stringify(saved.value)).toBe(200);
       expect(saved.value.result.project.folders).toEqual([extra]);
-      // The host owns the list, so any desktop that lists projects sees it.
       const listed = s.store.projects().find((row) => row.id === s.project.id);
       expect(listed?.folders).toEqual([extra]);
 
@@ -986,7 +932,6 @@ describe("remote host API", () => {
       });
       expect(sent.status, JSON.stringify(sent.value)).toBe(200);
 
-      // The provider is granted the folder, and told about it in the turn.
       const input = s.turn();
       expect(input.additionalFolders).toEqual([extra]);
       expect(input.text).toContain("<project_folders>");
@@ -1048,7 +993,6 @@ describe("remote host API", () => {
     expect(missing.status).toBe(400);
     expect(String(missing.value.error)).toContain("There is no folder at");
 
-    // The project's own folder is not an "extra" folder.
     const itself = await s.call("projects.setFolders", {
       cwd: s.project.cwd,
       folders: [s.project.cwd],
@@ -1447,7 +1391,6 @@ describe("remote host API", () => {
           params: { code: value, deviceName: name },
         }),
       });
-    // Normalization: case and separators do not matter.
     const spaced = `${code.slice(0, 4)}-${code.slice(4).toLowerCase()}`;
     const response = await pair(spaced);
     expect(response.status).toBe(200);
@@ -1523,9 +1466,6 @@ describe("host folder grants", () => {
     expect(root.status).toBe(400);
     expect(String(root.value.error)).toContain("whole filesystem");
 
-    // The database, the attachments and the credentials live in the host's own
-    // directory; a grant of it, or of anything inside it, would hand a turn
-    // everything the host keeps.
     mkdirSync(join(s.directory, "attachments"), { recursive: true });
     const data = await s.call("projects.setFolders", {
       cwd: s.project.cwd,
@@ -1592,8 +1532,6 @@ describe("a repeated request is replayed, not run again", () => {
     execFileSync("git", ["add", "note.txt"], { cwd: s.project.cwd });
     const first = await call(body);
     expect(first.status, JSON.stringify(first.body)).toBe(200);
-    // The second send is the same request; it must not commit again (which
-    // would fail, because nothing is left to commit) and must answer the same.
     const second = await call(body);
     expect(second.status).toBe(200);
     expect(second.body.result ?? null).toEqual(first.body.result ?? null);
@@ -1604,7 +1542,6 @@ describe("a repeated request is replayed, not run again", () => {
         .split("\n").length,
     ).toBe(1);
 
-    // The same id with a different payload is a desktop bug, not a replay.
     const mismatched = await call({
       ...body,
       params: { ...params, args: { ...request, message: "Something else" } },

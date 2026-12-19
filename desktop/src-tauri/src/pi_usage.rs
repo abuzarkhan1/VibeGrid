@@ -13,8 +13,6 @@ pub enum PiUsageProvider {
     OpenaiCodex,
 }
 
-/// omp is a Pi fork with the same auth store and usage endpoints; only the
-/// default agent directory and the user-facing product name differ.
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PiUsageAgent {
@@ -249,7 +247,8 @@ fn read_usage(
         Err(result) => return result,
     };
     let result = request(&credentials);
-    // Pi owns token rotation. Never refresh or write its credentials here.
+    // EXTERNAL(Pi CLI): The Pi CLI owns OAuth token rotation for its credentials file, so
+    // refreshing or writing credentials externally can break its session.
     if credential(dir, provider, agent).ok().as_ref() != Some(&credentials) {
         return error(&format!(
             "{} credentials changed. Refresh usage to read the current account.",

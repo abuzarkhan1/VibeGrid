@@ -1,7 +1,3 @@
-//! The menu bar and floating chat are views of a workspace-owned Mono.
-//! Requests remain queued until that workspace is ready; only its owner can
-//! publish or acknowledge them. Closing either view never stops the runtime.
-
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
 use std::sync::{mpsc, Mutex};
@@ -24,7 +20,6 @@ const TRAY: &str = "mono-menu-bar";
 const SELECT: &str = "mono-chat:";
 const CHANGED: &str = "vibe_chat_changed";
 const REQUEST: &str = "vibe_chat_request";
-/// A 384pt conversation plus the 56pt Mono rail beside it.
 const WIDTH: f64 = 440.0;
 const HEIGHT: f64 = 560.0;
 
@@ -35,7 +30,6 @@ pub struct MonoEntry {
     name: String,
     color: String,
     session_id: Option<String>,
-    /// Drives the rail's status circle; the tray menu ignores it.
     #[serde(default)]
     status: String,
 }
@@ -77,16 +71,13 @@ struct Inner {
     views: HashMap<String, View>,
     hosts: HashMap<String, Vec<HostedMono>>,
     owners: HashMap<String, String>,
-    /// Floating windows switched by their rail to a Mono other than their own.
     shown: HashMap<String, String>,
-    /// Floating windows whose loading UI has mounted, so they may be shown.
     ready: HashSet<String>,
     pending: VecDeque<Pending>,
     counter: u32,
 }
 
 impl Inner {
-    /// The Mono a floating window shows; it starts as the one it was built for.
     fn shown<'a>(&'a self, label: &'a str) -> Option<&'a str> {
         self.shown.get(label).map(String::as_str).or_else(|| {
             label
@@ -175,16 +166,14 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Building the status item costs about a second on the main thread, and the
-/// dev webview serves every module through that same thread — so the frontend
-/// asks for this once its first frame is on screen.
+// EXTERNAL(Tauri / AppKit): Building the status item blocks the main thread for ~1s, which
+// stalls dev webview module serving on the same thread if executed before the first frame.
 #[tauri::command]
 pub fn ui_ready(app: AppHandle) {
     let _ = install_tray(&app);
 }
 
 pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
-    // ui_ready can arrive twice in dev (StrictMode remount, HMR).
     if app.tray_by_id(TRAY).is_some() {
         return Ok(());
     }
@@ -205,7 +194,6 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     tray = tray.icon(menu_bar_icon().map_err(std::io::Error::other)?);
     let tray = tray.build(app)?;
     menu_bar::decorate(&tray)?;
-    // Read natively so a hidden icon never flashes in before a window loads.
     if menu_bar_hidden_marker(app).is_some_and(|marker| marker.exists()) {
         tray.set_visible(false)?;
     }
@@ -219,7 +207,6 @@ fn menu_bar_hidden_marker(app: &AppHandle) -> Option<std::path::PathBuf> {
         .map(|dir| dir.join("menu-bar-icon-hidden"))
 }
 
-/// Show or hide the menu bar icon, remembering the choice for next launch.
 #[tauri::command]
 pub fn vibe_menu_bar_set_visible(app: AppHandle, visible: bool) -> Result<(), String> {
     let marker = menu_bar_hidden_marker(&app).ok_or("No app data directory.")?;
@@ -243,9 +230,8 @@ pub fn vibe_menu_bar_set_visible(app: AppHandle, visible: bool) -> Result<(), St
 }
 
 fn menu_bar_icon() -> Result<tauri::image::Image<'static>, png::DecodingError> {
-    // Use the original monochrome mark, not the padded/shaded Dock tile.
-    // tray-icon sizes images to 18pt on macOS. Remove the Dock padding, then
-    // leave a 1pt margin so the mark itself is a slightly quieter 16pt.
+    // EXTERNAL(tray-icon / macOS): tray-icon scales macOS status bar icons to 18pt, so padding
+    // is adjusted to leave a 1pt margin around a 16pt mark.
     let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!(
         "../macos/AppIcon.icon/Assets/icon.png"
     )))
@@ -316,7 +302,6 @@ fn label(mono_id: &str) -> String {
     format!("{MONO_CHAT_PREFIX}{mono_id}")
 }
 
-/// Every floating window currently showing this Mono.
 fn panels(app: &AppHandle, mono_id: &str) -> Vec<Window> {
     let windows: Vec<_> = app
         .windows()
@@ -448,7 +433,6 @@ fn owner(app: &AppHandle, mono_id: &str) -> Result<String, String> {
         return Ok(label.clone());
     }
     let mut windows = workspace_windows(app);
-    // A loaded conversation, especially a running one, owns its runtime.
     windows.sort_by_key(|w| {
         let hosted = inner
             .hosts
@@ -498,7 +482,6 @@ fn select(app: &AppHandle, mono_id: &str) -> Result<(), String> {
     let owner = owner(app, mono_id)?;
     let mut showing = panels(app, mono_id);
     showing.sort_by_key(|w| !w.is_visible().unwrap_or(false));
-    // A window switched away still answers for the Mono it was built for.
     let window = match showing
         .into_iter()
         .next()
@@ -531,8 +514,6 @@ fn select(app: &AppHandle, mono_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Point a floating window at another Mono. The window stays put; only its
-/// conversation changes, and a Mono opened before shows its last snapshot.
 fn switch(app: &AppHandle, window: &Window, to: &str) -> Result<(), String> {
     let owner = owner(app, to)?;
     {
@@ -555,7 +536,6 @@ pub fn vibe_chat_switch(
     to: String,
 ) -> Result<(), String> {
     let target = if is_workspace_window(window.label()) {
-        // A Mono added from a floating chat: switch the window that asked.
         let mut showing = panels(&app, &from);
         showing.sort_by_key(|w| !w.is_visible().unwrap_or(false));
         showing.into_iter().next()
@@ -589,8 +569,6 @@ fn present(window: &Window) -> Result<(), String> {
     if objc2::MainThreadMarker::new().is_none() {
         return Err("Floating chats must be presented on the macOS main thread.".into());
     }
-    // No Mono state lock is held across AppKit. Readiness is committed only
-    // after this succeeds, so failed presentation can be retried safely.
     objc2::exception::catch(AssertUnwindSafe(|| crate::quick_composer::present(window)))
         .map_err(|exception| format!("Could not show the floating chat: {exception:?}"))
 }
@@ -629,10 +607,8 @@ fn build(app: &AppHandle, mono_id: &str) -> tauri::Result<Window> {
     let window = app
         .get_window(built.label())
         .ok_or(tauri::Error::WindowNotFound)?;
-    // Catch Objective-C exceptions before crossing Tauri's Rust event
-    // callback, where a foreign unwind aborts the entire application.
-    // No Rust state locks are held during AppKit setup. A partial window is
-    // discarded on failure, so catching this unwind cannot expose it later.
+    // EXTERNAL(Objective-C / Tauri): Objective-C exceptions unwinding through Tauri's Rust
+    // event callback abort the application, so they must be caught at the boundary.
     if let Err(exception) = objc2::exception::catch(AssertUnwindSafe(|| {
         crate::quick_composer::make_panel(&window);
         crate::macos::prepare_floating_window(&window);
@@ -879,7 +855,6 @@ pub async fn vibe_chat_action(
                 .find(|p| p.request.id == id)
                 .is_some_and(|p| p.accepted);
             inner.pending.retain(|p| p.request.id != id);
-            // Once accepted, retrying could send the same message twice.
             if accepted {
                 Ok(())
             } else {
@@ -943,7 +918,6 @@ mod tests {
             *occupied_rows.first().unwrap(),
             height - occupied_rows.last().unwrap() - 1
         );
-        // The terminal cutout and space around the orbit remain transparent.
         assert!(icon
             .rgba()
             .as_chunks::<4>()
@@ -975,7 +949,6 @@ mod tests {
         assert!(inner.publish("other-workspace", "second", json!({"text": "Second reply"})));
         assert!(inner.publish("main", "first", json!({"text": "First reply continues"})));
         assert!(!inner.publish("main", "second", json!({"text": "Wrong owner"})));
-        // Reopening one Mono reuses its snapshot; it never selects another.
         assert_eq!(
             inner.view("first").session,
             Some(json!({"text": "First reply continues"}))

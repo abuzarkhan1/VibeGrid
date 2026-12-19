@@ -9,17 +9,6 @@ import type { HarnessId, Session } from "../../sessions/model/session";
 import { pathKey } from "../../../shared/lib/paths";
 import { canOpenBrowserPane } from "./hostCompatibility";
 
-/**
- * Split tree for a tab. Same-direction splits share a group so
- * new panes divide space equally until the user drags a sash.
- * Panes can be dragged onto another pane's edge: same-axis
- * siblings reorder, a perpendicular edge nests a new split, and
- * a drop in another group relocates the leaf there. Session cards
- * from the sidebar use the same edges to open or move a chat into
- * that pane. cmd-d splits right, shift-cmd-d splits down,
- * cmd-opt-arrows move focus to the adjacent pane.
- */
-
 export type SplitDir = "right" | "down";
 export type FocusDir = "left" | "right" | "up" | "down";
 
@@ -45,25 +34,17 @@ export type CommitTabSource = {
   subject: string;
 };
 
-/** One orchestration worker, opened for inspection beside its lead. */
 export type AgentTabSource = {
   sessionId: string;
   leadId: string;
   harness: HarnessId;
 };
 
-/**
- * One delegated run, opened read-only beside the session that launched it.
- * The run is not a session: it stays `agentRun` metadata on the parent's
- * Agent tool block, and the pane watches that block. Live only — not
- * persisted, like worker agent tabs.
- */
 export type SubagentTabSource = {
   parentSessionId: string;
   blockId: string;
 };
 
-/** Identity of a delegated run: its parent's Agent block. */
 export function subagentTabKey(
   parentSessionId: string,
   blockId: string,
@@ -79,32 +60,21 @@ export type FilePaneTab = {
   id: string;
   path: string;
   cwd: string;
-  /** Owning project when cwd points at one of its linked worktrees. */
   projectCwd?: string;
   plan?: PlanTabSource;
   releaseNotes?: ReleaseNotesTabSource;
   review?: boolean;
-  /** Single working-tree review of every changed file (unified diff). */
   changes?: boolean;
-  /** Which side of a staged/unstaged path was selected in source control. */
   changeKind?: GitFileDiffKind;
-  /** Read-only comparison base for a whole-project changes review. */
   compareRef?: string;
-  /** Read-only diff built from one session's captured before/after snapshots. */
   sessionChanges?: SessionChangesSource;
-  /** Historical commit review (unified diff, read-only). */
   commit?: CommitTabSource;
-  /** Read-only transcript of an orchestration worker. Live only — not persisted. */
   agent?: AgentTabSource;
-  /** Read-only view of one delegated run beside its parent. Live only — not persisted. */
   subagent?: SubagentTabSource;
   terminal?: boolean;
   terminalAgentSessionId?: string;
-  /** Provider identity for a terminal launched from Agents. */
   terminalHarness?: HarnessId;
-  /** Foreground command when it isn't the shell. Live only — not persisted. */
   foreground?: string;
-  /** Temporary tab: the next preview open in its pane replaces it. */
   preview?: boolean;
 };
 
@@ -114,12 +84,6 @@ export type EditorPane = {
   activeFileId: string;
 };
 
-/**
- * A native browser pane. It is its own leaf in the split tree, not a
- * `FilePaneTab`: no file sits behind it, and its pages run in Rust-owned
- * child webviews rather than in the React tree. Each tab is separately
- * addressable by the agent bridge, since every one owns a webview.
- */
 export type BrowserTab = {
   id: string;
   url: string;
@@ -136,16 +100,11 @@ export type BrowserTabLifecycle = "active" | "suspended" | "evicted";
 
 export type BrowserPane = {
   id: string;
-  /** Session whose tools may drive this pane; absent means user-only. */
   ownerSessionId?: string;
   tabs: BrowserTab[];
   activeTabId: string;
 };
 
-/**
- * A Design Canvas pane: its own leaf in the split tree, like a browser pane,
- * holding one canvas work (and optionally a page + linked chat thread).
- */
 export type CanvasPane = {
   id: string;
   workId: string;
@@ -166,7 +125,6 @@ export type WorkspaceTab = {
   canvasPanes?: CanvasPane[];
   diffOpen?: boolean;
   diffFocused?: boolean;
-  /** Explicit tab group; absent means ungrouped. */
   groupId?: string;
 };
 
@@ -188,7 +146,6 @@ export function newTab(sessionId: string): WorkspaceTab {
   };
 }
 
-/** Keep the tab's identity and group; replace its contents with one session leaf. */
 export function resetTabToSession(
   tab: WorkspaceTab,
   sessionId: string,
@@ -306,7 +263,6 @@ export function newReleaseNotesWorkspaceTab(
   };
 }
 
-/** Create a top-level workspace tab whose first and only pane is this file. */
 export function newEditorWorkspaceTab(file: FilePaneTab): WorkspaceTab {
   const pane = newEditorPane(file);
   return {
@@ -320,7 +276,6 @@ export function newEditorWorkspaceTab(file: FilePaneTab): WorkspaceTab {
   };
 }
 
-/** The file of a top-level tab that holds nothing but one preview file. */
 export function previewWorkspaceFile(
   tab: WorkspaceTab,
 ): FilePaneTab | undefined {
@@ -337,11 +292,6 @@ export function previewWorkspaceFile(
   return pane.files[0].preview ? pane.files[0] : undefined;
 }
 
-/**
- * Workspace file-tab mode: focus the tab already showing `file`, else reuse
- * the project's preview tab, else insert `created`. Pure over `tabs` so it
- * runs inside a state updater and sees opens that have not rendered yet.
- */
 export function openWorkspaceFile(
   tabs: WorkspaceTab[],
   file: FilePaneTab,
@@ -372,7 +322,6 @@ export function openWorkspaceFile(
   };
 }
 
-/** `path` carries the label: an agent tab has no file behind it. */
 export function newAgentTab(
   title: string,
   cwd: string,
@@ -381,7 +330,6 @@ export function newAgentTab(
   return { id: crypto.randomUUID(), path: title, cwd, agent };
 }
 
-/** `path` carries the run's name: a subagent tab has no file behind it. */
 export function newSubagentTab(
   title: string,
   cwd: string,
@@ -543,7 +491,6 @@ export function focusedFileTab(tab: WorkspaceTab): FilePaneTab | undefined {
   return pane?.files.find((file) => file.id === pane.activeFileId);
 }
 
-/** Move terminal tabs out of file panes so the two never share a tab strip. */
 export function isolateTerminalPanes(tab: WorkspaceTab): WorkspaceTab {
   const existingTerminals = tab.terminalPanes ?? [];
   const mixed = tab.editorPanes.some((pane) => pane.files.some(isTerminalTab));
@@ -625,13 +572,10 @@ export function newEditorPane(file: FilePaneTab): EditorPane {
 }
 
 export type OpenEditorTabOptions = {
-  /** Which side of the focused non-editor pane receives a new editor pane. */
   split?: "left" | "right";
-  /** Open (or promote an existing tab) as permanent instead of preview. */
   pin?: boolean;
 };
 
-/** Tabs opened by browsing lists: files, per-file diffs, commits, session diffs. */
 export function isPreviewableTab(file: FilePaneTab): boolean {
   return (
     !file.terminal &&
@@ -649,7 +593,6 @@ function withoutPreview(file: FilePaneTab): FilePaneTab {
   return rest;
 }
 
-/** Make a preview tab permanent. Returns `tab` unchanged when nothing matched. */
 export function pinEditorFile(tab: WorkspaceTab, fileId: string): WorkspaceTab {
   let changed = false;
   const editorPanes = tab.editorPanes.map((pane) => {
@@ -666,7 +609,6 @@ export function pinEditorFile(tab: WorkspaceTab, fileId: string): WorkspaceTab {
   return changed ? { ...tab, editorPanes } : tab;
 }
 
-/** Focus an existing editor tab, or open it in the focused editor pane / a new split. */
 export function openEditorTab(
   tab: WorkspaceTab,
   file: FilePaneTab,
@@ -764,7 +706,6 @@ export function openEditorTab(
   };
 }
 
-/** Focus this working copy's Changes tab, creating it if needed. */
 export function openChangesTab(
   tab: WorkspaceTab,
   cwd: string,
@@ -825,7 +766,6 @@ export function openChangesTab(
   };
 }
 
-/** Focus one session's exact captured diff, creating a tab if needed. */
 export function openSessionChangesTab(
   tab: WorkspaceTab,
   cwd: string,
@@ -866,7 +806,6 @@ export function openSessionChangesTab(
   };
 }
 
-/** Focus a historical commit's unified diff, creating the tab if needed. */
 export function openCommitTab(
   tab: WorkspaceTab,
   cwd: string,
@@ -890,7 +829,6 @@ function dropPerFileReviewTabs(
   );
 }
 
-/** Open a terminal in its own pane. Files never share this tab strip. */
 export function openTerminalTab(
   tab: WorkspaceTab,
   file: FilePaneTab,
@@ -1022,7 +960,6 @@ function splitPaneRelative(
   };
 }
 
-/** Swap one leaf id for another, keeping the split tree intact. */
 export function replaceLeafId(
   node: LayoutNode,
   fromId: string,
@@ -1038,7 +975,6 @@ export function replaceLeafId(
   };
 }
 
-/** Drop a leaf. Parent splits collapse to the remaining child. */
 export function removePane(
   node: LayoutNode,
   sessionId: string,
@@ -1059,10 +995,6 @@ export function removePane(
   };
 }
 
-/**
- * Close one pane in a tab. Remaining chats, files, and terminals stay;
- * returns null only when this was the last leaf.
- */
 export function closeLeaf(
   tab: WorkspaceTab,
   leafId: string,
@@ -1076,7 +1008,6 @@ export function closeLeaf(
   return { ...tab, layout: nextLayout, focusedId: nextFocus };
 }
 
-/** Close every pane of one surface kind. Returns null only when nothing remains. */
 export function closeSurfacePanes(
   tab: WorkspaceTab,
   kind: SurfaceKind,
@@ -1118,7 +1049,6 @@ export function activeBrowserTab(pane: BrowserPane): BrowserTab {
   return pane.tabs.find((tab) => tab.id === pane.activeTabId) ?? pane.tabs[0];
 }
 
-/** Tab label: the page title, then the host, then a neutral word. */
 export function browserTabLabel(tab: BrowserTab): string {
   const title = tab.title.trim();
   if (title) return title;
@@ -1146,11 +1076,6 @@ export function activateBrowserTab(pane: BrowserPane, tabId: string): BrowserPan
   return { ...pane, activeTabId: tabId };
 }
 
-/**
- * Close one tab. Null means it was the pane's last tab, so the pane goes
- * with it. Closing the active tab activates the next one, or the previous
- * one when it was at the end of the strip.
- */
 export function closeBrowserTab(
   pane: BrowserPane,
   tabId: string,
@@ -1207,11 +1132,6 @@ export function browserTabsToEvict(
     .slice(Math.max(0, backgroundLimit));
 }
 
-/**
- * Open a browser pane as its own leaf. `occupyPaneId` replaces a leaf that
- * holds no pane (an "open here" gesture); otherwise the pane splits beside the
- * focused one, right of it.
- */
 export function openBrowserPane(
   tab: WorkspaceTab,
   pane: BrowserPane,
@@ -1240,11 +1160,6 @@ export function openBrowserPane(
   };
 }
 
-/**
- * Drop every browser pane one session owns, across the whole tab. A session
- * that is stopped or deleted must not leave chrome behind for a native view
- * that is about to be destroyed. Null means the tab has nothing left.
- */
 export function closeBrowserPanesForSession(
   tab: WorkspaceTab,
   sessionId: string,
@@ -1259,7 +1174,6 @@ export function closeBrowserPanesForSession(
   return next;
 }
 
-/** Close one browser pane. Null means it was the tab's last leaf. */
 export function closeBrowserPane(
   tab: WorkspaceTab,
   paneId: string,
@@ -1301,11 +1215,6 @@ export function canvasPaneLabel(pane: CanvasPane): string {
   return pane.pageId ? "Canvas · Page" : "Canvas";
 }
 
-/**
- * Open a canvas pane as its own leaf. `occupyPaneId` replaces an empty leaf
- * (one that holds no pane and no session); otherwise it splits right of the
- * focused leaf.
- */
 export function openCanvasPane(
   tab: WorkspaceTab,
   pane: CanvasPane,
@@ -1336,7 +1245,6 @@ export function openCanvasPane(
   };
 }
 
-/** Close one canvas pane. Null means it was the tab's last leaf. */
 export function closeCanvasPane(
   tab: WorkspaceTab,
   paneId: string,
@@ -1354,7 +1262,6 @@ export function closeCanvasPane(
   };
 }
 
-/** Move the sash between `index` and `index + 1` to `boundary` (0–1 of the group). */
 export function setSplitRatio(
   node: LayoutNode,
   splitId: string,
@@ -1473,7 +1380,6 @@ function rangeOverlap(a0: number, a1: number, b0: number, b1: number): number {
   return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 }
 
-/** Adjacent leaf in `dir`, preferring panes that share an edge. */
 export function neighborLeafId(
   node: LayoutNode,
   focusedId: string,
@@ -1519,7 +1425,6 @@ export function neighborLeafId(
   return best?.id ?? null;
 }
 
-/** Session to focus after closing `sessionId` — a neighbor's first leaf. */
 export function siblingLeafId(
   node: LayoutNode,
   sessionId: string,
@@ -1711,12 +1616,6 @@ function wrapBeside(
   };
 }
 
-/**
- * Drag a leaf onto another pane's edge. Same-axis siblings keep their
- * sizes and only swap order; a perpendicular edge nests a new split
- * around the target; dropping onto a pane in another group of the
- * same axis relocates the leaf there.
- */
 export function movePane(
   node: LayoutNode,
   fromId: string,
@@ -1749,10 +1648,6 @@ export function movePane(
   return wrapBeside(extracted.tree, toId, extracted.leaf, dir, place);
 }
 
-/**
- * Open `sessionId` on `toId`'s edge, or move it there when it is
- * already a leaf in this tree.
- */
 export function placePane(
   node: LayoutNode,
   sessionId: string,
@@ -1767,7 +1662,6 @@ export function placePane(
   return placeLayout(node, leaf(sessionId), toId, edge);
 }
 
-/** Place an intact layout tree beside one pane in another layout. */
 export function placeLayout(
   node: LayoutNode,
   incoming: LayoutNode,
@@ -1784,7 +1678,6 @@ export function placeLayout(
   return wrapBeside(node, toId, incoming, dir, place);
 }
 
-/** Replace one pane with an intact layout tree. */
 export function replacePaneWithLayout(
   node: LayoutNode,
   targetId: string,

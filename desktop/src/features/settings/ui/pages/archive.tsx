@@ -1,9 +1,3 @@
-// FILE: pages/archive.tsx
-// Purpose: One Settings page, split out of SettingsView so the shell owns the
-//          navigation, the header and search, and each page owns its own rows.
-// Layer: Settings UI
-// Exports: ArchivePage
-
 import { useEffect, useMemo, useState } from "react";
 import { HarnessIcon } from "../../../sessions/ui/HarnessIcon";
 import { SecondaryButton } from "../../../../shared/ui/SecondaryButton";

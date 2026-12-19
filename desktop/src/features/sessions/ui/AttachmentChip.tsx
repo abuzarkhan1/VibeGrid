@@ -8,7 +8,6 @@ import { ImageLightbox } from "../../../shared/ui/ImageLightbox";
 type Props = {
   attachment: Attachment;
   onRemove?: () => void;
-  /** A sent image shown large on its own, like a photo in a messaging app. */
   photo?: boolean;
 };
 

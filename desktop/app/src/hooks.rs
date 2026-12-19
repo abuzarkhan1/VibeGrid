@@ -1,10 +1,3 @@
-//! Workspace hook configuration storage and shell command runner.
-//!
-//! The workspace owns a small JSON file at `.vibegrid/hooks.json`. VibeGrid
-//! never runs hooks that the user did not configure, and the settings layer
-//! decides whether a workspace file is trusted and whether hooks are enabled.
-//! This module only validates/stores the file and executes one command with a
-//! bounded timeout, environment, and stdin payload.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
@@ -73,7 +66,6 @@ impl HookRunResult {
     }
 }
 
-/// Absolute path of a workspace's hook config file.
 pub fn config_path(cwd: &Path) -> std::path::PathBuf {
     cwd.join(CONFIG_DIR).join(CONFIG_FILE)
 }
@@ -96,7 +88,6 @@ fn workspace_dir(cwd: &str) -> Result<&Path, String> {
     Ok(path)
 }
 
-/// Read the raw workspace hook config, or `None` when the file does not exist.
 pub fn load_config(cwd: &str) -> Result<Option<String>, String> {
     let dir = workspace_dir(cwd)?;
     let path = config_path(dir);
@@ -119,7 +110,6 @@ pub fn load_config(cwd: &str) -> Result<Option<String>, String> {
         .map_err(|error| format!("Could not read hook config: {error}"))
 }
 
-/// Validate and atomically write the workspace hook config.
 pub fn save_config(cwd: &str, raw: &str) -> Result<(), String> {
     if raw.len() > MAX_CONFIG_BYTES {
         return Err(format!(
@@ -142,7 +132,6 @@ pub fn save_config(cwd: &str, raw: &str) -> Result<(), String> {
     std::fs::rename(&temp, &path).map_err(|error| format!("Could not replace hook config: {error}"))
 }
 
-/// Schema check shared by the config writer and the settings tests.
 pub fn validate_config_json(raw: &str) -> Result<serde_json::Value, String> {
     let value: serde_json::Value = serde_json::from_str(raw)
         .map_err(|error| format!("Hook config is not valid JSON: {error}"))?;
@@ -229,9 +218,6 @@ pub fn validate_config(value: &serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Run one hook command in `cwd`, feeding the JSON payload on stdin and the
-/// matching environment variables. The timeout is clamped to a safe range so a
-/// malformed config cannot hang the app indefinitely.
 pub fn run_hook(request: &HookRunRequest) -> HookRunResult {
     let started = Instant::now();
     let command = request.command.trim();

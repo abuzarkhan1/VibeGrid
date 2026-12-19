@@ -18,7 +18,6 @@ function keypair() {
   return { privateKey, publicJwk };
 }
 
-/** Sign the way the desktop signs: the raw r||s form, over the exact body. */
 function prove(
   privateKey: ReturnType<typeof keypair>["privateKey"],
   input: { method: string; body: string; environmentId: string; iat?: number; jti?: string },
@@ -37,9 +36,6 @@ function prove(
 
 describe("device proofs", () => {
   it("signs the same string the desktop signs", () => {
-    // Golden: the desktop's builder is tested against this same literal in
-    // `app/src/remote/device_key.rs`, so the two ends cannot
-    // drift apart without a test failing on both sides.
     expect(
       proofMessage("files.create", '{"path":"/a"}', "env-1", 1_700_000_000, "j-1"),
     ).toBe(
@@ -50,8 +46,6 @@ describe("device proofs", () => {
   });
 
   it("computes the RFC 7638 thumbprint the desktop computes", () => {
-    // The same fixed key and the same expected value appear in the Rust test:
-    // this number is the device's identity on the host.
     const jwk = {
       kty: "EC",
       crv: "P-256",
@@ -80,7 +74,6 @@ describe("device proofs", () => {
       }),
     ).toBeNull();
 
-    // Another method, another body, another host, another device: all refused.
     for (const [method, other, environment] of [
       ["files.write", body, "env-1"],
       ["files.create", '{"path":"/b"}', "env-1"],
@@ -134,10 +127,7 @@ describe("device proofs", () => {
     const now = Date.now();
     expect(guard.claim("device", "proof-a", now)).toBe(true);
     expect(guard.claim("device", "proof-a", now + 1_000)).toBe(false);
-    // The same id from another device is a different proof.
     expect(guard.claim("other", "proof-a", now + 1_000)).toBe(true);
-    // A replay after the window is refused by the timestamp; the guard forgets
-    // it rather than growing for the life of the process.
     expect(guard.claim("device", "proof-a", now + 5 * 60_000)).toBe(true);
   });
 
@@ -147,7 +137,6 @@ describe("device proofs", () => {
     expect(() => validatePublicJwk(undefined)).toThrow(/missing/);
     expect(() => validatePublicJwk({ ...publicJwk, crv: "P-384" })).toThrow(/P-256/);
     expect(() => validatePublicJwk({ ...publicJwk, x: "short" })).toThrow(/coordinate/);
-    // Well-formed base64url that is not a point on the curve.
     expect(() =>
       validatePublicJwk({ ...publicJwk, y: Buffer.alloc(32).toString("base64url") }),
     ).toThrow();

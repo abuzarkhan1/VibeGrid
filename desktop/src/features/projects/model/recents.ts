@@ -58,7 +58,6 @@ function save(next: RecentProject[]) {
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -88,7 +87,6 @@ function replacePath(paths: string[], from: string, to: string): string[] {
   return out;
 }
 
-/** Replace a renamed project's path everywhere the project rail stores it. */
 export function replaceProjectPath(from: string, to: string): RecentProject[] {
   const previous = normalize(from);
   const nextPath = normalize(to);
@@ -124,7 +122,6 @@ export function replaceProjectPath(from: string, to: string): RecentProject[] {
   return recents;
 }
 
-/** Rail projects, pins, groups, or their appearance changed in storage. */
 export function notifyProjectPathsChanged(): void {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(PROJECT_PATHS_CHANGED));
@@ -137,7 +134,6 @@ export function subscribeProjectPathsChanged(onChange: () => void): () => void {
   return () => window.removeEventListener(PROJECT_PATHS_CHANGED, onChange);
 }
 
-/** Drops a project from the rail: its recent entry, saved order slot, and pin. */
 function dropFromRail(path: string): RecentProject[] {
   const normalized = normalize(path);
   const next = loadRecents().filter((item) => !sameProjectPath(item.path, normalized));
@@ -151,13 +147,11 @@ function dropFromRail(path: string): RecentProject[] {
   return next;
 }
 
-/** Removes a project from the rail and from the archive (Delete). */
 export function forgetProject(path: string): RecentProject[] {
   dropArchived(path);
   return dropFromRail(path);
 }
 
-/** Removes a project from the rail and files it in the archive (Archive). */
 export function archiveProject(path: string): RecentProject[] {
   const normalized = normalize(path);
   if (!looksLikeProject(normalized)) return loadRecents();
@@ -207,7 +201,6 @@ function saveArchived(next: ArchivedProject[]) {
   try {
     localStorage.setItem(ARCHIVED_KEY, JSON.stringify(next));
   } catch {
-    // private mode / quota
   }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(ARCHIVED_CHANGED));
@@ -222,7 +215,6 @@ function dropArchived(path: string) {
   saveArchived(next);
 }
 
-/** Most recently opened project, if any. Used to restore the folder on launch. */
 export function lastProjectPath(): string | null {
   for (const item of loadRecents()) {
     if (looksLikeProject(item.path)) return item.path;
@@ -261,7 +253,6 @@ function savePathList(key: string, paths: string[]) {
   try {
     localStorage.setItem(key, JSON.stringify(paths));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -291,7 +282,6 @@ export function toggleProjectPin(path: string): void {
   );
 }
 
-/** Every project path we still remember — rail, pins, saved order, archive. */
 export function knownProjectPaths(): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -310,7 +300,6 @@ export function knownProjectPaths(): string[] {
   return out;
 }
 
-/** All projects for the rail, keyed by normalized path. */
 export function collectRailProjects(
   recents: RecentProject[],
   currentCwd: string,
@@ -331,7 +320,6 @@ export function collectRailProjects(
   return map;
 }
 
-/** Append new projects to the saved order without moving existing entries. */
 export function syncProjectRailOrder(
   order: string[],
   projects: Map<string, RecentProject>,
@@ -373,7 +361,6 @@ export function projectRailSections(
   return { pinned, projects: unpinned };
 }
 
-/** Recents plus the current folder when it is a project not yet remembered. */
 export function projectRailItems(
   recents: RecentProject[],
   currentCwd: string,
@@ -389,17 +376,12 @@ export function projectRailItems(
   return [...pinned, ...unpinned];
 }
 
-/** True if this looks like a user project, not an app bundle or system root. */
-/** Projects on another machine use `remote://<host id>/<host path>` keys. They
- * appear in the rail like any project, but are never folders on this computer. */
 export const REMOTE_PROJECT_PREFIX = REMOTE_PATH_PREFIX;
 
 export function isRemoteProjectPath(path: string): boolean {
   return slash(path).startsWith(REMOTE_PROJECT_PREFIX);
 }
 
-/** A project folder on this computer: safe to index, search, or run git and
- * terminals in. Use `looksLikeProject` where a remote project also counts. */
 export function isLocalProject(path: string): boolean {
   return looksLikeProject(path) && !isRemoteProjectPath(path);
 }
@@ -409,8 +391,8 @@ export function looksLikeProject(path: string): boolean {
   const normalized = slash(path).replace(/\/+$/, "") || "/";
   if (/^[A-Za-z]:$/.test(normalized) || normalized === "/") return false;
   if (/\/com\.vibegrid\.desktop\/chats(?:\/|$)/i.test(normalized)) return false;
-  // Home itself arrives expanded (`/Users/me`), so the `~` check above misses
-  // it. Indexing it walks `~/Library`, which trips the OS consent prompt.
+  // EXTERNAL(macOS): Indexing the user's home directory walks ~/Library, which triggers macOS
+  // TCC privacy consent prompts for other applications' data.
   if (prettyCwd(path) === "~") return false;
   if (path.includes(".app/") || path.includes(".app\\")) return false;
   return true;

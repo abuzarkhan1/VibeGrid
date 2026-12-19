@@ -1,17 +1,14 @@
 import type { UserQuestionPrompt } from "../../sessions/model/userQuestion";
 import type { MobileTurn } from "./mobileTranscript";
 
-/** What the phone last received for a watch, to send only what changed since. */
 export type WatchBaseline = {
   busy: boolean;
   older: boolean;
-  /** The pending question as last sent, as JSON; "null" for none. */
   question: string;
   order: string[];
   turns: Map<string, string>;
 };
 
-/** Paths use JSON array indexes; append offsets count UTF-16 code units. */
 export type WatchEdit = {
   path: (string | number)[];
   value?: unknown;
@@ -63,14 +60,6 @@ function editsBetween(
   return [{ path, value: after }];
 }
 
-/**
- * The next frame for a watched conversation: every turn's ID in order, plus
- * the turns that changed. While a reply streams that is the one live turn,
- * not the whole transcript. Capable phones opt into field edits and text
- * suffixes instead of retransmitting a growing turn. The pending question
- * comes with the first frame and again whenever it changes, null once it is
- * answered. Null when nothing changed.
- */
 export function watchUpdate(
   baseline: WatchBaseline | null,
   conversation: {
@@ -112,7 +101,6 @@ export function watchUpdate(
             JSON.parse(turns.get(turn.id)!),
           ),
         };
-        // Small items/replacements are cheaper as a snapshot; long text sends its suffix.
         if (JSON.stringify(patch).length >= turns.get(turn.id)!.length)
           return true;
         patches.push(patch);
@@ -134,11 +122,6 @@ export function watchUpdate(
   };
 }
 
-/**
- * Where a watch's turns start: at turn `from` while it is still there, so the
- * window only grows as the conversation does; otherwise `tail` from the end.
- * `older` says whether there is history before it for the phone to page in.
- */
 export function watchWindow(
   turnIds: string[],
   from: string | null,
@@ -149,7 +132,6 @@ export function watchWindow(
   return { start, from: turnIds[start] ?? null, older: start > 0 };
 }
 
-/** Up to `limit` turns just before turn `before`, for paging in history. */
 export function turnsBefore(
   turnIds: string[],
   before: string,

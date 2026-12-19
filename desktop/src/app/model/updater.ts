@@ -28,7 +28,6 @@ export type UpdaterSnapshot = {
   unavailable?: string;
   restartRequired?: boolean;
   error?: string;
-  /** Set on Linux .deb/.rpm installs, which update through apt/dnf. */
   packageManaged?: PackageManagedInstall;
 };
 
@@ -36,12 +35,6 @@ let pendingUpdate: Update | null = null;
 
 export const RELEASES_URL = "https://github.com/abuzarkhan1/VibeGrid/releases";
 
-/**
- * Linux `.deb` and `.rpm` installs belong to apt/dnf. The release feed only
- * publishes an AppImage target, so the plugin reports no matching platform
- * for them; surface that as "update through your package manager" instead of
- * a raw error, and never self-install.
- */
 export type PackageManagedInstall = "deb" | "rpm";
 
 export async function packageManagedInstall(): Promise<PackageManagedInstall | null> {
@@ -64,7 +57,8 @@ export function packageManagerHint(kind: PackageManagedInstall): string {
 
 function isTargetMissingError(error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error);
-  // tauri-plugin-updater Error::TargetsNotFound / Error::TargetNotFound.
+  // EXTERNAL(tauri-plugin-updater): Matches the exact error message strings emitted by
+  // tauri-plugin-updater's Error::TargetsNotFound and Error::TargetNotFound variants.
   return /none of the fallback platforms|the platform `[^`]*` was not found/i.test(text);
 }
 

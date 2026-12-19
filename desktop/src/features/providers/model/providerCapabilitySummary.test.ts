@@ -35,7 +35,6 @@ describe("capabilitySummary", () => {
   });
 
   it("falls back to bare for a provider the matrix does not know", () => {
-    // A roster entry added before its parity row must not crash the picker.
     expect(capabilitySummary("nonesuch" as never)).toEqual({
       labels: [],
       bare: true,

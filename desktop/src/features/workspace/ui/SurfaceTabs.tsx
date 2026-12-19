@@ -49,7 +49,6 @@ type Props = {
   onSelectFile: (fileId: string) => void;
   onCloseFile: (fileId: string) => void;
   onCloseOtherFiles: (fileId: string) => void;
-  /** Double-click makes a preview tab permanent. */
   onPinFile?: (fileId: string) => void;
   onReorder: (ids: string[]) => void;
   onPaneDragStart?: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -185,7 +184,6 @@ export function surfaceTabPresentation(
   };
 }
 
-/** Tab tooltip: the path, then what is wrong with it. */
 export function appendProblems(title: string, errors: number): string {
   if (!errors) return title;
   return `${title} — ${errors} ${errors === 1 ? "problem" : "problems"}`;

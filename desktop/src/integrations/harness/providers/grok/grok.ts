@@ -84,10 +84,6 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
 
-/**
- * Live Grok Build adapter. Spawns `grok agent stdio` and talks ACP.
- * Grok accepts ACP image blocks despite advertising image: false.
- */
 export async function sendGrokTurn(input: SendTurnInput): Promise<void> {
   if (input.signal?.aborted) return;
   let live: Live;
@@ -361,8 +357,6 @@ async function ensureLive(
     }
     throwIfTurnAborted(input.signal);
 
-    // Browser + Design Canvas MCP servers ride in with the session so no
-    // project file or token leaves the app.
     const mcpServers = await acpBrowserServers(input.sessionId);
     throwIfTurnAborted(input.signal);
 
@@ -584,8 +578,6 @@ async function handleRequest(
     const plan = planFromExitPlan(params);
     if (plan) live.onEvent({ type: "plan", text: plan });
     await live.acp
-      // End the provider-owned plan turn without approving implementation.
-      // VibeGrid's separate Build turn is the only approval boundary.
       .respond(id, { outcome: "abandoned" })
       .catch(() => undefined);
     return;

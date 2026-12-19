@@ -1,24 +1,17 @@
-//! Registers a connector sidecar in every provider's own MCP config, so each
-//! provider chat sees the connector's tools. The config names the sidecar and
-//! the private rendezvous file; no token ever enters a provider config.
-
 use std::path::Path;
 
 use serde_json::{json, Value};
 
 use crate::mcp::{add_mcp_via_cli, remove_mcp_via_cli};
 
-/// Providers that can carry a stdio MCP server through their own CLI.
-/// Cursor and OpenCode read config files that the CLI cannot rewrite safely,
-/// so they stay out of the connector path.
+// EXTERNAL(Cursor / OpenCode): Cursor and OpenCode use config files that their CLIs cannot
+// rewrite safely, restricting CLI-based MCP connector registration to supported providers.
 pub const PROVIDERS: [&str; 2] = ["claude", "codex"];
 
 pub fn provider_config(sidecar: &Path, capability: &Path) -> Value {
     provider_config_with(sidecar, &[], capability)
 }
 
-/// The same config for a host executable that serves the sidecar through a
-/// subcommand, like the native app's `connector` verb.
 pub fn provider_config_with(command: &Path, leading: &[&str], capability: &Path) -> Value {
     let mut args: Vec<String> = leading.iter().map(|arg| arg.to_string()).collect();
     args.push("--rendezvous".to_string());
@@ -30,9 +23,6 @@ pub fn provider_config_with(command: &Path, leading: &[&str], capability: &Path)
     })
 }
 
-/// Adds the connector to every provider whose CLI is available. Fails only
-/// when no provider accepted it; a provider with a missing or broken CLI is
-/// skipped so one absent tool never blocks the others.
 pub fn register(
     cwd: &Path,
     name: &str,
@@ -46,7 +36,6 @@ pub fn register(
     let mut last_error = None;
     for provider in PROVIDERS {
         let path = binary_path(provider);
-        // Reconnecting reuses the name; the remove makes the add a replace.
         let _ = remove_mcp_via_cli(provider, &cwd, name, path.as_deref());
         match add_mcp_via_cli(provider, "user", &cwd, name, config, path.as_deref()) {
             Ok(()) => registered += 1,
@@ -61,8 +50,6 @@ pub fn register(
     Ok(registered)
 }
 
-/// Best-effort removal from every provider. A provider that never got the
-/// entry, or whose CLI is gone, is not an error: disconnect still completes.
 pub fn unregister(cwd: &Path, name: &str, binary_path: &dyn Fn(&str) -> Option<String>) {
     let cwd = cwd.to_string_lossy().to_string();
     for provider in PROVIDERS {

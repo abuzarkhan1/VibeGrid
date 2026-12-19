@@ -1,5 +1,3 @@
-//! Bounded, cancellable project listing shared by mentions and Quick Open.
-//! Ported from the retired Tauri filesystem service.
 use super::Ignore;
 use crate::scm::{expand_home, git_cmd, path_to_js, shell::dirs_home};
 use serde::{Deserialize, Serialize};
@@ -26,18 +24,10 @@ pub struct ProjectFile {
     pub relative: String,
 }
 
-/// Workspace files for Quick Open. Prefer `git ls-files` (gitignore-aware,
-/// index-backed); otherwise a bounded walk that never descends into vendor dirs.
 pub fn list_project_files(cwd: &str) -> Result<Vec<ProjectFile>, String> {
     list_project_files_sync_cancellable(cwd, None)
 }
 
-/// Same listing, but aborts as soon as `cancel` is set.
-///
-/// Both halves of the enumeration can outlast a cancelled search on their own,
-/// so both take the flag: `git ls-files` and the walk it falls back to. The
-/// walk is the one that can run for minutes, but the listing is the one that
-/// can hold a hundred megabytes, so neither is left uninterruptible.
 pub fn list_project_files_sync_cancellable(
     cwd: &str,
     cancel: Option<&AtomicBool>,
@@ -65,43 +55,42 @@ pub fn list_project_files_sync_cancellable(
     if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
         return Ok(Vec::new());
     }
-    if let Some(files) = git_ls_files(&root, cancel) {
-        return Ok(files);
+    match git_ls_files(&root, cancel) {
+        GitLsFilesOutcome::Listed(files) => Ok(files),
+        GitLsFilesOutcome::Cancelled => Ok(Vec::new()),
+        GitLsFilesOutcome::FallbackToWalk => Ok(walk_project_files(&root, cancel)),
     }
-    // `git_ls_files` returns `None` for "not a git repo", truncation, and
-    // cancel. The first two should walk; cancel must not, or a cancelled
-    // `ls-files` would start enumerating the tree it just avoided.
-    if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
-        return Ok(Vec::new());
-    }
-    Ok(walk_project_files(&root, cancel))
+}
+
+enum GitLsFilesOutcome {
+    Listed(Vec<ProjectFile>),
+    FallbackToWalk,
+    Cancelled,
 }
 
 const MAX_LS_FILES_BYTES: usize = 8 * 1024 * 1024;
 
-fn git_ls_files(root: &Path, cancel: Option<&AtomicBool>) -> Option<Vec<ProjectFile>> {
-    // Routed through the bounded reader rather than `Command::output()`: this
-    // is the path a cancelled search actually takes, because a repository with
-    // a git index never reaches the walk. `output()` buffers the whole listing
-    // before anything can look at it, so on a large monorepo it held ~100 MB
-    // and ran to completion with no way to interrupt it — the exact cost the
-    // walk's cancel check was added to avoid, one function earlier.
-    let (raw, truncated) = git_output_capped(
+fn git_ls_files(root: &Path, cancel: Option<&AtomicBool>) -> GitLsFilesOutcome {
+    let Some((raw, truncated)) = git_output_capped(
         root,
         &["ls-files", "-co", "--exclude-standard", "-z"],
         MAX_LS_FILES_BYTES,
         cancel,
-    )?;
+    ) else {
+        return if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
+            GitLsFilesOutcome::Cancelled
+        } else {
+            GitLsFilesOutcome::FallbackToWalk
+        };
+    };
     if truncated {
-        // A partial listing would silently hide files from search. Fall back to
-        // the walk, which is bounded by its own budget.
-        return None;
+        return GitLsFilesOutcome::FallbackToWalk;
     }
 
     let mut files = Vec::new();
     for rel in raw.split(|b| *b == 0) {
         if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
-            return Some(Vec::new());
+            return GitLsFilesOutcome::Cancelled;
         }
         if rel.is_empty() {
             continue;
@@ -126,7 +115,7 @@ fn git_ls_files(root: &Path, cancel: Option<&AtomicBool>) -> Option<Vec<ProjectF
             break;
         }
     }
-    Some(files)
+    GitLsFilesOutcome::Listed(files)
 }
 
 pub(crate) fn git_output_capped(
@@ -186,9 +175,8 @@ pub(crate) fn git_output_capped(
     let stop = |child: &mut std::process::Child, reader: &mut Option<thread::JoinHandle<()>>| {
         let _ = child.kill();
         let _ = child.wait();
-        // Dropping the handle detaches the reader. A killed git process can leave
-        // a shell descendant holding the pipe, so joining here would re-block the
-        // cancelled search until that unrelated descendant exits.
+        // EXTERNAL(POSIX): A killed git process can leave a shell descendant holding the stdout
+        // pipe open, so joining the reader thread after cancellation can block indefinitely.
         reader.take();
     };
 
@@ -261,9 +249,6 @@ pub(crate) struct WalkOutcome {
     pub cancelled: bool,
 }
 
-/// Local, symlink-safe enumeration shared by project search and Library search.
-/// The callback owns inclusion policy; this primitive owns traversal, result and
-/// directory budgets, and cancellation between every visited entry.
 pub(crate) fn walk_bounded<F>(
     root: &Path,
     limits: WalkLimits,
@@ -452,11 +437,9 @@ fn path_has_skipped_dir(relative: &str) -> bool {
         .any(skip_walk_dir_name)
 }
 
-/// Directories the OS guards behind a consent prompt. macOS pops "would like to
-/// access data from other apps" the first time a process reads another app's
-/// container, and the grant is per-folder — so a walk that brushes past a few of
-/// them prompts again on every launch. Nothing in here is a user project, so the
-/// indexer treats them as if they did not exist.
+// EXTERNAL(macOS): macOS triggers a per-folder TCC consent dialog on launch when reading
+// another app's container, so app bundles and container directories must be excluded from
+// walks.
 fn is_private_dir(path: &Path) -> bool {
     if path.extension().is_some_and(|ext| ext == "app") {
         return true;
@@ -476,9 +459,6 @@ fn is_private_dir(path: &Path) -> bool {
         .any(|guarded| path == guarded.as_path())
 }
 
-/// Roots too broad to index. Walking a home or volume root is never useful for
-/// Quick Open — it buries project files under tens of thousands of dotfiles and
-/// caches — and it is the one thing guaranteed to reach a private dir.
 pub(crate) fn is_indexable_root(root: &Path) -> bool {
     if is_private_dir(root) {
         return false;

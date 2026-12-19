@@ -2,8 +2,6 @@ import type { Session } from "../../sessions/model/session";
 import type { HostSession } from "./protocol";
 import { remotePath, type RemoteProject } from "./remoteProjects";
 
-/** Show the host's conversation in the app's ordinary session state while
- * retaining the local tab ID and the project's remote path. */
 export function remoteSessionState(
   shell: Session,
   snapshot: HostSession,

@@ -14,7 +14,6 @@ import { loadAppSnapExclusions } from "../../settings/model/settings";
 
 type Attempt = { kind: "current" } | { kind: "window"; id: number };
 
-/** Workspace-side AppSnap: capture, picker, permission dialog, shortcut events. */
 export function useWorkspaceAppSnap({
   routeCapture,
   notifyError,
@@ -33,8 +32,6 @@ export function useWorkspaceAppSnap({
   const lastAttempt = useRef<Attempt>({ kind: "current" });
 
   const run = useCallback(async (attempt: Attempt) => {
-    // One capture at a time: the host tombstones older results, and a second
-    // invoke while the first is running would only confuse the user.
     if (!isTauri() || inFlight.current) return;
     inFlight.current = true;
     lastAttempt.current = attempt;
@@ -79,8 +76,6 @@ export function useWorkspaceAppSnap({
     void run(lastAttempt.current);
   }, [run]);
 
-  // Shortcut captures report through events; the View menu item asks for the
-  // same capture as the shortcut, so both paths share one handler.
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;

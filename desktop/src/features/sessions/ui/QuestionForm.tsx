@@ -22,7 +22,6 @@ type Props = {
   prompt: UserQuestionPrompt;
   onReply: (requestId: number, reply: UserQuestionReply) => void;
   onInteraction?: (requestId: number) => void;
-  /** "global" listens on the document so digits and Enter work outside the card. */
   keyboardShortcuts?: "global" | "local";
 };
 
@@ -139,8 +138,6 @@ export function QuestionForm({
     });
   };
 
-  // No dependency array: re-registering each render keeps the listener closing
-  // over the current step and answers without a mutable mirror.
   useEffect(() => {
     if (keyboardShortcuts !== "global" || !question) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -173,7 +170,6 @@ export function QuestionForm({
   });
 
   if (!question) return null;
-
 
   return (
     <div

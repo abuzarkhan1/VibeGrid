@@ -1,10 +1,3 @@
-// Puts the browser sidecar where Tauri's externalBin lookup expects it.
-//
-// `tauri build` resolves `binaries/vibegrid-bridge-<host-triple>` before it
-// starts, then copies that file beside the app binary (Contents/MacOS on
-// macOS), which is the first place `browser::sidecar_binary` looks. The sidecar
-// is its own bin target and links nothing from the app crate, so building it
-// here does not rebuild the app.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -34,9 +27,8 @@ function prepareSidecars() {
     .trim();
   if (!host) throw new Error("Could not read the host triple from `rustc -vV`");
 
-  // `tauri build --target` runs this script as beforeBuildCommand, and Tauri
-  // exposes the triple so a cross-arch release can stage the matching sidecar.
-  // The CLI looks for binaries/vibegrid-bridge-<that triple>.
+  // EXTERNAL(Tauri): Tauri sets TAURI_ENV_TARGET_TRIPLE during beforeBuildCommand cross-builds
+  // and requires externalBin sidecars to be staged as binaries/<name>-<triple>.
   const target = process.env.TAURI_ENV_TARGET_TRIPLE || host;
   const crossArgs = target === host ? [] : ["--target", target];
 
@@ -45,8 +37,6 @@ function prepareSidecars() {
   const isCrossWin = isWindowsTarget && process.platform !== "win32";
   const suffix = isWindowsTarget ? ".exe" : "";
 
-  // Both sidecars ship beside the app: the browser bridge and the MCP
-  // connector relay. Each is its own bin target.
   const sidecars = [
     "vibegrid-bridge",
     "vibegrid-connector",
@@ -56,8 +46,9 @@ function prepareSidecars() {
   const env = {
     ...process.env,
     PATH: buildSidecarPath(process.platform, process.env, delimiter),
-    // Tauri validates externalBin while compiling any package binary, including
-    // the sidecars themselves. Bundle staging happens after they are built.
+    // EXTERNAL(Tauri): Tauri validates bundle.externalBin paths during every Cargo binary
+    // compilation, so externalBin must be overridden to [] while building the sidecars
+    // themselves.
     TAURI_CONFIG: JSON.stringify({ bundle: { externalBin: [] } }),
   };
 
@@ -70,7 +61,8 @@ function prepareSidecars() {
         ...cargoSubcommand,
         "--bin",
         sidecar,
-        // Debug is cargo's default, and passing `--debug` is an error.
+        // EXTERNAL(Cargo): cargo build defaults to the debug profile and rejects an explicit
+        // --debug flag as an error.
         ...(debug ? [] : ["--release"]),
         ...crossArgs,
         "--manifest-path",
@@ -80,8 +72,8 @@ function prepareSidecars() {
     );
   }
 
-  // The manifest belongs to a workspace, so cargo's target directory is the
-  // workspace root's — not src-tauri/target. Ask cargo instead of guessing.
+  // EXTERNAL(Cargo): In a Cargo workspace, Cargo places build targets under the workspace
+  // root's target directory rather than the member crate's directory.
   const metadata = JSON.parse(
     execFileSync(
       "cargo",

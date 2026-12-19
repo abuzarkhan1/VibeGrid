@@ -1,10 +1,3 @@
-// FILE: pages/providers/providerRow.tsx
-// Purpose: One provider's row in the Providers page: identity, binary state, the
-//          model picker and the per-project scope switch, with the binary control
-//          and the labels they share.
-// Layer: Settings UI
-// Exports: ProviderRow
-
 import {
   ExternalLink,
   FolderOpen,
@@ -416,7 +409,6 @@ export function ProviderRow({
   selectedModel: string;
   isDefault: boolean;
   inPicker: boolean;
-  /** Globally hidden providers cannot be turned on per project. */
   pickerLocked?: boolean;
   onDefault: (harness: HarnessId, model: string) => void;
   onModelChange: (harness: HarnessId, model: string) => void;
@@ -463,9 +455,6 @@ export function ProviderRow({
           value={current.id}
           onChange={(next) => onModelChange(harness, next)}
           onOpen={() => {
-            // Opening the dropdown is an explicit refresh: fallbacks keep
-            // `models` non-empty, and routine refreshes skip once a live
-            // catalog exists, so force this one past that skip.
             if (available) {
               void refreshHarnessCatalogs([harness], { force: true });
             }

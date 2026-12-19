@@ -160,7 +160,6 @@ export function updateProjectGroup(
   );
 }
 
-/** Reorders groups to match `ids`; groups missing from `ids` keep their place after it. */
 export function reorderProjectGroups(ids: string[]): void {
   const current = loadProjectGroups();
   const byId = new Map(current.map((group) => [group.id, group]));
@@ -172,7 +171,6 @@ export function reorderProjectGroups(ids: string[]): void {
   saveProjectGroups([...ordered, ...byId.values()]);
 }
 
-/** Removes the group; its projects become ungrouped. */
 export function deleteProjectGroup(id: string): boolean {
   const nextGroups = loadProjectGroups().filter((group) => group.id !== id);
   if (!saveProjectGroups(nextGroups)) return false;

@@ -1,14 +1,3 @@
-// Comment thread helpers for the Design Canvas: text validation, operation
-// builders, optimistic cache updates and selectors. Mirrors the comment
-// semantics in desktop/src-tauri/src/canvas.rs (`do_change_comments`).
-//
-// Coordinate convention: `thread.x` / `thread.y` are always frame-local CSS
-// pixels (origin at the frame's top-left corner). When `thread.layerId` names
-// an existing layer the pin is drawn relative to that layer's box instead
-// (see `ui/editor/canvasPinPlacement.ts`), so pins follow layer moves; the
-// stored `x`/`y` remain frame-local and are used for unanchored pins and as a
-// fallback when the layer disappears.
-
 import { findLayer } from "./canvasSelection";
 import type {
   CanvasCommentAuthor,
@@ -23,7 +12,6 @@ import { CANVAS_LIMITS } from "./types";
 
 export const COMMENT_TEXT_MAX_CHARS = 10_000;
 
-/** Normalizes line endings and trims surrounding whitespace. */
 export function normalizeCommentText(text: string): string {
   return text.replace(/\r\n?/g, "\n").trim();
 }
@@ -32,7 +20,6 @@ export type CommentTextValidation =
   | { ok: true; text: string }
   | { ok: false; error: string };
 
-/** Mirrors `validate_comment_text` in the Rust command layer. */
 export function validateCommentText(text: string): CommentTextValidation {
   const trimmed = normalizeCommentText(text);
   if (!trimmed) return { ok: false, error: "Comment text must not be empty" };
@@ -47,10 +34,6 @@ export function validateCommentText(text: string): CommentTextValidation {
   }
   return { ok: true, text: trimmed };
 }
-
-// ---------------------------------------------------------------------------
-// Operation builders
-// ---------------------------------------------------------------------------
 
 export interface CreateCommentArgs {
   threadId: string;
@@ -116,10 +99,6 @@ export function buildDeleteCommentOperation(
     : { op: "delete", threadId };
 }
 
-/**
- * Builds a move operation. `layerId` uses the double-option wire convention:
- * omitted keeps the current anchor, `null` detaches it, a string re-anchors.
- */
 export function buildMoveCommentOperation(args: {
   threadId: string;
   x: number;
@@ -153,10 +132,6 @@ export function buildMarkReadOperation(
     : { op: "mark_read", threadId: null };
 }
 
-// ---------------------------------------------------------------------------
-// Optimistic application
-// ---------------------------------------------------------------------------
-
 export interface CommentApplyResult {
   work: CanvasWork;
   applied: boolean;
@@ -186,11 +161,6 @@ function findThreadIndex(
   return threads.findIndex((thread) => thread.id === threadId);
 }
 
-/**
- * Applies a comment operation to a cached work the same way the Rust store
- * does. Returns `applied: false` (with the original work) when validation
- * fails, so the caller can let the authoritative response win.
- */
 export function applyCommentOperationOptimistic(
   work: CanvasWork,
   pageId: string,
@@ -338,10 +308,6 @@ export function applyCommentOperationOptimistic(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Selectors
-// ---------------------------------------------------------------------------
-
 export function findCommentThread(
   page: CanvasPage | undefined,
   threadId: string | null | undefined,
@@ -380,7 +346,6 @@ export function resolvedCommentThreads(
   return threads.filter((thread) => thread.status === "resolved");
 }
 
-/** Newest activity first; stable by id for equal timestamps. */
 export function sortThreadsByRecency(
   threads: readonly CanvasCommentThread[],
 ): CanvasCommentThread[] {
@@ -390,11 +355,6 @@ export function sortThreadsByRecency(
   });
 }
 
-/**
- * A thread counts as unread when nobody has opened it yet and an agent has
- * written in it. User-authored threads start without `readAt` and stay quiet
- * until an agent replies.
- */
 export function threadIsUnread(thread: CanvasCommentThread): boolean {
   if (thread.readAt != null) return false;
   return thread.messages.some((message) => message.author === "agent");
@@ -421,7 +381,6 @@ export function commentThreadCounts(
   return { total: threads.length, open, resolved, unread };
 }
 
-/** Layers that still exist on the thread's frame, used to prune anchors. */
 export function commentAnchorExists(
   frame: DesignFrame | undefined,
   thread: CanvasCommentThread,
@@ -431,30 +390,19 @@ export function commentAnchorExists(
   return Boolean(findLayer(frame.layers, thread.layerId));
 }
 
-/** Latest message in a thread (threads always have at least one message). */
 export function lastCommentMessage(
   thread: CanvasCommentThread,
 ): CanvasCommentMessage | undefined {
   return thread.messages[thread.messages.length - 1];
 }
 
-// ---------------------------------------------------------------------------
-// Agent prompt seeding ("Ask agent")
-// ---------------------------------------------------------------------------
-
 export interface CommentAgentPromptContext {
   workTitle?: string;
   frameTitle?: string;
   layerLabel?: string;
-  /** Extra instruction appended after the quoted thread. */
   instruction?: string;
 }
 
-/**
- * Builds the composer text seeded by the "Ask agent" action on a comment
- * thread. The thread text is quoted verbatim so the agent sees the full
- * conversation without the UI having to keep extra state.
- */
 export function buildCommentAgentPrompt(
   thread: CanvasCommentThread,
   context: CommentAgentPromptContext = {},

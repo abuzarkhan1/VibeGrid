@@ -8,7 +8,6 @@ import type { GithubCheckDetails } from "../model/githubPrChecks";
 type Annotation = GithubCheckDetails["annotations"][number];
 type SourceCache = Map<string, Promise<string | null>>;
 
-/** Source previews share reads within a job and always use its checked commit. */
 export function CheckEvidence({
   annotations,
   cwd,

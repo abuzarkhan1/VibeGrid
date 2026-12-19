@@ -126,7 +126,6 @@ describe("remote warning delivery", () => {
       }),
     );
     const delivered = store.events(id, 0);
-    // Streamed output is saved as one batch wrapper; the client flattens it.
     const types = (
       delivered.events as {
         event: { type: string; events?: { type: string }[] };
@@ -170,7 +169,6 @@ describe("background tasks after a host restart", () => {
         null,
       ),
     );
-    // A fresh store over the same file is what a restarted host sees.
     const reopened = new HostStore(join(directory, "host.db"));
     const restored = reopened.session(id);
     expect(restored.session.backgroundTasks).toEqual([]);

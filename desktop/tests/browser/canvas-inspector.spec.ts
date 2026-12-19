@@ -25,8 +25,6 @@ async function selectFrame(page: Page, frameId = "frame-1") {
   if ((await row.count()) > 0) {
     await row.click();
   } else {
-    // The layers panel shows the active frame's tree; click the frame's
-    // bottom-right corner in the viewport to switch back to frame selection.
     const box = await page
       .locator(`[data-canvas-frame-view="${frameId}"]`)
       .boundingBox();
@@ -117,11 +115,9 @@ test("edits numeric styles with typing, scrubbing and single-step undo", async (
   const left = page.locator('[data-inspector-numeric="left"] input');
   await expect(left).toHaveValue("20px");
 
-  // Selection colors list the unique colors used by the selected layer.
   await expect(page.locator('[data-selection-color="#102030"]')).toBeVisible();
   await expect(page.locator('[data-selection-color="#f0f0f0"]')).toBeVisible();
 
-  // Typing a value commits one set_styles edit.
   await left.fill("48");
   await left.press("Enter");
   await expect.poll(() => styleOf(page, "card")).toContain("left: 48px");
@@ -132,7 +128,6 @@ test("edits numeric styles with typing, scrubbing and single-step undo", async (
   ]);
   await expect(left).toHaveValue("48px");
 
-  // Toolbar undo and redo restore the value in one step.
   await page.locator("[data-canvas-undo]").click();
   await expect.poll(() => styleOf(page, "card")).toContain("left: 20px");
   await expect(left).toHaveValue("20px");
@@ -141,7 +136,6 @@ test("edits numeric styles with typing, scrubbing and single-step undo", async (
   await page.locator("[data-canvas-undo]").click();
   await expect.poll(() => styleOf(page, "card")).toContain("left: 20px");
 
-  // Dragging the scrub handle commits once on release, not per pointer move.
   const before = (await layerEdits(page)).length;
   const scrub = await page.locator('[data-inspector-scrub="width"]').boundingBox();
   if (!scrub) throw new Error("missing width scrub handle");
@@ -158,7 +152,6 @@ test("edits numeric styles with typing, scrubbing and single-step undo", async (
     { op: "set_styles", layerId: "card", styles: { width: "190px" } },
   ]);
 
-  // Clearing a field removes the declaration.
   const width = page.locator('[data-inspector-numeric="width"] input');
   await width.fill("");
   await width.press("Enter");
@@ -175,7 +168,6 @@ test("applies mixed-value edits and color picker changes to several layers", asy
   await openInspector(page);
   await expect(page.locator("[data-inspector-summary]")).toHaveText("2 layers");
 
-  // Mixed font sizes show a Mixed placeholder and commit to both layers.
   const fontSize = page.locator('[data-inspector-numeric="font-size"] input');
   await expect(fontSize).toHaveAttribute("placeholder", "Mixed");
   await fontSize.fill("20");
@@ -196,14 +188,11 @@ test("applies mixed-value edits and color picker changes to several layers", asy
   }
   await expect(fontSize).toHaveValue("20px");
 
-  // One undo restores both layers.
   await page.locator("[data-canvas-undo]").click();
   await expect.poll(() => styleOf(page, "title")).toContain("font-size: 16px");
   await expect.poll(() => styleOf(page, "body")).toContain("font-size: 12px");
   await expect(page.locator("[data-inspector-summary]")).toHaveText("2 layers");
 
-  // Color picker: mode tabs, hex input and Done commit background-color to
-  // every selected layer.
   await page
     .locator('[data-inspector-section="fill"] [data-inspector-color] button')
     .click();
@@ -232,7 +221,6 @@ test("applies mixed-value edits and color picker changes to several layers", asy
     styles: { "background-color": "#ff0000" },
   });
 
-  // Clearing the color removes the declaration from both layers.
   await page
     .locator('[data-inspector-section="fill"] [data-inspector-color] button')
     .click();
@@ -246,7 +234,6 @@ test("applies mixed-value edits and color picker changes to several layers", asy
     "background-color": null,
   });
 
-  // Frame selection edits the frame root style through set_frame_styles.
   await selectFrame(page);
   await expect(page.locator("[data-inspector-summary]")).toHaveText("Landing");
   await page
@@ -277,8 +264,6 @@ test("formats a text range from the toolbar and inspector in one undo step", asy
   await expect(editor).toBeVisible();
   await expect(editor).toHaveValue("Fixture title");
 
-  // Select the trailing " title" with real keyboard events so the
-  // range-aware controls activate (the caret starts at the end).
   await editor.focus();
   for (let index = 0; index < 6; index += 1) {
     await page.keyboard.press("Shift+ArrowLeft");
@@ -291,7 +276,6 @@ test("formats a text range from the toolbar and inspector in one undo step", asy
   const toolbarItalic = page.locator('[data-canvas-text-toolbar] [data-text-format="italic"]');
   const inspectorUnderline = page.locator('[data-inspector-button="format-underline"]');
 
-  // Keyboard shortcut toggles bold for the selected range.
   await editor.focus();
   await page.keyboard.press("Control+b");
   await expect(toolbarBold).toHaveAttribute("aria-pressed", "true");
@@ -300,8 +284,6 @@ test("formats a text range from the toolbar and inspector in one undo step", asy
     "true",
   );
 
-  // Toolbar click keeps the inline editor open; inspector click keeps the
-  // range selection and toggles formatting through the same session.
   await toolbarItalic.click();
   await expect(toolbarItalic).toHaveAttribute("aria-pressed", "true");
   await expect(editor).toBeVisible();
@@ -309,7 +291,6 @@ test("formats a text range from the toolbar and inspector in one undo step", asy
   await expect(inspectorUnderline).toHaveAttribute("aria-pressed", "true");
   await expect(editor).toBeVisible();
 
-  // Commit once: a single batch edit replaces the block's text children.
   await editor.focus();
   await page.keyboard.press("Control+Enter");
   await expect(editor).toHaveCount(0);
@@ -361,7 +342,6 @@ test("formats a text range from the toolbar and inspector in one undo step", asy
     .join("");
   expect(text).toBe("Fixture title");
 
-  // One undo restores the original single text child.
   await page.locator("[data-canvas-undo]").click();
   await expect
     .poll(() =>
@@ -400,7 +380,6 @@ test("rotates the selected layer from the inspector", async ({ page }) => {
   ]);
   await expect(rotate).toHaveValue("45deg");
 
-  // Clearing the field removes the rotation again.
   await rotate.fill("");
   await rotate.press("Enter");
   await expect.poll(() => styleOf(page, "card")).not.toContain("transform");
@@ -431,12 +410,9 @@ test("requires a local WOFF2 import before non-bundled font families can be appl
   const geist = fontSelect.locator('option[value="Geist"]');
   await expect(geist).not.toHaveAttribute("disabled", "");
 
-  // A bundled family applies normally.
   await fontSelect.selectOption("Georgia");
   await expect.poll(() => styleOf(page, "title")).toContain("Georgia");
 
-  // Even if the disabled option is force-selected, the inspector refuses to
-  // apply a non-bundled family that has no local WOFF2 import.
   await page.evaluate(() => {
     const select = document.querySelector(
       'select[aria-label="Font family"]',
@@ -462,7 +438,6 @@ test("edits text formatting, stroke placement, blending, rotation and sizing fro
   await selectLayer(page, "title");
   await openInspector(page);
 
-  // Letter case buttons toggle text-transform.
   await page.locator('[data-inspector-button="case-uppercase"]').click();
   await expect.poll(() => styleOf(page, "title")).toContain("text-transform: uppercase");
   await expect(page.locator('[data-inspector-button="case-uppercase"]')).toHaveAttribute(
@@ -472,7 +447,6 @@ test("edits text formatting, stroke placement, blending, rotation and sizing fro
   await page.locator('[data-inspector-button="case-none"]').click();
   await expect.poll(() => styleOf(page, "title")).not.toContain("text-transform");
 
-  // Wrap maps No wrapping / Pretty / Balanced onto text-wrap.
   const wrap = page.locator('select[aria-label="Text wrap"]');
   await wrap.selectOption("none");
   await expect.poll(() => styleOf(page, "title")).toContain("text-wrap: nowrap");
@@ -481,13 +455,11 @@ test("edits text formatting, stroke placement, blending, rotation and sizing fro
   await wrap.selectOption("normal");
   await expect.poll(() => styleOf(page, "title")).not.toContain("text-wrap");
 
-  // Keep words whole writes word-break: keep-all.
   const keepWords = page.locator('[data-inspector-checkbox="keep-words"]');
   await keepWords.click();
   await expect.poll(() => styleOf(page, "title")).toContain("word-break: keep-all");
   await expect(keepWords).toHaveAttribute("aria-checked", "true");
 
-  // Truncate with an ellipsis clamps lines; Max lines edits the clamp.
   const truncate = page.locator('[data-inspector-checkbox="text-truncate"]');
   const maxLines = page.locator('[data-inspector-numeric="-webkit-line-clamp"] input');
   await expect(maxLines).toBeDisabled();
@@ -501,7 +473,6 @@ test("edits text formatting, stroke placement, blending, rotation and sizing fro
   await truncate.click();
   await expect.poll(() => styleOf(page, "title")).not.toContain("-webkit-line-clamp");
 
-  // Text stroke starts dimmed and adds a default stroke on header click.
   const strokeSection = page.locator('[data-inspector-section="text-stroke"]');
   await expect(strokeSection).toHaveAttribute("data-inspector-dimmed", "");
   await strokeSection.locator("button").first().click();
@@ -512,13 +483,11 @@ test("edits text formatting, stroke placement, blending, rotation and sizing fro
   await placement.selectOption("above");
   await expect.poll(() => styleOf(page, "title")).not.toContain("paint-order");
 
-  // Fill blend writes background-blend-mode.
   await page.locator('select[aria-label="Fill blend mode"]').selectOption("multiply");
   await expect.poll(() => styleOf(page, "title")).toContain("background-blend-mode: multiply");
 
   await selectLayer(page, "card");
 
-  // Rotate 90° rotates clockwise; Alt rotates counterclockwise.
   const rotate90 = page.locator('[data-inspector-button="rotate-90"]');
   await rotate90.click();
   await expect.poll(() => styleOf(page, "card")).toContain("transform: rotate(90deg)");
@@ -529,7 +498,6 @@ test("edits text formatting, stroke placement, blending, rotation and sizing fro
   await rotate90.click({ modifiers: ["Alt"] });
   await expect.poll(() => styleOf(page, "card")).not.toContain("transform");
 
-  // Relative sizing converts the rendered size to a percentage of the frame.
   const widthMode = page.locator('select[aria-label="Width mode"]');
   await widthMode.selectOption("relative");
   await expect.poll(() => styleOf(page, "card")).toMatch(/width: \d+(\.\d+)?%/);
@@ -537,7 +505,6 @@ test("edits text formatting, stroke placement, blending, rotation and sizing fro
   await widthMode.selectOption("fixed");
   await expect.poll(() => styleOf(page, "card")).not.toMatch(/width: \d+(\.\d+)?%/);
 
-  // Other styles lists declarations without dedicated controls and removes them.
   const otherStyle = page.locator('[data-inspector-other-style="z-index"]');
   await expect(otherStyle).toContainText("z-index: 1");
   await page.locator('[data-inspector-button="remove-style-z-index"]').click();
@@ -568,13 +535,11 @@ test("edits absolute constraints, absolute position and clipping from the inspec
     "Centre",
   ]);
 
-  // Pin right: left is cleared and right becomes 60px (240 - 20 - 160).
   await horizontal.selectOption("end");
   await expect.poll(() => styleOf(page, "card")).toContain("right: 60px");
   expect(await styleOf(page, "card")).not.toContain("left:");
   await expect(horizontal).toHaveValue("end");
 
-  // Typing X keeps the right pin: moving from 20 to 30 reduces right to 50.
   const xInput = page.locator('[data-inspector-numeric="left"] input');
   await expect(xInput).toHaveValue("20px");
   await xInput.fill("30");
@@ -582,24 +547,20 @@ test("edits absolute constraints, absolute position and clipping from the inspec
   await expect.poll(() => styleOf(page, "card")).toContain("right: 50px");
   expect(await styleOf(page, "card")).not.toContain("left:");
 
-  // Stretch writes both insets and clears the width.
   await horizontal.selectOption("stretch");
   await expect.poll(() => styleOf(page, "card")).toContain("left: 30px");
   expect(await styleOf(page, "card")).toContain("right: 50px");
   expect(await styleOf(page, "card")).not.toContain("width:");
 
-  // Centre writes calc(50% ± Npx) and restores the size it had while stretched.
   await horizontal.selectOption("center");
   await expect.poll(() => styleOf(page, "card")).toContain("left: calc(50% - 90px)");
   expect(await styleOf(page, "card")).toContain("width: 160px");
   expect(await styleOf(page, "card")).not.toContain("right:");
 
-  // Vertical stretch writes both insets and clears the height.
   await vertical.selectOption("stretch");
   await expect.poll(() => styleOf(page, "card")).toContain("bottom: 80px");
   expect(await styleOf(page, "card")).not.toContain("height:");
 
-  // Clip content toggles overflow: hidden.
   const clip = page.locator('[data-inspector-checkbox="clip-content"]');
   await expect(clip).toHaveAttribute("aria-checked", "false");
   await clip.click();
@@ -608,7 +569,6 @@ test("edits absolute constraints, absolute position and clipping from the inspec
   await clip.click();
   await expect.poll(() => styleOf(page, "card")).not.toContain("overflow");
 
-  // A non-absolute child gets absolute placement relative to its positioned parent.
   await selectLayer(page, "title");
   const absolute = page.locator('[data-inspector-checkbox="absolute-position"]');
   await expect(absolute).toHaveAttribute("aria-checked", "false");

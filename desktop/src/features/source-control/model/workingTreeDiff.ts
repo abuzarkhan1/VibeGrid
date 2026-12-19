@@ -13,10 +13,6 @@ export function workingTreeDiffEntryId(
   return `${kind}:${relative}`;
 }
 
-/**
- * Staged entries come first, matching the source-control sidebar. `scope`
- * keeps only that side, for a review opened from one sidebar section.
- */
 export function workingTreeDiffEntries(
   files: readonly GitChangedFile[],
   scope?: GitFileDiffKind,

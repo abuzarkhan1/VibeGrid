@@ -183,7 +183,6 @@ it.each([
       }),
     );
     expect(card.getAttribute("aria-label")).toContain(", new");
-    // Closing and reopening Inbox while muted must not hide or consume unread state.
     act(() => root.render(null));
     await mount();
     card = container.querySelector<HTMLButtonElement>(

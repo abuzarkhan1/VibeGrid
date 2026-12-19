@@ -1,6 +1,5 @@
 import type { ComponentProps } from "react";
 
-/** Shared toolbar sizing for the workspace's project panes. */
 export function PaneHeader({
   compact = false,
   className = "",

@@ -153,7 +153,6 @@ fn diff_stats_count_unstaged_and_untracked() {
     std::fs::write(dir.join("new.txt"), "hello\nworld\n").unwrap();
     std::fs::write(dir.join("ignored.txt"), "nope\n").unwrap();
     std::fs::write(dir.join(".gitignore"), "ignored.txt\n").unwrap();
-    // a.txt: -beta +delta; new.txt: +2; .gitignore: +1 untracked
     assert_eq!(
         diff_stats(dir).unwrap(),
         DiffStats {
@@ -244,7 +243,6 @@ fn diff_index_keeps_paths_relative_to_nested_workspace() {
     std::fs::write(workspace.join("file.txt"), "staged\n").unwrap();
     assert!(git(dir, &["add", "--", "sub/file.txt"]));
     std::fs::write(workspace.join("second.txt"), "unstaged\n").unwrap();
-    // Without --relative this collides with the tracked sub/file.txt key.
     std::fs::write(workspace.join("sub/file.txt"), "untracked\n").unwrap();
 
     let changes = index(&workspace);
@@ -829,7 +827,6 @@ fn feature_branch_without_upstream_counts_and_ranges() {
     assert_eq!(range.head, "feature");
     assert!(range.commit_summary.contains("feature work"));
     assert!(range.diff_patch.contains("+beta"));
-    // First push sets the upstream.
     push(repo).unwrap();
     assert_eq!(
         super::diff_index(repo).unwrap().upstream.as_deref(),

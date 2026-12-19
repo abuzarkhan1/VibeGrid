@@ -23,12 +23,6 @@ import type {
   SteerTurnInput,
 } from "../../core/types";
 
-/**
- * Live omp (oh-my-pi) adapter. Spawns `omp --mode rpc` with the user's config
- * and extensions loaded (no `--no-extensions`), so plugins in `~/.omp/agent`
- * keep working; TUI-only widgets do not appear in VibeGrid. omp is a fork of
- * Pi and speaks the same RPC protocol, so both run on the `piFamily` core.
- */
 export function sendOmpTurn(input: SendTurnInput): Promise<void> {
   return sendTurn(OMP_FLAVOR, input);
 }
@@ -81,7 +75,6 @@ export function bindOmpSession(
   bindSession(OMP_FLAVOR, threadId, providerSessionId, cwd);
 }
 
-/** Test seam. */
 export function setOmpBinaryResolver(
   fn: () => Promise<{ path: string }>,
 ): void {

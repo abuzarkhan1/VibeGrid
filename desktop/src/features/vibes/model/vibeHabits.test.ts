@@ -102,7 +102,6 @@ it("runs a recent missed habit once and skips stale ones", () => {
 });
 
 it("moves to the next run and records how it went", () => {
-  // Monday Oct 5 09:00 → next weekday is Tuesday Oct 6 09:00.
   const claimed = afterRun(habit(), at(5, 9));
   expect(claimed.nextRunAt).toBe(at(6, 9));
   expect(claimed.lastRunAt).toBeUndefined();
@@ -161,7 +160,6 @@ it("routes an answer in the Mono's chat back to the run that asked", () => {
     requestId: 7,
     blockId: "b",
   });
-  // Its own id, so it cannot collide with the Mono's own requests.
   expect(id).not.toBe(7);
   expect(isRelayed("run", 7)).toBe(true);
   expect(takeRelayedApproval("other-mono", id)).toBeUndefined();
@@ -191,9 +189,7 @@ it("keeps a short history of runs, newest first", () => {
     durationMs: 120_000,
   });
   expect(runs[1]).not.toHaveProperty("report");
-  // The history survives habits.json.
   expect(parseHabits(serializeHabits([current]))[0].runs).toEqual(runs);
-  // Claiming a due run is not a run.
   expect(afterRun(habit(), at(5, 9)).runs).toBeUndefined();
 });
 

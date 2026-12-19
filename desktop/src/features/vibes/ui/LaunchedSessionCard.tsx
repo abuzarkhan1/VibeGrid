@@ -74,12 +74,6 @@ const STATUS: Record<LaunchedSessionState, { label: string; icon: ReactNode }> =
     },
   };
 
-/**
- * A session the Mono started, as a line under its reply like an artifact:
- * a spinner while it works, a check once it is done, and the project it runs
- * in. Without `view` (a window that does not track sessions) it shows no
- * status.
- */
 export function LaunchedSessionCard({
   launch,
   view,
@@ -88,7 +82,6 @@ export function LaunchedSessionCard({
 }: {
   launch: MonoSpawnedSession;
   view?: LaunchedSessionView;
-  /** Shown in the sidebar right now. */
   open?: boolean;
   onOpen?: () => void;
 }) {
@@ -116,7 +109,6 @@ export function LaunchedSessionCard({
         />
       )}
       <span className="min-w-0 truncate text-[13px] text-content">{title}</span>
-      {/* Squeezed, the title gives way first and the project after it. */}
       <span
         className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1 rounded-full border border-content/10 bg-content/5 px-2 py-0.5 text-[12px] text-content/65"
         title={launch.cwd}

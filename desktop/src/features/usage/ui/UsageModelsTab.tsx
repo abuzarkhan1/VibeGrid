@@ -7,7 +7,6 @@ import {
   TopProjectsCard,
 } from "./UsageTables";
 
-/** Models & Cost: spend leaders, per-model table, per-turn provider report, then project usage. */
 export function UsageModelsTab({
   summary,
   models,

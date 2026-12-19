@@ -1,4 +1,3 @@
-//! A bounded native component tree. This is data, never HTML, CSS, or a host API.
 use serde::{Deserialize, Serialize};
 
 pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
@@ -114,7 +113,6 @@ pub enum Node {
         columns: usize,
         gap: f32,
     },
-    /// A raised panel around its children, laid out as a column.
     Card {
         children: Vec<Node>,
         gap: f32,
@@ -129,13 +127,10 @@ pub enum Node {
         value: String,
         detail: Option<String>,
         color: ThemeColor,
-        /// A signed change such as "+12.4%", drawn with an arrow.
         #[serde(default)]
         delta: Option<String>,
-        /// A sparkline under the value.
         #[serde(default)]
         trend: Vec<f64>,
-        /// A falling value is good news, as for latency or error rates.
         #[serde(default)]
         lower_is_better: bool,
     },
@@ -581,7 +576,6 @@ impl Node {
                 if delta.iter().map(|v| v * v).sum::<f32>() < 0.0001 {
                     return Err("Camera eye and target must differ".into());
                 }
-                // The renderer uses world-up [0, 1, 0]; reject a singular view basis.
                 if delta[0] * delta[0] + delta[2] * delta[2] < 0.0001 {
                     return Err("Camera must not point exactly along the vertical axis".into());
                 }
@@ -594,7 +588,6 @@ impl Node {
     }
 }
 
-/// Data points count against the shared vertex budget.
 fn points(values: &[f64], budget: &mut Budget) -> Result<(), String> {
     if values.len() > 512 {
         return Err("A data row may hold at most 512 values".into());

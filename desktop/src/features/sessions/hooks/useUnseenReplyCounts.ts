@@ -1,10 +1,6 @@
 import { useCallback, useReducer, useRef } from "react";
 import { nextUnseenReplyCounts } from "../model/sessionDone";
 
-/**
- * Replies each tracked session finished while unfocused, plus any noted
- * from elsewhere (a habit's post), cleared once the session is focused.
- */
 export function useUnseenReplyCounts(
   trackedIds: ReadonlySet<string>,
   busySessionIds: ReadonlySet<string>,

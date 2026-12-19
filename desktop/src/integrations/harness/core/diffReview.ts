@@ -39,17 +39,14 @@ async function readWorkingTreeDiff(
 ): Promise<GitFileDiff> {
   if (head) {
     try {
-      // Comparing against HEAD folds staged and unstaged edits into one diff.
       return await gitDiffCompareFile(cwd, file.relative, "HEAD");
     } catch {
-      // Unborn HEAD or an unreadable ref falls back to the index diffs.
     }
   }
   const kind = file.staged && !file.unstaged ? "staged" : "unstaged";
   return gitFileDiff(cwd, file.relative, kind);
 }
 
-/** Read staged, unstaged, and untracked working-tree changes for review. */
 export async function loadWorkingTreeFileDiffs(
   cwd: string,
   signal?: AbortSignal,
@@ -80,7 +77,6 @@ export async function loadWorkingTreeFileDiffs(
   return { branch: index.branch, head: index.head, files: loaded };
 }
 
-/** Build the prompt context from already-loaded working-tree diffs. */
 export function buildWorkingTreeReviewContext(
   entries: readonly WorkingTreeFileDiff[],
 ): WorkingTreeReviewContext {
@@ -134,7 +130,6 @@ export function buildWorkingTreeReviewContext(
   };
 }
 
-/** Run an isolated read-only review prompt over the working-tree diff. */
 export async function generateDiffReview(
   harness: HarnessId,
   cwd: string,

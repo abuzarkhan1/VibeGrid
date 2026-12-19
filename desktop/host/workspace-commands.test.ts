@@ -23,8 +23,9 @@ afterEach(() =>
 );
 
 function fixture() {
-  // Use the same native resolution as fs/promises.realpath in the host,
-  // including expansion of Windows short directory names such as RUNNER~1.
+  // EXTERNAL(Windows / Node.js): Node.js fs.realpathSync does not expand Windows 8.3 short
+  // directory names (such as RUNNER~1), whereas realpathSync.native and fs/promises.realpath
+  // do.
   const home = realpathSync.native(
     mkdtempSync(join(tmpdir(), "vibegrid-selected-git-")),
   );

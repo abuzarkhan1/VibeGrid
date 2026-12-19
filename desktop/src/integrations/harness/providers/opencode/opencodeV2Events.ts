@@ -17,12 +17,6 @@ type ToolCall = {
 
 const MAX_TRACKED = 512;
 
-/**
- * OpenCode 2.x streams durable session events (`session.text.delta`,
- * `session.tool.success`, ...) instead of v1 message/part snapshots. This
- * rebuilds the v1 shapes the provider already consumes so both generations
- * share one transcript path.
- */
 export class OpenCodeV2EventTranslator {
   private readonly models = new Map<string, Record<string, unknown>>();
   private readonly startedParts = new Set<string>();
@@ -141,8 +135,7 @@ export class OpenCodeV2EventTranslator {
     const part = { id: partID, sessionID, messageID, type: partType };
 
     if (type.endsWith(".delta")) {
-      // Deltas can be whitespace-only; stringField trims, so read the raw value.
-      const delta = typeof data.delta === "string" ? data.delta : "";
+      const delta = rawStringField(data, "delta");
       if (delta.length === 0) return null;
       if (this.startedParts.has(partID)) {
         return {
@@ -150,7 +143,8 @@ export class OpenCodeV2EventTranslator {
           properties: { sessionID, messageID, partID, field: "text", delta },
         };
       }
-      // A delta can arrive without its `started` (e.g. a mid-turn subscribe).
+      // EXTERNAL(OpenCode): OpenCode v2 streams can deliver delta events without a preceding
+      // started event (e.g., on mid-turn subscribe).
       rememberSet(this.startedParts, partID);
       return partUpdated({ ...part, text: delta });
     }
@@ -215,22 +209,14 @@ export type OpenCodeV2InboxOutcome =
   | { kind: "succeeded" | "interrupted" }
   | { kind: "failed"; error: unknown };
 
-/**
- * OpenCode 2.x execution events carry only a session id, so a late
- * `execution.interrupted` from a stopped run looks exactly like the next
- * prompt finishing. Every prompt and compaction is admitted as an inbox item
- * whose id the server reports when the running execution picks it up
- * (`session.inbox.delivered`); an execution's terminal event settles only the
- * items delivered to it. Waiters key on their own inbox id to ignore the rest.
- */
+// EXTERNAL(OpenCode): OpenCode 2.x execution events carry only a session id, requiring
+// correlation via session.inbox.delivered inbox ids to ignore late events from stopped runs.
 export class OpenCodeV2InboxTracker {
   private delivered: string[] = [];
   private runningCompaction: string | undefined;
   private readonly outcomes = new Map<string, OpenCodeV2InboxOutcome>();
-  /** False until the server is seen reporting inbox delivery at all. */
   reportsDelivery = false;
 
-  /** Feed a translated main-session event. */
   observe(type: string, properties: Event): void {
     switch (type) {
       case "session.inbox.delivered": {
@@ -241,8 +227,6 @@ export class OpenCodeV2InboxTracker {
         return;
       }
       case "session.compaction.started":
-        // Without an id, guessing among delivered items could settle a prompt
-        // queued behind the compaction; the execution's end settles both.
         this.runningCompaction = stringField(properties, "inputID");
         return;
       case "session.compaction.ended":
@@ -280,7 +264,6 @@ export class OpenCodeV2InboxTracker {
   }
 }
 
-/** Text of a v2 tool result's content blocks. */
 export function openCodeV2ContentText(content: unknown): string | undefined {
   return contentText(content);
 }
@@ -296,6 +279,11 @@ function contentText(content: unknown): string | undefined {
     .filter((item): item is string => item !== undefined)
     .join("");
   return text || undefined;
+}
+
+function rawStringField(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  return typeof value === "string" ? value : "";
 }
 
 function messageUpdated(info: Record<string, unknown>): Event {

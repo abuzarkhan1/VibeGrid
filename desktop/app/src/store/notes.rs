@@ -1,4 +1,3 @@
-//! Desktop-compatible note persistence, deliberately separate from session handles.
 use super::Store;
 use crate::notes::{Note, NoteImageAsset, NoteUpsert, MAX_BODY};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -43,8 +42,6 @@ pub fn ensure_notes_table(conn: &Connection) -> rusqlite::Result<()> {
         |row| row.get(0),
     )?;
     if pending_present == 0 {
-        // Existing slugs may already be referenced, so every existing row
-        // starts established (0) whatever its slug looks like.
         conn.execute(
             "ALTER TABLE notes ADD COLUMN slug_pending INTEGER NOT NULL DEFAULT 0",
             [],
@@ -128,16 +125,12 @@ pub(crate) fn upsert_content(
 
     if let Some(existing) = get_content(conn, &note.id, kind)? {
         let project_cwd = source_cwd.map(str::to_string).or(existing.source_cwd);
-        // Project changes keep the note in its current position in the list.
         let updated_at =
             if title == existing.title && body == existing.body && tags == existing.tags {
                 existing.updated_at
             } else {
                 now
             };
-        // A pending slug is replaced once, by the first finalizing save with
-        // a real title; every other slug stays put so @note/ references keep
-        // working. Nothing here sets pending back on.
         let (slug, slug_pending) =
             if note.finalize_slug && existing.slug_pending && !is_placeholder_title(&title) {
                 (unique_slug(conn, &title)?, false)
@@ -173,8 +166,6 @@ pub(crate) fn upsert_content(
             updated_at,
         })
     } else {
-        // Decided before normalization: a blank title gets a generated slug,
-        // while an explicit "Untitled" or "Untitled 2" owns the slug it gets.
         let slug_pending = note.title.trim().is_empty();
         let slug = unique_slug(conn, &title)?;
         conn.execute(
@@ -271,7 +262,6 @@ fn normalize_title(title: &str) -> String {
     }
 }
 
-/// Lowercase ASCII words of `title` joined by single hyphens, untruncated.
 fn slug_words(title: &str) -> String {
     let mut out = String::new();
     let mut dash = false;
@@ -298,10 +288,6 @@ fn slugify(title: &str) -> String {
     }
 }
 
-/// "Untitled" and "Untitled 2" read like generated slugs, so finalizing a
-/// pending note under such a title would just trade one placeholder for
-/// another; the note stays pending until it gets a real title. Checks the
-/// whole title so text past the slug length cutoff still counts.
 fn is_placeholder_title(title: &str) -> bool {
     let words = slug_words(title);
     match words.strip_prefix("untitled") {
@@ -346,7 +332,6 @@ fn valid_id(id: &str) -> Result<(), String> {
 }
 
 impl Store {
-    /// Full-fidelity desktop notes. Artifacts in the same table are excluded.
     pub fn list_notes(&self) -> Result<Vec<Note>, String> {
         let mut notes = if super::shared::has_table(&self.conn, "notes")? {
             let columns = self
@@ -379,7 +364,6 @@ impl Store {
         } else {
             Vec::new()
         };
-        // Keep early native prototype notes accessible without modifying data on read.
         if self.shared.is_none() {
             for note in self.legacy_notes()? {
                 let id = format!("gpui-note-{}", note.id);
@@ -460,7 +444,6 @@ impl Store {
                     .map_err(|e| e.to_string())?;
             }
         }
-        // A deleted row stays deleted even if best-effort asset cleanup fails.
         if let Some(root) = self.data_dir() {
             let _ = std::fs::remove_dir_all(root.join("note-assets").join(id));
         }
@@ -473,7 +456,6 @@ impl Store {
             .and_then(|id| self.resolve_existing_session_id(id))
     }
 
-    /// Resolves @note/slug mentions in the same order as the desktop composer.
     pub fn apply_notes_to_turn(&self, text: &str) -> Result<String, String> {
         let slugs = crate::notes::slugs_in_text(text);
         if slugs.is_empty() {
@@ -509,8 +491,6 @@ impl Store {
             source_cwd: (!note.source_cwd.is_empty()).then(|| note.source_cwd.clone()),
             finalize_slug: true,
         };
-        // The legacy facade also edits older note rows carrying an artifact
-        // subtype. Preserve it instead of reclassifying or duplicating the row.
         if existing.is_some() && super::shared::has_table(&self.conn, "notes")? {
             if self.shared.is_some() {
                 self.shared_writable()?;

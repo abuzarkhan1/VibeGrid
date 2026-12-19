@@ -1,5 +1,5 @@
-//! Keep Claude's reset time through its terminal error, even when its synthetic
-//! assistant frame ends the transport before the result frame can arrive.
+// EXTERNAL(Claude CLI): Claude CLI can emit a synthetic assistant frame on limit errors and end
+// the transport before a `result` frame arrives, requiring reset times to be preserved early.
 use super::*;
 use crate::usage::Limit;
 

@@ -1,4 +1,3 @@
-//! Desktop localStorage settings expressed in native workspace field names.
 use super::{reconcile_preference, DesktopPreferences};
 use serde_json::{json, Map, Value};
 
@@ -42,8 +41,6 @@ impl DesktopPreferences {
                 json!(self.flag(key).unwrap_or(default)),
             );
         }
-        // Store reconciliation runs before Workspace::restore. Migrate the
-        // native choice here too, before a new desktop field can replace it.
         let games = target
             .remove("empty_session_games")
             .and_then(|value| value.as_bool());
@@ -63,12 +60,8 @@ impl DesktopPreferences {
                 .map(|games| json!(if games { "ink" } else { "none" }))
         });
         if previous.is_none() && target.contains_key("empty_session") {
-            // First import of this field: retain the saved native choice and
-            // record the desktop baseline for subsequent deliberate changes.
             next.insert("empty_session".into(), source);
         } else {
-            // Translate the old desktop baseline too, so a desktop toggle
-            // changed since the last native launch still takes effect.
             let baseline = json!({"empty_session":previous});
             reconcile_preference(target, &baseline, next, "empty_session", source);
         }
@@ -387,9 +380,6 @@ impl DesktopPreferences {
         next: &mut Map<String, Value>,
     ) {
         let old = baseline.get("workspace").unwrap_or(&Value::Null);
-        // A fresh desktop import names the actual navigation layout. Old
-        // native sidecars used classic_layout solely for the boxy frame and
-        // migrate in Workspace::restore instead.
         if !target.contains_key("classic_layout") {
             target.insert("new_layout_boxy".into(), json!(false));
         }
@@ -509,7 +499,6 @@ impl DesktopPreferences {
             json!({"hidden_providers":providers(&filters["hiddenHarnesses"]), "time":time, "status":{"working":filters["status"]["working"] == true, "needs_approval":filters["status"]["needsApproval"] == true, "done":filters["status"]["done"] == true}}),
         );
         next.insert("workspace".into(), json!(source));
-        // Preserve exact strings for source concepts with no native equivalent.
         let metadata: Map<String, Value> = [
             "vibegrid.sessionFolders",
             "vibegrid.pinnedSessionsCollapsed",
@@ -599,7 +588,6 @@ pub(super) fn native_models(value: &Value) -> Map<String, Value> {
         .collect()
 }
 
-// Desktop chords use DOM physical codes. Native keymaps use GPUI key names.
 fn shortcut(value: &str) -> Option<String> {
     let mut parts = value.split('+').collect::<Vec<_>>();
     let code = parts.pop()?;

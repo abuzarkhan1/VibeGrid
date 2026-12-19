@@ -1,8 +1,3 @@
-//! The connector host both VibeGrid hosts share: discovery and sign-in, token
-//! storage, capability minting, provider registration and the bearer-forwarded
-//! proxy. Tauri and GPUI supply their own capability backend, registrar and
-//! browser opener; everything secret stays inside this host.
-
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -40,8 +35,6 @@ pub type SignIn = dyn Fn(
     + Send
     + Sync;
 
-/// Host-side effects of a connector changing state: mint/revoke its bridge
-/// capability and tell the UI. Tests replace this with a recorder.
 pub trait ConnectorEvents: Send + Sync {
     fn mint_capability(&self, connector: &str) -> Result<(String, String), String>;
     fn revoke_capability(&self, connector: &str);
@@ -49,8 +42,6 @@ pub trait ConnectorEvents: Send + Sync {
     fn removed(&self, connector: &str);
 }
 
-/// Writes and erases the provider-side registration (one CLI call per
-/// provider). Tests record calls instead of touching a user's config.
 pub trait ConnectorRegistrar: Send + Sync {
     fn register(&self, name: &str, capability: &Path, cwd: &Path) -> Result<usize, String>;
     fn unregister(&self, name: &str, cwd: &Path);
@@ -114,7 +105,6 @@ pub struct ConnectRequest {
     pub client_id: Option<String>,
 }
 
-/// Used when a host ships without the provider sidecar.
 pub struct UnavailableRegistrar;
 
 impl ConnectorRegistrar for UnavailableRegistrar {
@@ -218,9 +208,6 @@ impl ConnectorHost {
             .join(format!("{id}.json"))
     }
 
-    /// Remints every stored connector's bridge capability at startup. Provider
-    /// configs name the capability file, so no provider CLI runs here; a
-    /// connector whose keyring bundle is gone needs a fresh sign-in.
     pub fn rehydrate(&self) {
         let Ok(records) = self.store.load() else {
             return;
@@ -393,8 +380,6 @@ impl ConnectorHost {
         Ok(())
     }
 
-    /// RFC 7009, best effort: a disconnect must complete even when the
-    /// authorization server is unreachable.
     fn revoke_upstream(&self, bundle: &TokenBundle) {
         let Some(endpoint) = bundle.revocation_endpoint.as_deref() else {
             return;
@@ -439,8 +424,6 @@ impl ConnectorHost {
         method: &str,
         params: &Value,
     ) -> Result<Value, String> {
-        // Progressive disclosure lives here so every provider's connector
-        // sidecar gets it without provider-specific work.
         if method == "tools/list" && params.get("cursor").is_none() {
             let mut catalog = self.fetch_catalog(connector, instance)?;
             disclosure::disclose_catalog(&mut catalog);
@@ -455,8 +438,6 @@ impl ConnectorHost {
         self.forward_raw(connector, instance, method, params)
     }
 
-    /// Merge every upstream `tools/list` page into one catalog so disclosure
-    /// sees the whole tool set, not just the first page.
     fn fetch_catalog(&self, connector: &str, instance: &str) -> Result<Value, String> {
         let mut tools: Vec<Value> = Vec::new();
         let mut cursor: Option<String> = None;
@@ -483,7 +464,6 @@ impl ConnectorHost {
         }
         if let Some(object) = catalog.as_object_mut() {
             object.insert("tools".to_string(), Value::Array(tools));
-            // The merged catalog already includes every page.
             object.remove("nextCursor");
         }
         Ok(catalog)
@@ -735,8 +715,6 @@ fn valid_instance(instance: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
-/// The capability file the sidecar reads: bridge endpoint, its connector id
-/// and the bearer token the bridge will accept. `0600` in a `0700` directory.
 fn write_capability(
     capability: &Path,
     connector: &str,

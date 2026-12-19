@@ -15,7 +15,6 @@ it("treats a dead link as a link problem", () => {
     "the tunnel closed",
     "socket hang up",
     "read ECONNRESET",
-    // A project key can name a machine this desktop no longer has a record for.
     "That computer is no longer connected. Reconnect it and try again.",
   ]) {
     expect(isConnectionFailure(message)).toBe(true);
@@ -42,7 +41,6 @@ it("names the computer in the retry hint", () => {
   expect(connectionFailureHint("connection refused", undefined)).toMatch(
     /^That computer is not answering/,
   );
-  // A request that failed on its own terms gets no retry sentence at all.
   expect(
     connectionFailureHint("Path is not a directory", "studio-mac"),
   ).toBeNull();

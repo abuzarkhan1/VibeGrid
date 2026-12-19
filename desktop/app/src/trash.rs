@@ -1,15 +1,9 @@
-//! Move user-deleted paths to the OS trash without extra crates.
-//!
-//! Only explicit user deletions call this module; internal cleanup code keeps
-//! using permanent removal. A failed trash move is returned as an error and
-//! never falls back to permanent deletion.
 use std::fs::Metadata;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-/// Move `path` into the platform trash. Returns the trashed location when the
-/// platform reports it (macOS and Linux); Windows' Shell API does not expose
-/// the destination, so the original path is returned there.
+// EXTERNAL(Win32): Windows' Shell API does not expose the destination path inside the Recycle
+// Bin, unlike macOS and Linux trash APIs.
 pub fn trash_path(path: &Path) -> Result<PathBuf, String> {
     #[cfg(target_os = "macos")]
     {
@@ -32,7 +26,6 @@ pub fn trash_path(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Root folder of the user's trash on this platform.
 pub fn platform_trash_root() -> Result<PathBuf, String> {
     #[cfg(target_os = "linux")]
     {
@@ -55,7 +48,6 @@ fn home_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "Cannot locate the home folder for Trash".to_string())
 }
 
-/// Missing paths keep the long-standing "No such file or directory" suffix.
 fn entry_metadata(path: &Path) -> Result<Metadata, String> {
     std::fs::symlink_metadata(path).map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
@@ -111,9 +103,6 @@ fn unique_trash_name(
     ))
 }
 
-/// Move `path` directly into `trash_root` using collision-safe names. This is
-/// the injectable helper tests use with a temporary trash root so they never
-/// touch the real OS Trash.
 pub fn trash_path_into(path: &Path, trash_root: &Path) -> Result<PathBuf, String> {
     let meta = entry_metadata(path)?;
     std::fs::create_dir_all(trash_root)
@@ -124,9 +113,6 @@ pub fn trash_path_into(path: &Path, trash_root: &Path) -> Result<PathBuf, String
     Ok(dest)
 }
 
-/// Freedesktop Trash specification implementation used on Linux: items go to
-/// `<trash_root>/files/<name>` with `<trash_root>/info/<name>.trashinfo`
-/// recording the percent-encoded original path and an ISO deletion date.
 pub fn freedesktop_trash_path_into(path: &Path, trash_root: &Path) -> Result<PathBuf, String> {
     let meta = entry_metadata(path)?;
     let files_dir = trash_root.join("files");
@@ -163,8 +149,6 @@ fn absolute_original_path(path: &Path) -> PathBuf {
     }
 }
 
-/// Percent-encode a path for a `.trashinfo` file (RFC 2396 style): keep
-/// unreserved characters and `/`, encode everything else as `%XX`.
 pub fn percent_encode_path(path: &Path) -> String {
     #[cfg(unix)]
     let bytes: Vec<u8> = {
@@ -188,15 +172,15 @@ pub fn percent_encode_path(path: &Path) -> String {
 fn is_cross_device(error: &std::io::Error) -> bool {
     #[cfg(unix)]
     {
-        // EXDEV is 18 on Linux and macOS.
-        if error.raw_os_error() == Some(18) {
+        const EXDEV: i32 = 18;
+        if error.raw_os_error() == Some(EXDEV) {
             return true;
         }
     }
     #[cfg(windows)]
     {
-        // ERROR_NOT_SAME_DEVICE
-        if error.raw_os_error() == Some(17) {
+        const ERROR_NOT_SAME_DEVICE: i32 = 17;
+        if error.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE) {
             return true;
         }
     }
@@ -494,8 +478,6 @@ mod tests {
         std::fs::write(&file, "copied").unwrap();
         let meta = std::fs::symlink_metadata(&file).unwrap();
         let dest = dest_dir.path().join("moved.txt");
-        // Exercise the copy-then-remove branch directly (rename would work
-        // inside one filesystem).
         copy_entry(&file, &dest, &meta).unwrap();
         remove_original(&file, &meta).unwrap();
         assert!(!file.exists());

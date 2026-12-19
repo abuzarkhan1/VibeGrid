@@ -1,22 +1,15 @@
 import { formatTokens } from "./contextUsage";
 
-/**
- * The prompt-cache accounting of one completed Claude request, taken from the
- * turn `result`. The provider reports cache lifetimes only in the nested
- * `cache_creation` breakdown; the scalar totals carry no TTL.
- */
+// EXTERNAL(Claude CLI): Claude's turn result usage payload reports prompt-cache TTL lifetimes
+// only inside the nested cache_creation breakdown, while top-level scalar token counts carry no
+// TTL.
 export type CacheObservation = {
-  /** Epoch ms when the request's usage was reported. */
   at: number;
-  /** Fresh input tokens billed outside the cache. */
   inputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  /** Longest prompt-cache lifetime the request wrote, in seconds. */
   ttlSeconds?: number;
-  /** A shorter lifetime also written, when the request wrote both buckets. */
   partialTtlSeconds?: number;
-  /** Provider message id, used to ignore a duplicate report of one request. */
   messageId?: string;
 };
 
@@ -27,7 +20,6 @@ export type CacheAssessment = {
   idleSeconds: number;
   ttlSeconds?: number;
   partialTtlSeconds?: number;
-  /** Cacheable tokens in the last request: read + written. */
   contextTokens: number;
 };
 
@@ -44,7 +36,6 @@ function tokenCount(rec: Record<string, unknown> | null, key: string): number {
     : 0;
 }
 
-/** Lifetimes written by a request, read from the nested `cache_creation` object. */
 export function observedTtl(usage: unknown): {
   ttlSeconds?: number;
   partialTtlSeconds?: number;
@@ -53,7 +44,6 @@ export function observedTtl(usage: unknown): {
   const oneHour = tokenCount(breakdown, "ephemeral_1h_input_tokens") > 0;
   const fiveMinutes = tokenCount(breakdown, "ephemeral_5m_input_tokens") > 0;
   if (oneHour) {
-    // The 1h bucket outlives the 5m one; both were written, so both reported.
     return fiveMinutes
       ? { ttlSeconds: 3600, partialTtlSeconds: 300 }
       : { ttlSeconds: 3600 };
@@ -61,10 +51,6 @@ export function observedTtl(usage: unknown): {
   return fiveMinutes ? { ttlSeconds: 300 } : {};
 }
 
-/**
- * A cache observation from one usage object, or undefined when the provider
- * reported no cache fields at all.
- */
 export function cacheObservationFromUsage(
   usage: unknown,
   at: number,
@@ -85,7 +71,6 @@ export function cacheObservationFromUsage(
   };
 }
 
-/** Keeps the first reading of a provider message; a repeated report changes nothing. */
 export function mergeCacheObservation(
   previous: CacheObservation,
   next: CacheObservation,
@@ -94,11 +79,6 @@ export function mergeCacheObservation(
   return next;
 }
 
-/**
- * Whether the prompt cache is probably still alive. Warm is claimed only
- * inside the observed lifetime; expired only once the longest written
- * lifetime has certainly elapsed. Without a lifetime, no claim is made.
- */
 export function assessCache(
   observation: CacheObservation,
   nowMs: number,
@@ -132,7 +112,6 @@ export function cacheStateLabel(state: CacheState): string {
   }
 }
 
-/** 3600 → "1h", 300 → "5m", 90 → "90s", unknown → null. */
 export function ttlLabel(seconds: number | undefined): string | null {
   if (seconds == null) return null;
   if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600}h`;
@@ -140,7 +119,6 @@ export function ttlLabel(seconds: number | undefined): string | null {
   return `${seconds}s`;
 }
 
-/** "Cache read 12.9K · written 200 · 1.5K outside cache" */
 export function cacheBreakdownLabel(
   tokens: Pick<
     CacheObservation,
@@ -150,7 +128,6 @@ export function cacheBreakdownLabel(
   return `Cache read ${formatTokens(tokens.cacheReadTokens)} · written ${formatTokens(tokens.cacheWriteTokens)} · ${formatTokens(tokens.inputTokens)} outside cache`;
 }
 
-/** "just now", "42s ago", "2m ago", "1h 5m ago", "1d ago" */
 export function formatIdleSeconds(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   if (total < 5) return "just now";

@@ -1,11 +1,3 @@
-//! Design Canvas persistence: schema, CRUD, asset blobs and turn history.
-//!
-//! Every document lives in `canvas_works` as a validated JSON document
-//! (`CanvasWork` or `CanvasFolder`). Mutations run inside a single SQLite
-//! transaction, bump the row revision and use a monotonic `updated_at` so
-//! change events never move backwards. Archived entries (directly or through
-//! an archived ancestor folder) are read-only.
-
 use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -22,10 +14,8 @@ use crate::session_store::now_millis;
 pub const KIND_WORK: &str = "work";
 pub const KIND_FOLDER: &str = "folder";
 
-/// Turn restore snapshots kept per chat are capped at this many bytes.
 #[allow(dead_code)]
 pub const MAX_TURN_HISTORY_BYTES: i64 = 6 * 1024 * 1024;
-/// Library page size bounds.
 pub const DEFAULT_LIST_LIMIT: usize = 100;
 pub const MAX_LIST_LIMIT: usize = 500;
 
@@ -160,7 +150,6 @@ pub fn ensure_canvas_tables(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
-/// Runs `f` inside one immediate transaction; commits only on `Ok`.
 pub fn transact<T>(
     conn: &Connection,
     f: impl FnOnce(&Connection) -> Result<T, CanvasStoreError>,
@@ -228,7 +217,6 @@ pub fn load_entry_required(conn: &Connection, id: &str) -> Result<EntryRow, Canv
         .ok_or_else(|| CanvasStoreError::not_found(format!("Canvas {id} not found")))
 }
 
-/// True when the entry or any ancestor folder is archived.
 pub fn archived_state(conn: &Connection, row: &EntryRow) -> Result<bool, CanvasStoreError> {
     if row.archived_at.is_some() {
         return Ok(true);
@@ -307,7 +295,6 @@ pub fn folder_doc_json(folder: &CanvasFolder) -> Result<String, CanvasStoreError
     Ok(serde_json::to_string(&value)?)
 }
 
-/// Wire representation of a folder, including its `kind: "folder"` tag.
 pub fn folder_value(folder: &CanvasFolder) -> Value {
     let mut value = serde_json::to_value(folder).unwrap_or(Value::Null);
     if let Some(object) = value.as_object_mut() {
@@ -898,7 +885,6 @@ pub fn update_entry(
     })
 }
 
-/// Deletes a work (and its asset links) or an empty folder.
 pub fn delete_entry(conn: &Connection, id: &str) -> Result<bool, CanvasStoreError> {
     transact(conn, |tx| {
         let Some(row) = load_entry(tx, id)? else {
@@ -1222,10 +1208,6 @@ pub fn duplicate_entry(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Assets
-// ---------------------------------------------------------------------------
-
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(bytes);
@@ -1236,7 +1218,6 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     output
 }
 
-/// Stores asset bytes by content hash; identical bytes are written once.
 pub fn store_asset_blob(
     conn: &Connection,
     sha256: &str,
@@ -1294,8 +1275,6 @@ fn insert_asset_row(
     Ok(())
 }
 
-/// Mirrors `work.assets` into `canvas_assets` rows for library queries and
-/// ownership checks. Rows no longer named by the document are removed.
 pub fn sync_work_assets(
     conn: &Connection,
     work_id: &str,
@@ -1352,7 +1331,6 @@ fn asset_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CanvasAsset> {
 const ASSET_COLUMNS: &str =
     "a.work_id, a.id, a.sha256, a.mime_type, a.name, a.width, a.height, a.font_family, a.font_weight, a.font_style, a.size_bytes";
 
-/// Loads an asset only when `work_id` names it.
 pub fn load_work_asset(
     conn: &Connection,
     work_id: &str,
@@ -1374,8 +1352,6 @@ pub fn load_work_asset(
     Ok(found)
 }
 
-/// Loads any work's asset by asset ID (used by the custom URI scheme). Asset
-/// IDs are globally unique in practice; the first owner wins.
 pub fn load_asset_any(
     conn: &Connection,
     asset_id: &str,
@@ -1416,7 +1392,6 @@ pub fn list_asset_metadata(
     Ok(assets)
 }
 
-/// Removes blobs no longer referenced by any work asset row.
 pub fn prune_orphan_blobs(conn: &Connection) -> Result<usize, CanvasStoreError> {
     let removed = conn.execute(
         "DELETE FROM canvas_asset_blobs
@@ -1425,10 +1400,6 @@ pub fn prune_orphan_blobs(conn: &Connection) -> Result<usize, CanvasStoreError> 
     )?;
     Ok(removed)
 }
-
-// ---------------------------------------------------------------------------
-// Turn history
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1496,8 +1467,6 @@ pub fn insert_turn_history(
             ],
         )?;
         let id = tx.last_insert_rowid();
-        // Keep at most MAX_TURN_HISTORY entries and the newest snapshots within
-        // the per-chat byte budget.
         let mut statement = tx.prepare(
             "SELECT id, LENGTH(snapshot_json) FROM canvas_turn_history
              WHERE thread_id = ?1 ORDER BY created_at DESC, id DESC",
@@ -1582,10 +1551,6 @@ pub fn list_turn_history(
     attach_turn_visuals(conn, &mut cards)?;
     Ok(cards)
 }
-
-// ---------------------------------------------------------------------------
-// Frame screenshots and turn visual comparison
-// ---------------------------------------------------------------------------
 
 pub const MAX_FRAME_SHOTS_PER_FRAME: usize = 8;
 pub const MAX_FRAME_SHOT_BYTES: usize = 2 * 1024 * 1024;
@@ -1672,8 +1637,6 @@ fn frame_shot_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<FrameShot> {
     })
 }
 
-/// Stores one frame screenshot for a revision and keeps only the newest
-/// [`MAX_FRAME_SHOTS_PER_FRAME`] shots per frame.
 pub fn insert_frame_shot(conn: &Connection, shot: &FrameShot) -> Result<(), CanvasStoreError> {
     validate_id(&shot.work_id, "Work ID").map_err(invalid_model)?;
     validate_id(&shot.page_id, "Page ID").map_err(invalid_model)?;
@@ -1764,7 +1727,6 @@ fn query_frame_shot(
     Ok(found)
 }
 
-/// Newest shot at or before `revision`.
 pub fn frame_shot_before(
     conn: &Connection,
     work_id: &str,
@@ -1774,7 +1736,6 @@ pub fn frame_shot_before(
     query_frame_shot(conn, work_id, frame_id, "<= ?3", revision)
 }
 
-/// Newest shot after `revision`.
 pub fn frame_shot_after(
     conn: &Connection,
     work_id: &str,
@@ -1812,8 +1773,6 @@ fn snapshot_frame_revisions(snapshot_json: &str, page_id: &str) -> Vec<(String, 
         .unwrap_or_default()
 }
 
-/// Compares stored shots around the snapshot revision of each frame on the
-/// card's page. Frames without a shot after the turn are omitted.
 pub fn compute_turn_visual(
     conn: &Connection,
     work_id: &str,
@@ -1866,7 +1825,6 @@ fn attach_turn_visuals(
     Ok(())
 }
 
-/// Before/after screenshots for one turn card (for the diff viewer).
 pub fn turn_visual_detail(
     conn: &Connection,
     history_id: i64,
@@ -1968,10 +1926,6 @@ pub fn mark_turn_restored(
     )?;
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// Library listing
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -2218,7 +2172,6 @@ pub fn list_entries(
     })
 }
 
-/// Builds an empty work document (used by tests and default work creation).
 #[cfg(test)]
 pub fn empty_work(id: &str, title: &str, page_id: &str, page_title: &str, now: i64) -> CanvasWork {
     CanvasWork {
@@ -2445,7 +2398,6 @@ mod tests {
         };
         assert!(doc.archived_at.is_none());
 
-        // Archiving the folder makes its children read-only.
         update_entry(
             &conn,
             "folder-1",
@@ -2659,7 +2611,6 @@ mod tests {
         create_work(&conn, work).unwrap();
         assert_eq!(prune_orphan_blobs(&conn).unwrap(), 0);
 
-        // Dropping the asset from the document removes its row and prunes the blob.
         let loaded = load_work(&conn, "work-1").unwrap();
         let mut work = loaded.work.clone();
         work.assets.clear();
@@ -2827,7 +2778,6 @@ mod tests {
         work.pages[0].frames[0].revision = 1;
         create_work(&conn, work).unwrap();
 
-        // Invalid shots are rejected.
         let mut bad = shot("work-1", "frame-1", 1, "a");
         bad.sha256 = "nope".into();
         assert!(insert_frame_shot(&conn, &bad)
@@ -2847,7 +2797,6 @@ mod tests {
             .message
             .contains("empty"));
 
-        // Store more than the per-frame cap; the oldest revisions are pruned.
         for revision in 1..=(MAX_FRAME_SHOTS_PER_FRAME as u64 + 3) {
             insert_frame_shot(
                 &conn,
@@ -2876,12 +2825,10 @@ mod tests {
         assert_eq!(after.revision, MAX_FRAME_SHOTS_PER_FRAME as u64 + 3);
         assert!(after.data_url().starts_with("data:image/png;base64,"));
 
-        // Shots on another frame stay separate.
         assert!(frame_shot_after(&conn, "work-1", "frame-2", 0)
             .unwrap()
             .is_none());
 
-        // Turn visual compares the snapshot revision with the newest later shot.
         let frames = vec![("frame-1".to_string(), 4u64)];
         let visual = compute_turn_visual(&conn, "work-1", &frames)
             .unwrap()
@@ -2899,7 +2846,6 @@ mod tests {
                 .is_none()
         );
 
-        // Same content hash means no visual change.
         let latest = MAX_FRAME_SHOTS_PER_FRAME as u64 + 3;
         insert_frame_shot(
             &conn,
@@ -2919,7 +2865,6 @@ mod tests {
         assert_eq!(visual.frames[0].before_revision, Some(latest + 1));
         assert_eq!(visual.frames[0].after_revision, latest + 2);
 
-        // Deleting the work removes its shots.
         delete_entry(&conn, "work-1").unwrap();
         let remaining: i64 = conn
             .query_row("SELECT COUNT(*) FROM canvas_frame_shots", [], |row| {
@@ -2941,7 +2886,6 @@ mod tests {
             &conn, "thread-1", "turn-1", "work-1", "page-1", &snapshot, true,
         )
         .unwrap();
-        // No shots yet: the card has no visual summary.
         let cards = list_turn_history(&conn, Some("thread-1"), None, None).unwrap();
         assert_eq!(cards.len(), 1);
         assert!(cards[0].visual.is_none());

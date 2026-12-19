@@ -85,7 +85,6 @@ describe("UsageLatencyChart", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("2026-11-01");
 
-    // Dual-axis SVG elements
     const svg = container.querySelector("svg[role='img']");
     expect(svg).not.toBeNull();
   });

@@ -58,11 +58,6 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * Aggregated, filtered usage for the page. The Rust side summarizes before
- * the payload crosses IPC; this hook only keeps the latest request visible
- * and skips stale responses.
- */
 export function useUsageData({
   filters,
   heatmapFilters = filters,
@@ -70,7 +65,6 @@ export function useUsageData({
   tzOffsetMinutes,
 }: {
   filters: UsageFilter;
-  /** The activity calendar is a fixed year window, independent of the range. */
   heatmapFilters?: UsageFilter;
   granularity: SeriesGranularity;
   tzOffsetMinutes: number;
@@ -149,8 +143,6 @@ export function useUsageData({
         models: entries.sort((left, right) => left.id.localeCompare(right.id)),
       });
     }
-    // A failed read keeps the previous earliest day instead of claiming the
-    // history is empty.
     if (days.status === "fulfilled") {
       setDataSince(days.value[0]?.key ?? null);
     }
@@ -195,7 +187,6 @@ export function useUsageData({
           void refreshRef.current();
         }
       } catch {
-        // A failed status read should not block the page; data still loads.
       }
     };
     void poll();

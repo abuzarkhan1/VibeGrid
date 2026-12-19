@@ -1,5 +1,3 @@
-//! Code contributions per session, kept in the native sidecar so the shared
-//! desktop schema is untouched. A commit or pull request is recorded once.
 use super::Store;
 use crate::contributions::{Contribution, Kind};
 use rusqlite::{params, Connection};
@@ -19,8 +17,6 @@ impl Store {
         Ok(Some(conn))
     }
 
-    /// Records a contribution unless its commit or pull request already is.
-    /// An amended commit takes over the session's latest commit instead.
     pub fn record_contribution(&self, item: &Contribution, amend: bool) -> Result<(), String> {
         let Some(conn) = self.contributions_db()? else {
             return Ok(());
@@ -54,9 +50,6 @@ impl Store {
         Ok(())
     }
 
-    /// Whether any of a session's saved history contains one of `needles`.
-    /// SQLite searches the stored text itself, so a session that never ran a
-    /// matching command is ruled out without loading it into memory.
     pub fn session_mentions(&self, session: i64, needles: &[&str]) -> Result<bool, String> {
         if needles.is_empty() {
             return Ok(false);
@@ -100,7 +93,6 @@ impl Store {
         if window {
             return Ok(true);
         }
-        // Long Mono conversations keep older history block by block.
         let paged: bool = self
             .conn
             .query_row(
@@ -124,7 +116,6 @@ impl Store {
             .map_err(|e| e.to_string())
     }
 
-    /// The contributions these sessions made since `since` (Unix ms), oldest first.
     pub fn contributions(&self, sessions: &[i64], since: u64) -> Result<Vec<Contribution>, String> {
         let Some(conn) = self.contributions_db()? else {
             return Ok(Vec::new());
@@ -249,7 +240,6 @@ mod tests {
         );
         assert_eq!(store.contributions(&[2], 0).unwrap().len(), 1);
         assert!(store.contributions(&[1], 31).unwrap().is_empty());
-        // The desktop database itself gains no table.
         drop(store);
         let desktop = Connection::open(dir.path().join("vibegrid.db")).unwrap();
         let tables: i64 = desktop

@@ -26,10 +26,8 @@ import {
   SlidersHorizontal,
 } from "../../../shared/ui/icons";
 
-/** Clicks inside the project menu or its flyouts are not outside. */
 const PROJECT_MENU = "[data-project-menu]";
 
-/** How a flyout off the project menu places itself and joins the menu. */
 export type ProjectMenuFlyout = {
   anchor: RefObject<HTMLButtonElement | null>;
   layer: number;
@@ -37,28 +35,19 @@ export type ProjectMenuFlyout = {
   onClose: () => void;
 };
 
-/** Names the project in the title; the project and worktree pickers move to
- * submenus. */
 export type WorktreeSwitcherProject = {
   name: string;
   icon: ReactNode;
   onOpenSettings?: () => void;
   settingsShortcut?: string;
-  /** Renders the project picker as a flyout beside its row. */
   renderProjectPicker?: (flyout: ProjectMenuFlyout) => ReactNode;
-  /** A dialog or menu opened from a flyout keeps the menu up behind it. */
   keepOpen?: boolean;
-  /** Opens the project's own menu (name, look, pinning, removal) as a flyout
-   * beside the given row, the same one right-clicking a project shows. */
   onOpenProjectSettings?: (row: HTMLElement) => void;
-  /** Opens the project's settings directly from its title. */
   onContextMenu?: (x: number, y: number, trigger: HTMLElement) => void;
   onCloseProjectSettings?: () => void;
   projectSettingsOpen?: boolean;
 };
 
-/** The sidebar title. Picking a worktree narrows the sidebar, and the
- * sessions opened from it, to that working copy and names it here. */
 export function SidebarWorktreeSwitcher({
   cwd,
   tabStats,
@@ -70,13 +59,10 @@ export function SidebarWorktreeSwitcher({
 }: {
   cwd: string;
   project?: WorktreeSwitcherProject;
-  /** Off for projects without local Git, such as remote ones: the project
-   * menu then has no worktree submenu. */
   worktrees?: boolean;
   onSelect?: (focus?: WorktreeFocus) => void;
   pending?: boolean;
   switchError?: string;
-  /** Open tabs per worktree path key; hidden worktrees can still hold some. */
   tabStats?: ReadonlyMap<string, { tabs: number; busy: boolean }>;
 }) {
   const [open, setOpen] = useState(false);
@@ -94,8 +80,6 @@ export function SidebarWorktreeSwitcher({
   const activeOption = useRef<HTMLButtonElement>(null);
   const focus = useWorktreeFocus(cwd);
   const { data, error, refresh } = useProjectWorktrees(cwd, worktreesEnabled);
-  // The project folder is the default, unfocused entry; missing worktrees
-  // cannot be opened, so they are left out.
   const main = data?.worktrees.find((tree) => tree.isMain);
   const worktrees =
     data?.worktrees.filter((tree) => !tree.isMain && !tree.missing) ?? [];
@@ -197,7 +181,6 @@ export function SidebarWorktreeSwitcher({
     }
   };
 
-  // A deleted worktree cannot stay focused, or new sessions would start there.
   useEffect(() => {
     if (
       focus &&
@@ -362,7 +345,6 @@ export function SidebarWorktreeSwitcher({
               />
             </button>
           ) : null}
-          {/* The project's own rows sit together under the worktree. */}
           {worktreesEnabled &&
           (project.renderProjectPicker ||
             project.onOpenProjectSettings ||
@@ -517,7 +499,6 @@ export function SidebarWorktreeSwitcher({
           width={280}
           maxHeight={360}
           layer={project ? LAYER.submenu : undefined}
-          // The project menu owns outside clicks for its flyout.
           onDismiss={
             project
               ? undefined
@@ -655,7 +636,6 @@ export function SidebarWorktreeSwitcher({
   );
 }
 
-/** Tabs a worktree keeps open while another one is shown. */
 function OpenTabs({ stats }: { stats?: { tabs: number; busy: boolean } }) {
   if (!stats?.tabs) return null;
   const label = `${stats.tabs} open tab${stats.tabs === 1 ? "" : "s"}${stats.busy ? ", working" : ""}`;

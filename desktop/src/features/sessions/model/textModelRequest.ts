@@ -1,9 +1,3 @@
-// Catalog-driven selection of the model a throwaway text request runs on
-// (prompt enhancement, composer predictions, and a provider's default helper
-// model). The selected chat provider's own fast/low-effort model wins when its
-// catalog advertises one; otherwise the request falls back to the chat model at
-// the lowest effort it supports. No provider/model id is hardcoded here.
-
 import type { HarnessId } from "./session";
 import {
   defaultModelId,
@@ -25,15 +19,12 @@ export interface TextModelRequest {
   readonly modelSettings?: Record<string, string>;
 }
 
-/** Names of a provider's dedicated small/fast helper models. */
 const FAST_MODEL_PATTERN =
   /(?:^|[^a-z0-9])(?:haiku|mini|flash|nano|lite|luna|fast|small|turbo|instant)(?:[^a-z0-9]|$)/i;
 
-/**
- * Effort setting ids each provider's CLI accepts even when a built-in catalog
- * entry carries no per-model settings metadata. Providers whose effort lives
- * only in a per-model variant (OpenCode) are intentionally omitted.
- */
+// EXTERNAL(OpenCode): OpenCode configures effort via per-model variants rather than a
+// standalone CLI effort setting ID, so it must be omitted from the top-level CLI effort-setting
+// map.
 const PROVIDER_EFFORT_SETTING: Partial<Record<HarnessId, string>> = {
   claude: "effort",
   codex: "reasoningEffort",
@@ -45,8 +36,6 @@ const PROVIDER_EFFORT_SETTING: Partial<Record<HarnessId, string>> = {
   minimax: "effort",
 };
 
-// Ordered from the least reasoning effort to the most. Providers name their
-// off/minimal levels differently, so check every known low token first.
 const LOW_EFFORT_PRIORITY = [
   "off",
   "none",
@@ -63,12 +52,10 @@ function nativeOf(model: AgentModel): string {
   return colon >= 0 ? model.id.slice(colon + 1) : model.id;
 }
 
-/** True when a catalog model is a provider's small/fast helper model. */
 export function isFastHelperModel(model: AgentModel): boolean {
   return FAST_MODEL_PATTERN.test(`${nativeOf(model)} ${model.id} ${model.name}`);
 }
 
-/** The lowest effort option a model's effort select advertises. */
 export function lowestEffortForSetting(
   setting: NonNullable<ReturnType<typeof modelEffortSetting>>,
 ): string | undefined {
@@ -77,7 +64,6 @@ export function lowestEffortForSetting(
   return LOW_EFFORT_PRIORITY.find((value) => values.includes(value)) ?? values[0];
 }
 
-/** Family prefix used to prefer a fast sibling of the selected model. */
 function familyKey(model: AgentModel): string {
   const native = nativeOf(model).toLowerCase();
   const slash = native.indexOf("/");
@@ -86,7 +72,6 @@ function familyKey(model: AgentModel): string {
   return match?.[0] ?? base;
 }
 
-/** The catalog entry the user has selected, when the catalog knows it. */
 function selectedModel(
   harness: HarnessId,
   requested: string | undefined,
@@ -98,8 +83,6 @@ function selectedModel(
     (model) => model.id === trimmed || nativeOf(model) === trimmed,
   );
   if (exact) return exact;
-  // Moving Claude aliases (`sonnet`, `opus`, `haiku`) stay aliases until the
-  // CLI advertises them.
   if (harness === "claude") {
     const slug = trimmed.startsWith("claude:")
       ? trimmed.slice("claude:".length)
@@ -116,7 +99,6 @@ function selectedModel(
   return undefined;
 }
 
-/** A provider's dedicated fast model, preferring a sibling of the chat model. */
 export function pickFastModel(
   catalog: ReadonlyArray<AgentModel>,
   selected?: AgentModel,
@@ -146,8 +128,6 @@ function lowEffortSettings(
     const setting = modelEffortSetting(model);
     if (setting) {
       const value = lowestEffortForSetting(setting);
-      // An advertised effort select without options means the catalog has no
-      // usable levels; do not guess a value the model may reject.
       return value ? { [setting.id]: value } : undefined;
     }
   }
@@ -155,11 +135,6 @@ function lowEffortSettings(
   return settingId ? { [settingId]: "low" } : undefined;
 }
 
-/**
- * The model a throwaway text request should use for the selected provider and
- * chat model: the provider's fast/low-effort model when its catalog has one,
- * otherwise the chat model itself at its lowest effort.
- */
 export function fastTextModelRequest(
   input: TextModelRequestInput,
 ): TextModelRequest {
@@ -180,11 +155,6 @@ export function fastTextModelRequest(
   };
 }
 
-/**
- * The native id an adapter should use when its caller requested no model:
- * the provider's fast model, else its catalog default. Undefined when the
- * catalog has neither, letting the CLI pick its own default.
- */
 export function defaultTextModelId(
   harness: HarnessId,
   accountId?: string,

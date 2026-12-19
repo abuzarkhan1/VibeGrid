@@ -1,6 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
 
-// Crockford-style alphabet: no I, L, O, U, 0, or 1 to survive reading aloud.
 const ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
 const LENGTH = 8;
 
@@ -21,13 +20,10 @@ export function normalizePairingCode(value: string): string {
   return code;
 }
 
-/** Codes are stored as a digest; the presented code itself is never written. */
 export function pairingHash(code: string): string {
   return createHash("sha256").update(code).digest("hex");
 }
 
-/** Bounds unauthenticated pairing attempts to a sliding one-minute window.
- * Attempts over the limit are refused without extending the window. */
 export class HandshakeLimiter {
   private attempts: number[] = [];
   constructor(

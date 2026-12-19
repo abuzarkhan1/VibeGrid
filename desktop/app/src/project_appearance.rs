@@ -1,4 +1,3 @@
-//! Project appearance and the image treatments from React's background worker.
 use image::{imageops, ImageReader, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -18,7 +17,6 @@ pub struct ProjectAppearance {
     pub color: Option<u32>,
     pub logo: Option<String>,
     pub background: Option<Background>,
-    /// Colors this project uses instead of the app-wide Appearance settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<ProjectTheme>,
 }
@@ -53,12 +51,10 @@ impl ProjectAppearance {
     }
 }
 
-/// A project's own copy of the Appearance page's color settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectTheme {
     pub workspace_theme: String,
-    /// `#rrggbb`, or `None` for the workspace theme's own accent.
     pub accent_color: Option<String>,
     pub hue: u32,
     pub saturation: u32,
@@ -181,7 +177,6 @@ impl Background {
     }
 }
 
-/// Decode with bounded allocations before resizing; all callers run off-thread.
 pub fn read_image(path: &Path) -> Result<RgbaImage, String> {
     let metadata = std::fs::metadata(path).map_err(|e| format!("Cannot read image: {e}"))?;
     if metadata.len() > 30 * 1024 * 1024 {
@@ -207,7 +202,6 @@ pub fn read_image(path: &Path) -> Result<RgbaImage, String> {
     .into_rgba8())
 }
 
-/// Own a validated copy, so moving or deleting the original does not break it.
 pub fn import_image(
     source: &Path,
     directory: &Path,
@@ -278,10 +272,6 @@ pub fn background_fade(y: f32, empty: bool, haze: bool) -> f32 {
     0.
 }
 
-/// View-independent artwork, matching the React worker. Crop, fade and Haze
-/// belong to the view and must not trigger another texture job during resize.
-/// Takes the decoded source so plain artwork becomes the texture without a
-/// second full-size copy.
 pub fn background_texture(source: RgbaImage, effect: Effect) -> RgbaImage {
     if matches!(effect, Effect::None | Effect::GradientBlur) {
         source
@@ -290,8 +280,6 @@ pub fn background_texture(source: RgbaImage, effect: Effect) -> RgbaImage {
     }
 }
 
-/// Backends without the Metal layer compositor bake Haze into the source;
-/// their cover crop and opacity mask still follow the current view immediately.
 pub fn software_background_texture(
     source: &RgbaImage,
     effect: Effect,
@@ -305,8 +293,6 @@ pub fn software_background_texture(
     }
 }
 
-/// React processes texture effects at the artwork's resolution, then the view
-/// cover-crops the result and applies its own fade. CSS blur uses view pixels.
 pub fn render_background(
     source: &RgbaImage,
     effect: Effect,

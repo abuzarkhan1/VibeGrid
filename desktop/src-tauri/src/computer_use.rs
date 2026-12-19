@@ -1,7 +1,3 @@
-//! Computer Use command host. Native code creates one-shot approval tickets;
-//! webview commands can only redeem a matching ticket for their real window
-//! label. macOS input and window control require separate Accessibility access.
-
 use std::collections::HashMap;
 #[cfg(any(target_os = "macos", test))]
 use std::fs;
@@ -39,8 +35,6 @@ const APPROVAL_TTL_MS: u64 = 30_000;
 pub(crate) const LISTING_TTL_MS: u64 = 5 * 60_000;
 const HOST_OPERATION_QUEUE_TIMEOUT: Duration = Duration::from_secs(12);
 
-/// Told to every window when the kill switch engages, so an open settings
-/// panel shows the switch as engaged without polling.
 pub const KILL_EVENT: &str = "vibegrid://computer-use-kill";
 
 #[derive(Clone, Debug, Serialize)]
@@ -72,11 +66,6 @@ pub(crate) trait ObservationBackend: Send + Sync {
             .into_iter()
             .find(|window| window.target == *target))
     }
-    /// Describe the target's controls, with ids the action path can address.
-    ///
-    /// A backend that cannot does not pretend to: refusing keeps the caller on
-    /// a capture instead of handing it an empty tree that looks like an empty
-    /// window.
     fn inspect(&self, _target: &TargetWindow) -> Result<Vec<UiElement>, ComputerUseError> {
         Err(ComputerUseError::UnsupportedAction)
     }
@@ -310,7 +299,6 @@ impl ComputerUseHost {
         (self.clock)()
     }
 
-    /// Called only after the native approval dialog succeeds.
     #[cfg(test)]
     pub fn approve(&self, request: GrantRequest, own_pid: i32) -> Result<String, ComputerUseError> {
         let generation = self.authorization_generation();
@@ -450,7 +438,6 @@ impl ComputerUseHost {
         self.authorization.kill(self.now())
     }
 
-    /// Called only after the native re-arm confirmation succeeds.
     pub fn rearm(&self) -> Result<AuthorizationStatus, ComputerUseError> {
         self.authorization.rearm(self.now())
     }
@@ -477,9 +464,6 @@ impl ComputerUseHost {
         if !request.kind.is_read_only() {
             return Err(ComputerUseError::UnsupportedAction);
         }
-        // A password manager or an OS security prompt is refused before any
-        // budget, permit or backend is touched, so no spelling of the target
-        // can reach it.
         refuse_protected(&request.target)?;
         if !self.backend.supported() {
             return Err(ComputerUseError::UnsupportedPlatform);
@@ -557,8 +541,6 @@ impl ComputerUseHost {
         }
     }
 
-    /// The desktop an agent may address, in the same words the settings panel
-    /// uses. Read-only: it starts nothing and asks nobody.
     pub(crate) fn status_for_agent(&self, caller: &str, session_id: &str) -> ComputerUseStatus {
         ComputerUseStatus {
             platform: self.backend.platform(),
@@ -573,7 +555,6 @@ impl ComputerUseHost {
         }
     }
 
-    /// Every window the native backend can see, minus VibeGrid's own.
     pub(crate) fn targets_for_agent(
         &self,
         caller: &str,
@@ -588,7 +569,6 @@ impl ComputerUseHost {
         Ok(windows)
     }
 
-    /// Resolve one target as it is right now.
     pub(crate) fn find_window_for_agent(
         &self,
         caller: &str,
@@ -702,7 +682,6 @@ impl ComputerUseHost {
         revoked
     }
 
-    /// Redeem that ticket for a caller the bridge authenticated.
     pub(crate) fn grant_for_agent(
         &self,
         request: GrantRequest,
@@ -894,7 +873,6 @@ pub(crate) fn window_belongs_to_target<T: Copy + Eq>(
     false
 }
 
-/// Refuse a target the denylist protects, on every path that can reach it.
 fn refuse_protected(target: &TargetWindow) -> Result<(), ComputerUseError> {
     match deny_reason(target, "") {
         Some(_) => Err(ComputerUseError::ProtectedWindow),
@@ -902,12 +880,7 @@ fn refuse_protected(target: &TargetWindow) -> Result<(), ComputerUseError> {
     }
 }
 
-/// The system-wide chord that engages the kill switch: Escape with the
-/// platform's command modifier, so it is reachable while another app holds the
-/// keyboard and the user is not looking at VibeGrid.
 pub fn kill_shortcut() -> Shortcut {
-    // Escape alone belongs to the focused app; the chord has to be one the
-    // desktop rarely claims.
     #[cfg(target_os = "macos")]
     let modifiers = tauri_plugin_global_shortcut::Modifiers::SUPER
         | tauri_plugin_global_shortcut::Modifiers::SHIFT;
@@ -917,7 +890,6 @@ pub fn kill_shortcut() -> Shortcut {
     Shortcut::new(Some(modifiers), tauri_plugin_global_shortcut::Code::Escape)
 }
 
-/// The chord's label, for the settings panel and the docs.
 pub fn kill_shortcut_label() -> &'static str {
     #[cfg(target_os = "macos")]
     {
@@ -929,7 +901,6 @@ pub fn kill_shortcut_label() -> &'static str {
     }
 }
 
-/// Answer a global chord. Returns true when it belonged to Computer Use.
 pub fn hotkey_pressed(app: &AppHandle, shortcut: Shortcut) -> bool {
     if shortcut != kill_shortcut() {
         return false;
@@ -941,9 +912,6 @@ pub fn hotkey_pressed(app: &AppHandle, shortcut: Shortcut) -> bool {
 }
 
 fn ensure_caller(label: &str) -> Result<(), ComputerUseError> {
-    // A harness reaches Computer Use through the loopback bridge, whose bearer
-    // token is minted per session, so its caller is namespaced by that session.
-    // The prefix is what keeps an agent grant from ever matching a window's.
     if let Some(session) = label.strip_prefix("agent:") {
         return if !session.is_empty() && session.len() <= 128 {
             Ok(())
@@ -1042,9 +1010,6 @@ mod macos_backend {
     #[derive(Clone)]
     pub(super) struct MacOsBackend {
         app: AppHandle,
-        /// Element ids handed out by the last inspection of each window. Shared
-        /// across clones: an id an earlier call returned must still resolve in
-        /// the call that acts on it.
         elements: Arc<crate::computer_use_ax::AxElements>,
     }
 
@@ -1091,9 +1056,6 @@ mod macos_backend {
                         if window.owner_pid <= 0 || window.owner_pid == own_pid {
                             return None;
                         }
-                        // A protected surface is not enumerated: an agent
-                        // cannot ask for what it was never shown, and the
-                        // grant path refuses it again anyway.
                         let target = TargetWindow {
                             window_id: window.id,
                             pid: window.owner_pid,
@@ -1241,9 +1203,6 @@ mod macos_backend {
             if action.kind.is_read_only() {
                 return Err(ComputerUseError::UnsupportedAction);
             }
-            // Element actions still revalidate after main-thread queueing. An
-            // explicit foreground request must raise the exact target first;
-            // background AX actions continue to run without changing focus.
             match &action.input {
                 ActionInput::Element { id } => {
                     return with_live_target(
@@ -1290,9 +1249,6 @@ mod macos_backend {
             if action.kind == ActionKind::FocusWindow {
                 return self.focus_window(target, &permit_current);
             }
-            // Background delivery is the default: an event posted to the target's
-            // pid reaches the app without reordering the user's windows. Only an
-            // explicit foreground request raises it first.
             if action.delivery == ActionDelivery::Foreground {
                 self.focus_window(target, &permit_current)?;
             }
@@ -1404,11 +1360,6 @@ mod macos_backend {
             })
         }
 
-        /// Act on a control an inspection named.
-        ///
-        /// The press is performed by the app itself, so it lands on the control
-        /// the model chose rather than on whatever pixel happens to be at that
-        /// point now, and it works while the window stays in the background.
         fn element_action(
             &self,
             target: &TargetWindow,
@@ -1503,11 +1454,6 @@ mod macos_backend {
             Ok(())
         }
 
-        /// Type into a control an inspection named.
-        ///
-        /// Setting `AXValue` is a single call that no mid-typing focus change
-        /// can split. A field that refuses the write is focused instead and
-        /// typed into, which is what a person would do.
         fn element_text(
             &self,
             target: &TargetWindow,
@@ -1939,7 +1885,6 @@ mod macos_backend {
         post()
     }
 
-    /// An inspection failure in the app's own vocabulary.
     fn ax_failure(failure: crate::computer_use_ax::AxFailure) -> ComputerUseError {
         use crate::computer_use_ax::AxFailure;
         match failure {
@@ -2866,8 +2811,6 @@ fn default_backend(app: AppHandle) -> Box<dyn ObservationBackend> {
         let _ = app;
         match crate::computer_use_linux::LinuxBackend::new() {
             Ok(backend) => Box::new(backend),
-            // No display to drive: a headless session reports the platform as
-            // unsupported instead of failing every call one by one.
             Err(_) => Box::new(UnsupportedBackend),
         }
     }
@@ -2880,10 +2823,6 @@ fn default_backend(app: AppHandle) -> Box<dyn ObservationBackend> {
 
 pub fn init(app: &AppHandle) {
     let host = Arc::new(ComputerUseHost::new(default_backend(app.clone())));
-    // The kill switch must work while another app has focus, so it is a system
-    // chord rather than a key handler in a VibeGrid window. A desktop that
-    // refuses the chord leaves the settings panel and the agent's own
-    // `computer_kill` as the routes, so this is reported rather than fatal.
     let registered = app.global_shortcut().register(kill_shortcut()).is_ok();
     if !registered {
         eprintln!(
@@ -4240,8 +4179,6 @@ mod tests {
         let host = host(backend, now);
         let (grant, _) = approved(&host, request());
 
-        // The grant names an ordinary app, so the refusal is the denylist's
-        // and not the grant's: the identity a caller types is what is refused.
         let mut secret = action(&grant, ActionKind::Click);
         secret.target.bundle_id = "com.1password.1password".into();
         assert_eq!(
@@ -4254,8 +4191,6 @@ mod tests {
             host.observe(&read, "main", "session-a"),
             Err(ComputerUseError::ProtectedWindow)
         );
-        // Nothing was spent: the refusal happens before a permit is taken, so
-        // the grant still holds its whole budget.
         let remaining = host
             .status()
             .authorization

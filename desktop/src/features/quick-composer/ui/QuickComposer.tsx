@@ -93,10 +93,8 @@ import {
   type QuickLaunch,
 } from "../model/quickComposer";
 
-/** Tallest the prompt grows before it scrolls, in px. */
 const PROMPT_MAX_HEIGHT = 220;
 
-/** Commands the floating composer offers after a leading `/`. */
 const MODE_COMMANDS = [
   PLAN_COMMAND,
   OPERATOR_COMMAND,
@@ -124,17 +122,14 @@ function quickCommandCatalog(skills: Skill[]): Skill[] {
   return commands;
 }
 
-/** Sized for the 16px prompt, as the main composer's indent is for 14px. */
 const MODE_INDENT = "15px";
 
-/** The mode a prompt starts with, and the prompt the session should get. */
 export function quickPromptMode(text: string): {
   prompt: string;
   mode: string | null;
 } {
   const match = text.match(/^\/([a-z]+)(?=\s|$)\s*/);
   const mode = match?.[1] && MODE_NAMES.has(match[1]) ? match[1] : null;
-  // The workspace reads Operator from the prompt itself.
   if (!mode || mode === OPERATOR_COMMAND.name) return { prompt: text, mode };
   return { prompt: text.slice(match![0].length), mode };
 }
@@ -155,7 +150,6 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
   });
   const workspace = workspaceForProject(workspaceChoice, cwd);
   const [gitOpen, setGitOpen] = useState(false);
-  // Re-render when a workspace window's live catalog lands.
   const catalogVersion = useSyncExternalStore(
     subscribeModels,
     getModelSnapshot,
@@ -200,13 +194,9 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     });
   }, []);
 
-  // A screenshot taken in the main window with no recent task parks itself in
-  // Rust; the SHOWN handler adopts it once per open.
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
 
-  // Projects and defaults can change in the workspace between shows, so each
-  // show re-reads them. The draft survives a dismiss, like Spotlight's query.
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -227,8 +217,6 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
       setPicker(null);
       setSlash(null);
       setError(null);
-      // A screenshot captured in the main window with no recent task waits
-      // here; each show picks one up if the main window parked it.
       void invoke<string | null>("quick_composer_take_adopt")
         .then((path) => {
           if (path) attachmentsRef.current.adoptPath(path);
@@ -247,7 +235,6 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     };
   }, [focusPrompt, onShown]);
 
-  // Model lists come from the CLIs, which only workspace windows talk to.
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -271,8 +258,9 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     };
   }, []);
 
-  // Scroll only the list. scrollIntoView also scrolls the clipped card/root
-  // while the native window is still catching up with the expanded content.
+  // EXTERNAL(DOM / Tauri): Element.scrollIntoView scrolls ancestor overflow-clipped containers
+  // while the native window is still resizing to fit expanded content, so only the list element
+  // is scrolled.
   useLayoutEffect(() => {
     const list = listRef.current;
     const row = list?.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -365,7 +353,6 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
       const command = commandOptions[index];
       const field = promptRef.current;
       if (!command || !slash || !field) return;
-      // The command stays in the prompt, where it renders with its icon.
       const next = replaceSlashToken(field.value, slash, command.invocation);
       let cursor = slash.start + command.invocation.length + 1;
       if (next[cursor] === " ") cursor += 1;
@@ -397,7 +384,6 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
             hasNativeCommands(choice.harness),
           )
         : null;
-    // Operator activates only at the start of a prompt.
     const leading =
       token && !field.value.slice(0, token.start).trim() ? token : null;
     setSlash(leading);
@@ -545,7 +531,6 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
     }`;
 
   return (
-    // Selectors expand below the toolbar without moving the prompt.
     <div
       ref={frameRef}
       onPaste={attachments.onPaste}

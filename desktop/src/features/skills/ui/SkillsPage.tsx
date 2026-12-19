@@ -37,7 +37,6 @@ import {
   SKILLS_CHANGE_EVENT,
 } from "../model/skills";
 
-/** Inspect and manage file skills without modifying provider-owned catalogs. */
 export function SkillsPage({
   cwd,
   header,
@@ -107,11 +106,9 @@ export function SkillsPage({
       event.stopPropagation();
       setPreviewSkill(null);
     };
-    // Handle body focus after controls, before Settings' window listener.
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      // A rescan replaces row elements, so restore by skill and trigger identity.
       const opener = previewButtons.current.get(previewOpener.current ?? "");
       const target = opener ?? filterInput.current;
       if (target?.isConnected) target.focus();

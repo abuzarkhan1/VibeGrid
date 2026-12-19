@@ -1,9 +1,3 @@
-/**
- * Refresh helpers that keep unchanged diff data referentially stable, so a
- * live-updating review only re-renders (and re-highlights) files that changed.
- */
-
-/** Returns `previous` when `next` has the same own fields by identity. */
 export function reuseIfShallowEqual<T extends object>(
   previous: T | undefined,
   next: T,
@@ -18,7 +12,6 @@ export function reuseIfShallowEqual<T extends object>(
   return previous;
 }
 
-/** Keeps each unchanged item (matched by id) and the whole array when possible. */
 export function reuseUnchangedById<T extends { id: string }>(
   previous: readonly T[],
   next: T[],
@@ -33,7 +26,6 @@ export function reuseUnchangedById<T extends { id: string }>(
   return same ? (previous as T[]) : merged;
 }
 
-/** Drops map entries whose keys are gone, keeping the map itself when none are. */
 export function pruneMap<K, V>(
   map: Map<K, V>,
   keep: ReadonlySet<K>,

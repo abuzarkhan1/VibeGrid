@@ -8,7 +8,6 @@ import {
   type TurnItem,
 } from "./transcriptActivity";
 
-/** Reuse unchanged history while immutable updates replace the live blocks. */
 export class TranscriptTurnCache {
   private blocks: Block[] | undefined;
   private managed = false;
@@ -24,8 +23,6 @@ export class TranscriptTurnCache {
       this.inlineWork === inlineWork
     )
       return this.turns;
-    // Providers replace the live tail immutably. Check the prefix for edits,
-    // but don't allocate and regroup every historical turn on every token.
     const reusePrefix =
       this.blocks !== undefined &&
       this.managed === managed &&
@@ -94,8 +91,6 @@ export class TranscriptTurnCache {
       blocks.filter(
         (block) => !block.orchestration && (managed || !block.internal),
       );
-    // Each run in a merged Mono turn folds on its own: an earlier answer is
-    // not narration for the work that the next run went on to do.
     const items = inlineWork
       ? monoTurnRuns(turn).flatMap((run, index, runs) =>
           groupMonoTurnItems(visible(run), {

@@ -30,8 +30,6 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...original, homedir: () => fixtureHome.path };
 });
 
-// Real subprocesses exercise framing, startup, stdout delivery and teardown
-// through the existing production adapters without contacting a paid model.
 const fixture = `#!/usr/bin/env node
 const readline = require('node:readline');
 const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
@@ -288,7 +286,6 @@ describe("existing providers over headless process I/O", () => {
       expect(state.blocks.at(-1)?.text).toContain("Headless ACP completed");
       expect(state.providerSessionId).toBe("fixture_acp");
       if (harness === "devin") {
-        // The host reuses the key `devin auth login` left on its own disk.
         const log = readFileSync(join(directory, "calls.log"), "utf8");
         expect(log).toContain(
           JSON.stringify({
@@ -327,8 +324,6 @@ describe("existing providers over headless process I/O", () => {
   ] as const)(
     "uses %s reasoning effort applied between turns on the next turn",
     async (scenario, harness, setting, delayTitle) => {
-      // Hold the real first-turn title request until the foreground low turn
-      // settles, then launch it before the high turn. No timing sleeps needed.
       const titleGate = Promise.withResolvers<void>();
       const generateTitle = hostProviders.claude.generateTitle!;
       let titleTask: ReturnType<typeof generateTitle> | undefined;
@@ -363,8 +358,6 @@ describe("existing providers over headless process I/O", () => {
               modelSettings: { [setting]: effort },
               runtimeMode: "supervised",
             });
-          // Keep the shared log append-only: unrelated helper processes can
-          // still write after a foreground turn has settled.
           const callOffset = readCalls().length;
           if (delayTitle && turn) {
             expect(titleTask).toBeDefined();
@@ -405,8 +398,6 @@ describe("existing providers over headless process I/O", () => {
             expect(foreground).toHaveLength(1);
             efforts.push(foreground[0].codexEffort ?? null);
           } else {
-            // Correlate by the actual prompt received, never by the presence of
-            // --effort: dropping that flag on a foreground turn must still fail.
             const foreground = calls.filter((call) =>
               call.claudeTurn?.content.some(
                 (block) => block.type === "text" && block.text === text,

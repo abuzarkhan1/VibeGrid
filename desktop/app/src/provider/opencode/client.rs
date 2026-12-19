@@ -1,4 +1,3 @@
-//! OpenCode's versioned HTTP API, matching opencodeClient.ts.
 use super::*;
 use base64::Engine;
 
@@ -91,8 +90,6 @@ impl Client {
         let client = self.clone();
         thread::spawn(move || {
             let result = (|| -> Result<(), String> {
-                // Own a clone of the loopback socket so Stop/Done can close a
-                // silent SSE stream without imposing an active read deadline.
                 let body = client.event_body(&shutdown, &stop)?;
                 send.send(Wire::Connected).map_err(|e| e.to_string())?;
                 let mut reader = BufReader::new(body);
@@ -172,8 +169,6 @@ impl Client {
             return Err("Stopped".into());
         }
         let mut socket = if url.scheme() == "https" {
-            // Match ureq's default TLS backend and trust roots, keeping normal
-            // certificate and hostname verification for the local service.
             let roots = ureq::rustls::RootCertStore {
                 roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
             };
@@ -238,7 +233,6 @@ impl Client {
                 chunked = true;
             }
         }
-        // Only the handshake is bounded. Quiet active streams remain open.
         reader
             .get_ref()
             .socket()
@@ -362,9 +356,8 @@ impl Client {
         }
         Ok(())
     }
-    /// Copy a session into this workspace. v2 forks stay in the source folder
-    /// until moved, so the move is confirmed before the copy is handed out; a
-    /// copy that cannot be moved is deleted rather than left in the wrong folder.
+    // EXTERNAL(OpenCode): OpenCode v2 forks stay in the source folder until explicitly moved,
+    // so callers must confirm the move or clean up the orphaned copy.
     pub fn fork(&self, session: &str) -> Result<String, String> {
         let forked = self.request(
             "POST",

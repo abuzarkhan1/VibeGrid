@@ -1,5 +1,4 @@
 use serde_json::Value;
-/// Reject misspelled fields and ambiguous types before any app mutation.
 pub fn validate(action: &str, input: &Value) -> Result<(), String> {
     let fields = match action {
         "models.list" | "soul.read" | "habits.list" => "",

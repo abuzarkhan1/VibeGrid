@@ -18,7 +18,8 @@ pub(super) fn fetch_for(profile: &crate::accounts::Profile) -> Result<Snapshot, 
     let expiry = oauth["expiresAt"]
         .as_i64()
         .or_else(|| oauth["expiresAt"].as_str()?.parse::<i64>().ok());
-    // The CLI owns its rotating refresh token. Never refresh or write it here.
+    // EXTERNAL(Claude CLI): Claude CLI owns its single-use rotating refresh token; refreshing
+    // or writing it externally invalidates the CLI's session.
     if expiry.is_some_and(|at| at <= now_ms()) {
         return Err(FetchError::unavailable(
             "Claude sign-in expired. Run claude auth login, then refresh.",
@@ -152,7 +153,8 @@ fn keychain(config: Option<&std::path::Path>) -> Option<Value> {
     let mut child = command.spawn().ok()?;
     let _registration = process::register(child.id());
     let output = child.stdout.take()?;
-    // Drain concurrently: waiting before reading can fill the pipe and hang.
+    // EXTERNAL(POSIX): Waiting for a child process to exit before draining stdout/stderr
+    // deadlocks once output fills the OS pipe buffer.
     let (tx, rx) = mpsc::sync_channel(1);
     let reader = thread::spawn(move || {
         let mut body = String::new();

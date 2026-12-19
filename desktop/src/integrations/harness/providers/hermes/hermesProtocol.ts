@@ -12,12 +12,9 @@ export type HermesBackgroundDispatch = {
 export const HERMES_AUTH_HELP =
   "Configure Hermes with `hermes model`, then verify it with `hermes acp --check`.";
 
-/**
- * Hermes writes ordinary provider-health warnings to stderr. Only promote
- * explicit authentication failures into the conversation; a broad match on
- * words such as `credential` also catches logger names like
- * `agent.credential_pool` and makes successful turns look broken.
- */
+// EXTERNAL(Hermes CLI): Hermes writes non-fatal provider-health warnings and logger names like
+// agent.credential_pool to stderr, so matching generic words such as "credential" causes false
+// auth errors.
 export function hermesStderrAuthError(line: string): string | null {
   const detail = line.trim();
   if (!detail || /\[(?:debug|info|warning)\]/i.test(detail)) return null;
@@ -36,7 +33,6 @@ export function hermesStderrAuthError(line: string): string | null {
   return `${message}\n\n${HERMES_AUTH_HELP}`;
 }
 
-/** Hermes accepts the standard ACP text, image, and resource-link blocks. */
 export function hermesPromptBlocks(
   text: string,
   attachments: Attachment[] = [],
@@ -44,7 +40,6 @@ export function hermesPromptBlocks(
   return promptBlocks(text, attachments);
 }
 
-/** Map VibeGrid access levels to Hermes' edit-approval modes. */
 export function hermesModeId(
   runtimeMode: RuntimeMode,
   planning = false,
@@ -78,11 +73,8 @@ export function hermesCurrentModelId(result: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-/**
- * Hermes' ACP adapter completes `delegate_task` as soon as detached children
- * are dispatched. The JSON handle is wrapped in the tool call's text content,
- * so recover it before the shared ACP parser caps the detail for display.
- */
+// EXTERNAL(Hermes CLI): Hermes ACP completes delegate_task immediately upon dispatching
+// detached children and wraps the JSON handle inside the tool call's text content.
 export function hermesBackgroundDispatch(
   params: unknown,
 ): HermesBackgroundDispatch | null {
@@ -129,7 +121,6 @@ export function hermesBackgroundDispatch(
   return null;
 }
 
-/** Read the standard ACP SessionModelState returned by Hermes session/new. */
 export function modelsFromHermesSession(result: unknown): AgentModel[] {
   const rec = asRecord(result);
   const state = asRecord(rec?.models);
@@ -159,8 +150,6 @@ export function modelsFromHermesSession(result: unknown): AgentModel[] {
     });
   }
 
-  // The model active in Hermes is the right default for a newly selected
-  // provider. setHarnessModels chooses the first model for generic catalogs.
   if (current) {
     const index = models.findIndex((model) => model.nativeId === current);
     if (index > 0) models.unshift(...models.splice(index, 1));
@@ -168,11 +157,8 @@ export function modelsFromHermesSession(result: unknown): AgentModel[] {
   return models;
 }
 
-/**
- * Hermes encodes picker ids as `provider:model` (`custom:<key>:model` for
- * user-defined endpoints) and labels rows `Provider: <name>` in their
- * description, with the inventory rows also named `<name> · <model>`.
- */
+// EXTERNAL(Hermes CLI): Hermes encodes picker model ids as provider:model (or
+// custom:<key>:model) and prefixes inventory row labels with the provider name.
 function hermesModelProvider(
   nativeId: string,
   name: string,
@@ -196,7 +182,6 @@ function hermesModelProvider(
   };
 }
 
-/** Remove a matching provider label now shown by the picker's group heading. */
 function stripProviderPrefix(name: string, provider: string): string {
   const prefix = `${provider} · `;
   return name.startsWith(prefix) ? name.slice(prefix.length).trim() : name;

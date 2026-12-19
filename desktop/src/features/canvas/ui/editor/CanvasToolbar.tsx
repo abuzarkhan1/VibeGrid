@@ -1,8 +1,3 @@
-// Toolbar for the Design Canvas editor: tools, undo/redo, zoom controls
-// (with a zoom menu for 100%, fit, selection fit and comment visibility),
-// image insert, export, inspector/comments toggles and the layers panel
-// toggle. Every icon-only button has a tooltip and an accessible name.
-
 import { useEffect, useRef, useState } from "react";
 import {
   AppWindow,

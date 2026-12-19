@@ -1,16 +1,3 @@
-/**
- * Harness-agnostic Agent Client Protocol parsing.
- *
- * Every ACP provider needs the same translation layer: opaque permission
- * option ids, `session/update` notifications, `session/new` config options and
- * model discovery. Before this module each provider carried its own copy, and
- * `commandcode` had no copy at all — it re-exported `kimi`'s, so a `kimi` bug
- * was silently a `commandcode` bug and neither was covered by a test.
- *
- * What lives here is only what the protocol itself defines. Anything a
- * provider decides — which mode id to request, where its binary should start,
- * how it prefixes model ids — stays in that provider's own module.
- */
 import { promptBlocks, type PromptContentBlock } from "../../../features/sessions/model/attachments";
 import type {
   AgentModel,
@@ -34,7 +21,6 @@ import {
 } from "./preview";
 import { acpAgentInfo } from "./acpSubagents";
 
-/** A permission request as the protocol sends it, before provider shaping. */
 export type AcpPermissionRequest = {
   title: string;
   kind?: string;
@@ -49,57 +35,40 @@ export type SessionConfigOption = {
   category?: string;
   type?: string;
   currentValue?: string | boolean;
-  /** Select values the option advertises, when it lists them. */
   choices?: string[];
 };
 
-/**
- * Provider-specific fields mined from a tool call before the generic path runs.
- *
- * Every ACP provider speaks the same `session/update` shape, but a few bury
- * their tool metadata somewhere the protocol does not define (grok's
- * `_meta["x.ai/tool"]`, fx's result blob). A hook returns just those fields;
- * the shared parser still owns titles, previews, usage and permissions.
- */
 export type AcpToolInfo = {
   title?: string;
   kind?: string;
   detail?: string;
   preview?: ToolPreview;
-  /** Provider resolved the tool; skip generic preview/label fallbacks. */
   resolved?: boolean;
   callId?: string;
   command?: string;
   path?: string;
   query?: string;
-  /** Native input, when the provider nests it outside rawInput. */
   input?: Record<string, unknown>;
 };
 
 export type AcpProtocolHooks = {
-  /** Provider-specific tool fields; used by both updates and permission requests. */
   toolInfo?(
     update: Record<string, unknown>,
     tool: Record<string, unknown>,
   ): AcpToolInfo | null;
-  /** Provider-specific preview merge; defaults to the hook's preview or generic extraction. */
   preview?(
     base: ToolPreview | undefined,
     info: AcpToolInfo,
     kind: string | undefined,
   ): ToolPreview | undefined;
-  /** Provider-specific update kinds handled before generic parsing. Return null to fall through. */
   handleUpdate?(
     kind: string,
     update: Record<string, unknown>,
   ): HarnessEvent[] | null;
-  /** Extra keys counted first as `used` in usage events. */
   usedFields?: readonly string[];
-  /** Extra flat keys that identify a usage object. */
   usageFields?: readonly string[];
 };
 
-/** Attachments as ACP content blocks. Identical for every provider. */
 export function acpPromptBlocks(
   text: string,
   attachments: Attachment[] = [],
@@ -107,24 +76,10 @@ export function acpPromptBlocks(
   return promptBlocks(text, attachments);
 }
 
-/**
- * Start ACP in the selected project directory.
- *
- * Providers whose binary insists on its own launch directory override this;
- * the protocol default is the project the session belongs to.
- */
 export function acpSpawnCwd(_binary: string, fallback: string): string {
   return fallback;
 }
 
-/**
- * Keep the agent in its default mode and let the client enforce approvals.
- *
- * Requesting a server-side bypass would grant filesystem and command rights the
- * approval prompt is supposed to gate, so the runtime mode is deliberately
- * ignored here. Only an advertised `plan` mode is selected, and only when the
- * turn is planning.
- */
 export function acpModeId(
   runtimeMode: RuntimeMode,
   planning = false,
@@ -135,7 +90,6 @@ export function acpModeId(
   return "default";
 }
 
-/** Mode ids a session advertised in session/new, resume or load. */
 export function availableModesFromSessionSetup(raw: unknown): string[] {
   const modes = asRecord(asRecord(raw)?.modes);
   const available = Array.isArray(modes?.availableModes)
@@ -160,7 +114,6 @@ export function autoPermissionOption(
   return permissionOptionId("allow", optionIds, optionKinds);
 }
 
-/** ACP option IDs are opaque; prefer the advertised semantic kind. */
 export function permissionOptionId(
   decision: ApprovalDecision,
   optionIds: string[],
@@ -362,13 +315,6 @@ export function eventsFromAcpUpdate(
   return usageFromUpdate(update, hooks);
 }
 
-/**
- * Discover models and reasoning controls from standard ACP session config.
- *
- * The harness id is a parameter because the id prefix and the `harness` field
- * are the only provider-specific part of the result; a provider that derived
- * its catalog from another provider's output inherited that provider's prefix.
- */
 export function acpModelsFromSessionNew(
   raw: unknown,
   harness: HarnessId,
@@ -447,15 +393,12 @@ export function readConfigOptions(raw: unknown): SessionConfigOption[] {
 export function extractModelConfigId(
   options: SessionConfigOption[],
 ): string {
-  // A model selector is never a boolean option — a boolean typed "model" would
-  // coerce any model id to false in set_config_option.
   const isSelectable = (option: SessionConfigOption) =>
     option.type !== "boolean";
   const exact = options.find(
     (option) => option.id === "model" && isSelectable(option),
   );
   if (exact) return exact.id;
-  // A provider selector is not the model picker.
   const model = options.find(
     (option) =>
       option.category === "model" &&
@@ -651,7 +594,6 @@ function pickOption(optionIds: string[], preferred: string[]): string | null {
   return null;
 }
 
-/** Provider modules that keep their own fallback policy reuse the matcher. */
 export function pickAcpOption(
   optionIds: string[],
   preferred: string[],
@@ -659,7 +601,6 @@ export function pickAcpOption(
   return pickOption(optionIds, preferred);
 }
 
-/** Provider modules that shape their own labels reuse the human-field filter. */
 export function acpToolLabel(
   rec: Record<string, unknown>,
 ): string | undefined {

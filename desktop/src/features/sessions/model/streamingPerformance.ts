@@ -16,8 +16,6 @@ export type StreamMeasurement = { pending: Sample[] };
 const measurements = new WeakMap<Block, StreamMeasurement>();
 
 export function noteStreamArrival(event: HarnessEvent, foreground = true) {
-  // Time spent deliberately batching an unseen chat is not visible-stream
-  // latency. Activation is measured separately by the navigation timing.
   if (enabled && foreground && event.type === "message.delta")
     arrivals.set(event, performance.now());
 }
@@ -50,7 +48,6 @@ export function noteStreamApplied(
       applied: performance.now(),
       length: block.text.length,
     });
-    // Instrumentation remains bounded even if the renderer is hidden/stalled.
     if (measurement.pending.length > 64) measurement.pending.shift();
   }
   measurements.set(block, measurement);
@@ -59,7 +56,6 @@ export function noteStreamApplied(
 export const streamMeasurement = (block: Block) =>
   enabled ? measurements.get(block) : undefined;
 
-/** Source readiness and the inner Markdown renderer's commit are separate. */
 export function useStreamPresentation(
   measurement: StreamMeasurement | undefined,
   sourceLength: number,
@@ -85,8 +81,9 @@ export function useStreamPresentation(
     }
   }, [measurement, sourceLength, visible]);
 
-  // Call from the rendered blocks' layout effects, after Streamdown's internal
-  // transition. The outer component receiving source is not a visible update.
+  // EXTERNAL(Streamdown): Streamdown defers DOM commits through an internal transition, so
+  // presentation timing must be recorded from rendered blocks' layout effects rather than when
+  // the outer component receives source.
   return useCallback(
     (shownLength: number) => {
       if (!measurement || !visible) return;
@@ -120,8 +117,6 @@ export function useStreamPresentation(
             });
         }),
       );
-      // Two animation frames bound presentation; they do not expose the exact
-      // compositor timestamp. No text or session identifiers are recorded.
     },
     [measurement, visible],
   );

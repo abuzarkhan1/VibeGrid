@@ -19,8 +19,9 @@ export const powershell = () =>
     "powershell.exe",
   );
 
-// Node may inherit PowerShell 7's module paths. Windows PowerShell 5.1 must
-// build its own paths at startup so it can load its compatible system modules.
+// EXTERNAL(Windows PowerShell): Windows PowerShell 5.1 fails to load compatible system modules
+// if it inherits PowerShell 7's PSModulePath from Node, so it must rebuild its own module
+// paths.
 export const powershellEnvironment = (
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv =>
@@ -28,9 +29,9 @@ export const powershellEnvironment = (
     Object.entries(env).filter(([key]) => key.toUpperCase() !== "PSMODULEPATH"),
   );
 
-/** Windows PowerShell writes progress records to a redirected stderr as
- * CLIXML. A message that starts with that marker also makes a parent
- * PowerShell, such as the scheduled task's runner, try to parse it as XML. */
+// EXTERNAL(Windows PowerShell): Windows PowerShell writes progress records to redirected stderr
+// as CLIXML, and output starting with that marker causes a parent PowerShell process to try
+// parsing it as XML.
 export function powershellErrorText(stderr: string): string {
   return stderr
     .replace(/#< CLIXML\r?\n?/g, "")
@@ -39,8 +40,8 @@ export function powershellErrorText(stderr: string): string {
 }
 
 export async function runPowerShell(script: string): Promise<string> {
-  // Send script contents through stdin, avoiding Windows' command-line limit
-  // when the user's PATH or profile directory is long.
+  // EXTERNAL(Windows): Windows CreateProcess enforces a command-line length limit that long
+  // PATH or profile paths can exceed, requiring script contents to be passed over stdin.
   return new Promise((resolve, reject) => {
     const child = execFile(
       powershell(),
@@ -59,7 +60,6 @@ export async function runPowerShell(script: string): Promise<string> {
       },
     );
     child.stdin!.on("error", () => {
-      /* execFile reports an early exit */
     });
     child.stdin!.end(script, "utf8");
   });
@@ -80,9 +80,9 @@ export type WindowsServiceOptions = {
   entry: string;
 };
 
-/** Task Scheduler owns the process, independently of the SSH session. An
- * interactive token preserves this user's normal network/credential access.
- * S4U cannot access network or encrypted files and is unsuitable for agents. */
+// EXTERNAL(Windows Task Scheduler): Windows Task Scheduler's S4U logon mode cannot access
+// network resources or encrypted files/credentials, so agent tasks require an interactive logon
+// token.
 export function windowsTaskScript(
   options: WindowsServiceOptions,
   path: string,
@@ -116,8 +116,6 @@ Start-ScheduledTask -TaskName $name
 `;
 }
 
-/** Unregisters this user's task. A running host is stopped separately
- * through its lifecycle endpoint so active turns are interrupted cleanly. */
 export function windowsUninstallScript(): string {
   return `
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value

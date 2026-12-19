@@ -1,4 +1,3 @@
-//! Lifecycle rules from the desktop adapters. An idle stream is not a failed turn.
 use super::*;
 static CONTROL_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -71,8 +70,9 @@ impl Protocol {
         } else if self.request.kind.is_pi() {
             events.extend(self.pi_tick(stdin)?);
         } else if self.request.kind == Kind::Claude {
-            // The desktop adapter proceeds after eight seconds even when older
-            // CLIs never acknowledge the initialize control request.
+            // EXTERNAL(Provider CLIs): Older provider CLIs never acknowledge the `initialize`
+            // control request, requiring a timeout fallback after 8 seconds before sending the
+            // prompt.
             if !self.claude_prompt_sent && started.elapsed() >= Duration::from_secs(8) {
                 self.claude_prompt(stdin)?;
             }
@@ -89,8 +89,6 @@ impl Protocol {
         Ok(events)
     }
 
-    /// A user Stop uses the provider's cancellation API before transport teardown.
-    /// Returns whether there is an active request whose acknowledgement can settle.
     pub(super) fn interrupt(&mut self, stdin: &mut impl Write) -> Result<bool, String> {
         let interrupt_id = format!(
             "native-interrupt-{}",
@@ -111,8 +109,6 @@ impl Protocol {
                 Ok(false)
             }
             Kind::Claude => {
-                // Deny outstanding permissions and skip questions before interrupt,
-                // exactly as cancelClaudeTurn does. Stop includes background tasks.
                 for id in self.approvals.keys().cloned().collect::<Vec<_>>() {
                     self.respond(
                         Control {
@@ -165,9 +161,9 @@ impl Protocol {
         {
             sandbox_policy["networkAccess"] = true.into();
         }
-        // A multi-folder project names the extra folders Codex may edit. Only
-        // workspace-write needs the grant: read-only already reads every folder
-        // and full access needs none.
+        // EXTERNAL(Codex CLI): In Codex's sandbox policy, read-only already reads all folders
+        // and full access needs no extra grant, so additional editable folders are only passed
+        // for `workspaceWrite`.
         if sandbox_policy["type"] == "workspaceWrite"
             && !self.request.settings.additional_folders.is_empty()
         {

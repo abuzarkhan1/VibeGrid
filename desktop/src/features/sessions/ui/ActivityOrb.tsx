@@ -29,7 +29,6 @@ function subscribe(change: () => void) {
 }
 const reduced = () => !!window.matchMedia?.(reduce)?.matches;
 
-// The transcript announces meaningful activity separately from its animation.
 export const ActivityOrb = memo(function ActivityOrb({
   state,
   large = false,

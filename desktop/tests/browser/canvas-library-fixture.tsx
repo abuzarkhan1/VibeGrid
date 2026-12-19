@@ -1,7 +1,3 @@
-// Browser fixture for the Canvas library: an in-memory backend with one active
-// work, one archived work and one archived empty folder, plus create, update,
-// delete and HTML frame import so library flows can be driven end to end.
-
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";
 import { CanvasView } from "../../src/features/canvas/ui/CanvasLibraryView";

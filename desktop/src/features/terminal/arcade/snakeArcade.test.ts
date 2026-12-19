@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { HARNESSES } from "../../sessions/model/session";
-import { LOGO_CELLS, createSnakeArcade } from "./snakeArcade";
+import {
+  LOGO_CELLS,
+  LOGO_LIFE_MS,
+  PLAYER_PELLET_AHEAD,
+  PLAYER_TICK,
+  createSnakeArcade,
+} from "./snakeArcade";
 
-/** Roughly what a normal window gives us: 6px cells, a 192px-tall band. */
 const COLS = 172;
 const ROWS = 28;
 const FRAME_MS = 33;
-/** Matches the arcade's own logo lifetime. */
-const LOGO_LIFE_MS = 12000;
 
 function run(cols: number, rows: number, ms: number) {
   const arcade = createSnakeArcade();
@@ -41,7 +44,6 @@ function run(cols: number, rows: number, ms: number) {
       expect(pickup.y + pickup.cells).toBeLessThanOrEqual(playRows);
       onBoardFor += FRAME_MS;
     } else if (onBoardFor) {
-      // Gone well before its lifetime ran out means the snake got it.
       if (onBoardFor < LOGO_LIFE_MS - FRAME_MS * 2) eaten++;
       else expired++;
       onBoardFor = 0;
@@ -53,7 +55,6 @@ function run(cols: number, rows: number, ms: number) {
 
 describe("snake arcade", () => {
   it("detours to swallow the provider logos", () => {
-    // Logos arrive every 4-10s, so two minutes should clear a good handful.
     const { eaten, expired } = run(COLS, ROWS, 120_000);
     expect(eaten).toBeGreaterThanOrEqual(6);
     expect(expired).toBe(0);
@@ -74,7 +75,6 @@ describe("snake arcade", () => {
 
       const key = `${pickup.harness}:${pickup.x},${pickup.y}`;
       if (tracked?.key !== key) {
-        // First frame of this logo: it starts invisible and fades up.
         expect(pickup.alpha).toBeLessThan(0.2);
         tracked = { key, shownFor: 0 };
         continue;
@@ -140,8 +140,6 @@ describe("snake arcade", () => {
       if (logo) {
         onBoardFor += FRAME_MS;
       } else if (onBoardFor) {
-        // Gone well before its lifetime ran out means the snake got it, and
-        // that is the only thing that should set a line going.
         const eaten = onBoardFor < LOGO_LIFE_MS - FRAME_MS * 2;
         expect(started).toBe(eaten);
         if (eaten) spoke++;
@@ -164,7 +162,6 @@ describe("snake arcade", () => {
     for (let t = 0; t < 120_000; t += FRAME_MS) {
       arcade.step(FRAME_MS);
       const bubble = arcade.speechBubble();
-      // Follow a single bubble from the moment it appears until it goes.
       if (!bubble) {
         if (spots.size) break;
         continue;
@@ -172,7 +169,6 @@ describe("snake arcade", () => {
       spots.add(`${bubble.x},${bubble.y}`);
     }
 
-    // The snake keeps moving for the couple of seconds the line is up.
     expect(spots.size).toBeGreaterThan(5);
   });
 
@@ -228,11 +224,8 @@ describe("snake arcade", () => {
   });
 });
 
-/** Matches mid-mode's player tick. */
-const TICK_MS = 38;
+const TICK_MS = PLAYER_TICK.mid.base;
 const IDLE_PLAY_ROWS = Math.max(8, Math.floor(ROWS * 0.62));
-/** Matches the arcade's first pellet when a player takes over. */
-const PLAYER_PELLET_AHEAD = 8;
 
 function stampHead(
   arcade: ReturnType<typeof createSnakeArcade>,
@@ -241,8 +234,6 @@ function stampHead(
 ) {
   const stamp = new Float32Array(cols * rows);
   arcade.stamp(stamp, cols, rows);
-  // Pellet is always the brightest cell; the head is next, even while the
-  // boot fade is still scaling both down.
   let pelletAt = 0;
   let pellet = -1;
   for (let i = 0; i < stamp.length; i++) {

@@ -1,7 +1,3 @@
-// Pointer-positioned context menu for the Design Canvas editor. Items are
-// supplied by the editor so the same commands as the toolbar and keyboard
-// drive the menu.
-
 import { useEffect, useRef, useState } from "react";
 
 export interface CanvasContextMenuItem {
@@ -9,9 +5,7 @@ export interface CanvasContextMenuItem {
   label: string;
   keys?: string;
   disabled?: boolean;
-  /** Runs for a plain row; submenu rows only open their submenu. */
   onSelect?(): void;
-  /** Nested menu entries opened from this row. */
   submenu?: CanvasContextMenuEntry[];
 }
 
@@ -24,7 +18,6 @@ interface CanvasContextMenuProps {
   y: number;
   entries: CanvasContextMenuEntry[];
   onClose(): void;
-  /** Marks the menu as owned by the pages section so its outside-press guard keeps it open. */
   pagesMenu?: boolean;
 }
 
@@ -128,8 +121,6 @@ export function CanvasContextMenu({
             data-canvas-context-action={entry.id}
             data-canvas-context-submenu-toggle={entry.id}
             disabled={entry.disabled}
-            // Hover already opens the submenu; clicking must keep it open
-            // instead of toggling it closed on the hover-opened state.
             onClick={() => setOpenSubmenu(entry.id)}
             onKeyDown={(event) => {
               if (event.key === "ArrowRight") {

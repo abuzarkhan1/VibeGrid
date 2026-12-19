@@ -80,7 +80,6 @@ describe("UsageSpendTrajectoryChart", () => {
     expect(rows[0].textContent).toContain("$2.50");
     expect(rows[0].textContent).toContain("$1.30");
 
-    // SVG elements: actual line, baseline line, budget line
     const paths = container.querySelectorAll("path");
     expect(paths.length).toBeGreaterThanOrEqual(2);
   });

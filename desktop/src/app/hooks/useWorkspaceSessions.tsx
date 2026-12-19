@@ -1,5 +1,5 @@
 import { trackFeature, trackFeatureAction } from "../../features/telemetry/telemetry";
-import { subscribeCanvasPaneRequest } from "../../features/canvas/model/canvasEvents";
+import { CANVAS_INCLUDED } from "../../features/canvas/model/canvasFeature";
 import { resumeVibeUsageLimit } from "../../features/vibes/model/vibeUsageLimit";
 import { enqueueVibeMessage } from "../../features/vibes/model/vibeMessaging";
 import { rebaseCiRepairs } from "../../features/inbox/model/ciRepairTracking";
@@ -52,7 +52,6 @@ import type { useWorkspaceFilesOutput } from "./useWorkspaceFiles";
 
 export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput) {
   const { activeTabIdRef, tabsRef, sessionsRef, projectTerminalFocusedRef, monoViewIdRef, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, filePickerOpenRef, whatsNewVersionRef, onArchiveHistorySession, setHistory, history, invalidateLoadedSession, loadedSessionCache, setSessions, setStoredLinkedSessions, setLinkedWorkItemPanels, refreshHistory, sidebarCwd, onRemoveHistorySession, closeMonoView, lastMonoIdRef, activeTab, onFocusPane, setTabs, setProjectCwd, setRecents, appendTab, setActiveTabId, setComposerFocused, projectOfTab, persistSession, removingSessionIds, switchingWorktrees, removingWorktreePaths, pendingPersist, workspacePins, navigationHandlers, activateTab, setActiveTabIdState, createWorkspaceTab, sidebarCwdRef, workspaceNavigation, readProjectReturnMemory, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, insertBeside, projectCwdRef, setSidebarTabSelection, sessionLoads, turnGen, lastPersisted, activeTabId, setDirtyFiles, setProjectTerminals, setLoadedProjects, projectTerminalsRef, gitCwdRef, openSurfaceTabFromFleet, setProjectTerminalFocused, editorNavigationToken, setEditorNavigation, insertBesideActive, setFileErrorCounts, lastPersistedUserBlock } = input;
-
 
   const onArchiveFocusedSession = useCallback(
     (event: KeyboardEvent) => {
@@ -224,7 +223,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     [onRemoveHistorySession],
   );
 
-  /** Deletes the Vibe's conversation, then the Mono. Its files stay on disk. */
   const onDeleteMono = useCallback(
     async (monoId: string) => {
       const mono = findVibe(monoId);
@@ -329,8 +327,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
       const normalized = normalizeProjectPath(cwd);
       const current = sessionsRef.current.find((s) => s.id === sessionId);
       const previous = current?.cwd;
-      // Threads stay bound to their project. Switching from the composer opens a
-      // new tab instead of retargeting the conversation.
       if (
         current &&
         previous &&
@@ -355,7 +351,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
         return;
       }
       if (previous && !sameProjectPath(previous, normalized)) {
-        // Clear bindings left by older versions before reusing a local shell.
         if (remoteSessionFor(sessionId)) rememberRemoteSession(sessionId);
         if (remotePendingWorktree(sessionId))
           rememberRemotePendingWorktree(sessionId);
@@ -372,8 +367,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
       setSessions((prev) =>
         prev.map((s) => {
           if (s.id !== sessionId) return s;
-          // A blank session moving into a project adopts its provider defaults;
-          // a conversation keeps its own provider.
           const base = isBlankSession(s)
             ? retargetSessionToProject(s, normalized)
             : s;
@@ -388,12 +381,8 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
           };
         }),
       );
-      // The session's project just moved in place; a group only holds tabs that
-      // share one project, so drop this tab out if it no longer matches.
       setTabs((prev) => {
         const tab = prev.find((t) => leafIds(t.layout).includes(sessionId));
-        // The tab's visible project follows its focused pane; a background
-        // pane changing project doesn't change what the group check should see.
         if (!tab?.groupId || tab.focusedId !== sessionId) return prev;
         const newProject = projectName(normalized);
         const othersProject = tabGroupProject(
@@ -554,8 +543,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
         }
         const selected = sessionInWorktree(source, target);
         if (selected.id !== sessionId) {
-          // Leave the original conversation, checkpoints, and live provider
-          // context attached to the files they describe.
           const tab = newTab(selected.id);
           if (fromComposer)
             workspacePins.current.set(
@@ -609,8 +596,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     },
     [appendTab, invalidateLoadedSession, refreshHistory],
   );
-  // The navigation hook is created before these handlers exist; it reads them
-  // from this ref when a request actually runs.
   navigationHandlers.current = {
     moveSession: (id, tree, isCurrent) =>
       onWorktreeChange(id, tree, false, isCurrent),
@@ -618,7 +603,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
       if (tabsRef.current.some((tab) => tab.id === id)) {
         activateTab(id, undefined, "workspace");
       } else {
-        // A newly created tab has not rendered into tabsRef yet.
         closeMonoView();
         setActiveTabIdState(id);
         setComposerFocused(true);
@@ -642,12 +626,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     [workspaceNavigation.selectWorkspace, closeMonoView],
   );
 
-  /**
-   * Open a run of folders from one snapshot, committed in a single transition.
-   *
-   * Planning per folder from refs would read state React has not rendered yet,
-   * so the whole run is planned first and applied here in selection order.
-   */
   const openProjects = useCallback(
     (paths: readonly string[]) => {
       const steps = planProjectOpenRun({
@@ -660,11 +638,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
       const last = steps[steps.length - 1];
       if (!last) return;
 
-      // After the early return, not before it. `pickFolders` hands back an
-      // empty list when the picker is dismissed, and every path failing
-      // `looksLikeProject` comes out the same way — so closing these first
-      // meant cancelling a folder picker shut whatever the user had open.
-      // Nothing below opens a project without also leaving one of these views.
       setHubsViewOpen(false);
       setSearchViewOpen(false);
       setInboxViewOpen(false);
@@ -677,8 +650,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
       setPluginsViewOpen(false);
       setUsageViewOpen(false);
 
-      // At most one folder can take the blank session, and it keeps the
-      // retargeting rules `onCwdChange` already owns.
       const blank = steps.find(
         (step): step is Extract<ProjectOpenStep, { action: "reuse-blank" }> =>
           step.action === "reuse-blank",
@@ -694,8 +665,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
           ...prev,
           ...created.map((step) => step.session),
         ]);
-        // Each tab sits beside the one before it in the run, so the folders keep
-        // their selection order.
         setTabs((prev) =>
           created.reduce(
             (tabs, step) =>
@@ -705,7 +674,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
         );
       }
 
-      // The folder chosen last ends up focused.
       switch (last.action) {
         case "create":
           setProjectCwd(last.path);
@@ -720,10 +688,8 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
           setProjectCwd(last.path);
           break;
         case "reuse-blank":
-          // `onCwdChange` already moved to it.
           break;
       }
-      // Every project opened is remembered, the one chosen last most recently.
       for (const step of steps) setRecents(rememberProject(step.path));
     },
     [activateTab, insertBeside, onCwdChange, readProjectReturnMemory],
@@ -745,8 +711,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
   );
 
   const pickProject = useCallback(async () => {
-    // Several folders can be taken at once; each opens as its own project, and
-    // the last one selected ends up focused.
     openProjects(await pickFolders());
   }, [openProjects]);
 
@@ -830,13 +794,7 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
           }
           lastPersisted.current.delete(session.id);
         }
-        // A remote project also lives in the host's own project list, so the
-        // purge removes it there too or it returns on the next list refresh.
-        // The purge deleted the host's conversations first; a refusal is
-        // reported rather than swallowed, since this desktop's copy is gone.
         const purged = removeProjectData(normalized);
-        // The remote dialog already asked that computer, so asking again would
-        // report its "no such project" as a failure the user never caused.
         if (isRemoteProjectPath(normalized) && !options.hostAlreadyRemoved) {
           void purged.then(() =>
             removeRemoteProject(normalized).then((outcome) => {
@@ -1019,8 +977,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     [applyProjectLocationInMemory],
   );
 
-  // The relocate dialog already ran the host rebase and rewrote the stored
-  // project lists through the relocation model.
   const onProjectRelocated = useCallback(
     (from: string, to: string) => {
       applyProjectLocationInMemory(from, to);
@@ -1093,14 +1049,10 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
           return;
         }
         if (loadFileTabMode() === "workspace") {
-          // Built once: the updater may run twice in StrictMode.
           const created = newEditorWorkspaceTab(
             pin ? file : { ...file, preview: true },
           );
           let target: { tabId: string; paneId?: string } | undefined;
-          // Select inside the updater, not from `tabsRef`: two opens resuming
-          // before a render would otherwise both miss the preview and append
-          // twice. flushSync runs the updater now so `target` is set below.
           flushSync(() => {
             setTabs((prev) => {
               const result = openWorkspaceFile(
@@ -1198,7 +1150,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
 
   const onFileDirtyChange = useCallback(
     (fileId: string, dirty: boolean) => {
-      // An edited preview must not be replaced by the next click.
       if (dirty) onPinFile(fileId);
       setDirtyFiles((prev) => {
         if (prev.has(fileId) === dirty) return prev;
@@ -1211,7 +1162,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     [onPinFile],
   );
 
-  /** The editor reports 0 as it unmounts, so closed tabs drop out on their own. */
   const onFileErrorCountChange = useCallback(
     (fileId: string, count: number) => {
       setFileErrorCounts((prev) => {
@@ -1249,9 +1199,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     );
   }, []);
 
-  // Agent writes ask for a canvas pane beside the chat. An existing pane for
-  // the same work is focused (and moved to the requested page) instead of
-  // opening a duplicate.
   const onOpenCanvasPane = useCallback(
     (request: { workId: string; pageId?: string; threadId?: string }) => {
       if (!request.workId || !loadCanvasEnabled()) return;
@@ -1294,16 +1241,26 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     [activeTabIdRef],
   );
 
-  useEffect(
-    () => subscribeCanvasPaneRequest((request) => onOpenCanvasPane(request)),
-    [onOpenCanvasPane],
-  );
+  useEffect(() => {
+    if (CANVAS_INCLUDED) {
+      let active = true;
+      let unsubscribe: (() => void) | undefined;
+      void import("../../features/canvas/model/canvasEvents")
+        .then((module) => {
+          if (!active) return;
+          unsubscribe = module.subscribeCanvasPaneRequest((request) =>
+            onOpenCanvasPane(request),
+          );
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+        unsubscribe?.();
+      };
+    }
+    return undefined;
+  }, [onOpenCanvasPane]);
 
-  /**
-   * Apply one change to a single browser pane, wherever it lives. Null from
-   * the updater means the pane has nothing left (its last tab closed), so its
-   * leaf is removed with it.
-   */
   const updateBrowserPaneById = useCallback(
     (paneId: string, update: (pane: BrowserPane) => BrowserPane | null) => {
       setTabs((prev) =>
@@ -1363,7 +1320,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     [updateBrowserPaneById],
   );
 
-  /** ⌘W inside a browser pane closes the active tab, then the pane itself. */
   const onBrowserCloseActiveTab = useCallback(
     (paneId: string) => {
       updateBrowserPaneById(paneId, (pane) =>
@@ -1373,7 +1329,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     [updateBrowserPaneById],
   );
 
-  /** ⌘1–8 activate a tab by position; ⌘9 activates the last one. */
   const onBrowserActivateTabIndex = useCallback(
     (paneId: string, index: number) => {
       updateBrowserPaneById(paneId, (pane) => {
@@ -1407,8 +1362,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
       const current = sessionsRef.current.find((s) => s.id === sessionId);
       if (!current) return;
       if (isPreparingHandoff(current)) return;
-      // An explicit pick is the provider's new remembered model; a provider
-      // switch without one falls back to the model last driven on it.
       const explicit = resolveModel(harness, model);
       saveRecentModelChoice(explicit.harness, explicit.id);
       saveModelForProvider(explicit.harness, explicit.id);
@@ -1574,7 +1527,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     [invalidateLoadedSession],
   );
 
-  /** Drop app-generated goal turns so a pause stops the loop immediately. */
   const dropGoalContinuations = useCallback((sessionId: string) => {
     setSessions((prev) =>
       prev.map((session) => {
@@ -1595,13 +1547,11 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
     );
   }, []);
 
-  /** Continues or pauses a session goal once a real turn settles. */
   const settleSessionGoal = useCallback(
     async (sessionId: string, outcome: ControlOutcome["status"]) => {
       const session = sessionsRef.current.find(
         (entry) => entry.id === sessionId,
       );
-      // A hidden habit run or an automation must never keep itself awake.
       if (!session || isHabitRun(sessionId) || session.automationId) return;
       const decision = goalTurnDecision({
         goal: await loadSessionGoal(sessionId),
@@ -1619,8 +1569,6 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
           ?.queueStatus === "paused"
       )
         return;
-      // Bound the automatic loop: without a tool-level achieved signal, a goal
-      // that never finishes must pause for review instead of running forever.
       if (goalBudgetExhausted(noteGoalContinuation(sessionId))) {
         await setSessionGoalPaused(sessionId, true).catch(() => undefined);
         dropGoalContinuations(sessionId);

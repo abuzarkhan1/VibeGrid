@@ -6,8 +6,6 @@ const KEY = "vibegrid.projectSidebarTabs.v1";
 type ProjectSidebarTab = SidebarTabId;
 type StoredTabs = Record<string, ProjectSidebarTab>;
 
-// Stored values may predate the rail carrying sessions and the Environment
-// card moving out of the dock; both retired ids read back as Explorer.
 function storedTab(value: unknown): ProjectSidebarTab | null {
   if (value === "sessions" || value === "environment") return "files";
   if (value === "files" || value === "changes") return value;
@@ -36,7 +34,6 @@ function writeAll(tabs: StoredTabs): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(tabs));
   } catch {
-    // private mode / quota
   }
 }
 

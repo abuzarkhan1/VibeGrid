@@ -47,15 +47,14 @@ pub(super) fn install(
                 .path
                 .parent()
                 .ok_or("Cannot locate the installation")?;
-            // NSIS requires /D to be last and unquoted, including paths with spaces.
+            // EXTERNAL(NSIS): NSIS requires /D to be the final command-line argument and
+            // unquoted, even when the installation path contains spaces.
             Command::new(&installer)
                 .arg("/S")
                 .arg(format!("/UPDATEPID={}", std::process::id()))
                 .raw_arg(format!("/D={}", directory.display()))
                 .spawn()
                 .map_err(|e| e.to_string())?;
-            // The installer waits for our normal quit hooks, replaces the app and
-            // launches it. Keep its executable alive after the old app exits.
             let _ = download._directory.keep();
             Ok(Installed::InstallerStarted)
         }
@@ -79,8 +78,6 @@ fn success(command: &mut Command, message: &str) -> Result<(), String> {
     }
 }
 
-/// Prepare first, then swap on the same filesystem, retaining the original if
-/// the second rename fails. A failed rollback leaves its backup for recovery.
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn replace(prepared: &Path, target: &Path, backup: &Path) -> Result<(), String> {
     fs::rename(target, backup).map_err(|e| e.to_string())?;
@@ -148,8 +145,6 @@ fn extract_app(package: &Path, directory: &Path) -> Result<(), String> {
             return Err("The update archive contains an invalid app path".into());
         }
         let kind = entry.header().entry_type();
-        // Native bundles currently contain only files and directories. Refuse
-        // archive links/devices rather than allowing writes outside the stage.
         if !kind.is_file() && !kind.is_dir() {
             return Err("The update archive contains an unsupported entry".into());
         }
@@ -206,8 +201,6 @@ fn install_mac(update: &Update, package: &Path, target: &Path) -> Result<Install
         "macOS did not approve the downloaded app",
     )?;
     if authorize {
-        // Pass paths as quoted shell data, then quote the complete command as
-        // an AppleScript string. Never interpolate an unescaped app path.
         let suffix = stage
             .path()
             .file_name()

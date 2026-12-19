@@ -9,7 +9,6 @@ export const EXPORT_COMMAND: BuiltinSkill = {
   source: "vibegrid",
 };
 
-/** Match standalone `/export` so ordinary prose mentioning `/export` is left intact. */
 export function isExportCommand(text: string): boolean {
   return /^\s*\/export\s*$/i.test(text);
 }

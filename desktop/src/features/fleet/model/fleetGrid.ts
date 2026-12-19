@@ -16,17 +16,8 @@ import {
 import { loadProjectProviderSettings } from "../../sessions/model/projectProviders";
 import { validateFleetPaneCount, type FleetConfig } from "./fleetTypes";
 
-/**
- * Fleet grid planning over the workspace split tree. The tree groups
- * same-direction splits (n-ary children with normalized sizes), so a grid is
- * one outer split per axis rather than a binary tree: columns run across
- * (dir "right") and panes stack inside a column (dir "down").
- */
-
 export type FleetGridPlan = {
-  /** Complete tree, ready for a single tab commit. */
   layout: LayoutNode;
-  /** Leaf ids in visual order: columns left to right, top to bottom. */
   leafIds: string[];
 };
 
@@ -34,13 +25,6 @@ function equalSizes(n: number): number[] {
   return Array.from({ length: n }, () => 1 / n);
 }
 
-/**
- * Plan a balanced grid for `count` panes in one pass: 4 -> 2x2, 16 -> 4x4,
- * 7 -> 3+2+2. Column widths are proportional to their pane counts so every
- * pane gets as close to an equal area share as the count allows. Split nodes
- * get ids from `makeId` because panes are pre-allocated before the tree
- * commits: each leaf id becomes a managed Session id in the same state commit.
- */
 export function planFleetTree(
   count: number,
   makeId: () => string,
@@ -80,8 +64,6 @@ export function planFleetTree(
       id: makeId(),
       dir: "right",
       children: columns,
-      // Proportional widths keep pane areas equal: a 3+2+2 grid gives the
-      // taller columns more width, not more cramped panes.
       sizes: heights.map((height) => height / count),
     },
     leafIds,
@@ -94,7 +76,6 @@ export type ManagedFleetPlan = {
   config: FleetConfig;
 };
 
-/** Create blank managed conversations; providers start on each first prompt. */
 export function createManagedFleet({
   harnessId,
   cwd,
@@ -151,7 +132,6 @@ export function createManagedFleet({
   };
 }
 
-/** Allocate a terminal in every slot before mounting the fleet tab. */
 export function createTerminalFleet({
   harnessId,
   cwd,
@@ -212,7 +192,6 @@ export function terminalFileIds(tab: WorkspaceTab): string[] {
   );
 }
 
-/** Remove only the fleet's terminals when its panes have been moved or joined. */
 export function removeFleetTerminals(
   tab: WorkspaceTab,
   fileIds: ReadonlySet<string>,
@@ -253,17 +232,9 @@ type FleetSplitCandidate = {
   parentDir: SplitDir;
 };
 
-/**
- * Pick the next leaf to split when growing an existing grid one pane at a
- * time: the largest-area leaf, split perpendicular to its parent's axis.
- * Equal-area ties go to the shallower leaf, which grows the shorter column
- * and keeps the grid as balanced as the count allows (2x2 grows to 3+2, not
- * 4+1). Single-leaf roots split right, matching cmd-d.
- */
 export function selectNextSplitTarget(
   root: LayoutNode | null,
 ): FleetSplitTarget | null {
-  // removePane collapses fully-closed trees to null; growing nothing is a no-op.
   if (!root) return null;
   if (root.type === "leaf") return { leafId: root.id, dir: "right" };
 

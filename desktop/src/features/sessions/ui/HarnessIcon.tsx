@@ -32,7 +32,6 @@ export const HARNESS_ICONS: Record<HarnessId, string> = {
   minimax,
 };
 
-/** White marks that must follow `currentColor` so they stay visible in light mode. */
 export const MONOCHROME_HARNESSES = new Set<HarnessId>([
   "cursor",
   "grok",
@@ -98,7 +97,8 @@ export function HarnessIcon({
         <span
           className={`block ${harness === "hermes" ? "size-[72%]" : "size-[88%]"} bg-current`}
           style={{
-            // Quoted: Vite inlines small SVGs as data URIs that contain spaces.
+            // EXTERNAL(Vite): Vite inlines small SVG imports as unescaped data URIs that can
+            // contain spaces, which break CSS `maskImage: url(...)` unless the URL is quoted.
             maskImage: `url("${mark}")`,
             maskPosition: "center",
             maskRepeat: "no-repeat",

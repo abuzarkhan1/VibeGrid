@@ -2,8 +2,6 @@ import { createRoot } from "react-dom/client";
 import { FileTree } from "../../src/features/files/ui/FileTree";
 import "../../src/styles/index.css";
 
-// Exercise the real explorer menu: file discovery, the shared editor
-// catalogue, and the launch command, with the native bridge isolated.
 const cwd = "/fixture/project";
 const entries = [
   { name: "src", path: `${cwd}/src`, isDir: true },

@@ -11,7 +11,6 @@ export function useMarkdownMode(
   const [mode, setMode] = useState<MarkdownViewMode>(
     () => remembered.get(key) ?? fallback,
   );
-  // A changed fallback applies to the next key, not the item already shown.
   const shownKey = useRef(key);
 
   useEffect(() => {

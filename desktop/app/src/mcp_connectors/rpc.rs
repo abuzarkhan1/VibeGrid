@@ -1,22 +1,14 @@
-//! JSON-RPC pieces for forwarding one MCP exchange: request-id extraction, a
-//! bounded `text/event-stream` collector that stops at the last expected
-//! answer, and JSON-RPC error results so a transport failure reaches the model
-//! as a readable tool error.
-
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 
-/// Advertised by the probe; servers negotiate down when they need to.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 pub const ERROR_CODE: i64 = -32001;
 
-/// The JSON form of an id, so `1` and `"1"` stay distinct.
 pub fn request_id_key(id: &Value) -> String {
     id.to_string()
 }
 
-/// Keys of the request ids a body expects answers for; notifications have none.
 pub fn request_ids(body: &Value) -> Vec<String> {
     let messages: Vec<&Value> = match body {
         Value::Array(items) => items.iter().collect(),
@@ -29,8 +21,6 @@ pub fn request_ids(body: &Value) -> Vec<String> {
         .collect()
 }
 
-/// A JSON-RPC error for every request in `body`, so the provider reads the
-/// reason instead of an opaque transport failure.
 pub fn error_result(body: &Value, message: &str) -> Value {
     let messages: Vec<&Value> = match body {
         Value::Array(items) => items.iter().collect(),
@@ -86,7 +76,6 @@ impl SseCollector {
         }
     }
 
-    /// Feeds one chunk; true once every expected response was seen.
     pub fn push(&mut self, chunk: &[u8]) -> bool {
         self.raw.extend_from_slice(chunk);
         let mut text = match std::str::from_utf8(&self.raw) {
@@ -96,7 +85,6 @@ impl SseCollector {
                 owned
             }
             Err(error) => {
-                // A multi-byte character split across chunks stays raw.
                 let valid = error.valid_up_to();
                 let owned = String::from_utf8_lossy(&self.raw[..valid]).into_owned();
                 self.raw.drain(..valid);
@@ -120,7 +108,6 @@ impl SseCollector {
         self.is_complete()
     }
 
-    /// Drains whatever arrived when the stream closed early.
     pub fn finish(&mut self) {
         let mut rest = std::mem::take(&mut self.buffer);
         let tail = String::from_utf8_lossy(&self.raw).into_owned();
@@ -139,7 +126,6 @@ impl SseCollector {
         !self.expected.is_empty() && self.pending.is_empty()
     }
 
-    /// Responses to the expected ids, in request order, last answer winning.
     pub fn responses(&self) -> Vec<Value> {
         let mut by_id: HashMap<String, Value> = HashMap::new();
         for message in &self.messages {

@@ -67,7 +67,6 @@ async function placeCommentAtCard(page: Page) {
   await page.locator('[data-canvas-tool="comment"]').click();
   const viewport = await page.locator("[data-canvas-viewport]").boundingBox();
   if (!viewport) throw new Error("missing viewport");
-  // Bottom-right of the card layer: inside the frame, clear of the text.
   await page.mouse.click(viewport.x + 210, viewport.y + 135);
   await expect(page.locator("[data-canvas-comments-panel]")).toBeVisible();
 }
@@ -77,7 +76,6 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
 }) => {
   await openEditor(page);
 
-  // The comment tool is reachable from the keyboard shortcut.
   await page.locator("[data-canvas-viewport]").focus();
   await page.keyboard.press("c");
   await expect(page.locator('[data-canvas-tool="comment"]')).toHaveAttribute(
@@ -85,11 +83,8 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
     "true",
   );
 
-  // Clicking inside the frame with the comment tool opens the composer
-  // anchored to the layer under the cursor and returns to the select tool.
   const viewport = await page.locator("[data-canvas-viewport]").boundingBox();
   if (!viewport) throw new Error("missing viewport");
-  // Bottom-right of the card layer: inside the frame, clear of the text.
   await page.mouse.click(viewport.x + 210, viewport.y + 135);
   await expect(page.locator("[data-canvas-comments-panel]")).toBeVisible();
   await expect(page.locator('[data-canvas-tool="select"]')).toHaveAttribute(
@@ -98,7 +93,6 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
   );
   await expect(page.locator("[data-comment-new-input]")).toBeVisible();
 
-  // Empty comments are rejected without writing.
   await page.locator("[data-comment-new-submit]").click();
   await expect(page.locator("[data-comment-composer] [role=alert]")).toHaveText(
     "Comment text must not be empty",
@@ -132,7 +126,6 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
   ).toBeVisible();
   await expect(page.locator("[data-canvas-comment-pin]")).toHaveCount(2);
 
-  // Reply.
   await page.locator("[data-comment-reply-input]").fill("On it in the next pass");
   await page.locator("[data-comment-reply-submit]").click();
   await expect
@@ -149,7 +142,6 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
   });
   const replyId = ops[ops.length - 1].messageId;
 
-  // Edit the first message.
   const firstId = created.messages[0].id;
   await page.locator(`[data-comment-edit-message="${firstId}"]`).click();
   await page.locator("[data-comment-edit-input]").fill("Increase the title to 32px");
@@ -172,7 +164,6 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
     "Increase the title to 32px",
   );
 
-  // Delete the reply.
   await page.locator(`[data-comment-delete-message="${replyId}"]`).click();
   await expect
     .poll(async () =>
@@ -182,7 +173,6 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
   ops = await commentOps(page);
   expect(ops[ops.length - 1]).toEqual({ op: "delete", threadId, messageId: replyId });
 
-  // Resolve and reopen.
   await page.locator("[data-comment-resolve]").click();
   await expect(page.locator("[data-comment-resolve]")).toHaveText("Reopen");
   await expect
@@ -205,7 +195,6 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
   ops = await commentOps(page);
   expect(ops[ops.length - 1]).toEqual({ op: "reopen", threadId });
 
-  // Back to the list and close the panel; pins stay on the canvas.
   await page.locator("[data-comment-back]").click();
   await expect(page.locator("[data-canvas-thread]")).toHaveCount(2);
   await page.locator("[data-comment-close]").click();
@@ -220,7 +209,6 @@ test("marks threads read, drags pins free, adds comments from the context menu a
 }) => {
   await openEditor(page);
 
-  // The seeded thread has an unread agent reply, shown on the toolbar toggle.
   await expect(page.locator("[data-canvas-comments-unread]")).toHaveText("1");
   await page.locator("[data-canvas-comments-toggle]").click();
   await expect(page.locator("[data-canvas-comments-panel]")).toBeVisible();
@@ -230,7 +218,6 @@ test("marks threads read, drags pins free, adds comments from the context menu a
   await page.locator('[data-canvas-thread="thread-seed"]').click();
   await expect(page.locator('[data-canvas-thread-card="thread-seed"]')).toBeVisible();
 
-  // Selecting an unread thread marks it read.
   await expect.poll(async () => (await commentOps(page)).length).toBe(1);
   let ops = await commentOps(page);
   expect(ops[0]).toEqual({ op: "mark_read", threadId: "thread-seed" });
@@ -242,7 +229,6 @@ test("marks threads read, drags pins free, adds comments from the context menu a
     page.locator('[data-canvas-comment-message="msg-seed-2"]'),
   ).toHaveAttribute("data-comment-author", "agent");
 
-  // Ask agent seeds the composer draft for the session.
   await page.locator("[data-comment-ask-agent]").click();
   await expect(page.locator("[data-canvas-toast]")).toContainText(
     "Comment added to the composer draft",
@@ -258,8 +244,6 @@ test("marks threads read, drags pins free, adds comments from the context menu a
   expect(draft).toContain("Align the card to the grid");
   expect(draft).toContain("Updated the card offset");
 
-  // Close the panel and drag the pin: the thread detaches from its layer and
-  // moves to the new frame-local position.
   await page.locator("[data-comment-close]").click();
   const pin = page.locator('[data-canvas-comment-pin="thread-seed"]');
   await expect(pin).toBeVisible();
@@ -288,8 +272,6 @@ test("marks threads read, drags pins free, adds comments from the context menu a
     layerId: null,
   });
 
-  // Right-clicking a layer offers "Add comment", which opens the composer
-  // anchored to that layer.
   const center = await titleCenter(page);
   await page.mouse.click(center.x, center.y, { button: "right" });
   const menu = page.locator("[data-canvas-context-menu]");

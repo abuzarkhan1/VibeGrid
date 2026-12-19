@@ -1,12 +1,7 @@
 import type { DiagramPlugin, MermaidConfig, MermaidInstance } from "@streamdown/mermaid";
 
-/**
- * `@streamdown/mermaid` is a thin wrapper over a static `import "mermaid"`,
- * which drags mermaid's ~730 KB into the boot chunk for a fence type most
- * sessions never contain. This keeps the same `DiagramPlugin` shape but pulls
- * the engine in on first render — `render` is already async, and the caller
- * already shows a placeholder while it resolves.
- */
+// EXTERNAL(@streamdown/mermaid): `@streamdown/mermaid` statically imports `mermaid` (~730 KB),
+// pulling the entire diagram engine into the initial bundle even when no Mermaid blocks exist.
 const BASE: MermaidConfig = {
   startOnLoad: false,
   theme: "default",
@@ -27,8 +22,6 @@ export function createLazyMermaidPlugin(
   const instance: MermaidInstance = {
     initialize(next: MermaidConfig) {
       config = { ...BASE, ...options.config, ...next };
-      // The real plugin initializes eagerly; deferring it to `render` keeps
-      // mermaid off the boot path without changing what gets applied.
       initialized = false;
     },
     async render(id: string, source: string) {

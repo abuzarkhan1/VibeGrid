@@ -1,4 +1,3 @@
-//! Native adapter of the original Tauri Inbox provider. Network parsing and secret-file formats remain identical.
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -188,7 +187,6 @@ pub fn jira_issue_details(app: PathBuf, key: String) -> Result<JiraIssueDetails,
 pub fn jira_issue_thread(app: PathBuf, key: String) -> Result<JiraIssueThread, String> {
     let config = require_config(&app)?;
     let key = require_issue_key(&key)?;
-    // Newest first so a long thread keeps its latest comments; re-sorted below.
     let data = jira_get(
         &config,
         &format!("/rest/api/3/issue/{key}/comment?maxResults={COMMENT_LIMIT}&orderBy=-created"),
@@ -241,8 +239,8 @@ fn issue_jql(assigned_to_me: bool, state: &str, project_ids: &[String]) -> Strin
     if !state.trim().eq_ignore_ascii_case("all") {
         clauses.push("statusCategory != Done".to_string());
     }
-    // The search endpoint rejects unbounded JQL, so an unfiltered query is
-    // limited to the last year of activity.
+    // EXTERNAL(Jira API): Jira's search endpoint rejects unbounded JQL queries, requiring a
+    // bounded fallback clause when no filters are supplied.
     if clauses.is_empty() {
         clauses.push("updated >= -365d".to_string());
     }
@@ -351,8 +349,6 @@ fn parse_jira_projects(data: &Value) -> Result<Vec<JiraProject>, String> {
         .collect())
 }
 
-// Follow every page: a partial project list would silently exclude visible
-// projects when converting hidden projects into the JQL allowlist.
 fn fetch_jira_projects(
     mut fetch: impl FnMut(u64) -> Result<Value, String>,
 ) -> Result<Vec<JiraProject>, String> {
@@ -520,7 +516,8 @@ fn issue_number(key: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// Jira sends `+0000` offsets, which WebKit's `Date.parse` rejects.
+// EXTERNAL(Jira API / WebKit): Jira emits timestamps with `+0000` offsets without a colon,
+// which WebKit's `Date.parse` rejects.
 fn normalize_jira_time(value: &str) -> String {
     let bytes = value.as_bytes();
     let len = bytes.len();
@@ -567,9 +564,6 @@ fn string_field(value: &Value, key: &str) -> Option<String> {
         .map(|text| text.trim().to_string())
 }
 
-// ---- Atlassian Document Format ----
-
-/// Descriptions and comments arrive as ADF (v3) or plain text; the Inbox renders markdown.
 fn rich_text(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(text)) => text.trim().to_string(),
@@ -791,7 +785,6 @@ fn adf_marked_text(node: &Value) -> String {
     text
 }
 
-/// Posts plain text as ADF: blank lines split paragraphs, single newlines become hard breaks.
 fn text_to_adf(text: &str) -> Value {
     let paragraphs: Vec<Value> = text
         .replace("\r\n", "\n")
@@ -814,14 +807,11 @@ fn text_to_adf(text: &str) -> Value {
     json!({ "type": "doc", "version": 1, "content": paragraphs })
 }
 
-// ---- Config storage ----
-
 fn normalize_jira_site(raw: &str) -> Result<String, String> {
     let raw = raw.trim().trim_end_matches('/');
     if raw.is_empty() {
         return Err("Enter your Jira site (e.g. yourteam.atlassian.net)".into());
     }
-    // Bare `yourteam` becomes the Atlassian Cloud site.
     let with_scheme = if raw.contains("://") {
         raw.to_string()
     } else if raw.contains('.') {
@@ -830,7 +820,6 @@ fn normalize_jira_site(raw: &str) -> Result<String, String> {
         format!("https://{raw}.atlassian.net")
     };
     let url = url::Url::parse(&with_scheme).map_err(|_| "Jira site is invalid".to_string())?;
-    // The API token travels on every request as Basic auth.
     if url.scheme() != "https" {
         return Err("Jira site must use HTTPS".into());
     }

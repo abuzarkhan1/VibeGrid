@@ -19,7 +19,6 @@ export function SessionGoalBar({
   onDropContinuations,
 }: {
   sessionId: string;
-  /** Remove queued goal continuations so a pause stops the loop at once. */
   onDropContinuations?: () => void;
 }) {
   const goal = useSessionGoal(sessionId);

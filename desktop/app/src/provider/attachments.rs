@@ -1,4 +1,3 @@
-//! Translate the same validated local images into each transport's wire format.
 use super::*;
 impl Request {
     pub(super) fn codex_input(&self) -> Value {

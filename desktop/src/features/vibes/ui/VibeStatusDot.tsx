@@ -1,6 +1,5 @@
 import type { VibeStatus } from "../model/vibe";
 
-/** The Mono's state circle: its color while working, accent when it needs you. */
 export function VibeStatusDot({
   status,
   color,

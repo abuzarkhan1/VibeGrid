@@ -11,8 +11,6 @@ import { execFileSync } from "node:child_process";
 import { resolve, join } from "node:path";
 import { ensureRuntimeArchive } from "./runtime-download.mjs";
 
-// Official Node release checksums, pinned so release builds are reproducible.
-// https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
 const nodeVersion = "24.21.0";
 const runtimes = {
   "darwin-arm64":
@@ -42,7 +40,8 @@ const ps = (script) =>
       ).toString("base64"),
     ],
     {
-      // Avoid loading inherited PowerShell 7 modules in Windows PowerShell 5.1.
+      // EXTERNAL(PowerShell): Windows PowerShell 5.1 can fail if it inherits PSModulePath
+      // entries pointing to PowerShell 7 modules from the parent environment.
       env: Object.fromEntries(
         Object.entries(process.env).filter(
           ([key]) => key.toUpperCase() !== "PSMODULEPATH",

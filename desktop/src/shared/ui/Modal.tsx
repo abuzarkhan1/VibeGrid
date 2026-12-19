@@ -27,13 +27,9 @@ type Props = {
   title: string;
   description?: string;
   size?: ModalSize;
-  /** Keeps the accessible title while letting focused content own the visual hierarchy. */
   minimalHeader?: boolean;
-  /** Drops the close button; Escape and clicking outside still close. */
   hideClose?: boolean;
-  /** Extra classes on the panel (fixed height, etc). */
   className?: string;
-  /** Keep taller dialogs inside the viewport, scrolling their content. */
   fitViewport?: boolean;
   children: ReactNode;
 };
@@ -68,7 +64,6 @@ export function ModalPanel({
         event.defaultPrevented ||
         (event.target instanceof Element &&
           event.target.closest("[data-dialog-popover]")) ||
-        // A popover open from its controls takes Escape first.
         document.querySelector("[data-dialog-popover]")
       )
         return;

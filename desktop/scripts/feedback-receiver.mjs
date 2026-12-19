@@ -1,24 +1,10 @@
 #!/usr/bin/env node
-// Local receiver for in-app feedback, so delivery can be verified end to end
-// without the public endpoint. Each report is appended as one JSON line.
-//
-//   node scripts/feedback-receiver.mjs --log ~/vibegrid-feedback.jsonl
-//
-// The script prints the URL to hand to the app, either as the environment for
-// a dev run or through the inline default at build time:
-//
-//   VIBEGRID_FEEDBACK_ENDPOINT=<printed POST URL> npm run tauri dev
-//   VIBEGRID_FEEDBACK_ENDPOINT=<printed POST URL> npm run build:native
-//
-// `--fail` refuses every report with the endpoint's own error shape, which
-// exercises the dialog's failure path.
 
 import { appendFileSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** Starts a receiver on `127.0.0.1`; port 0 picks a free one. */
 export async function startReceiver({ port = 0, log, fail = false } = {}) {
   if (!log) throw new Error("startReceiver needs a log path");
   mkdirSync(dirname(log), { recursive: true });

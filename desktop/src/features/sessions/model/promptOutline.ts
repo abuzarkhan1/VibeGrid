@@ -1,6 +1,5 @@
 import type { Block } from "./session";
 
-/** A vertical span in viewport coordinates. */
 export type OutlineBand = { top: number; bottom: number };
 
 export type OutlineAnchor = OutlineBand & { id: string };
@@ -11,12 +10,6 @@ export function promptBlocks(blocks: Block[]): Block[] {
   return blocks.filter((block) => block.role === "user" && !block.internal);
 }
 
-/**
- * Selects the topmost prompt inside the viewport. With no prompt inside,
- * selects the last prompt above the viewport, else the first prompt. Near the
- * end of the transcript, selects the last prompt: the prompts on the final
- * screen can not reach the top.
- */
 export function activePromptId(
   viewport: OutlineBand,
   anchors: OutlineAnchor[],
@@ -35,7 +28,6 @@ export function activePromptId(
   return (above ?? anchors[0]).id;
 }
 
-/** Selects at most `max` prompts. The window slides to keep the active prompt inside. It prefers the newest prompts. */
 export function barWindow(
   count: number,
   activeIndex: number | null,
@@ -75,10 +67,8 @@ function firstLine(text: string): string {
   return (line ?? "").replace(/\s+/g, " ");
 }
 
-/** How far the hover ripple reaches, in bars on each side. */
 export const RIPPLE_SPAN = 2;
 
-/** Dock-style magnification: 1 on the hovered bar, tapering to 0 past the ripple span. */
 export function barLift(index: number, hoverIndex: number | null): number {
   if (hoverIndex == null || hoverIndex < 0) return 0;
   const distance = Math.abs(index - hoverIndex);
@@ -86,7 +76,6 @@ export function barLift(index: number, hoverIndex: number | null): number {
   return (RIPPLE_SPAN + 1 - distance) / (RIPPLE_SPAN + 1);
 }
 
-/** The prompt and the head of its reply, shown while a bar is hovered. */
 export type PromptPreview = {
   title: string;
   reply?: string;
@@ -116,7 +105,6 @@ export function promptPreview(
   };
 }
 
-/** The first `max` prose lines of a reply. Markers, fenced code and rules drop out. */
 export function previewLines(text: string, max: number): string[] {
   const lines: string[] = [];
   let fenced = false;
@@ -132,7 +120,6 @@ export function previewLines(text: string, max: number): string[] {
       .replace(/\*\*|`/g, "")
       .replace(/\s+/g, " ")
       .trim();
-    // Rules, table separators and lone punctuation read as noise in a preview.
     if (!/[\p{L}\p{N}]/u.test(plain)) continue;
     lines.push(plain);
     if (lines.length === max) break;

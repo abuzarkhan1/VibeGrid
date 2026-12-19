@@ -179,7 +179,6 @@ describe("ComposerAction stop-landed resume guard", () => {
     const onResume = vi.fn();
     await renderAction(true, onResume);
     expect(container.querySelector('[aria-label="Stop"]')).not.toBeNull();
-    // The user stops: Stop leaves and Resume takes its place.
     await renderAction(false, onResume);
     const resume = container.querySelector<HTMLButtonElement>(
       '[aria-label="Resume task"]',
@@ -188,7 +187,6 @@ describe("ComposerAction stop-landed resume guard", () => {
     now += STOP_LANDED_RESUME_GUARD_MS - 1;
     await act(async () => resume.click());
     expect(onResume).not.toHaveBeenCalled();
-    // Once the guard window passes, the same button resumes.
     now += 2;
     await act(async () => resume.click());
     expect(onResume).toHaveBeenCalledTimes(1);
@@ -2022,7 +2020,6 @@ describe("Composer question focus", () => {
       answers: { q1: ["a"] },
     });
 
-    // The real app clears `question` once onQuestionReply resolves it.
     await renderComposer(undefined, onQuestionReply);
 
     expect(document.activeElement).toBe(container.querySelector("textarea"));
@@ -2052,9 +2049,6 @@ describe("Composer question focus", () => {
     decoy.focus();
     expect(document.activeElement).toBe(decoy);
 
-    // `focused` never changes value here (stays true throughout) — mirrors a
-    // real window blur/refocus, where React's composerFocused state doesn't
-    // change even though the OS took DOM focus away and back.
     await renderComposer(undefined, vi.fn(), false, 1);
 
     expect(document.activeElement).toBe(textarea);
@@ -2064,9 +2058,6 @@ describe("Composer question focus", () => {
   it("does not steal focus from a control inside a different composer", async () => {
     await renderComposer(undefined, vi.fn(), true);
 
-    // Simulates focus reaching another mounted Composer's control via
-    // keyboard Tab navigation, which never fires the onMouseDown-based
-    // onFocus that would normally update which pane is "focused".
     const otherComposer = document.createElement("div");
     otherComposer.setAttribute("data-composer", "");
     const otherInput = document.createElement("textarea");
@@ -2102,8 +2093,6 @@ describe("Composer question focus", () => {
   it("does not steal focus from a picker portaled outside the composer", async () => {
     await renderComposer(undefined, vi.fn(), true);
 
-    // Popover.tsx portals picker content directly into document.body, so it
-    // never sits under this composer's own [data-composer] subtree.
     const portaledPicker = document.createElement("div");
     portaledPicker.setAttribute("data-model-picker", "");
     const searchInput = document.createElement("input");
@@ -2422,7 +2411,6 @@ describe("Composer Tier 1 capabilities", () => {
     expect(loadCustomStatusline()).toBe("{provider} · {model}");
     expect(onSubmit).not.toHaveBeenCalled();
 
-    // Outside click dismisses ContextInspector and PromptHistoryPicker.
     await sendCommand(textarea, "/context");
     expect(container.querySelector("[data-context-inspector]")).not.toBeNull();
     await act(async () => {

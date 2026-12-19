@@ -1,7 +1,3 @@
-//! The saved-login service the commands call: settings, a lazily loaded
-//! record set, and the master-password and idle-lock rules around it. Only an
-//! explicit reveal hands a password back, and only to the process.
-
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -49,8 +45,6 @@ pub struct Snapshot {
 #[serde(rename_all = "camelCase")]
 pub struct Revealed {
     pub password: String,
-    /// Unix milliseconds. The host does not keep the value; the window is the
-    /// renderer's deadline for dropping it.
     pub expires_at: i64,
 }
 
@@ -60,8 +54,6 @@ pub struct FillSecret {
     pub password: String,
 }
 
-/// The save prompt the frontend sees: which site and username, never the
-/// password. The host holds the captured password until accept or dismiss.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveOffer {
@@ -274,11 +266,6 @@ impl BrowserVault {
         })
     }
 
-    /// A sign-in was captured on a page. The host supplies the authoritative
-    /// page origin. With offer_save off, or a vault that cannot persist, the
-    /// capture is dropped. With autosave on it is saved at once and no prompt
-    /// is shown. Otherwise the password is held here and only the origin and
-    /// username go back as an offer; accept saves it, dismiss drops it.
     pub fn offer_capture(
         &self,
         origin: &str,
@@ -340,8 +327,6 @@ impl BrowserVault {
         }))
     }
 
-    /// Save the credential the user accepted. The pending password is consumed
-    /// here and never leaves the host before it is sealed into the vault.
     pub fn accept_capture(&self) -> Result<Snapshot, String> {
         let pending = {
             let mut inner = self.inner()?;
@@ -353,14 +338,12 @@ impl BrowserVault {
         self.save_login(&pending.origin, &pending.username, &pending.password, None)
     }
 
-    /// Drop a pending capture and its password without saving.
     pub fn dismiss_capture(&self) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.pending = None;
         }
     }
 
-    /// Drop the key and any loaded records when the app is exiting.
     pub fn dispose(&self) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.keys.dispose();
@@ -369,8 +352,6 @@ impl BrowserVault {
         }
     }
 
-    /// Lock the vault once a configured master password has gone unused for
-    /// the idle window. Returns whether this call locked it.
     pub fn sweep_idle(&self, now: Instant) -> Result<bool, String> {
         let mut inner = self.inner()?;
         let status = inner.keys.status();
@@ -386,9 +367,6 @@ impl BrowserVault {
         Ok(false)
     }
 
-    /// Lock immediately, without waiting for the idle window: the host calls
-    /// this when the system is about to sleep. An OS-only vault has no master
-    /// to lock behind, so it is left open. Returns whether this call locked it.
     pub fn lock_now(&self) -> Result<bool, String> {
         let mut inner = self.inner()?;
         let status = inner.keys.status();
@@ -634,8 +612,6 @@ mod tests {
         vault_master
             .save_login("https://example.com", "ada", "pw", None)
             .unwrap();
-        // setup_master spends real time deriving the key, so the idle deadline
-        // must be measured after the last use, not before it.
         let later = Instant::now() + IDLE_LOCK + Duration::from_secs(1);
         assert!(vault_master.sweep_idle(later).unwrap());
         let snapshot = vault_master.snapshot().unwrap();
@@ -656,7 +632,6 @@ mod tests {
         vault_master
             .save_login("https://example.com", "ada", "pw", None)
             .unwrap();
-        // No idle window has passed; sleep must lock immediately anyway.
         assert!(vault_master.lock_now().unwrap());
         let snapshot = vault_master.snapshot().unwrap();
         assert!(snapshot.protection.locked);

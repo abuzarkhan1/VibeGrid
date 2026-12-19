@@ -26,10 +26,6 @@ export function OrchestrationSidebarAgents({
 }: {
   leadId: string;
   summary: OrchestrationSummary;
-  /**
-   * `tree` hangs the agents off a rail under the lead's row, on the curve the
-   * transcript's tool steps use, instead of listing them inside its card.
-   */
   variant?: "card" | "tree";
 }) {
   const tree = variant === "tree";
@@ -42,11 +38,9 @@ export function OrchestrationSidebarAgents({
   );
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
-  // Rows expand independently, so several agents can be watched side by side.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  // Revealing a worker from its toast opens that row without closing others.
   const revealed = workers.selectedId;
   useEffect(() => {
     if (revealed)
@@ -63,7 +57,6 @@ export function OrchestrationSidebarAgents({
     });
     if (isOpen && revealed === sessionId) workers.inspect(null);
   };
-  // A saved run has no live entry, so the card stays read-only after a reload.
   const run = runs.find((entry) => entry.leadId === leadId);
   const stopping = !!run?.tasks.some(
     (task) => task.status === "running" || task.status === "cancelling",
@@ -88,13 +81,9 @@ export function OrchestrationSidebarAgents({
   ).length;
   const action =
     "rounded px-1.5 py-0.5 text-[11px] text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-35";
-  // Sits inside an already-lit row, so it needs its own surface to read as a
-  // button rather than as another line of text.
   const solidAction =
     "rounded bg-content/15 px-1.5 py-0.5 text-[11px] text-content/75 hover:bg-content/25 hover:text-content disabled:opacity-35";
   return (
-    // The rail drops from under the lead's mark: the row's 8px inset plus
-    // half its 16px icon, less the step's own 6px rail offset.
     <div className={tree ? "relative ml-2.5 pb-1 pt-1" : "relative mt-1.5"}>
       {tree ? null : (
         <div className="mb-0.5 px-0.5 flex items-center justify-between text-[11px] text-content-muted">
@@ -107,14 +96,6 @@ export function OrchestrationSidebarAgents({
           </span>
         </div>
       )}
-      {/*
-        Offset by the rows' own padding so a chevron lands on the card's
-        content edge, under the harness icon of the header above.
-
-        No height cap and no scroller: the card grows with whatever the user
-        expanded, and the sidebar it sits in does the only scrolling. Nesting
-        a second scroll region here made rows clip mid-line.
-      */}
       <div
         aria-label="Orchestrated agents"
         className={`flex touch-pan-y flex-col${tree ? "" : " -mx-2 gap-px"}`}
@@ -122,7 +103,6 @@ export function OrchestrationSidebarAgents({
         onClick={(event) => event.stopPropagation()}
       >
         {summary.tasks.map((task) => {
-          // Something waiting on an answer opens itself; it cannot be missed.
           const open = expanded.has(task.sessionId) || !!task.needsInput;
           const live = run?.tasks.find(
             (entry) => entry.sessionId === task.sessionId,
@@ -130,15 +110,11 @@ export function OrchestrationSidebarAgents({
           const label = orchestrationTaskLabel(task, summary);
           const working =
             summary.live && task.status === "running" && !task.needsInput;
-          // A saved provider model may not be in this window's catalog yet.
-          // Keep its identity instead of substituting the harness default.
           const model = findModel(task.model)?.name ?? task.model;
           return (
             <div
               key={task.sessionId}
               data-orchestration-agent={task.sessionId}
-              // Expanding lights the whole row, header and detail together.
-              // On the rail, each agent is a step branching off it.
               className={
                 tree
                   ? "zen-phase-step orchestration-tree-step"
@@ -151,7 +127,6 @@ export function OrchestrationSidebarAgents({
                 aria-label={`Agent details: ${task.title}`}
                 aria-expanded={open}
                 onClick={() => toggle(task.sessionId, open)}
-                // Named, because the whole session card is already a `group`.
                 className={
                   tree
                     ? `group/agent flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left ${
@@ -162,9 +137,6 @@ export function OrchestrationSidebarAgents({
                       }`
                 }
               >
-                {/* One slot: the chevron stands in for the harness mark
-                    whenever this row is open or under the pointer. On the
-                    rail the mark stays: the curve already shows the nesting. */}
                 <span className="grid size-3.5 shrink-0 place-items-center text-content/45">
                   {tree ? (
                     <HarnessIcon
@@ -220,11 +192,9 @@ export function OrchestrationSidebarAgents({
                   ) : task.status === "completed" ? (
                     <Check className="size-3" strokeWidth={2.25} />
                   ) : null}
-                  {/* On the rail the spinner says it on its own. */}
                   {tree && working ? null : <span>{label}</span>}
                 </span>
               </button>
-              {/* Indented to the title's column: the icon slot and its gap. */}
               {open && (
                 <div
                   className={`space-y-2 pb-3 pr-2 ${tree ? "pl-1.5 pt-1.5" : "pl-6.5"}`}
@@ -286,8 +256,6 @@ export function OrchestrationSidebarAgents({
           {error ?? run?.error}
         </p>
       )}
-      {/* Stopping a run belongs to the composer, which stops the lead and its
-          agents together. Resume has no other home, so it stays. */}
       {run?.status === "paused" && (
         <div className="mt-1.5 space-y-1.5 border-t border-stroke pt-1.5">
           <p className="px-0.5 text-[11px] leading-relaxed text-content/45">

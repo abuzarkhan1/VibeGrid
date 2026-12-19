@@ -36,7 +36,6 @@ function revisionOf(key: string) {
   return match ? Number(match[1]) : 0;
 }
 
-/** A late stale job may discard itself, but must never evict a newer source. */
 function pruneByRevision(map: Map<string, unknown>) {
   const revisions = new Set<number>();
   for (const key of map.keys()) revisions.add(revisionOf(key));
@@ -115,8 +114,6 @@ function ditherPixels(source: Source) {
   return output;
 }
 
-// Classic ASCII ramp, least ink to most, rendered as 5x7 bitmaps so the
-// uploaded-image ASCII effect shares the home field's character language.
 const ASCII_GLYPHS: readonly (readonly number[])[] = [
   [0, 0, 0, 0, 0, 0, 0],
   [0, 0, 0, 0, 0, 4, 0],

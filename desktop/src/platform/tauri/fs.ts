@@ -12,7 +12,6 @@ type RemoteCommandRunner = (
 ) => Promise<unknown>;
 let remoteRunner: RemoteCommandRunner | undefined;
 
-/** Set once by the connections feature, which knows the connected machines. */
 export function setRemoteCommandRunner(runner: RemoteCommandRunner) {
   remoteRunner = runner;
 }
@@ -23,8 +22,6 @@ const isRemotePath = (value: unknown): boolean =>
     : Array.isArray(value) && value.some(isRemotePath);
 const PATH_ARGS = ["path", "cwd", "parent", "from", "destParent", "paths"];
 
-/** Runs a command on the machine that owns its paths, so the same file and
- * Git UI works for a local project and one on a connected machine. */
 export function invokeWorkspace<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const options = args?.options;
   const remoteOptions =
@@ -46,13 +43,10 @@ const invoke = invokeWorkspace;
 export type OmpInterjectionAnchor = InterjectionMeta & {
   id: string;
   afterAssistantText: string;
-  /** One-based occurrence among assistant messages with exactly this text. */
   afterOccurrence: number;
-  /** Direct-concat live representation, with its own exact-text occurrence. */
   afterAssistantTextConcat?: string;
   afterConcatOccurrence?: number;
   text: string;
-  /** Full text of a directly following text-only answer, if present. */
   followingAssistantText?: string | null;
   followingAssistantTextConcat?: string | null;
 };
@@ -65,9 +59,6 @@ export function ompSessionInterjections(
   });
 }
 
-/** One active-path assistant message in source order. Its newline and concat
- * representations are alternative forms of the same message, not two messages.
- */
 export interface OmpAssistantText {
   text: string;
   concat: string;
@@ -211,7 +202,6 @@ export type GitDiffIndex = {
 const pendingGitReads = new Map<string, Promise<unknown>>();
 let gitReadEpoch = 0;
 
-/** Share concurrent reads, and never resolve with a pre-mutation snapshot. */
 function readGit<T>(command: string, cwd: string): Promise<T> {
   const key = `${command}\0${cwd}`;
   const pending = pendingGitReads.get(key);
@@ -236,7 +226,6 @@ export function gitDiffIndex(cwd: string): Promise<GitDiffIndex> {
   return readGit<GitDiffIndex>("git_diff_index", cwd);
 }
 
-/** File list and counts only, for diff content views that do not need sync data. */
 export function gitDiffFiles(cwd: string): Promise<GitDiffIndex> {
   return readGit<GitDiffIndex>("git_diff_files", cwd);
 }
@@ -263,7 +252,6 @@ export type GitBlameLine = {
   uncommitted: boolean;
 };
 
-/** Attribution for one line; `rev` blames a historical tree instead of HEAD. */
 export function gitBlameLine(
   cwd: string,
   relative: string,
@@ -290,7 +278,6 @@ export function gitFileDiff(
   });
 }
 
-/** Files changed between a reference and the working tree (read-only compare). */
 export function gitDiffCompareFiles(
   cwd: string,
   reference: string,
@@ -298,7 +285,6 @@ export function gitDiffCompareFiles(
   return invoke<GitChangedFile[]>("git_diff_compare_files", { cwd, reference });
 }
 
-/** Reference-side contents for one path in the compare scope. */
 export function gitDiffCompareFile(
   cwd: string,
   relative: string,
@@ -381,14 +367,12 @@ export function gitUnstageAll(cwd: string): Promise<void> {
 
 export type GitFileLocation = { root: string; relative: string };
 
-/** Each path's repository root and repo-relative path, or null outside git. */
 export function gitLocateFiles(
   paths: string[],
 ): Promise<(GitFileLocation | null)[]> {
   return invoke<(GitFileLocation | null)[]>("git_locate_files", { paths });
 }
 
-/** Commit the index, or only `paths` (staging them first) when given. */
 export function gitCommit(
   cwd: string,
   message: string,
@@ -493,7 +477,6 @@ export function gitStash(cwd: string, message?: string): Promise<void> {
   return invoke<void>("git_stash", { cwd, message: message ?? null });
 }
 
-/** Git refused a checkout because the working tree would be overwritten. */
 export function isCheckoutBlockedByChanges(message: string): boolean {
   const text = message.toLowerCase();
   return (
@@ -505,10 +488,7 @@ export function isCheckoutBlockedByChanges(message: string): boolean {
 
 const GIT_CHANGED = "vibegrid-git-changed";
 
-/** Tell git UIs (diff pane, branch picker) to reload after a local git mutation. */
 export function notifyGitChanged({ invalidatePending = true } = {}) {
-  // Publishing an already-read index is not a mutation. All actual mutations
-  // invalidate both new readers and original callers still awaiting old data.
   if (invalidatePending) {
     gitReadEpoch++;
     pendingGitReads.clear();
@@ -545,18 +525,12 @@ export function movePath(from: string, destParent: string): Promise<string> {
   return invoke<string>("move_path", { from, destParent }).then(slash);
 }
 
-/**
- * Paths for files copied in a file manager, on macOS, Linux and Windows.
- * Rejects when the clipboard cannot be read; an empty list means it holds no
- * files.
- */
 export function clipboardFilePaths(): Promise<string[]> {
   return invoke<string[]>("clipboard_file_paths").then((paths) =>
     paths.map(slash),
   );
 }
 
-/** Put the original file on the macOS clipboard, preserving its name and type. */
 export function copyFileToClipboard(path: string): Promise<void> {
   return invoke<void>("copy_file_to_clipboard", { path });
 }
@@ -573,11 +547,6 @@ export function homeDir(): Promise<string> {
   return invoke<string>("home_dir");
 }
 
-/**
- * Folders chosen from the system picker. Multi-select is on, so several
- * projects can be opened in one pass; the dialog still returns a bare string
- * when only one was taken.
- */
 export async function pickFolders(title = "Open projects"): Promise<string[]> {
   const selected = await open({
     directory: true,
@@ -650,22 +619,15 @@ export function readTextFile(path: string): Promise<string> {
   return invoke<string>("read_text_file", { path });
 }
 
-/** Raw bytes for media previews. Arrives as an ArrayBuffer, not base64. */
 export async function readBinaryFile(path: string): Promise<Uint8Array> {
   const buffer = await invoke<ArrayBuffer | string>("read_binary_file", {
     path,
   });
-  // A connected machine sends the bytes as base64 inside its JSON reply.
   return typeof buffer === "string"
     ? Uint8Array.from(atob(buffer), (char) => char.charCodeAt(0))
     : new Uint8Array(buffer);
 }
 
-/**
- * Bytes of an image a project's Markdown document shows. `path` is relative to
- * `root`, and the file is read only if it resolves inside `root`, symlinks
- * included. A connected machine already keeps every read inside its projects.
- */
 export function readProjectImage(root: string, path: string): Promise<Uint8Array> {
   if (root.startsWith(REMOTE_PATH_PREFIX))
     return readBinaryFile(joinPath(root, path));
@@ -703,7 +665,6 @@ export function writeTextFile(
   });
 }
 
-/** Asks where to save, then writes. Returns null when the dialog is cancelled. */
 export async function saveTextFile(options: {
   defaultPath: string;
   content: string;
@@ -718,7 +679,6 @@ export async function saveTextFile(options: {
   return path;
 }
 
-/** Last path segment, or `/` for the filesystem root. */
 export function basename(path: string): string {
   const trimmed = slash(path).replace(/\/+$/, "") || "/";
   if (/^[A-Za-z]:$/.test(trimmed)) return trimmed;

@@ -1,8 +1,3 @@
-//! Git-backed recordings of workspace changes during a turn, ported from
-//! src-tauri/src/checkpoint/turn.rs. These snapshots record what changed.
-//! Shared reviews require successful edit evidence for each displayed file,
-//! without inferring which process owns individual lines. Synchronous: callers
-//! run these on a background executor.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -24,9 +19,7 @@ pub struct CheckpointFile {
     pub status: String,
     pub additions: i64,
     pub deletions: i64,
-    /// True when an exact recorded before/after diff is available.
     pub exact: bool,
-    /// False when restoring could overwrite a change made outside this session.
     pub undoable: bool,
 }
 
@@ -42,8 +35,6 @@ enum FileState {
     Skipped,
 }
 
-/// Per-session recordings under the app's data directory. Every operation
-/// runs under one lock, as the Tauri `CheckpointStore` did.
 #[derive(Clone)]
 pub struct Store {
     root: PathBuf,
@@ -52,7 +43,6 @@ pub struct Store {
 
 static STORE: OnceLock<Store> = OnceLock::new();
 
-/// Install the app's store once, at `data_dir/checkpoints`.
 pub fn init(root: PathBuf) {
     let _ = STORE.set(Store::new(root));
 }
@@ -84,7 +74,6 @@ impl Store {
         self.root.join(session_id)
     }
 
-    /// Successful structured edits by this session's running turn.
     pub fn capture(&self, session_id: &str, cwd: &str, paths: &[String]) -> Result<(), String> {
         validate_id(session_id, "session")?;
         if paths.is_empty() {
@@ -98,7 +87,6 @@ impl Store {
         Ok(self.turn_status(session_id, cwd)?.unwrap_or_default())
     }
 
-    /// A presentation-only read, without persisting newly resolved paths.
     pub fn status_readonly(&self, session_id: &str, cwd: &str) -> Result<CheckpointStatus, String> {
         validate_id(session_id, "session")?;
         Ok(self
@@ -106,8 +94,6 @@ impl Store {
             .unwrap_or_default())
     }
 
-    /// Native UI handles and desktop UUIDs can name the same conversation.
-    /// Read its newest recording in place, without migrating either directory.
     pub fn status_readonly_aliases(
         &self,
         session_ids: &[String],
@@ -187,7 +173,6 @@ impl Store {
             if error.contains("not a git repository")
                 && read_review(&self.session_dir(session_id))?.is_none()
             {
-                // Folders without Git have no recorded review.
                 return Ok(());
             }
         }
@@ -205,8 +190,6 @@ impl Store {
             .clone()
             .filter(|turn| turn.before.is_some() && turn.error.is_none());
         if let Some(pending) = &pending {
-            // A reload can interrupt checkpoint completion after the provider
-            // already wrote files. Continue from that original boundary.
             self.finish_turn(session_id, cwd, &pending.id)?;
             review = read_review(&dir)?.ok_or("Missing continued turn review")?;
         }
@@ -239,8 +222,6 @@ impl Store {
                 .map(|turn| turn.edited.clone())
                 .unwrap_or_default(),
         };
-        // Publish the pending state first. A failed baseline must not leave the
-        // previous turn's card underneath the new response.
         review.active = Some(turn.clone());
         write_review(&dir, &review)?;
         let capture = (|| {
@@ -248,8 +229,6 @@ impl Store {
                 .map_err(|e| e.to_string())?
                 .trim_end_matches(['\r', '\n'])
                 .to_string();
-            // Shared checkouts can include another session's writes. Keep the
-            // recorded diff exact, but never offer to restore those turns.
             for (other_dir, mut other) in self.active_turns(&root, session_id)? {
                 turn.shared = true;
                 if let Some(active) = other.active.as_mut() {
@@ -323,7 +302,6 @@ impl Store {
             return Ok(false);
         };
         let Some(active) = review.active.as_mut() else {
-            // Late tool events must not change the last completed turn.
             return Ok(true);
         };
         let workspace = project_root(cwd)?;
@@ -339,8 +317,6 @@ impl Store {
         Ok(true)
     }
 
-    /// Repair the interrupted-turn state left by versions that replaced its
-    /// baseline on Continue. Only transcript-confirmed edits can be recovered.
     pub fn recover_orphaned_turn(
         &self,
         session_id: &str,
@@ -405,8 +381,6 @@ impl Store {
             let mut recovered = turn.clone();
             recovered.before = Some(before.clone());
             recovered.edited = edited.clone();
-            // The orphan lost its original HEAD and overlap metadata. Review
-            // remains available, but recovery must never make Undo available.
             recovered.head = None;
             recovered.shared = true;
             if !changes(root, &recovered)?
@@ -462,8 +436,6 @@ impl Store {
             }
             if let Some(review) = read_review(&entry.path())? {
                 let other = review_comparison_path(Path::new(&review.cwd));
-                // A turn whose process exited never finishes; it must not
-                // mark this checkout's later turns as shared.
                 let running = review
                     .active
                     .as_ref()
@@ -497,17 +469,12 @@ impl Store {
         let recorded = changes(&root, turn)?;
         let resolved = resolved_turn_paths(&root, turn, &recorded, head.as_deref())?;
         if !resolved.is_empty() {
-            // Dismiss accepted work durably so later edits cannot resurrect
-            // this turn's card. Its saved snapshots remain available to review.
             review.latest.as_mut().unwrap().dismissed.extend(resolved);
             if persist_resolved {
                 write_review(&self.session_dir(session_id), &review)?;
             }
         }
         let turn = completed_turn(&review)?;
-        // A merge, pull or checkout moves HEAD without touching what the turn
-        // authored, so the card stays undoable; a turn that committed its own
-        // work does not, because that work is history now.
         let moved_by_history = head_moved_only_by_history_since(
             &root,
             turn.head.as_deref(),
@@ -628,8 +595,6 @@ impl Store {
             .into_iter()
             .filter(|change| selected.contains(change.relative.as_str()))
             .collect();
-        // Validate all paths again before restoring any, preserving later edits
-        // and refusing symlink traversal. The user's Git index is never reset.
         if changes.iter().any(|change| !restorable(root, change)) {
             return Err("Cannot safely undo: a recorded file changed after the checkpoint".into());
         }
@@ -691,8 +656,6 @@ impl Store {
 }
 
 fn review_comparison_path(path: &Path) -> PathBuf {
-    // path_to_js replaces Windows separators, including in canonical verbatim
-    // paths. Restore native separators before comparing path components.
     if cfg!(windows) {
         PathBuf::from(path.to_string_lossy().replace('/', "\\"))
     } else {
@@ -725,28 +688,18 @@ struct RecordedTurn {
     before: Option<String>,
     after: Option<String>,
     head: Option<String>,
-    /// HEAD at the end of the turn. Older recordings have none, and keep showing
-    /// the full diff because there is nothing to compare their history against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     head_after: Option<String>,
-    /// When the turn began, in seconds since the epoch. Used to tell a commit the
-    /// turn made from history it let in; older recordings have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     started: Option<i64>,
-    /// Number of HEAD reflog entries at turn start. New entries, rather than
-    /// commit timestamps, identify commits introduced during this turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     head_reflog_entries: Option<usize>,
     shared: bool,
-    /// The process recording the active turn. Older recordings have none and
-    /// count as abandoned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     owner: Option<TurnOwner>,
     error: Option<String>,
     #[serde(default)]
     dismissed: BTreeSet<String>,
-    /// Files reported by this session's successful structured edit tools.
-    /// Older shared snapshots have no attribution evidence and stay out of the card.
     #[serde(default)]
     edited: BTreeSet<String>,
 }
@@ -754,7 +707,6 @@ struct RecordedTurn {
 #[derive(Clone, Serialize, Deserialize)]
 struct TurnOwner {
     pid: u32,
-    /// Tells this launch apart from an earlier process that had the same pid.
     launch: String,
 }
 
@@ -784,12 +736,10 @@ fn process_running(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
     };
-    // Signal 0 only checks that the process exists.
     let found = unsafe { libc::kill(pid, 0) } == 0;
     found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-/// Without a cheap check, another process's turn stays shared.
 #[cfg(not(unix))]
 fn process_running(_pid: u32) -> bool {
     true
@@ -829,8 +779,9 @@ fn turn_ref(session: &str, turn: &str, side: &str) -> String {
     format!("refs/vibegrid/checkpoints/{session}/{turn}/{side}")
 }
 
-// Git's NUL-delimited output already contains literal paths. Never trim them
-// or interpret rename notation: those characters can be part of a filename.
+// EXTERNAL(Git): Git's NUL-delimited (-z) output emits literal unquoted paths without rename
+// notation, so trimming whitespace or splitting on -> would corrupt valid filenames containing
+// those characters.
 fn resolve_turn_path(relative: &str) -> Result<String, String> {
     if relative.is_empty()
         || relative.contains('\0')
@@ -1031,8 +982,6 @@ fn changes(root: &Path, turn: &RecordedTurn) -> Result<Vec<Change>, String> {
             deletions,
         });
     }
-    // A turn that merged, pulled, rebased, checked out or reset reported every
-    // incoming file as edited. Leave those out, but never an authored edit.
     let changed: BTreeSet<String> = out.iter().map(|change| change.relative.clone()).collect();
     let history = history_only_paths(
         root,
@@ -1052,29 +1001,16 @@ fn changes(root: &Path, turn: &RecordedTurn) -> Result<Vec<Change>, String> {
     Ok(out)
 }
 
-/// The checkpoints and evidence a turn recorded, for [`history_only_paths`].
-///
-/// Both hosts (this crate's turn recordings and the desktop's Tauri copy of them)
-/// pass this shape, so the "what did the turn merely see" rule lives once.
 pub struct HistoryAttribution<'a> {
     pub head_before: Option<&'a str>,
     pub head_after: Option<&'a str>,
     pub before: Option<&'a str>,
     pub after: Option<&'a str>,
-    /// When the turn began, in seconds since the epoch.
     pub started: Option<i64>,
-    /// Files this session's edit tools reported, as root-relative paths.
     pub edited: &'a BTreeSet<String>,
-    /// HEAD reflog entry count captured at turn start, if available.
     pub head_reflog_entries: Option<usize>,
 }
 
-/// True when every commit between two HEADs is incoming history: no commit the
-/// turn authored, and nothing from a remote-tracking ref or an already-old tag.
-///
-/// A turn that merged, pulled or checked out moves HEAD without touching its own
-/// recorded files, so Undo stays available for the work it did author. A turn
-/// that committed its own work does not: that work is history now.
 pub fn head_moved_only_by_history(
     root: &Path,
     head_before: Option<&str>,
@@ -1084,7 +1020,6 @@ pub fn head_moved_only_by_history(
     head_moved_only_by_history_since(root, head_before, head_now, started, None)
 }
 
-/// Exact turn-start reflog boundary variant used by current checkpoint records.
 pub fn head_moved_only_by_history_since(
     root: &Path,
     head_before: Option<&str>,
@@ -1093,10 +1028,8 @@ pub fn head_moved_only_by_history_since(
     head_reflog_entries: Option<usize>,
 ) -> Result<bool, String> {
     let (before, now) = match (head_before, head_now) {
-        // A repository with no commit yet: there is no branch to move.
         (None, None) => return Ok(true),
         (Some(before), Some(now)) => (before, now),
-        // One side missing means the branch appeared or vanished under the turn.
         _ => return Ok(false),
     };
     if before == now {
@@ -1105,9 +1038,6 @@ pub fn head_moved_only_by_history_since(
     Ok(authored_commits(root, before, now, started, head_reflog_entries)?.is_empty())
 }
 
-/// The commits in a range this turn authored, newest listing order, as returned
-/// by `git log --not --remotes --tags`. A commit that arrived from a remote or
-/// that was already older than the turn's floor is history the turn let in.
 pub fn head_reflog_count(root: &Path) -> Result<usize, String> {
     let head = git_command(root, &["rev-parse", "--verify", "--quiet", "HEAD"])
         .output()
@@ -1132,10 +1062,6 @@ fn authored_commits(
     head_reflog_entries: Option<usize>,
 ) -> Result<Vec<String>, String> {
     let range = format!("{before}..{after}");
-    // Only what the branch itself gained. A merge commit names the files it let
-    // in rather than authoring them, and commits that arrived on a side branch
-    // belong to that branch, so walking the first-parent chain keeps a pull or a
-    // local merge out of the turn's authorship without trusting timestamps.
     let listed = run_git(
         root,
         &[
@@ -1152,10 +1078,6 @@ fn authored_commits(
         ],
     )?;
     let floor = started.unwrap_or(0) - 60;
-    // Commit timestamps alone cannot distinguish a commit made during this
-    // turn from a pre-existing local branch the turn merely checked out. The
-    // HEAD reflog records the action that introduced each commit; only a
-    // first-parent commit event inside this turn is ownership evidence.
     let reflog = run_git(
         root,
         &[
@@ -1174,8 +1096,6 @@ fn authored_commits(
         }
         &entries[..entries.len() - start_count]
     } else {
-        // Old checkpoint records lack a reflog boundary. Keep their legacy
-        // timestamp inference; new turns use the exact boundary above.
         entries.as_slice()
     };
     let committed: BTreeSet<String> = new_entries
@@ -1202,14 +1122,6 @@ fn authored_commits(
     Ok(authored)
 }
 
-/// Paths the turn did not author: history it merely started seeing.
-///
-/// A path counts as history only when the worktree matched HEAD at both
-/// checkpoints, so the turn left it exactly as some commit has it — and when no
-/// commit the turn authored touches it. Anything the edit tools reported, any
-/// path left dirty, and any path a turn-authored commit changed stays in the
-/// diff, so an authored edit is never hidden. A recording without both HEADs
-/// keeps its full diff.
 pub fn history_only_paths(
     root: &Path,
     turn: HistoryAttribution<'_>,
@@ -1232,7 +1144,6 @@ pub fn history_only_paths(
         "-z",
     ];
     let mut excluded = BTreeSet::new();
-    // Left dirty against HEAD at either end: the turn wrote it.
     for (head, checkpoint) in [(head_before, before), (head_after, after)] {
         let paths = git_paths(
             root,
@@ -1242,13 +1153,7 @@ pub fn history_only_paths(
     }
     excluded.extend(turn.edited.iter().cloned());
     history.retain(|path| !excluded.contains(path));
-    // Commits the turn authored, as opposed to commits it started seeing. A commit
-    // that arrived on a remote-tracking ref, or that was already old when the turn
-    // began, is history the turn merely let in.
     if head_before != head_after {
-        // When git cannot name the turn's commits, keep every path: a diff that
-        // shows too much is honest, one that hides a change this turn made is
-        // not. Undo reads the same attribution and fails closed instead.
         let authored = authored_commits(
             root,
             head_before,
@@ -1317,8 +1222,6 @@ fn resolved_turn_paths(
             ".",
         ],
     )?);
-    // A file is resolved when its recorded result is in HEAD, even if someone
-    // edited it again, or when it is clean after a commit that included more edits.
     Ok(recorded
         .iter()
         .filter(|change| {
@@ -1430,7 +1333,6 @@ fn unique_id() -> String {
     format!("{:032x}", rand::random::<u128>())
 }
 
-/// A turn id for `begin_turn`.
 pub fn new_turn_id() -> String {
     unique_id()
 }

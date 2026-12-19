@@ -80,7 +80,8 @@ export function launchAgent(options: ServiceOptions, path: string): string {
 </dict></plist>\n`;
 }
 
-// systemd expands % specifiers in both settings; $ variables only in ExecStart.
+// EXTERNAL(systemd): systemd unit files expand % specifiers in both Environment and ExecStart,
+// whereas $ variables are only expanded in ExecStart, requiring % to be escaped as %%.
 const unitQuote = (value: string) =>
   `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%").replaceAll("\n", "\\n")}"`;
 export function systemdUnit(options: ServiceOptions, path: string): string {
@@ -102,7 +103,8 @@ WantedBy=default.target
 `;
 }
 
-// SSH sessions may lack the user bus variables systemctl --user needs.
+// EXTERNAL(systemd): Non-interactive SSH sessions may lack XDG_RUNTIME_DIR and user D-Bus
+// environment variables required by systemctl --user.
 const systemdEnvironment = (uid: number): NodeJS.ProcessEnv => {
   const runtime = process.env.XDG_RUNTIME_DIR ?? `/run/user/${uid}`;
   return {
@@ -113,16 +115,11 @@ const systemdEnvironment = (uid: number): NodeJS.ProcessEnv => {
   };
 };
 
-// sd_booted(3): this directory exists only when systemd is the init system.
-// Containers and microVMs such as Firecracker often boot without it.
+// EXTERNAL(systemd): Per sd_booted(3), /run/systemd/system exists only when systemd is the init
+// system, which containers and microVMs such as Firecracker commonly boot without.
 export const systemdBooted = (root = "/"): boolean =>
   existsSync(join(root, "run/systemd/system"));
 
-/**
- * Starts the host in its own session (setsid), so it outlives the SSH
- * connection that started it. Nothing restarts it if it exits; every connect
- * runs `service install` again, which starts it when it is not answering.
- */
 export function startDetached(options: ServiceOptions, path: string): void {
   const log = openSync(join(options.directory, "host.log"), "a", 0o600);
   try {
@@ -142,8 +139,6 @@ export function startDetached(options: ServiceOptions, path: string): void {
         env: { ...process.env, PATH: path },
       },
     );
-    // A spawn failure surfaces below as a host that never answers; record why
-    // in host.log, which the startup error points to.
     child.on("error", (error) => {
       try {
         appendFileSync(
@@ -152,7 +147,6 @@ export function startDetached(options: ServiceOptions, path: string): void {
           { mode: 0o600 },
         );
       } catch {
-        /* the startup error still names host.log */
       }
     });
     child.unref();
@@ -167,12 +161,6 @@ type Run = (
   env?: NodeJS.ProcessEnv,
 ) => Promise<unknown>;
 
-/**
- * Removes the login service or scheduled task so the host no longer starts
- * automatically, stopping it where the service manager owns the process.
- * Never deletes the data directory: sessions, logs and device credentials stay
- * until the user removes them explicitly. Returns follow-up notes.
- */
 export async function uninstallService(
   system: {
     platform?: NodeJS.Platform;
@@ -199,7 +187,6 @@ export async function uninstallService(
     });
     return [];
   }
-  // Without systemd nothing was registered; the caller stops the running host.
   if (platform === "linux" && !(system.systemd ?? systemdBooted())) return [];
   if (platform === "linux") {
     const user = userInfo();
@@ -227,11 +214,9 @@ export async function uninstallService(
 export async function installService(
   options: ServiceOptions,
 ): Promise<{ port: number; pid: number }> {
-  // Never replace a running host: connecting must not interrupt agent turns.
   try {
     return await connectionInfo(options.directory);
   } catch {
-    /* install/start */
   }
   const path = [
     ...new Set([
@@ -262,11 +247,8 @@ export async function installService(
       await run("launchctl", ["print", `${domain}/${LABEL}`]);
       loaded = true;
     } catch {
-      /* first install */
     }
     if (loaded) {
-      // A loaded service already has an owner and executable. Start it without
-      // rewriting its configuration or sending a kill/restart command.
       await run("launchctl", ["kickstart", `${domain}/${LABEL}`]);
     } else {
       await writeFile(file, launchAgent(options, path), { mode: 0o600 });
@@ -317,7 +299,6 @@ export async function installService(
     try {
       return await connectionInfo(options.directory);
     } catch {
-      /* starting */
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }

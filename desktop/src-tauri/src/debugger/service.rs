@@ -1,7 +1,3 @@
-//! Owns actual upstream DAP processes: one launch/attach session per project
-//! at a time, an event log drained by frontend polling, and bounded child
-//! process teardown. Adapted from a reference implementation of `editor/debugService.ts`.
-
 use super::dap::{DapConnection, DapInbound};
 use super::installer::ensure_debug_adapter;
 use serde::{Deserialize, Serialize};
@@ -67,7 +63,6 @@ pub(crate) struct DebugBreakpoint {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DebugStartInput {
     pub(crate) cwd: String,
-    /// `"launch"` or `"attach"`.
     pub(crate) request: String,
     #[serde(default)]
     pub(crate) program: String,
@@ -237,8 +232,6 @@ pub(crate) struct DebugSession {
     stop_lock: Mutex<()>,
 }
 
-/// Rejects escapes before any filesystem access: sources must be
-/// workspace-relative and may not climb out or cross into `.git`.
 fn validate_relative_shape(relative: &str) -> Result<(), String> {
     if relative.is_empty()
         || relative.contains('\0')
@@ -252,8 +245,6 @@ fn validate_relative_shape(relative: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Shape check, canonicalize, and workspace containment in one step.
-/// `cwd` must already be canonical (launch canonicalizes it up front).
 fn resolve_relative_source(cwd: &Path, relative: &str) -> Result<PathBuf, String> {
     validate_relative_shape(relative)?;
     let canonical = cwd
@@ -266,8 +257,6 @@ fn resolve_relative_source(cwd: &Path, relative: &str) -> Result<PathBuf, String
     Ok(canonical)
 }
 
-/// Like `resolve_relative_source`, but a since-deleted breakpoint source is
-/// `None`, not an error: deleted files must not block the launch.
 fn breakpoint_source(cwd: &Path, relative: &str) -> Result<Option<PathBuf>, String> {
     validate_relative_shape(relative)?;
     match cwd.join(relative).canonicalize() {
@@ -294,8 +283,6 @@ fn is_debug_program(path: &Path) -> bool {
         })
 }
 
-/// Absolute adapter source path → workspace-relative with `/` separators,
-/// or `None` when the source lives outside the workspace.
 fn source_path(cwd: &Path, value: Option<&Value>) -> Option<String> {
     let file = dap_string(value);
     if file.is_empty() {
@@ -305,8 +292,8 @@ fn source_path(cwd: &Path, value: Option<&Value>) -> Option<String> {
     if !absolute.is_absolute() {
         return None;
     }
-    // js-debug may report a non-canonical path (macOS /tmp vs /private/tmp);
-    // resolve it so frames in symlinked workspaces still map to relative paths.
+    // EXTERNAL(js-debug / macOS): js-debug may report non-canonical paths such as /tmp instead
+    // of /private/tmp, requiring canonicalization to map workspace frames.
     let resolved = absolute.canonicalize().unwrap_or_else(|_| absolute.clone());
     let stripped = resolved.strip_prefix(cwd).ok()?;
     let relative = stripped
@@ -357,7 +344,6 @@ impl DebugSession {
             exit_code,
         };
         log.list.push(event);
-        // Pin the latest state of each tracked target, not every transition.
         let mut total: usize = log.list.iter().map(|item| item.text.len()).sum();
         let connections_exist = |id: &str| {
             self.connections
@@ -378,14 +364,10 @@ impl DebugSession {
     }
 }
 
-/// Shared service state; `DebugService` wraps it so the sweep thread can hold
-/// a weak handle while Tauri owns the strong one.
 pub(crate) struct DebugService(Arc<ServiceInner>);
 
 pub(crate) struct ServiceInner {
     sessions: Mutex<HashMap<String, Arc<DebugSession>>>,
-    /// Project directories with a launch in flight; closes the start()-to-
-    /// insert window where two launches for one cwd could both pass the check.
     starting: Mutex<std::collections::HashSet<PathBuf>>,
 }
 
@@ -409,8 +391,6 @@ impl DebugService {
         input: DebugStartInput,
     ) -> Result<DebugStartResult, String> {
         let requested = std::path::PathBuf::from(&input.cwd);
-        // The map stores canonical cwds; resolve the request the same way so
-        // `/tmp/x` and `/private/tmp/x` cannot start two sessions.
         let cwd = requested
             .canonicalize()
             .unwrap_or_else(|_| requested.clone());
@@ -432,8 +412,6 @@ impl DebugService {
             if active + starting.len() >= MAX_SESSIONS {
                 return Err("The server's debug session limit has been reached.".into());
             }
-            // One debug session per project: an active or in-flight launch
-            // blocks a second, but a finished session never does.
             let taken = map.values().any(|session| {
                 session.cwd == cwd && !session.cleanup_complete.load(Ordering::SeqCst)
             }) || starting.contains(&cwd);
@@ -503,7 +481,6 @@ impl DebugService {
         };
         let mut breakpoints: BTreeMap<String, Vec<DebugBreakpoint>> = BTreeMap::new();
         for breakpoint in input.breakpoints {
-            // A deleted file's breakpoints are skipped; they must not block the launch.
             if breakpoint_source(&cwd, &breakpoint.relative_path)?.is_none() {
                 continue;
             }
@@ -538,9 +515,6 @@ impl DebugService {
             .spawn()
             .map_err(|error| format!("Could not start the debug adapter: {error}"))?;
 
-        // The adapter announces its ephemeral port on stdout. If that never
-        // arrives, nothing watches the child yet — kill it before returning
-        // so a failed launch cannot orphan the adapter process.
         let port = match read_adapter_port(&mut child) {
             Ok(port) => port,
             Err(error) => {
@@ -811,7 +785,8 @@ impl DebugService {
                 let body = request("evaluate", arguments)?;
                 let mut variable = dap_variable(&body);
                 variable.name = expression;
-                // The evaluate body carries its value in `result`, not `value`.
+                // EXTERNAL(DAP): The DAP evaluate response returns its value in the `result`
+                // field rather than `value`.
                 variable.value = dap_string(body.get("result"))
                     .chars()
                     .take(MAX_VARIABLE_VALUE)
@@ -826,7 +801,6 @@ impl DebugService {
                     .relative_path
                     .filter(|relative| !relative.is_empty())
                     .ok_or("Breakpoints must belong to the requested source file.")?;
-                // An empty list clears the file's breakpoints; a mixed file does not.
                 let breakpoints = input
                     .breakpoints
                     .ok_or("Breakpoints must belong to the requested source file.")?;
@@ -836,7 +810,6 @@ impl DebugService {
                 {
                     return Err("Breakpoints must belong to the requested source file.".into());
                 }
-                // Rejects escapes before storing; a deleted file is reported unverified below.
                 breakpoint_source(&session.cwd, &relative_path)?;
                 session
                     .breakpoints
@@ -906,7 +879,6 @@ fn dap_variable(item: &Value) -> DebugVariable {
     }
 }
 
-/// Waits for the adapter's `Debug server listening at 127.0.0.1:<port>` line.
 fn read_adapter_port(child: &mut std::process::Child) -> Result<u16, String> {
     let mut stdout = child
         .stdout
@@ -987,9 +959,6 @@ fn spawn_stderr_relay(session: &Arc<DebugSession>) {
     }
 }
 
-/// Watches for unexpected adapter exits and tears the session down. The stop
-/// path itself waits through `stop_session`, so polling here is only for the
-/// surprise-exit case.
 fn spawn_exit_watcher(session: &Arc<DebugSession>) {
     let watched = Arc::clone(session);
     std::thread::Builder::new()
@@ -1041,8 +1010,6 @@ fn spawn_exit_watcher(session: &Arc<DebugSession>) {
         .ok();
 }
 
-/// Per-connection handshake: initialize → launch/attach (in flight) →
-/// per-file breakpoints → exception filters → configurationDone.
 fn connect_target(
     session: &Arc<DebugSession>,
     connection_id: &str,
@@ -1055,7 +1022,6 @@ fn connect_target(
             .connections
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // Finished child targets do not count toward the cap.
         let stale: Vec<String> = connections
             .iter()
             .filter(|(key, item)| item.ended.load(Ordering::SeqCst) && key.as_str() != "root")
@@ -1135,8 +1101,8 @@ fn connect_target(
             }),
             REQUEST_TIMEOUT,
         )?;
-        // The launch result must not block configuration requests; js-debug
-        // expects breakpoints and configurationDone while the launch is in flight.
+        // EXTERNAL(js-debug / DAP): js-debug expects breakpoint configuration and
+        // configurationDone while the launch request is still in flight.
         let launch_dap = Arc::clone(&dap);
         let launch_configuration = configuration.clone();
         let launch_request = request.to_string();
@@ -1177,8 +1143,6 @@ fn connect_target(
         result
     })();
     if let Err(error) = handshake {
-        // A failed handshake must not leave a half-open connection counting
-        // against the target cap; dispose it and drop the map entry.
         connection.ready.store(false, Ordering::SeqCst);
         connection
             .dap
@@ -1282,9 +1246,8 @@ fn handle_adapter_event(
     }
 }
 
-/// Only `startDebugging` is supported: js-debug's standalone server hands
-/// actual Node targets to a new DAP connection keyed by an opaque adapter ID.
-/// The reply goes out exactly once, after the child handshake settles.
+// EXTERNAL(js-debug / DAP): js-debug's standalone server routes child Node targets to a new DAP
+// connection via startDebugging with an opaque adapter ID.
 fn handle_reverse_request(
     session: &Arc<DebugSession>,
     connection: &Arc<DebugConnection>,
@@ -1413,8 +1376,6 @@ fn set_connection_breakpoints(
     )
 }
 
-/// Stops and cleans up the session exactly once; concurrent callers wait for
-/// the same teardown instead of racing it.
 pub(crate) fn stop_session(session: &Arc<DebugSession>, cancelled: bool) {
     if cancelled {
         crate::observability::complete_action(
@@ -1459,7 +1420,6 @@ pub(crate) fn stop_session(session: &Arc<DebugSession>, cancelled: bool) {
         .get("root")
         .cloned();
     if let Some(root) = root {
-        // Attach detaches only; it must never terminate someone else's Node process.
         let _ = root.dap.request(
             "disconnect",
             json!({ "terminateDebuggee": session.request == "launch" }),
@@ -1478,8 +1438,6 @@ pub(crate) fn stop_session(session: &Arc<DebugSession>, cancelled: bool) {
             .dispose("The debug adapter connection closed.");
     }
     terminate_adapter(session);
-    // Emit before the flag: a poll that observes terminated:true stops
-    // following the log, so the final event must already be in it.
     session.emit(
         "root",
         "terminated",
@@ -1494,9 +1452,6 @@ pub(crate) fn stop_session(session: &Arc<DebugSession>, cancelled: bool) {
     session.cleanup_complete.store(true, Ordering::SeqCst);
 }
 
-/// The adapter runs in its own process group, so a group signal reaches the
-/// debuggee it spawned too. Attach sessions detach via DAP above; this only
-/// guarantees the adapter itself is gone.
 fn terminate_adapter(session: &Arc<DebugSession>) {
     let mut child = session
         .child
@@ -1505,10 +1460,7 @@ fn terminate_adapter(session: &Arc<DebugSession>) {
     terminate_child(&mut child);
 }
 
-/// Shared teardown for a spawned adapter child, used both by session stop and
-/// by the launch path before a session exists (port announcement failure).
 fn terminate_child(child: &mut std::process::Child) {
-    // Give the disconnect request time to end the process on its own.
     for _ in 0..30 {
         match child.try_wait() {
             Ok(Some(_)) | Err(_) => return,
@@ -1542,7 +1494,6 @@ fn terminate_child(child: &mut std::process::Child) {
     }
 }
 
-/// Sessions idle past their lease are stopped; completed ones are dropped.
 fn spawn_sweep(inner: std::sync::Weak<ServiceInner>) {
     std::thread::Builder::new()
         .name("debug-sweep".into())

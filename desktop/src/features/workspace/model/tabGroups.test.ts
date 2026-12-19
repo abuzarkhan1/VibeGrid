@@ -38,7 +38,6 @@ function tab(id: string, project: string, groupId?: string): Tab {
   };
 }
 
-/** Projects live on the title tab, so callers pass this lookup explicitly. */
 function projectOf(tabs: Tab[]) {
   return (id: string) => tabs.find((entry) => entry.id === id)?.project;
 }
@@ -279,7 +278,6 @@ describe("project-scoped grouping", () => {
   });
 
   it("slides a foreign tab past a group instead of joining or splitting it", () => {
-    // Dragged leftwards into the middle of `g`, so it lands before the group.
     const next = applyGroupedReorder(tabs, ["a", "c", "b", "d"], "c", lookup);
     expect(next?.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
       ["c", null],
@@ -363,7 +361,6 @@ describe("project appearance keys", () => {
   });
 
   it("keeps same-named projects in different folders apart", () => {
-    // Both checkouts share a folder name — the collision this guards against.
     expect(projectName(FINANCE)).toBe(projectName(CORTEX));
     expect(projectKey(FINANCE)).not.toBe(projectKey(CORTEX));
 
@@ -399,7 +396,6 @@ describe("migrateProjectAppearanceKeys", () => {
     expect(loadTabGroupColors()[projectKey(CORTEX)]).toBe(4);
     expect(store.get("vibegrid:tab-group:key-version")).toBe("2");
 
-    // Renaming one afterwards leaves the other alone.
     saveTabGroupLabel(projectKey(CORTEX), "Cortex");
     const after = loadTabGroupLabels();
     expect(after[projectKey(CORTEX)]).toBe("Cortex");
@@ -411,18 +407,15 @@ describe("migrateProjectAppearanceKeys", () => {
       "vibegrid:tab-group:labels": JSON.stringify({ gone: "Gone" }),
     });
     expect(loadTabGroupLabels().gone).toBe("Gone");
-    // Unfinished: a later launch must still get the chance to claim it.
     expect(store.get("vibegrid:tab-group:key-version")).toBeUndefined();
   });
 
   it("claims an entry once its project is remembered again", () => {
-    // Evicted from the 20-slot recents cap, so the first pass cannot match it.
     mockLocalStorage({
       "vibegrid:tab-group:labels": JSON.stringify({ agentbase: "Finance" }),
     });
     expect(loadTabGroupLabels()[projectKey(FINANCE)]).toBeUndefined();
 
-    // Next launch, with the project reopened.
     mockLocalStorage({
       "vibegrid.recentProjects": JSON.stringify([{ path: FINANCE, openedAt: 1 }]),
       "vibegrid:tab-group:labels": JSON.stringify({ agentbase: "Finance" }),

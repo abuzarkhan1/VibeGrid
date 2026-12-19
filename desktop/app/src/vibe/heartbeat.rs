@@ -1,6 +1,3 @@
-//! Inactivity heartbeats: an app-owned wake-up that lets a Mono look for
-//! useful follow-ups and propose them. The app gathers short headlines of what
-//! changed; the Mono opens details itself only when something looks worth it.
 use super::files;
 use crate::{store::Session, transcript::Row};
 use serde::{Deserialize, Serialize};
@@ -8,11 +5,8 @@ use std::path::Path;
 
 pub const DEFAULT_MINUTES: u32 = 30;
 pub const INTERVALS: [u32; 4] = [15, 30, 60, 120];
-/// Running habits use the same runner; this id never names a stored habit.
 pub const RUN_ID: &str = "heartbeat";
-/// A session is worth raising once it has been left alone this long.
 pub const IDLE_MS: u64 = 60 * 60 * 1000;
-/// Older sessions, notes and inbox items are history, not follow-ups.
 const LOOKBACK_MS: u64 = 3 * 24 * 60 * 60 * 1000;
 const MAX_SESSIONS: usize = 5;
 const MAX_NOTES: usize = 3;
@@ -22,11 +16,8 @@ const MAX_RECENT: usize = 5;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
-    /// When the last heartbeat ran or was skipped; the cursor for what changed.
     pub last_run_at: u64,
-    /// What it raised lately, so it does not propose the same thing again.
     pub recent: Vec<String>,
-    /// Model runs in a row that found nothing; the interval backs off.
     pub quiet_streak: u32,
 }
 pub fn load(root: &Path, id: &str) -> Result<State, String> {
@@ -62,8 +53,6 @@ impl State {
     }
 }
 
-/// Quiet runs back off: after three in a row each one doubles the wait, up to
-/// four hours (or the chosen interval, if longer). Any activity resets it.
 pub fn interval_ms(minutes: u32, quiet_streak: u32) -> u64 {
     let base = minutes as u64 * 60_000;
     if quiet_streak < 3 {
@@ -71,8 +60,6 @@ pub fn interval_ms(minutes: u32, quiet_streak: u32) -> u64 {
     }
     (base << (quiet_streak - 2).min(4)).min(base.max(4 * 60 * 60_000))
 }
-/// Due once the Mono has been left alone for its interval. Heartbeats count as
-/// activity, so a quiet Mono wakes once per interval rather than every tick.
 pub fn due(minutes: u32, state: &State, last_activity: u64, now: u64) -> bool {
     let streak = if last_activity > state.last_run_at {
         0
@@ -84,10 +71,6 @@ pub fn due(minutes: u32, state: &State, last_activity: u64, now: u64) -> bool {
         && now.saturating_sub(state.last_run_at.max(last_activity)) >= interval_ms(minutes, streak)
 }
 
-/// Deciding whether anything is worth raising is triage, not work: a small
-/// model at medium effort, enough judgment to tell noise from a real follow-up.
-/// Proposals the user accepts run in the Mono's own chat, on its own model. The first candidate the live catalog offers wins; with
-/// none, the heartbeat keeps the Mono's model.
 pub fn model(
     provider: &str,
     current: Option<&str>,
@@ -99,7 +82,6 @@ pub fn model(
         "pi" | "omp" => &["openai-codex/gpt-6-luna", "openai-codex/gpt-5.6-luna"],
         "cursor" => &["composer-2.5", "default"],
         "fx" => &["anthropic/claude-haiku-5.5", "openai/gpt-5.4-mini"],
-        // Stay on the route (and account) the Mono already uses.
         "hermes" => &[
             "anthropic:claude-haiku-5-5",
             "openrouter:anthropic/claude-haiku-5.5",
@@ -122,8 +104,6 @@ pub fn model(
         })
 }
 
-/// The last two exchanges, shortened: enough to know what the user and the
-/// Mono were in the middle of, without resending the chat.
 pub fn brief(rows: &[Row]) -> String {
     let mut exchanges: Vec<(String, String)> = Vec::new();
     for row in rows {
@@ -159,7 +139,6 @@ pub fn brief(rows: &[Row]) -> String {
         .join("\n\n")
 }
 
-/// The soul's standing instructions, without the default placeholder.
 pub fn standing_instructions(soul: &str) -> Option<String> {
     let mut lines = soul.lines().skip_while(|l| {
         !l.trim_start_matches('#')
@@ -217,8 +196,6 @@ fn in_projects(cwd: &str, projects: &[String]) -> bool {
     })
 }
 
-/// Sessions in the Mono's projects that crossed the idle threshold since the
-/// last heartbeat, so each left-alone session is raised once.
 pub fn idle_sessions<'a>(
     sessions: &'a [Session],
     projects: &[String],
@@ -244,8 +221,6 @@ pub fn idle_sessions<'a>(
     found
 }
 
-/// The final user message and the end of the agent's reply: enough to notice
-/// an unanswered plan or question without loading the conversation.
 pub fn last_exchange(rows: &[Row]) -> (String, String) {
     let Some(prompt) = rows.iter().rposition(|r| r.role == "user" && r.first) else {
         return (String::new(), String::new());
@@ -271,8 +246,6 @@ pub fn last_exchange(rows: &[Row]) -> (String, String) {
     (clip(&user, 200), tail(&agent, 300))
 }
 
-/// Notes saved from the Mono's projects. Notes with no project are the user's
-/// own; the Mono can still list them, but a heartbeat does not raise them.
 pub fn changed_notes(
     notes: &[crate::notes::Note],
     projects: &[String],
@@ -306,8 +279,6 @@ pub fn changed_notes(
     found
 }
 
-/// One line per changed inbox item; a large PR still costs one line. Only items
-/// tied to an assigned checkout: tracker issues (Linear, Jira) have none.
 pub fn changed_inbox(
     items: &[crate::inbox::Item],
     projects: &[String],
@@ -532,7 +503,6 @@ mod tests {
         assert!(due(30, &at(10 * min, 0), 0, 40 * min));
         assert!(!due(30, &at(10 * min, 0), 20 * min, 40 * min));
         assert!(!due(0, &at(10 * min, 0), 0, 400 * min));
-        // Three quiet runs double the wait; user activity resets it.
         assert!(!due(30, &at(10 * min, 3), 0, 40 * min));
         assert!(due(30, &at(10 * min, 3), 0, 70 * min));
         assert!(due(30, &at(10 * min, 3), 11 * min, 41 * min));
@@ -622,11 +592,11 @@ mod tests {
         let hour = IDLE_MS;
         let now = 10 * hour;
         let all = vec![
-            session(1, "/repo", now - hour - 1),      // just crossed idle
-            session(2, "/repo", now - 3 * hour),      // crossed before the last beat
-            session(3, "/elsewhere", now - hour - 1), // other project
-            session(4, "/repo/wt", now - hour - 5),   // worktree under the project
-            session(5, "/repo", now - 10),            // still active
+            session(1, "/repo", now - hour - 1),
+            session(2, "/repo", now - 3 * hour),
+            session(3, "/elsewhere", now - hour - 1),
+            session(4, "/repo/wt", now - hour - 5),
+            session(5, "/repo", now - 10),
         ];
         let since = now - 30 * 60_000;
         let ids: Vec<_> = idle_sessions(&all, &["/repo".into()], |_| false, since, now)

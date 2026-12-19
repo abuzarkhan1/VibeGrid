@@ -1,7 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 
-/** Prepare hidden windows after a paint and in idle time, never on startup's
- * critical path. If focus leaves first, wait for the workspace to regain it. */
 export function prepareQuickComposerWhenIdle(): () => void {
   let disposed = false;
   let prepared = false;
@@ -25,7 +23,6 @@ export function prepareQuickComposerWhenIdle(): () => void {
         prepared = ready;
       })
       .catch(() => {
-        /* Retry on the next focus; drafting can still open on demand. */
       })
       .finally(() => {
         inFlight = false;
@@ -34,8 +31,8 @@ export function prepareQuickComposerWhenIdle(): () => void {
   const schedule = () => {
     cancel();
     if (disposed || prepared || inFlight || !foreground()) return;
-    // React effects may run before paint. Two frames allow the main interface
-    // to paint before we request idle work from the browser.
+    // EXTERNAL(Browser): React effects and a single requestAnimationFrame callback run before
+    // paint, so two nested frames are required to defer idle work until after the first paint.
     frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         frame = undefined;

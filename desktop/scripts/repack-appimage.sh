@@ -1,22 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Repack the Tauri-generated AppImage so it runs against the host's WebKitGTK
-# stack instead of the Ubuntu-built copies linuxdeploy bundles.
-#
-# The bundled WebKitGTK/GLib/GStreamer libraries cannot create an EGL display
-# against newer Mesa (EGL_BAD_PARAMETER, then WebKitWebProcess aborts), and any
-# partial bundle is internally inconsistent on rolling distros (host
-# GStreamer needs newer GLib, host gio needs newer libmount, ...). So the whole
-# bundled library tree and the linuxdeploy GTK hook are dropped, and the
-# AppImage requires webkit2gtk-4.1 on the host, like the .deb and .rpm do.
-#
-# This rewrite happens after `tauri build`. Linux currently sets
-# bundle.createUpdaterArtifacts to false in tauri.linux.conf.json. If that is
-# ever enabled, the .AppImage.sig Tauri writes is for the pre-repack file and
-# must be regenerated after this script, or the updater will reject the image.
-#
-# Usage: scripts/repack-appimage.sh [path/to/VibeGrid_x.y.z_amd64.AppImage]
+# EXTERNAL(Linux / WebKitGTK): Ubuntu-bundled WebKitGTK/GLib/GStreamer libraries fail EGL
+# initialization against newer host Mesa (EGL_BAD_PARAMETER) and cause ABI mismatches on rolling
+# distros, and repacking invalidates any pre-repack Tauri .AppImage.sig.
 
 APPIMAGETOOL_VERSION="1.9.1"
 APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
@@ -66,7 +53,6 @@ fi
 chmod +x "$appimagetool"
 
 chmod +x "$appimage"
-# Reuse the exact runtime Tauri shipped, then extract the payload.
 offset="$(APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --appimage-offset | tr -d '[:space:]')"
 if ! [[ "$offset" =~ ^[0-9]+$ ]] || (( offset < 65536 )); then
   echo "Could not read AppImage runtime offset from $appimage" >&2
@@ -81,14 +67,12 @@ if [[ ! -x "$appdir/usr/bin/vibegrid" ]]; then
   exit 1
 fi
 
-# Drop every bundled library (WebKitGTK, its helper processes, GLib, GTK,
-# GStreamer, ...) and the linuxdeploy GTK hook, which forces GDK_BACKEND=x11
-# and points GStreamer/GTK/GIO module paths into the bundle.
+# EXTERNAL(linuxdeploy / GTK): The linuxdeploy GTK hook forces GDK_BACKEND=x11 and points
+# GStreamer, GTK, and GIO module paths into the AppImage bundle.
 rm -rf "$appdir/usr/lib" "$appdir/apprun-hooks" "$appdir/AppRun.wrapped" "$appdir/AppRun"
 
 cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
-# VibeGrid AppImage entry point. The AppImage uses the host's WebKitGTK stack.
 HERE="$(dirname "$(readlink -f "$0")")"
 
 webkit_ok=
@@ -103,9 +87,8 @@ elif command -v ldconfig >/dev/null 2>&1 &&
 fi
 
 if [ -z "$webkit_ok" ]; then
-  # Warn rather than exit: NixOS ships ldconfig with an empty cache, and
-  # WebKit lives in the Nix store instead of /usr/lib. The dynamic linker
-  # still finds it when the package is installed.
+  # EXTERNAL(NixOS): NixOS ships ldconfig with an empty cache and stores WebKit in the Nix store
+  # rather than /usr/lib, so an ldconfig probe cannot find host WebKitGTK there.
   cat >&2 <<'EOF'
 VibeGrid needs WebKitGTK 4.1 on the host. If startup fails, install it:
   Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0
@@ -118,7 +101,6 @@ exec "$HERE/usr/bin/vibegrid" "$@"
 APPRUN
 chmod +x "$appdir/AppRun"
 
-# Fail loudly if a future bundler change ships libraries somewhere else.
 leftover="$(find "$appdir" \( -name '*.so' -o -name '*.so.*' \) -print -quit)"
 if [[ -n "$leftover" ]]; then
   echo "Bundled shared library still present after repack: ${leftover#"$appdir"/}" >&2

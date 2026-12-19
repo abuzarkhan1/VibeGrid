@@ -1,8 +1,3 @@
-//! Durable quota history. Each account/window pair is sampled into
-//! `quota_snapshots`; unchanged samples are deduped and rows older than the
-//! retention window are pruned. The webview can then draw a quota trend
-//! without re-asking a provider for past states.
-
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -10,8 +5,6 @@ use tauri::State;
 use crate::session_store::{now_millis, SessionStore};
 
 pub(crate) const RETENTION_MS: i64 = 90 * 24 * 60 * 60 * 1000;
-/// Keep a heartbeat sample this often even when the percentage is unchanged,
-/// so the trend line has a continuous baseline.
 pub(crate) const HEARTBEAT_MS: i64 = 10 * 60 * 1000;
 const MAX_WINDOWS_PER_INPUT: usize = 32;
 const MAX_INPUTS_PER_CALL: usize = 128;
@@ -270,7 +263,7 @@ pub fn quota_query_series(
 mod tests {
     use super::*;
 
-    const T: i64 = 1_793_665_800_000; // 2026-11-03T00:30:00Z
+    const T: i64 = 1_793_665_800_000;
 
     fn window(key: &str, used_percent: f64, resets_at: Option<i64>) -> QuotaWindowInput {
         QuotaWindowInput {

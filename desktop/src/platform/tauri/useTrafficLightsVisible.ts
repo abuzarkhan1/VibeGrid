@@ -2,7 +2,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
 import { IS_MAC } from "./platform";
 
-/** Native macOS buttons need room only while the window is not fullscreen. */
 export function useTrafficLightsVisible(): boolean {
   const [visible, setVisible] = useState(IS_MAC);
 
@@ -23,7 +22,8 @@ export function useTrafficLightsVisible(): boolean {
       };
 
       void sync();
-      // Native fullscreen transitions emit a resize after updating the state.
+      // EXTERNAL(Tauri): Tauri exposes no dedicated fullscreen-change event; native macOS
+      // fullscreen transitions emit a resize event after updating fullscreen state.
       void win
         .onResized(sync)
         .then((stop) => {
@@ -32,7 +32,6 @@ export function useTrafficLightsVisible(): boolean {
             return;
           }
           unlisten = stop;
-          // Cover a transition while the listener was being registered.
           void sync();
         })
         .catch(() => {});

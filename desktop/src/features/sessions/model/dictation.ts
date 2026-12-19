@@ -1,8 +1,3 @@
-/**
- * Put a dictation transcript into the draft at the caret, keeping it from
- * gluing onto the words on either side. A silent transcript leaves the draft
- * untouched. The return value is what the field should hold after the edit.
- */
 export function insertDictationText(
   value: string,
   start: number,

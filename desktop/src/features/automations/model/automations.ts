@@ -29,7 +29,6 @@ export type AutomationRunStatus =
   "pending" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
 
 export type AutomationRetryPolicy = {
-  /** Total attempts, including the initial run. One means no retries. */
   maxAttempts: number;
   initialBackoffMs: number;
   maxBackoffMs: number;
@@ -101,7 +100,6 @@ export type AutomationRun = {
   startedAt?: number;
   completedAt?: number;
   status: AutomationRunStatus;
-  /** One-based attempt number. Missing on run rows written by older versions. */
   attempt?: number;
   nextRetryAt?: number;
   sessionId?: string;
@@ -555,7 +553,6 @@ export function draftFromAutomation(automation: Automation): AutomationDraft {
 
 let cachedAutomations: Automation[] | null = null;
 
-/** Last successful list, for an immediate first render while refreshing. */
 export function peekAutomations(): Automation[] | null {
   return cachedAutomations;
 }
@@ -637,8 +634,6 @@ export async function claimDueAutomations(
   const claimed: DueAutomationRun[] = [];
   for (const automation of due) {
     const triggers = automationTriggers(automation);
-    // Bound each polling pass so a long offline period cannot monopolize the
-    // webview. Any remaining overdue occurrences stay due for the next pass.
     for (const occurrence of overdueTriggerOccurrences(
       triggers,
       automation.nextRunAt,
@@ -656,8 +651,6 @@ export async function claimDueAutomations(
           },
         );
       } catch {
-        // Keep earlier successful claims launchable. This occurrence remains
-        // due because the backend transaction did not accept it.
         break;
       }
       if (!result) break;
@@ -693,8 +686,6 @@ async function claimRetriesForAutomations(
       );
       if (result?.run.status === "pending") claimed.push(result);
     } catch {
-      // A retry remains due until its transaction succeeds. Other automations
-      // can still make progress on this polling pass.
     }
   }
   return claimed;

@@ -1,15 +1,3 @@
-//! Live proof for the hidden canvas render worker (R7).
-//!
-//! Builds a Tauri app with **no app windows** and drives the real agent tool
-//! gateway (`canvas_create` → `canvas_put_view` → `canvas_read_styles` →
-//! `canvas_screenshot`) against a real store. Because no window exists to
-//! answer render requests, the Rust render hub must spawn the hidden
-//! `canvas-render-worker` webview, wait for it to become ready, and route the
-//! measure/screenshot requests through it.
-//!
-//! Run with `npm run native:proof:canvas-worker` after `npm run build:web`
-//! (the proof embeds `dist/`, including `canvas-render-worker.html`).
-
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -218,8 +206,6 @@ pub fn run(context: tauri::Context) -> Result<Value, String> {
             std::thread::Builder::new()
                 .name("canvas-worker-proof".into())
                 .spawn(move || {
-                    // Let the event loop settle with zero app windows before
-                    // the first render request is issued.
                     std::thread::sleep(Duration::from_millis(250));
                     let report = exercise(proof_app.clone());
                     let code = i32::from(!report.passed());

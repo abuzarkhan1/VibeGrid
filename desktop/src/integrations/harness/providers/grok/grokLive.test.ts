@@ -384,8 +384,6 @@ describe("grok live turn sequence", () => {
         { provider: "grok", id: "account-work" },
       ]);
 
-      // Switching accounts recycles the live child and never resumes the
-      // previous account's provider session.
       sent.length = 0;
       const second = sendGrokTurn({
         ...base,

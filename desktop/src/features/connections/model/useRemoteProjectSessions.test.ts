@@ -1,9 +1,4 @@
 // @vitest-environment happy-dom
-// Purpose: hold the remote project poll to the ids it must use. A project path
-//          names an environment; a request is addressed to the connection that
-//          reaches it. Mixing the two is silent — the request simply fails — so
-//          the poll is exercised here against the real hook and the real
-//          transport boundary (Tauri's `invoke`), not a stubbed module.
 import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -23,7 +18,6 @@ vi.mock("../../projects/model/remoteProjectFolders", () => ({
   refreshRemoteProjectFolders: (...args: unknown[]) => refreshFolders(...args),
 }));
 
-/** A fresh copy of the module state, so "once per app run" means this test. */
 async function load() {
   vi.resetModules();
   const connections = await import("./connections");
@@ -79,14 +73,12 @@ afterEach(() => {
 function mount(project: string, enabled = true) {
   function Probe() {
     const state = hook.useRemoteProjectSessions(project, enabled);
-    // The tree has to change when the hook answers, so act() flushes the work.
     useEffect(() => {}, [state.loaded, state.sessions]);
     return null;
   }
   act(() => root.render(createElement(Probe)));
 }
 
-/** Waits for the poll's promises to settle inside React's act boundary. */
 const settle = async () => {
   await act(async () => {
     await Promise.resolve();
@@ -97,8 +89,6 @@ const settle = async () => {
 it("asks the environment for its folder list, not the connection it reaches", async () => {
   mount(PROJECT);
   await settle();
-  // The two ids are different strings and only one of them names the project's
-  // environment. Passing the connection's id here fails every poll, forever.
   expect(refreshFolders).toHaveBeenCalledWith("env-1");
   expect(refreshFolders).not.toHaveBeenCalledWith(MACHINE.id);
 });

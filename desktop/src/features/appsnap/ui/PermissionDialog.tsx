@@ -1,8 +1,5 @@
-/**
- * Shown when a capture reports `permission_denied`. Deliberately no prompt
- * loop: the system prompt only appears once per app, so the reliable action is
- * opening the exact System Settings pane and retrying after the grant.
- */
+// EXTERNAL(macOS): macOS only presents the system permission prompt once per app; after denial,
+// re-prompting has no effect and the user must grant access in System Settings.
 export function AppSnapPermissionDialog({
   onOpenSettings,
   onRetry,

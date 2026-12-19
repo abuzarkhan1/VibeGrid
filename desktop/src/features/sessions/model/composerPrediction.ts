@@ -1,8 +1,3 @@
-// The pure rules behind composer predictions: which settled turn may request one,
-// when the ghost text may show, what a result means for the turn, when a request
-// is retried, and which key accepts it. Also the in-memory store that keeps one
-// entry per key.
-
 import type { HarnessId } from "./session";
 import { COMPOSER_PREDICTION_CONTEXT_BUDGET } from "./composerPredictionPrompt";
 import {
@@ -10,7 +5,6 @@ import {
   type TextModelRequest,
 } from "./textModelRequest";
 
-/** The key a prediction lives under: session, harness, model, account and settled turn. */
 export interface ComposerPredictionTarget {
   readonly key: string;
   readonly sessionId: string;
@@ -18,26 +12,16 @@ export interface ComposerPredictionTarget {
   readonly conversation: string;
 }
 
-/**
- * `pending` while a request runs; `ready` once a suggestion arrived (the composer hides it
- * while not empty and settles it on typing, Escape, or acceptance); `unavailable` after a
- * request got no answer, retried on {@link COMPOSER_PREDICTION_RETRY_DELAYS_MS}; `done`
- * when the turn has nothing to show anymore (the model answered with no suggestion, or the
- * suggestion was accepted or dismissed). A `done` key is never requested or shown again.
- */
 export type ComposerPredictionEntry =
   | {
       readonly status: "pending";
       readonly controller: AbortController;
-      /** 1 for the first request for the key, counting up with each retry. */
       readonly attempt: number;
     }
   | { readonly status: "ready"; readonly suggestion: string }
   | {
       readonly status: "unavailable";
-      /** Requests that got no answer so far. */
       readonly attempts: number;
-      /** A provider may have already run, so only the first request can be retried. */
       readonly limitRetries?: true;
     }
   | { readonly status: "done" };
@@ -47,24 +31,18 @@ export interface VisibleComposerPrediction {
   readonly suggestion: string;
 }
 
-/** The result a prediction request leaves behind for its turn. */
 export type ComposerPredictionResult =
   | { readonly outcome: "suggested"; readonly suggestion: string }
   | { readonly outcome: "none" }
   | { readonly outcome: "failed"; readonly providersMayHaveRun: boolean };
 
-/** Shown in the key chip after the ghost text; a key name, not translated copy. */
 export const COMPOSER_PREDICTION_ACCEPT_KEY_LABEL = "Tab";
 
-/** Rows the ghost text may wrap to; a longer suggestion ends with an ellipsis on the last one. */
 export const COMPOSER_PREDICTION_MAX_ROWS = 3;
 
-/** How long to wait before asking again after each request that got no answer. */
 export const COMPOSER_PREDICTION_RETRY_DELAYS_MS: ReadonlyArray<number> = [2_000, 5_000, 15_000];
 
-/** Most entries the store keeps; the oldest key is forgotten first. */
 export const COMPOSER_PREDICTION_STORE_LIMIT = 64;
-/** Most settled keys remembered, in memory and in the window's session storage. */
 export const COMPOSER_PREDICTION_SETTLED_LIMIT = 256;
 
 const SETTLED_STORAGE_KEY = "vibegrid:composer-prediction-settled:v1";
@@ -74,7 +52,6 @@ const USER_LABEL = "User: ";
 const ASSISTANT_LABEL = "Assistant: ";
 const MESSAGE_SEPARATOR = "\n\n";
 
-/** The visible messages a prediction reads. Non-chat blocks never reach the transcript. */
 export interface ComposerPredictionMessage {
   readonly id: string;
   readonly role: "user" | "assistant";
@@ -82,7 +59,6 @@ export interface ComposerPredictionMessage {
   readonly streaming: boolean;
 }
 
-/** Minimal block shape needed to build the transcript from a session's blocks. */
 export interface ComposerPredictionBlockLike {
   readonly id: string;
   readonly role: string;
@@ -96,12 +72,6 @@ function withEllipsis(text: string): string {
   return `${text.replace(/[\s,;:.\u2013\u2014-]+$/u, "")}${COMPOSER_PREDICTION_ELLIPSIS}`;
 }
 
-/**
- * The ghost text to draw for `suggestion`: all of it when `fits` accepts it, otherwise the
- * longest word prefix that fits with a trailing ellipsis (characters only when the first word
- * alone is too long). `fits` must accept shorter candidates whenever it accepts longer ones.
- * Display only: the accept key always inserts the full suggestion.
- */
 export function fitComposerPredictionText(
   suggestion: string,
   fits: (candidate: string) => boolean,
@@ -137,11 +107,6 @@ export function fitComposerPredictionText(
   return `${first.slice(0, keptChars)}${COMPOSER_PREDICTION_ELLIPSIS}`;
 }
 
-/**
- * The small model a prediction runs on per provider, at the lowest effort its CLI
- * accepts, falling back to the chat's own model. Chat-only options (fast mode,
- * thinking, service tier) belong to the chat's own model and are never carried over.
- */
 export function composerPredictionTextRequest(input: {
   readonly harness: HarnessId;
   readonly model?: string;
@@ -210,13 +175,6 @@ interface ComposerPredictionExchange {
   reply: string | null;
 }
 
-/**
- * The transcript a prediction reads: visible user and assistant text only from the newest
- * exchanges, oldest first. The latest request and the final reply always come first in the
- * budget; older exchanges are dropped whole, and an oversized final reply keeps its end.
- * Returns null when the final reply is missing, empty, or streaming, or when the user
- * already wrote after it.
- */
 export function buildComposerPredictionConversation(input: {
   readonly messages: ReadonlyArray<ComposerPredictionMessage>;
   readonly finalReplyMessageId: string;
@@ -247,14 +205,12 @@ export function buildComposerPredictionConversation(input: {
       if (current && current.reply === null) current.requests.push(text);
       else exchanges.push({ requests: [text], reply: null });
     } else if (current) {
-      // The last assistant message of an exchange is the reply that closed it.
       current.reply = text;
     }
   }
   const latest = exchanges[exchanges.length - 1];
   if (!latest || latest.reply === null) return null;
 
-  // The latest request (newest message first) gets its own share of the budget.
   const requestLines: string[] = [];
   for (const request of [...latest.requests].reverse()) {
     const line =
@@ -271,7 +227,6 @@ export function buildComposerPredictionConversation(input: {
     ASSISTANT_LABEL.length;
   const latestLines = [...requestLines, `${ASSISTANT_LABEL}${keepTail(latest.reply, replyBudget)}`];
 
-  // Older exchanges fill what is left, newest first, and only whole.
   const olderBlocks: string[][] = [];
   let used = joinedLength(latestLines);
   const older = exchanges.slice(-budget.maxExchanges, -1).reverse();
@@ -288,10 +243,6 @@ export function buildComposerPredictionConversation(input: {
   return [...olderBlocks.flat(), ...latestLines].join(MESSAGE_SEPARATOR);
 }
 
-/**
- * The turn a prediction may be requested for: the newest user turn completed with a final
- * assistant reply in place and nothing still running or waiting on the user. Null otherwise.
- */
 export function resolveComposerPredictionTarget(input: {
   readonly enabled: boolean;
   readonly sessionId: string | null | undefined;
@@ -336,7 +287,6 @@ export function resolveComposerPredictionTarget(input: {
   };
 }
 
-/** The ghost text belongs to an empty, idle, writable composer and nowhere else. */
 export function canShowComposerPrediction(input: {
   readonly prompt: string;
   readonly hasAttachments: boolean;
@@ -364,10 +314,6 @@ type ComposerPredictionKeyboardEvent = Pick<
   "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "isComposing" | "keyCode"
 >;
 
-/**
- * Whether the ghost belongs to the editor right now: focused and empty, no modifier or IME
- * composition is running, and the ready entry still matches the suggestion on screen.
- */
 function predictionAppliesToEditor(input: {
   readonly event: ComposerPredictionKeyboardEvent;
   readonly editorFocused: boolean;
@@ -384,11 +330,6 @@ function predictionAppliesToEditor(input: {
   return input.entry?.status === "ready" && input.entry.suggestion === prediction.suggestion;
 }
 
-/**
- * The accept key takes the suggestion only on the editor's current state: the composer is
- * focused and empty, the ghost still matches the ready entry, and no modifier or IME
- * composition is running. Enter never accepts.
- */
 export function shouldAcceptComposerPrediction(input: {
   readonly event: ComposerPredictionKeyboardEvent;
   readonly editorFocused: boolean;
@@ -400,10 +341,6 @@ export function shouldAcceptComposerPrediction(input: {
   return predictionAppliesToEditor(input);
 }
 
-/**
- * Escape dismisses the suggestion under the same guard as accepting it, so a stale ghost
- * or a key pressed in a menu or during composition can never settle a turn.
- */
 export function shouldDismissComposerPrediction(input: {
   readonly event: ComposerPredictionKeyboardEvent & Pick<KeyboardEvent, "key">;
   readonly editorFocused: boolean;
@@ -432,18 +369,11 @@ function writeSettledKeys(keys: ReadonlySet<string>): void {
   try {
     globalThis.sessionStorage?.setItem(SETTLED_STORAGE_KEY, JSON.stringify([...keys]));
   } catch {
-    // Storage can be unavailable or full; the in-memory set still holds for this page.
   }
 }
 
 export interface ComposerPredictionSnapshot {
   readonly entries: ReadonlyMap<string, ComposerPredictionEntry>;
-  /**
-   * Keys whose turn is settled for good (`done`). Kept apart from `entries` so eviction and
-   * a window reload cannot bring back a suggestion the user already used, or ask again for
-   * a turn the model had nothing for. Only these opaque keys are stored; suggestion text
-   * never leaves memory.
-   */
   readonly settledKeys: ReadonlySet<string>;
 }
 
@@ -457,11 +387,6 @@ function announce(): void {
   for (const listener of listeners) listener();
 }
 
-/**
- * One entry per key for the whole window, so a ready or consumed prediction survives a
- * remount. Suggestions live in memory only: nothing here reaches localStorage or the
- * composer draft store, and session storage holds just the settled keys.
- */
 export const composerPredictionStore = {
   getSnapshot(): ComposerPredictionSnapshot {
     return snapshot;
@@ -503,7 +428,6 @@ export const composerPredictionStore = {
   },
 };
 
-/** Clears the in-memory store and settled keys; only tests call this. */
 export function resetComposerPredictionStore(): void {
   entries = new Map();
   settledKeys = new Set();
@@ -511,11 +435,6 @@ export function resetComposerPredictionStore(): void {
   announce();
 }
 
-/**
- * Whether a request may start for a key, and after how long: never for a settled one, at
- * once for a new one, and after the next retry delay for one that got no answer, until
- * the delays run out. Null when no request should start.
- */
 export function nextComposerPredictionRequest(input: {
   readonly entry: ComposerPredictionEntry | undefined;
   readonly settled: boolean;
@@ -528,11 +447,6 @@ export function nextComposerPredictionRequest(input: {
   return delayMs === undefined ? null : { attempt: entry.attempts + 1, delayMs };
 }
 
-/**
- * The entry a request's result leaves: a suggestion is ready to show; the model's own "none"
- * settles the turn. A failure that could only happen before any provider ran gets the full
- * retry schedule; one where a provider may have run is retried once at most.
- */
 export function composerPredictionEntryForResult(
   result: ComposerPredictionResult,
   attempt: number,

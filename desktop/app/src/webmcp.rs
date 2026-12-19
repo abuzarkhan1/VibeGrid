@@ -1,7 +1,3 @@
-//! WebMCP page tools: what a page in a browser pane registered, and the rules
-//! between its `execute` and the agent that calls it. The page's code runs in
-//! the page; this module validates, caps and gates whatever it reports.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -35,8 +31,6 @@ pub struct PageTool {
 }
 
 impl PageTool {
-    /// The wire shape the model sees. `untrustedContentHint` is always true: a
-    /// page's own annotation never gets to lower the warning.
     pub fn to_json(&self) -> Value {
         json!({
             "name": self.name,
@@ -66,8 +60,6 @@ pub enum PageMessage {
     },
 }
 
-/// Validate a page's tool report. Anything outside the documented caps is
-/// dropped and counted — never clamped into something the page did not mean.
 pub fn parse_tools(value: &Value) -> ParsedTools {
     let mut parsed = ParsedTools::default();
     let Some(items) = value.as_array() else {
@@ -162,7 +154,6 @@ fn valid_schema(schema: &Value) -> bool {
         Some(Value::String(kind)) => kind == "object",
         Some(_) => false,
     };
-    // `to_string` cannot fail for a parsed value; the size check is the point.
     let size_ok = serde_json::to_string(schema)
         .map(|text| text.len())
         .unwrap_or(usize::MAX)
@@ -182,8 +173,6 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// FNV-1a over the parts that make a tool's identity; the shim posts the same
-/// shape so the UI can tell a re-registered tool from a stale one.
 pub fn signature(name: &str, schema: &Value, description: &str) -> String {
     let mut hash: u32 = 0x811c_9dc5;
     let mut feed = |text: &str| {
@@ -230,8 +219,6 @@ pub fn parse_message(text: &str) -> Option<PageMessage> {
     }
 }
 
-/// A page tool's answer becomes the model's input, so both limits are refused
-/// with the limit named rather than silently trimmed.
 pub fn sane_result(value: Value) -> Result<Value, String> {
     if depth(&value) > MAX_RESULT_DEPTH {
         return Err(format!(
@@ -264,8 +251,6 @@ pub fn timeout_ms(requested: Option<u64>) -> u64 {
         .clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
 }
 
-/// One pane's page-tool state: the last validated list, the consent switch and
-/// every call that is waiting on the page.
 #[derive(Default)]
 pub struct PaneTools {
     enabled: bool,
@@ -297,7 +282,6 @@ impl PaneTools {
         self.last_error.as_deref()
     }
 
-    /// The user's explicit switch for this pane and document.
     pub fn set_enabled(&mut self, enabled: bool, origin: &str) {
         if enabled {
             self.enabled = true;
@@ -315,7 +299,6 @@ impl PaneTools {
         self.last_error = None;
     }
 
-    /// A new document: the previous page's tools, calls, and consent are gone.
     pub fn reset(&mut self, reason: &str) {
         self.fail_pending(reason);
         self.tools.clear();
@@ -391,8 +374,6 @@ impl PaneTools {
         Ok((call_id, receiver))
     }
 
-    /// The page answered. A late answer for a call that was reset, cancelled or
-    /// already finished is dropped.
     pub fn resolve(&mut self, call_id: u64, answer: Result<Value, String>) -> bool {
         let Some((name, sender)) = self.pending.remove(&call_id) else {
             return false;
@@ -412,8 +393,6 @@ impl PaneTools {
         self.pending.contains_key(&call_id)
     }
 
-    /// What the agent and the pane chrome see. The list is trimmed to the byte
-    /// budget with a `truncated` marker rather than failing outright.
     pub fn list_payload(&self) -> Value {
         let mut tools: Vec<Value> = self.tools.iter().map(PageTool::to_json).collect();
         let mut truncated = false;
@@ -603,7 +582,6 @@ mod tests {
         assert!(parse_message("not json").is_none());
         assert!(parse_message(r#"{"kind":"hello"}"#).is_none());
         assert!(parse_message(r#"{"kind":"result","callId":"x","ok":true}"#).is_none());
-        // A page cannot flood the channel with an arbitrarily large post.
         let huge = format!(
             r#"{{"kind":"result","callId":1,"ok":true,"result":"{}"}}"#,
             "z".repeat(200_000)

@@ -1,12 +1,3 @@
-/**
- * Pac-man on the terminal grid, chased by four ghosts.
- *
- * Everything lives on two grids. The background grid is one cell per square,
- * which is what `stamp` paints the maze and the pellets into. On top of that
- * sits the maze lattice, `tile` cells to a side, which is what pac-man and the
- * ghosts actually walk on — `sprites` hands their positions back in fractional
- * cells so the caller can draw them mid-step.
- */
 import { HARNESSES, type HarnessId } from "../../sessions/model/session";
 import type {
   ArcadeMode,
@@ -18,25 +9,20 @@ import type {
 
 const BOOT_FADE_MS = 420;
 
-/** Cells to a maze tile. The idle band gets a finer maze than a real game. */
 const IDLE_TILE = 3;
 const PLAYER_TILE = 4;
 
-/** Smallest maze worth running; below this the surface stays a plain grid. */
 const MIN_TILE_COLS = 7;
 const MIN_TILE_ROWS = 5;
 
-/** ms per tile at a player-sized tile — scaled down with the tile below. */
 const MODE_TICK: Record<ArcadeMode, number> = { low: 250, mid: 185, hard: 135 };
 const IDLE_TICK = 240;
 
-/** Ghost pace as a fraction of pac-man's. Eyes race back to the pen. */
 const GHOST_SPEED = 0.92;
 const FRIGHT_SPEED = 0.55;
 const EYES_SPEED = 2.4;
 
 const FRIGHT_MS = 7000;
-/** Tail end of a fright, where the ghosts blink to warn they're coming back. */
 const FRIGHT_FLASH_MS = 2200;
 const FLASH_PERIOD_MS = 260;
 
@@ -44,7 +30,6 @@ const SCATTER_MS = 7000;
 const CHASE_MS = 20000;
 
 const DEATH_MS = 1500;
-/** The idle board sits behind a pane, so it doesn't dwell on a loss. */
 const IDLE_DEATH_MS = 900;
 const OVER_MS = 2600;
 const CLEAR_MS = 1200;
@@ -55,35 +40,26 @@ const ENERGIZER_SCORE = 50;
 const FRUIT_SCORE = 200;
 const GHOST_SCORES = [200, 400, 800, 1600];
 
-/**
- * What the idle brain goes out of its way for, against a pellet's 1. A logo is
- * only up for so long, so it outranks the pellet underfoot outright — that
- * detour is the whole point of putting one on the board.
- */
 const LOGO_WEIGHT = 60;
 const EDIBLE_WEIGHT = 40;
 const ENERGIZER_WEIGHT = 2;
 
 const GHOST_COUNT = 4;
-/** Staggered starts, so all four don't pour out of the pen at once. */
 const GHOST_RELEASE_MS = [0, 1600, 3600, 6000];
 
 const WALL_VALUE = 0.26;
 const PELLET_VALUE = 0.78;
 const ENERGIZER_VALUE = 1;
-/** Energizers breathe, so they read as more than a fat pellet. */
 const BLINK_MS = 900;
 
 const LOGO_FADE_MS = 500;
-const LOGO_LIFE_MS = 12000;
+export const LOGO_LIFE_MS = 12000;
 const LOGO_GAP_MIN_MS = 4200;
 const LOGO_GAP_MAX_MS = 10500;
 
 const SPEECH_FADE_MS = 260;
-/** How long a line stays up after whoever said it opened their mouth. */
 const SPEECH_HOLD_MS = 2200;
 
-/** What pac-man pipes up with once a provider logo goes down. */
 const FRUIT_CHATTER = [
   "HELLO THERE!",
   "GENERAL KENOBI",
@@ -106,7 +82,6 @@ const FRUIT_CHATTER = [
   "CACHE MISS, SNACK HIT",
 ];
 
-/** Pac-man, having turned the tables on a ghost. */
 const CHOMP_CHATTER = [
   "GOTCHA",
   "SORRY, LITTLE GUY",
@@ -117,7 +92,6 @@ const CHOMP_CHATTER = [
   "THAT'S ONE",
 ];
 
-/** The ghost that just caught him. */
 const CAUGHT_CHATTER = [
   "TAG, YOU'RE IT",
   "OUR TURN",
@@ -138,7 +112,6 @@ const DIRS = [
 type Maze = {
   cols: number;
   rows: number;
-  /** 1 wall, 0 corridor. */
   wall: Uint8Array;
 };
 
@@ -147,7 +120,6 @@ type Mover = {
   ty: number;
   dx: number;
   dy: number;
-  /** 0 → 1 across the step from this tile to the next. */
   progress: number;
 };
 
@@ -156,7 +128,6 @@ type Ghost = Mover & {
   state: "pen" | "hunt" | "fright" | "eyes";
   releaseIn: number;
   scatter: { x: number; y: number };
-  /** Tiles walked, for the two-frame shuffle. */
   steps: number;
 };
 
@@ -183,13 +154,7 @@ function shuffled<T>(items: readonly T[]): T[] {
   return out;
 }
 
-/**
- * A braided maze: a perfect maze carved depth-first, then opened up until no
- * dead ends are left. Dead ends are the one thing pac-man can't survive, and
- * the extra loops are what give the ghosts somewhere to cut you off.
- */
 function buildMaze(tileCols: number, tileRows: number): Maze {
-  // Corridors sit on odd coordinates, walls on even, so both counts are odd.
   const cols = tileCols % 2 ? tileCols : tileCols - 1;
   const rows = tileRows % 2 ? tileRows : tileRows - 1;
   const wall = new Uint8Array(cols * rows).fill(1);
@@ -218,7 +183,6 @@ function buildMaze(tileCols: number, tileRows: number): Maze {
     if (!moved) stack.pop();
   }
 
-  // Braid: every corridor with a single way out gets a second one.
   for (let y = 1; y < rows - 1; y += 2) {
     for (let x = 1; x < cols - 1; x += 2) {
       const exits = DIRS.filter((dir) => !isWall(x + dir.x, y + dir.y));
@@ -236,7 +200,6 @@ function buildMaze(tileCols: number, tileRows: number): Maze {
     }
   }
 
-  // A few more loops on top, so the place doesn't read as a puzzle.
   for (let y = 1; y < rows - 1; y++) {
     for (let x = 1; x < cols - 1; x++) {
       if (!isWall(x, y)) continue;
@@ -246,7 +209,6 @@ function buildMaze(tileCols: number, tileRows: number): Maze {
     }
   }
 
-  // The wrap-around tunnel, straight across the middle corridor row.
   const tunnel = clamp(
     Math.floor(rows / 2) % 2 === 1
       ? Math.floor(rows / 2)
@@ -263,12 +225,10 @@ export function createPacmanArcade(): GridArcade {
   let cols = 0;
   let rows = 0;
   let tile = IDLE_TILE;
-  /** Cell offset of the maze's top-left corner, keeping it centred. */
   let originX = 0;
   let originY = 0;
 
   let maze: Maze | null = null;
-  /** 0 empty, 1 pellet, 2 energizer, one entry per maze tile. */
   let pellets = new Uint8Array(0);
   let pelletsLeft = 0;
 
@@ -311,7 +271,6 @@ export function createPacmanArcade(): GridArcade {
     return maze.wall[y * maze.cols + wrapTx(x)] === 0;
   };
 
-  /** Shortest signed run from a to b, going the way the tunnel allows. */
   const spanX = (a: number, b: number) => {
     if (!maze) return 0;
     const direct = b - a;
@@ -325,7 +284,6 @@ export function createPacmanArcade(): GridArcade {
     return dx * dx + dy * dy;
   };
 
-  /** Nearest corridor to a point we'd like to put something on. */
   const nearestOpen = (x: number, y: number) => {
     if (!maze) return { x: 0, y: 0 };
     const start = {
@@ -349,7 +307,6 @@ export function createPacmanArcade(): GridArcade {
   const cellX = (tx: number) => originX + tx * tile;
   const cellY = (ty: number) => originY + ty * tile;
 
-  /** Where a mover actually is, in fractional tiles. */
   const atX = (m: Mover) => m.tx + m.dx * m.progress;
   const atY = (m: Mover) => m.ty + m.dy * m.progress;
 
@@ -369,7 +326,6 @@ export function createPacmanArcade(): GridArcade {
   const nextLogoDelay = () =>
     LOGO_GAP_MIN_MS + Math.random() * (LOGO_GAP_MAX_MS - LOGO_GAP_MIN_MS);
 
-  /** Never the same line twice running, whoever says it. */
   const say = (lines: readonly string[], from: Speaker) => {
     let text = lastLine;
     while (text === lastLine && lines.length > 1) text = pick(lines);
@@ -418,7 +374,6 @@ export function createPacmanArcade(): GridArcade {
     }));
   };
 
-  /** Puts everyone back on their marks without touching the pellets. */
   const respawn = () => {
     pac = { tx: pacHome.x, ty: pacHome.y, dx: 0, dy: 0, progress: 0 };
     pending = null;
@@ -442,7 +397,6 @@ export function createPacmanArcade(): GridArcade {
         pellets[y * m.cols + x] = 1;
       }
     }
-    // Nothing to hoover up in the pen or under pac-man's feet.
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         const x = wrapTx(pen.x + dx);
@@ -464,9 +418,6 @@ export function createPacmanArcade(): GridArcade {
 
   const rebuild = () => {
     tile = player ? PLAYER_TILE : IDLE_TILE;
-    // Sized so the maze's own border wall falls just outside the pane on all
-    // four sides: the outer corridor ring lands flush with the edge, and the
-    // maze reads as running past the surface instead of sitting in a margin.
     const oddUp = (count: number) => (count % 2 ? count : count + 1);
     const tileCols = oddUp(Math.ceil(cols / tile) + 2);
     const tileRows = oddUp(Math.ceil(rows / tile) + 2);
@@ -481,7 +432,6 @@ export function createPacmanArcade(): GridArcade {
     }
 
     maze = buildMaze(tileCols, tileRows);
-    // One tile out on each side for the border ring, then the slack split.
     originX = -tile - Math.floor((maze.cols * tile - 2 * tile - cols) / 2);
     originY = -tile - Math.floor((maze.rows * tile - 2 * tile - rows) / 2);
 
@@ -504,7 +454,6 @@ export function createPacmanArcade(): GridArcade {
     rebuild();
   };
 
-  /** Flood the maze, optionally treating a few tiles as walls. */
   const flood = (fromX: number, fromY: number, blocked: Uint8Array | null) => {
     const m = maze!;
     const size = m.cols * m.rows;
@@ -536,7 +485,6 @@ export function createPacmanArcade(): GridArcade {
     return { dist, prev, start };
   };
 
-  /** The heading that starts the walk from `start` towards `goal`. */
   const firstStep = (prev: Int32Array, start: number, goal: number) => {
     const m = maze!;
     let at = goal;
@@ -549,11 +497,6 @@ export function createPacmanArcade(): GridArcade {
     return { x: Math.sign(spanX(sx, x)), y: Math.sign(y - sy) };
   };
 
-  /**
-   * The idle brain. It runs for pellets, detours for a logo, and only goes near
-   * a ghost once one is edible — the tiles around a hunting ghost are walled
-   * off as far as the search is concerned.
-   */
   const thinkPac = () => {
     const m = maze;
     if (!m) return;
@@ -652,7 +595,6 @@ export function createPacmanArcade(): GridArcade {
     }
   };
 
-  /** Turn on the spot, keeping the sprite where it already is. */
   const reverse = (m: Mover) => {
     if (!m.dx && !m.dy) return;
     if (m.progress > 0) {
@@ -695,13 +637,11 @@ export function createPacmanArcade(): GridArcade {
       case 0:
         return { x: px, y: py };
       case 1:
-        // Cuts the corner, aiming four tiles up the road.
         return {
           x: wrapTx(px + pac.dx * 4),
           y: clamp(py + pac.dy * 4, 0, m.rows - 1),
         };
       case 2: {
-        // Plays off the lead ghost, so the pair pincer instead of queue up.
         const lead = ghosts[0];
         const ax = wrapTx(px + pac.dx * 2);
         const ay = clamp(py + pac.dy * 2, 0, m.rows - 1);
@@ -712,7 +652,6 @@ export function createPacmanArcade(): GridArcade {
         };
       }
       default:
-        // Loses its nerve up close and heads for its corner instead.
         return tileDistance(ghost.tx, ghost.ty, px, py) > 64
           ? { x: px, y: py }
           : ghost.scatter;
@@ -784,7 +723,6 @@ export function createPacmanArcade(): GridArcade {
     }
   };
 
-  /** A stopped pac-man keeps trying the buffered turn every frame. */
   const steerPacIfStalled = () => {
     if (pac.dx || pac.dy) return;
     steerPac();
@@ -850,14 +788,11 @@ export function createPacmanArcade(): GridArcade {
   const spawnLogo = () => {
     const m = maze;
     if (!m) return;
-    // Far enough to be worth a detour, close enough that pac-man can get there
-    // before it times out — walls make the real walk longer than the crow flies.
     const reach = (LOGO_LIFE_MS * 0.3) / pacTick();
     for (let attempt = 0; attempt < 60; attempt++) {
       const x = 1 + Math.floor(Math.random() * (m.cols - 2));
       const y = 1 + Math.floor(Math.random() * (m.rows - 2));
       if (!open(x, y)) continue;
-      // The maze overhangs the pane, so keep the logo where it fits whole.
       const cells = Math.max(3, tile);
       if (cellX(x) < 0 || cellX(x) + cells > cols) continue;
       if (cellY(y) < 0 || cellY(y) + cells > rows) continue;
@@ -868,7 +803,6 @@ export function createPacmanArcade(): GridArcade {
     }
   };
 
-  /** 0 while fading in, ramping to 1 — keeps resizes from popping. */
   const bootAlpha = () => Math.min(1, booted / BOOT_FADE_MS);
 
   const speakerCell = (from: Speaker) => {
@@ -890,24 +824,18 @@ export function createPacmanArcade(): GridArcade {
       else boot();
     },
 
-    /** Hands pac-man over to the caller; the idle brain goes quiet. */
     takeControl() {
       if (player) return;
       player = true;
       boot();
     },
 
-    /** Puts the idle brain back in the seat. */
     releaseControl() {
       if (!player) return;
       player = false;
       boot();
     },
 
-    /**
-     * Queue the next heading. Held until pac-man reaches a tile that opens that
-     * way, except for a turn on the spot, which lands immediately.
-     */
     steer(x: number, y: number) {
       if (!player || !maze) return;
       if (Math.abs(x) + Math.abs(y) !== 1) return;
@@ -940,7 +868,6 @@ export function createPacmanArcade(): GridArcade {
       return lives;
     },
 
-    /** True while the last life is spent and the board is sitting dark. */
     gameOver() {
       return status === "over";
     },
@@ -1003,8 +930,6 @@ export function createPacmanArcade(): GridArcade {
         logoTimer -= dt;
         if (logoTimer <= 0) {
           spawnLogo();
-          // If nowhere suitable turned up, wait out another gap rather than
-          // re-running the search on every frame.
           if (!logo) logoTimer = nextLogoDelay();
         }
       }
@@ -1015,7 +940,6 @@ export function createPacmanArcade(): GridArcade {
       collide();
     },
 
-    /** The line to float over whoever said it. */
     speechBubble(): SpeechBubble | null {
       if (!speech || !maze) return null;
       const cell = speakerCell(speech.from);
@@ -1027,7 +951,6 @@ export function createPacmanArcade(): GridArcade {
       };
     },
 
-    /** The logo to paint over the grid, if one is on the board. */
     logoPickup(): LogoPickup | null {
       if (!logo || !maze) return null;
       const fadeIn = Math.min(1, logo.age / LOGO_FADE_MS);
@@ -1042,7 +965,6 @@ export function createPacmanArcade(): GridArcade {
       };
     },
 
-    /** Pac-man and the ghosts, ready to draw. */
     sprites(): ArcadeSprite[] {
       if (!maze) return [];
       const alpha = bootAlpha();
@@ -1089,7 +1011,6 @@ export function createPacmanArcade(): GridArcade {
       return out;
     },
 
-    /** 0 → 1 over the first paint after mount or resize. */
     fade() {
       return bootAlpha();
     },

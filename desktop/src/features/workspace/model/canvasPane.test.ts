@@ -41,7 +41,6 @@ describe("canvas panes in the split tree", () => {
     expect(opened.focusedId).toBe(pane.id);
     expect(opened.canvasPanes).toEqual([pane]);
     expect(findCanvasPane(opened, pane.id)).toEqual(pane);
-    // Canvas panes stay out of the file/terminal/browser surface lists.
     expect(opened.editorPanes).toEqual([]);
     expect(opened.terminalPanes).toEqual([]);
     expect(opened.browserPanes).toEqual([]);
@@ -52,7 +51,6 @@ describe("canvas panes in the split tree", () => {
     const empty = openCanvasPane(tab, newCanvasPane("work-1"), "session-1", [
       { id: "session-1" },
     ]);
-    // A session leaf is not empty, so the pane splits beside it.
     expect(leafIds(empty.layout)).toEqual(["session-1", empty.canvasPanes?.[0].id]);
 
     const emptyLeafTab: WorkspaceTab = {
@@ -75,7 +73,6 @@ describe("canvas panes in the split tree", () => {
     expect(closed?.canvasPanes).toEqual([first]);
     expect(leafIds(closed!.layout)).toEqual(["session-1", first.id]);
     expect(leafIds(closed!.layout)).toContain(closed?.focusedId);
-    // Closing the last leaf removes the whole tab.
     const single = openCanvasPane(newTab("session-1"), newCanvasPane("work-3"), "session-1");
     expect(closeCanvasPane(single, single.canvasPanes![0].id)).toBeNull();
   });
@@ -95,7 +92,6 @@ describe("canvas panes in the split tree", () => {
     expect(parsed?.tabs[0]?.canvasPanes).toEqual([pane]);
     const restored = hydrateWorkspaceSnapshot(parsed!, new Map());
     expect(restored?.tabs[0]?.canvasPanes).toEqual([pane]);
-    // Canvas pane leaf ids must not be mistaken for session ids.
     expect(restored?.sessions.map((entry) => entry.id)).toEqual(["session-1"]);
   });
 
@@ -115,8 +111,6 @@ describe("canvas panes in the split tree", () => {
       { id: "bad" },
     ];
     const parsed = parseWorkspaceSnapshot(raw);
-    // `session-1` is a real leaf, so that entry survives; the orphan and the
-    // malformed entry are dropped.
     expect(parsed?.tabs[0]?.canvasPanes).toEqual([
       { id: "session-1", workId: "work-2" },
     ]);

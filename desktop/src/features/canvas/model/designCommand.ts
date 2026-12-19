@@ -1,16 +1,5 @@
-import type { BuiltinSkill } from "../../skills/model/skills";
+export { DESIGN_COMMAND } from "./designSkill";
 
-export const DESIGN_COMMAND: BuiltinSkill = {
-  kind: "builtin",
-  name: "design",
-  invocation: "design",
-  description:
-    "Build a design in the Canvas: the agent works in a canvas pane beside this chat.",
-  scope: "builtin",
-  source: "vibegrid",
-};
-
-/** Detects a leading `/design` command and strips it from the prompt. */
 export function consumeDesignCommand(text: string): {
   text: string;
   matched: boolean;
@@ -20,10 +9,6 @@ export function consumeDesignCommand(text: string): {
   return { text: text.slice(match[0].length), matched: true };
 }
 
-/**
- * Prompt block for a `/design` turn: tells the agent to build in the Design
- * Canvas with the canvas tools and to open the work for the user first.
- */
 export const DESIGN_TURN_DIRECTIVE = [
   "<vibegrid_design>",
   "The user started this turn with the /design command. Build the requested design in Design Canvas with the vibegrid_canvas tools, not with files in the project.",

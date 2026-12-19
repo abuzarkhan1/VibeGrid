@@ -4,16 +4,11 @@ import {
 } from "../../projects/model/recents";
 import { asEnvironmentId, type EnvironmentId, type HostProject } from "./protocol";
 
-/** A rail project whose folder lives on another machine. */
 export type RemoteProject = {
   key: string;
   environmentId: EnvironmentId;
-  /** The host's ID for this folder. */
   projectId: string;
-  /** The folder's path on the host. */
   cwd: string;
-  /** Extra source folders the host grants this project, as host paths. The host
-   * stores them, so every desktop that opens the project sees the same list. */
   folders?: string[];
 };
 
@@ -26,15 +21,14 @@ export function remoteProjectKey(environmentId: string, cwd: string): string {
   return remotePath(environmentId, slashed(cwd).replace(/\/+$/, ""));
 }
 
-/** How this app addresses a path on another machine: under that machine's
- * `remote://<environment>/` root, so every file view can tell where it lives. */
 export function remotePath(environmentId: string, hostPath: string): string {
   const path = slashed(hostPath);
-  // Keep the second leading slash of a Windows UNC path.
+  // EXTERNAL(Windows): Windows UNC paths require two leading slashes (//server/share), so
+  // remotePath preserves the second slash instead of stripping all leading slashes as it does
+  // for POSIX paths.
   return `${REMOTE_PROJECT_PREFIX}${environmentId}/${path.startsWith("//") ? path.slice(1) : path.replace(/^\/+/, "")}`;
 }
 
-/** The machine and host path behind a `remote://` path. */
 export function parseRemotePath(
   path: string,
 ): { environmentId: EnvironmentId; hostPath: string } | undefined {
@@ -45,7 +39,6 @@ export function parseRemotePath(
   const hostPath = rest.slice(slash + 1);
   return {
     environmentId: asEnvironmentId(rest.slice(0, slash)),
-    // Windows hosts keep their drive letter and UNC prefix; POSIX paths regain their root.
     hostPath: /^[A-Za-z]:(\/|$)/.test(hostPath) ? hostPath : `/${hostPath}`,
   };
 }
@@ -61,14 +54,6 @@ function readAll(): Record<string, RemoteProject> {
   }
 }
 
-/** The remote path git operations should run in for the active session: the
- * checkout the tab itself points at — the attached host session's work path
- * or a worktree picked before the first message (`tabCwd`, a host path) —
- * then the session's own work path when it differs from the project root (a
- * linked worktree), not the terminal tab's cwd, which follows the shell a
- * session was launched from rather than the repo its changes live in. The
- * sidebar's Changes panel resolves the same order, so a diff opens in the
- * checkout whose files the panel lists. */
 export function remoteSessionGitCwd(
   project: Pick<RemoteProject, "environmentId" | "cwd">,
   gitCwd: string | undefined,
@@ -106,7 +91,6 @@ export function rememberRemoteProject(
     environmentId,
     projectId: project.id,
     cwd: project.cwd,
-    // A host too old to send folders keeps what this desktop already knew.
     folders: project.folders ?? existing?.folders ?? [],
   };
   try {
@@ -115,19 +99,11 @@ export function rememberRemoteProject(
       JSON.stringify({ ...readAll(), [remote.key]: remote }),
     );
   } catch {
-    /* the rail entry still works for this session */
   }
   window.dispatchEvent(new Event(REMOTE_PROJECTS_CHANGED));
   return remote;
 }
 
-/**
- * The project a rail path belongs to. A tab can be aimed at a worktree of the
- * project rather than its root, and a worktree is still the same project: the
- * exact entry wins, then a project whose folder contains the path, then the only
- * project on that machine. Anything ambiguous answers undefined rather than
- * guessing somebody else's project.
- */
 export function remoteProjectContaining(
   path: string,
 ): RemoteProject | undefined {
@@ -145,12 +121,10 @@ export function remoteProjectContaining(
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-/** The extra source folders this project spans on its own machine. */
 export function remoteProjectFolders(path: string): string[] {
   return [...(remoteProjectFor(path)?.folders ?? [])];
 }
 
-/** Remember a refreshed folder list, so every view reads one answer. */
 export function rememberRemoteProjectFolders(
   environmentId: string,
   cwd: string,
@@ -165,15 +139,11 @@ export function rememberRemoteProjectFolders(
   try {
     localStorage.setItem(KEY, JSON.stringify(projects));
   } catch {
-    /* the in-memory rail entry still carries the change */
   }
   window.dispatchEvent(new Event(REMOTE_PROJECTS_CHANGED));
   return next;
 }
 
-/** Forget this desktop's entry for a remote project. The folder and the
- * host's own project row are the host's business; this only drops the key
- * this machine remembers, so a removed project stops reappearing here. */
 export function forgetRemoteProject(path: string): void {
   const key = slashed(path).replace(/\/+$/, "");
   const projects = readAll();
@@ -182,7 +152,6 @@ export function forgetRemoteProject(path: string): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(projects));
   } catch {
-    /* the rail drops it through its own storage anyway */
   }
   window.dispatchEvent(new Event(REMOTE_PROJECTS_CHANGED));
 }

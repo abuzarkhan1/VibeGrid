@@ -58,9 +58,6 @@ describe("applyRemoteDefaults", () => {
   });
 
   it("takes that computer's default over a model the new chat inherited", () => {
-    // A new chat inherits the last chat's model. That is not a choice about
-    // this chat, so the computer's own default wins — otherwise the setting
-    // would never reach the composer, since a model is always present.
     expect(
       applyRemoteDefaults(
         { harness: "codex", model: "codex:gpt-5" },

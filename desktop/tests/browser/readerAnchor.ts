@@ -1,6 +1,5 @@
 export type ReaderAnchor = { id: string; character: number; top: number };
 
-/** Bookmark a visible glyph, rather than a scroll offset or a node boundary. */
 export function captureReaderAnchor(): ReaderAnchor {
   const scroller = document.querySelector<HTMLElement>(".agent-transcript")!;
   const viewport = scroller.getBoundingClientRect();

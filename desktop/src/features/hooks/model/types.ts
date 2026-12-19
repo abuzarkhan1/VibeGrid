@@ -1,4 +1,3 @@
-/** Lifecycle points a workspace hook can subscribe to. */
 export type HookEventName =
   | "session.start"
   | "turn.before"
@@ -14,21 +13,14 @@ export const HOOK_EVENTS: readonly HookEventName[] = [
   "session.end",
 ];
 
-/**
- * `observe` hooks never change VibeGrid's behavior. `gate` hooks may veto (exit
- * code 2 or a JSON `deny` decision) and, for `turn.before`, append a prompt
- * suffix with a JSON `modify` decision.
- */
 export type HookMode = "observe" | "gate";
 
-/** What happens when a gate hook times out or cannot run. Default: continue. */
 export type HookFailurePolicy = "continue" | "block";
 
 export type HookDefinition = {
   id: string;
   event: HookEventName;
   command: string;
-  /** Case-insensitive glob (`*`, `?`), `|` separates alternatives. */
   matcher?: string;
   timeoutMs?: number;
   mode?: HookMode;
@@ -42,11 +34,8 @@ export type HookConfigFile = {
 };
 
 export type HookSettings = {
-  /** Master switch for every hook. */
   enabled: boolean;
-  /** Workspace `.vibegrid/hooks.json` hooks only run when explicitly trusted. */
   trustWorkspaceConfig: boolean;
-  /** App-level hooks stored in VibeGrid settings. */
   hooks: HookDefinition[];
 };
 
@@ -110,7 +99,6 @@ export type HookEventContext = {
   provider?: string;
   turnId?: string;
   data?: Record<string, unknown>;
-  /** Values a `tool.request` matcher is tested against. */
   targets?: readonly string[];
 };
 

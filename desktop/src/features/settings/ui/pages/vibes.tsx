@@ -1,9 +1,3 @@
-// FILE: pages/monos.tsx
-// Purpose: One Settings page, split out of SettingsView so the shell owns the
-//          navigation, the header and search, and each page owns its own rows.
-// Layer: Settings UI
-// Exports: MonosPage
-
 import { RotateCcw } from "../../../../shared/ui/icons";
 import { useMemo, useSyncExternalStore } from "react";
 import { IS_MAC } from "../../../../platform/tauri/platform";
@@ -34,7 +28,6 @@ import {
 } from "../../model/settings";
 import { Group, Row, Toggle } from "../settingsPrimitives";
 
-/** Monos on or off, and each Mono the user has. */
 export function MonosPage() {
   const enabled = useSyncExternalStore(
     subscribeMonosEnabled,

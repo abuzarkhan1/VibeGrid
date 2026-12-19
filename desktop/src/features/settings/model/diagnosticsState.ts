@@ -1,9 +1,3 @@
-/**
- * The non-secret slice of local settings a diagnostics bundle may carry.
- * Anything provider-, endpoint- or key-shaped stays out by construction: the
- * snapshot reads only these keys, so a new secret setting can never leak in
- * by accident.
- */
 const ALLOWLIST = [
   "vibegrid.colorScheme",
   "vibegrid.accentColor",

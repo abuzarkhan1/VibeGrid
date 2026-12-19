@@ -10,12 +10,6 @@ type Props = {
 
 type IconPack = typeof import("react-material-icon-theme");
 
-/**
- * The Material icon pack inlines every glyph as a component — ~1.1 MB, the
- * single largest thing in the boot chunk, for 16px decorations. Load it after
- * first paint and hold a same-sized blank until it lands, so the app starts
- * without it and nothing reflows when it arrives.
- */
 let pack: IconPack | null = null;
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -40,7 +34,6 @@ function getSnapshot() {
   return pack;
 }
 
-/** Filename maps to the matching Material Icon Theme icon. */
 export const FileTypeIcon = memo(function FileTypeIcon({
   name,
   isDir,
@@ -56,8 +49,6 @@ export const FileTypeIcon = memo(function FileTypeIcon({
       : resolveFileIcon(icons, name)
     : "";
   const svg = icons?.getIconSvg(iconName) ?? "";
-  // React compares this prop by identity. A fresh object replaces the SVG
-  // subtree even when the glyph is unchanged (for example, on resize).
   const markup = useMemo(() => ({ __html: svg }), [svg]);
 
   if (!icons) {
@@ -80,11 +71,9 @@ export const FileTypeIcon = memo(function FileTypeIcon({
   );
 });
 
-/**
- * The package only checks `fileExtension` when that prop is set — it does not
- * peel an extension off `fileName`. Try the full name, then compound suffixes
- * (`d.ts`, then `ts`) so `.rs` / `.toml` / `.json` resolve by compound suffix.
- */
+// EXTERNAL(material-icon-theme): The icon pack package only checks fileExtension when
+// explicitly provided and does not strip extensions from fileName, requiring callers to try
+// compound suffixes manually.
 function resolveFileIcon(icons: IconPack, fileName: string): string {
   const key = fileName.toLowerCase();
   const fromName = icons.getFileIcon({

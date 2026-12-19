@@ -1,5 +1,3 @@
-//! System pressure and the processes VibeGrid owns, extracted from
-//! src-tauri/src/resources.rs and resourcePressure.ts.
 use crate::process::{self, Agent};
 use std::collections::{HashMap, HashSet};
 use std::process::Command;
@@ -19,7 +17,6 @@ pub struct Usage {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Sample {
     pub usage: Usage,
-    /// The share of the last interval the UI thread spent late.
     pub stall_share: f64,
 }
 
@@ -48,7 +45,6 @@ pub struct Pressure {
     pub reasons: Vec<Reason>,
 }
 impl Pressure {
-    /// Three high samples to enter, six healthy samples to recover, 60s cooldown.
     pub fn sample(&mut self, sample: Sample, now: Instant) {
         let cpu = sample.usage.cpu_percent.unwrap_or(0.);
         let memory = sample.usage.memory_pressure.unwrap_or(0);
@@ -78,7 +74,6 @@ impl Pressure {
             self.reasons = reasons;
         }
     }
-    /// A hidden window's timers stall by design; start counting afresh.
     pub fn pause(&mut self) {
         self.high = 0;
         self.low = 0;
@@ -93,7 +88,6 @@ pub struct OwnedProcess {
     pub command: String,
     pub cpu_percent: f64,
     pub memory_bytes: u64,
-    /// The provider process itself, rather than a tool it started.
     pub agent: bool,
 }
 
@@ -106,7 +100,6 @@ struct Process {
     memory: u64,
 }
 
-/// Kernel process birth time prevents PID reuse from authorizing a stop.
 #[cfg(target_os = "macos")]
 pub fn identity(pid: u32) -> Option<String> {
     unsafe {
@@ -133,7 +126,6 @@ pub fn identity(_pid: u32) -> Option<String> {
     None
 }
 
-/// System CPU since the previous call, and the kernel's memory pressure level.
 pub fn usage() -> Usage {
     #[cfg(target_os = "macos")]
     unsafe {
@@ -232,7 +224,6 @@ fn verified_roots() -> Vec<Agent> {
         .collect()
 }
 
-/// Every live provider process and its descendants, busiest first. Blocking.
 pub fn processes() -> Result<Vec<OwnedProcess>, String> {
     let roots = verified_roots();
     if roots.is_empty() {
@@ -292,8 +283,6 @@ fn validate_tool<'a>(
     Ok(root)
 }
 
-// A ps snapshot is for display, not authority to signal a PID. Walk current
-// kernel parent links as well, so a reused descendant PID cannot be targeted.
 #[cfg(target_os = "macos")]
 fn live_descendant(pid: u32, ancestor: u32, stamp: &str) -> bool {
     let mut current = pid;
@@ -325,8 +314,6 @@ fn live_descendant(_pid: u32, _ancestor: u32, _stamp: &str) -> bool {
     false
 }
 
-/// Called only by the user's Stop action for a build or tool, never by
-/// pressure detection. The agent keeps running. Blocking.
 pub fn stop_tool(pid: u32, stamp: &str) -> Result<(), String> {
     stop_tool_in(pid, stamp, &verified_roots())
 }
@@ -369,7 +356,6 @@ fn stop_tool_in(pid: u32, stamp: &str, roots: &[Agent]) -> Result<(), String> {
             }
         }
     }
-    // Escalation belongs to this explicit stop request; recheck birth times.
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(2));
         #[cfg(not(unix))]
@@ -411,7 +397,6 @@ mod tests {
         pressure.sample(high(), at(6));
         assert!(pressure.active);
         assert_eq!(pressure.reasons, [Reason::Cpu]);
-        // In between, neither high nor healthy: the notice stays.
         let middling = Sample {
             usage: Usage {
                 cpu_percent: Some(70.),
@@ -426,7 +411,6 @@ mod tests {
         }
         assert!(!pressure.active);
         assert!(pressure.reasons.is_empty());
-        // Within the 60s cooldown, saturation does not raise it again.
         for s in 0..3 {
             pressure.sample(high(), at(30 + s * 3));
         }

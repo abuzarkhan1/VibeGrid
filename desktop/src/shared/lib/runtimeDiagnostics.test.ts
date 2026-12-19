@@ -1,10 +1,36 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { reportRuntimeError } from "./runtimeDiagnostics";
+import {
+  isResizeObserverLoopError,
+  reportRuntimeError,
+} from "./runtimeDiagnostics";
 
 beforeEach(() => {
   document.body.replaceChildren();
   localStorage.clear();
+});
+
+describe("isResizeObserverLoopError", () => {
+  it("recognizes benign ResizeObserver loop notifications", () => {
+    expect(
+      isResizeObserverLoopError(
+        "ResizeObserver loop completed with undelivered notifications.",
+      ),
+    ).toBe(true);
+    expect(
+      isResizeObserverLoopError("ResizeObserver loop limit exceeded"),
+    ).toBe(true);
+  });
+
+  it("leaves real application errors alone", () => {
+    expect(isResizeObserverLoopError("TypeError: x is undefined")).toBe(false);
+    expect(
+      isResizeObserverLoopError(
+        "ResizeObserver loop completed with undelivered notifications. ",
+      ),
+    ).toBe(true);
+    expect(isResizeObserverLoopError("")).toBe(false);
+  });
 });
 
 describe("runtime diagnostics", () => {

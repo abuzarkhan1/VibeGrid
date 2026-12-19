@@ -68,8 +68,6 @@ impl AppUpdate {
 }
 
 fn emit(app: &AppHandle, progress: Progress) {
-    // Other windows, including one opened during an update, can also read the
-    // latest snapshot from the process even if they missed an event.
     let _ = app.emit(EVENT, progress);
 }
 

@@ -55,7 +55,6 @@ describe("browser panes in the split tree", () => {
     expect(leafIds(opened.layout)).toEqual(["session-1", pane.id]);
     expect(opened.focusedId).toBe(pane.id);
     expect(opened.browserPanes).toEqual([pane]);
-    // A browser leaf is not a file tab and must not leak into either surface.
     expect(opened.editorPanes).toEqual([]);
     expect(opened.terminalPanes).toEqual([]);
     expect(findBrowserPane(opened, pane.id)).toEqual(pane);
@@ -155,7 +154,6 @@ describe("browser tabs", () => {
     ]);
     expect(next.activeTabId).toBe(next.tabs[1].id);
     expect(activeBrowserTab(next).url).toBe("https://example.com");
-    // The pane it came from is untouched.
     expect(activeBrowserTab(first).url).toBe("http://localhost:3000");
   });
 

@@ -9,12 +9,10 @@ function isWhitespaceText(node: RootContent | ElementContent): boolean {
 function isImageNode(node: RootContent | ElementContent): boolean {
   if (node.type !== "element") return false;
   if (node.tagName === "img") return true;
-  // A linked or formatted image (`**![alt](src)**`) is still a picture in the flow.
   const content = node.children.filter((child) => !isWhitespaceText(child));
   return content.length > 0 && content.every(isImageNode);
 }
 
-/** Split formatting wrappers around inline images without dropping their marks. */
 function splitInline(node: ElementContent): Array<{ node: ElementContent; image: boolean }> {
   if (node.type !== "element" || isImageNode(node)) {
     return [{ node, image: isImageNode(node) }];
@@ -61,7 +59,6 @@ function splitImageRows(paragraph: Element): void {
   const hasProse = expanded.some(
     (part) => !part.image && !isSeparator(part.node),
   );
-  // Image-only paragraphs already sit on their own; leave them unchanged.
   if (!hasImage || !hasProse) return;
 
   const next: ElementContent[] = [];
@@ -73,7 +70,6 @@ function splitImageRows(paragraph: Element): void {
       index += 1;
       continue;
     }
-    // Images separated only by whitespace or line breaks share one row.
     let end = index + 1;
     let lastImage = index;
     while (
@@ -83,7 +79,6 @@ function splitImageRows(paragraph: Element): void {
       if (expanded[end]!.image) lastImage = end;
       end += 1;
     }
-    // A line break next to the row would leave an empty line around it.
     while (next.length > 0 && next[next.length - 1]!.type === "element") {
       if ((next[next.length - 1] as Element).tagName !== "br") break;
       next.pop();
@@ -107,12 +102,6 @@ function visit(node: Root | RootContent): void {
   }
 }
 
-// Agents often write `Caption:\n![shot](path.png)`; a soft line break keeps the
-// image inside the caption's paragraph, so it flowed beside the text like an
-// inline glyph. Give each run of images in a prose paragraph its own row.
-// Runs after sanitizing so the app-owned class is not stripped with authored
-// markup. Web-only: the native GPUI renderer is block-based (Block::Visual) and
-// does not flow images inline beside prose, so it needs no equivalent pass.
 export function rehypeImageRows() {
   return (tree: Root) => visit(tree);
 }

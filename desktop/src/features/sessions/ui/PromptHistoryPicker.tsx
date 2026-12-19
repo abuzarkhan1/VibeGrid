@@ -89,7 +89,6 @@ export function PromptHistoryPicker({
     ) {
       event.preventDefault();
       if (matches.length === 0) return;
-      // Pressing Ctrl+R repeatedly steps older through matches like reverse-i-search.
       if (event.ctrlKey && event.key.toLowerCase() === "r") {
         onActiveChange((activeIndex + 1) % matches.length);
       } else {

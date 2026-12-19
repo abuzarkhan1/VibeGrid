@@ -6,7 +6,6 @@ import {
 import { leafIds, type WorkspaceTab } from "../../workspace/model/layout";
 import { remoteSessionFor } from "./connections";
 
-/** Only reuse a remote shell that belongs to the requested project. */
 export function findRemoteSessionTab(
   tabs: readonly WorkspaceTab[],
   sessions: readonly Pick<Session, "id" | "cwd">[],

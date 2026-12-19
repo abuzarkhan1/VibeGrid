@@ -1,6 +1,3 @@
-//! Local diagnostics bundle: a capped, redacted error ring and a folder export.
-//! Nothing leaves the machine; the bundle is written where the user chooses.
-
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::io;
@@ -47,8 +44,6 @@ impl Buffer {
         }
     }
 
-    /// Secrets and absolute home paths are stripped before they reach the ring,
-    /// so a record can never hold them even if the export is never run.
     pub fn record(&mut self, code: &str, message: &str, home: Option<&str>, at_ms: u64) {
         if self.entries.len() == self.capacity {
             self.entries.pop_front();
@@ -73,8 +68,6 @@ pub fn redact(text: &str, home: Option<&str>) -> String {
     mask_tokens(&strip_url_queries(&out))
 }
 
-/// Sizes of the storage files a bundle reports, walked two levels below the
-/// data directory so a stray checkout there cannot make an export slow.
 pub fn storage_usage(dir: &Path) -> Vec<serde_json::Value> {
     fn walk(dir: &Path, depth: usize, files: &mut Vec<(String, u64)>) {
         if depth > 2 {
@@ -110,7 +103,6 @@ pub fn storage_usage(dir: &Path) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Provider rows for `providers.json`: ids and binary file names, never paths.
 pub fn provider_rows(paths: impl IntoIterator<Item = (String, String)>) -> serde_json::Value {
     let mut rows: Vec<serde_json::Value> = paths
         .into_iter()
@@ -243,8 +235,6 @@ pub struct Bundle {
 
 pub fn write_bundle(root: &Path, bundle: &Bundle, home: Option<&str>) -> io::Result<PathBuf> {
     std::fs::create_dir_all(root)?;
-    // Two exports can share a millisecond; claim a fresh directory instead
-    // of overwriting the earlier bundle.
     let mut suffix = 1;
     let dir = loop {
         let name = if suffix == 1 {

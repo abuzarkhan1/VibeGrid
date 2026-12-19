@@ -1,7 +1,3 @@
-// Mirrors the Rust Design Canvas model (desktop/app/src/canvas/model.rs and
-// desktop/app/src/canvas/edit.rs). Keep field names in sync with the serde
-// camelCase wire format.
-
 export const CANVAS_DOCUMENT_VERSION = 1;
 
 export const CANVAS_LIMITS = {
@@ -101,9 +97,7 @@ export interface CanvasCommentThread {
 
 export interface CanvasExportRow {
   format: string;
-  /** Size expression: `2x`, `512w`, `512h`, `1080p` (`px` means width). */
   size?: string;
-  /** Legacy numeric scale, still read when `size` is absent. */
   scale?: number;
   width?: number;
   height?: number;
@@ -157,7 +151,6 @@ export interface CanvasWorkCover {
   frameId: string;
 }
 
-/** A separator line in the page list, anchored above a page (or trailing). */
 export interface CanvasPageDivider {
   id: string;
   beforePageId: string | null;
@@ -165,7 +158,6 @@ export interface CanvasPageDivider {
 
 export type CanvasVariableKind = "color" | "font" | "space";
 
-/** Work-level design token exported as a CSS custom property (`--name`). */
 export interface CanvasVariable {
   id?: string;
   name: string;
@@ -200,10 +192,6 @@ export interface CanvasFolder {
   createdAt: number;
   updatedAt: number;
 }
-
-// ---------------------------------------------------------------------------
-// Layer edits and deltas (mirrors app/src/canvas/edit.rs)
-// ---------------------------------------------------------------------------
 
 export type DesignLayerEdit =
   | { op: "set_text"; layerId: string; text: string }
@@ -277,10 +265,6 @@ export type CanvasLayerDelta =
       beforeId?: string | null;
     }
   | { op: "delete"; layerId: string };
-
-// ---------------------------------------------------------------------------
-// RPC payloads
-// ---------------------------------------------------------------------------
 
 export interface CanvasListFilter {
   projectId?: string;
@@ -583,7 +567,6 @@ export interface CanvasTurnHistoryCard {
   restorable: boolean;
   createdAt: number;
   restoredAt?: number | null;
-  /** Present when frame screenshots exist after the turn. */
   visual?: CanvasTurnVisualSummary;
 }
 
@@ -699,7 +682,6 @@ export interface CanvasReadCodeInput {
   workId: string;
   pageId: string;
   frameId: string;
-  /** `react_inline` (aliases `react`, `react-inline`) or `tailwind`. */
   format: string;
   layerId?: string | null;
 }
@@ -722,10 +704,6 @@ export interface CanvasRenderRequest {
   measure?: boolean;
   qa?: boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Events
-// ---------------------------------------------------------------------------
 
 export interface CanvasChangedEvent {
   scope: "work" | "library";

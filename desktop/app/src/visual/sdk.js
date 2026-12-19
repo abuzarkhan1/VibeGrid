@@ -1,12 +1,11 @@
 (() => {
   "use strict";
-  // A native Atomics.wait bypasses JavaScript interrupts. Shared memory and
-  // blocking primitives have no purpose in a synchronous visual program.
+  // EXTERNAL(JavaScript): Atomics.wait blocks natively and bypasses JavaScript runtime
+  // interrupt handlers, so Atomics and SharedArrayBuffer must be disabled in time-bounded
+  // sandboxed execution.
   for (const name of ["Atomics", "SharedArrayBuffer"]) {
     Object.defineProperty(globalThis, name, {value: undefined, writable: false, configurable: false});
   }
-  // Keep the bridge private: a program can only return component data and
-  // register callbacks; it cannot call or replace the host's dispatch entrypoint.
   const stringify = JSON.stringify.bind(JSON);
   const parse = JSON.parse.bind(JSON);
   const FunctionBody = Function;
@@ -184,8 +183,6 @@
   };
   return Object.freeze({
     init(source) {
-      // Source-seeded randomness makes setup data reproducible across checking,
-      // publication and reload. The stream advances normally within this VM.
       const multiply = Math.imul;
       let seed = 2166136261;
       for (let i = 0; i < source.length; i++) seed = multiply(seed ^ source.charCodeAt(i), 16777619) >>> 0;

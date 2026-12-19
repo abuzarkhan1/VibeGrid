@@ -10,10 +10,6 @@ import { buildThreadRecapPrompt } from "./threadRecap";
 
 const RECAP_TIMEOUT_MS = 45_000;
 
-/**
- * Asks the thread's own provider for a recap through a hidden turn, like the
- * handoff recap: the reply is captured here and never joins the transcript.
- */
 export async function requestThreadRecap(input: {
   harness: HarnessId;
   sessionId: string;
@@ -25,12 +21,6 @@ export async function requestThreadRecap(input: {
   newMaterial: string;
   currentState?: string;
 }): Promise<string> {
-  // Cost note: unlike VibeGrid's out-of-band server generation, this hidden
-  // turn runs on the real session — its tokens are billed to the session's
-  // usage and its prompt + reply join the thread's provider context. The
-  // surface-visibility gate in useThreadRecap keeps it to sessions the user
-  // is actually watching, and the signature guards keep it to ~one turn per
-  // settled change.
   let recap = "";
   const timer = setTimeout(() => {
     void cancelHarnessTurn(input.harness, input.sessionId).catch(
@@ -74,7 +64,6 @@ export async function requestThreadRecap(input: {
       },
     });
   } catch {
-    // The caller records the failure and keeps the previous recap.
   } finally {
     clearTimeout(timer);
   }

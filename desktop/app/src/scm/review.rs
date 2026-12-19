@@ -1,6 +1,3 @@
-//! The working-tree and commit reads behind the unified review, and partial
-//! staging. Ported from fs.rs `git_file_diff_for`, `git_commit_files_for`,
-//! `git_commit_file_diff_for` and `git_stage_contents_for`.
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -10,7 +7,6 @@ use std::{
     process::Stdio,
 };
 
-/// fs.rs `MAX_TEXT_FILE_BYTES`: larger sides show as too large to diff.
 pub const MAX_TEXT_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
@@ -25,7 +21,6 @@ pub struct FileDiff {
     pub too_large: bool,
 }
 
-/// Changed files and counts, without the branch and upstream reads.
 pub fn diff_files(cwd: &Path) -> Result<DiffIndex, String> {
     if remote_workspace::is_remote(cwd) {
         return remote_workspace::command("git_diff_files", json!({"cwd":cwd}));
@@ -33,8 +28,6 @@ pub fn diff_files(cwd: &Path) -> Result<DiffIndex, String> {
     Ok(diff_index_with(&expand_home(cwd), false))
 }
 
-/// Revalidate the review's file list without computing every file's line
-/// counts or querying remotes. Loaded diffs supply their own exact counts.
 pub fn review_index(cwd: &Path, previous: Option<&DiffIndex>) -> Result<DiffIndex, String> {
     if remote_workspace::is_remote(cwd) {
         return diff_files(cwd);
@@ -98,9 +91,6 @@ pub fn review_index(cwd: &Path, previous: Option<&DiffIndex>) -> Result<DiffInde
     })
 }
 
-/// The inputs to one diff, without reading its contents. Index object IDs
-/// invalidate only the affected paths; disk metadata also catches edits that
-/// leave Git's status and line counts unchanged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileDiffVersion {
     index: String,
@@ -122,8 +112,6 @@ pub fn file_diff_versions(
     snapshot: &DiffIndex,
 ) -> Result<HashMap<String, FileDiffVersion>, String> {
     if remote_workspace::is_remote(cwd) {
-        // The host exposes no index object IDs. Fingerprint the bounded diff
-        // contents so equal line counts cannot hide an external host edit.
         use sha2::{Digest, Sha256};
         let mut versions = HashMap::new();
         for file in &snapshot.files {
@@ -204,8 +192,6 @@ pub fn file_diff_versions(
     Ok(versions)
 }
 
-/// One file's index or HEAD side against its other side. `staged` compares
-/// HEAD with the index; otherwise the index with the working tree.
 pub fn file_diff(cwd: &Path, relative: &str, staged: bool) -> Result<FileDiff, String> {
     if remote_workspace::is_remote(cwd) {
         return remote_workspace::command(
@@ -245,9 +231,6 @@ pub fn file_diff(cwd: &Path, relative: &str, staged: bool) -> Result<FileDiff, S
     ))
 }
 
-/// Files changed between `reference` and the working tree. Read-only:
-/// staged and unstaged are reported as one working-tree column, and untracked
-/// files count as additions.
 pub fn compare_files(cwd: &Path, reference: &str) -> Result<Vec<ChangedFile>, String> {
     if remote_workspace::is_remote(cwd) {
         return remote_workspace::command(
@@ -321,7 +304,6 @@ pub fn compare_files(cwd: &Path, reference: &str) -> Result<Vec<ChangedFile>, St
     Ok(out)
 }
 
-/// One path's `reference` side against its working-tree side.
 pub fn compare_file(cwd: &Path, relative: &str, reference: &str) -> Result<FileDiff, String> {
     if remote_workspace::is_remote(cwd) {
         return remote_workspace::command(
@@ -374,7 +356,6 @@ pub fn compare_file(cwd: &Path, relative: &str, reference: &str) -> Result<FileD
     ))
 }
 
-/// Resolves a branch, tag, or revision without letting it read as an option.
 fn resolve_commit(root: &Path, reference: &str) -> Result<String, String> {
     let reference = reference.trim();
     if reference.is_empty()
@@ -397,7 +378,6 @@ fn resolve_commit(root: &Path, reference: &str) -> Result<String, String> {
     .ok_or_else(|| "Could not resolve comparison reference".into())
 }
 
-/// The files a commit changed, against its first parent (or nothing).
 pub fn commit_files(cwd: &Path, sha: &str) -> Result<Vec<ChangedFile>, String> {
     if remote_workspace::is_remote(cwd) {
         return remote_workspace::command("git_commit_files", json!({"cwd":cwd,"sha":sha}));
@@ -455,7 +435,6 @@ pub fn commit_files(cwd: &Path, sha: &str) -> Result<Vec<ChangedFile>, String> {
     Ok(out)
 }
 
-/// One file in a commit against its first parent.
 pub fn commit_file_diff(cwd: &Path, sha: &str, relative: &str) -> Result<FileDiff, String> {
     if remote_workspace::is_remote(cwd) {
         return remote_workspace::command(
@@ -490,8 +469,6 @@ pub fn commit_file_diff(cwd: &Path, sha: &str, relative: &str) -> Result<FileDif
     ))
 }
 
-/// Writes `contents` as the file's index entry, keeping its mode: stages a
-/// single hunk without touching the working tree.
 pub fn stage_contents(cwd: &Path, relative: &str, contents: &[u8]) -> Result<(), String> {
     if remote_workspace::is_remote(cwd) {
         let contents = std::str::from_utf8(contents).map_err(|_| "File is not valid UTF-8.")?;

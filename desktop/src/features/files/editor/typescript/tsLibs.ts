@@ -1,9 +1,3 @@
-// FILE: tsLibs.ts
-// Purpose: TypeScript standard-library sources bundled into the language service
-//          worker. The service resolves `/// <reference lib="..." />` links by
-//          file name, so this map must hold the whole ES2020 + DOM closure.
-// Layer: Editor language intelligence (worker asset)
-
 import libDecorators from "typescript/lib/lib.decorators.d.ts?raw";
 import libDecoratorsLegacy from "typescript/lib/lib.decorators.legacy.d.ts?raw";
 import libDom from "typescript/lib/lib.dom.d.ts?raw";

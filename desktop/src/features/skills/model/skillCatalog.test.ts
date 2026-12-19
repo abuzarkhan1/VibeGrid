@@ -385,13 +385,10 @@ describe("file skill visibility preferences", () => {
       typeof loadSkills
     >[0];
 
-    // 1. Start discovery while project skill is enabled
     const oldScan = loadSkills(context);
 
-    // 2. Disable the project winner during the scan
     saveDisabledSkillPaths([projectPath]);
 
-    // 3. Complete a fresh scan that selects the personal file fallback
     mocks.listSkills.mockResolvedValueOnce([personalSkill]);
     await loadSkills(context);
     expect(peekSkills(context)?.find((s) => s.name === "review")).toMatchObject({
@@ -400,26 +397,21 @@ describe("file skill visibility preferences", () => {
       scope: "user",
     });
 
-    // 4. Resolve older scan with the obsolete project candidate
     pending.resolve([projectSkill]);
     await oldScan;
 
-    // Assert that the personal fallback remains active
     expect(peekSkills(context)?.find((s) => s.name === "review")).toMatchObject({
       name: "review",
       path: personalPath,
       scope: "user",
     });
 
-    // 5. Cover re-enabling during a scan:
     const reEnablePending = deferred<DiscoveredSkill[]>();
     mocks.listSkills.mockReturnValueOnce(reEnablePending.promise);
     const inFlightPersonalScan = loadSkills(context, { refresh: true });
 
-    // Re-enable project winner during the scan
     saveDisabledSkillPaths([]);
 
-    // Complete fresh scan returning restored project winner
     mocks.listSkills.mockResolvedValueOnce([projectSkill]);
     await loadSkills(context);
     expect(peekSkills(context)?.find((s) => s.name === "review")).toMatchObject({
@@ -428,11 +420,9 @@ describe("file skill visibility preferences", () => {
       scope: "project",
     });
 
-    // Resolve the in-flight older scan
     reEnablePending.resolve([personalSkill]);
     await inFlightPersonalScan;
 
-    // Assert that project winner remains active
     expect(peekSkills(context)?.find((s) => s.name === "review")).toMatchObject({
       name: "review",
       path: projectPath,
@@ -482,7 +472,6 @@ describe("file skill visibility preferences", () => {
       return "";
     });
 
-    // 1. With neither disabled, project file wins
     const initialSkills = await loadSkills(context);
     const initialReview = initialSkills.find((s) => s.name === "review");
     expect(initialReview).toMatchObject({
@@ -493,7 +482,6 @@ describe("file skill visibility preferences", () => {
     const initialTurn = await applySkillsToTurn("/review inspect this", context);
     expect(initialTurn).toContain("Project review instructions");
 
-    // 2. Disabling only the project file makes the personal file the active result
     saveDisabledSkillPaths([projectSkillPath]);
     const fallbackSkills = await loadSkills(context);
     const fallbackReview = fallbackSkills.find((s) => s.name === "review");
@@ -506,7 +494,6 @@ describe("file skill visibility preferences", () => {
     expect(fallbackTurn).toContain("Personal review instructions");
     expect(fallbackTurn).not.toContain("Project review instructions");
 
-    // 3. Re-enabling the project file restores it as the winner
     saveDisabledSkillPaths([]);
     const restoredSkills = await loadSkills(context);
     const restoredReview = restoredSkills.find((s) => s.name === "review");
@@ -518,7 +505,6 @@ describe("file skill visibility preferences", () => {
     const restoredTurn = await applySkillsToTurn("/review inspect this", context);
     expect(restoredTurn).toContain("Project review instructions");
 
-    // 4. Disabling lower-priority candidate does not affect enabled winner
     saveDisabledSkillPaths([personalSkillPath]);
     const winnerSkills = await loadSkills(context);
     const winnerReview = winnerSkills.find((s) => s.name === "review");
@@ -528,7 +514,6 @@ describe("file skill visibility preferences", () => {
       scope: "project",
     });
 
-    // 5. Disabling both files removes that file skill from the active catalog
     saveDisabledSkillPaths([projectSkillPath, personalSkillPath]);
     const disabledSkills = await loadSkills(context);
     expect(disabledSkills.find((s) => s.name === "review")).toBeUndefined();

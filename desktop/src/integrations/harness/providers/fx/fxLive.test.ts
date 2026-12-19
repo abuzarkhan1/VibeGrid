@@ -151,7 +151,6 @@ describe("fx live turn sequence", () => {
         { id: "mode", category: "mode", currentValue: "ask" },
       ],
     });
-    // model already matches -> set_config_option is skipped; set_mode then prompt
     await waitFor(
       () => parse().some((m) => m.method === "session/set_mode"),
       "set_mode t1",
@@ -170,7 +169,6 @@ describe("fx live turn sequence", () => {
       parse().map((m) => m.method ?? `reply:${m.id}`),
     );
 
-    // ---- turn 2 ----
     sent.length = 0;
     const turn2 = sendFxTurn({ ...input, text: "check the repo" } as never);
     await waitFor(
@@ -196,7 +194,6 @@ describe("fx live turn sequence", () => {
       status: "pending",
     });
 
-    // fx numbers its OWN requests from 1
     onLine!(
       JSON.stringify({
         jsonrpc: "2.0",
@@ -348,7 +345,6 @@ describe("fx live turn sequence", () => {
     });
     await turn1;
 
-    // Turn 2 registers a new listener; fx then dies mid-turn.
     sent.length = 0;
     const turn2 = sendFxTurn({
       ...base,

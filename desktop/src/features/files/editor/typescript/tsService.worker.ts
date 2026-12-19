@@ -1,9 +1,4 @@
 /// <reference lib="webworker" />
-// FILE: tsService.worker.ts
-// Purpose: Runs the TypeScript language service off the main thread. One service
-//          per worker; every request refreshes the document it asks about, and a
-//          project config rebuilds the service with that project's options.
-// Layer: Editor language intelligence
 
 import { compilerOptionsFromTsConfig, type TsConfigInput } from "./tsConfigOptions";
 import { createTsLanguageService, type TsLanguageService } from "./tsService";
@@ -13,8 +8,6 @@ import type { TsWorkerRequest, TsWorkerResponse } from "./tsServiceProtocol";
 
 let service: TsLanguageService | undefined;
 let config: TsConfigInput | undefined;
-// The service is rebuilt when a project config arrives, so the open documents
-// are kept here as well and re-seeded into the replacement.
 const documents = new Map<string, string>();
 
 function ensureService(): TsLanguageService {

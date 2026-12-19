@@ -87,7 +87,6 @@ pub async fn quick_git_open(
                 .1
                 .lock()
                 .map_err(|err| err.to_string())? = None;
-            // A newly booting webview retrieves the same request with quick_git_state.
             popup
                 .emit("quick_git_request", request)
                 .map_err(|err| err.to_string())
@@ -111,7 +110,6 @@ pub fn quick_git_state(
     Ok(state.0.lock().map_err(|err| err.to_string())?.clone())
 }
 
-/// Resize only the popup. The composer's frame and native glass never grow.
 #[tauri::command]
 pub fn quick_git_fit(
     app: AppHandle,
@@ -151,8 +149,6 @@ pub fn quick_git_fit(
         popup_ns.setFrame_display(frame, false);
         popup_ns.invalidateShadow();
         popup_ns.displayIfNeeded();
-        // Focus once for each opening, including reuse of an already visible panel.
-        // Later content resizes must not steal focus.
         let should_present = state.1.lock().is_ok_and(|mut presented| {
             if presented.as_deref() == Some(id.as_str()) {
                 return false;
@@ -275,14 +271,10 @@ pub fn quick_composer_dismiss(app: AppHandle, window: Window) -> Result<(), Stri
     .map_err(|err| err.to_string())
 }
 
-/// Boot the hidden webview after the workspace paints, before the first picker click.
-/// The nonactivating panel is presented only after content is measured.
 pub(super) fn prepare(app: &AppHandle, parent: &Window) -> tauri::Result<WebviewWindow> {
     if let Some(popup) = app.get_webview_window(QUICK_COMPOSER_GIT_LABEL) {
         return Ok(popup);
     }
-    // The AppKit child needs the webview-backed parent builder; a command
-    // window handle is not one, so resolve it by label here.
     let parent = app
         .get_webview_window(parent.label())
         .ok_or(tauri::Error::WindowNotFound)?;
@@ -310,8 +302,8 @@ pub(super) fn prepare(app: &AppHandle, parent: &Window) -> tauri::Result<Webview
         .get_window(popup.label())
         .ok_or(tauri::Error::WindowNotFound)?;
     super::make_panel(&popup_window);
-    // Attaching an AppKit child can affect its ordering even when the builder
-    // requested invisibility. Keep the preloaded panel out until its first fit.
+    // EXTERNAL(macOS AppKit): Attaching an AppKit child window can alter window
+    // ordering/visibility even when configured invisible, requiring an explicit hide().
     popup.hide()?;
     let handle = app.clone();
     let blurred = popup.clone();

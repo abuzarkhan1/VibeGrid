@@ -1,6 +1,3 @@
-//! Host-owned sessions keep only their desktop identity and command receipts here.
-//! Transcripts remain on the host and use the same lossless block projection as
-//! desktop conversations; no remote row is inserted into the local session table.
 use super::{shared, Session, Store};
 use crate::{
     agent::{Settings, TurnInfo},
@@ -23,7 +20,6 @@ pub struct RemoteProject {
     pub cwd: String,
 }
 
-/// Local bytes needed to retry the same journaled attachment references.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteUpload {
@@ -38,15 +34,12 @@ pub struct RemoteSession {
     pub summary: Session,
     pub project: RemoteProject,
     pub session_id: Option<String>,
-    /// Recorded before dispatch, and removed only after a definite receipt.
     #[serde(default)]
     pub outbox: Vec<Value>,
     #[serde(default)]
     pub uploads: Vec<RemoteUpload>,
-    /// Definite host rejections retain the original text for explicit recovery.
     #[serde(default)]
     pub rejected: Option<Value>,
-    /// Last full host snapshot, used to reconcile changes from other desktops.
     #[serde(default)]
     pub configuration: Option<Value>,
     #[serde(default)]
@@ -153,8 +146,6 @@ impl Store {
         )?;
         Ok(remote)
     }
-    /// Forget a project this desktop remembered, after the machine that owns it
-    /// stopped listing it. Nothing on that machine is touched.
     pub fn forget_remote_project(
         &self,
         environment_id: &str,
@@ -174,9 +165,6 @@ impl Store {
         )?;
         Ok(true)
     }
-    /// How many conversations this desktop knows about for a project on
-    /// another machine. A rail that offers to remove a project asks first:
-    /// the host can hold conversations this desktop has not opened yet.
     pub fn remote_project_thread_count(
         &self,
         environment_id: &str,
@@ -229,8 +217,6 @@ impl Store {
                 .as_ref()
                 .is_some_and(|recovery| recovery["legacyRecovery"] == true)
             {
-                // Re-check immutable source preferences on a subsequent store
-                // open after the original app has completed recovery.
                 if let Some(legacy) = self.legacy_remote_session(id)? {
                     return Ok(Some(legacy));
                 }
@@ -335,8 +321,6 @@ impl Store {
         })?;
         Ok(summary)
     }
-    /// Reconcile only after a complete, successful host session listing. Draft
-    /// desktop handles and commands awaiting receipts survive external deletion.
     pub fn prune_remote_sessions(
         &self,
         project: &RemoteProject,
@@ -567,9 +551,7 @@ mod tests {
         assert_eq!(remembered.key, "remote://env/host/repo");
         assert!(store.forget_remote_project("env", "/host/repo").unwrap());
         assert!(store.remote_projects().unwrap().is_empty());
-        // Forgetting it twice has nothing to do and is not an error.
         assert!(!store.forget_remote_project("env", "/host/repo").unwrap());
-        // Another machine's project with the same path is untouched.
         project(&store, "env");
         assert!(!store.forget_remote_project("other", "/host/repo").unwrap());
         assert_eq!(store.remote_projects().unwrap().len(), 1);
@@ -605,7 +587,6 @@ mod tests {
                 .unwrap(),
             1
         );
-        // Another machine's project with the same path is a different project.
         assert_eq!(
             store
                 .remote_project_thread_count("other", "/host/repo")
@@ -834,7 +815,6 @@ mod configuration_tests {
         assert!(settings.fast);
         assert_eq!(settings.access, crate::agent::AccessMode::FullAccess);
         assert!(settings.revision > revision);
-        // Summary listings omit modelSettings and must not erase the baseline.
         let before = store
             .remote_session(summary.id)
             .unwrap()

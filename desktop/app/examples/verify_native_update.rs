@@ -1,4 +1,3 @@
-//! Offline publication check with the actual client verifier and embedded key.
 use std::{env, fs, path::PathBuf};
 use vibegrid_app::app_update::{verify_feed, Config};
 

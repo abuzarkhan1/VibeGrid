@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** Keep an open app tab's draft and selection while another tab is active. */
 export function AppViewSurface({
   active,
   children,

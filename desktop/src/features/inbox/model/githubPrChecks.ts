@@ -14,7 +14,6 @@ export type GithubPrCheck = {
 
 export type GithubPrChecks = {
   headOid: string;
-  /** PR lifecycle state from the backend: `open`, `closed`, or `merged`. */
   state: "open" | "closed" | "merged";
   checks: GithubPrCheck[];
 };
@@ -60,7 +59,6 @@ export function fetchGithubCheckDetails(
   return invoke("git_github_check_details", { cwd, repo, jobId });
 }
 
-/** Backend owns the GitHub run/conclusion → state mapping; this only transports it. */
 export function fetchGithubPrChecks(
   cwd: string,
   repo: string,
@@ -92,7 +90,6 @@ export function checkStateLabel(state: GithubPrCheckState): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-/** Group checks by outcome; the sort is stable so each group keeps its arrival order. */
 export function sortChecks(checks: readonly GithubPrCheck[]): GithubPrCheck[] {
   return [...checks].sort(
     (a, b) => CHECK_STATES.indexOf(a.state) - CHECK_STATES.indexOf(b.state),
@@ -114,7 +111,6 @@ export function countChecks(
   return counts;
 }
 
-/** One clause per non-zero state, so color never carries the counts alone. */
 export function describeCheckCounts(
   counts: Record<GithubPrCheckState, number>,
 ): string | null {
@@ -132,12 +128,6 @@ export type GithubPrChecksOverall =
   | { kind: "neutral"; description: string }
   | { kind: "pass"; description: string };
 
-/**
- * Overall indicator priority: load error, then fail, pending, cancel/unknown,
- * and success only when a pass exists beside passing/skipping checks. An empty
- * or skipping-only list stays neutral, and initial loading never reads as
- * "no checks".
- */
 export function summarizePrChecks(input: {
   loading: boolean;
   error: string | null;
@@ -183,14 +173,12 @@ export function summarizePrChecks(input: {
       description: describeCheckCounts(counts) ?? "No checks reported",
     };
   }
-  // Empty or skipping-only: neutral, but the skipped count still gets said.
   return {
     kind: "neutral",
     description: describeCheckCounts(counts) ?? "No checks reported",
   };
 }
 
-/** Duration only exists when both stamps parse and complete at or after start. */
 export function checkDuration(
   startedAt: string | null,
   completedAt: string | null,

@@ -1,6 +1,3 @@
-//! Hosted MCP connectors: the curated catalog, URL rules, token storage and
-//! the OAuth-backed proxy shared by the Tauri and GPUI hosts.
-
 pub mod catalog;
 pub mod disclosure;
 pub mod discovery;
@@ -38,8 +35,6 @@ pub enum ConnectorStatus {
     Error,
 }
 
-/// What the UI and IPC see. Deliberately holds no token, secret or endpoint
-/// material; the test below pins that shape.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorView {

@@ -89,7 +89,6 @@ describe("harness update check", () => {
 });
 
 it("delivers updates to other windows while skipping the sender and respecting cleanup", async () => {
-  // A fresh module instance represents another window's separate JS runtime.
   vi.resetModules();
   const otherWindow = await import("./harnessUpdates");
   const localRefresh = vi.fn();

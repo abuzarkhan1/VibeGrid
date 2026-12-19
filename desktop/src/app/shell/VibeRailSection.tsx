@@ -35,21 +35,16 @@ import {
 } from "../../features/vibes/model/vibe";
 
 export type MonoRailProps = {
-  /** The Mono open in the main area, if any. */
   activeId?: string;
-  /** What each Mono is doing, by Mono id; missing reads as idle. */
   states: ReadonlyMap<string, VibeState>;
-  /** Replies each Mono has that the user has not looked at yet, by Mono id. */
   unseenCounts?: ReadonlyMap<string, number>;
   onOpen: (monoId: string) => void;
-  /** Creates a Mono, given these projects to start with. */
   onCreate: (projects?: readonly string[]) => void;
   onDelete: (monoId: string) => void;
 };
 
 const IDLE: VibeState = { status: "idle" };
 
-/** A Mono's unread count as its badge shows it. */
 export function unreadBadge(count: number): string {
   return count > 99 ? "99+" : String(count);
 }
@@ -58,11 +53,6 @@ export function unreadLabel(count: number): string {
   return count === 1 ? "1 new reply" : `${count} new replies`;
 }
 
-/**
- * The user's Monos, above the projects. Each opens like a project does, but
- * into its conversation; none belongs to a project, so they get a section of
- * their own and their state circle rather than a project's color dot.
- */
 export function MonoRailSection({
   activeId,
   states,
@@ -72,10 +62,6 @@ export function MonoRailSection({
   onDelete,
   project,
 }: MonoRailProps & {
-  /**
-   * Lists only the Monos working on this project, as the inset sidebar does;
-   * a Mono on several projects shows in each of them.
-   */
   project?: string;
 }) {
   const snapshot = useSyncExternalStore(subscribeVibes, vibesSnapshot);
@@ -89,8 +75,6 @@ export function MonoRailSection({
   const [background, setBackground] = useState<string>();
   const backgroundMono = background ? findVibe(background) : undefined;
 
-  // With no Mono yet, the card stands in for the rail's section. A project
-  // with none of its own offers one under the label instead.
   if (monos.length === 0 && !project)
     return (
       <div className="mb-2 shrink-0" data-mono-rail>
@@ -109,7 +93,6 @@ export function MonoRailSection({
     >
       <div
         className={
-          // The inset sidebar's section labels.
           project
             ? "flex h-7 items-center gap-1 px-2 text-[12px] font-medium text-content-muted"
             : "flex items-center gap-1 px-3 pb-1.5 pt-1"
@@ -281,10 +264,6 @@ export function MonoRailSection({
   );
 }
 
-/**
- * Right-click menu for a Vibe, like a project's: its name and color up top,
- * edited in place, then the actions.
- */
 function MonoMenu({
   monoId,
   anchor,

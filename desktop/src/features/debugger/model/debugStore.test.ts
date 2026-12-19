@@ -53,7 +53,6 @@ async function startRunning(store: ReturnType<typeof getDebugStore>) {
     "/repo",
   );
   expect(store.getSnapshot().phase).toBe("running");
-  // Advance one poll cycle; the snapshot provider is updated by the caller.
   return {
     setSnapshot(next: typeof emptySnapshot) {
       snapshot = next;
@@ -162,7 +161,6 @@ describe("debugStore", () => {
       (setCall!.args as { input: { breakpoints: { line: number }[] } }).input
         .breakpoints,
     ).toHaveLength(2);
-    // The verified lines replace the pending set in state.
     expect(store.getSnapshot().breakpoints).toHaveLength(2);
   });
 

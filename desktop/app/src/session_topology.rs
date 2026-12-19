@@ -1,54 +1,24 @@
-//! Thread-topology traversal over explicit session links, shared by the
-//! native shell and the Tauri host. Adapted from a reference implementation of `threadHierarchy.ts`
-//! (`collectSubagentDescendants`) and `Sidebar.logic.ts`
-//! (`nestAgentCreatedThreadEntries`, `agentCreatedAncestorIds`).
-//!
-//! Pure data in, ordered entries out: no IO, no store, no UI. Callers resolve
-//! each session's creator first — explicit `source_session_id` provenance
-//! preferred, the legacy `app-<caller>-<request>` id convention as fallback —
-//! and hand the resolved links to these functions. Two linkage axes stay
-//! distinct, as in VibeGrid: `parent_session_id` is subagent *ownership*
-//! (lifecycle cascades), `source_session_id` is *provenance* (sidebar nesting).
-//!
-//! Nesting does not gate on `creation_source`: VibeGrid's resolved started
-//! links already scope to agent/operator launches, and legacy id-convention
-//! children carry no creation source at all. The field rides along for
-//! callers that want to gate on it later.
-
 use std::collections::{HashMap, HashSet};
 
-/// One sidebar session's topology inputs. `project` is the session's cwd;
-/// children only nest under a creator listed in the same project.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionNode {
     pub id: String,
     pub project: String,
-    /// The session that created this one (provenance), already resolved.
     pub source_session_id: Option<String>,
-    /// How this session came to exist (e.g. "agent"), when recorded.
     pub creation_source: Option<String>,
-    /// Provider-native subagent ownership link, when recorded.
     pub parent_session_id: Option<String>,
 }
 
-/// A flat sidebar row annotated for depth-first rendering. `is_last_child`
-/// and `guide_continues` are only meaningful at `depth > 0` (roots carry
-/// `false` / an empty guide list). `guide_continues` holds one flag per
-/// ancestor above the parent: whether that ancestor's stem runs past this row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NestedEntry {
     pub id: String,
     pub depth: usize,
-    /// Direct children, whether or not they are currently visible.
     pub child_count: usize,
     pub children_collapsed: bool,
     pub is_last_child: bool,
     pub guide_continues: Vec<bool>,
 }
 
-/// Direct children per creator, in input order. A child qualifies only when
-/// its creator is listed in the same project and the link is not a self-link;
-/// children with an absent or cross-project creator stay top-level.
 pub fn children_by_source(nodes: &[SessionNode]) -> HashMap<String, Vec<String>> {
     let by_id: HashMap<&str, &SessionNode> =
         nodes.iter().map(|node| (node.id.as_str(), node)).collect();
@@ -64,9 +34,6 @@ pub fn children_by_source(nodes: &[SessionNode]) -> HashMap<String, Vec<String>>
     children
 }
 
-/// Direct children per owner over the `parent_session_id` axis. No project
-/// filter: lifecycle cascades (archive/restore/delete) follow ownership
-/// wherever the child lives, as VibeGrid's `collectSubagentDescendants` does.
 pub fn children_by_parent(nodes: &[SessionNode]) -> HashMap<String, Vec<String>> {
     let mut children: HashMap<String, Vec<String>> = HashMap::new();
     for node in nodes {
@@ -84,9 +51,6 @@ pub fn children_by_parent(nodes: &[SessionNode]) -> HashMap<String, Vec<String>>
     children
 }
 
-/// Every id reachable from `root` through the children map, breadth-first
-/// (nearest first), excluding the root itself. Visited tracking keeps
-/// corrupted self- or cyclic linkage from hanging the caller.
 pub fn collect_descendants(children: &HashMap<String, Vec<String>>, root: &str) -> Vec<String> {
     let mut descendants = Vec::new();
     let mut visited = HashSet::from([root.to_string()]);
@@ -105,26 +69,16 @@ pub fn collect_descendants(children: &HashMap<String, Vec<String>>, root: &str) 
     descendants
 }
 
-/// The whole subagent subtree under `root` over ownership links, for
-/// lifecycle cascades. Port of `collectSubagentDescendants`.
 pub fn collect_subagent_descendants(nodes: &[SessionNode], root: &str) -> Vec<String> {
     collect_descendants(&children_by_parent(nodes), root)
 }
 
-/// Reorder sessions depth-first so each created session sits under the
-/// session that created it in the same project. A session whose creator is
-/// absent or in another project, or that is in `detached` (such as a pinned
-/// session), stays top-level *with its own children*. Collapsed creators hide
-/// their whole subtree; hidden subtrees count as visited so the cycle
-/// fallback cannot resurrect them. Cycles (A↔B) have no root: any unvisited
-/// session surfaces at the top level rather than being lost.
 pub fn nest_entries(
     nodes: &[SessionNode],
     collapsed: &HashSet<String>,
     detached: &HashSet<String>,
 ) -> Vec<NestedEntry> {
     let mut children = children_by_source(nodes);
-    // Detached (pinned) children leave their creator's rail but keep their own.
     for node in nodes {
         if detached.contains(&node.id) {
             if let Some(creator) = &node.source_session_id {
@@ -147,15 +101,12 @@ pub fn nest_entries(
     {
         walker.visit(&node.id, 0, &[], false);
     }
-    // Cycles have no root; surface any unvisited session at the top level.
     for node in nodes {
         walker.visit(&node.id, 0, &[], false);
     }
     walker.entries
 }
 
-/// Creator chain of a session, nearest first; stops at cycles, self-links and
-/// absent creators. Port of `agentCreatedAncestorIds`.
 pub fn ancestor_chain(nodes: &[SessionNode], id: &str) -> Vec<String> {
     let by_id: HashMap<&str, &SessionNode> =
         nodes.iter().map(|node| (node.id.as_str(), node)).collect();
@@ -178,8 +129,6 @@ pub fn ancestor_chain(nodes: &[SessionNode], id: &str) -> Vec<String> {
     ancestors
 }
 
-/// The creator this child nests under, if any: a listed, same-project,
-/// non-self source link.
 fn nestable_creator<'a>(
     node: &'a SessionNode,
     by_id: &HashMap<&str, &SessionNode>,
@@ -204,8 +153,6 @@ fn mark_hidden(id: &str, children: &HashMap<String, Vec<String>>, visited: &mut 
     }
 }
 
-/// One frame's DFS state. Grouped so a nested walk stays a single argument
-/// and every caller shares one truth about what it has already surfaced.
 struct Walker<'a> {
     children: &'a HashMap<String, Vec<String>>,
     collapsed: &'a HashSet<String>,
@@ -242,7 +189,6 @@ impl Walker<'_> {
             .iter()
             .filter(|child| !self.visited.contains(child.as_str()))
             .collect();
-        // This row's own stem keeps running below it unless it was the last sibling.
         let mut child_guides = guide_continues.to_vec();
         if depth > 0 {
             child_guides.push(!is_last_child);
@@ -257,7 +203,6 @@ impl Walker<'_> {
 mod tests {
     use super::*;
 
-    /// Mirrors VibeGrid's `mk`: a creator link implies an agent creation source.
     fn node(id: &str, source: Option<&str>) -> SessionNode {
         SessionNode {
             id: id.into(),
@@ -303,7 +248,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             [false, false, true, true, false]
         );
-        // g sits under c1, which has a later sibling (c2), so p's stem runs past g.
         assert_eq!(entries[2].guide_continues, [true]);
         assert!(entries[1].guide_continues.is_empty());
         assert!(entries.iter().all(|entry| !entry.children_collapsed));
@@ -311,7 +255,6 @@ mod tests {
 
     #[test]
     fn nest_entries_keeps_legacy_children_without_a_creation_source() {
-        // Pre-v22 sessions carry a resolved id-convention link but no taxonomy.
         let mut legacy = node("c", Some("p"));
         legacy.creation_source = None;
         let entries = nest_entries(&[node("p", None), legacy], &HashSet::new(), &HashSet::new());
@@ -394,8 +337,6 @@ mod tests {
 
     #[test]
     fn nest_entries_collapsed_subtrees_stay_hidden_while_unrelated_cycles_surface() {
-        // markHidden must visit the whole folded subtree, and only it: the
-        // rootless cycle elsewhere still surfaces through the fallback.
         let entries = nest_entries(
             &[
                 node("p", None),
@@ -444,7 +385,6 @@ mod tests {
         child.parent_session_id = Some("root".into());
         let mut grandchild = node("grandchild", Some("child"));
         grandchild.parent_session_id = Some("child".into());
-        // A source-only link must not join the ownership subtree.
         let provenance_only = node("other", Some("root"));
         let nodes = [root, child, grandchild, provenance_only];
         assert_eq!(

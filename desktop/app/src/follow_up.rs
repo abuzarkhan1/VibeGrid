@@ -1,5 +1,3 @@
-//! Durable composer messages. Delivery receipts live beside the transcript so a
-//! crash between provider acceptance and the UI update cannot resend a message.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -10,12 +8,10 @@ pub struct Message {
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<u64>,
-    /// Snapshot transport context without exposing it as the editable message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prepared_prompt: Option<String>,
     pub attachments: Vec<PathBuf>,
     pub mode: Option<String>,
-    /// Insertion point for a saved draft, independent of provider history.
     pub at: usize,
     pub error: Option<String>,
     pub steer: bool,
@@ -32,8 +28,6 @@ impl Message {
             self.text.trim().to_owned()
         }
     }
-    /// Editing ordinary text keeps snapshotted MCP context while its selected
-    /// tokens remain present, including after restoring a saved queue.
     pub fn replace_text(&mut self, text: String, prepared: String) {
         let context = self
             .prepared_prompt
@@ -75,9 +69,6 @@ pub struct State {
 }
 
 impl State {
-    /// Snapshot picked files just once, as React persists queued attachment
-    /// bytes. A later rename, edit or deletion of the original must not change
-    /// the message the user already saved.
     pub fn retain_attachments(
         &mut self,
         session: i64,
@@ -146,7 +137,6 @@ impl crate::store::Store {
                 state.draft = None;
             }
         }
-        // Recovery is always explicit, as in React's deserializeSession.
         state.paused = !state.messages.is_empty();
         Ok(state)
     }
@@ -261,7 +251,6 @@ mod tests {
         let retained = state.messages[0].attachments[0].clone();
         assert_eq!(retained.file_name(), file.file_name());
         std::fs::write(&file, "changed").unwrap();
-        // A newer UI snapshot may still contain the original path.
         state.messages[0] = message;
         state.retain_attachments(1, Some(&data)).unwrap();
         assert_eq!(

@@ -3,15 +3,10 @@ import { listen } from "@tauri-apps/api/event";
 import { loadUiScale } from "../../features/settings/model/uiScale";
 import type { BrowserShortcutEvent } from "../../features/workspace/model/browserShortcut";
 
-/** CSS pixels relative to the window's client area. */
 export type PaneRect = { x: number; y: number; width: number; height: number };
 
-/**
- * The host places child webviews in window points, but UI scale is the main
- * webview's page zoom, so one CSS pixel spans `scale` points. A rect measured
- * with getBoundingClientRect must be converted before it crosses IPC, or
- * every view lands at 1/scale of its pane.
- */
+// EXTERNAL(Tauri): Tauri positions child webviews in unscaled window points, whereas
+// getBoundingClientRect() in the zoomed main webview returns CSS pixels scaled by UI zoom.
 function toWindowRect(rect: PaneRect): PaneRect {
   const scale = loadUiScale();
   if (scale === 1) return rect;
@@ -125,11 +120,6 @@ export function closeBrowserSession(sessionId: string): Promise<string[]> {
   return invoke<string[]>("browser_close_session", { sessionId });
 }
 
-/**
- * Give a provider that runs outside VibeGrid's process tree — OpenCode v2's
- * shared service — this session's browser entry. The token stays in the app's
- * data directory; the project config names only the rendezvous file.
- */
 export function registerBrowserSession(
   sessionId: string,
   provider: string,
@@ -138,8 +128,6 @@ export function registerBrowserSession(
   return invoke<void>("browser_register_session", { sessionId, provider, cwd });
 }
 
-/** The stdio MCP server this session's browser listens on. It names the
- * rendezvous file rather than a token, so it is safe to hand to a provider. */
 export type BrowserMcpServer = {
   name: string;
   command: string;
@@ -205,7 +193,6 @@ export function browserSessionState(
   return invoke<BrowserSessionAccess>("browser_session_state", { sessionId });
 }
 
-/** One tool a page registered through WebMCP, after the host's validation. */
 export type BrowserPageTool = {
   name: string;
   title: string;
@@ -226,14 +213,12 @@ export type BrowserPageToolsState = {
   lastError?: string | null;
 };
 
-/** The active document's tools; this refreshes from the page before answering. */
 export function browserPageTools(
   paneId: string,
 ): Promise<BrowserPageToolsState> {
   return invoke<BrowserPageToolsState>("browser_page_tools", { paneId });
 }
 
-/** The user's per-pane switch; the page keeps running while it is off. */
 export function setBrowserPageTools(
   paneId: string,
   enabled: boolean,
@@ -246,21 +231,18 @@ export function setBrowserPageTools(
 
 const WEBMCP_EVENT = "vibegrid://browser-webmcp";
 
-/** List or consent changes for one pane, so its chrome stays current. */
 export function subscribeBrowserWebMcp(
   handler: (event: BrowserPageToolsState) => void,
 ): () => void {
   return subscribe(WEBMCP_EVENT, handler);
 }
 
-/** URL and title changes the page reports, so the tab model stays current. */
 export function subscribeBrowserPaneState(
   handler: (event: BrowserPaneStateEvent) => void,
 ): () => void {
   return subscribe(PANE_STATE_EVENT, handler);
 }
 
-/** Which browser tool an agent is running on a pane, so the chrome can show it. */
 export type BrowserToolActivityEvent = {
   pane: string;
   tool: string;
@@ -277,7 +259,6 @@ export function subscribeBrowserToolActivity(
 
 const SHORTCUT_EVENT = "vibegrid://browser-shortcut";
 
-/** Tab chords the host intercepted while a native page held the keyboard. */
 export function subscribeBrowserShortcut(
   handler: (event: BrowserShortcutEvent) => void,
 ): () => void {

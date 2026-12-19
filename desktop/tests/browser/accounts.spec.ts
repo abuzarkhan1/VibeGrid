@@ -46,8 +46,6 @@ test("lists new provider accounts and skips probes they cannot answer", async ({
   await expect(page.getByText("Grok Work")).toBeVisible();
   await expect(page.getByText("OpenCode Work")).toBeVisible();
   await expect(page.getByText("MiniMax Work")).toBeVisible();
-  // Every profile-backed provider offers Add account; Devin keeps only its
-  // default CLI login.
   await expect(page.getByRole("button", { name: "Add account" })).toHaveCount(
     6,
   );
@@ -57,7 +55,6 @@ test("lists new provider accounts and skips probes they cannot answer", async ({
       .getByRole("button", { name: "Add account" }),
   ).toHaveCount(0);
 
-  // Providers without a usage reader show no status line or meter.
   const grok = page.locator('[data-provider-account-group="grok"]');
   await expect(grok.getByText("Isolated profile")).toBeVisible();
   await expect(grok.getByText("Not signed in")).toHaveCount(0);
@@ -89,13 +86,10 @@ test("adds a Kimi account from the profile terminal with manual confirmation", a
 
   const dialog = page.getByRole("dialog", { name: "Sign in to Kimi Code" });
   await expect(dialog).toBeVisible();
-  // Kimi has no CLI login subcommand: the copy must tell the user to type
-  // /login in its TUI and explain that confirmation is manual.
   await expect(dialog.getByText("/login", { exact: true })).toBeVisible();
   await expect(
     dialog.getByText(/confirm once the terminal shows you are signed in/),
   ).toBeVisible();
-  // Kimi signs in from its own TUI, so only the profile command is typed.
   await expect
     .poll(async () => ptyWrites(await calls(page)))
     .toContain("kimi-studio\r");
@@ -153,7 +147,6 @@ test("types each new provider's verified profile login command", async ({
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toHaveCount(0);
   }
-  // Cancelled sign-ins leave no saved account behind.
   const stored = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("vibegrid.providerAccounts.v1") ?? "{}"),
   );

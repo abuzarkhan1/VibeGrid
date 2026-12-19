@@ -24,7 +24,6 @@ export function requestAddToChat(text: string, mode: AddToChatMode = "quote") {
   );
 }
 
-/** Initial composer text for an add-to-chat request that opens a new session. */
 export function composerSeedForAddToChat(
   text: string,
   mode: AddToChatMode = "quote",

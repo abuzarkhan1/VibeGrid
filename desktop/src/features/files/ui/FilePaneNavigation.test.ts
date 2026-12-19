@@ -32,8 +32,6 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
 }));
 
 describe("file pane source navigation", () => {
-  // Warm the lazy editor module once so the per-test wait is not sensitive to
-  // CodeMirror's first-import transform time on a busy machine.
   beforeAll(async () => {
     await import("./FileEditor");
   }, 30_000);
@@ -105,7 +103,6 @@ describe("file pane source navigation", () => {
     });
     expect(view.state.doc.toString()).toBe(content);
     await act(async () => {
-      // Flush navigation scheduled after the document replacement.
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
@@ -144,8 +141,6 @@ describe("file pane source navigation", () => {
   });
 
   it("reapplies the requested location when a pending file reload adds its line", async () => {
-    // Watcher stat calls can arrive before the initial read on slower runners.
-    // Model the file itself instead of whichever IPC call happens to run next.
     disk.content = "first line";
     const view = await render("/repo/growing.txt", 3);
     await act(async () =>
@@ -223,7 +218,6 @@ describe("file pane source navigation", () => {
     "cancels a clamped pending navigation on %s before its line arrives",
     async (interaction) => {
       const path = `/repo/pending-${interaction}.txt`;
-      // Watcher IPC can run before the read; keep the file short until reload.
       disk.content = "first line";
       const view = await render(path, 3);
       await act(async () =>

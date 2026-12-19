@@ -1,5 +1,3 @@
-//! Consent is persisted locally through the host, mirrored to the collector
-//! only when analytics is enabled. The webview cannot forge it.
 use std::path::PathBuf;
 use tauri::Manager;
 
@@ -92,9 +90,6 @@ pub fn analytics_identity(
     identity_raw(&app)
 }
 
-/// The crash toggle is independent of analytics: sharing a crash needs only this
-/// consent. The collector learns about a change only when the app also has an
-/// analytics identity to attach it to.
 pub(crate) fn crash_enabled(app: &tauri::AppHandle) -> bool {
     state(app).crash
 }

@@ -33,7 +33,6 @@
   animation: opus-glow-breathe var(--opus-duration) ease-in-out both;
 }
 
-/* Rising motes: small thoughts drifting up while the phrase is written. */
 .opus-mote {
   position: absolute;
   left: var(--mote-x);
@@ -55,14 +54,12 @@
   box-shadow: none;
 }
 
-/* The composition's band beside the composer; its layout is set in pixels. */
 .opus-stage {
   position: absolute;
   left: 0;
   right: 0;
 }
 
-/* The staff rises from the lower left and runs off the right edge. */
 .opus-staff {
   position: absolute;
   inset: 0;
@@ -74,7 +71,6 @@
   width: 100%;
   height: 100%;
   overflow: visible;
-  /* A soft pen edge sweeps left to right, so each line writes itself. */
   mask-image: linear-gradient(90deg, #000 42%, transparent 58%);
   mask-size: 250% 100%;
   mask-repeat: no-repeat;
@@ -118,7 +114,6 @@
   transform: rotate(-22deg);
 }
 
-/* Each note rings once as it lands, like a key being struck. */
 .opus-note::before {
   content: "";
   position: absolute;

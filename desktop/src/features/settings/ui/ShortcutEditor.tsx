@@ -75,7 +75,6 @@ export function ShortcutEditor({
     const onKeyDown = (event: KeyboardEvent) => {
       const bare =
         !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-      // An unmodified Tab leaves the recorder instead of trapping focus.
       if (bare && event.code === "Tab") {
         setRecording(false);
         return;
@@ -87,7 +86,6 @@ export function ShortcutEditor({
         setError(null);
         return;
       }
-      // Delete disables, but only on its own so Cmd+Delete still records.
       if (bare && (event.code === "Backspace" || event.code === "Delete")) {
         void run(onDisable);
         return;

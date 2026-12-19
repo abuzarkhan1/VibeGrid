@@ -17,8 +17,6 @@
   visibility: hidden;
   pointer-events: none;
   transition: opacity 160ms var(--motion-ease-out);
-  /* Feather all four sides so the tiles dissolve into the row instead of
-     stopping hard at its edge; intersecting the two fades rounds the corners. */
   -webkit-mask-image:
     linear-gradient(
       to right,
@@ -174,8 +172,6 @@
   }
 }
 
-/* Effort ladder slider: a tall accent track with one dot per level, an accent
-   thumb that snaps between stops, and the current level named above it. */
 .picker-effort-slider {
   --picker-effort-thumb: 28px;
   --picker-effort-track: 24px;
@@ -299,7 +295,6 @@
     0 0 0 0.5px rgb(0 0 0 / 0.05);
 }
 
-/* Highlight the highest available effort using the active theme accent. */
 .picker-effort-slider.is-max {
   --picker-effort-glow: var(--user-accent-color, var(--color-accent));
 }

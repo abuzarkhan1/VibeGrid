@@ -9,10 +9,6 @@ type PoseState = {
   scaleY: number;
   bellyJiggle: number;
   bodyTilt: number;
-  // Limb angles relative to straight down (+Y):
-  // x' = -L * sin(angle), y' = L * cos(angle)
-  // Left arm outward = positive angle (+0.35 rest -> +2.35 wave -> +2.95 grab)
-  // Right arm outward = negative angle (-0.35 rest -> -2.95 grab)
   leftArmAngle: number;
   rightArmAngle: number;
   leftLegAngle: number;
@@ -55,15 +51,6 @@ function segment(ms: number, start: number, end: number) {
   return clamp01((ms - start) / (end - start));
 }
 
-/**
- * Evaluates the 5-act climbing & waving sequence:
- *  0.0-1.0s  Approach: walks up behind edge, looks up at snow ridge, anticipation crouch
- *  1.0-2.0s  First attempt: small hop, grabs edge, weight pulls down -> bouncy squash
- *  2.0-4.0s  Struggle: hangs gripping edge with kicking legs, slight slip, puffed cheeks, hard push
- *  4.0-5.0s  Success: swings right leg over, rolls round body onto top, stands & relieved breath
- *  5.0-7.6s  Greeting: steady body, cheerful smile, ONLY left arm waves hello
- *  7.6-8.6s  Playful hop and slide back down behind composer
- */
 export function evaluateClimbPose(elapsedMs: number): PoseState {
   const t = Math.max(0, Math.min(CLIMB_SEQUENCE_MS, elapsedMs));
 
@@ -92,7 +79,6 @@ export function evaluateClimbPose(elapsedMs: number): PoseState {
     clipExtraBelow: 0,
   };
 
-  // 1. APPROACH (0 - 1000ms): walk up, glance up at edge, anticipation crouch
   if (t < 1000) {
     if (t < 620) {
       const p = easeInOut(segment(t, 0, 620));
@@ -119,7 +105,6 @@ export function evaluateClimbPose(elapsedMs: number): PoseState {
     return base;
   }
 
-  // 2. FIRST ATTEMPT (1000 - 2000ms): hop, grab edge, weight pulls down -> bouncy squash
   if (t < 2000) {
     if (t < 1320) {
       const p = easeOutBack(segment(t, 1000, 1320));
@@ -158,7 +143,6 @@ export function evaluateClimbPose(elapsedMs: number): PoseState {
     return base;
   }
 
-  // 3. STRUGGLE (2000 - 4000ms): hang from edge, kicking legs visible at rim, slip, puff cheeks & push
   if (t < 4000) {
     base.clipExtraBelow = 6;
     if (t < 2320) {
@@ -207,7 +191,6 @@ export function evaluateClimbPose(elapsedMs: number): PoseState {
     return base;
   }
 
-  // 4. SUCCESS (4000 - 5000ms): swing right leg over, roll body onto top, stand up & relieved breath
   if (t < 5000) {
     base.onTopOfLedge = true;
     if (t < 4380) {
@@ -251,7 +234,6 @@ export function evaluateClimbPose(elapsedMs: number): PoseState {
     return base;
   }
 
-  // 5. GREETING (5000 - 7600ms): steady body, faces viewer, cute smile, ONLY left arm waves hello
   if (t < 7600) {
     base.onTopOfLedge = true;
     base.y = 0;
@@ -271,7 +253,6 @@ export function evaluateClimbPose(elapsedMs: number): PoseState {
     return base;
   }
 
-  // 6. CLEAN EXIT (7600 - 8600ms): cheerful hop & slide cleanly back down behind composer
   const p = segment(t, 7600, 8600);
   base.onTopOfLedge = p < 0.25;
   if (p < 0.22) {
@@ -379,7 +360,6 @@ function drawMascot(
   ctx.rotate(pose.bodyTilt);
   ctx.scale(pose.scaleX, pose.scaleY);
 
-  // Legs
   const legSpread = 9.5;
   const legTopY = bodyH * 0.34;
   drawLimb(
@@ -403,13 +383,11 @@ function drawMascot(
     1,
   );
 
-  // Arms behind body when resting/waving
   if (!pose.pawsOverLedge) {
     drawLimb(ctx, -bodyW * 0.44, 0, pose.leftArmAngle, 13.5, 4.8, true, 1);
     drawLimb(ctx, bodyW * 0.44, 0, pose.rightArmAngle, 13.5, 4.8, true, -1);
   }
 
-  // Round pear-dome body with belly jiggle
   const jiggle = pose.bellyJiggle * 8;
   const topW = bodyW * 0.38;
   const botW = bodyW * 0.52 + jiggle;
@@ -438,7 +416,6 @@ function drawMascot(
   ctx.fillStyle = spec;
   ctx.fill();
 
-  // Rosy cheeks (puff out during struggle)
   const cheekX = 11.5 + pose.cheekPuff * 2.4;
   const cheekY = 1.5 + pose.eyeLookY * 2;
   const cheekRx = 5.2 + pose.cheekPuff * 3.0;
@@ -462,7 +439,6 @@ function drawMascot(
     ctx.fill();
   }
 
-  // Glossy 3D eyes
   const eyeX = 8.4;
   const eyeY = -5.5 + pose.eyeLookY * 3.2;
   for (const side of [-1, 1]) {
@@ -506,7 +482,6 @@ function drawMascot(
     }
   }
 
-  // Expressive mouth
   const mouthY = -1.5 + pose.eyeLookY * 2.5;
   ctx.lineCap = "round";
   if (pose.mouthMode === "smile" && pose.smileAmount > 0.15) {
@@ -544,7 +519,6 @@ function drawMascot(
     ctx.stroke();
   }
 
-  // Animated wave arcs next to waving left hand
   if (pose.waveArcs > 0.05) {
     ctx.strokeStyle = `rgba(226, 239, 255, ${(pose.waveArcs * 0.82).toFixed(2)})`;
     ctx.lineWidth = 1.4;
@@ -559,7 +533,6 @@ function drawMascot(
   ctx.restore();
   ctx.restore();
 
-  // Gripping paws hook over top edge during attempts & struggle
   if (pose.pawsOverLedge) {
     for (const side of [-1, 1]) {
       const px = cx + side * 14.5;

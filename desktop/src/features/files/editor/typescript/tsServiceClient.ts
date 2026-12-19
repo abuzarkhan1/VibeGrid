@@ -1,9 +1,3 @@
-// FILE: tsServiceClient.ts
-// Purpose: Main-thread proxy for the TypeScript language service worker. Owns
-//          request correlation, worker lifecycle, project config and crash
-//          recovery.
-// Layer: Editor language intelligence
-
 import type { TsConfigInput } from "./tsConfigOptions";
 import type {
   TsCodeAction,
@@ -30,7 +24,6 @@ export type TsWorkerFactory = () => TsWorkerLike;
 
 export type TsLanguageClient = {
   configure(config: TsConfigInput): void;
-  /** Keeps the worker's copy of an open document current between requests. */
   update(path: string, text: string): void;
   complete(
     path: string,
@@ -85,8 +78,6 @@ type Pending = {
   reject: (error: Error) => void;
 };
 
-// Bounds mirrored from the VibeGrid reference (languageService.ts): a wedged
-// worker must fail its requests and be replaced, never hang editors forever.
 const REQUEST_TIMEOUT_MS = 15_000;
 const STALL_TIMEOUT_MS = 60_000;
 const PENDING_LIMIT = 16;
@@ -101,11 +92,7 @@ export function createTsLanguageClient(
   let sequence = 0;
   const pending = new Map<number, Pending>();
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
-  // A replacement worker starts without a project, so the last config is kept
-  // here and replayed on creation.
   let config: TsConfigInput | undefined;
-  // Open documents live here too: cross-file operations (rename, references)
-  // need every open file, not just the one the request names.
   const documents = new Map<string, string>();
 
   const clearStallTimer = () => {
@@ -119,8 +106,6 @@ export function createTsLanguageClient(
     clearStallTimer();
     stallTimer = setTimeout(() => {
       stallTimer = undefined;
-      // No message within the window: the worker is wedged. Replace it; the
-      // next request recreates it and re-populates the documents.
       const current = worker;
       worker = undefined;
       current?.terminate();
@@ -212,13 +197,9 @@ export function createTsLanguageClient(
         postConfig(worker);
         return;
       }
-      // The first request creates the worker; creating it now keeps the
-      // config even when that request never comes. A host without web
-      // workers must not break the editor, so the first request retries.
       try {
         ensureWorker();
       } catch {
-        // No Worker here; the first request will try again.
       }
     },
 
@@ -426,7 +407,6 @@ export function createTsLanguageClient(
 
     forget(path) {
       documents.delete(path);
-      // No worker means no service holding the document.
       if (!worker) return;
       sequence += 1;
       worker.postMessage({ id: sequence, kind: "forget", path });
@@ -443,7 +423,6 @@ export function createTsLanguageClient(
 
 let sharedClient: TsLanguageClient | undefined;
 
-/** One service and one worker for every editor pane in the window. */
 export function sharedTsLanguageClient(): TsLanguageClient {
   sharedClient ??= createTsLanguageClient();
   return sharedClient;

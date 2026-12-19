@@ -5,10 +5,6 @@ import type {
   SessionSyncResponse,
 } from "../src/features/connections/model/protocol";
 
-// The desktop rejects host responses over 16 MiB. Syncs above the inline limit
-// are served as pieces of one serialized revision, each well under that cap
-// after JSON string escaping, so neither a long transcript nor a single huge
-// block can produce an oversized response.
 export const INLINE_SYNC_BYTES = 4 * 1024 * 1024;
 export const SYNC_CHUNK_BYTES = 4 * 1024 * 1024;
 const TRANSFER_TTL_MS = 2 * 60_000;
@@ -31,7 +27,9 @@ export class SyncTransfers {
   ) {}
 
   respond(sessionId: string, sync: SessionSync): SessionSyncResponse {
-    // UTF-8 uses at most 3 bytes per UTF-16 unit; skip measuring small syncs.
+    // EXTERNAL(UTF-8 / UTF-16): UTF-8 uses at most 3 bytes per UTF-16 code unit (4-byte
+    // supplementary characters occupy 2 UTF-16 units), giving a fast upper-bound check before
+    // measuring byte length.
     if (sync.kind === "unchanged") return sync;
     const text = JSON.stringify(sync);
     if (
@@ -59,8 +57,6 @@ export class SyncTransfers {
       offset > entry.text.length
     )
       throw new Error("Invalid session transfer offset");
-    // Transcript JSON usually encodes near one byte per UTF-16 unit; shrink
-    // the piece when escaping or non-ASCII text makes it larger.
     let end = Math.min(
       entry.text.length,
       offset + Math.max(1, Math.floor((this.limits.chunk * 2) / 3)),
@@ -70,8 +66,8 @@ export class SyncTransfers {
       encodedBytes(entry.text.slice(offset, end)) > this.limits.chunk
     )
       end = offset + Math.ceil((end - offset) / 2);
-    // Never split a surrogate pair: a lone surrogate is not valid JSON text
-    // for the desktop's native parser.
+    // EXTERNAL(UTF-16 / JSON): Splitting a UTF-16 surrogate pair produces a lone surrogate that
+    // strict native JSON parsers reject as invalid JSON text.
     const code = entry.text.charCodeAt(end - 1);
     if (
       end < entry.text.length &&

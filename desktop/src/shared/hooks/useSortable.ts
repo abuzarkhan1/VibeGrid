@@ -13,13 +13,11 @@ const DROP_ON_INSET = 0.25;
 export type SortableDropTarget = {
   kind: "tab" | "group";
   id: string;
-  /** False when the drop is refused — the target is flagged, not acted on. */
   allowed: boolean;
 };
 
 export type SortableOptions = {
   axis?: "x" | "y";
-  /** Called once the pointer crosses the drag threshold. */
   onActivate?: (id: string) => void;
   onDropOnItem?: (draggedId: string, targetId: string) => void;
   onDropOnGroup?: (draggedId: string, groupId: string) => void;
@@ -225,14 +223,11 @@ export function useSortable(
         try {
           handle.releasePointerCapture(state.pointerId);
         } catch {
-          /* already released */
         }
         if (!current?.active) return;
         if (!commit) return;
         suppressClickUntil.current = performance.now() + 400;
         if (current.dropTarget) {
-          // A refused target still swallows the drop: the tab stays put rather
-          // than reordering into a group it cannot join.
           if (!current.dropTarget.allowed) return;
           if (current.dropTarget.kind === "tab") {
             onDropOnItemRef.current?.(current.id, current.dropTarget.id);

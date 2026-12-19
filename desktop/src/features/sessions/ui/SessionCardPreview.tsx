@@ -27,8 +27,6 @@ export function SessionCardPreview({
 }) {
   useEffect(() => {
     const onScroll = (event: Event) => {
-      // Transcript prefetching can scroll a different pane while hovering.
-      // Only scrolling the card's own ancestors should dismiss its preview.
       if (
         event.target === document ||
         (event.target instanceof Element && event.target.contains(anchor))

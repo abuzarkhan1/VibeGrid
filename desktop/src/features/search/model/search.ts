@@ -27,9 +27,7 @@ export type ProjectSearchResult = {
   matches: ProjectSearchMatch[];
   files: ProjectSearchFile[];
   counts: ProjectSearchFileCount[];
-  /** Total items for the active mode before paging. */
   total: number;
-  /** Distinct matching files across the whole collected result. */
   fileCount: number;
   hasMore: boolean;
   nextOffset: number | null;
@@ -50,7 +48,6 @@ export type ProjectSearchOptions = {
   limit?: number;
 };
 
-/** Mirrors the Rust backend's default page size for every mode. */
 export const DEFAULT_PROJECT_SEARCH_LIMIT = 500;
 
 export type EditorNavigation = {
@@ -64,9 +61,7 @@ export type EditorNavigationTarget = EditorNavigation & {
 };
 
 export type FileOpenOptions = {
-  /** The caller obtained this concrete path from the filesystem or file index. */
   exact?: boolean;
-  /** Open as a permanent tab instead of the pane's preview tab. */
   pin?: boolean;
 };
 
@@ -98,10 +93,6 @@ function distinctPaths(result: {
   return paths.size;
 }
 
-/**
- * Fills in the full result contract for legacy or partial payloads (older
- * hosts and lightweight test fixtures only return `{ matches, truncated }`).
- */
 export function normalizeProjectSearchResult(
   raw: RawProjectSearchResult,
   mode: ProjectSearchMode = "content",
@@ -136,10 +127,6 @@ export function normalizeProjectSearchResult(
   };
 }
 
-/**
- * Appends a later page to an existing result, keeping the first copy of each
- * item so a root overlap or retried page cannot duplicate rows.
- */
 export function appendProjectSearchPage(
   current: ProjectSearchResult,
   next: ProjectSearchResult,
@@ -187,7 +174,6 @@ export function appendProjectSearchPage(
   };
 }
 
-/** Indicator copy shared by the palette and the sidebar project search. */
 export function projectSearchSummary(
   result: Pick<
     ProjectSearchResult,
@@ -295,8 +281,6 @@ export async function searchProject(
   const mode = options.mode ?? "content";
   const roots = searchRoots(options.cwd);
   if (roots.length === 1) {
-    // Single-root requests pass the caller's options through unchanged so
-    // callers that omit optional fields keep their exact IPC payload.
     const raw = await invokeWorkspace<ProjectSearchResult>("search_project", {
       options,
     });
@@ -304,8 +288,6 @@ export async function searchProject(
   }
   const offset = options.offset ?? 0;
   const limit = options.limit ?? DEFAULT_PROJECT_SEARCH_LIMIT;
-  // Each root returns enough of its prefix to fill the merged page after
-  // de-duplication and global sorting.
   const rawResults = await Promise.all(
     roots.map((root) =>
       invokeWorkspace<ProjectSearchResult>("search_project", {
@@ -328,8 +310,6 @@ export function cancelProjectSearch(
   cwd: string,
   searchId: string,
 ): Promise<void> {
-  // Remote results are discarded by the caller; hosts do not yet expose
-  // cancellation for workspace search. Never route their paths to local IPC.
   if (!isLocalProject(cwd)) return Promise.resolve();
   return Promise.all(
     searchRoots(cwd).map((root) =>

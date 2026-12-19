@@ -65,7 +65,6 @@ export function hsvToHex(h: number, s: number, v: number): string {
   return `#${toByte(r)}${toByte(g)}${toByte(b)}`;
 }
 
-/** Hue in degrees, saturation and lightness in percent, as the theme uses them. */
 export function hslToRgb(
   hue: number,
   saturation: number,

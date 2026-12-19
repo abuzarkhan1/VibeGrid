@@ -1,4 +1,3 @@
-//! Native adapter of the original Tauri Inbox provider. Network parsing and secret-file formats remain identical.
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};

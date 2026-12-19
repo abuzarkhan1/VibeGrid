@@ -1,7 +1,3 @@
-// Asset and font helpers for the Design Canvas: image file validation,
-// base64 conversion, image layer trees, the offline font catalog, font stacks
-// and `@font-face` styles for uploaded WOFF2 assets.
-
 import type {
   CanvasAsset,
   CanvasAssetFont,
@@ -75,7 +71,6 @@ export function validateImageFile(file: {
   return { ok: true, mimeType: mime };
 }
 
-/** True when the work has room for `count` more assets. */
 export function canAddAssets(work: Pick<CanvasWork, "assets">, count = 1): boolean {
   return (work.assets?.length ?? 0) + count <= CANVAS_LIMITS.assets;
 }
@@ -94,10 +89,6 @@ export function fontAssets(work: Pick<CanvasWork, "assets">): CanvasAsset[] {
 export function imageAssets(work: Pick<CanvasWork, "assets">): CanvasAsset[] {
   return (work.assets ?? []).filter((asset) => isImageAsset(asset));
 }
-
-// ---------------------------------------------------------------------------
-// Browser file helpers
-// ---------------------------------------------------------------------------
 
 export function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -126,7 +117,6 @@ export function readBlobAsDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-/** Reads a blob as raw base64 without the `data:` prefix. */
 export async function readBlobAsBase64(blob: Blob): Promise<string> {
   const dataUrl = await readBlobAsDataUrl(blob);
   const comma = dataUrl.indexOf(",");
@@ -153,24 +143,17 @@ export function imageDataUrl(mimeType: string, dataBase64: string): string {
   return `data:${mimeType};base64,${dataBase64}`;
 }
 
-// ---------------------------------------------------------------------------
-// Image layers
-// ---------------------------------------------------------------------------
-
 export interface ImageLayerOptions {
   assetId: string;
   name?: string | null;
-  /** Frame-local position. */
   x: number;
   y: number;
   width: number;
   height: number;
-  /** `contain` (default) or `cover` object-fit. */
   fit?: "contain" | "cover" | "fill";
   createId: () => string;
 }
 
-/** Builds a layer tree with a single positioned `<img>` layer. */
 export function buildImageLayerTree(options: ImageLayerOptions): {
   tree: DesignLayerTree;
   rootIds: string[];
@@ -205,11 +188,6 @@ export function buildImageLayerTree(options: ImageLayerOptions): {
   return { tree: { roots: [id], nodes: [node] }, rootIds: [id] };
 }
 
-// ---------------------------------------------------------------------------
-// Fonts
-// ---------------------------------------------------------------------------
-
-/** Fallback catalog mirroring `canvas_font_catalog` in Rust. */
 export const DEFAULT_FONT_CATALOG: readonly CanvasFontCatalogEntry[] = [
   { family: "Geist", category: "sans-serif", weights: [400, 500, 600, 700], styles: ["normal", "italic"], bundled: true },
   { family: "System UI", category: "sans-serif", weights: [400, 500, 600, 700], styles: ["normal", "italic"], bundled: true },
@@ -234,7 +212,6 @@ const FONT_STACKS: Record<string, string> = {
   "DM Sans": "'DM Sans', system-ui, sans-serif",
 };
 
-/** CSS `font-family` value for a catalog family or custom font family. */
 export function fontStackFor(family: string): string {
   const trimmed = family.trim();
   if (!trimmed) return "system-ui, sans-serif";
@@ -243,14 +220,12 @@ export function fontStackFor(family: string): string {
   return `"${escaped}", sans-serif`;
 }
 
-/** Extracts the primary family name from a CSS `font-family` list. */
 export function primaryFontFamily(value: string | null | undefined): string {
   if (!value) return "";
   const first = value.split(",")[0]?.trim() ?? "";
   return first.replace(/^["']|["']$/g, "");
 }
 
-/** Merges catalog entries from Rust with any fonts uploaded to the work. */
 export function mergeFontCatalog(
   catalog: readonly CanvasFontCatalogEntry[],
   work: Pick<CanvasWork, "assets">,
@@ -274,7 +249,6 @@ export function mergeFontCatalog(
   return merged;
 }
 
-/** Lowercased families that have a local WOFF2 font asset in the work. */
 export function importedFontFamilies(
   work: Pick<CanvasWork, "assets">,
 ): Set<string> {
@@ -286,11 +260,6 @@ export function importedFontFamilies(
   return families;
 }
 
-/**
- * Whether a catalog family can be used offline. Bundled families and custom
- * entries are ready; non-bundled catalog families require a local WOFF2
- * import in the work (fonts are never downloaded from the network).
- */
 export function isFontFamilyAvailable(
   entry: Pick<CanvasFontCatalogEntry, "family" | "bundled" | "category">,
   importedFamilies: ReadonlySet<string>,
@@ -327,14 +296,12 @@ const WEIGHT_WORDS: Record<string, number> = {
   heavy: 900,
 };
 
-/** Guesses family, weight and style from a font file name. */
 export function guessFontMetaFromFileName(name: string): FontFileMeta {
   const base = name
     .replace(/\.[A-Za-z0-9]+$/, "")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .trim();
   const rawTokens = base.split(/[\s_-]+/).filter(Boolean);
-  // Merge compound weight words that were split ("Semi Bold" → "SemiBold").
   const tokens: string[] = [];
   for (let index = 0; index < rawTokens.length; index += 1) {
     const current = rawTokens[index];
@@ -418,11 +385,6 @@ export function fontFaceCss(rules: readonly FontFaceRuleInput[]): string {
     .join("\n");
 }
 
-/**
- * Builds `@font-face` rules for every uploaded font asset in the work.
- * `urlForAsset` maps an asset id to a loadable URL (the app uses
- * `vibegridcanvas://<id>` via `canvasAssetUrl`).
- */
 export function workFontFaceCss(
   work: Pick<CanvasWork, "assets">,
   urlForAsset: (assetId: string) => string,
@@ -437,7 +399,6 @@ export function workFontFaceCss(
 
 const FONT_STYLE_ID = "vibegrid-canvas-fonts";
 
-/** Installs or updates the document-level `@font-face` sheet (browser only). */
 export function ensureDocumentFontFaces(css: string): void {
   if (typeof document === "undefined") return;
   let style = document.getElementById(FONT_STYLE_ID) as HTMLStyleElement | null;

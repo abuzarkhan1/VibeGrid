@@ -12,12 +12,10 @@ import {
 export type ProjectRelocation = {
   from: string;
   to: string;
-  /** False when the chosen folder already is the project's folder. */
   moved: boolean;
   sessionsRebased: number;
 };
 
-/** The project was relocated or removed while the dialog was open. */
 export class ProjectRelocationConflictError extends Error {
   constructor(path: string) {
     super(
@@ -34,15 +32,6 @@ export class ProjectRelocationTargetError extends Error {
   }
 }
 
-/**
- * Point a project at its folder's new home.
- *
- * Only chats that ran directly in the old root move; worktrees and their
- * chats keep their own folders. The folder is never renamed, copied, or
- * deleted. Stored paths are rewritten after the host rebase, so a storage
- * failure leaves the old project row in place and the relocation can simply
- * be run again.
- */
 export async function relocateProject(
   from: string,
   to: string,

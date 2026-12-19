@@ -31,7 +31,6 @@ type Props = {
   onChange: (value: string) => void;
 };
 
-/** Automation instructions field with the composer's slash-skill behavior. */
 export function SkillPromptField({ value, harness, cwd, onChange }: Props) {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const slashAnchorRef = useRef<HTMLSpanElement>(null);

@@ -1,8 +1,6 @@
 import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The Cloudflare tunnel token is host-private: it is written here, passed to
- * cloudflared through its environment, and never returned or logged. */
 export type TunnelConfig = { hostname: string; token: string; binary?: string };
 
 const CONFIG_FILE = "tunnel.json";
@@ -80,7 +78,6 @@ export function clearTunnelConfig(directory: string): void {
   rmSync(join(directory, CONFIG_FILE), { force: true });
 }
 
-/** What a desktop and status output may see: never the token. */
 export function publicTunnel(config: TunnelConfig): { hostname: string } {
   return { hostname: config.hostname };
 }

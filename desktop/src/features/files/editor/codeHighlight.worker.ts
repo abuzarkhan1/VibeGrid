@@ -16,8 +16,8 @@ self.onmessage = async ({
       const cached = engine.highlight(data.options, resolve);
       if (cached) resolve(cached);
     });
-    // GrammarState contains methods and belongs to the worker's checkpoint.
-    // Only presentation tokens cross the structured-clone boundary.
+    // EXTERNAL(Web Workers): Shiki's `GrammarState` includes methods, which fail the Web Worker
+    // structured-clone boundary in `postMessage` unless stripped before sending.
     const { grammarState: _state, ...presentation } = result;
     self.postMessage({ id: data.id, result: presentation });
   } catch (error) {

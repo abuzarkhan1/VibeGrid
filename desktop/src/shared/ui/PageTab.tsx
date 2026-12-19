@@ -1,8 +1,3 @@
-/**
- * Plate tab seated on a `bg-surface p-[3px]` track, shared by pages that split
- * their content into stacked panels. The parent owns the `role="tablist"` row;
- * each tab points at the panel it controls.
- */
 export function PageTab({
   id,
   controls,

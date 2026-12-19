@@ -15,7 +15,6 @@ import {
 } from "../../providers/model/rateLimitsCache";
 import { loadShowRemainingUsage } from "../../settings/model/displayPrefs";
 
-/** The footer's presentation, without credentials or provider-specific payloads. */
 export function mobileUsageSnapshot(
   limits: ProviderRateLimits,
   now: number,
@@ -52,7 +51,6 @@ export function mobileUsageSnapshot(
   };
 }
 
-/** Uses the same cache as the desktop footer; only an explicit refresh probes again. */
 export async function mobileAccountUsage(provider: unknown, refresh = false) {
   if (provider !== "claude" && provider !== "codex")
     throw new Error(

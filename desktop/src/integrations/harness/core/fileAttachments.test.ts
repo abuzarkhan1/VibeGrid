@@ -86,7 +86,6 @@ describe("native file attachment formats", () => {
       { type: "text", text: "look" },
       { type: "text", text: folderText },
     ]);
-    // OpenCode joins the prompt and the path into one text part.
     expect(toOpenCodePromptParts("look", [folder])).toEqual([
       { type: "text", text: folderText },
     ]);
@@ -152,7 +151,6 @@ describe("attachment-only turns", () => {
       type: "text",
       text: ATTACHMENT_ONLY_PROMPT,
     });
-    // OpenCode joins the stand-in and the path into one text part.
     expect(toOpenCodePromptParts("", [document])[0]).toEqual({
       type: "text",
       text: expect.stringContaining(ATTACHMENT_ONLY_PROMPT),
@@ -171,7 +169,6 @@ describe("attachment-only turns", () => {
       type: "text",
       text: "Review",
     });
-    // No attachment means no stand-in, so a bare turn stays bare.
     expect(promptBlocks("")).toEqual([]);
     expect(promptBlocks("   ")).toEqual([]);
     expect(claudeContent("", [])).toEqual([]);

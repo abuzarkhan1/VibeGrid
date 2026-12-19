@@ -1,5 +1,3 @@
-//! Bounded, expiring provider processes. Each parked process belongs to one
-//! conversation, account, directory and launch configuration.
 use super::*;
 use std::sync::{atomic::AtomicUsize, OnceLock};
 type WriteRequest = (Vec<u8>, mpsc::Sender<std::io::Result<()>>);
@@ -63,8 +61,6 @@ impl Wire {
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
         let mut stdin = child.stdin.take().unwrap();
-        // Tauri's JSON-RPC transport has a 15s write deadline. A wedged child
-        // must not leave a worker stuck forever in a full stdin pipe.
         let (writes, requests) = mpsc::channel::<WriteRequest>();
         let writer = thread::spawn(move || {
             while let Ok((bytes, reply)) = requests.recv() {
@@ -81,8 +77,6 @@ impl Wire {
             let mut reader = BufReader::new(stdout);
             loop {
                 let mut bytes = Vec::new();
-                // Match the Tauri transport: history and tool snapshots can be
-                // large, so read each complete JSON line without a size cap.
                 match reader.read_until(b'\n', &mut bytes) {
                     Ok(0) => break,
                     Ok(_) => {
@@ -135,7 +129,6 @@ impl Drop for Wire {
         if let Some(writer) = self.writer.take() {
             let _ = writer.join();
         }
-        // Disconnect before joining so a bounded stdout sender cannot deadlock.
         let (_, empty) = mpsc::channel();
         drop(std::mem::replace(&mut self.rx, empty));
         if let Some(t) = self.reader.take() {
@@ -158,7 +151,6 @@ fn selected_sessions() -> &'static Mutex<std::collections::HashSet<i64>> {
     static SELECTED: OnceLock<Mutex<std::collections::HashSet<i64>>> = OnceLock::new();
     SELECTED.get_or_init(Default::default)
 }
-/// Snapshot the conversations currently shown, including split panes.
 pub fn keep(ids: Vec<i64>) {
     let next = ids.into_iter().collect();
     let mut selected = selected_sessions()
@@ -169,7 +161,6 @@ pub fn keep(ids: Vec<i64>) {
     }
     *selected = next;
     drop(selected);
-    // Selection runs on the UI thread; child reaping belongs to a worker.
     thread::spawn(enforce_idle_limit);
 }
 fn idle_pool() -> &'static Mutex<Vec<Parked>> {
@@ -202,8 +193,6 @@ pub fn configure(limit: usize) {
     thread::spawn(enforce_idle_limit);
 }
 
-/// The desktop registry applies one idle-child budget across every provider.
-/// Serialize eviction decisions, but never hold either pool while reaping.
 pub(super) fn enforce_idle_limit() {
     static EVICT: OnceLock<Mutex<()>> = OnceLock::new();
     let _evict = EVICT.get_or_init(Default::default).lock().unwrap();
@@ -333,9 +322,6 @@ pub(super) fn put(wire: Wire, mut protocol: Protocol) {
     });
 }
 
-/// Stop settles after the provider interrupt is written/acknowledged. Keep the
-/// old pipe muted until its terminal frame before making it reusable; otherwise
-/// that frame could complete a new user prompt on the same process.
 pub(super) fn settle_cancelled(mut wire: Wire, mut protocol: Protocol) {
     if LIMIT.load(Ordering::Relaxed) == 0
         || (protocol.request.kind == Kind::Codex && protocol.active_turn.is_none())
@@ -350,8 +336,6 @@ pub(super) fn settle_cancelled(mut wire: Wire, mut protocol: Protocol) {
     thread::spawn(move || {
         let settle = move || {
             let started = Instant::now();
-            // This is the existing idle-child retention period after Stop,
-            // not a deadline on an active provider conversation.
             while started.elapsed() < Duration::from_secs(180)
                 && LIMIT.load(Ordering::Relaxed) > 0
                 && epochs()
@@ -383,7 +367,6 @@ pub(super) fn settle_cancelled(mut wire: Wire, mut protocol: Protocol) {
                             });
                         let claude_terminal = kind == Kind::Claude && value["type"] == "result";
                         if codex_terminal || claude_terminal {
-                            // Discard already-buffered trailing frames too.
                             while wire.rx.try_recv().is_ok() {}
                             protocol.done = true;
                             park_cancelled(wire, protocol, &binding, epoch);
@@ -397,8 +380,6 @@ pub(super) fn settle_cancelled(mut wire: Wire, mut protocol: Protocol) {
                         {
                             continue;
                         }
-                        // A stopped tool may still ask for input while it
-                        // unwinds. Resolve it without resurfacing a UI card.
                         if let Ok(events) = protocol.frame(value, &mut wire.stdin) {
                             for event in events {
                                 let id = match event {
@@ -451,8 +432,6 @@ pub(super) fn settle_cancelled(mut wire: Wire, mut protocol: Protocol) {
 }
 
 fn park_cancelled(wire: Wire, protocol: Protocol, binding: &Binding, epoch: u64) {
-    // Hold the invalidation lock through insertion: a cold replacement or a
-    // forgotten binding must not race an old retirement back into the pool.
     let epochs = epochs().lock().unwrap();
     if epochs.get(binding).copied().unwrap_or_default() == epoch {
         put(wire, protocol);
@@ -497,9 +476,6 @@ pub(super) fn forget_session(kind: Kind, session: &str, account: &str, cwd: &Pat
     }
 }
 
-/// A rewind changes provider context independently of the next launch options.
-/// Evict every warm configuration for that binding, including an older model
-/// or permission mode which the exact launch-key lookup would miss.
 pub(super) fn discard_session(request: &Request) {
     *epochs()
         .lock()
@@ -553,8 +529,6 @@ mod tests {
     fn reuses_only_the_same_conversation_and_launch_configuration() {
         const CHILD: &str = "VIBEGRID_PARKED_REUSE_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            // The idle limit and pool are process-wide. Other provider tests
-            // must not park competing children while this test checks reuse.
             let output = Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",

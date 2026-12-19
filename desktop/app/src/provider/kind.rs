@@ -1,4 +1,3 @@
-//! Provider identity is shared by discovery, persistence, pickers and transports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Codex,
@@ -105,7 +104,6 @@ impl Kind {
     pub fn subscription_usage(self) -> bool {
         matches!(self, Self::Codex | Self::Claude)
     }
-    /// The name shown when the binary is missing, matching the React harness map.
     fn install_name(self) -> &'static str {
         match self {
             Self::Codex => "Codex CLI",
@@ -124,7 +122,6 @@ impl Kind {
             Self::Minimax => "MiniMax Code CLI",
         }
     }
-    /// The install command React shows in its hint, when it has one.
     fn install_command(self) -> Option<&'static str> {
         match self {
             Self::Grok => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
@@ -150,8 +147,6 @@ impl Kind {
             | Self::Minimax => None,
         }
     }
-    /// The same "not found" copy React uses. React only checks that a binary
-    /// exists, so the hint never mentions signing in.
     pub fn unavailable_hint(self) -> String {
         let name = self.install_name();
         match self.install_command() {

@@ -33,10 +33,6 @@ import {
   type HarnessUpdate,
 } from "../model/harnessUpdates";
 
-/**
- * Shared by every mount in this window: a StrictMode remount must reuse the
- * first run, since the launch claim it made cannot be taken twice.
- */
 let launchCheck: Promise<HarnessUpdate[]> | null = null;
 
 function checkForHarnessUpdates(): Promise<HarnessUpdate[]> {
@@ -65,11 +61,9 @@ type RowState =
   | { status: "updated"; version: string }
   | { status: "failed"; error: string };
 
-/**
- * Some updaters exit cleanly without installing anything, so success is the
- * version the CLI reports afterwards, not the exit code. Its models are
- * reloaded before the row says so, so the picker is current by then.
- */
+// EXTERNAL(Provider CLIs): Some CLI self-updaters exit with status 0 without installing
+// anything, so update success must be verified from the post-run CLI version rather than the
+// exit code.
 async function runUpdate(update: HarnessUpdate): Promise<RowState> {
   try {
     await updateHarnessCli(update.harness);
@@ -92,7 +86,6 @@ async function runUpdate(update: HarnessUpdate): Promise<RowState> {
   }
 }
 
-/** Checked once per app launch, in whichever window asks first. */
 export function HarnessUpdateNotice({
   topOffset = 12,
   onHeightChange,
@@ -104,8 +97,6 @@ export function HarnessUpdateNotice({
   const [updates, setUpdates] = useState<HarnessUpdate[]>([]);
   const [rows, setRows] = useState<Partial<Record<HarnessId, RowState>>>({});
 
-  // Mounted in every window, so the window that ran the update tells the
-  // others to pick up the new CLI's models too.
   useEffect(() => {
     const unlisten = onHarnessUpdated((harness) => {
       void refreshHarnessCatalogs([harness], { force: true });
@@ -165,7 +156,6 @@ export function HarnessUpdateNotice({
     }
   };
   const dismiss = () => {
-    // Only for this run: the next launch checks and offers again.
     launchCheck = Promise.resolve([]);
     setUpdates([]);
   };

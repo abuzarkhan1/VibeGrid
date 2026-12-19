@@ -23,8 +23,6 @@ impl Store {
             if let Some(raw) = self.shared_setting("provider-account-overrides")? {
                 desktop.apply_desktop_overrides(parse::<DesktopOverrides>(&raw)?);
             }
-            // The desktop registry is authoritative. Old profile folders can
-            // survive removing an account and must not recreate it in the UI.
             return Ok(desktop);
         }
 

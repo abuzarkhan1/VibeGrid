@@ -41,11 +41,6 @@ const BUTTON =
   "grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content disabled:opacity-30";
 const SURFACE =
   "sidebar-surface flex h-full min-h-0 overflow-hidden rounded-2xl font-sans text-content";
-/**
- * Inset from the window by its gap, so its corners follow the window's. The
- * card's spread shadow shades everything around it: the rail and the gaps,
- * never the chat.
- */
 const CARD =
   "body-surface relative my-1.5 mr-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg shadow-[0_0_0_100vmax_rgb(0_0_0/0.28)] [html.theme-light_&]:shadow-[0_0_0_100vmax_rgb(0_0_0/0.05)]";
 
@@ -102,8 +97,8 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
   }, [onShown]);
 
   useEffect(() => {
-    // Present only after the loading screen has mounted. A hidden WKWebView
-    // can suspend animation frames, so this must not wait on rAF to open.
+    // EXTERNAL(WKWebView): Hidden WKWebView instances can suspend requestAnimationFrame
+    // callbacks, so window presentation must not wait on rAF after mounting.
     let disposed = false;
     void invoke("vibe_chat_ready").catch((reason) => {
       if (!disposed) setError(String(reason));
@@ -148,8 +143,6 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
   const failure = error ?? view.error;
   const loading = !mono || !view.session;
 
-  // The rail and header stay mounted while switching; only the conversation
-  // waits for its Mono, so moving between them never redraws the window.
   return (
     <div
       data-floating-mono
@@ -270,10 +263,6 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
   );
 }
 
-/**
- * Every Mono beside the conversation, so one floating frame can move between
- * them. Picking another shows its chat in this one's place.
- */
 function MonoRail({
   monos,
   currentId,
@@ -291,9 +280,6 @@ function MonoRail({
       aria-label="Vibes"
       data-floating-mono-rail
       data-tauri-drag-region
-      // 17px puts the first row marker's center level with the header's: the
-      // card's 6px inset, the header's 12px padding, and half of its 30px
-      // name row, less half this 32px button.
       className="relative z-10 flex w-14 shrink-0 flex-col items-center gap-1.5 overflow-y-auto pt-[17px] pb-3 [scrollbar-width:none]"
     >
       {monos.map((mono) => {
@@ -469,8 +455,6 @@ function FloatingConversation({
               text,
               attachments: floatingVibeAttachments(attachments),
             });
-            // Only bytes/paths cross into the owner; its renderer never owns
-            // these composer preview URLs.
             if (accepted) attachments.forEach(revokeAttachment);
             return accepted;
           }}
@@ -482,11 +466,6 @@ function FloatingConversation({
 
 const SHEET_MS = 280;
 
-/**
- * A document read in place: a sheet that rises over the conversation, since a
- * side panel would crowd this small window. The main app still has the full
- * reader, one click away.
- */
 function ArtifactSheet({
   id,
   action,
@@ -506,7 +485,6 @@ function ArtifactSheet({
     closing.current = setTimeout(onClose, SHEET_MS);
   }, [onClose]);
   useEffect(() => {
-    // Mount below the frame, then rise, so the transition has a start.
     const frame = requestAnimationFrame(() => setOpen(true));
     return () => {
       cancelAnimationFrame(frame);
@@ -520,7 +498,6 @@ function ArtifactSheet({
       event.stopPropagation();
       close();
     };
-    // Capture, so Escape closes the sheet before it can stop a reply.
     window.addEventListener("keydown", escape, true);
     return () => window.removeEventListener("keydown", escape, true);
   }, [close]);

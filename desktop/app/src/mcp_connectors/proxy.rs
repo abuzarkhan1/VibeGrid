@@ -1,8 +1,3 @@
-//! One MCP Streamable HTTP exchange: send the sidecar's JSON-RPC body upstream
-//! and return a plain JSON answer. Requests carry the connector's OAuth token;
-//! a 401 triggers exactly one refresh (single-flight per connector) and one
-//! retry. Transport failures resolve to typed errors, never panics.
-
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Arc, Mutex};
@@ -14,7 +9,6 @@ use super::oauth::{self, TokenResponse};
 use super::rpc::{self, SseCollector};
 use super::tokens::{TokenBundle, TokenStore};
 
-/// The reference proxy's deadline; a long tool call still fits.
 pub const PROXY_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
@@ -38,8 +32,6 @@ impl ProxyMethod {
     }
 }
 
-/// Everything the sidecar asks for; `access_token` is filled in by the layer
-/// that holds the token bundle, never by the provider.
 #[derive(Debug, Clone)]
 pub struct ProxyRequest {
     pub url: String,
@@ -61,9 +53,7 @@ pub enum ProxyBody {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProxyResult {
     pub status: u16,
-    /// Upstream `Mcp-Session-Id`, passed back so the client keeps its session.
     pub session_id: Option<String>,
-    /// Response headers; discovery reads `WWW-Authenticate` from a 401 here.
     pub headers: Vec<(String, String)>,
     pub body: ProxyBody,
 }
@@ -79,7 +69,6 @@ pub enum ProxyError {
 }
 
 impl ProxyError {
-    /// The copy the model reads in the tool error.
     pub fn message(self, display_name: &str) -> String {
         match self {
             ProxyError::Unreachable => format!("VibeGrid could not reach {display_name}."),
@@ -95,8 +84,6 @@ impl ProxyError {
     }
 }
 
-/// What a transport is asked to send. Headers are ordered pairs so tests can
-/// assert the exact wire shape.
 pub struct OutgoingRequest {
     pub url: String,
     pub method: ProxyMethod,
@@ -187,8 +174,6 @@ fn send_request(
     })
 }
 
-/// Sends the exchange upstream. SSE answers collapse to their JSON-RPC
-/// responses and stop being read once every expected answer arrived.
 pub fn exchange(
     transport: &dyn HttpTransport,
     request: &ProxyRequest,
@@ -298,9 +283,6 @@ pub fn exchange(
     })
 }
 
-/// Exchanges the refresh token at the bundle's token endpoint. The rotated
-/// refresh token replaces the old one; an omitted `expires_in` clears the
-/// expiry instead of inventing one.
 pub fn refresh_tokens(
     transport: &dyn HttpTransport,
     bundle: &TokenBundle,
@@ -360,7 +342,6 @@ pub fn refresh_tokens(
     })
 }
 
-/// One admission gate per connector, so concurrent 401s share one refresh.
 #[derive(Default)]
 pub struct RefreshGate {
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
@@ -382,7 +363,6 @@ impl RefreshGate {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForwardError {
-    /// The sign-in can no longer be refreshed; the user must reconnect.
     ReauthRequired,
     Transport(ProxyError),
 }
@@ -390,12 +370,9 @@ pub enum ForwardError {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ForwardOutcome {
     pub result: ProxyResult,
-    /// True when this call rotated and persisted the token bundle.
     pub refreshed: bool,
 }
 
-/// Sends one exchange with the stored token; on a 401 refreshes once
-/// (single-flight per connector) and retries once.
 pub fn forward_with_refresh(
     gate: &RefreshGate,
     connector: &str,
@@ -419,7 +396,6 @@ pub fn forward_with_refresh(
 
     let gate = gate.entry(connector);
     let _guard = gate.lock().unwrap_or_else(|poison| poison.into_inner());
-    // Another call may have refreshed while this one waited for the gate.
     let current = store
         .load(connector)
         .map_err(|_| ForwardError::ReauthRequired)?
@@ -442,8 +418,6 @@ pub fn forward_with_refresh(
     })
 }
 
-/// Opens a long-lived upstream response, refreshing once on a 401 without
-/// consuming its event stream.
 pub fn open_with_refresh(
     gate: &RefreshGate,
     connector: &str,
@@ -483,7 +457,6 @@ pub fn open_with_refresh(
     send_request(transport, &request).map_err(ForwardError::Transport)
 }
 
-/// The real transport: `ureq` with the reference deadlines and no redirects.
 pub struct UreqTransport {
     agent: ureq::Agent,
 }
@@ -493,7 +466,6 @@ impl UreqTransport {
         Self::with_timeout(PROXY_TIMEOUT)
     }
 
-    /// A shorter deadline for discovery, where a slow answer is a failure.
     pub fn with_timeout(timeout: Duration) -> Self {
         Self {
             agent: ureq::AgentBuilder::new()

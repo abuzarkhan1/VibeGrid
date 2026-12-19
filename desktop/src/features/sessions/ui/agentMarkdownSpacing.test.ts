@@ -6,25 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AgentMarkdown } from "./AgentMarkdown";
 
-/**
- * https://github.com/hardbeat920/vibegrid/issues/218 - a reply with several
- * "\n\n"-separated sections rendered as one dense block.
- *
- * AgentMarkdown passes dir="auto", so every block sits in its own
- * `<div dir="..." class="agent-markdown-block">`. Those wrappers carry no margin
- * (Streamdown's `space-y-4` on the root is cancelled for them), so the gap has
- * to come from the block inside. Headings, blockquotes and rules were fine
- * because their margin sits on the element itself; paragraphs and lists carry
- * none, so consecutive ones sat flush.
- *
- * The same wrapper is why a `.agent-markdown p:last-child` reset is useless
- * here: every paragraph is the only child of its wrapper, so such a rule
- * matches all of them and cancels the spacing again. This test renders the
- * real Streamdown output and checks the shipped selectors against it, so a
- * rule that matches nothing, or matches every paragraph, fails.
- */
-
-// happy-dom rewrites import.meta.url, so resolve from the vitest root instead.
+// EXTERNAL(happy-dom): happy-dom rewrites import.meta.url, so paths in tests must be resolved
+// from the Vitest root instead.
 const CSS_PATH = resolve(process.cwd(), "src/styles/index.css");
 
 const SAMPLE = "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.";
@@ -49,7 +32,6 @@ function cssRules(): Rule[] {
 
 type Side = "top" | "bottom";
 
-/** The margin index.css ends up declaring on one side of `el`, or null. */
 function declaredMargin(el: Element, side: Side): string | null {
   const longhand = side === "top" ? "margin-top" : "margin-bottom";
   const logical = side === "top" ? "margin-block-start" : "margin-block-end";
@@ -113,8 +95,8 @@ describe("agent-markdown paragraph spacing", () => {
     expect(paragraphs).toHaveLength(3);
     for (const paragraph of paragraphs) {
       const wrapper = paragraph.parentElement!;
-      // #496: a display:contents wrapper lets WebKit's triple-click run past
-      // the block to the end of the reply.
+      // EXTERNAL(WebKit): A display: contents wrapper causes WebKit's triple-click selection to
+      // run past the block to the end of the reply.
       expect(wrapper.getAttribute("style") ?? "").not.toContain("contents");
       expect(wrapper.getAttribute("dir")).toBe("ltr");
       expect(wrapper.className).toBe("agent-markdown-block");

@@ -28,7 +28,6 @@ describe("browser overlay signal", () => {
     const first = holdBrowserOverlay();
     const second = holdBrowserOverlay();
     first();
-    // The page must not reappear under the still-open second overlay.
     expect(browserOverlayOpen()).toBe(true);
     second();
     expect(browserOverlayOpen()).toBe(false);
@@ -39,7 +38,6 @@ describe("browser overlay signal", () => {
     release();
     release();
     expect(browserOverlayOpen()).toBe(false);
-    // A stray double release must not push the counter negative either.
     const another = holdBrowserOverlay();
     expect(browserOverlayOpen()).toBe(true);
     another();

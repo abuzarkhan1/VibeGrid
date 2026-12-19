@@ -1,5 +1,3 @@
-// Editable zoom percentage field for the Design Canvas toolbar.
-
 import { useEffect, useState } from "react";
 import { clampZoom } from "../../model/canvasCamera";
 

@@ -24,7 +24,6 @@ const MODES = [
   { value: "day" as const, label: "Day" },
   { value: "hour" as const, label: "Hour" },
 ];
-/** The calendar answers "when did I spend tokens", so the metric is fixed. */
 const METRIC: HeatmapMetric = "total";
 const MONTHS = [
   "Jan",

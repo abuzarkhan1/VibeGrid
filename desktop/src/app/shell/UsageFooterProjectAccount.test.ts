@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-// Keep this as .ts because the project test glob intentionally excludes .test.tsx.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,7 +88,6 @@ function button(label: string): HTMLButtonElement {
   return result!;
 }
 
-/** The footer as App renders it for the focused session. */
 async function renderFooter(
   session: Session,
   onSelectAccount: (provider: string, accountId: string) => void = () => {},
@@ -120,8 +118,6 @@ describe("UsageFooter account per project", () => {
   it("keeps another project on its own account after a blank session moves there", async () => {
     let session = newSession("claude", PROJECT_A, "claude:opus-5");
 
-    // Project A: the user picks Work. App stamps the blank session
-    // (onSelectProviderAccount) and the footer saves the project selection.
     await renderFooter(session, (_provider, accountId) => {
       session = { ...session, providerAccountId: accountId };
     });
@@ -132,7 +128,6 @@ describe("UsageFooter account per project", () => {
     );
     expect(session.providerAccountId).toBe(WORK_ACCOUNT_ID);
 
-    // The user opens project B. App reuses the blank session (onCwdChange).
     session = retargetSessionToProject(session, PROJECT_B);
     expect(selectedProviderAccountId("claude", PROJECT_B)).toBe(
       DEFAULT_PROVIDER_ACCOUNT_ID,

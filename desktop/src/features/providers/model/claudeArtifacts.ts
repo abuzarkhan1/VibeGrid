@@ -2,11 +2,9 @@ import { readFlag, writeFlag } from "../../settings/model/storageFlags";
 
 const CLAUDE_ARTIFACTS_KEY = "vibegrid.claudeArtifacts";
 
-/**
- * Claude Code publishes /design and /slides artifacts to claude.ai. The CLI
- * hides those commands unless CLAUDE_CODE_ARTIFACT=1, which its process reads
- * at launch, so a change applies to sessions started afterwards.
- */
+// EXTERNAL(Claude CLI): Claude Code hides /design and /slides commands unless
+// CLAUDE_CODE_ARTIFACT=1 is set in its environment at launch, so setting changes apply only to
+// newly started sessions.
 export const CLAUDE_ARTIFACTS_DEFAULT = false;
 
 export function loadClaudeArtifacts(): boolean {
@@ -17,10 +15,6 @@ export function saveClaudeArtifacts(value: boolean) {
   writeFlag(CLAUDE_ARTIFACTS_KEY, value);
 }
 
-/**
- * The hint under a Claude composer whose draft leads with an artifacts
- * command while the opt-in is off; null on every other draft.
- */
 export function claudeArtifactsHint(
   draft: string,
   enabled: boolean,

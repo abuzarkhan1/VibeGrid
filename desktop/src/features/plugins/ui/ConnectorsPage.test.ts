@@ -104,7 +104,6 @@ it("lists presets under their category shelves with a brand mark", async () => {
   expect(container.textContent).toContain("Supabase tools for the model.");
   const colorMark = container.querySelector('[data-connector-glyph="supabase"]');
   expect(colorMark?.tagName).toBe("IMG");
-  // Near-black marks follow the text color instead of vanishing on a dark tile.
   const monoMark = container.querySelector<HTMLElement>(
     '[data-connector-glyph="vercel"]',
   );
@@ -129,7 +128,6 @@ it("connects a preset from its shelf into your connectors", async () => {
   });
   await render();
 
-  // The shelf action names its effect instead of showing a bare icon.
   expect(button("Connect Supabase").textContent?.trim()).toBe("Connect");
   await act(async () => button("Connect Supabase").click());
 

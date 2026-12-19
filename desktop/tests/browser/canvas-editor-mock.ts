@@ -1,7 +1,3 @@
-// Mock Tauri backend for the Design Canvas editor browser fixtures. It keeps
-// one work in memory and applies the same edits the Rust store would, so
-// tests can assert both the UI and the resulting work state.
-
 import { applyCommentOperationOptimistic } from "../../src/features/canvas/model/canvasComments";
 import { applyPageOperationOptimistic } from "../../src/features/canvas/model/canvasPages";
 import { DEFAULT_FONT_CATALOG } from "../../src/features/canvas/model/canvasAssets";
@@ -40,7 +36,6 @@ export interface CanvasMockWindow {
   __canvasWork?: CanvasWork;
   __canvasCommits?: number;
   __canvasPwned?: boolean;
-  /** Replaces the stored work verbatim (no timestamp bump) for live-update fixtures. */
   __canvasSetWork?: (work: CanvasWork) => void;
 }
 

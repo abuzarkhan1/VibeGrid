@@ -208,7 +208,6 @@ describe("Devin live ACP sequence", () => {
     await supervised;
     expect(children.askEdits).toEqual([true]);
 
-    // Same mode: the child is reused.
     sent.length = 0;
     const again = sendDevinTurn({
       sessionId: "devin-thread",
@@ -222,7 +221,6 @@ describe("Devin live ACP sequence", () => {
     await again;
     expect(children.spawned).toBe(1);
 
-    // Leaving Supervised drops the rule and resumes the same conversation.
     sent.length = 0;
     const auto = sendDevinTurn({
       sessionId: "devin-thread",
@@ -340,7 +338,6 @@ describe("Devin live ACP sequence", () => {
     });
     await startSession();
     await answer("session/set_config_option", { configOptions: CONFIG });
-    // GLM-5.2 offers none/high/max: minimal becomes none, not a failed turn.
     expect(request("session/set_config_option")!.params).toEqual({
       sessionId: "devin-1",
       configId: "thought_level",
@@ -380,7 +377,6 @@ describe("Devin live ACP sequence", () => {
       onEvent: () => {},
     });
     await startSession();
-    // Switching to SWE-2 swaps the thought levels to medium/high/max.
     const swe2 = CONFIG.map((option) =>
       option.id === "model"
         ? { ...option, currentValue: "swe-2-medium" }
@@ -401,7 +397,6 @@ describe("Devin live ACP sequence", () => {
     await answer("session/set_mode", {});
     await answer("session/prompt", { stopReason: "end_turn" });
     await turn;
-    // "none" maps to medium, which is already current: nothing more is sent.
     expect(parse().filter((m) => m.method === "session/set_config_option")).toHaveLength(1);
   });
 
@@ -457,7 +452,6 @@ describe("Devin live ACP sequence", () => {
       onEvent: (event) => events.push(event),
     });
     await startSession();
-    // No CLI login: Devin's own browser method is requested without a key.
     expect(request("authenticate")!.params).toEqual({ methodId: "devin-browser" });
     await answer("session/set_mode", {});
     expect(request("session/set_mode")!.params.modeId).toBe("accept-edits");
@@ -671,7 +665,6 @@ describe("Devin live ACP sequence", () => {
     });
     await waitFor(() => !!request("initialize"), "initialize");
     await stopDevinSession("devin-thread");
-    // The pending initialize is failed at once instead of waiting it out.
     await turn;
     expect(children.killed).toBeGreaterThan(0);
     expect(request("authenticate")).toBeUndefined();
@@ -714,7 +707,6 @@ describe("Devin live ACP sequence", () => {
     await turn;
     expect(events.some((event) => event.type === "session.providerBound")).toBe(false);
 
-    // The deleted binding stays gone: the next turn starts fresh.
     sent.length = 0;
     const next = sendDevinTurn({
       sessionId: "devin-thread",
@@ -756,7 +748,6 @@ describe("Devin live ACP sequence", () => {
     expect(request("session/new")).toBeUndefined();
     expect(events.some((event) => event.type === "session.providerBound")).toBe(false);
 
-    // The next turn retries the same conversation.
     sent.length = 0;
     const retry = sendDevinTurn({
       sessionId: "devin-thread",

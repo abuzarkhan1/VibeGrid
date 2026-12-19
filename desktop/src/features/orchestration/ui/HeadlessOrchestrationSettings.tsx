@@ -1,9 +1,3 @@
-// FILE: features/orchestration/ui/HeadlessOrchestrationSettings.tsx
-// Purpose: Settings panel that creates, lists and revokes scoped headless
-//          orchestration credentials for CI/automation.
-// Layer: Orchestration UI
-// Exports: HeadlessOrchestrationSettings
-
 import { useCallback, useEffect, useState } from "react";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { copyText } from "../../../platform/tauri/clipboard";

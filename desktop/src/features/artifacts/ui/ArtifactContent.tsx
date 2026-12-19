@@ -7,7 +7,6 @@ import {
   type Artifact,
 } from "../artifacts";
 
-/** Load an artifact and follow later saves, for every reader frame. */
 export function useArtifact(id: string) {
   const [artifact, setArtifact] = useState<Artifact | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -46,7 +45,6 @@ export function useArtifact(id: string) {
   return { artifact, loaded, error, setError };
 }
 
-/** Each kind owns its presentation inside the shared reader frame. */
 export function ArtifactContent({
   artifact,
   onOpenFile,

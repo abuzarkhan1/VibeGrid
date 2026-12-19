@@ -30,12 +30,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HOST = ROOT / "build" / "host" / "vibegrid-host.mjs"
 
-
 def free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
-
 
 def main() -> int:
     if not HOST.exists():
@@ -48,14 +46,10 @@ def main() -> int:
     handshake = log.open("w")
     serve = subprocess.Popen(
         ["node", str(HOST), "serve", "--data-dir", str(directory), "--port", str(port)],
-        # Kept, not streamed: a passing run says nothing, and a failing one shows
-        # the host's own account of what it refused.
         stdout=handshake,
         stderr=subprocess.STDOUT,
     )
     try:
-        # Wait for the host to answer before pairing against it. It has no health
-        # route: an unauthenticated /rpc that answers at all is a live host.
         for _ in range(200):
             try:
                 urllib.request.urlopen(
@@ -68,7 +62,6 @@ def main() -> int:
                 )
                 break
             except urllib.error.HTTPError:
-                # 401 is the host saying "I am here, and you are not paired".
                 break
             except Exception:
                 if serve.poll() is not None:
@@ -101,7 +94,6 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             serve.kill()
         shutil.rmtree(directory, ignore_errors=True)
-
 
 if __name__ == "__main__":
     sys.exit(main())

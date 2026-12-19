@@ -1,27 +1,15 @@
 import { Change, diff, type DiffConfig } from "@codemirror/merge";
 
-/** Code units reserved for surrogates; line ids skip over them. */
 const SURROGATE_START = 0xd800;
 const SURROGATE_SIZE = 0x800;
 const MAX_LINE_IDS = 0x10000 - SURROGATE_SIZE;
 
-// Budget for the line-level pass. Each "character" is a whole line here, so
-// this allows thousands of changed lines before the diff turns imprecise.
 const LINE_PASS: DiffConfig = { scanLimit: 5_000, timeout: 200 };
 
-/**
- * Line-granular diff for whole files, shaped as CodeMirror `Change`s so it can
- * back `Chunk.build` through `DiffConfig.override`.
- *
- * CodeMirror's default diff compares characters, so a large file with edits
- * spread through it exceeds `scanLimit` and falls back to one chunk covering
- * most of the file. Diffing lines (the approach git and jsdiff take) keeps the
- * input small: each distinct line becomes one code unit, the encoded strings
- * are diffed, and the result is mapped back to character offsets.
- */
+// EXTERNAL(CodeMirror): CodeMirror's default character-level diff exceeds scanLimit on large
+// files with scattered edits and falls back to one coarse chunk, requiring a line-encoded
+// DiffConfig.override.
 export function lineDiff(a: string, b: string): readonly Change[] {
-  // Keep each line's "\n" so offsets are exact prefix sums and a missing
-  // final newline shows as a change, like git.
   const linesA = splitKeepingNewlines(a);
   const linesB = splitKeepingNewlines(b);
   const ids = new Map<string, number>();
@@ -57,7 +45,6 @@ function splitKeepingNewlines(text: string): string[] {
   return lines;
 }
 
-/** One code unit per line; null when there are too many distinct lines. */
 function encode(lines: readonly string[], ids: Map<string, number>): string | null {
   const units = new Array<number>(lines.length);
   for (let index = 0; index < lines.length; index += 1) {
@@ -70,14 +57,14 @@ function encode(lines: readonly string[], ids: Map<string, number>): string | nu
     units[index] = id < SURROGATE_START ? id : id + SURROGATE_SIZE;
   }
   let out = "";
-  // Chunked to stay under the engine's argument-count limit.
+  // EXTERNAL(JS Runtime): Spreading large arrays into String.fromCharCode(...) hits the
+  // JavaScript engine's call-stack argument limit, so conversion must be chunked.
   for (let index = 0; index < units.length; index += 8192) {
     out += String.fromCharCode(...units.slice(index, index + 8192));
   }
   return out;
 }
 
-/** `result[i]` is the character offset where line `i` starts. */
 function offsets(lines: readonly string[]): number[] {
   const result = new Array<number>(lines.length + 1);
   result[0] = 0;

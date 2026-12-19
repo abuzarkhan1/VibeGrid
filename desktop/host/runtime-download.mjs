@@ -13,8 +13,8 @@ class DownloadError extends Error {
   }
 }
 
-// Use Node's HTTPS client as an independent transport when Windows fetch stalls.
-// The caller's abort signal bounds both the request and its response stream.
+// EXTERNAL(Node.js / Windows): Node.js fetch can stall on Windows, requiring node:https as an
+// independent fallback transport.
 export function fetchViaHttps(url, { signal }, getImpl = get) {
   return new Promise((resolve, reject) => {
     getImpl(url, { signal }, (response) => {
@@ -36,7 +36,6 @@ export function fetchViaHttps(url, { signal }, getImpl = get) {
 async function downloadAttempt(url, fetchImpl, timeoutMs) {
   const controller = new AbortController();
   let phase = "waiting for response headers";
-  // Keep this deadline active until the entire response body has been read.
   const timer = setTimeout(() => {
     controller.abort(
       new DOMException("Runtime download timed out", "TimeoutError"),
@@ -46,7 +45,6 @@ async function downloadAttempt(url, fetchImpl, timeoutMs) {
     const response = await fetchImpl(url, { signal: controller.signal });
     phase = "reading response body";
     if (!response.ok) {
-      // Release the failed response without waiting for its body to download.
       void response.body?.cancel().catch(() => {});
       throw new DownloadError(
         `HTTP ${response.status} ${response.statusText}`.trim(),
@@ -88,7 +86,6 @@ export async function ensureRuntimeArchive(
   }
   if (cached) {
     if (sha256(cached) === checksum) return archive;
-    // A restored CI cache is untrusted until checked against the pinned hash.
     await rm(archive);
     log(`Discarded Node runtime cache with checksum mismatch: ${archive}`);
   }
@@ -121,7 +118,6 @@ export async function ensureRuntimeArchive(
     );
   }
 
-  // Publish only complete, verified archives. Interrupted writes cannot become hits.
   const temporary = `${archive}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, bytes, { flag: "wx" });

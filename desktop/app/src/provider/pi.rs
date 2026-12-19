@@ -1,5 +1,5 @@
-//! Pi/omp's NDJSON RPC. Kept separate from JSON-RPC: acknowledgements are not
-//! turn completion, and retries/compaction can outlive an individual agent_end.
+// EXTERNAL(Pi / OMP CLI): In Pi/OMP's NDJSON RPC, command acknowledgements do not signal turn
+// completion, and retries or compaction can outlive an individual `agent_end` event.
 use super::*;
 
 #[derive(Default)]
@@ -183,7 +183,6 @@ impl Protocol {
                     Vec::new()
                 })
             }
-            // Stats improve the context meter, but cannot fail a completed turn.
             "native-stats" | "native-abort" => self.pi_finish(),
             _ => Err(format!("{}: {error}", self.request.kind.label())),
         }
@@ -265,7 +264,6 @@ impl Protocol {
     }
     fn pi_settle(&mut self, stdin: &mut impl Write) -> Result<(), String> {
         self.pi.finishing = true;
-        // A provider may finish before its prompt acknowledgement arrives.
         self.pi.deadlines.remove("native-prompt");
         self.pi_send(
             "native-stats",
@@ -295,8 +293,6 @@ impl Protocol {
                 None if self.pi.generation == 0 => wire,
                 None => return Ok(events),
             };
-            // A timed-out optional control can answer after the prompt began.
-            // Ignore that stale response rather than submit the prompt twice.
             let tracked = self.pi.deadlines.remove(id).is_some();
             if !tracked && matches!(id, "native-thinking" | "native-fast") {
                 return Ok(events);
@@ -552,7 +548,8 @@ impl Protocol {
                     .tools
                     .entry(id.into())
                     .or_insert_with(|| ToolCall::new(id, v["toolName"].as_str().unwrap_or("Tool")));
-                // OMP can emit an update after a terminal tool event.
+                // EXTERNAL(OMP CLI): OMP can emit a `tool_execution_update` event after a
+                // terminal tool event, so updates on already-finished tools must be ignored.
                 if kind == "tool_execution_update" && tool.state != ToolState::Running {
                     return Ok(events);
                 }

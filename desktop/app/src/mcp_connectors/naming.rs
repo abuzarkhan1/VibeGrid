@@ -1,8 +1,6 @@
-//! Provider-facing connector names. The `<slug>_connector` suffix exists so a
-//! connector never shares a server name with one the user configured directly:
-//! Codex deep-merges same-named tables into one invalid entry. A name that
-//! could pass for the app's own server gets a `custom_` prefix, because tool
-//! policy may treat that name as trusted.
+// EXTERNAL(Codex CLI): Codex deep-merges MCP server tables with the same name into an invalid
+// entry, so connectors must use a distinct suffix to avoid colliding with user-configured
+// servers.
 
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
@@ -47,13 +45,10 @@ fn trim_trailing_underscores(slug: &mut String) {
     }
 }
 
-/// `supabase` -> `supabase_connector`.
 pub fn server_name(slug: &str) -> String {
     format!("{slug}{SERVER_NAME_SUFFIX}")
 }
 
-/// A readable default name for a custom server: its host without
-/// `mcp.`/`api.`/`www.`.
 pub fn default_name(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
     let host = parsed.host_str()?;

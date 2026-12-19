@@ -158,9 +158,6 @@ export function QuickGitPopupPicker({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [waiting, finish]);
 
-  // This window has its own cold branch cache. Mounting an initially open
-  // WorkspacePicker before it is enabled closes it permanently on first use.
-  // Give the native window real content to measure while Git is loading.
   if (waiting)
     return (
       <div className="flex items-center gap-3 px-3 py-3 text-xs">

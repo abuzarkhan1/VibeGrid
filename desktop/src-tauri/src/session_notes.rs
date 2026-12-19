@@ -182,8 +182,6 @@ mod tests {
     fn the_limit_counts_characters_not_utf8_bytes() {
         let store = store();
         let conn = store.lock_conn().unwrap();
-        // 60k characters but 120k bytes: the editor's maxLength counts the
-        // former, so a byte cap would reject text the UI calls valid.
         let multibyte = "é".repeat(60_000);
         assert!(multibyte.len() > BODY_MAX);
         assert!(set(&conn, "session-1", &multibyte, 1).is_ok());

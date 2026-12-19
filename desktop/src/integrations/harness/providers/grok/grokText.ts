@@ -154,8 +154,6 @@ async function ensureLive(
     live.settingsKey === settingsKey
   )
     return live;
-  // Retire the previous throwaway session before replacing its id, including
-  // when a warmed-up process needs a different model or working directory.
   return startLive(cwd, providerAccountId, model, modelSettings);
 }
 
@@ -202,7 +200,6 @@ async function startLive(
     (line) => acp.pushLine(line),
     () => {
       session.closed = true;
-      // Keep the closed session available for history cleanup in dropLive.
       acp.close(new Error("Grok Build text generator exited"));
     },
   );
@@ -295,7 +292,6 @@ async function dropLive(): Promise<void> {
   }
   unwatchChild(TEXT_CHILD_ID);
   await killChild(TEXT_CHILD_ID).catch(() => undefined);
-  // Stop the writer first so it cannot recreate the session after deletion.
   if (current) await deleteTextSession(current);
 }
 

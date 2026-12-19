@@ -1,11 +1,8 @@
-//! The first web link in a user message, following sessions/model/linkPreview.ts.
 use std::{ops::Range, sync::LazyLock};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserLink {
-    /// The parsed, normalized address (`URL.href`).
     pub url: String,
-    /// Lowercase host without `www.`.
     pub host: String,
     pub display_url: String,
     pub github_work_item: Option<GithubWorkItemLink>,
@@ -13,20 +10,17 @@ pub struct UserLink {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GithubWorkItemLink {
-    /// "pr" or "issue".
     pub kind: &'static str,
     pub repo: String,
     pub number: u64,
 }
 
-/// parseUserMessageLink: the link, and the bytes of `text` it replaces.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserMessageLink {
     pub link: UserLink,
     pub range: Range<usize>,
 }
 
-/// Find the first web URL and preserve the rest of the user's message.
 pub fn parse_user_message_link(text: &str) -> Option<UserMessageLink> {
     static URL: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r#"(?i)https?://[^\s<>"']+"#).unwrap());
@@ -88,7 +82,6 @@ fn github_work_item(url: &url::Url, display_host: &str) -> Option<GithubWorkItem
     if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    // Number.isSafeInteger.
     let number = digits.parse::<u64>().ok().filter(|&n| n < 1 << 53)?;
     let owner = decode_path_part(parts[0])?;
     let name = decode_path_part(parts[1])?;
@@ -104,7 +97,6 @@ fn github_work_item(url: &url::Url, display_host: &str) -> Option<GithubWorkItem
     })
 }
 
-/// decodeURIComponent, which rejects malformed escapes and invalid UTF-8.
 fn decode_path_part(value: &str) -> Option<String> {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -134,7 +126,6 @@ fn trim_url_punctuation(value: &str) -> &str {
     value
 }
 
-/// UserLinkPreview's plainTextSummary: a GitHub body as one run of prose.
 pub fn plain_text_summary(value: &str) -> String {
     static STEPS: LazyLock<[(regex::Regex, &str); 5]> = LazyLock::new(|| {
         [

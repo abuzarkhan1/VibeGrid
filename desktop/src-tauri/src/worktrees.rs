@@ -40,7 +40,8 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        // `status` runs git-lfs on LFS files; see `fs::git_cmd`.
+        // EXTERNAL(Git / Git LFS): git status invokes git-lfs on LFS-tracked files, requiring
+        // PATH to include GUI tool search directories.
         .env("PATH", crate::harness::cached_gui_search_path())
         .output()
         .map_err(|e| e.to_string())?;
@@ -139,9 +140,6 @@ fn reject_parent_dir(path: &Path, label: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Canonical managed worktree root (`<main>-worktrees`) for the repository
-/// containing `root`. Refuses a managed root that is itself a symbolic link so
-/// create/remove operations cannot escape the folder beside the main checkout.
 fn managed_root(root: &Path) -> Result<PathBuf, String> {
     let trees = list(root)?;
     let main = trees
@@ -162,8 +160,6 @@ fn managed_root(root: &Path) -> Result<PathBuf, String> {
     Ok(managed)
 }
 
-/// Canonical managed worktree root for `checkout`, or `None` when the folder
-/// is not a Git checkout or the managed root does not exist yet.
 pub(crate) fn managed_root_for_checkout(checkout: &Path) -> Option<PathBuf> {
     let checkout = canonical_path(checkout).ok()?;
     let managed = managed_root(&checkout).ok()?;
@@ -171,8 +167,6 @@ pub(crate) fn managed_root_for_checkout(checkout: &Path) -> Option<PathBuf> {
     canonical.is_dir().then_some(canonical)
 }
 
-/// True when `candidate` is a registered linked worktree root inside this
-/// repository's managed worktree root.
 pub(crate) fn is_managed_worktree(checkout: &Path, candidate: &Path) -> bool {
     let Ok(candidate) = canonical_path(candidate) else {
         return false;
@@ -191,14 +185,12 @@ pub(crate) fn is_managed_worktree(checkout: &Path, candidate: &Path) -> bool {
         .any(|tree| !tree.is_main && same_path(Path::new(&tree.path), &candidate))
 }
 
-/// Keep the 15 most recently archived managed worktrees per repository.
 const ARCHIVED_WORKTREE_RETENTION_COUNT: usize = 15;
 
 #[derive(Clone, Debug)]
 struct RetentionOwner {
     path: String,
     archived: bool,
-    /// Milliseconds; zero when neither an archive nor an update time is known.
     archived_at: i64,
 }
 
@@ -242,8 +234,6 @@ fn archived_retention_candidates(
             .iter()
             .filter(|owner| contains_working_dir(tree_path, Path::new(&owner.path)))
             .collect::<Vec<_>>();
-        // Unowned worktrees are valid user data, an active session still works
-        // here, and an unknown archive time cannot be ordered safely.
         if owners_here.is_empty()
             || owners_here.iter().any(|owner| !owner.archived)
             || owners_here.iter().any(|owner| owner.archived_at <= 0)
@@ -271,9 +261,6 @@ fn archived_retention_candidates(
     overflow.into_iter().map(|(path, _)| path).collect()
 }
 
-/// Best-effort cleanup of archived worktrees beyond the retention count.
-/// Removes only clean worktrees, keeps their branches, and detaches the
-/// archived sessions so they can attach to another worktree later.
 fn prune_archived(
     root: &Path,
     conn: &rusqlite::Connection,
@@ -410,8 +397,6 @@ fn create(root: &Path, branch: &str, base: &str, existing: bool) -> Result<Workt
             path.display()
         ));
     }
-    // Resolve user-supplied refs before passing them to worktree add. Never
-    // interpret a ref as an option, and only accept existing local branches.
     let source = if existing {
         format!("refs/heads/{branch}")
     } else {
@@ -639,9 +624,6 @@ fn create_seeded(root: &Path, branch: &str) -> Result<Worktree, String> {
     Ok(tree)
 }
 
-/// Create an isolated worker checkout with the lead checkout's current file
-/// contents as its baseline. Reusing the deterministic branch makes a crash
-/// between Git creation and run-state persistence recoverable.
 #[tauri::command(async)]
 pub async fn git_orchestration_worktree_create(
     cwd: String,
@@ -705,7 +687,6 @@ fn removal_target(root: &Path, path: &Path) -> Result<Worktree, String> {
         return Err("This worktree is locked. Unlock it in Git before deleting it.".into());
     }
     if tree.branch.is_none() {
-        // There is no branch retaining detached commits after removal.
         return Err("Create a branch for this detached worktree before deleting it.".into());
     }
     let managed = managed_root(root)?;
@@ -741,8 +722,6 @@ fn check_removal(root: &Path, path: &Path, force: bool, has_terminals: bool) -> 
     if has_terminals {
         return Err("Close the terminals using this worktree first.".into());
     }
-    // Sessions and their agents still exist during preflight. The actual
-    // removal below checks them again after the session deletion lifecycle.
     if !force
         && !git(
             Path::new(&tree.path),
@@ -794,8 +773,6 @@ struct SessionBeforeRemoval {
     detached_cwd: String,
 }
 
-/// Make sessions safe to reopen *before* touching Git. A small metadata journal
-/// lets a failed/interrupted deletion restore their original working context.
 fn prepare_removal(
     conn: &rusqlite::Connection,
     path: &Path,
@@ -864,8 +841,6 @@ fn finish_removal(
 ) -> Result<(), String> {
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     for session in restore {
-        // A cleanup failure can leave a journal until the next launch. Do not
-        // overwrite sessions which the user has since reattached or deleted.
         let changed = tx
             .execute(
                 "UPDATE sessions SET cwd = ?2, worktree_cwd = ?3, branch = ?4,
@@ -915,8 +890,6 @@ pub(crate) fn reconcile_removals(conn: &rusqlite::Connection) -> Result<(), Stri
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| e.to_string())?;
     for (path, json) in pending {
-        // A surviving Git link means removal did not finish. If the link/folder
-        // is gone, the already-persisted detached sessions are the final state.
         let restore = if Path::new(&path)
             .join(".git")
             .try_exists()
@@ -949,15 +922,12 @@ fn remove_with_sessions(
         return Err("Sessions still use this worktree. Move or delete those sessions first (including archived sessions).".into());
     }
     let saved = prepare_removal(conn, Path::new(&tree.path), &main.path, &ids)?;
-    // Use the main copy even if Settings was opened directly on the target.
     if let Err(error) = remove(Path::new(&main.path), path, force) {
         finish_removal(conn, &tree.path, &saved).map_err(|restore| {
             format!("{error}. Sessions remain detached until recovery on restart: {restore}")
         })?;
         return Err(error);
     }
-    // Git has succeeded and the sessions are already durably detached. A
-    // cleanup failure must not tell the UI to resume them in the deleted path.
     if let Err(error) = finish_removal(conn, &tree.path, &[]) {
         eprintln!("Worktree removed; recovery journal cleanup will retry on restart: {error}");
     }
@@ -1308,14 +1278,14 @@ mod tests {
             ).unwrap();
         }
         assert!(remove_with_sessions(&conn, &root, path, true, false).is_err());
-        // An actual Git removal failure must roll back the database changes.
         std::fs::write(path.join("dirty"), "uncommitted").unwrap();
         assert!(remove_with_sessions(&conn, &root, path, false, true).is_err());
         assert_eq!(session_ids(&conn, path).unwrap().len(), 3);
         let mut removed = remove_with_sessions(&conn, path, path, true, true).unwrap();
         removed.session_ids.sort();
         assert_eq!(removed.session_ids, vec!["archived", "direct", "shared"]);
-        // Git omits the verbatim prefix added by canonicalize() on Windows.
+        // EXTERNAL(Win32 / Git): std::fs::canonicalize() on Windows prepends a \\\\?\\ verbatim
+        // prefix that Git omits, so paths cannot be compared directly.
         assert!(same_path(Path::new(&removed.project_cwd), &root));
         assert!(!path.exists());
         assert!(session_ids(&conn, path).unwrap().is_empty());
@@ -1397,7 +1367,6 @@ mod tests {
                 if git_removed {
                     remove(&root, Path::new(&tree.path), true).unwrap();
                 }
-                // Drop the connection without finalizing, as on process exit.
             }
             let store = SessionStore::open(db).unwrap();
             let conn = store.lock_conn().unwrap();
@@ -1538,8 +1507,6 @@ mod tests {
         let managed_root = Path::new("/repos/app-worktrees");
         let mut trees = Vec::new();
         let mut owners = Vec::new();
-        // Guards are older than every eligible tree, so a classification that
-        // forgot one would delete it first and the assertion below would see it.
         let guards = [
             ("/repos/app-worktrees/active", "feature/active"),
             ("/repos/app-worktrees/dirty", "feature/dirty"),
@@ -1672,8 +1639,6 @@ mod tests {
         assert!(!is_managed_worktree(&root, &root));
         assert_eq!(managed_root_for_checkout(&root), Some(managed.clone()));
 
-        // A registered worktree created by hand outside the managed root is
-        // never removed by VibeGrid.
         git_checked(&root, &["branch", "external"]).unwrap();
         let external = repo.0.join("external");
         let external_str = path_to_js(&external);
@@ -1694,8 +1659,6 @@ mod tests {
             .unwrap_err()
             .contains(".."));
 
-        // Orchestration recovery must not adopt an external worktree that
-        // happens to carry an orchestration branch name.
         let outside = repo.0.join("outside-orch");
         let outside_str = path_to_js(&outside);
         git_checked(

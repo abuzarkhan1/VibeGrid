@@ -15,7 +15,6 @@ export function detachedHistoryNodes(root: HTMLElement): number {
   return count;
 }
 
-/** Reveal before measuring a search result or prompt reached by keyboard. */
 export function revealMeasuredTurn(element: HTMLElement) {
   const turn = element.closest<HTMLElement>("[data-history-height]");
   if (!turn) return;
@@ -26,12 +25,6 @@ export function revealMeasuredTurn(element: HTMLElement) {
   detachedNodes.delete(turn);
 }
 
-/**
- * Keep mounted history and its exact measured geometry, but omit offscreen
- * children from layout. Never estimate heights or window the growing turn.
- * The retained geometry survives display:none tab switches. A width change,
- * edit, or late-rendered content invalidates it before the next paint.
- */
 export function useMeasuredHistory(
   scroller: HTMLDivElement | null,
   visible: boolean,
@@ -71,9 +64,6 @@ export function useMeasuredHistory(
     let frame = 0;
     const update = () => {
       frame = 0;
-      // A pane sliding or being dragged changes the width every frame;
-      // remeasuring the whole history each time is what makes it stutter.
-      // The stale turns are offscreen, so they settle once it ends.
       if (layoutTransitionActive()) return;
       if (!scroller.isConnected || scroller.clientWidth === 0) return;
       const currentWidth = scroller.clientWidth;
@@ -94,7 +84,6 @@ export function useMeasuredHistory(
         return;
       }
       const buffer = Math.max(800, viewport.height);
-      // Batch all geometry reads before applying styles.
       const measured = items.map((row) => ({
         row,
         rect: row.getBoundingClientRect(),

@@ -6,18 +6,10 @@ import {
   type ProjectChatBackgroundSettings,
 } from "../../projects/model/projectChatBackground";
 
-/**
- * A Mono's background is stored like a project's, under a key no project
- * folder has, so the project background dialog can edit it as is.
- */
 export function vibeBackgroundKey(monoId: string): string {
   return `mono:${monoId}`;
 }
 
-/**
- * How a Vibe's chat shows its image: always the Haze, dimmed the same on an
- * empty chat as in a running one. Only the image is the user's choice.
- */
 export function vibeChatBackground(
   monoId: string,
 ): ProjectChatBackgroundSettings | null {
@@ -32,7 +24,6 @@ export function vibeChatBackground(
   };
 }
 
-/** Forgets the image along with its Mono. */
 export function removeVibeBackground(monoId: string): void {
   const key = vibeBackgroundKey(monoId);
   if (!loadProjectChatBackgroundSettings(key)) return;

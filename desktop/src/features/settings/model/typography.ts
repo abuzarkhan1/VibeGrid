@@ -8,7 +8,6 @@ const TERMINAL_FONT_FAMILY_KEY = "vibegrid.terminalFontFamily";
 
 export const CHAT_WIDTH_MODES = ["standard", "wide", "full"] as const;
 export type ChatWidth = (typeof CHAT_WIDTH_MODES)[number];
-/** Standard is the reference app's 46rem column. */
 export const CHAT_WIDTH_DEFAULT: ChatWidth = "standard";
 
 export const UI_FONTS = ["geist", "system"] as const;
@@ -19,8 +18,6 @@ export const BASE_FONT_SIZE_MIN = 11;
 export const BASE_FONT_SIZE_MAX = 18;
 export const BASE_FONT_SIZE_DEFAULT = 13;
 
-/* Derived ratios keep today's look at the 13px default: the mono transcript
-   was 13/20 and rendered prose was 14/24. */
 const TRANSCRIPT_LINE_HEIGHT_RATIO = 1.54;
 const MARKDOWN_FONT_SCALE = 1.08;
 const MARKDOWN_LINE_HEIGHT_RATIO = 1.71;
@@ -33,17 +30,12 @@ export const TERMINAL_FONT_FAMILY_MAX = 200;
 export const SYSTEM_UI_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
 
-/** The bundled face, opt-in through the Appearance toggle. */
 export const GEIST_UI_FONT_STACK =
   '"Geist", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif';
 
-/** Fired on `window` whenever the chat column width changes (detail: ChatWidth). */
 export const CHAT_WIDTH_CHANGE_EVENT = "vibegrid:chatwidthchange";
-/** Fired on `window` whenever the interface face changes (detail: UiFont). */
 export const UI_FONT_CHANGE_EVENT = "vibegrid:uifontchange";
-/** Fired on `window` whenever conversation text changes (detail: number). */
 export const BASE_FONT_SIZE_CHANGE_EVENT = "vibegrid:basefontsizechange";
-/** Fired on `window` whenever terminal text changes (detail: none). */
 export const TERMINAL_TYPOGRAPHY_CHANGE_EVENT =
   "vibegrid:terminaltypographychange";
 
@@ -65,7 +57,6 @@ function write(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -142,10 +133,6 @@ export function normalizeBaseFontSize(value: unknown): number {
   );
 }
 
-/**
- * Sets the conversation text size: the transcript uses the base directly and
- * rendered prose one step up, each with a proportional line height.
- */
 export function baseFontSizeCssVariables(
   value: number = BASE_FONT_SIZE_DEFAULT,
 ) {
@@ -159,8 +146,6 @@ export function baseFontSizeCssVariables(
   } as const;
 }
 
-/* VibeGrid's derived scale (getAppTypographyScale): one base px value drives
-   every UI and chat step, with a per-step floor. */
 const APP_TYPE_MAX = BASE_FONT_SIZE_MAX + 2;
 
 function clampType(value: number, min: number, max = APP_TYPE_MAX): number {
@@ -358,7 +343,6 @@ function applyStoredTypography() {
   applyBaseFontSize(loadBaseFontSize());
 }
 
-/** Applies the saved knobs on boot and mirrors other windows' saves. */
 export function initTypography() {
   applyStoredTypography();
   if (typeof window === "undefined") return;

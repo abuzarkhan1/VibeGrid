@@ -211,7 +211,6 @@ it("restores the original root if retaining its context fails", async () => {
   expect(mock.archived).toBe(false);
   expect(mock.release).toHaveBeenCalledOnce();
   expect(mock.handlers.size).toBe(0);
-  // Failed work releases the lock and can be retried.
   await expect(
     prepareCodexMonoContext({ ...input, threadId: "root" }),
   ).resolves.toMatchObject({ hasThread: true });

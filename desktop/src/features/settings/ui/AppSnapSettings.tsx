@@ -65,7 +65,6 @@ function SnapRow({
   );
 }
 
-
 function RowButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
@@ -85,10 +84,6 @@ const MIC_LABELS: Record<AppSnapStatus["microphone"], string> = {
   not_determined: "Not requested",
 };
 
-/**
- * AppSnap controls on the General page: opt-in capture shortcut, the audio
- * trail switch, excluded bundle ids, and the two macOS permission rows.
- */
 export function AppSnapSettings() {
   const [enabled, setEnabled] = useState(loadAppSnapEnabled);
   const [shortcut, setShortcut] = useState(loadAppSnapShortcut);
@@ -150,8 +145,6 @@ export function AppSnapSettings() {
     if (!isGlobalShortcut(next)) {
       throw new Error("App window capture needs ⌘ or Ctrl as a global hotkey");
     }
-    // Validate before the native call so a chord settings would reject never
-    // ends up registered with the OS.
     validateKeybindingShortcut(APPSNAP_COMMAND, next);
     if (enabled) await appsnapSetEnabled(true, next, exclusions());
     saveAppSnapShortcut(next);

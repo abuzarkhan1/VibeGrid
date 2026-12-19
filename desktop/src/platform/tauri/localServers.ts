@@ -1,7 +1,3 @@
-// FILE: localServers.ts
-// Purpose: Tauri wrappers for the local dev-server scanner in the Rust shell.
-// Layer: Platform bridge
-
 import { invoke } from "@tauri-apps/api/core";
 
 export type LocalServerCandidate = {

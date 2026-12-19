@@ -113,15 +113,12 @@ for (const example of ["formattedReply", "bulletReply"] as const) {
       expect(result.codePreserved).toBe(true);
       expect(result.wordSpans).toBe(0);
       expect(result.samples.at(-1)!.fading).toBe(false);
-      // Final-position assertions miss a collapse followed by a correction.
       const heights = result.samples.map((sample) => sample.replyHeight);
       expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(
         1,
       );
       const tops = result.samples.map((sample) => sample.top);
       if (reading) {
-        // A status row above the reply may change height on completion. The
-        // scroll offset must compensate while the text stays in place.
         const positions = result.samples.map((sample) => sample.readerTop!);
         expect(
           Math.max(...positions) - Math.min(...positions),
@@ -174,7 +171,6 @@ test("prompt anchoring survives a completed run and a pooled hotkey revisit", as
   expect(await mounted!.evaluate((el) => el.isConnected)).toBe(true);
   await expect(turn).toHaveClass(/transcript-turn-anchor/);
   await expect.poll(offset).toBeLessThanOrEqual(1);
-  // Check both directions; a negative offset would hide the prompt above us.
   expect(await offset()).toBeGreaterThanOrEqual(-1);
   await page.evaluate(() => {
     document.getElementById("root")!.style.height = "480px";
@@ -211,8 +207,6 @@ test("paces a completed provider burst and follows it beyond the viewport", asyn
       lengths.push(length);
       distinct.add(length);
     };
-    // React can commit between animation frames and then block the main thread
-    // parsing the next chunk. Mutation records retain every visible stage.
     const observer = new MutationObserver(read);
     observer.observe(scroller, {
       childList: true,
@@ -244,7 +238,6 @@ test("paces a completed provider burst and follows it beyond the viewport", asyn
       ),
     )
     .toBeLessThanOrEqual(1);
-  // A wheel gesture releases following even while more output arrives.
   await scroller.hover();
   await page.mouse.wheel(0, -300);
   await expect

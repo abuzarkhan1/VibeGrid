@@ -10,10 +10,6 @@ import {
 } from "./usageAnalytics";
 import type { BreakdownRow } from "./usageApi";
 
-/**
- * The equal-length window immediately before the selected one. All time has
- * no previous period, so its deltas must render an em dash, never 0%.
- */
 export function previousRangeWindow(
   range: UsageRange,
   anchor: Date,
@@ -77,7 +73,6 @@ function startOfLocalDay(dateKey: string): number {
   return new Date(year, month - 1, day).getTime();
 }
 
-/** Signed percent change; null when the baseline is zero or unknown. */
 export function deltaPercent(
   current: number,
   previous: number | null | undefined,
@@ -96,7 +91,6 @@ export type ProviderShare = {
   fraction: number;
 };
 
-/** Top providers by token share, with the tail bucketed into "Other". */
 export function providerShare(
   rows: BreakdownRow[],
   limit = 4,
@@ -136,10 +130,6 @@ export function providerShare(
 
 export type SparkMetric = "total" | "turns" | "cacheHit";
 
-/**
- * Per-bucket values for tile sparklines, reduced to at most `limit` points by
- * summing adjacent buckets so the shape and magnitude both survive.
- */
 export function sparklineSeries(
   rows: BreakdownRow[],
   metric: SparkMetric,

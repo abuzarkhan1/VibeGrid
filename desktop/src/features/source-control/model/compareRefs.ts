@@ -4,7 +4,6 @@ export const COMPARE_REFS_KEY = "vibegrid:compareRefs:v1";
 const COMPARE_REFS_CHANGE_EVENT = "vibegrid:comparerefschange";
 const MAX_COMPARE_REF_LENGTH = 256;
 
-/** Trims a typed reference and refuses anything git would read as a flag. */
 export function normalizeCompareRef(
   value: string | null | undefined,
 ): string | null {
@@ -38,7 +37,6 @@ export function loadCompareRef(cwd: string): string | null {
   return readAll()[cwd] ?? null;
 }
 
-/** `null` puts the project back on the working tree. */
 export function setCompareRef(cwd: string, reference: string | null) {
   const ref = normalizeCompareRef(reference);
   const saved = readAll();
@@ -50,7 +48,6 @@ export function setCompareRef(cwd: string, reference: string | null) {
   try {
     localStorage.setItem(COMPARE_REFS_KEY, JSON.stringify(saved));
   } catch {
-    // The window still updates; the choice just won't survive a reload.
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(COMPARE_REFS_CHANGE_EVENT));
@@ -58,7 +55,6 @@ export function setCompareRef(cwd: string, reference: string | null) {
 
 export function subscribeCompareRefs(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
-  // Other windows write the same localStorage; `storage` reports their saves.
   const onStorage = (storage: StorageEvent) => {
     if (storage.key !== COMPARE_REFS_KEY && storage.key !== null) return;
     onStoreChange();

@@ -1,9 +1,3 @@
-// FILE: tsEditorPresentation.ts
-// Purpose: DOM building blocks for the TypeScript editor surfaces: signature
-//          help, inlay hints and the reference/quick-fix menus. Everything the
-//          service returns is rendered as text, never as markup.
-// Layer: Editor presentation (DOM only)
-
 import { Decoration, WidgetType, type DecorationSet } from "@codemirror/view";
 import type { Tooltip } from "@codemirror/view";
 import type {

@@ -417,8 +417,6 @@ describe("mergeProjectHistorySummary", () => {
       current,
       summary("a1", "/tmp/project-a", 40),
     );
-    // a1 starts below a2, so only a merge that re-orders by the new stamp
-    // can put it first; an update left in place would answer ["a2", "a1"].
     expect(
       next.filter((row) => row.cwd === "/tmp/project-a").map((row) => row.id),
     ).toEqual(["a1", "a2"]);

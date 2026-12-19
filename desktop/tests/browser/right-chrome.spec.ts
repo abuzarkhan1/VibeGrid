@@ -95,8 +95,6 @@ test("keeps Environment out of the dock tabs", async ({ page }) => {
   await boot(page);
   const panel = page.locator('aside[aria-label="Workspace panel"]');
   await expect(panel).toBeVisible();
-  // The Changes tab swaps its word for diff stats, so compare the leading word
-  // of each tab's accessible name rather than its raw text.
   const labels = await panel.getByRole("tab").evaluateAll((elements) =>
     elements.map(
       (element) =>

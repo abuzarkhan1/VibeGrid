@@ -12,6 +12,5 @@ export function writeFlag(key: string, value: boolean) {
   try {
     localStorage.setItem(key, value ? "1" : "0");
   } catch {
-    // private mode / quota
   }
 }

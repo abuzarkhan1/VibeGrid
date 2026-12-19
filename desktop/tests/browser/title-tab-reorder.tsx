@@ -5,7 +5,6 @@ import { emit, TauriEvent } from "@tauri-apps/api/event";
 import { TitleBar, type Tab } from "../../src/app/shell/TitleBar";
 import "../../src/styles/index.css";
 
-// Keep the real title bar and window controls, replacing only native IPC.
 const params = new URLSearchParams(location.search);
 let fullscreen = params.has("fullscreen");
 mockWindows("main");
@@ -42,7 +41,6 @@ function Fixture() {
       startTicking: () => setTicking(true),
     });
   }, [ids, activeId]);
-  // Like App: busy agents re-render the title bar with fresh tab objects.
   useEffect(() => {
     if (!ticking) return;
     const timer = setInterval(() => setTick((t) => t + 1), 50);

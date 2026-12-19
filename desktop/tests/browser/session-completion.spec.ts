@@ -8,8 +8,6 @@ type Fixture = Window & {
   setReplayBlocks(blocks: Block[], busy: boolean): void;
 };
 
-// Exercise a long reply with headings, nested lists, inline file links and a
-// short code fence across streaming and completion renders.
 const reply =
   Array.from({ length: 10 }, (_, index) => {
     const section = `## Step ${index + 1} — Prepare the application
@@ -70,8 +68,6 @@ async function openPane(page: Page, width: number) {
   await expect(
     page.locator('[data-chat-message="latest-prompt"]'),
   ).toBeVisible();
-  // Historical turns mount progressively. Finish opening the fixture before
-  // measuring completion so unrelated history growth is not in the sample.
   await expect(page.locator("[data-transcript-turn]")).toHaveCount(20);
   await page.evaluate(() => document.fonts.ready);
   await expect

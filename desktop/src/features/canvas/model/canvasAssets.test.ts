@@ -172,8 +172,6 @@ describe("fonts", () => {
         "Courier New",
       ]),
     );
-    // Catalog families that are not shipped or guaranteed by the OS need a
-    // local WOFF2 import to render offline.
     for (const family of ["Inter", "JetBrains Mono", "Playfair Display", "DM Sans"]) {
       expect(
         DEFAULT_FONT_CATALOG.find((entry) => entry.family === family)?.bundled,
@@ -239,7 +237,6 @@ describe("fonts", () => {
       category: "custom",
       weights: [700],
     });
-    // Existing catalog families are not duplicated.
     expect(
       mergeFontCatalog(DEFAULT_FONT_CATALOG, work).filter((entry) => entry.family === "Inter"),
     ).toHaveLength(1);

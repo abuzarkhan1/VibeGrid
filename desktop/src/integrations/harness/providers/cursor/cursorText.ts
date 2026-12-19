@@ -44,7 +44,6 @@ export async function stopCursorTextPrompt(childId?: string): Promise<void> {
   }
 }
 
-/** Start the shared text ACP process in the background so the first prompt is fast. */
 export function warmupCursorText(cwd: string): Promise<void> {
   if (!cwd || cwd === "~") return Promise.resolve();
   const run = turns
@@ -59,7 +58,6 @@ export function warmupCursorText(cwd: string): Promise<void> {
   return run.catch(() => undefined);
 }
 
-/** Cursor ACP turn in ask mode. Reuses a warm `cursor-agent acp` process. */
 export async function runCursorTextPrompt(input: {
   cwd: string;
   model?: string;

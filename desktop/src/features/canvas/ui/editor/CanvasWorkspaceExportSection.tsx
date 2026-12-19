@@ -1,8 +1,3 @@
-// "Export to workspace" section for the Design Canvas export dialog: writes
-// the generated React/Tailwind component (and optional tokens CSS) into a
-// project folder, optionally checkpointing first, and offers a jump to the
-// editor's diff view for the written files.
-
 import { useState } from "react";
 import { pickFolders } from "../../../../platform/tauri/fs";
 import { canvasExportToWorkspace } from "../../model/canvasApi";
@@ -31,7 +26,6 @@ function saveDirectory(directory: string) {
     if (directory) localStorage.setItem(DIRECTORY_KEY, directory);
     else localStorage.removeItem(DIRECTORY_KEY);
   } catch {
-    // private mode / quota
   }
 }
 

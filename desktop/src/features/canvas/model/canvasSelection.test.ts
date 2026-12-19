@@ -68,7 +68,6 @@ describe("canvas selection", () => {
     expect(first).toEqual({ frameIds: [], layerIds: ["a"], activeFrameId: "f1" });
     const added = selectLayer(first, "f1", "b", true);
     expect(added.layerIds).toEqual(["a", "b"]);
-    // Selecting in another frame replaces the previous layer selection.
     expect(selectLayer(added, "f2", "x", true)).toEqual({
       frameIds: [],
       layerIds: ["x"],
@@ -218,7 +217,6 @@ describe("canvas selection", () => {
     expect(layerSelectionChildren(svg)).toEqual([]);
     expect(layerSelectionChildren(button)).toEqual(["svg", "label"]);
 
-    // Only the SVG itself is selectable; its inner shapes resolve to it.
     expect(isSelectionLayer(icon, "svg")).toBe(true);
     expect(isSelectionLayer(icon, "g")).toBe(false);
     expect(isSelectionLayer(icon, "path")).toBe(false);
@@ -237,7 +235,6 @@ describe("canvas selection", () => {
     expect(layerLocation(icon, "path")).toBeNull();
     expect(layerAncestors(icon, "svg")).toEqual(["button"]);
     expect(layerAncestors(icon, "path")).toEqual([]);
-    // The full subtree still travels whole for copy and undo.
     expect(layerSubtreeIds(icon, "svg")).toEqual(["svg", "g", "path"]);
     expect(extractLayerSubtree(icon, "svg")?.tree.nodes.map((node) => node.id)).toEqual([
       "svg",
@@ -258,7 +255,6 @@ describe("canvas selection", () => {
       }),
     ).toBe("Logo");
 
-    // A stale inner-shape selection is dropped.
     expect(
       pruneSelection(
         { frameIds: [], layerIds: ["svg", "path"], activeFrameId: "f1" },

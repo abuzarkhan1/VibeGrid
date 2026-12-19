@@ -1,7 +1,3 @@
-// Comment UI for the Design Canvas editor: world-space pins anchored to
-// layers, a comments drawer with thread cards, a new-thread composer and
-// reply/edit/delete/resolve/"Ask agent" actions.
-
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   Bot,
@@ -40,15 +36,10 @@ import {
 
 export interface CommentDraft {
   frameId: string;
-  /** Frame-local coordinates. */
   x: number;
   y: number;
   layerId: string | null;
 }
-
-// ---------------------------------------------------------------------------
-// Pins (rendered inside the transformed world element)
-// ---------------------------------------------------------------------------
 
 export interface CanvasCommentPinsProps {
   frames: readonly DesignFrame[];
@@ -161,7 +152,6 @@ function CommentPin({
         try {
           event.currentTarget.setPointerCapture(event.pointerId);
         } catch {
-          // ignore
         }
       }}
       onPointerMove={(event) => {
@@ -181,7 +171,6 @@ function CommentPin({
         try {
           event.currentTarget.releasePointerCapture(event.pointerId);
         } catch {
-          // ignore
         }
         if (!drag.moved) {
           onSelect(thread.id);
@@ -234,10 +223,6 @@ function CommentPin({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Comments panel
-// ---------------------------------------------------------------------------
-
 export interface CanvasCommentsPanelProps {
   workTitle: string;
   frames: readonly DesignFrame[];
@@ -245,13 +230,10 @@ export interface CanvasCommentsPanelProps {
   activeThreadId: string | null;
   draft: CommentDraft | null;
   readOnly?: boolean;
-  /** Every page of the work; the list spans pages. Defaults to the current page. */
   pages?: readonly CanvasPage[];
-  /** Current page id, used by the "This page" filter and page labels. */
   pageId?: string;
   onClose(): void;
   onSelectThread(threadId: string | null): void;
-  /** Opens a thread that lives on another page (the caller switches pages first). */
   onOpenPageThread?(pageId: string, threadId: string): void;
   onCreate(draft: CommentDraft, text: string): void;
   onCancelDraft(): void;
@@ -260,7 +242,6 @@ export interface CanvasCommentsPanelProps {
   onDeleteMessage(threadId: string, messageId?: string): void;
   onResolve(threadId: string, resolved: boolean): void;
   onAskAgent(thread: CanvasCommentThread): void;
-  /** Fills the parent side panel instead of floating as an overlay card. */
   embedded?: boolean;
 }
 
@@ -268,7 +249,6 @@ type CommentSort = "newest" | "oldest" | "page";
 type CommentAuthorFilter = "anyone" | "user" | "agent";
 type CommentPageFilter = "any" | "current";
 
-/** "Show resolved" is remembered across sessions. */
 const SHOW_RESOLVED_KEY = "vibegrid:canvas-comments-show-resolved";
 
 function readShowResolved(): boolean {
@@ -283,7 +263,6 @@ function writeShowResolved(value: boolean): void {
   try {
     localStorage.setItem(SHOW_RESOLVED_KEY, String(value));
   } catch {
-    // Remembering the toggle is a convenience only.
   }
 }
 
@@ -730,7 +709,6 @@ function ThreadRow({
 }: {
   thread: CanvasCommentThread;
   title: string;
-  /** The thread's page, when the list spans pages. */
   pageTitle: string | null;
   active: boolean;
   onSelect(): void;

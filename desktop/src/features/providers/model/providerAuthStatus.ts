@@ -2,7 +2,6 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { HarnessId } from "../../sessions/model/session";
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "./providerAccounts";
 
-/** What the provider CLI says about its own session. */
 export type ProviderAuthState =
   | "authenticated"
   | "unauthenticated"
@@ -14,11 +13,6 @@ export function supportsAuthStatus(provider: HarnessId): boolean {
   return STATUS_PROVIDERS.includes(provider);
 }
 
-/**
- * Ask the host whether the CLI behind an account is signed in. Without a
- * status command, outside the desktop host, or on a host error the answer is
- * unknown — never signed out.
- */
 export async function probeProviderAuthStatus(
   provider: HarnessId,
   accountId?: string,
@@ -54,10 +48,6 @@ type WatchOptions = {
   ) => Promise<ProviderAuthState | null>;
 };
 
-/**
- * Polls the account's CLI until it reports a sign-in or the time limit
- * passes. Returns the stop function; both callbacks fire at most once.
- */
 export function watchProviderAuthStatus(
   provider: HarnessId,
   accountId: string | undefined,

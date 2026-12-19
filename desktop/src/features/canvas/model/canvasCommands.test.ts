@@ -516,7 +516,6 @@ describe("canvas commands", () => {
         { op: "set_attributes", layerId: "a", attributes: { "data-name": "Hero" } },
       ],
     });
-    // Text layers have no attributes and unchanged values produce no action.
     expect(
       buildLayerAttributeAction(frame(), "t", { "data-name": "Title" }),
     ).toBeNull();
@@ -668,7 +667,6 @@ describe("canvas commands", () => {
     };
     const svgPage = page([frame({ layers: svgTree })]);
 
-    // Enter on the SVG selects nothing (its shapes are not layers).
     const childrenCtx = makeContext({
       page: svgPage,
       selection: { frameIds: [], layerIds: ["icon"], activeFrameId: "f1" },
@@ -676,7 +674,6 @@ describe("canvas commands", () => {
     await runCanvasCommand("select-children", childrenCtx.ctx);
     expect(childrenCtx.selections).toEqual([]);
 
-    // Selecting children of the parent skips the SVG's inner shape.
     const parentChildren = makeContext({
       page: svgPage,
       selection: { frameIds: [], layerIds: ["card"], activeFrameId: "f1" },
@@ -686,7 +683,6 @@ describe("canvas commands", () => {
       layerIds: ["icon", "label"],
     });
 
-    // Shift+Enter on the SVG selects its parent container.
     const parentCtx = makeContext({
       page: svgPage,
       selection: { frameIds: [], layerIds: ["icon"], activeFrameId: "f1" },
@@ -694,7 +690,6 @@ describe("canvas commands", () => {
     await runCanvasCommand("select-parent", parentCtx.ctx);
     expect(parentCtx.selections[0]).toMatchObject({ layerIds: ["card"] });
 
-    // Ungroup leaves the SVG whole.
     const ungroupCtx = makeContext({
       page: svgPage,
       selection: { frameIds: [], layerIds: ["icon"], activeFrameId: "f1" },
@@ -702,7 +697,6 @@ describe("canvas commands", () => {
     await runCanvasCommand("ungroup", ungroupCtx.ctx);
     expect(ungroupCtx.executed).toHaveLength(0);
 
-    // Pasting with the SVG selected adds a sibling instead of nesting inside it.
     const payload = serializeCanvasClipboard({
       layers: {
         roots: ["p"],

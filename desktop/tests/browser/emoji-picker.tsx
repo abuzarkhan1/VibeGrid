@@ -3,8 +3,6 @@ import { createRoot } from "react-dom/client";
 import { EmojiPickerPopover } from "../../src/shared/ui/EmojiPicker";
 import "../../src/styles/index.css";
 
-// The real picker and its bundled data, opened from a button like the
-// composer's, with each pick written out for the test to read.
 function Fixture() {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(true);

@@ -1,6 +1,3 @@
-/// Replace JSON comments with whitespace without changing quoted strings.
-/// Reject unterminated block comments instead of silently accepting a partial
-/// config. JSON syntax and schema validation remain the caller's responsibility.
 pub(crate) fn strip_jsonc_comments(raw: &str) -> Option<String> {
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();

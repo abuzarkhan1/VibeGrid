@@ -1,7 +1,3 @@
-//! AppSnap host: captures the frontmost app window on an explicit gesture,
-//! stages the PNG in the quick composer's capture root, and feeds the
-//! level-only audio trail to whichever window is listening. Window rules,
-//! caps and validation live in `vibegrid_app::appsnap`.
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -17,8 +13,6 @@ use crate::quick_composer::screenshots;
 
 const DEFAULT_SHORTCUT: &str = "Command+Option+Digit6";
 
-/// Broadcast events. The React workspace routes them exactly like a button
-/// capture; no other window subscribes.
 const CAPTURED: &str = "appsnap:captured";
 const PICKER: &str = "appsnap:picker";
 const ERROR: &str = "appsnap:error";
@@ -35,7 +29,6 @@ const ACCESSIBILITY_PANE: &str =
 pub struct AppSnapState {
     queue: Mutex<CaptureQueue>,
     shortcut: Mutex<Option<Shortcut>>,
-    /// Exclusions for shortcut captures; explicit captures carry their own.
     exclusions: Mutex<Vec<String>>,
 }
 
@@ -163,8 +156,6 @@ fn start_level_events(app: &AppHandle) -> Option<LevelTrailHandle> {
     .ok()
 }
 
-/// List + permission + capture, without registering anything. `run_capture`
-/// decides whether the result is still wanted.
 fn capture_attempt(
     app: &AppHandle,
     id: u64,
@@ -248,8 +239,6 @@ fn run_capture(
     }
 }
 
-/// The queue id is taken on the command thread so request order is the call
-/// order; the platform work then runs off the runtime.
 async fn capture_in_background(
     app: &AppHandle,
     target: Option<u32>,
@@ -337,8 +326,6 @@ pub async fn appsnap_capture_window(
     capture_in_background(&app, Some(id), trail, exclusions).await
 }
 
-/// Minimal view of the global shortcut manager so the claim/release order is
-/// testable without touching the OS registry.
 trait ShortcutRegistry {
     fn register(&self, shortcut: Shortcut) -> Result<(), String>;
     fn unregister(&self, shortcut: Shortcut) -> Result<(), String>;
@@ -356,8 +343,6 @@ impl<R: tauri::Runtime> ShortcutRegistry for tauri_plugin_global_shortcut::Globa
     }
 }
 
-/// Claim the replacement before releasing the previous one so a rejected edit
-/// keeps the old shortcut active. Returns the shortcut now claimed.
 fn apply_shortcut(
     registry: &impl ShortcutRegistry,
     current: Option<Shortcut>,
@@ -403,9 +388,6 @@ pub fn appsnap_set_enabled(
     Ok(())
 }
 
-/// Called from the global-shortcut handler thread. Returns true when the press
-/// belongs to AppSnap; the capture then runs on that thread and reports through
-/// events, never through a return value.
 pub fn shortcut_pressed(app: &AppHandle, shortcut: Shortcut) -> bool {
     let state = app.state::<AppSnapState>();
     let claimed = state.shortcut.lock().map(|slot| *slot).unwrap_or(None);
@@ -467,7 +449,6 @@ mod tests {
     struct FakeRegistry {
         registered: RefCell<Vec<String>>,
         fail_register: bool,
-        /// Fail only for this shortcut's release, so a rollback can succeed.
         fail_unregister_for: Option<String>,
     }
 

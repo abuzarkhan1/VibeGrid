@@ -4,18 +4,11 @@ import { unlistenQuietly } from "./events";
 
 type MagnifyHandler = (delta: number) => void;
 
-// The native side forwards pinches per window, so surfaces share one claim:
-// the most recent claimer receives them, and the hook stays on while any
-// surface holds a claim.
 const claims: MagnifyHandler[] = [];
 let unlisten: Promise<UnlistenFn | void> | null = null;
 
-/**
- * Routes trackpad pinches in this window to `onMagnify` with AppKit's
- * incremental magnification (`scale *= 1 + delta`), until the returned
- * release runs. WKWebView turns no pinch into DOM events, so this is the
- * only way a surface sees one on macOS.
- */
+// EXTERNAL(WKWebView): WKWebView on macOS does not turn trackpad pinches into DOM events, so
+// magnification must be forwarded from AppKit's incremental magnification delta.
 export function claimTrackpadMagnify(onMagnify: MagnifyHandler): () => void {
   if (!isTauri()) return () => {};
 
@@ -24,8 +17,6 @@ export function claimTrackpadMagnify(onMagnify: MagnifyHandler): () => void {
     const subscription: Promise<UnlistenFn | void> = listen<number>(
       "trackpad_magnify",
       (event) => {
-        // A released subscription can still deliver events until async cleanup
-        // finishes. It must not forward those events to a newer set of claims.
         if (unlisten !== subscription) return;
         claims[claims.length - 1]?.(event.payload);
       },

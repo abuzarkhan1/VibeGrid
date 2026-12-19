@@ -1,6 +1,3 @@
-// Inline text editing hook for Design Canvas text blocks: tracks the active
-// edit state, text/selection changes and range formatting.
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CanvasTextSession } from "./canvasTextSession";
 import {
@@ -151,7 +148,6 @@ export function useCanvasTextEditing({
     setEditing(null);
   }, []);
 
-  // End the session if the viewport unmounts or the page changes.
   useEffect(() => {
     return () => {
       sessionRef.current?.reset();

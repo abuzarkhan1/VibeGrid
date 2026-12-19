@@ -2,7 +2,6 @@ import { readFlag, writeFlag } from "./storageFlags";
 
 const KEEP_RESPONSIVE_KEY = "vibegrid.keepResponsive";
 
-/** Provider processes launch below the interactive app unless turned off. */
 export const KEEP_RESPONSIVE_DEFAULT = true;
 
 export function loadKeepResponsive(): boolean {

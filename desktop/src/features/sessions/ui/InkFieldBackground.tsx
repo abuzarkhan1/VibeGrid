@@ -34,25 +34,14 @@ import {
   sampleField,
 } from "../model/inkField";
 
-// One full-size RGBA backing store, bounded even on Retina/4K displays.
 const MAX_BACKING_PIXELS = 4_000_000;
-// Side of a halftone cell; the field is sampled every 3px behind it.
 const CELL = 3;
-// Clicks on controls and text keep their own meaning and do not ripple.
 const INTERACTIVE_SELECTOR =
   "a,button,input,textarea,select,label,[contenteditable='true'],[role='button'],[role='combobox'],[role='menuitem'],[role='option'],[role='textbox'],[role='dialog'],[role='menu'],[role='listbox'],[data-composer-box]";
-// A press that travels farther than this is a drag (e.g. selecting text), not a click.
 const CLICK_SLOP_PX = 4;
 
-// Idle drift is paced to ~60fps (every tick on 60Hz, every other on 120Hz);
-// click ripples paint every frame. A window that lost focus drops to a slow
-// trickle instead of stopping, so the field can never sit parked on its blank
-// first frame if a focus event is missed.
 const IDLE_FRAME_MS = 1000 / 60 - 2;
 const UNFOCUSED_FRAME_MS = 250;
-// How often the canvas re-checks whether it is still visible; the probe costs
-// a style recalc, so it does not belong in the per-frame path. Kept short so a
-// hidden landing stops painting within a couple of frames.
 const VISIBILITY_CHECK_MS = 120;
 
 function rgbChannels(color: Rgb): string {
@@ -69,7 +58,6 @@ function subscribeScheme(change: () => void) {
 
 const darkWorkspace = () => !isLightScheme() && !isGlassTheme();
 
-/** Reads a themed CSS colour as 0..1 RGB through a probe element. */
 function probeColor(variable: string, fallback: Rgb): Rgb {
   const probe = document.createElement("span");
   probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;color:var(${variable})`;
@@ -92,7 +80,6 @@ function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
   ];
 }
 
-/** Faint, bright and halftone colours that follow the active accent and theme. */
 function themeInk(): {
   faint: Rgb;
   bright: Rgb;
@@ -102,18 +89,13 @@ function themeInk(): {
 } {
   const content = probeColor("--color-content", [0.94, 0.94, 0.94]);
   const background = probeColor("--color-background-base", [0.09, 0.1, 0.11]);
-  // --color-accent is remapped to --user-accent-color when the user picks an
-  // accent in Settings, so the field always follows the chosen colour.
   const accent = probeColor("--color-accent", content);
   const tone = (amount: number) =>
     rgbChannels(mixRgb(background, accent, amount));
   return {
     faint: mixRgb(background, accent, 0.28),
-    // Never full white: the field stays a quiet texture behind the copy.
     bright: mixRgb(background, accent, 0.68),
     accent,
-    // A click ripple's crest mixes the ink toward white by the same amount as
-    // the reference backdrop ripple.
     highlight: mixRgb(accent, [1, 1, 1], ASCII_RIPPLE_HIGHLIGHT_MIX),
     halftone: [
       { rgb: tone(0.34), ink: 0.14, lit: 0.18 },
@@ -147,8 +129,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
   const containerRef = useRef<HTMLDivElement>(null);
   const densityRef = useRef(density);
   densityRef.current = density;
-  // Lets a style change repaint the shader even when reduced motion has parked
-  // the loop on a single still frame.
   const repaintRef = useRef<() => void>(() => {});
   useEffect(() => {
     repaintRef.current();
@@ -157,9 +137,9 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    // The effect owns its canvas: a canvas keeps the first context it is given,
-    // and a React-reused node can still hold a 2D context that would block
-    // WebGL2 (e.g. after a hot reload or a theme switch).
+    // EXTERNAL(HTMLCanvasElement): Per the HTML Canvas spec, a `<canvas>` element is
+    // permanently bound to the first context type requested on it, so a reused node with a 2D
+    // context blocks creating a WebGL2 context.
     const canvas = document.createElement("canvas");
     canvas.className = "size-full";
     container.appendChild(canvas);
@@ -182,10 +162,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     let windowFocused = true;
     let press: { id: number; x: number; y: number } | null = null;
 
-    // Dark theme runs the WebGL2 ASCII shader field. Without WebGL2 it falls
-    // back to the 2D constellation, and glass keeps the halftone ink field.
-    // The renderer is created after the landing's first paint (see init), so
-    // shader compilation and the first draw never stall startup.
     let shader: AsciiShaderRenderer | null = null;
     let ctx: CanvasRenderingContext2D | null = null;
     let ink = themeInk();
@@ -193,7 +169,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       ascii ? new AsciiField(rgbCss(ink.accent)) : new InkFieldSim();
     let sim: AsciiField | InkFieldSim | null = null;
 
-    // Shader state: click ripples (CSS pixels, top-left origin), drift time and reveal.
     let ripples: {
       x: number;
       y: number;
@@ -244,9 +219,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
 
-    // Claude's mark decodes in as a constellation once the landing has settled:
-    // a band sweeps the field, scrambling glyphs under it before they lock on.
-    // It is skipped when the field is too small or motion is reduced.
     const scheduleIntro = () => {
       if (shader || greeted || !ascii || reduce || introId !== 0) return;
       if (!(sim instanceof AsciiField) || sim.width < 2) return;
@@ -275,8 +247,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
         canvas.height = height;
       }
       if (shader) {
-        // Clear an ellipse around the landing copy itself, so the field opens
-        // up around whatever the heading and project picker currently occupy.
         const welcome = container.parentElement
           ?.querySelector(".landing-welcome")
           ?.getBoundingClientRect();
@@ -357,8 +327,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
           });
         }
       }
-      // A faint, soft underglow gives each expanding ring depth while the
-      // halftone remains the visible texture above it.
       for (const ring of rings) {
         if (ring.radius < 1 || ring.amp < 0.01) continue;
         const inner = Math.max(0, ring.radius - ring.band * 2);
@@ -435,7 +403,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
                 lit = Math.max(lit, Math.sqrt(1 - d / orb.radius) * orb.amp);
               }
             }
-            // Coverage stays sparse, so the halftone never fills in solid.
             if (lit > tone && inked(col, row, lit * 0.5)) {
               fill = litFill[Math.min(Math.floor(lit * 3), 2)];
             } else if (inked(col, row, tone * 0.55)) {
@@ -467,8 +434,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     const tick = (now: number) => {
       frameId = 0;
       if (reduce || document.hidden) return;
-      // Retained chat owners can be parked under an invisible ancestor. The
-      // probe forces a style recalc, so poll it instead of paying every frame.
       if (now - lastVisibilityCheck >= VISIBILITY_CHECK_MS) {
         lastVisibilityCheck = now;
         if (
@@ -488,7 +453,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       lastFrame = now;
       if (shader) {
         stepShader(dt);
-        // A missed focus event heals itself as soon as the window is key again.
         if (!windowFocused && document.hasFocus()) windowFocused = true;
         if (ripples.length > 0) {
           const nowMs = performance.now();
@@ -496,9 +460,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
             (ripple) => nowMs - ripple.startMs < ASCII_RIPPLE_LIFETIME_MS,
           );
         }
-        // Ripple work paints every frame; the drift is paced to ~60fps (one
-        // paint per tick on 60Hz, every other tick on 120Hz), and an
-        // unfocused window drops to a slow trickle instead of stopping.
         const active = ripples.length > 0;
         const interval = active
           ? 0
@@ -509,7 +470,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
           paintShader();
           lastPaint = now;
         }
-        // The field drifts continuously while the landing is on screen.
         frameId = requestAnimationFrame(tick);
         return;
       }
@@ -533,13 +493,10 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       frameId = requestAnimationFrame(tick);
     };
 
-    // Listen on the landing itself: its heading and composer sit above the canvas.
     const host = container.parentElement ?? container;
     const onPointerMove = (event: PointerEvent) => {
       if (reduce || !event.isPrimary) return;
-      // Pointer activity proves the window is in use, even if focus was missed.
       windowFocused = true;
-      // The ASCII field reacts to clicks only; hovering never stirs it.
       if (shader || ascii) return;
       if (isInteractive(event.target)) {
         sim?.left();
@@ -617,7 +574,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       if (shader) return;
       sim?.left();
     };
-    // A backgrounded window drops the drift to a slow trickle until it returns.
     const onWindowBlur = () => {
       windowFocused = false;
     };
@@ -646,7 +602,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
 
     const onVisibility = () => {
       if (document.hidden) return;
-      // Returning to the window blooms the constellation back in.
       if (!shader && ascii && sim instanceof AsciiField && sim.quiet())
         sim.begin();
       wake();
@@ -680,7 +635,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       if (shader) {
         ripples = [];
         if (reduce) {
-          // Reduced motion holds one still frame of the field.
           shaderTime = 0.6;
           reveal = 1;
           layout();
@@ -702,9 +656,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     };
     motionQuery.addEventListener("change", onMotionChange);
 
-    // Build the renderer and paint the first frame one task after mount, once
-    // the landing has had its first paint. Compiling the shaders, allocating
-    // the canvas backing store and the first draw then cost nothing at startup.
     const init = () => {
       initId = 0;
       if (disposed) return;

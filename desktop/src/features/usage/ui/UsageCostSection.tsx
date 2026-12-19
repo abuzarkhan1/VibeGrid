@@ -17,10 +17,6 @@ import {
 } from "../model/usageCost";
 import { BusyNote, EmptyNote, UsageCard } from "./UsagePrimitives";
 
-/**
- * Top spenders for the range. Costs are a read-time list-price estimate, so
- * an unpriced model shows a quiet reason instead of a fabricated number.
- */
 export function TopModelsCard({
   summary,
   loading = false,
@@ -119,10 +115,6 @@ function ModelCostRow({ cost, max }: { cost: ModelCost; max: number }) {
   );
 }
 
-/**
- * The header badge is the door to the coverage note: which providers price
- * from a list, which report a cost, and which cannot price at all.
- */
 export function CostCoverageBadge() {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement | null>(null);

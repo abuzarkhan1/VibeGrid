@@ -12,7 +12,8 @@ function Protect-VibeGridDirectory([string] $Path) {
     $rule = New-Object Security.AccessControl.FileSystemAccessRule($principal, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
     $acl.AddAccessRule($rule)
   }
-  # Set-Acl rewrites every section, including the audit list, which needs
-  # SeSecurityPrivilege. The scheduled task's limited token does not have it.
+  # EXTERNAL(Windows PowerShell): PowerShell's Set-Acl rewrites all ACL sections including the
+  # audit list (which requires SeSecurityPrivilege lacking in a scheduled task's limited token),
+  # unlike .SetAccessControl().
   $item.SetAccessControl($acl)
 }

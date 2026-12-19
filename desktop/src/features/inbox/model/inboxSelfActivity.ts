@@ -56,7 +56,6 @@ function matches(activity: PendingActivity, item: InboxSelfActivityItem) {
   );
 }
 
-/** Remember a successful mutation so its resulting remote revision is not announced back to its author. */
 export function recordInboxSelfActivity(
   target: InboxSelfActivityTarget,
   now = Date.now(),
@@ -66,7 +65,6 @@ export function recordInboxSelfActivity(
   for (const listener of listeners) listener();
 }
 
-/** Consume all coalesced mutations for this revision. A later revision can notify normally. */
 export function consumeInboxSelfActivity(
   item: InboxSelfActivityItem,
   now = Date.now(),

@@ -1,12 +1,6 @@
-/**
- * A browser shortcut the native pane chrome could not see: a focused child
- * webview keeps the keyboard, so the host intercepts ⌘T, ⌘W and ⌘1–9 there
- * and reports them as an event naming the pane.
- */
 export type BrowserShortcutEvent = {
   pane: string;
   action: string;
-  /** Zero-based tab position; -1 is the last tab, as in `tabCommand`. */
   index?: number;
 };
 

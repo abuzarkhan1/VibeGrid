@@ -1,7 +1,3 @@
-// Work-level design tokens editor for the Design Canvas inspector. Rows edit
-// color, font and space variables that are exported as CSS custom properties
-// and replaced with `var(--name)` in code export when a literal matches.
-
 import { useEffect, useRef, useState } from "react";
 import { Plus, X } from "../../../shared/ui/icons";
 import { newCanvasId } from "../model/canvasIds";
@@ -115,8 +111,6 @@ export function CanvasVariablesSection({
   const lastSentRef = useRef(serialize(variables));
   const incoming = serialize(variables);
 
-  // Adopt server state whenever it differs from what this editor last sent
-  // (a rejected write refetches the work and snaps the rows back).
   useEffect(() => {
     if (incoming === lastSentRef.current) return;
     lastSentRef.current = incoming;

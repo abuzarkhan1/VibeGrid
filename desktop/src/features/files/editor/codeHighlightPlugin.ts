@@ -39,7 +39,6 @@ let worker: Worker | undefined;
 let cancellationScheduled = false;
 let firstResultReported = false;
 
-/** A tiny snippet that makes the worker compile one language's grammar. */
 const WARM_CODE = "const warmed = 1;\n";
 
 function markFirstResult() {
@@ -116,9 +115,9 @@ function keyFor(options: HighlightOptions) {
 function cancelAbandonedWork() {
   if (cancellationScheduled || !active || active.callbacks.size) return;
   cancellationScheduled = true;
-  // React removes the old subscription before subscribing to a growing fence.
-  // Let that replacement arrive before deciding whether to discard the worker's
-  // grammar checkpoint; otherwise every streamed chunk restarts the tokenizer.
+  // EXTERNAL(React): React tears down the previous effect subscription before registering the
+  // replacement on streamed updates, so deferring cancellation via `queueMicrotask` prevents
+  // discarding the streaming grammar checkpoint.
   queueMicrotask(() => {
     cancellationScheduled = false;
     const abandoned = active;
@@ -142,7 +141,6 @@ function cancelAbandonedWork() {
   });
 }
 
-/** Cancel obsolete fences; at most one tokenizer runs, off the UI thread. */
 export function requestCodeHighlight(
   options: HighlightOptions,
   callback: Callback,
@@ -172,11 +170,6 @@ export function requestCodeHighlight(
   };
 }
 
-/**
- * Load a language's grammar before its blocks ask for it. The first fence in a
- * language pays the whole grammar compile (~400 ms for TypeScript); starting it
- * while the workspace is still painting keeps that off the first screen.
- */
 export function warmCodeHighlight(requested: Iterable<string>): void {
   if (typeof Worker === "undefined") return;
   const seen = new Set<string>();
@@ -191,17 +184,11 @@ export function warmCodeHighlight(requested: Iterable<string>): void {
         themes: THEMES,
       },
       () => {},
-      // Below every block: a real fence always wins the single worker, so a
-      // warmup for a language the reader is not looking at cannot delay it.
       3,
     );
   }
 }
 
-/**
- * Warm the language of the restored chat's newest fences. Scanning from the
- * end targets the turn the chat opens on, and two languages bound the work.
- */
 export function warmCodeHighlightForSessions(
   sessions: readonly {
     blocks?: readonly { text?: string }[];

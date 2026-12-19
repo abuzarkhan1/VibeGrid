@@ -1,50 +1,20 @@
-//! Persisted turn lifecycle — declared once, next to its store (VibeGrid #2181).
-//!
-//! A session's latest turn answers one question at a time: is work in flight,
-//! and if not, can it be resumed?
-//!   active   -> starting | running
-//!   settled  -> idle | interrupted | failed | completed
-//!
-//!   idle ──> starting ──> running ──> completed
-//!              │            │
-//!              ├────────────┼──> interrupted ──> starting (resume)
-//!              └────────────┴──> failed      ──> starting (continue)
-//!
-//! The table below is the single declaration; the store writes and the host
-//! folds are the enforcement, and the matrix tests at the bottom fail when a
-//! guard stops matching it. Branch on the named predicates instead of
-//! comparing state literals, so adding a state cannot leave a guard behind.
-//!
-//! This is the *persisted* lifecycle. `provider/lifecycle.rs` is the wire
-//! protocol (elicitation, prompts) and is deliberately separate.
-
 use serde::{Deserialize, Serialize};
 
-/// The provider-only prompt a resume sends. The old provider process is gone,
-/// so the agent must re-check the workspace instead of assuming its last
-/// command finished (VibeGrid `TURN_RESUME_INPUT`, ProviderCommandReactor.ts).
 pub const TURN_RESUME_INPUT: &str = "Continue the interrupted task from the existing conversation and working state. First verify which operations have already completed; avoid repeating them and resume the remaining work.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TurnState {
-    /// No turn has run yet (or the record predates the lifecycle).
     #[default]
     Idle,
-    /// Dispatched; the provider has not accepted it yet.
     Starting,
-    /// The provider accepted the turn and is working.
     Running,
-    /// A stop, quit or crash cut the turn short. Resumable.
     Interrupted,
-    /// The provider failed the turn. Resumable via the failure banner.
     Failed,
-    /// The turn finished normally.
     Completed,
 }
 
 impl TurnState {
-    /// The TEXT column spelling; also the serde spelling.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Idle => "idle",
@@ -68,8 +38,6 @@ impl TurnState {
     }
 }
 
-/// Every state a turn may move to from the keyed state. Settled states only
-/// leave via a fresh dispatch (`starting`); nothing else may overwrite them.
 pub const TURN_TRANSITIONS: &[(TurnState, &[TurnState])] = &[
     (
         TurnState::Idle,
@@ -97,10 +65,8 @@ pub const TURN_TRANSITIONS: &[(TurnState, &[TurnState])] = &[
     (TurnState::Completed, &[TurnState::Starting]),
 ];
 
-/// States that hold the session's turn slot: a resume must refuse them.
 pub const ACTIVE_TURN_STATES: &[TurnState] = &[TurnState::Starting, TurnState::Running];
 
-/// States with no turn in flight. Late provider events must not resurrect them.
 pub const SETTLED_TURN_STATES: &[TurnState] = &[
     TurnState::Idle,
     TurnState::Interrupted,
@@ -115,25 +81,19 @@ pub fn can_transition(from: TurnState, to: TurnState) -> bool {
         .is_some_and(|(_, targets)| targets.contains(&to))
 }
 
-/// The turn is in flight: dispatch happened and the provider has not settled.
 pub fn is_live(state: TurnState) -> bool {
     ACTIVE_TURN_STATES.contains(&state)
 }
 
-/// A fresh turn can continue the work: interrupted or failed, nothing else.
 pub fn is_resumable(state: TurnState) -> bool {
     matches!(state, TurnState::Interrupted | TurnState::Failed)
 }
 
-/// The durable record persisted beside the session (web `turnState` /
-/// `turnStateAt`, native `turn:{id}` setting or `turn_state` columns).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnLifecycle {
     pub state: TurnState,
-    /// Epoch ms of the transition; part of the resume dedup key.
     pub at: u64,
-    /// The send payload that never reached the provider, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_request: Option<String>,
 }
@@ -148,18 +108,12 @@ impl TurnLifecycle {
     }
 }
 
-/// What Resume continues after an interrupted turn (VibeGrid `turnResume.ts`):
-/// resend the never-delivered request as written, or continue the settled
-/// turn with a hidden provider-only prompt. Neither adds a chat message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResumeTarget {
     Resend { message_id: String },
     Continue { state: TurnState },
 }
 
-/// The minimal message shape the resolver reads. `delivered` is the turn-link
-/// proof (a provider turn id on the request); `steer` marks mid-turn
-/// follow-ups, which ride an existing turn and never start one of their own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResumeMessage {
     pub id: String,
@@ -168,8 +122,6 @@ pub struct ResumeMessage {
     pub steer: bool,
 }
 
-/// Callers still own the live guards: nothing in flight, no pending approval
-/// or question, no queued follow-up. `latest` is the persisted turn state.
 pub fn resolve_turn_resume_target(
     messages: &[ResumeMessage],
     latest: Option<TurnState>,
@@ -179,8 +131,6 @@ pub fn resolve_turn_resume_target(
         return None;
     }
     for message in messages.iter().rev() {
-        // Anything answered after the newest request means it was delivered,
-        // even on rows that predate turn request links.
         if message.role == "assistant" || message.role == "tool" {
             break;
         }
@@ -213,8 +163,6 @@ mod tests {
         TurnState::Completed,
     ];
 
-    /// The #2181 matrix: every transition from every state, driven against
-    /// the declared table so a guard and the table cannot drift apart.
     #[test]
     fn transition_matrix_matches_the_declared_table() {
         for &from in ALL {
@@ -268,8 +216,6 @@ mod tests {
         for &state in SETTLED_TURN_STATES {
             for &to in ALL {
                 if can_transition(state, to) {
-                    // The quit/crash seal may mark a record that never
-                    // declared its dispatch (legacy busy-at-quit rows).
                     let quit_seal = state == TurnState::Idle && to == TurnState::Interrupted;
                     assert!(
                         to == TurnState::Starting || quit_seal,
@@ -278,7 +224,6 @@ mod tests {
                 }
             }
         }
-        // A settled turn is never live again without a dispatch.
         for &state in SETTLED_TURN_STATES {
             assert!(!is_live(state));
         }
@@ -306,7 +251,6 @@ mod tests {
                 "{state:?}"
             );
         }
-        // Both resumable states can start the continuation turn.
         assert!(can_transition(TurnState::Interrupted, TurnState::Starting));
         assert!(can_transition(TurnState::Failed, TurnState::Starting));
     }
@@ -386,7 +330,6 @@ mod tests {
                 message_id: "u1".into()
             })
         );
-        // Even with no persisted state at all (a legacy record).
         assert_eq!(
             resolve_turn_resume_target(&messages, None, false),
             Some(ResumeTarget::Resend {
@@ -414,8 +357,6 @@ mod tests {
 
     #[test]
     fn assistant_activity_after_the_request_proves_delivery() {
-        // Legacy rows without a turn link: an answer after the request means
-        // the provider received it, so resume continues instead of resending.
         let messages = vec![user("u1", false, false), assistant("a1")];
         assert_eq!(
             resolve_turn_resume_target(&messages, Some(TurnState::Interrupted), false),

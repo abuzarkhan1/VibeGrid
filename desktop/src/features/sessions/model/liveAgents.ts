@@ -20,8 +20,6 @@ export type LiveAgent = {
   done: boolean;
 };
 
-/** Inbox discussions and orchestration workers have their own panels and
- * never appear as live agents. */
 export function isLiveAgentSession(
   session: Pick<Session, "inboxAsk" | "orchestrationLeadId">,
 ): boolean {

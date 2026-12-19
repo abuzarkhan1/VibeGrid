@@ -9,8 +9,6 @@ const REGISTRY_URL: &str = "https://registry.npmjs.org";
 const USER_AGENT: &str = "VibeGrid";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Only harnesses whose releases are published to npm. The rest ship through
-/// their own installers with no public version feed to compare against.
 fn npm_package(provider: &str) -> Option<&'static str> {
     match provider {
         "claude" => Some("@anthropic-ai/claude-code"),
@@ -21,8 +19,6 @@ fn npm_package(provider: &str) -> Option<&'static str> {
     }
 }
 
-/// Each CLI's own updater, which knows how it was installed (native, npm,
-/// Homebrew) better than VibeGrid could guess from the binary path.
 fn update_args(provider: &str) -> Option<&'static [&'static str]> {
     match provider {
         "claude" => Some(&["update"]),
@@ -33,13 +29,10 @@ fn update_args(provider: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// A download plus, for npm installs, a full dependency install.
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(300);
 
 static LAUNCH_CHECK_CLAIMED: AtomicBool = AtomicBool::new(false);
 
-/// True for the first caller per app process, so a window opened later in the
-/// same run does not repeat the launch check.
 #[tauri::command]
 pub fn harness_update_check_claim() -> bool {
     !LAUNCH_CHECK_CLAIMED.swap(true, Ordering::SeqCst)
@@ -67,9 +60,6 @@ pub async fn harness_latest_version(provider: String) -> Result<String, String> 
     .map_err(|e| e.to_string())?
 }
 
-/// Runs the harness's self-update against the binary VibeGrid resolved for
-/// it. stdin is closed, so an updater that stops to ask fails instead of
-/// hanging.
 #[tauri::command]
 pub async fn harness_update(
     command: String,
@@ -95,8 +85,6 @@ pub async fn harness_update(
     .map_err(|e| e.to_string())?
 }
 
-/// Updaters print their reason to either stream; the last line is the one
-/// that says what went wrong.
 fn update_failure(stdout: &[u8], stderr: &[u8]) -> String {
     [stderr, stdout]
         .iter()

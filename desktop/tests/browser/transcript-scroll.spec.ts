@@ -62,15 +62,11 @@ for (const length of ["short", "scrolling"]) {
       (window as MonoCompletionWindow).startCompletionSamples();
       (window as MonoCompletionWindow).queueMonoCompletion();
     });
-    // Delivery can await provider preflight after queuing. Capture that
-    // intermediate paint too, before the hidden prompt reaches the Mono.
     await page.waitForTimeout(120);
     await page.evaluate(() =>
       (window as MonoCompletionWindow).beginMonoCompletion(),
     );
     await expect(card).toHaveAttribute("data-state", "done");
-    // Let a temporary height correction complete; a final-position-only
-    // assertion would miss the visible dip before the report is attached.
     await page.waitForTimeout(500);
     const reopened = await page.evaluate(() =>
       (window as MonoCompletionWindow).finishCompletionSamples(),
@@ -162,7 +158,6 @@ test("a completed Mono reply glides through its full height", async ({
   const growth = samples.at(-1)!.height - samples[0].height;
   const moving = samples.filter((sample) => sample.offset > 1);
   expect(growth).toBeGreaterThan(500);
-  // Preserve the reader's place when the entire answer first becomes visible.
   expect(Math.max(...samples.map((sample) => sample.offset))).toBeGreaterThan(
     growth - 40,
   );
@@ -201,7 +196,6 @@ test("scrolling up interrupts a completed Mono reply's glide", async ({
       ),
     )
     .toBeGreaterThan(100);
-  // The wheel can still be landing its last pixels; measure once it rests.
   await expect
     .poll(() =>
       scroller.evaluate(
@@ -238,8 +232,6 @@ test("scrolling settled history keeps the scroll range fixed", async ({
     )
     .toBeLessThanOrEqual(1);
 
-  // Sample actual browser layout every frame. Checking only the final height
-  // could miss a correction that settles before the gesture ends.
   const initial = await scroller.evaluate((el) => {
     const samples = [{ height: el.scrollHeight, top: el.scrollTop }];
     let frame = 0;

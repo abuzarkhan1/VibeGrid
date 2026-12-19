@@ -6,7 +6,6 @@ type Props = {
   active: boolean;
 };
 
-/** Fuzzy-match text with the matched characters accented. */
 export function MatchText({ text, positions, active }: Props): ReactNode {
   if (!active || positions.length === 0) return text;
   const marked = new Set(positions);

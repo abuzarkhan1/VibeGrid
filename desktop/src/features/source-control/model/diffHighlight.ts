@@ -15,7 +15,6 @@ type Job = HighlightRequest & {
   cleanup: () => void;
 };
 
-// Token colours are `--syntax-*` variables, so one result serves both schemes.
 const cache = new WeakMap<
   UnifiedBlock[],
   Map<string, Map<UnifiedLine, SyntaxToken[]>>
@@ -29,8 +28,6 @@ export function cachedDiffHighlight(file: HighlightFile) {
   return cache.get(file.blocks)?.get(file.path);
 }
 
-/** Decorative parsing is serialized off the UI thread. Abandoned queued files
- * are dropped; an already-running parse may finish and populate the cache. */
 export function highlightDiffInBackground(
   file: HighlightFile,
   signal: AbortSignal,

@@ -8,10 +8,8 @@ import { CLAUDE_MODEL_CATALOG } from "../../../integrations/harness/providers/cl
 import type { HostModelCatalog, RemoteProvider } from "./protocol";
 
 export type RemoteModelControls = {
-  /** The host's current catalog entry, when it lists this model. */
   model?: AgentModel;
   settings: ModelSetting[];
-  /** Why some settings are not described by the host's live catalog. */
   fallback?: "no-catalog" | "unlisted" | "saved";
 };
 
@@ -23,8 +21,6 @@ const comparable = (id: string) =>
     .replace(/^claude-/, "")
     .replace(/\./g, "-");
 
-/** Matches a saved model to the host catalog, tolerating id scheme changes
- * such as `claude:opus-4.6` (built-in list) vs `claude:opus-4-6` (live list). */
 export function findRemoteModel(
   models: readonly AgentModel[],
   id: string,
@@ -71,8 +67,6 @@ const toggle = (id: string, label: string): ModelSetting => ({
   options: [choice("true", "On"), choice("false", "Off")],
 });
 
-/** Conservative definitions for settings the provider adapters understand,
- * used only when the host cannot describe the session's model. */
 function knownSetting(
   provider: RemoteProvider,
   id: string,
@@ -142,7 +136,6 @@ function fallbackSettings(
   return settings;
 }
 
-/** Keeps a saved value selectable even when the catalog no longer offers it. */
 function withSaved(
   setting: ModelSetting,
   saved: string | undefined,
@@ -158,12 +151,6 @@ function withSaved(
   };
 }
 
-/**
- * Settings controls for a remote session. Effort must never disappear just
- * because the host's catalog is loading, failed, or no longer lists the saved
- * model: those cases fall back to the session's saved values and definitions
- * the provider adapters already understand.
- */
 export function remoteModelControls(
   catalog: HostModelCatalog | undefined,
   provider: RemoteProvider,
@@ -173,7 +160,6 @@ export function remoteModelControls(
 ): RemoteModelControls {
   const listed = catalog?.models[provider];
   const model = listed ? findRemoteModel(listed, modelId) : undefined;
-  // A newly chosen catalog model uses only what the host says it supports.
   if (model && modelId !== savedModelId)
     return { model, settings: model.settings ?? [] };
   if (!model && !savedModelId) return { settings: [] };
@@ -183,7 +169,6 @@ export function remoteModelControls(
     settings.push(...fallbackSettings(provider, modelId, saved));
     fallback = listed ? "unlisted" : "no-catalog";
   }
-  // Saved settings the current catalog entry no longer describes stay visible.
   for (const id of Object.keys(saved)) {
     if (settings.some((setting) => setting.id === id)) continue;
     const setting = knownSetting(provider, id) ?? {
@@ -203,7 +188,6 @@ export function remoteModelControls(
   };
 }
 
-/** Values for `next` model: keep choices it supports, default the rest. */
 export function carryModelSettings(
   settings: readonly ModelSetting[],
   current: Record<string, string>,

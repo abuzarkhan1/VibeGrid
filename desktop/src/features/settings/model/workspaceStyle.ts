@@ -5,7 +5,6 @@ export type WorkspaceStyle = {
   contrast: number;
   wallpaper: number;
   glassOpacity: number;
-  /** How much of the dark-mode ASCII field carries ink, 0 to 100. */
   fieldDensity: number;
   texture: boolean;
   motion: "system" | "reduced";

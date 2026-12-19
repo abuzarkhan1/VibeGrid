@@ -78,7 +78,6 @@ describe("FeedbackDialog", () => {
     await render();
     expect(document.querySelector('input[type="file"]')).toBeNull();
     const checkboxes = [...document.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
-    // The first checkbox links analytics; the second is contact consent.
     await act(async () => checkboxes[1].click());
     const upload = document.querySelector('input[type="file"]') as HTMLInputElement;
     expect(upload).not.toBeNull();

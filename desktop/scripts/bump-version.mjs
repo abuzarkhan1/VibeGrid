@@ -26,10 +26,8 @@ replaceFirst(
   /("version": ")[^"]+(")/,
   `$1${version}$2`,
 );
-// The lockfile carries the version twice: once at the top and once on the
-// root package. Missing them left npm's lockfile claiming 0.1.0 sixteen
-// releases later. The second pattern is anchored on `packages` because the
-// top-level object repeats the same name/version pair.
+// EXTERNAL(npm): npm's package-lock.json format records the root package version in two places
+// (top-level version and packages[""].version), requiring both to be updated.
 replaceFirst(
   join(root, "package-lock.json"),
   /^(\{\n\s*"name": "vibegrid-desktop",\n\s*"version": ")[^"]+(")/,

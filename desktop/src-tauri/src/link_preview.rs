@@ -25,8 +25,6 @@ struct FetchedResource {
     bytes: Vec<u8>,
 }
 
-/// Fetch metadata in the native host so the webview's deliberately narrow CSP
-/// can remain intact. Every hop is checked before a request is made.
 #[tauri::command]
 pub async fn fetch_link_preview(url: String) -> Result<LinkPreviewMetadata, String> {
     tauri::async_runtime::spawn_blocking(move || fetch_link_preview_sync(&url))
@@ -141,8 +139,6 @@ fn fetch_resource(mut url: Url, accept: &str, max_bytes: usize) -> Result<Fetche
     Err("Too many link preview redirects".into())
 }
 
-// Validate the addresses actually handed to the connector. A separate DNS
-// lookup before the request cannot protect against rebinding.
 fn resolve_public_addresses(netloc: &str) -> io::Result<Vec<SocketAddr>> {
     let addresses: Vec<_> = netloc.to_socket_addrs()?.collect();
     filter_public_addresses(addresses)

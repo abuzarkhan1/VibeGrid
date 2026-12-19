@@ -1,8 +1,3 @@
-/**
- * OpenUsage-style quota pace: how far usage is from the elapsed share of a
- * rate-limit window, with a projected run-out when it is behind.
- */
-
 export type UsagePaceStatus = "ahead" | "on-track" | "behind";
 
 export type UsagePaceSummary = {
@@ -15,12 +10,10 @@ export type UsagePaceSummary = {
 export type UsagePaceInput = {
   nowMs?: number | undefined;
   remainingPercent: number;
-  /** Unix ms timestamp when the window resets. */
   resetsAtMs?: number | null | undefined;
   windowDurationMins?: number | undefined;
 };
 
-/** A projection from the first minutes of a window says nothing useful. */
 const MIN_PROJECTION_ELAPSED_FRACTION = 0.05;
 
 function clampPercent(value: number): number {

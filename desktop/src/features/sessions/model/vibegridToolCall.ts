@@ -26,7 +26,6 @@ const ACTION_LABELS: Record<string, string> = {
   "artifacts.write": "Write an artifact",
 };
 
-/** Conservatively parse one shell invocation; compound commands use the shell row. */
 function shellWords(command: string): string[] | undefined {
   const words: string[] = [];
   let word = "";
@@ -52,7 +51,6 @@ function shellWords(command: string): string[] | undefined {
     if (char === "\\") {
       const next = command[index + 1];
       if (!next) return undefined;
-      // Preserve ordinary path separators, including quoted Windows paths.
       if (
         (quote === '"' && !/[\\"$`]/.test(next)) ||
         (!quote && !/[\s'"\\;&|<>()[\]{}$`#]/.test(next))
@@ -81,11 +79,8 @@ function shellWords(command: string): string[] | undefined {
   return words;
 }
 
-/** Recognize the actual app CLI command, not a mention of it in prose/output. */
 export function vibegridToolCall(block: Block): VibeGridToolCall | undefined {
   if (block.role !== "tool" && block.role !== "approval") return undefined;
-  // A shell preview retains the original command when the display title was
-  // simplified. Never accept a shorter title in place of that command.
   const candidate =
     (block.tool?.preview?.kind === "shell"
       ? block.tool.preview.title
@@ -116,7 +111,6 @@ export function vibegridToolCall(block: Block): VibeGridToolCall | undefined {
   return { action, label: ACTION_LABELS[action], command };
 }
 
-/** A group of only VibeGrid calls can be named for the app, not the shell. */
 export function vibegridWorkSummary(
   steps: Block[],
   live: boolean,

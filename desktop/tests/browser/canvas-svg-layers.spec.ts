@@ -65,7 +65,6 @@ test("shows an inline SVG as one leaf row and selects it whole", async ({ page }
     "",
   );
 
-  // The SVG is one row with no expander; its inner shape is not a row.
   expect(await rowIds(page)).toEqual(["card", "label", "label-text", "icon"]);
   await expect(page.locator('[data-canvas-layer-row="icon-shape"]')).toHaveCount(0);
   const iconRow = page.locator('[data-canvas-layer-row="icon"]');
@@ -75,19 +74,16 @@ test("shows an inline SVG as one leaf row and selects it whole", async ({ page }
     iconRow.locator('button[aria-label="Expand layer"], button[aria-label="Collapse layer"]'),
   ).toHaveCount(0);
 
-  // Clicking the shape on the canvas selects the SVG as a whole.
   const center = await shapeCenter(page);
   await page.mouse.click(center.x, center.y);
   await expect(iconRow).toHaveAttribute("data-canvas-layer-selected", "");
   await expect(page.locator('[data-canvas-layer-box="icon"]')).toHaveCount(1);
   await expect(page.locator('[data-canvas-layer-box="icon-shape"]')).toHaveCount(0);
 
-  // Double-clicking the shape never opens a text editor inside the SVG.
   await page.mouse.dblclick(center.x, center.y);
   await expect(page.locator("[data-canvas-text-editor]")).toHaveCount(0);
   await expect(iconRow).toHaveAttribute("data-canvas-layer-selected", "");
 
-  // Enter on the SVG selects no inner shape; Shift+Enter selects its parent.
   await focusViewport(page);
   await page.keyboard.press("Enter");
   await expect(iconRow).toHaveAttribute("data-canvas-layer-selected", "");
@@ -98,7 +94,6 @@ test("shows an inline SVG as one leaf row and selects it whole", async ({ page }
     "",
   );
 
-  // The context menu's layer chain stops at the SVG, never its shape.
   await page.mouse.click(center.x, center.y, { button: "right" });
   const menu = page.locator("[data-canvas-context-menu]");
   await expect(menu).toBeVisible();
@@ -135,7 +130,6 @@ test("falls back to a sibling reorder when dropping on an inline SVG row", async
     target.y + target.height - 2,
     { steps: 4 },
   );
-  // The inside zone of an SVG falls back to a sibling drop.
   await expect(page.locator('[data-canvas-layer-row="icon"]')).toHaveAttribute(
     "data-canvas-layer-drop",
     "after",

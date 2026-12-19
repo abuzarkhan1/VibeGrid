@@ -1,25 +1,12 @@
-// FILE: sessionNesting.ts
-// Purpose: Multi-level sidebar nesting for agent-created sessions. Port of
-//          VibeGrid's Sidebar.logic.ts `nestAgentCreatedThreadEntries` and
-//          helpers (PR #2114): a depth-first walk that hangs each created
-//          session under its creator in the same project, annotated for
-//          stem-guide rendering, with fold, detach and cycle rules.
-// Layer: Sessions (pure model)
-
 import { sameProjectPath } from "../../projects/model/recents";
 import type { SessionSummary } from "../data/sessionStore";
 
-/**
- * The session among `ids` that started `id` through the app CLI, if any.
- * Legacy topology: launched sessions are named `app-<caller>-<request>`.
- */
 export function startedSessionCaller(
   id: string,
   ids: { has(id: string): boolean },
 ): string | undefined {
   if (!id.startsWith("app-")) return undefined;
   const rest = id.slice("app-".length);
-  // The longest listed prefix, since IDs and request IDs both use hyphens.
   for (let index = rest.lastIndexOf("-"); index > 0;) {
     const candidate = rest.slice(0, index);
     if (candidate !== id && ids.has(candidate)) return candidate;
@@ -28,12 +15,6 @@ export function startedSessionCaller(
   return undefined;
 }
 
-/**
- * The listed session that created this one: explicit `sourceSessionId`
- * provenance first, the legacy `app-<caller>-<request>` id convention as
- * fallback. Self-links never resolve. Nesting does not gate on
- * `creationSource` — legacy id-convention children carry none.
- */
 export function sessionCreatorId(
   session: Pick<SessionSummary, "id" | "sourceSessionId">,
   listedIds: { has(id: string): boolean },
@@ -45,29 +26,15 @@ export function sessionCreatorId(
   return startedSessionCaller(session.id, listedIds);
 }
 
-/** One sidebar row annotated for depth-first rendering, as VibeGrid's SidebarProjectEntry. */
 export type NestedSessionEntry = {
   session: SessionSummary;
-  /** Nesting level (0 = top level). */
   depth: number;
-  /** Direct children, whether or not they are currently visible. */
   childCount?: number;
   childrenCollapsed?: boolean;
-  /** Last child under its parent: the parent's stem hooks into this row and ends. Only set at depth > 0. */
   isLastChild?: boolean;
-  /** Per ancestor level above the parent's: whether that ancestor's stem runs past this row. Only set at depth > 0. */
   guideContinues?: readonly boolean[];
 };
 
-/**
- * Reorders sessions depth-first so each created session sits under the
- * session that created it in the same project. A session whose creator is
- * absent or in another project, or that is in `detachedIds` (such as a pinned
- * session), stays top-level *with its own children*. Collapsed creators hide
- * their whole subtree; hidden subtrees count as visited so the cycle fallback
- * cannot resurrect them. Cycles (A↔B) have no root: any unvisited session
- * surfaces at the top level rather than being lost.
- */
 export function nestSessionEntries(
   sessions: readonly SessionSummary[],
   collapsedParentIds: ReadonlySet<string>,
@@ -94,7 +61,6 @@ export function nestSessionEntries(
 
   const entries: NestedSessionEntry[] = [];
   const visited = new Set<string>();
-  // Hidden subtrees count as visited so the cycle fallback below doesn't resurrect them.
   const markHidden = (session: SessionSummary) => {
     if (visited.has(session.id)) return;
     visited.add(session.id);
@@ -127,7 +93,6 @@ export function nestSessionEntries(
       return;
     }
     const visible = children.filter((child) => !visited.has(child.id));
-    // This row's own stem keeps running below it unless it was the last sibling.
     const childGuides = depth > 0 ? [...guideContinues, !isLastChild] : guideContinues;
     visible.forEach((child, index) => {
       visit(child, depth + 1, childGuides, index === visible.length - 1);
@@ -136,14 +101,12 @@ export function nestSessionEntries(
   for (const root of roots) {
     visit(root, 0, [], false);
   }
-  // Cycles (A↔B) have no root; surface any unvisited session at the top level.
   for (const session of sessions) {
     visit(session, 0, [], false);
   }
   return entries;
 }
 
-/** Splits nested entries into runs of a top-level row plus its visible descendants. */
 export function groupSessionFamilies(
   entries: readonly NestedSessionEntry[],
 ): NestedSessionEntry[][] {
@@ -159,11 +122,6 @@ export function groupSessionFamilies(
   return families;
 }
 
-/**
- * Direct created children per creator, in input order, for chip counts and
- * urgency tones. Same-project, non-self links only; detached (pinned)
- * children still count here — they keep their own children.
- */
 export function groupSessionChildren(
   sessions: readonly SessionSummary[],
 ): Map<string, SessionSummary[]> {
@@ -180,7 +138,6 @@ export function groupSessionChildren(
   return children;
 }
 
-/** Every created descendant of a session, nearest first; stops at cycles. */
 export function collectSessionDescendants(
   sessionId: string,
   childrenByParent: ReadonlyMap<string, readonly SessionSummary[]> | null,
@@ -199,7 +156,6 @@ export function collectSessionDescendants(
   return descendants;
 }
 
-/** Creator chain of a session, nearest first; stops at cycles and absent creators. */
 export function sessionAncestorIds(
   sessionId: string,
   sessions: readonly SessionSummary[],
@@ -216,13 +172,8 @@ export function sessionAncestorIds(
   return ancestors;
 }
 
-/** A folded parent's chip tint: a child waits on the user, a child has news, or all quiet. */
 export type ChildThreadsTone = "waiting" | "active" | "quiet";
 
-/**
- * The most urgent state among a parent's descendants: approval waits outrank
- * working or unseen-finished news, which outrank an all-quiet subtree.
- */
 export function resolveChildThreadsTone(
   descendantIds: readonly string[],
   stateIds: {

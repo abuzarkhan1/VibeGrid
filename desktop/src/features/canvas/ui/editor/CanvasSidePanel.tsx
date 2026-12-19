@@ -1,7 +1,3 @@
-// Left side panel of the Design Canvas editor: Chat, Layers and Comments
-// tabs, per-tab resizable width and a collapse control. Tabs stay mounted one
-// at a time so each panel keeps its own internal state while hidden.
-
 import {
   useRef,
   useState,

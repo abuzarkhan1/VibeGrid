@@ -1,8 +1,3 @@
-// Per-work Design Canvas cache + library list state, backed by
-// `useSyncExternalStore`. Work writes go through `runCanvasWrite`, which
-// defers remote change events while own writes are in flight and adopts the
-// newest snapshot when they settle.
-
 import { useSyncExternalStore } from "react";
 import * as canvasApi from "./canvasApi";
 import {
@@ -21,7 +16,6 @@ import {
 export interface CanvasWorkEntry {
   work?: CanvasWork;
   readOnly: boolean;
-  /** Work-row revision returned by `canvas_get` / mutations. */
   revision: number;
   status: "loading" | "ready" | "error";
   error?: string;
@@ -117,10 +111,6 @@ export function useCanvasLibrary(): CanvasLibraryState {
     getCanvasLibrarySnapshot,
   );
 }
-
-// ---------------------------------------------------------------------------
-// Work cache
-// ---------------------------------------------------------------------------
 
 export function applyCanvasWorkSnapshot(
   workId: string,
@@ -223,18 +213,9 @@ export function refetchCanvasWork(
 }
 
 export interface CanvasWriteOptions {
-  /**
-   * Applies the edit to the cached work before the request settles so the UI
-   * reflects it immediately. Returning null skips the optimistic update.
-   */
   optimistic?: (work: CanvasWork) => CanvasWork | null;
 }
 
-/**
- * Runs a canvas mutation, tracks it as in flight, adopts the returned work and
- * flushes remote events that arrived while it was pending. With `optimistic`,
- * the cache updates before the request and is refetched if the write fails.
- */
 export async function runCanvasWrite<T extends { work: CanvasWork }>(
   workId: string,
   write: () => Promise<T>,
@@ -342,10 +323,6 @@ export function handleCanvasChangedEvent(event: CanvasChangedEvent): void {
   if (libraryState.result) scheduleCanvasLibraryRefresh();
 }
 
-// ---------------------------------------------------------------------------
-// Library
-// ---------------------------------------------------------------------------
-
 export async function refreshCanvasLibrary(
   filter?: CanvasListFilter,
 ): Promise<CanvasListResult | undefined> {
@@ -390,7 +367,6 @@ export function scheduleCanvasLibraryRefresh(): void {
   }, LIBRARY_REFRESH_DELAY_MS);
 }
 
-/** Applies a mutation result to the library list without a full refetch. */
 export function patchCanvasLibraryWork(
   workId: string,
   update: Partial<CanvasWork> & { archived?: boolean },
@@ -406,7 +382,6 @@ export function patchCanvasLibraryWork(
   notifyLibrary();
 }
 
-/** Test helper: clears caches, listeners and pending timers. */
 export function resetCanvasStoreForTests(): void {
   workEntries.clear();
   workListeners.clear();

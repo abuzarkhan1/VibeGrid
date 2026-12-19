@@ -49,7 +49,8 @@ test("file preview decodes, plays and seeks a video, then pauses on tab change",
             : null,
           networkState: element.networkState,
         })),
-      // Allow the cold WebKit media pipeline to initialize on shared runners.
+      // EXTERNAL(WebKit): Cold WebKit media pipeline initialization can exceed default test
+      // timeouts on shared runners.
       {
         timeout: 15_000,
         message: "Video should load metadata without a media error",

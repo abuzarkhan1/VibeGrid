@@ -90,7 +90,6 @@ it("shows live cards, updates their status and opens the selected session", asyn
   expect(container.textContent).not.toContain("Unrelated");
   await render([{ ...child, busy: false }]);
   expect(container.textContent).not.toContain("Working");
-  // The sidebar's own card, naming the project its sessions span.
   expect(container.querySelector("[data-session-card]")?.textContent).toContain(
     "repo",
   );
@@ -208,7 +207,6 @@ it("holds a loading card's place invisibly, and shows a known one at once when r
   );
   const cached = { ...launch, sessionId: "app-cached" };
   await render([], [cached]);
-  // No stand-in card that the real one would swap in for.
   expect(container.textContent).not.toContain("Loading");
   expect(
     container.querySelector('[data-mono-session-loading="app-cached"]'),
@@ -228,7 +226,6 @@ it("holds a loading card's place invisibly, and shows a known one at once when r
     ]),
   );
   expect(container.textContent).toContain("Cached review");
-  // Switching Monos remounts the list; the card comes straight back.
   act(() => root.unmount());
   root = createRoot(container);
   vi.mocked(listSessionsByProject).mockReturnValue(new Promise(() => {}));
@@ -276,7 +273,6 @@ it("narrows its cards by search, project and the sidebar's filters", async () =>
   await show({ query: "login" });
   expect(cards()).toHaveLength(1);
   expect(cards()[0]).toContain("Fix login");
-  // The project's name is on the card, so it matches too.
   await show({ query: "other" });
   expect(cards()[0]).toContain("Fix login");
   await show({

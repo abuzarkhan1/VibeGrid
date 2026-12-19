@@ -1,6 +1,3 @@
-//! The Dock and taskbar artwork picked in Appearance settings.
-
-/// The original icon; macOS restores the bundle icon instead of a bitmap.
 pub(crate) const MIDNIGHT: &str = "midnight";
 
 pub(crate) const VARIANTS: [(&str, &[u8]); 3] = [
@@ -52,8 +49,9 @@ fn apply_macos(icon: &str, bytes: &'static [u8]) {
     };
     let app = NSApplication::sharedApplication(mtm);
     if icon == MIDNIGHT {
-        // Icon Services composes the bundle icon, including its plate and
-        // padding, so clearing the override keeps the best rendering.
+        // EXTERNAL(macOS): macOS Icon Services composes the bundle icon with its plate and
+        // padding only when no custom bitmap override is active, so
+        // setApplicationIconImage(None) is needed to restore native bundle icon rendering.
         unsafe { app.setApplicationIconImage(None) };
     } else {
         let data = NSData::with_bytes(bytes);

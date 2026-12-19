@@ -80,7 +80,6 @@ it("searches the archive while streaming and retains results across block update
   expect(container.textContent).toContain("1 of 2");
   expect(container.textContent).not.toContain("Searching");
 
-  // Live results update without another archive read, including removal of a hit.
   render("different output", onSearch, onNavigate);
   expect(container.textContent).toContain("1 of 1");
   render("needle returns", onSearch, onNavigate);

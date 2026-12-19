@@ -38,8 +38,6 @@ type Options = {
 const READY = /Registered tunnel connection/i;
 const ARGS = ["tunnel", "--no-autoupdate", "run"];
 
-/** Supervises the host's cloudflared child. The token reaches the child only
- * through its environment; log lines record state, never child output. */
 export class TunnelSupervisor {
   private config: TunnelConfig;
   private readonly spawnImpl: TunnelSpawnImpl;
@@ -113,12 +111,10 @@ export class TunnelSupervisor {
           try {
             child.kill("SIGKILL");
           } catch {
-            /* already gone */
           }
         }, 5_000);
         kill.unref?.();
       } catch {
-        /* already gone */
       }
     }
     this.state = "stopped";
@@ -142,7 +138,6 @@ export class TunnelSupervisor {
       try {
         child.kill("SIGTERM");
       } catch {
-        /* exited */
       }
     };
     child.stdout?.on("data", (chunk: Buffer | string) => {
@@ -195,7 +190,6 @@ export class TunnelSupervisor {
       try {
         child.kill("SIGTERM");
       } catch {
-        /* already gone */
       }
       this.failed("The tunnel did not connect in time");
     }, this.readinessMs);

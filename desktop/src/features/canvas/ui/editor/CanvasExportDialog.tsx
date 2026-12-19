@@ -1,8 +1,3 @@
-// Export dialog for the Design Canvas editor: per-frame/layer export rows
-// (format, size expression, quality, suffix, color space), presets, size
-// presets, raster/SVG/PDF export, PNG clipboard copy, combined PDF and
-// persisted export settings.
-
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, X } from "../../../../shared/ui/icons";
 import {
@@ -32,18 +27,15 @@ export interface CanvasExportDialogProps {
   layerId: string | null;
   layerName?: string | null;
   rows: CanvasExportRow[];
-  /** `row:<index>`, `copy-png` or `combined-pdf` while a render is running. */
   busy?: string | null;
   p3Supported?: boolean;
   avifSupported?: boolean;
-  /** Shows the "Export combined PDF" action when the page has several frames. */
   combinedPdfAvailable?: boolean;
   onChangeRows(rows: CanvasExportRow[]): void;
   onExport(row: CanvasExportRow, index: number): void;
   onExportCombinedPdf?(): void;
   onCopyPng(): void;
   onClose(): void;
-  /** Extra section under the raster rows (workspace export). */
   workspaceSection?: ReactNode;
 }
 
@@ -299,7 +291,6 @@ function ExportRowEditor({
   useEffect(() => {
     setSizeDraft(null);
     setLocalError(null);
-    // Reset drafts only when the persisted size changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size]);
 
@@ -412,7 +403,6 @@ function ExportRowEditor({
               if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter") {
                 event.preventDefault();
-                // Commit through blur so Enter followed by blur writes once.
                 event.currentTarget.blur();
               } else if (event.key === "Escape") {
                 setSizeDraft(null);
@@ -543,7 +533,6 @@ function ExportRowEditor({
             if (event.nativeEvent.isComposing) return;
             if (event.key === "Enter") {
               event.preventDefault();
-              // Commit through blur so Enter followed by blur writes once.
               event.currentTarget.blur();
             } else if (event.key === "Escape") {
               setSuffixDraft(null);

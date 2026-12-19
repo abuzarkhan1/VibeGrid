@@ -25,7 +25,6 @@ export function releaseOrchestrationWorker(
   };
 }
 
-/** Load the lead first so a fast worker read cannot publish panes without a tab. */
 export async function prepareOrchestrationWorkerDetails<
   T extends { leadId: string; sessionId: string },
 >(
@@ -51,11 +50,6 @@ export async function prepareOrchestrationWorkerDetails<
   };
 }
 
-/**
- * Adopt worker tabs made by the earlier preview into an already-open lead.
- * A worker the user asked to inspect is a tab inside an editor pane rather
- * than a session leaf, so it never reaches this.
- */
 export function consolidateOrchestrationTabs(
   tabs: WorkspaceTab[],
   activeTabId: string,

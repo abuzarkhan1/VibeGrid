@@ -1,9 +1,3 @@
-// FILE: projectInstructions.ts
-// Purpose: Per-project instructions — freeform text the user writes for one
-//          repository, merged into each turn's prompt context as untrusted
-//          data. Stored locally per project path.
-// Layer: Projects (pure model)
-
 import { pathKey } from "../../../shared/lib/paths";
 
 export const PROJECT_INSTRUCTIONS_MAX_LENGTH = 4_000;
@@ -38,15 +32,12 @@ function writeStore(store: InstructionsStore): void {
     if (Object.keys(store).length === 0) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
-    /* storage unavailable */
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
 let cachedSnapshot: InstructionsStore | null = null;
 
-// Writes from another window (or a test seeding localStorage) invalidate the
-// snapshot through the shared change event.
 if (typeof window !== "undefined") {
   window.addEventListener(CHANGE_EVENT, () => {
     cachedSnapshot = null;
@@ -58,12 +49,10 @@ function getSnapshot(): InstructionsStore {
   return cachedSnapshot;
 }
 
-/** Characters rather than UTF-16 units, matching the Rust prompt budget. */
 function clamp(value: string): string {
   return [...value].slice(0, PROJECT_INSTRUCTIONS_MAX_LENGTH).join("");
 }
 
-/** Instructions saved for one project, or "" when the project has none. */
 export function loadProjectInstructions(cwd: string): string {
   return getSnapshot()[pathKey(cwd)] ?? "";
 }
@@ -81,7 +70,6 @@ export function subscribeProjectInstructions(onChange: () => void): () => void {
   };
 }
 
-/** Saves the text verbatim; whitespace-only text removes the project's entry. */
 export function saveProjectInstructions(cwd: string, value: string): string {
   const text = clamp(value);
   const store = { ...getSnapshot() };
@@ -101,7 +89,6 @@ function escapeInstructionText(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-/** Prompt context for one project, or null when it has no instructions. */
 export function projectInstructionsContext(cwd: string): string | null {
   const instructions = loadProjectInstructions(cwd).trim();
   if (!instructions) return null;

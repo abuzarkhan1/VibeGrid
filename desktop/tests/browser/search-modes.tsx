@@ -7,9 +7,6 @@ import type {
 } from "../../src/features/search/model/search";
 import "../../src/styles/index.css";
 
-// Exercises the real sidebar project search against an injected search
-// fixture so output modes, paging, and open-file routing stay isolated from
-// the native backend.
 const CWD = "/fixture/modes";
 const calls: ProjectSearchOptions[] = [];
 const opened: Array<{

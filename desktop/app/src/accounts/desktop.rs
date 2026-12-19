@@ -1,9 +1,6 @@
-//! Labels and project selections use the same records as the desktop client.
 use super::*;
 use serde_json::Value;
 
-/// Only explicit native edits override desktop metadata. Saving a selection
-/// must not freeze all desktop account labels in a stale copy of the book.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct DesktopOverrides {
@@ -51,7 +48,6 @@ impl Book {
                         .as_str()
                         .filter(|id| book.exists(kind, id))
                     {
-                        // This also applies the desktop path-key normalization.
                         let _ = book.select(kind, project, id);
                     }
                 }

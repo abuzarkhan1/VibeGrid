@@ -8,11 +8,8 @@ export type MentionToken = {
   query: string;
 };
 
-/** `@label` → the project file it points at, plus the label to write. */
 export type MentionIndex = {
-  /** Every writable label (basename when unique, always the relative path). */
   labels: Map<string, ProjectFile>;
-  /** Preferred label per file path — the shortest unambiguous one. */
   labelOf: Map<string, string>;
 };
 
@@ -46,7 +43,6 @@ const TRAILING_PUNCTUATION = new Set([
 const MAX_QUERY = 120;
 const MAX_PICKER = 30;
 
-/** Mention token that contains `cursor`, if the user is typing `@file`. */
 export function mentionTokenAt(
   text: string,
   cursor: number,
@@ -78,11 +74,6 @@ export function replaceMentionToken(
 
 const sharedIndexes = new WeakMap<ProjectFile[], Map<string, MentionIndex>>();
 
-/**
- * Every composer of a checkout holds the same cached listing, and a large one
- * takes tens of milliseconds to index. Build it once per listing and extras
- * (notes) instead of once per composer, hidden tabs included.
- */
 export function sharedMentionIndex(
   files: ProjectFile[],
   extras: ProjectFile[],
@@ -96,7 +87,6 @@ export function sharedMentionIndex(
   if (!index) {
     index = buildMentionIndex(extras.length ? [...files, ...extras] : files);
     byExtras.set(key, index);
-    // Older note sets are not asked for again; drop them with the listing kept.
     if (byExtras.size > 4) byExtras.delete(byExtras.keys().next().value!);
   }
   return index;
@@ -148,7 +138,6 @@ export function mentionLabel(file: ProjectFile, index: MentionIndex): string {
   return index.labelOf.get(file.path) ?? file.relative;
 }
 
-/** Files the picker offers: recents first without a query, fuzzy after. */
 export function rankMentionFiles(
   files: ProjectFile[],
   query: string,
@@ -188,7 +177,6 @@ export function rankMentionFiles(
   return out;
 }
 
-/** Split composer text so known `@file` tokens can be highlighted. */
 export function fileMentionParts(
   text: string,
   labels: ReadonlyMap<string, ProjectFile>,
@@ -220,11 +208,6 @@ export function fileMentionsInText(
   });
 }
 
-/**
- * Spell out where each `@name` lives, so the harness does not have to guess
- * which `App.tsx` the user meant. Tokens already written as a project-relative
- * path need no help.
- */
 export async function applyFileMentionsToTurn(
   text: string,
   cwd: string,
@@ -242,7 +225,6 @@ export async function applyFileMentionsToTurn(
   return [text, "", "---", "Referenced with @ above:", ...lines].join("\n");
 }
 
-/** Parent folders of indexed files, so `@` can point at a directory. */
 export function withMentionDirectories(files: ProjectFile[]): ProjectFile[] {
   const dirs = new Map<string, ProjectFile>();
   for (const file of files) {
@@ -299,7 +281,6 @@ function scanMentions(
   return hits;
 }
 
-/** `@App.tsx,` still points at `App.tsx` — peel trailing punctuation. */
 function resolveLabel(
   raw: string,
   labels: ReadonlyMap<string, ProjectFile>,
@@ -337,7 +318,6 @@ function pathDepth(relative: string): number {
   return depth;
 }
 
-/** Workspace-relative only: no absolute paths, `..`, or control / format characters. */
 function isSafeProjectRelative(relative: string): boolean {
   if (!relative || relative.length > MAX_QUERY * 4) return false;
   if (hasUnsafeChars(relative)) return false;
@@ -349,11 +329,6 @@ function isSafeProjectRelative(relative: string): boolean {
   return true;
 }
 
-/**
- * `@` tokens are one whitespace-delimited word. Collapse whitespace so a
- * spaced path still inserts as a normal `@label`; the real relative path is
- * recovered from the mention index on send.
- */
 function encodeMentionToken(relative: string): string | null {
   const encoded = relative.replace(/\s+/g, "-");
   return isTokenSafe(encoded) ? encoded : null;
@@ -368,7 +343,6 @@ function isTokenSafe(value: string): boolean {
   );
 }
 
-/** ASCII/C1 controls, bidi/format marks, and Unicode line/paragraph separators. */
 function hasUnsafeChars(value: string): boolean {
   return /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 }

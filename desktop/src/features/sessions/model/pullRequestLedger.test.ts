@@ -42,7 +42,6 @@ describe("pull request ledger", () => {
     rememberThreadPullRequests("session-1", [link(1), link(2)]);
     dismissThreadPullRequest("session-1", link(1).key);
     expect(threadPullRequests("session-1").map((item) => item.number)).toEqual([2]);
-    // The transcript still mentions #1, so the same scan must not bring it back.
     rememberThreadPullRequests("session-1", [link(1), link(2)]);
     expect(threadPullRequests("session-1").map((item) => item.number)).toEqual([2]);
   });
@@ -92,7 +91,6 @@ describe("unopened thread indexing", () => {
     readSession.mockRejectedValueOnce(new Error("offline"));
     indexThreadPullRequests("flaky");
     await vi.waitFor(() => expect(readSession).toHaveBeenCalledTimes(1));
-    // Let the rejection settle before asking for the retry.
     await Promise.resolve();
     await Promise.resolve();
     readSession.mockResolvedValueOnce({

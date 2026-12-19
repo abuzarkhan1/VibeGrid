@@ -1,26 +1,3 @@
-//! Windows desktop control for Computer Use.
-//!
-//! The same promises the macOS backend keeps, delivered through the Win32
-//! surface the crate already links: a window is identified by its handle, its
-//! owner and the executable that owns it; every action is revalidated against
-//! the live window before anything is injected; and a capture is a real image
-//! of that exact window or an error.
-//!
-//! Two platform facts shape what this can honestly claim:
-//!
-//! - **Input is system-wide.** Windows has one injection pipeline
-//!   (`SendInput`), with no per-process equivalent to macOS's
-//!   `CGEventPostToPid`. An action therefore brings its target forward first,
-//!   so `background` and `foreground` are delivered the same way here. The
-//!   alternative — `PostMessage` — is ignored by modern apps, and pretending it
-//!   worked would report dispatches that changed nothing.
-//! - **There is no accessibility tree yet.** `inspect` refuses instead of
-//!   answering an empty tree, so an agent falls back to a screenshot and
-//!   coordinates. That is a real gap, not a silent one.
-//!
-//! Everything that reads or writes is filtered through the shared denylist
-//! first, so a password manager or a UAC prompt is never a target at all.
-
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -61,29 +38,19 @@ use vibegrid_app::computer_use::{
 
 use crate::computer_use::ObservationBackend;
 
-/// One notch of a wheel, in the units `MOUSEEVENTF_WHEEL` reads.
 const WHEEL_NOTCH: i32 = 120;
-/// Coordinates are normalized to the virtual desktop, so a multi-monitor setup
-/// keeps landing where the window list said the window is.
 const NORMALIZED_MAX: f32 = 65_535.0;
-/// How much of a window title is read before it is cut. A title is a label,
-/// not a document.
 const MAX_TITLE_UNITS: usize = 512;
-/// A 32-bit GDI bitmap has four bytes per pixel.
 const CAPTURE_BYTES_PER_PIXEL: usize = 4;
-/// Bound both axes before asking GDI to create a bitmap.
 const MAX_CAPTURE_DIMENSION: i32 = 16_384;
-/// Bound the pixel count independently of either axis (16 megapixels).
 const MAX_CAPTURE_PIXELS: usize = 16_777_216;
-/// Bound the raw RGBA allocation before any buffer is created (64 MiB).
 const MAX_CAPTURE_BUFFER_BYTES: usize = 64 * 1024 * 1024;
-/// `PrintWindow` runs in a detached worker; the caller waits no longer than this.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
-/// Windows may apply a foreground lock, so focus is verified rather than assumed.
+// EXTERNAL(Win32): Windows may enforce a foreground lock that prevents `SetForegroundWindow`
+// from succeeding immediately, so focus must be verified rather than assumed.
 const FOREGROUND_TIMEOUT: Duration = Duration::from_millis(750);
 const FOREGROUND_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// The whole virtual desktop, in physical pixels.
 struct VirtualScreen {
     left: i32,
     top: i32,
@@ -91,7 +58,6 @@ struct VirtualScreen {
     height: i32,
 }
 
-/// A handle together with the live identity that was validated before focus.
 struct ActiveWindow {
     hwnd: HWND,
     target: TargetWindow,
@@ -146,9 +112,9 @@ impl ObservationBackend for WindowsBackend {
         true
     }
 
-    /// Windows needs no per-application grant to inject input; a target that is
-    /// elevated above VibeGrid is refused by the OS itself (UIPI), which
-    /// surfaces as a failed dispatch rather than a permission error.
+    // EXTERNAL(Win32): Windows UIPI silently blocks `SendInput` to processes at higher
+    // integrity levels, surfacing as a failed dispatch rather than a pre-flight permission
+    // denial.
     fn permission_granted(&self) -> bool {
         true
     }
@@ -190,8 +156,6 @@ impl ObservationBackend for WindowsBackend {
         Ok(Some(window))
     }
 
-    /// No UI Automation bridge yet, so this refuses rather than answering an
-    /// empty tree that would look like an empty window.
     fn inspect(&self, _target: &TargetWindow) -> Result<Vec<UiElement>, ComputerUseError> {
         Err(ComputerUseError::UnsupportedAction)
     }
@@ -229,8 +193,6 @@ impl ObservationBackend for WindowsBackend {
             return Err(ComputerUseError::UnsupportedAction);
         }
         ensure_permit(&*permit_current)?;
-        // An element action needs a tree this backend does not have, and it is
-        // refused here rather than silently clicking at the origin.
         if matches!(
             &action.input,
             ActionInput::Element { .. } | ActionInput::ElementText { .. }
@@ -282,7 +244,6 @@ fn ensure_permit(permit_current: &dyn Fn() -> bool) -> Result<(), ComputerUseErr
     }
 }
 
-/// Every visible top-level window that carries a title and a real size.
 fn windows() -> Vec<ObservedWindow> {
     let mut enumeration = Enumeration {
         found: Vec::new(),
@@ -335,7 +296,6 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
             pid: pid as i32,
             bundle_id: executable.clone(),
         },
-        // Document titles are private window content, not process identity.
         app_name: executable,
         bounds: Some(ScreenBounds {
             x: rect.left as f64,
@@ -348,19 +308,16 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
     TRUE
 }
 
-/// Windows handles are sign-extended 32-bit values, so the low half is the
-/// identity a caller can carry and a lookup can match.
+// EXTERNAL(Win32): Win32 `HWND` handles are sign-extended 32-bit values, so keeping the low 32
+// bits preserves handle identity without losing pointer data.
 fn window_id(hwnd: HWND) -> u32 {
     hwnd as usize as u32
 }
 
 fn hwnd_for(window_id: u32) -> Option<HWND> {
-    // A zero handle names no window, and `Pointer` would only hide that.
     (window_id != 0).then_some(window_id as usize as HWND)
 }
 
-/// The executable that owns a window, which is the identity the denylist and
-/// the grant bind to.
 fn executable_name(pid: u32) -> Option<String> {
     // SAFETY: the process handle is closed before this returns, and the buffer
     // is sized for a long path with room for the terminator.
@@ -378,8 +335,6 @@ fn executable_name(pid: u32) -> Option<String> {
             return None;
         }
         let path = String::from_utf16_lossy(&buffer[..size as usize]);
-        // The last component is the identity: a full install path differs per
-        // machine, the executable name does not.
         path.rsplit(['\\', '/'])
             .next()
             .filter(|name| !name.is_empty())
@@ -387,8 +342,6 @@ fn executable_name(pid: u32) -> Option<String> {
     }
 }
 
-/// The grant's process identity must still describe the live window. A PID
-/// alone is insufficient when Windows recycles process ids.
 fn target_process_matches(target: &TargetWindow, pid: u32, executable: Option<&str>) -> bool {
     let Ok(expected_pid) = u32::try_from(target.pid) else {
         return false;
@@ -399,9 +352,8 @@ fn target_process_matches(target: &TargetWindow, pid: u32, executable: Option<&s
         && executable == Some(target.bundle_id.as_str())
 }
 
-/// Bring a window forward and prove that it is foreground before returning.
-/// Windows input is system-wide, so a target behind another window cannot be
-/// typed into at all.
+// EXTERNAL(Win32): Win32 `SendInput` injects globally into the foreground window with no
+// per-PID targeting, so a background window cannot receive input without being focused first.
 fn focus_target(
     target: &TargetWindow,
     permit_current: &dyn Fn() -> bool,
@@ -454,8 +406,6 @@ fn focus_target(
     }
 }
 
-/// Check immediately before a non-release injection. Revalidating the process
-/// as well as the handle prevents a recycled HWND from selecting another app.
 fn ensure_foreground(window: &ActiveWindow) -> Result<(), ComputerUseError> {
     // SAFETY: this reads the desktop's current foreground handle.
     if unsafe { GetForegroundWindow() } != window.hwnd {
@@ -476,8 +426,6 @@ fn ensure_foreground(window: &ActiveWindow) -> Result<(), ComputerUseError> {
     if !target_process_matches(&window.target, pid, Some(&executable)) {
         return Err(ComputerUseError::TargetNotFound);
     }
-    // Process queries can take time. Repeat the exact-handle check as the last
-    // operation before the caller enters `SendInput`.
     // SAFETY: this reads the desktop's current foreground handle.
     if unsafe { GetForegroundWindow() } == window.hwnd {
         Ok(())
@@ -546,8 +494,6 @@ fn drag(
     ensure_inside(window.hwnd, from_x, from_y)?;
     ensure_inside(window.hwnd, to_x, to_y)?;
     move_pointer(window, from_x, from_y, permit_current)?;
-    // Once LEFTDOWN is attempted, every exit from the closure is followed by a
-    // release, including motion, send, focus, and permit failures.
     guarded_press(
         window,
         permit_current,
@@ -559,8 +505,6 @@ fn drag(
                 from_y,
                 permit_current,
             )?;
-            // A short path rather than one jump, so an app that tracks movement
-            // sees a drag instead of a teleport with the button held.
             let steps = 8;
             for step in 1..=steps {
                 let (x, y) = drag_point((from_x, from_y), (to_x, to_y), step, steps);
@@ -573,8 +517,6 @@ fn drag(
     ensure_permit(permit_current)
 }
 
-/// Interpolate in a wider integer type so extreme but valid coordinates cannot
-/// overflow before the release path gets a chance to run.
 fn drag_point(from: (i32, i32), to: (i32, i32), step: i32, steps: i32) -> (i32, i32) {
     if steps <= 0 {
         return from;
@@ -601,9 +543,8 @@ fn scroll(
     let y = (bounds.y + bounds.height / 2.0).round() as i32;
     move_pointer(window, x, y, permit_current)?;
     if delta_y != 0 {
-        // Windows scrolls up for a positive delta while the contract uses a
-        // positive delta for down, so the sign flips here once rather than
-        // surprising a caller that already learned one convention.
+        // EXTERNAL(Win32): Win32 `MOUSEEVENTF_WHEEL` uses positive deltas to scroll up, the
+        // opposite sign of the internal contract.
         let notches = -delta_y.clamp(-1_000, 1_000);
         mouse(
             window,
@@ -645,8 +586,6 @@ fn window_bounds(window: HWND) -> Option<ScreenBounds> {
     })
 }
 
-/// Refuse a point outside the window, so a stale coordinate cannot land on
-/// whatever the desktop happens to show there.
 fn ensure_inside(window: HWND, x: i32, y: i32) -> Result<(), ComputerUseError> {
     let bounds = window_bounds(window).ok_or(ComputerUseError::TargetNotFound)?;
     let inside = (x as f64) >= bounds.x
@@ -725,8 +664,6 @@ fn mouse(
     )
 }
 
-/// Releases bypass both checks on purpose: once a press was attempted, focus
-/// loss or a stale permit must never strand a button or modifier key down.
 fn release_mouse(
     flags: MOUSE_EVENT_FLAGS,
     x: i32,
@@ -736,9 +673,8 @@ fn release_mouse(
     release_inputs(&[mouse_input(flags, x, y, data)])
 }
 
-/// Screen coordinates normalized to the whole virtual desktop, which is the
-/// space `MOUSEEVENTF_ABSOLUTE` reads. Normalizing against the primary
-/// monitor instead would land on the wrong screen in a multi-monitor setup.
+// EXTERNAL(Win32): Win32 `MOUSEEVENTF_ABSOLUTE` with virtual-desktop coordinates requires
+// normalization across the entire virtual desktop rather than the primary monitor.
 fn normalized_point(x: i32, y: i32) -> (i32, i32) {
     let screen = virtual_screen();
     if screen.width <= 1 || screen.height <= 1 {
@@ -754,7 +690,6 @@ fn normalized_point(x: i32, y: i32) -> (i32, i32) {
     )
 }
 
-/// Every non-release pointer injection crosses this guard immediately before Win32.
 fn send_pointer_to(
     window: &ActiveWindow,
     inputs: &[INPUT],
@@ -769,7 +704,6 @@ fn send_pointer_to(
     send_raw(inputs)
 }
 
-/// Run an action and then attempt its release on every result path.
 fn finish_press<T>(
     action: impl FnOnce() -> Result<T, ComputerUseError>,
     release: impl FnOnce() -> Result<(), ComputerUseError>,
@@ -782,7 +716,6 @@ fn finish_press<T>(
     }
 }
 
-/// Validate before the press starts, then unconditionally finish that press.
 fn guarded_press<T>(
     window: &ActiveWindow,
     permit_current: &dyn Fn() -> bool,
@@ -795,7 +728,6 @@ fn guarded_press<T>(
     finish_press(action, release)
 }
 
-/// Only key-up and mouse-up events may use this path.
 fn release_inputs(inputs: &[INPUT]) -> Result<(), ComputerUseError> {
     send_raw(inputs)
 }
@@ -813,8 +745,6 @@ fn send_raw(inputs: &[INPUT]) -> Result<(), ComputerUseError> {
     if sent == inputs.len() as u32 {
         Ok(())
     } else {
-        // A blocked injection is the normal answer for an elevated target, and
-        // reporting it as a failure is what keeps the caller honest.
         Err(ComputerUseError::ObservationFailed)
     }
 }
@@ -834,7 +764,6 @@ fn key_event(key: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
-/// A named key: a virtual key, optionally released.
 fn named_event(key: VIRTUAL_KEY, up: bool) -> INPUT {
     key_event(
         key,
@@ -847,8 +776,6 @@ fn named_event(key: VIRTUAL_KEY, up: bool) -> INPUT {
     )
 }
 
-/// A typed character, which travels as a UTF-16 code unit rather than a key so
-/// the user's keyboard layout cannot change what the agent writes.
 fn unicode_event(unit: u16, up: bool) -> INPUT {
     key_event(
         0,
@@ -862,8 +789,6 @@ fn type_text(
     value: &str,
     permit_current: &dyn Fn() -> bool,
 ) -> Result<(), ComputerUseError> {
-    // Unicode injection is what makes typing independent of the keyboard
-    // layout the user happens to have chosen.
     for unit in value.encode_utf16() {
         guarded_press(
             window,
@@ -903,7 +828,6 @@ fn press_key(
     ensure_permit(permit_current)
 }
 
-/// A chord from the contract's spelling: `enter`, `cmd+s`, `shift+tab`.
 fn key_binding(value: &str) -> Option<(VIRTUAL_KEY, Vec<VIRTUAL_KEY>)> {
     let value = value.trim();
     if value.is_empty() || value.len() > 64 {
@@ -959,8 +883,6 @@ fn named_key(key: &str) -> Option<VIRTUAL_KEY> {
             if rest.is_some() || !first.is_ascii_alphanumeric() {
                 return None;
             }
-            // The layout decides which virtual key carries a character, and
-            // the low byte of `VkKeyScanW` is that key.
             let scanned = unsafe { VkKeyScanW(first as u16) };
             if scanned == -1 {
                 return None;
@@ -971,7 +893,6 @@ fn named_key(key: &str) -> Option<VIRTUAL_KEY> {
     Some(named)
 }
 
-/// Validate all dimensions and arithmetic before a bitmap or buffer exists.
 fn capture_size(width: i32, height: i32) -> Result<CaptureSize, ComputerUseError> {
     if width <= 0 || height <= 0 {
         return Err(ComputerUseError::ObservationFailed);
@@ -1000,7 +921,6 @@ fn capture_size(width: i32, height: i32) -> Result<CaptureSize, ComputerUseError
     })
 }
 
-/// Fallible allocation keeps a hostile window size from aborting the process.
 fn capture_buffer(byte_len: usize) -> Result<Vec<u8>, ComputerUseError> {
     let mut buffer = Vec::new();
     buffer
@@ -1022,7 +942,6 @@ fn receive_capture(
         })
 }
 
-/// Print one window into an RGBA buffer a PNG encoder can write.
 fn capture_target_window(
     target: &TargetWindow,
     width: i32,
@@ -1041,9 +960,8 @@ fn capture_window_sized(
     let slot = CaptureSlot::acquire()?;
     let worker_lease = crate::computer_use::NativeWorkLease::acquire_before(deadline)?;
     let (sender, receiver) = mpsc::channel();
-    // `PrintWindow` can block inside another process. The caller is bounded,
-    // but the Win32 call is not cancelled: the worker holds both slots until it
-    // returns, so later host operations cannot overlap it after a timeout.
+    // EXTERNAL(Win32): Win32 `PrintWindow` can block inside the target process and cannot be
+    // cancelled on timeout, keeping the worker occupied until the OS call returns.
     let worker = move || {
         let _slot = slot;
         let _worker_lease = worker_lease;
@@ -1069,8 +987,6 @@ fn capture_window_sized(
 }
 
 fn capture_hwnd(hwnd: HWND, size: CaptureSize) -> Result<Vec<u8>, ComputerUseError> {
-    // Allocate before acquiring GDI handles so an allocation error cannot skip
-    // their cleanup. The size was checked with explicit ceilings by the caller.
     let mut buffer = capture_buffer(size.byte_len)?;
     // SAFETY: every handle created here is released before the function
     // returns, and the DIB buffer matches the validated bitmap dimensions.
@@ -1093,8 +1009,9 @@ fn capture_hwnd(hwnd: HWND, size: CaptureSize) -> Result<Vec<u8>, ComputerUseErr
                         bmiHeader: BITMAPINFOHEADER {
                             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
                             biWidth: size.width as i32,
-                            // A negative height asks for top-down rows, which is the
-                            // order a PNG encoder writes.
+                            // EXTERNAL(Win32 GDI): GDI `BITMAPINFOHEADER.biHeight` must be
+                            // negative to request top-down pixel rows matching PNG row order
+                            // instead of bottom-up rows.
                             biHeight: -(size.height as i32),
                             biPlanes: 1,
                             biBitCount: 32,
@@ -1113,8 +1030,8 @@ fn capture_hwnd(hwnd: HWND, size: CaptureSize) -> Result<Vec<u8>, ComputerUseErr
                         DIB_RGB_COLORS,
                     );
                     if copied == size.height as i32 {
-                        // GDI answers BGRA and leaves the alpha byte alone, so the
-                        // buffer is converted before it reaches the encoder.
+                        // EXTERNAL(Win32 GDI): GDI 32-bit bitmaps return BGRA pixels and do not
+                        // reliably populate alpha, requiring byte swapping before PNG encoding.
                         for pixel in buffer.chunks_exact_mut(4) {
                             pixel.swap(0, 2);
                             pixel[3] = 0xff;
@@ -1134,8 +1051,6 @@ fn capture_hwnd(hwnd: HWND, size: CaptureSize) -> Result<Vec<u8>, ComputerUseErr
             DeleteDC(memory);
         }
         ReleaseDC(std::ptr::null_mut(), screen);
-        // A window that refuses `PrintWindow` is reported as a failed
-        // observation: an all-black image would read as a working desktop.
         pixels
     }
 }
@@ -1330,8 +1245,6 @@ mod tests {
         let handle = 0x1_0004usize as HWND;
         assert_eq!(hwnd_for(window_id(handle)), Some(handle));
         assert_eq!(hwnd_for(0), None);
-        // A capture of a handle that names nothing refuses rather than
-        // synthesizing an empty image.
         assert!(capture_target_window(
             &TargetWindow {
                 window_id: 0,

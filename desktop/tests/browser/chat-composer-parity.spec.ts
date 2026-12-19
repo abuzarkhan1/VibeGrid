@@ -259,8 +259,6 @@ test("keeps the landing column at the 46rem reference default", async ({
 }) => {
   const pane = await openLanding(page);
   const paneBox = (await pane.boundingBox())!;
-  // The composer keeps its own 6px frame inside the column, so the column —
-  // not the composer wrapper — is the 46rem element to measure here.
   const columnBox = (await page.locator("[data-chat-column]").boundingBox())!;
 
   expect(Math.abs(columnBox.width - 736)).toBeLessThanOrEqual(2);
@@ -287,8 +285,6 @@ test("docks the first message into the same column", async ({ page }) => {
 test("keeps the composer in its landing slot after the first message", async ({
   page,
 }) => {
-  // The dock motion is a FLIP slide; reduce it away so both samples are the
-  // settled boxes the user would otherwise end on.
   await page.emulateMedia({ reducedMotion: "reduce" });
   const pane = await openLanding(page);
   const box = page.locator("[data-composer-box]");

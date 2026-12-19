@@ -1,11 +1,8 @@
-//! Explicit provider rollback. This never starts a prompt or edits local history.
-//! The methods and message shapes mirror the checked-in Codex and Pi adapters.
 use super::*;
 
 #[derive(Debug)]
 pub struct RewindError {
     pub message: String,
-    /// A destructive request may have reached the provider without its reply.
     pub provider_may_have_changed: bool,
 }
 impl From<String> for RewindError {
@@ -38,9 +35,6 @@ pub fn supports_rewind(kind: Kind) -> bool {
     matches!(kind, Kind::Codex | Kind::Pi | Kind::Omp | Kind::OpenCode)
 }
 
-/// Runs on a worker, after the caller has reserved its conversation. Returns the
-/// provider binding to persist with the confirmed local truncation. Pi forks to
-/// a new session; Codex keeps the current thread. No prompt is sent here.
 pub fn rewind_last_turn(
     request: Request,
     before_turn: Option<&str>,
@@ -56,8 +50,6 @@ pub fn rewind_last_turn(
         .as_deref()
         .filter(|id| !id.trim().is_empty())
         .ok_or("The conversation has no saved provider session to rewind")?;
-    // Remove the previous warm process before reverting its underlying session.
-    // It must not later resume with a pre-revert in-memory context.
     parked::discard_session(&request);
     let mut command = Command::new(&request.binary);
     crate::scm::shell::apply_gui_env(&mut command);

@@ -1,8 +1,3 @@
-// FILE: editorPaletteContext.ts
-// Purpose: The live editor behind the command palette: save, reveal, symbols,
-//          problems, search and folding on the current CodeMirror view.
-// Layer: Editor UI
-
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { forEachDiagnostic, setDiagnosticsEffect } from "@codemirror/lint";
 import { openSearchPanel } from "@codemirror/search";
@@ -31,7 +26,6 @@ export function problemsForState(
       from: start,
       to: clamp(to, start, state.doc.length),
       line: state.doc.lineAt(start).number,
-      // CodeMirror's fourth level is "hint"; the palette only colours three.
       severity: diagnostic.severity === "hint" ? "info" : diagnostic.severity,
       message: diagnostic.message,
       source: diagnostic.source,
@@ -47,11 +41,6 @@ type ProblemsStore = {
 
 const problemsStores = new WeakMap<EditorView, ProblemsStore>();
 
-/**
- * One live problems snapshot per view. The palette opens before the linter or
- * the TypeScript worker has published anything, so a one-shot read would show
- * an empty list that never fills.
- */
 function problemsStore(view: EditorView): ProblemsStore {
   const existing = problemsStores.get(view);
   if (existing) return existing;
@@ -68,8 +57,6 @@ function problemsStore(view: EditorView): ProblemsStore {
     },
   };
   problemsStores.set(view, store);
-  // One listener for the view's lifetime; registering another palette context
-  // on the same view must not stack a second one.
   view.dispatch({
     effects: StateEffect.appendConfig.of(
       EditorView.updateListener.of((update) => {

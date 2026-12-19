@@ -170,7 +170,6 @@ describe("previewable file view mode", () => {
 
     const next = await open("/repo/unsaved-next.md");
     expect(next.selected()).toBe("Source");
-    // The in-memory choice lasts for the module; leave it at the default.
     await next.choose("Preview");
   });
 

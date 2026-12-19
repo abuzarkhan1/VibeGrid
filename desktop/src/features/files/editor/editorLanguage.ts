@@ -66,8 +66,6 @@ const HIGHLIGHT_TAGS = {
 
 type HighlightPalette = Record<keyof typeof HIGHLIGHT_TAGS | "invalid", string>;
 
-// Every colour is a `--syntax-*` variable (index.css), so a scheme flip
-// recolours code without highlighting it again.
 const HIGHLIGHT_PALETTE: HighlightPalette = {
   keyword: "var(--syntax-keyword)",
   heading: "var(--color-markdown-heading)",
@@ -99,7 +97,6 @@ export const editorHighlightStyle = HighlightStyle.define([
   },
 ]);
 
-/** Same tag → color map as the editor, for highlighting outside CodeMirror. */
 export const syntaxTagHighlighter: Highlighter = tagHighlighter([
   ...HIGHLIGHT_GROUPS.map(([group, tag]) => ({
     tag,
@@ -132,7 +129,8 @@ export async function languageForPath(path: string): Promise<Extension | null> {
     return json();
   }
   if (extension === ".jsonc") {
-    // Lezer's JSON grammar rejects comments; the legacy JS-based mode tokenizes them.
+    // EXTERNAL(Lezer): Lezer's JSON grammar rejects comments, requiring CodeMirror's legacy
+    // JavaScript mode to tokenize JSONC files.
     const { json } = await import("@codemirror/legacy-modes/mode/javascript");
     return legacyLanguage(json);
   }
@@ -246,8 +244,9 @@ export async function languageForPath(path: string): Promise<Extension | null> {
   if (name === ".env" || name.startsWith(".env.")) {
     const { properties } =
       await import("@codemirror/legacy-modes/mode/properties");
-    // Keys come out as "def", which the palette leaves uncolored and the
-    // built-in token table won't let us remap; rename them. Values stay plain.
+    // EXTERNAL(CodeMirror): `@codemirror/legacy-modes`'s `properties` mode emits `"def"` tokens
+    // for keys and does not support remapping them via its built-in token table, requiring a
+    // mode wrapper to rename them.
     return legacyLanguage({
       ...properties,
       token: (stream, state) => {

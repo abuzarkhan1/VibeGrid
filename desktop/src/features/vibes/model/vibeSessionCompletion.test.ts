@@ -204,7 +204,6 @@ describe("Mono session completion notifications", () => {
   });
 
   it("removes reports from a saved batch and updates its identity, count and aggregate status", () => {
-    // A save/load keeps the JSON text and metadata; it has no in-memory watches.
     const message = JSON.parse(
       JSON.stringify(groupedMessage()),
     ) as QueuedMessage;

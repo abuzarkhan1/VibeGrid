@@ -133,7 +133,6 @@ describe("bounded code highlight plugin", () => {
             expected.tokens,
           );
         }
-        // Replacing or shortening the source must discard the old checkpoint.
         for (const code of [
           source.replace("\n", " changed\n"),
           source.slice(0, 5),
@@ -253,7 +252,6 @@ describe("bounded code highlight plugin", () => {
       { length: 40 },
       (_, i) => `const value${i} = ${i};`,
     ).join("\n");
-    // Streamdown highlights again on every update of an open fence.
     for (let end = 20; end <= source.length; end += 20) {
       await highlight(plugin, source.slice(0, end));
     }

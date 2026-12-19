@@ -1,8 +1,3 @@
-// Root Design Canvas event bridge: subscribes once to the Rust events
-// (`vibegrid:canvas-changed`, `vibegrid:canvas-activity`,
-// `vibegrid:canvas-render`, `vibegrid:canvas-pane-request`) and fans them out
-// to store listeners.
-
 import { useEffect } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -95,10 +90,6 @@ export function dispatchCanvasPaneRequest(
   emit(paneRequestListeners, payload);
 }
 
-/**
- * Subscribes to all canvas events. Returns a cleanup that removes every
- * listener; safe to call when not running inside Tauri (resolves to a no-op).
- */
 export async function startCanvasEventBridge(): Promise<() => void> {
   const unlisteners: UnlistenFn[] = [];
   let disposed = false;
@@ -124,7 +115,6 @@ export async function startCanvasEventBridge(): Promise<() => void> {
       ),
     ]);
   } catch {
-    // Outside the Tauri runtime there is no event bus; listeners simply never fire.
   }
   return () => {
     disposed = true;
@@ -132,11 +122,6 @@ export async function startCanvasEventBridge(): Promise<() => void> {
   };
 }
 
-/**
- * Subscribes the current window to render requests only. The hidden render
- * worker uses this instead of the full bridge so it never reacts to changed,
- * activity or pane-request events.
- */
 export async function startCanvasRenderListener(): Promise<() => void> {
   try {
     const off = await listen<CanvasRenderRequest>(
@@ -151,7 +136,6 @@ export async function startCanvasRenderListener(): Promise<() => void> {
   }
 }
 
-/** Mounted once at the app root from `App.tsx`. */
 export function CanvasEventBridge(): null {
   useEffect(() => {
     let disposed = false;
@@ -162,8 +146,6 @@ export function CanvasEventBridge(): null {
         else cleanup = stop;
       })
       .catch(() => undefined);
-    // Mirror the strict-QA setting into the canvas tool backend on launch and
-    // whenever it flips; outside Tauri the invoke simply rejects.
     const syncQaStrict = () => {
       void canvasSetQaStrict(loadCanvasQaStrict()).catch(() => undefined);
     };

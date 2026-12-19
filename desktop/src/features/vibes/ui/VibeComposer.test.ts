@@ -14,7 +14,6 @@ vi.mock("../../sessions/model/attachments", async (original) => ({
 vi.mock("../../sessions/hooks/useFileDrop", () => ({
   useFileDrop: () => false,
 }));
-// The picker itself is covered on its own; here it just hands over a pick.
 vi.mock("../../../shared/ui/EmojiPicker", async () => {
   const { createElement } = await import("react");
   return {
@@ -219,7 +218,6 @@ it("inserts a picked emoji where the cursor was, beside attach", async () => {
   expect(button.previousElementSibling?.getAttribute("aria-label")).toBe(
     "Attach files",
   );
-  // The picker loads on first open.
   await act(async () => button.click());
   await vi.waitFor(() =>
     expect(container.querySelector("[data-pick]")).not.toBeNull(),
@@ -229,7 +227,6 @@ it("inserts a picked emoji where the cursor was, beside attach", async () => {
   expect(field.value).toBe("hi😀 there");
   expect(container.querySelector("[data-pick]")).toBeNull();
 
-  // The floating chat keeps its inline input, without the extra row.
   render();
   expect(container.querySelector('button[aria-label="Add emoji"]')).toBeNull();
 });

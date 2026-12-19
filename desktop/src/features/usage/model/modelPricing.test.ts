@@ -107,7 +107,6 @@ describe("estimateCost", () => {
 
   it("does not bill Codex cache reads twice", () => {
     const codex = resolveModelPricing("codex", "codex:gpt-5.4")!;
-    // 1M input includes 400K cached; 100K output.
     expect(
       estimateCost(tokens(1_000_000, 100_000, 400_000, 0), codex),
     ).toBeCloseTo(0.6 * 2.5 + 0.4 * 0.5 + 0.1 * 15, 6);

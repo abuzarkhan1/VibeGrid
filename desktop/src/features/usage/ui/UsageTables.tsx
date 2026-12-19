@@ -18,7 +18,6 @@ export function ModelUsageTable({
 }: {
   rows: ModelRow[];
   loading?: boolean;
-  /** All-time-style ranges span years, so dates include the year. */
   includeYear?: boolean;
 }) {
   const ordered = [...rows].sort(

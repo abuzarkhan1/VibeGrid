@@ -14,6 +14,7 @@ import {
   shortcutTokens,
 } from "../../quick-composer/model/quickComposerShortcut";
 import { readFlag, writeFlag } from "./storageFlags";
+import { CANVAS_INCLUDED } from "../../canvas/model/canvasFeature";
 
 const SECTION_KEY = "vibegrid.settingsSection";
 
@@ -35,7 +36,6 @@ export type SettingsSectionId =
   | "archive"
   | "browser";
 
-/** Rail buckets. Sections list in order under their group label. */
 export type SettingsGroupId = "app" | "agents" | "workspace";
 
 export const SETTINGS_GROUPS: { id: SettingsGroupId; label: string }[] = [
@@ -49,41 +49,9 @@ export type SettingsSection = {
   group: SettingsGroupId;
   label: string;
   description: string;
-  /** Extra words search matches the section on, beyond its label. */
   keywords?: string;
 };
 
-/**
- * The rail's sections, grouped. Each one renders its own page from `ui/pages/`,
- * so the shell only owns navigation, the header and search.
- *
- * Where VibeGrid's 22-section rail lands here, so a future port does not add the
- * same surface twice:
- *   profile      — none: VibeGrid has no account of its own; identity is the
- *                  provider login on the Accounts page.
- *   accounts     — accounts.
- *   general      — general (build, update, tray, diagnostics, About).
- *   appearance   — appearance (theme, accent, icon, backgrounds, terminal).
- *   layout       — appearance's Layout group (collapsed rail, scale, chat width)
- *                  plus general's Workspace group (file tabs, notes, composer).
- *   behavior     — chat.
- *   notifications— general's Alerts group (sounds, notifications).
- *   shortcuts    — keybindings.
- *   providers    — providers.
- *   models       — providers' model rows.
- *   skills       — skills.
- *   usage        — usage.
- *   connectors   — Connectors in the project rail.
- *   integrations — inbox (GitHub, GitLab, Azure DevOps, Linear).
- *   connections  — connections.
- *   computer     — connections (a paired computer is configured there).
- *   appsnap      — none: AppSnap is a VibeGrid capture surface.
- *   worktrees    — worktrees.
- *   archived     — archive.
- *   privacy      — accounts (usage display, masked emails) and usage's Data tab.
- *   advanced     — general (diagnostics export) and browser (vault).
- *   about        — general's About group.
- */
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: "general",
@@ -230,10 +198,6 @@ export function settingsSectionsByGroup(): {
   })).filter((group) => group.sections.length > 0);
 }
 
-/**
- * One searchable control. `id` is the row's `data-setting-id` in SettingsView,
- * which is also what Settings scrolls to when it opens on an anchor.
- */
 export type SettingsEntry = {
   id: string;
   section: SettingsSectionId;
@@ -362,20 +326,24 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     label: "Notes",
     keywords: "notebook markdown rail scratchpad",
   },
-  {
-    id: "canvas-enabled",
-    section: "general",
-    label: "Design Canvas",
-    keywords:
-      "canvas design editor frames layers library agent visual workspace",
-  },
-  {
-    id: "canvas-qa-strict",
-    section: "general",
-    label: "Strict design QA",
-    keywords:
-      "canvas design qa accessibility contrast overflow tap target focus lint strict agent",
-  },
+  ...(CANVAS_INCLUDED
+    ? [
+        {
+          id: "canvas-enabled",
+          section: "general" as const,
+          label: "Design Canvas",
+          keywords:
+            "canvas design editor frames layers library agent visual workspace",
+        },
+        {
+          id: "canvas-qa-strict",
+          section: "general" as const,
+          label: "Strict design QA",
+          keywords:
+            "canvas design qa accessibility contrast overflow tap target focus lint strict agent",
+        },
+      ]
+    : []),
   ...(IS_MAC
     ? [
         {
@@ -825,12 +793,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
 export type SettingsSearchResult = {
   section: SettingsSectionId;
   sectionLabel: string;
-  /** Row to scroll to, or `null` when the whole section matched. */
   settingId: string | null;
   label: string;
 };
 
-/** Ranks a label/keyword pair against a lowercased needle; `null` means no match. */
 function matchScore(
   needle: string,
   label: string,
@@ -843,7 +809,6 @@ function matchScore(
   return null;
 }
 
-/** Individual settings first, then whole sections, so a row wins its own name. */
 export function searchSettings(
   query: string,
   limit = 8,
@@ -926,7 +891,6 @@ export function saveSettingsSection(id: SettingsSectionId) {
   try {
     localStorage.setItem(SECTION_KEY, id);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -962,7 +926,6 @@ export function saveFollowUpBehavior(value: FollowUpBehavior) {
     localStorage.setItem(FOLLOW_UP_BEHAVIOR_KEY, value);
     window.dispatchEvent(new Event("vibegrid:follow-up-behavior-changed"));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -970,7 +933,6 @@ export type FileTabMode = "pane" | "workspace";
 
 export const FILE_TAB_MODE_DEFAULT: FileTabMode = "pane";
 
-/** Choose whether an ordinary file joins the active pane or gets a top tab. */
 export function loadFileTabMode(): FileTabMode {
   try {
     const raw = localStorage.getItem(FILE_TAB_MODE_KEY);
@@ -984,7 +946,6 @@ export function saveFileTabMode(value: FileTabMode) {
   try {
     localStorage.setItem(FILE_TAB_MODE_KEY, value);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -1021,7 +982,6 @@ export function saveCollapsedProjectRailMode(value: CollapsedProjectRailMode) {
   try {
     localStorage.setItem(COLLAPSED_PROJECT_RAIL_MODE_KEY, value);
   } catch {
-    // private mode / quota
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -1049,7 +1009,6 @@ export type ModelControls = "menu" | "beside";
 
 export const MODEL_CONTROLS_DEFAULT: ModelControls = "menu";
 
-/** Fired on `window` when the composer model controls setting flips. */
 export const MODEL_CONTROLS_CHANGE_EVENT = "vibegrid:model-controls-change";
 
 export function loadModelControls(): ModelControls {
@@ -1057,12 +1016,10 @@ export function loadModelControls(): ModelControls {
     const raw = localStorage.getItem(MODEL_CONTROLS_KEY);
     if (raw === "menu" || raw === "beside") return raw;
     if (raw == null) {
-      // Migrate the previous effort-control toggle: on means beside the picker.
       const legacy = localStorage.getItem(COMPOSER_EFFORT_VISIBLE_KEY);
       if (legacy === "1" || legacy === "true") return "beside";
     }
   } catch {
-    // private mode / quota
   }
   return MODEL_CONTROLS_DEFAULT;
 }
@@ -1071,7 +1028,6 @@ export function saveModelControls(value: ModelControls) {
   try {
     localStorage.setItem(MODEL_CONTROLS_KEY, value);
   } catch {
-    // private mode / quota
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -1091,7 +1047,6 @@ export function subscribeModelControls(onStoreChange: () => void) {
 const NOTES_ENABLED_KEY = "vibegrid.notesEnabled";
 export const NOTES_ENABLED_DEFAULT = true;
 
-/** Fired on `window` when the Notes UI setting flips. */
 export const NOTES_ENABLED_CHANGE_EVENT = "vibegrid:notes-enabled-change";
 
 export function loadNotesEnabled(): boolean {
@@ -1117,18 +1072,17 @@ const CANVAS_ENABLED_KEY = "vibegrid.canvasEnabled";
 
 export const CANVAS_ENABLED_DEFAULT = true;
 
-/** Fired on `window` when the Design Canvas feature flag flips. */
-export const CANVAS_ENABLED_CHANGE_EVENT = "vibegrid:canvas-enabled-change";
+export const CANVAS_ENABLED_CHANGE_EVENT = CANVAS_INCLUDED
+  ? "vibegrid:canvas-enabled-change"
+  : "";
 
-/**
- * Design Canvas feature flag. On by default; when off the Canvas entry
- * points, workspace panes and agent tools are hidden.
- */
 export function loadCanvasEnabled(): boolean {
+  if (!CANVAS_INCLUDED) return false;
   return readFlag(CANVAS_ENABLED_KEY) ?? CANVAS_ENABLED_DEFAULT;
 }
 
 export function saveCanvasEnabled(value: boolean) {
+  if (!CANVAS_INCLUDED) return;
   writeFlag(CANVAS_ENABLED_KEY, value);
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -1147,19 +1101,17 @@ const CANVAS_QA_STRICT_KEY = "vibegrid.canvasQaStrict";
 
 export const CANVAS_QA_STRICT_DEFAULT = false;
 
-/** Fired on `window` when strict Design Canvas QA mode flips. */
-export const CANVAS_QA_STRICT_CHANGE_EVENT = "vibegrid:canvas-qa-strict-change";
+export const CANVAS_QA_STRICT_CHANGE_EVENT = CANVAS_INCLUDED
+  ? "vibegrid:canvas-qa-strict-change"
+  : "";
 
-/**
- * Strict design QA: write results with error-level contrast, overflow,
- * tap-target or focus issues carry a notice telling the agent to fix them
- * before moving on. Off by default so ordinary edits stay quiet.
- */
 export function loadCanvasQaStrict(): boolean {
+  if (!CANVAS_INCLUDED) return false;
   return readFlag(CANVAS_QA_STRICT_KEY) ?? CANVAS_QA_STRICT_DEFAULT;
 }
 
 export function saveCanvasQaStrict(value: boolean) {
+  if (!CANVAS_INCLUDED) return;
   writeFlag(CANVAS_QA_STRICT_KEY, value);
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -1178,17 +1130,9 @@ const AUTO_COMPACT_ENABLED_KEY = "vibegrid.autoCompactEnabled";
 
 export const AUTO_COMPACT_ENABLED_DEFAULT = false;
 
-/** Fired on `window` when automatic compaction is toggled. */
 export const AUTO_COMPACT_ENABLED_CHANGE_EVENT =
   "vibegrid:auto-compact-enabled-change";
 
-/**
- * Offer compaction before an idle session's context window fills.
- *
- * Off by default: automatic compaction resets the provider thread and makes a
- * one-shot model call, so it needs an explicit opt-in. Manual compaction is
- * always available on every provider regardless of this setting.
- */
 export function loadAutoCompactEnabled(): boolean {
   return readFlag(AUTO_COMPACT_ENABLED_KEY) ?? AUTO_COMPACT_ENABLED_DEFAULT;
 }
@@ -1214,11 +1158,9 @@ const COLD_RESUME_ENABLED_KEY = "vibegrid.coldResumeEnabled";
 
 export const COLD_RESUME_ENABLED_DEFAULT = false;
 
-/** Fired on `window` when the cold-resume prompt setting flips. */
 export const COLD_RESUME_ENABLED_CHANGE_EVENT =
   "vibegrid:cold-resume-enabled-change";
 
-/** Ask before resuming an idle, large Claude context; off until opted in. */
 export function loadColdResumeEnabled(): boolean {
   return readFlag(COLD_RESUME_ENABLED_KEY) ?? COLD_RESUME_ENABLED_DEFAULT;
 }
@@ -1244,10 +1186,8 @@ const MONOS_ENABLED_KEY = "vibegrid.monosEnabled";
 
 export const MONOS_ENABLED_DEFAULT = false;
 
-/** Fired on `window` when monos are shown or hidden. */
 export const MONOS_ENABLED_CHANGE_EVENT = "vibegrid:monos-enabled-change";
 
-/** Whether monos show in the title bar at all, across every project. */
 export function loadMonosEnabled(): boolean {
   return readFlag(MONOS_ENABLED_KEY) ?? MONOS_ENABLED_DEFAULT;
 }
@@ -1269,7 +1209,6 @@ export function subscribeMonosEnabled(onStoreChange: () => void) {
 
 const MONO_MENU_BAR_KEY = "vibegrid.monoMenuBarIcon";
 
-/** Fired on `window` when the menu bar icon is shown or hidden. */
 export const MONO_MENU_BAR_CHANGE_EVENT = "vibegrid:mono-menu-bar-change";
 
 export function loadMonoMenuBarIcon(): boolean {
@@ -1315,13 +1254,10 @@ export function loadQuickComposerShortcut(): string {
 
 export function saveQuickComposerShortcut(value: string) {
   if (!isGlobalShortcut(value)) return;
-  // Same conflict rules as every other row, so the separately stored Quick
-  // Composer chord cannot claim a combination another command already owns.
   const shortcut = validateKeybindingShortcut(QUICK_COMPOSER_COMMAND, value);
   try {
     localStorage.setItem(QUICK_COMPOSER_SHORTCUT_KEY, shortcut);
   } catch {
-    // private mode / quota
   }
 }
 
@@ -1365,11 +1301,9 @@ export function saveAppSnapShortcut(value: string) {
   try {
     localStorage.setItem(APPSNAP_SHORTCUT_KEY, shortcut);
   } catch {
-    // private mode / quota
   }
 }
 
-/** Comma- or newline-separated bundle ids, trimmed and de-duplicated. */
 export function parseAppSnapExclusions(text: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -1401,7 +1335,6 @@ export function saveAppSnapExclusions(values: string[]): string[] {
   try {
     localStorage.setItem(APPSNAP_EXCLUSIONS_KEY, JSON.stringify(clean));
   } catch {
-    // private mode / quota
   }
   return clean;
 }
@@ -1410,7 +1343,6 @@ const LIVE_AGENTS_ENABLED_KEY = "vibegrid.liveAgentsEnabled";
 
 export const LIVE_AGENTS_ENABLED_DEFAULT = true;
 
-/** Fired on `window` when the working-agents rail card setting flips. */
 export const LIVE_AGENTS_ENABLED_CHANGE_EVENT =
   "vibegrid:live-agents-enabled-change";
 
@@ -1440,7 +1372,6 @@ const CLOSE_TO_TRAY_KEY = "vibegrid.closeToTray";
 export const CLOSE_TO_TRAY_DEFAULT = true;
 
 export function loadCloseToTray(): boolean {
-  // Close to tray is Windows-only: nowhere else installs a tray icon.
   if (!IS_WIN) return false;
   return readFlag(CLOSE_TO_TRAY_KEY) ?? CLOSE_TO_TRAY_DEFAULT;
 }
@@ -1455,7 +1386,6 @@ export type DiffViewer = "editor" | "unified";
 
 export const DIFF_VIEWER_DEFAULT: DiffViewer = "editor";
 
-/** Fired on `window` when the working-tree diff layout flips. */
 export const DIFF_VIEWER_CHANGE_EVENT = "vibegrid:diff-viewer-change";
 
 function isDiffViewer(value: unknown): value is DiffViewer {
@@ -1476,7 +1406,6 @@ export function saveDiffViewer(value: DiffViewer) {
   try {
     localStorage.setItem(DIFF_VIEWER_KEY, next);
   } catch {
-    // private mode / quota
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(
@@ -1548,7 +1477,6 @@ export function saveClaudeHooks(value: boolean) {
 
 const IDLE_AGENT_LIMIT_KEY = "vibegrid.idleAgentLimit";
 
-/** How many finished conversations keep their agent CLI warm. */
 export const IDLE_AGENT_LIMITS = [0, 1, 2, 3, 5] as const;
 export type IdleAgentLimit = (typeof IDLE_AGENT_LIMITS)[number];
 export const IDLE_AGENT_LIMIT_DEFAULT: IdleAgentLimit = 3;
@@ -1569,7 +1497,6 @@ export function saveIdleAgentLimit(value: IdleAgentLimit) {
   try {
     localStorage.setItem(IDLE_AGENT_LIMIT_KEY, String(value));
   } catch {
-    // private mode / quota
   }
 }
 
@@ -1582,11 +1509,6 @@ export type KeybindingRow = {
   fixed?: true;
 };
 
-/**
- * Mirrors the bindings we actually handle: the native menu accelerators in
- * `src-tauri/src/menu.rs`, `tabCommand`, the window key handler in App, and
- * focused surface handlers such as the draft composer workspace toggle.
- */
 export const KEYBINDINGS: KeybindingRow[] = [
   { command: "App: Settings", keys: `${MOD},`, when: "Always" },
   { command: "App: Search", keys: `${MOD}K`, when: "Always" },
@@ -1596,7 +1518,9 @@ export const KEYBINDINGS: KeybindingRow[] = [
   { command: "App: Open Project", keys: `${MOD}O`, when: "Always" },
   { command: "App: Inbox", keys: `${MOD}${SHIFT}I`, when: "Always" },
   { command: "App: Notes", keys: `${MOD}${SHIFT}O`, when: "Always" },
-  { command: "App: Canvas", keys: `${MOD}${SHIFT}E`, when: "Always" },
+  ...(CANVAS_INCLUDED
+    ? [{ command: "App: Canvas", keys: `${MOD}${SHIFT}E`, when: "Always" }]
+    : []),
   { command: "App: New Window", keys: `${MOD}${SHIFT}N`, when: "Always" },
   ...(IS_MAC
     ? [
@@ -1764,10 +1688,6 @@ const QUICK_COMPOSER_COMMAND = "App: Quick Composer";
 export const APPSNAP_COMMAND = "App: Capture App Window";
 const ACTIVATE_RANGE_COMMAND = "Tab: Activate 1–8";
 
-/**
- * Every chord a command owns by default, in stored form. Grouped rows expand
- * to one chord per key so a rebind can never shadow a working shortcut.
- */
 function defaultShortcutsFor(command: string): string[] {
   const row = KEYBINDINGS.find((entry) => entry.command === command);
   if (!row) return [];
@@ -1795,13 +1715,11 @@ function defaultShortcutsFor(command: string): string[] {
   return [];
 }
 
-/** Chord to owning command, covering defaults, live overrides and Quick Composer. */
 function shortcutOwners(): Map<string, string> {
   const owners = new Map<string, string>([
     [loadQuickComposerShortcut(), QUICK_COMPOSER_COMMAND],
   ]);
   for (const row of KEYBINDINGS) {
-    // The Quick Composer chord is stored separately from the table.
     const chords =
       row.command === QUICK_COMPOSER_COMMAND
         ? [loadQuickComposerShortcut()]
@@ -1824,7 +1742,6 @@ function validateShortcut(command: string, shortcut: string): string {
   return canonical;
 }
 
-/** Shared by both save paths so no chord can be claimed twice. */
 export function validateKeybindingShortcut(
   command: string,
   shortcut: string,
@@ -1862,7 +1779,6 @@ function parseKeybindingOverrides(raw: string | null): KeybindingOverrides {
   return next;
 }
 
-/** Cached per raw value: this runs several times on every keydown. Returns a fresh object. */
 export function loadKeybindingOverrides(): KeybindingOverrides {
   try {
     const storage = localStorage;
@@ -1910,8 +1826,9 @@ export function shortcutMatches(
   shortcut: string,
   event: ShortcutEvent,
 ): boolean {
-  // Copy the fields: real keyboard events expose modifiers as prototype
-  // accessors, so spreading the event would silently drop all of them.
+  // EXTERNAL(DOM): Browser KeyboardEvent modifier properties (metaKey, ctrlKey, altKey,
+  // shiftKey) are prototype accessors rather than own properties, so object spreading silently
+  // drops them.
   return (
     shortcutFromKeyEvent({
       code: event.code,

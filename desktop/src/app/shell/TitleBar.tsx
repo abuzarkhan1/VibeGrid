@@ -96,39 +96,24 @@ const APP_VIEW_ICONS = {
 export type Tab = {
   id: string;
   appView?: AppView;
-  /** A Mono open as a tab; its name is the title. */
   mono?: { color: string; status: VibeState["status"] };
-  /** Project folder name, e.g. `agent-terminal`. */
   project: string;
-  /** Focused conversation title; empty for a fresh session. */
   title: string;
-  /** Other conversation titles in this tab, focused session omitted. */
   more: string[];
   sessionCount: number;
   harnesses: HarnessId[];
-  /** Harnesses with an in-flight turn in this tab. */
   busyHarnesses: HarnessId[];
-  /** Harnesses with a finished response that has not been focused yet. */
   doneHarnesses?: HarnessId[];
-  /** Open file basenames, active files first. */
   files: string[];
-  /** Split layout with more than one pane in this tab. */
   multiPane?: boolean;
-  /** Remote or mixed-host tabs cannot create or receive pane splits. */
   splitDisabled?: boolean;
-  /** Focus is on a file/terminal pane rather than a conversation pane. */
   fileFocused?: boolean;
-  /** The sole pane is a fresh conversation with no user turn or open file. */
   blank?: boolean;
-  /** Explicit tab group; absent means ungrouped. */
   groupId?: string;
   dirty?: boolean;
   terminal?: boolean;
-  /** File id when the whole tab is one preview file; double-click pins it. */
   previewFileId?: string;
-  /** Fleet status line, e.g. "4× Claude Code · launching…". */
   fleetBadge?: string;
-  /** The tab's launch still owns a runnable fleet (false once aborted). */
   fleetActive?: boolean;
 };
 
@@ -159,7 +144,6 @@ export function systemWindowTitle(
   return "VibeGrid";
 }
 
-/** How far below the tab bar a dragged tab must go before it targets a pane. */
 const PANE_DROP_PULL = 32;
 
 type Props = {
@@ -167,16 +151,10 @@ type Props = {
   activeId: string;
   cwd: string;
   settingsSection?: SettingsSectionId;
-  /**
-   * The Mono filling the main area. It takes the tabs' place, and nothing
-   * project-scoped belongs beside it.
-   */
   mono?: { look: VibeLook; state: VibeState };
-  /** Shows or hides the Mono's overview panel beside its chat. */
   onToggleMonoOverview?: () => void;
   monoOverviewOpen?: boolean;
   onOpenMonoSettings?: () => void;
-  /** The full-height Mono panel owns these while it is open. */
   hideWindowControls?: boolean;
   projectRailOpen?: boolean;
   sessionSidebarOpen?: boolean;
@@ -187,7 +165,6 @@ type Props = {
   onGoForward?: () => void;
   onToggleSidebar: () => void;
   onToggleSessionSidebar?: () => void;
-  /** The chat-side Environment card, toggled beside the dock toggle. */
   environmentOpen?: boolean;
   onToggleEnvironment?: () => void;
   onSelect: (id: string) => void;
@@ -197,19 +174,15 @@ type Props = {
   onOpenNotes?: () => void;
   onClose: (id: string) => void;
   onCloseMany: (ids: string[], fallbackId: string) => void;
-  /** Closes the given tabs, keeping the active one as a blank session. */
   onCloseAll?: (ids: string[]) => void;
   onArchiveTab?: (id: string) => void;
   onDeleteTab?: (id: string) => void;
-  /** Stops every agent pane in a fleet tab. */
   onKillFleet?: (id: string) => void;
   onReorder: (ids: string[], movedId?: string) => void;
   onPlaceOnPane?: (tabId: string, targetId: string, edge: PaneEdge) => void;
   onPinFile?: (fileId: string) => void;
   recents?: RecentProject[];
   onSelectProject?: (path: string) => void;
-  /** Splits the active tab's focused pane; omitted where splitting does not
-   * apply (app views, a Mono in view, Settings). */
   onSplit?: (dir: "right" | "down") => void;
 };
 
@@ -280,7 +253,6 @@ export function tabCopy(tab: Tab): {
   return { headline, meta, tooltip: tooltipParts.join(" · ") };
 }
 
-/** Which tab-strip edges still have overflow to scroll toward. */
 export function tabStripOverflow(
   scrollLeft: number,
   clientWidth: number,
@@ -298,14 +270,12 @@ export function titleTabClosable(tab: Tab, tabCount: number): boolean {
   return tabCount > 1 || !tab.blank;
 }
 
-/** Close All has work unless the only tab left is already blank. */
 export function titleTabsCanCloseAll(tabs: readonly Tab[]): boolean {
   return tabs.some((tab) => titleTabClosable(tab, tabs.length));
 }
 
 export type TitleTabContextAction = "others" | "right" | "left";
 
-/** Tab ids affected by a context-menu action relative to its clicked tab. */
 export function titleTabContextCloseIds(
   tabs: readonly Tab[],
   targetId: string,
@@ -492,7 +462,6 @@ function TitleTabItem({
             <FileTypeIcon name={fileIcon} isDir={false} size={14} />
           </span>
         )}
-        {/* Keep two-line tabs compact while leaving room for descenders. */}
         <span className="flex min-w-0 flex-1 flex-col justify-center">
           <span className="flex min-w-0 items-center gap-1">
             <TabLabel
@@ -580,15 +549,12 @@ export function IconButton({
   children,
 }: {
   label: string;
-  /** Optional longer explanation for a disabled capability. */
   title?: string;
   active?: boolean;
   accent?: boolean;
   disabled?: boolean;
-  /** Disclosure state; replaces `aria-pressed` when set. */
   expanded?: boolean;
   controls?: string;
-  /** Hit area; the title-bar chrome cluster uses 28px chips. */
   sizeClass?: string;
   onClick?: () => void;
   onOpenContextMenu?: (x: number, y: number) => void;
@@ -651,7 +617,6 @@ export function IconButton({
   );
 }
 
-/** Focus the session sidebar toggle that exists after the panel swaps sides. */
 export function focusSessionSidebarToggle() {
   requestAnimationFrame(() => {
     document
@@ -672,7 +637,6 @@ export function DevModeLabel() {
   );
 }
 
-/** Flex spacer that keeps the Development badge next to the visit arrows. */
 export function DevModeSlot() {
   return (
     <div className="flex min-w-0 flex-1 items-center justify-end">
@@ -727,7 +691,6 @@ export function TabVisitNav({
   );
 }
 
-/** A Mono's overview toggle and settings, beside its conversation. */
 export function MonoViewActions({
   name,
   overviewOpen,
@@ -769,7 +732,6 @@ export function MonoViewActions({
   );
 }
 
-/** Back + rail toggle for overlay surfaces when the project rail is closed. */
 export function OverlayNav({
   onBack,
   onToggleSidebar,
@@ -852,9 +814,6 @@ function TitleBarComponent({
   const externalTabDrop = useMemo<
     ReorderExternalDrop<string> | undefined
   >(() => {
-    // A sideways drag sags, so only a deliberate pull below the tab bar
-    // targets a pane. Once armed it stays armed until the pointer is back
-    // over the tabs.
     const pulledBelowTabs = (event: PointerEvent) => {
       const bottom = tabStripRef.current?.getBoundingClientRect().bottom ?? 0;
       if (event.clientY <= bottom) paneDropArmed.current = false;
@@ -921,8 +880,8 @@ function TitleBarComponent({
     y: number;
   } | null>(null);
 
-  // A native browser webview floats above this surface and cannot be
-  // z-ordered by CSS, so an open tab menu has to hide it first.
+  // EXTERNAL(Tauri): Native child webviews render above DOM surfaces and cannot be z-ordered
+  // with CSS, so overlapping DOM menus must hide the webview first.
   useEffect(() => {
     if (!tabMenu) return;
     return holdBrowserOverlay();
@@ -1148,11 +1107,7 @@ function TitleBarComponent({
 
   const railClosed = !projectRailOpen;
   const showCurrentProject = looksLikeProject(cwd);
-  // Until a project is picked, the rail and the sidebar hide, so nothing
-  // project-scoped is actionable and the window controls need room.
   const projectless = !showCurrentProject;
-  // An open project is labeled in the sidebar, above Sessions / Explorer /
-  // Changes. Without a project that sidebar is gone, so the picker stays here.
   const showProjectButton =
     railClosed && Boolean(onSelectProject) && !showCurrentProject;
   const showTrailingActions =
@@ -1160,8 +1115,6 @@ function TitleBarComponent({
     projectless &&
     railClosed &&
     Boolean(onOpenInbox || onOpenNotes || onOpenSettings);
-  // Both chat-side surfaces answer to one cluster at the title bar's right
-  // end: the Environment card and the docked workspace panel.
   const showWorkspaceControls =
     !mono && !projectless && Boolean(onToggleSessionSidebar);
   const trailingControls =
@@ -1232,9 +1185,9 @@ function TitleBarComponent({
       </div>
     ) : null;
 
-  // "deep" drags from anywhere in the subtree. The bare attribute only drags
-  // on a direct hit, which left every label and spacer dead. Tauri still
-  // exempts buttons, links and inputs on its own.
+  // EXTERNAL(Tauri): Tauri's data-tauri-drag-region attribute only treats direct target hits as
+  // draggable unless set to "deep", while still automatically exempting interactive controls
+  // like buttons, links, and inputs.
   return (
     <header
       className={`flex h-9 shrink-0 select-none items-stretch border-b border-stroke${
@@ -1245,7 +1198,6 @@ function TitleBarComponent({
       {compactRail ? (
         <div
           data-compact-title-nav
-          // A full Mono's title bar starts beside the 48px compact rail.
           className={`flex shrink-0 items-center ${
             trafficLightsVisible ? (mono ? "pl-[22px]" : "pl-[70px]") : "pl-1.5"
           }`}
@@ -1258,8 +1210,6 @@ function TitleBarComponent({
           />
         </div>
       ) : null}
-      {/* Both the rail and the sidebar step aside without a project, so the
-          title bar takes over the traffic lights and the rail toggle. */}
       {projectless && railClosed && !compactRail ? (
         <>
           {trafficLightsVisible ? <div className="w-[78px] shrink-0" /> : null}
@@ -1438,7 +1388,6 @@ function TitleBarComponent({
 
 export const TitleBar = memo(TitleBarComponent);
 
-/** In a Mono's view the title bar names it and shows its status. */
 function MonoTitle({ look, state }: { look: VibeLook; state: VibeState }) {
   return (
     <div

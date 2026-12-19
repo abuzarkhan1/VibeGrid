@@ -1,10 +1,3 @@
-// FILE: InlineVisualBlocks.tsx
-// Purpose: Draws a validated inline visual spec with app components: stat
-//          cards, CSS bar charts, SVG line charts, tables, lists, callouts,
-//          comparisons, a live calculator, follow-up choices, and tabs. Specs
-//          carry data only, so nothing here needs a sandbox.
-// Layer: Chat transcript UI
-
 import { memo, useMemo, useState } from "react";
 import { Streamdown, defaultRehypePlugins } from "streamdown";
 import { harden } from "rehype-harden";
@@ -26,7 +19,6 @@ const VISUAL_MARKDOWN_REHYPE: PluggableList = [
   [
     harden,
     {
-      // Visual markdown is agent data: links/images stay inert by default.
       allowedImagePrefixes: [],
       allowedLinkPrefixes: [],
       allowDataImages: false,
@@ -557,9 +549,6 @@ function Calculator({
     Object.fromEntries(block.inputs.map((entry) => [entry.id, entry.value])),
   );
   const compiled = useMemo(() => {
-    // Outputs may reference input ids and earlier output ids; compile each
-    // output against the growing set, in order (VibeGrid's calculator does the
-    // same). Positional results cover outputs without an id.
     const variables = new Set(block.inputs.map((entry) => entry.id));
     return block.outputs.map((output) => {
       const compiled = compileInlineVisualFormula(output.formula, variables);
@@ -567,7 +556,6 @@ function Calculator({
       return { output, compiled };
     });
   }, [block]);
-  // Evaluate in order; slot values by position so id-less outputs still show.
   const values: number[] = [];
   const results: Record<string, number> = { ...inputs };
   for (const { output, compiled: formula } of compiled) {
@@ -706,5 +694,4 @@ function TabsBlockView({
   );
 }
 
-/** Registry list, for tests and docs. */
 export const INLINE_VISUAL_RENDERED_TYPES = INLINE_VISUAL_BLOCK_TYPES;

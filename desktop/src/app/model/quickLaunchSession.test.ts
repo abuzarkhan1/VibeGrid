@@ -90,7 +90,6 @@ function setup(reveal = false) {
       state.recents = recents;
     }),
     revealTab: vi.fn((id: string, cwd: string) => {
-      // Assert the title bar and recents already point at the revealed project.
       expect(
         filterTabsForProject(state.tabs, state.sessions, state.projectCwd).some(
           (tab) => tab.id === id,

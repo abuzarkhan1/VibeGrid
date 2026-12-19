@@ -1,9 +1,3 @@
-// FILE: pages/chat.tsx
-// Purpose: One Settings page, split out of SettingsView so the shell owns the
-//          navigation, the header and search, and each page owns its own rows.
-// Layer: Settings UI
-// Exports: ChatPage
-
 import { useEffect, useState } from "react";
 import { Segmented } from "../../../../shared/ui/Segmented";
 import {

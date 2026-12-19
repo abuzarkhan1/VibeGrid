@@ -1,7 +1,3 @@
-// Minimal toast store for Design Canvas editor errors and notices. A new
-// toast replaces the last, so quick repeats (two opacity digits, hide/show
-// comments) show one toast; a toast can carry one inline action (Undo).
-
 import { useSyncExternalStore } from "react";
 
 export interface CanvasToastAction {
@@ -37,7 +33,6 @@ export function pushCanvasToast(
   tone: CanvasToast["tone"] = "info",
   options: CanvasToastOptions = {},
 ): number {
-  // A new toast replaces the last one.
   for (const existing of [...toasts]) dismissCanvasToast(existing.id);
   const id = nextId++;
   const toast: CanvasToast = { id, message, tone };

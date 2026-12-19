@@ -35,7 +35,6 @@ type Props = (
   ariaLabel?: string;
   header?: ReactNode;
   width?: number;
-  /** Use the shared compact card density (used by composer-adjacent menus). */
   compact?: boolean;
   onPick: (id: string) => void;
   onClose: () => void;

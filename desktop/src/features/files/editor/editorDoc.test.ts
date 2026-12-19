@@ -36,8 +36,6 @@ describe("editorDocChanges", () => {
     const to = "alpha\r\nBETA\r\ngamma\r\n";
     const state = EditorState.create({ doc: from });
     const next = state.update({ changes: editorDocChanges(from, to) }).state;
-    // Pre-fix this produced "alpha\n\nBETA\n\ngamma\n\n": the lone "\r"
-    // inserts were converted into line breaks by CodeMirror.
     expect(next.doc.toString()).toBe("alpha\nBETA\ngamma\n");
   });
 
@@ -61,8 +59,6 @@ describe("line-ending round trip", () => {
   it.each(["alpha\nbeta\n", "alpha\r\nbeta\r\n", "alpha\rbeta\r"])(
     "load then save leaves %j byte-identical",
     (raw) => {
-      // The FileEditor load/save contract: normalize into the LF document,
-      // restore the file's own convention on write.
       const restored = restoreLineEnding(
         normalizeLineBreaks(raw),
         detectLineEnding(raw),

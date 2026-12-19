@@ -1,4 +1,3 @@
-//! Read desktop webview localStorage without writing WebKit or WebView2 files.
 use super::DesktopPreferences;
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
@@ -35,8 +34,8 @@ impl DesktopPreferences {
         }
     }
 
-    /// WebKit stores origins under two opaque directory components. Do not
-    /// merge localhost development origins or Inspector storage into the app.
+    // EXTERNAL(WebKit): WebKit stores localStorage origins under two opaque directory levels
+    // alongside localhost dev and Inspector storage that must not be merged into app data.
     #[cfg(any(target_os = "macos", test))]
     pub(super) fn load_webkit(root: &Path) -> Self {
         let mut paths = Vec::new();
@@ -160,15 +159,16 @@ impl DesktopPreferences {
 
     #[cfg(any(windows, test))]
     pub(super) fn read_chromium_localstorage(path: &Path) -> Result<Self, String> {
-        // LevelDB opens can write recovery data and logs, even before taking its lock.
+        // EXTERNAL(LevelDB): Opening a LevelDB database can write recovery data and logs even
+        // before acquiring its lock, requiring a staging copy to read WebView2 storage safely.
         let staging = tempfile::Builder::new()
             .prefix("vibegrid-webview-ls-")
             .tempdir()
             .map_err(|e| e.to_string())?;
         copy_leveldb(path, staging.path())?;
-        // The LevelDB reader asserts on malformed table footers and other corrupt
-        // input. Keep the database and its iterators inside the unwind boundary:
-        // a best-effort copy must fail like an I/O error, not terminate startup.
+        // EXTERNAL(LevelDB): The LevelDB reader panics via assertions on malformed table
+        // footers or corrupt input instead of returning an error, requiring a catch_unwind
+        // boundary.
         std::panic::catch_unwind(|| Self::open_chromium_localstorage(staging.path()))
             .unwrap_or_else(|_| Err("WebView2 localStorage is damaged or incomplete".into()))
     }
@@ -488,7 +488,6 @@ mod tests {
         let mut key = b"_https://tauri.localhost\x00".to_vec();
         key.extend(b"\x01vibegrid.workspaceTheme");
         db.put(&key, b"\x01tidepool").unwrap();
-        // An origin with no VibeGrid settings must not shadow the populated one.
         db.put(b"_tauri://localhost\x00\x01unrelated", b"\x01value")
             .unwrap();
         db.flush().unwrap();
@@ -514,7 +513,8 @@ mod tests {
             .map(|entry| {
                 let entry = entry.unwrap();
                 let name = entry.file_name();
-                // Windows denies reads of the byte-range-locked LOCK file.
+                // EXTERNAL(Windows): Windows denies reads on LevelDB's byte-range-locked LOCK
+                // file, so it must be skipped when copying WebView2 storage.
                 let contents = (name != "LOCK").then(|| std::fs::read(entry.path()).unwrap());
                 (name, contents)
             })
@@ -533,8 +533,6 @@ mod tests {
                 b"\x01tidepool",
             )
             .unwrap();
-            // Existing fixtures only exercise WAL recovery. Flush this setting
-            // into a table so the importer must parse its footer.
             db.compact_range(b"", b"\xff").unwrap();
             db.close().unwrap();
             drop(db);

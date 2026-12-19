@@ -126,7 +126,6 @@ describe("outputTail", () => {
         { id: "t1", description: "Build", outputTail: "error: 2 tests failed" },
       ])[0]?.outputTail,
     ).toBe("error: 2 tests failed");
-    // A provider that said nothing leaves no tail rather than an empty string.
     expect(
       normalizeBackgroundTasks([{ id: "t1", outputTail: "  " }])[0]?.outputTail,
     ).toBeUndefined();

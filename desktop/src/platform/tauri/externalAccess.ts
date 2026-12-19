@@ -38,7 +38,6 @@ export function externalAudit(limit = 20): Promise<ExternalAuditEntry[]> {
   return invoke<ExternalAuditEntry[]>("external_audit", { limit });
 }
 
-/** Answers one forwarded tool call; false means the call already timed out. */
 export function externalRespond(id: string, response: unknown): Promise<boolean> {
   return invoke<boolean>("external_respond", { id, response });
 }

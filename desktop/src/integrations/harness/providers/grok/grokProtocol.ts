@@ -1,12 +1,6 @@
-/**
- * Grok Build's identity over the shared ACP protocol.
- *
- * Grok speaks ACP, but hides tool metadata under `_meta["x.ai/tool"]`, emits a
- * `tool_call_delta_chunk` before the call, reports `totalTokens` as its used
- * count, and parses its model catalog from `initialize` / `session/new`
- * `_meta`. The generic translation lives in `core/acpProtocol`; the hooks
- * below only supply those Grok-specific fields.
- */
+// EXTERNAL(Grok CLI): Grok ACP deviates from standard ACP by placing tool metadata in
+// _meta["x.ai/tool"], emitting tool_call_delta_chunk, reporting totalTokens as used context,
+// and embedding models in _meta.
 import { promptBlocks, type PromptContentBlock } from "../../../../features/sessions/model/attachments";
 import type { AgentModel, ModelSetting, ModelSettingChoice } from "../../../../features/sessions/model/models";
 import type { Attachment, RuntimeMode, ToolPreview } from "../../../../features/sessions/model/session";
@@ -83,7 +77,8 @@ export function askQuestionResponse(
   return { outcome: "accepted", answers };
 }
 
-/** Grok accepts ACP image blocks despite advertising image: false. */
+// EXTERNAL(Grok CLI): Grok accepts ACP image prompt blocks even though it advertises image:
+// false in capabilities.
 export function grokPromptBlocks(
   text: string,
   attachments: Attachment[] = [],
@@ -146,11 +141,8 @@ export function grokEffort(
   return value || undefined;
 }
 
-/**
- * Never pick `grok.com` — that starts a browser OAuth flow with no headless
- * completion path. Prefer an API key when the agent advertised it (it saw
- * XAI_API_KEY), otherwise the cached `grok login` token.
- */
+// EXTERNAL(Grok CLI): Grok's grok.com auth method initiates a browser OAuth flow with no
+// headless completion path, so API key or cached login token methods must be chosen instead.
 export function grokAuthMethodId(init: unknown): string | null {
   const rec = asRecord(init);
   const methods = Array.isArray(rec?.authMethods) ? rec.authMethods : [];
@@ -226,7 +218,6 @@ export function permissionOptionId(
   );
 }
 
-/** Grok tool fields the shared parser cannot derive from the update alone. */
 const GROK_HOOKS: AcpProtocolHooks = {
   toolInfo(update, tool) {
     return grokToolFields(update, tool);
@@ -277,7 +268,6 @@ export function planFromExitPlan(params: unknown): string {
   return typeof text === "string" ? text.trim() : "";
 }
 
-/** Grok tool fields the shared parser cannot derive from the update alone. */
 export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
   return eventsFromAcpUpdateWithHooks(params, GROK_HOOKS);
 }

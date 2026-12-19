@@ -1,11 +1,3 @@
-//! Design Canvas Tauri commands, change events and the `vibegridcanvas` asset
-//! scheme.
-//!
-//! Commands stay thin: they lock the store, call a `do_*` function that runs
-//! the whole mutation in one transaction, then emit `vibegrid:canvas-changed`.
-//! The `do_*` functions take `&Connection` so they can be unit-tested against
-//! an in-memory store.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -65,14 +57,9 @@ pub(crate) fn fresh_id(prefix: &str) -> String {
     format!("{prefix}{}", &raw[..20])
 }
 
-// ---------------------------------------------------------------------------
-// Events
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasChangedEvent {
-    /// `work` or `library`.
     pub scope: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_id: Option<String>,
@@ -128,10 +115,6 @@ impl CanvasChangedEvent {
 pub(crate) fn emit_changed(app: &AppHandle, event: &CanvasChangedEvent) {
     let _ = app.emit(EVENT_CHANGED, event);
 }
-
-// ---------------------------------------------------------------------------
-// Response payloads
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -200,10 +183,6 @@ pub struct CanvasDuplicateResult {
     pub id_map: BTreeMap<String, String>,
     pub revision: i64,
 }
-
-// ---------------------------------------------------------------------------
-// Library: list, get, create, update, duplicate
-// ---------------------------------------------------------------------------
 
 #[tauri::command(async)]
 pub fn canvas_list(
@@ -471,8 +450,6 @@ pub(crate) fn do_delete(
     })
 }
 
-/// Permanently deletes a work (with its assets and frame shots) or an empty
-/// folder. Archive stays the default workflow; this is an explicit action.
 #[tauri::command(async)]
 pub fn canvas_delete(
     store: State<'_, SessionStore>,
@@ -593,10 +570,6 @@ pub fn canvas_duplicate(
         Ok(result)
     })
 }
-
-// ---------------------------------------------------------------------------
-// Shared helpers for work document mutations
-// ---------------------------------------------------------------------------
 
 fn conflict_revision(expected: u64, found: i64) -> CanvasStoreError {
     CanvasStoreError::conflict(format!(
@@ -725,10 +698,6 @@ fn validate_export_settings(
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Pages
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub(crate) enum CanvasPageOperation {
@@ -760,15 +729,12 @@ pub(crate) enum CanvasPageOperation {
     DeleteDivider {
         id: String,
     },
-    /// Puts a page or divider right before `before_page_id` (null: last).
     Move {
         id: String,
         before_page_id: Option<String>,
     },
 }
 
-/// Moves a page or divider within the combined page/divider list. Dividers
-/// anchor to the page that follows them; trailing dividers anchor to none.
 fn move_page_list_item(
     work: &mut CanvasWork,
     id: &str,
@@ -789,7 +755,6 @@ fn move_page_list_item(
             _ => trailing.push(divider.id.clone()),
         }
     }
-    // (true, id) for pages, (false, id) for dividers.
     let mut items: Vec<(bool, String)> = Vec::new();
     for page in &work.pages {
         if let Some(list) = above.get(&page.id) {
@@ -1021,10 +986,6 @@ pub fn canvas_change_pages(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Layout
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CanvasFrameLayout {
@@ -1184,10 +1145,6 @@ pub fn canvas_layout(
         Ok(result)
     })
 }
-
-// ---------------------------------------------------------------------------
-// Put frame / restore frames
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1438,15 +1395,10 @@ pub fn canvas_restore_frames(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Layer edits
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasEditLayersResult {
     pub work: CanvasWork,
-    /// Frame revision after the edit.
     pub revision: u64,
     pub work_revision: i64,
     pub updated_at: i64,
@@ -1454,7 +1406,6 @@ pub struct CanvasEditLayersResult {
     pub created_node_ids: Vec<String>,
     pub dropped: Vec<String>,
     pub duplicates: Vec<vibegrid_app::canvas::model::DesignLayerDuplicate>,
-    /// `null` when the delta exceeded the event size budget; clients refetch.
     pub delta: Option<Vec<CanvasLayerDelta>>,
 }
 
@@ -1552,10 +1503,6 @@ pub fn canvas_edit_layers(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Code export
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CanvasReadCodeInput {
@@ -1574,8 +1521,6 @@ pub struct CanvasReadCodeResult {
     pub format: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer_id: Option<String>,
-    /// `:root { --name: value; }` block for the work's design tokens, when
-    /// the work defines variables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens_css: Option<String>,
 }
@@ -1632,10 +1577,6 @@ pub fn canvas_read_code(
     let conn = store.lock_conn().map_err(CanvasStoreError::unavailable)?;
     do_read_code(&conn, input)
 }
-
-// ---------------------------------------------------------------------------
-// Git-aware workspace export
-// ---------------------------------------------------------------------------
 
 const MAX_EXPORT_FILE_BYTES: usize = 512 * 1024;
 
@@ -1913,10 +1854,6 @@ pub fn canvas_export_to_workspace(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Chat binding and selection
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CanvasBindChatInput {
@@ -2126,10 +2063,6 @@ pub fn canvas_set_chat_selection(
     }
     Ok(selection)
 }
-
-// ---------------------------------------------------------------------------
-// Comments
-// ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", rename_all_fields = "camelCase")]
@@ -2436,10 +2369,6 @@ pub fn canvas_change_comments(
         Ok(result)
     })
 }
-
-// ---------------------------------------------------------------------------
-// Assets: images, fonts, get, copy
-// ---------------------------------------------------------------------------
 
 const MAX_IMAGE_DIMENSION: u32 = 32_768;
 
@@ -2927,10 +2856,6 @@ pub fn canvas_copy_assets(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Turn history
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CanvasTurnActivityInput {
@@ -2953,7 +2878,6 @@ pub fn canvas_turn_activity(
     )
 }
 
-/// Before/after frame screenshots for one turn history card (diff viewer).
 #[tauri::command(async)]
 pub fn canvas_turn_visual(
     store: State<'_, SessionStore>,
@@ -3083,10 +3007,6 @@ pub fn canvas_restore_turn(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Render/measure channel
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasRenderRequest {
@@ -3101,13 +3021,10 @@ pub struct CanvasRenderRequest {
     pub scale: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measure: Option<bool>,
-    /// Asks the renderer to include a `qa` snapshot (measured layers and
-    /// optional axe-core violations) in its answer for design QA checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qa: Option<bool>,
 }
 
-/// Hidden webview label that renders frames when no app window answers.
 pub const RENDER_WORKER_LABEL: &str = "canvas-render-worker";
 const MAX_CONCURRENT_RENDERS: usize = 2;
 const RENDER_WINDOW_PROBE_MS: u64 = 400;
@@ -3115,7 +3032,6 @@ const RENDER_WORKER_READY_TIMEOUT_MS: u64 = 8_000;
 
 pub struct RenderHub {
     pending: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
-    /// Bounds concurrent renders (queued requests wait for a slot).
     slots: tokio::sync::Semaphore,
     worker_ready: tokio::sync::Notify,
     worker_ready_flag: std::sync::atomic::AtomicBool,
@@ -3171,8 +3087,6 @@ impl RenderHub {
         }
     }
 
-    /// Cancels every pending render (for example when a turn ends) and
-    /// returns how many were dropped.
     #[allow(dead_code)]
     pub fn cancel_all(&self) -> usize {
         let Ok(mut pending) = self.pending.lock() else {
@@ -3217,17 +3131,12 @@ pub fn canvas_submit_render(
     Ok(hub.resolve(&request_id, result))
 }
 
-/// Called once by the hidden render worker webview when its responder is
-/// listening for render requests.
 #[tauri::command(async)]
 pub fn canvas_render_worker_ready(hub: State<'_, RenderHub>) -> bool {
     hub.mark_worker_ready();
     true
 }
 
-/// Where render requests are delivered. The app windows answer first; the
-/// hidden render worker covers the case where no window answers (closed,
-/// hidden or busy).
 #[allow(async_fn_in_trait)]
 pub trait RenderTransport: Send + Sync {
     fn emit_window(&self, request: &CanvasRenderRequest) -> Result<(), String>;
@@ -3326,9 +3235,6 @@ impl RenderTransport for TauriRenderTransport<'_> {
     }
 }
 
-/// Queues one render request, asks the app windows first and falls back to
-/// the hidden render worker. First answer wins; a request with no answer
-/// before its timeout is cancelled and reported as `unavailable`.
 pub async fn request_render_with<T: RenderTransport>(
     hub: &RenderHub,
     transport: &T,
@@ -3357,9 +3263,7 @@ pub async fn request_render_with<T: RenderTransport>(
                     "Render request was cancelled",
                 ));
             }
-            Err(_) => {
-                // No app window answered in time; try the headless worker.
-            }
+            Err(_) => {}
         }
     }
     if let Err(error) = transport.ensure_worker().await {
@@ -3389,8 +3293,6 @@ pub async fn request_render_with<T: RenderTransport>(
     }
 }
 
-/// Publishes a render request to the app windows (then the hidden render
-/// worker) and waits for an answer.
 pub async fn request_render(
     app: &AppHandle,
     hub: &RenderHub,
@@ -3408,10 +3310,6 @@ pub async fn request_render_with_limits(
     let transport = TauriRenderTransport { app, hub };
     request_render_with(hub, &transport, request, limits).await
 }
-
-// ---------------------------------------------------------------------------
-// Asset URI scheme
-// ---------------------------------------------------------------------------
 
 fn asset_response(
     status: u16,
@@ -3456,10 +3354,6 @@ pub fn serve_asset<R: tauri::Runtime>(
     }
     asset_response(200, &mime_type, bytes)
 }
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -3576,7 +3470,6 @@ mod tests {
         let error = do_delete(&conn, "work-1").unwrap_err();
         assert_eq!(error.code, "not_found");
 
-        // Folders only delete once empty.
         create_folder(&conn, empty_folder("folder-1", "Designs", 0)).unwrap();
         create_folder(&conn, empty_folder("folder-2", "Child", 0)).unwrap();
         let mut child = empty_work("work-2", "Child work", "page-1", "Page 1", 0);
@@ -3618,7 +3511,6 @@ mod tests {
             .unwrap();
         assert!(matches!(text, DesignLayer::Text { text, .. } if text == "Updated title"));
 
-        // Retrying the same mutation returns the stored receipt without bumping revisions.
         let (replay, replay_event) =
             do_edit_layers(&conn, edit_input("work-1", "frame-1", "mut-1")).unwrap();
         assert_eq!(replay.revision, 2);
@@ -3627,7 +3519,6 @@ mod tests {
         assert!(replay_event.is_none());
         assert_eq!(load_work(&conn, "work-1").unwrap().row.revision, 2);
 
-        // Reusing the mutation ID with different edits conflicts.
         let mut changed = edit_input("work-1", "frame-1", "mut-1");
         changed.operations = vec![DesignLayerEdit::SetText {
             layer_id: "l3".into(),
@@ -4038,7 +3929,6 @@ mod tests {
         .unwrap();
         assert!(deleted.work.pages[0].comments.is_empty());
 
-        // Message and thread limits.
         let mut work = deleted.work.clone();
         work.pages[0].comments.push(CanvasCommentThread {
             id: "thread-full".into(),
@@ -4118,7 +4008,6 @@ mod tests {
         assert_eq!(page.frames[0].id, "frame-2");
         assert!(page.comments.is_empty());
 
-        // Restoring over an existing frame bumps its revision.
         let mut replacement = sample_frame("frame-2", "<div>Replaced</div>");
         replacement.revision = 99;
         let (result, _) = do_restore_frames(
@@ -4297,7 +4186,6 @@ mod tests {
         .unwrap();
         assert_eq!(from_url.asset.mime_type, "image/png");
 
-        // Another work cannot read work-1's asset through the work-scoped loader.
         create_work(&conn, empty_work("work-2", "Other", "page-1", "Page 1", 0)).unwrap();
         assert!(canvas_store::load_work_asset(&conn, "work-2", "asset-1")
             .unwrap()
@@ -4366,7 +4254,6 @@ mod tests {
             .unwrap()
             .is_some());
 
-        // Copying again with the same hash is a no-op.
         let (again, event) = do_copy_assets(
             &conn,
             CanvasCopyAssetsInput {
@@ -4493,7 +4380,6 @@ mod tests {
         )
         .unwrap();
 
-        // Mutate the frame.
         do_edit_layers(&conn, edit_input("work-1", "frame-1", "mut-1")).unwrap();
         let changed = load_work(&conn, "work-1").unwrap().work;
         assert!(matches!(
@@ -4625,7 +4511,6 @@ mod tests {
         assert!(canvas_store::load_asset_any(&conn, "unknown")
             .unwrap()
             .is_none());
-        // Seed a work with an asset row to exercise the lookup path used by the scheme.
         let mut work = seed_work(&conn, "work-1");
         work.assets.push(CanvasAsset {
             id: "asset-1".into(),
@@ -4673,10 +4558,6 @@ mod tests {
         hub.mark_worker_ready();
         assert!(hub.worker_is_ready());
     }
-
-    // -----------------------------------------------------------------------
-    // Render channel tests (fake transport, no webview required)
-    // -----------------------------------------------------------------------
 
     struct FakeTransport {
         hub: std::sync::Arc<RenderHub>,
@@ -4779,8 +4660,6 @@ mod tests {
                     let now = active.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                     max_active.fetch_max(now, std::sync::atomic::Ordering::SeqCst);
                     std::thread::sleep(delay);
-                    // Release the fake worker slot before answering, so a
-                    // completed request implies no worker is still busy.
                     active.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
                     hub.resolve(
                         &request_id,
@@ -4840,7 +4719,6 @@ mod tests {
     #[test]
     fn render_falls_back_to_the_hidden_worker_when_no_window_answers() {
         let hub = std::sync::Arc::new(RenderHub::default());
-        // No app window at all.
         let transport = FakeTransport::worker_only(hub.clone(), Duration::from_millis(5));
         let answer = tauri::async_runtime::block_on(request_render_with(
             &hub,
@@ -4855,7 +4733,6 @@ mod tests {
         assert_eq!(FakeTransport::calls(&transport.worker_calls), 1);
         assert_eq!(hub.pending_count(), 0);
 
-        // A window accepted the event but never answered before the probe.
         let silent = FakeTransport {
             window_emit_ok: true,
             window_answer: false,
@@ -4910,7 +4787,6 @@ mod tests {
         assert!(error.message.contains("Could not publish"));
         assert_eq!(hub.pending_count(), 0);
 
-        // Worker accepted the request but never answered: timeout cancels it.
         let silent_worker = FakeTransport {
             window_emit_ok: false,
             worker_answer: false,
@@ -5094,7 +4970,6 @@ mod tests {
         let conn = store.lock_conn().unwrap();
         seed_work(&conn, "work-1");
 
-        // Variables are validated and persisted.
         let invalid = do_set_variables(
             &conn,
             CanvasVariablesInput {
@@ -5134,7 +5009,6 @@ mod tests {
         assert_eq!(event.scope, "work");
         assert_eq!(payload.work.as_ref().unwrap().variables.len(), 2);
 
-        // Code export includes the token CSS block and returns `tokensCss`.
         let code = do_read_code(
             &conn,
             CanvasReadCodeInput {
@@ -5151,7 +5025,6 @@ mod tests {
         assert!(tokens.contains("--color-primary: #112233;"));
         assert!(tokens.contains("--space-md: 16px;"));
 
-        // Export to a workspace folder writes the component and token CSS.
         let dir = TempExportDir::new("basic");
         let directory = dir.0.to_string_lossy().into_owned();
         let input = CanvasExportToWorkspaceInput {
@@ -5187,7 +5060,6 @@ mod tests {
             std::fs::read_to_string(dir.0.join("design-tokens.css")).unwrap(),
             first.tokens_css.clone().unwrap()
         );
-        // Without a checkpoint store the checkpoint is skipped, not failed.
         assert!(first.checkpoint.requested);
         assert!(!first.checkpoint.created);
         assert!(first
@@ -5197,14 +5069,12 @@ mod tests {
             .unwrap_or("")
             .contains("Skipped"));
 
-        // A second export is a no-op for unchanged files.
         let second = do_export_to_workspace(&conn, &input, None).unwrap();
         assert!(second
             .files
             .iter()
             .all(|file| !file.changed && !file.created));
 
-        // File names are sanitized to a single path segment.
         let mut named = input.clone();
         named.file_name = Some("../My Screen.tsx".into());
         named.include_tokens = Some(false);
@@ -5213,7 +5083,6 @@ mod tests {
         assert_eq!(third.files[0].relative, "My-Screen.tsx");
         assert!(dir.0.join("My-Screen.tsx").exists());
 
-        // Invalid destinations and missing frames are rejected.
         let mut bad_dir = input.clone();
         bad_dir.directory = dir.0.join("missing").to_string_lossy().into_owned();
         assert_eq!(

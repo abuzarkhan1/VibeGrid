@@ -18,7 +18,6 @@ const WAIT_BUDGET_MS = 25_000;
 
 type Options = {
   sessions: readonly Session[];
-  /** The desktop's command dispatcher; create and reply ride its idempotent paths. */
   command: (
     method: string,
     params: Record<string, unknown>,

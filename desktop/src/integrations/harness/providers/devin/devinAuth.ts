@@ -12,12 +12,8 @@ import {
 
 let credentialsPath: string | null = null;
 
-/**
- * Devin's ACP server ignores the CLI's stored login and waits for its host to
- * authenticate. Reuse the key `devin auth login` saved — on the machine that
- * runs the child, so remote hosts read their own login — instead of asking
- * for a second sign-in. Returns null when the CLI has never been logged in.
- */
+// EXTERNAL(Devin CLI): devin acp ignores the CLI's stored credentials and waits for the host to
+// authenticate, requiring the host to read the key saved by devin auth login.
 export async function readDevinApiKey(
   binaryPath: string,
   providerAccountId?: string,
@@ -30,7 +26,6 @@ export async function readDevinApiKey(
         return key;
       }
     } catch {
-      // Missing or unreadable; try the next location.
     }
   }
   return null;
@@ -57,17 +52,14 @@ async function credentialPaths(
     const reported = devinCredentialsPathFromStatus(status);
     if (reported) paths.push(reported);
   } catch {
-    // Older CLIs or a failing status call still leave the default locations.
   }
   try {
     paths.push(...devinCredentialsCandidates(await homeDir()));
   } catch {
-    // Headless hosts have no desktop home lookup; status covers them.
   }
   return [...new Set(paths)];
 }
 
-/** Test seam. */
 export function resetDevinAuthCache(): void {
   credentialsPath = null;
 }

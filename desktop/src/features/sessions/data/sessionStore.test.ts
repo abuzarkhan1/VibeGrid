@@ -80,7 +80,6 @@ it("persists blank managed fleet panes and fingerprints their membership", () =>
 it("persists the turn lifecycle and fingerprints its transitions", () => {
   const session = newSession("codex", "/tmp");
   session.blocks = [{ id: "u", role: "user", text: "Review" }];
-  // Legacy records without a lifecycle keep their payload shape.
   expect(sanitizeSessionForPersist(session).turnState).toBeUndefined();
   const starting: Session = {
     ...session,
@@ -90,7 +89,6 @@ it("persists the turn lifecycle and fingerprints its transitions", () => {
   const payload = sanitizeSessionForPersist(starting);
   expect(payload.turnState).toBe("starting");
   expect(payload.turnStateAt).toBe(1_000);
-  // Every transition must change the fingerprint so the save loop writes it.
   const original = persistFingerprint(starting);
   expect(
     persistFingerprint({
@@ -188,8 +186,6 @@ describe("Claude Shell row recovery", () => {
 
 describe("Codex Shell row recovery", () => {
   it("relabels from the command saved on the row, keeping redactions", () => {
-    // The command Codex sent with the item is already on the row as its preview
-    // title. Reading it back means whatever Codex redacted stays redacted.
     const redacted = "/usr/bin/zsh -lc 'curl -H \"token=[redacted]\" example'";
     const blocks: Block[] = [
       {
@@ -210,8 +206,6 @@ describe("Codex Shell row recovery", () => {
   });
 
   it("leaves a row with no usable saved command as it is", () => {
-    // A weak preview title names no command, so there is nothing to relabel
-    // from and the row keeps its placeholder.
     const blocks: Block[] = [
       {
         id: "shell",
@@ -288,11 +282,7 @@ describe("Codex Shell row recovery", () => {
     expect(repaired[0].text).toBe("git commit -m 'Fix shell labels'");
   });
 
-  // A row repaired from the saved preview has to read the same as one rendered
-  // live, or reopening a session would relabel work the user already saw.
   it("labels a recovered row exactly as the live item does", () => {
-    // Captured from `codex app-server`: the reported session's middle row was
-    // `rg --files -g AGENTS.md`, which Codex labels a path-less `listFiles`.
     const item = {
       type: "commandExecution",
       id: "exec-88885872",
@@ -313,8 +303,6 @@ describe("Codex Shell row recovery", () => {
     );
     const liveRow = live.blocks[0];
 
-    // The same row as the buggy build saved it. No recovered map: the command
-    // is already on the row, which is how it reads in production.
     const saved: Block[] = [
       {
         id: "e84ab067",
@@ -959,8 +947,6 @@ describe("persistFingerprint", () => {
   const user: Block = { id: "u1", role: "user", text: "hi" };
   const answer: Block = { id: "a1", role: "assistant", text: "done" };
 
-  // One base session: `newSession` mints a fresh id, and the id is part of the
-  // fingerprint, so variants have to be spread off a single session.
   const base = (blocks: Block[] = [user, answer]): Session => ({
     ...newSession("codex", "/tmp/project"),
     blocks,

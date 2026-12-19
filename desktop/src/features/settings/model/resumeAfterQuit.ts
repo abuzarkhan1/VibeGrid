@@ -1,9 +1,3 @@
-// FILE: resumeAfterQuit.ts
-// Purpose: The quit dialog's "resume chats after quit" choice, kept between
-//          quits. On by default — an interrupted turn already notes itself, so
-//          skipping resume just leaves the Continue to the user.
-// Layer: Settings (pure model)
-
 const STORAGE_KEY = "vibegrid.resumeAfterQuit";
 const CHANGE_EVENT = "vibegrid:resume-after-quit-changed";
 
@@ -25,7 +19,6 @@ export function saveResumeAfterQuit(value: boolean): void {
   try {
     localStorage.setItem(STORAGE_KEY, String(value));
   } catch {
-    /* storage unavailable */
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }

@@ -95,15 +95,12 @@ async function discoverOpenCodeV2Models(
   cwd: string,
 ): Promise<AgentModel[]> {
   const service = await resolveOpenCodeV2Service(path, cwd);
-  // Catalog requests stay on the server's default location: location-scoped
-  // requests return an empty model snapshot for some projects on 2.x and a
-  // 500 for directories the server has not registered.
+  // EXTERNAL(OpenCode): OpenCode 2.x returns an empty model snapshot for some projects and HTTP
+  // 500 for unregistered directories when catalog endpoints are scoped to a location.
   const client = new OpenCodeClient(service.url, "", "v2", service.password);
   const [rawModels, rawProviders, rawAgents] = await Promise.all([
     client.listModels(),
     client.listProviders(),
-    // Agent discovery is optional, as in the v1 path: its failure must not
-    // lose models and providers.
     client.listAgents().catch(() => []),
   ]);
   return flattenOpenCodeModels(
@@ -135,8 +132,8 @@ export function parseV2Catalog(
     const model = asRecord(value);
     if (!model) continue;
     const providerID = stringField(model, "providerID");
-    // `id` is the selectable name and can be an alias that differs from the
-    // upstream `modelID` (e.g. id "openai/coding", modelID "gpt-5.2").
+    // EXTERNAL(OpenCode): OpenCode uses model id as the selectable alias, which can differ from
+    // upstream modelID (e.g. id "openai/coding" vs modelID "gpt-5.2").
     const rawId = stringField(model, "id") ?? stringField(model, "modelID");
     const modelID =
       providerID && rawId?.startsWith(`${providerID}/`)
@@ -181,7 +178,8 @@ export function parseV2Catalog(
 export function parseV2Agents(rawAgents: unknown[]): OpenCodeAgent[] {
   return rawAgents.flatMap((value) => {
     const agent = asRecord(value);
-    // v2 sessions resolve agents by `id` ("build"); `name` is a display label ("Build").
+    // EXTERNAL(OpenCode): OpenCode v2 sessions resolve agents by id while name is only a
+    // display label.
     const name = stringField(agent, "id") ?? stringField(agent, "name");
     if (!name) return [];
     return [
@@ -229,7 +227,6 @@ export function parseModelsCliOutput(stdout: string): {
           provider.models[modelID] = model;
         }
       } catch {
-        // Skip unparseable model JSON
       }
     }
     currentSlug = null;
@@ -315,7 +312,6 @@ export function flattenOpenCodeModels(
   return models.sort((left, right) => left.name.localeCompare(right.name));
 }
 
-/** Resolve OpenCode provider slugs using the shared upstream display names. */
 export function openCodeProviderName(providerID: string): string {
   return upstreamProviderName(providerID);
 }

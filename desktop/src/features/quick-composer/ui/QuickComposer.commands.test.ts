@@ -240,7 +240,6 @@ it("lists every mode command and launches each in its mode", async () => {
   input("/orch");
   await key("Enter");
   expect(prompt.value).toBe("/orchestrator ");
-  // The command shows in the prompt only; the floating UI has no mode pill.
   expect(modePill()).toBeNull();
   input("/orchestrator ship it");
   await key("Enter");

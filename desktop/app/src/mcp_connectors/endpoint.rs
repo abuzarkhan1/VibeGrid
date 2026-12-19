@@ -1,9 +1,3 @@
-//! The loopback endpoint a connector sidecar forwards to. Each app process
-//! runs one server; every connector gets its own bearer token, and a token is
-//! only accepted for the connector it was minted for. The sidecar protocol is
-//! the same one the Tauri bridge serves, so one sidecar binary works in both
-//! apps.
-
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -14,9 +8,6 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-/// Forwards one MCP method for one connector instance. The host attaches this
-/// after construction so the endpoint and the connector host can reference each
-/// other.
 pub type Forward = dyn Fn(&str, &str, &str, &Value) -> Result<Value, String> + Send + Sync;
 
 pub type StreamForward = dyn Fn(&str, &str) -> Result<Box<dyn Read + Send>, String> + Send + Sync;
@@ -60,10 +51,9 @@ impl ConnectorEndpoint {
                 while !serving.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
-                            // The listener is non-blocking for the stop check,
-                            // and an accepted socket inherits that flag here;
-                            // restore blocking reads or a client that is still
-                            // writing is answered with a 400 and a reset.
+                            // EXTERNAL(POSIX / macOS): An accepted socket inherits `O_NONBLOCK`
+                            // from a non-blocking listener, so blocking reads must be restored
+                            // immediately to prevent premature read failures and resets.
                             let _ = stream.set_nonblocking(false);
                             let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
                             match handle_request(&mut stream, &tokens, &forward, &stream_forward) {
@@ -228,8 +218,6 @@ fn handle_request(
         return Err((405, "Only POST is supported".into()));
     }
 
-    // Authenticate from the headers before opening upstream or touching a POST
-    // body. An unauthenticated client must not hold either operation open.
     let token = header("authorization")
         .and_then(|value| value.strip_prefix("Bearer "))
         .map(str::trim)
@@ -304,8 +292,6 @@ fn handle_request(
     Ok(Reply::Json(
         match handler(connector, instance, method, &params) {
             Ok(result) => json!({"ok": true, "result": result}),
-            // A forward failure is an answer for the sidecar, not a transport
-            // failure: it turns it into an MCP error and keeps the session usable.
             Err(message) => json!({"ok": false, "error": message}),
         },
     ))
@@ -370,8 +356,8 @@ fn serve_stream(mut stream: TcpStream, request: StreamRequest) {
     }
 }
 
-/// Reads off whatever body bytes already arrived so closing the socket after a
-/// rejection does not reset the connection before the client reads the answer.
+// EXTERNAL(TCP / OS sockets): Closing a TCP socket while request body bytes remain unread can
+// send a connection reset before the client reads the HTTP response.
 fn drain_quietly(reader: &mut BufReader<TcpStream>) {
     let _ = reader
         .get_ref()
@@ -430,8 +416,8 @@ mod tests {
         )
     }
 
-    // Windows can reset a connection after returning a response when the
-    // request body remains unread. Callers still validate the received bytes.
+    // EXTERNAL(Windows): Windows can reset a TCP connection after returning a response when the
+    // request body remains unread.
     fn read_response(stream: &mut TcpStream, response: &mut String) {
         if let Err(error) = stream.read_to_string(response) {
             assert!(
@@ -490,8 +476,6 @@ mod tests {
         let (address, token) = endpoint.mint("acme").unwrap();
         let target = address.trim_start_matches("http://");
         let mut stream = TcpStream::connect(target).unwrap();
-        // Let the server accept before this client writes anything: the
-        // listener's non-blocking mode must not reach the accepted socket.
         std::thread::sleep(Duration::from_millis(100));
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))

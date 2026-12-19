@@ -1,7 +1,3 @@
-// Viewport surface for the Design Canvas editor: transformed world, frame
-// views, selection overlay, comment pins, gesture layer and the inline text
-// editor with its floating rich text toolbar.
-
 import {
   useEffect,
   useRef,
@@ -32,25 +28,17 @@ interface CanvasViewportProps {
   selection: CanvasSelection;
   camera: CanvasCamera;
   overlayRects: OverlayLayerRect[];
-  /** Flex padding and gap handles of the selected flex container. */
   spacingHandles?: readonly OverlaySpacingHandle[];
-  /** Alt held: the overlay shows distance lines to the hovered layer or parent. */
   altHeld?: boolean;
-  /** Layer under the pointer (hover outline in the selection overlay). */
   hoveredLayerId?: string | null;
-  /** The work's cover frame, marked in its label. */
   coverFrameId?: string | null;
-  /** Frame whose label is being renamed inline. */
   renamingFrameId?: string | null;
   onSelectFrame?(frameId: string): void;
   onStartFrameRename?(frameId: string): void;
   onEndFrameRename?(): void;
   onRenameFrame?(frameId: string, title: string): void;
-  /** Active drawing tool, used for the viewport cursor. */
   tool?: CanvasTool;
-  /** Show the empty-page hint (editable page with no frames). */
   showEmptyHint?: boolean;
-  /** Read-only work never shows the hint. */
   readOnly?: boolean;
   viewportRef: RefObject<HTMLDivElement | null>;
   worldRef: RefObject<HTMLDivElement | null>;
@@ -66,13 +54,10 @@ interface CanvasViewportProps {
   onTextToggleFormat(format: RichTextFormatKey): void;
   onTextCommit(): void;
   onTextCancel(): void;
-  /** Extra world-space overlay content (comment pins). */
   pins?: ReactNode;
-  /** World-space host for agent reveal flashes (drawn imperatively). */
   agentRevealsRef?: RefObject<HTMLDivElement | null>;
 }
 
-/** Viewport cursor per tool: crosshair for shapes, caret for text, grab for hand. */
 function toolCursor(tool: CanvasTool): string {
   switch (tool) {
     case "frame":

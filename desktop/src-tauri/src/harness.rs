@@ -37,7 +37,6 @@ struct HarnessLine {
     line: String,
 }
 
-/// Stdout lines in arrival order; one event carries every line from a window.
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct HarnessLines {
@@ -60,18 +59,10 @@ struct HarnessSseBatch {
     events: Vec<String>,
 }
 
-/// Each `emit` is a JS eval in every window, and a streaming agent prints a
-/// line per token. Coalesce to about one hop per frame, like `pty-data`.
 const OUTPUT_COALESCE: Duration = Duration::from_millis(16);
-/// A huge tool result shouldn't hold back the lines queued behind it.
 const OUTPUT_BATCH_BYTES: usize = 1 << 20;
-/// How long an exit waits for its last output. A grandchild that inherited
-/// stdout can hold the pipe open after the agent itself has gone.
 const OUTPUT_DRAIN_WAIT: Duration = Duration::from_millis(500);
 
-/// Hands `emit` batches of the items sent on the returned channel. After an
-/// idle stretch the first item goes out at once; a burst then waits out the
-/// rest of the window. The receiver fires once everything sent has gone out.
 fn spawn_output_batcher<F>(mut emit: F) -> (mpsc::Sender<String>, mpsc::Receiver<()>)
 where
     F: FnMut(Vec<String>) + Send + 'static,
@@ -144,8 +135,8 @@ pub struct AntigravityBinary {
     pub args: Vec<String>,
 }
 
-/// The installed `agy` CLI serves ACP over `agy acp`; the legacy standalone
-/// `agy_acp_server.par` spoke ACP directly and needed a uid on Linux.
+// EXTERNAL(Antigravity CLI): The installed agy CLI serves ACP via `agy acp`, whereas the legacy
+// standalone `agy_acp_server.par` spoke ACP directly and required a uid on Linux.
 fn antigravity_args(path: &Path) -> Vec<String> {
     if binary_name_eq(path, "agy") {
         return vec!["acp".into()];
@@ -178,7 +169,6 @@ pub struct HarnessHost {
     inner: Mutex<HarnessInner>,
     sse: Mutex<HashMap<String, Arc<LiveSse>>>,
     runtime_binary_paths: Mutex<Option<HashMap<String, String>>>,
-    /// Bumped by `kill_all` so a spawn that started before quit cannot reinsert.
     kill_all_gen: AtomicU64,
 }
 
@@ -193,8 +183,6 @@ impl HarnessHost {
             .filter(|path| !path.is_empty())
     }
 
-    /// The last paths the frontend reported, for the diagnostics bundle. Names
-    /// only leave the host; this accessor hands over whole paths to host code.
     pub(crate) fn binary_paths(&self) -> HashMap<String, String> {
         self.runtime_binary_paths
             .lock()
@@ -243,7 +231,6 @@ impl HarnessHost {
             .collect()
     }
 
-    /// Stamp this spawn and drop any child already registered under the id.
     fn begin_spawn(&self, session_id: &str) -> (u64, u64, Option<Arc<LiveChild>>) {
         let mut inner = self.lock_inner();
         let kill_all = self.kill_all_gen.load(Ordering::SeqCst);
@@ -261,7 +248,6 @@ impl HarnessHost {
             && inner.epochs.get(session_id) == Some(&epoch)
     }
 
-    /// Keep the child only if nothing cancelled this spawn while it was forking.
     fn install_spawn(
         &self,
         session_id: String,
@@ -335,7 +321,8 @@ impl HarnessHost {
         };
         self.stop_all_sse();
         let pids: Vec<u32> = kids.iter().map(|live| live.pid).collect();
-        // Drop stdin before signaling so ACP CLIs that watch the pipe can exit.
+        // EXTERNAL(ACP CLIs): ACP-based agent CLIs monitor their stdin pipe for EOF to exit
+        // cleanly, so stdin must be dropped before sending termination signals.
         drop(kids);
         terminate_all(&pids);
     }
@@ -375,7 +362,6 @@ impl Drop for HarnessHost {
     }
 }
 
-/// Resolve the Cursor CLI (`cursor-agent`), never Grok's `agent` shim.
 #[tauri::command(async)]
 pub fn harness_resolve_cursor() -> Result<CursorBinary, String> {
     resolve_cursor_agent()
@@ -385,7 +371,6 @@ pub fn harness_resolve_cursor() -> Result<CursorBinary, String> {
         .ok_or_else(|| "Cursor CLI not found. Install it and run `agent login`, then retry.".into())
 }
 
-/// Resolve the Codex CLI (`codex`).
 #[tauri::command(async)]
 pub fn harness_resolve_codex() -> Result<CursorBinary, String> {
     resolve_codex()
@@ -398,7 +383,6 @@ pub fn harness_resolve_codex() -> Result<CursorBinary, String> {
         })
 }
 
-/// Resolve the OpenCode CLI (`opencode`).
 #[tauri::command(async)]
 pub fn harness_resolve_opencode() -> Result<CursorBinary, String> {
     resolve_opencode()
@@ -443,7 +427,6 @@ pub fn harness_runtime_binary_paths(
     initialize_runtime_binary_paths(&host.runtime_binary_paths, paths)
 }
 
-/// Resolve the Claude Code CLI (`claude`).
 #[tauri::command(async)]
 pub fn harness_resolve_claude() -> Result<CursorBinary, String> {
     resolve_claude()
@@ -726,8 +709,6 @@ pub(crate) fn mcp_add_args(
     Ok((binary, args))
 }
 
-/// The inverse of [`mcp_add_args`], so re-registering a name replaces the
-/// entry instead of failing on a duplicate that still carries an old token.
 pub(crate) fn mcp_remove_args(
     provider: &str,
     name: &str,
@@ -842,7 +823,6 @@ fn valid_mcp_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Resolve the Pi coding agent CLI (`pi`).
 #[tauri::command(async)]
 pub fn harness_resolve_pi() -> Result<CursorBinary, String> {
     resolve_pi()
@@ -855,7 +835,6 @@ pub fn harness_resolve_pi() -> Result<CursorBinary, String> {
         })
 }
 
-/// Resolve the omp (oh-my-pi) coding agent CLI.
 #[tauri::command(async)]
 pub fn harness_resolve_omp() -> Result<CursorBinary, String> {
     resolve_omp()
@@ -868,7 +847,6 @@ pub fn harness_resolve_omp() -> Result<CursorBinary, String> {
         })
 }
 
-/// Resolve the Vercel fx coding agent CLI (`fx`), never the JSON viewer of the same name.
 #[tauri::command(async)]
 pub fn harness_resolve_fx() -> Result<CursorBinary, String> {
     resolve_fx()
@@ -880,7 +858,6 @@ pub fn harness_resolve_fx() -> Result<CursorBinary, String> {
         })
 }
 
-/// Resolve xAI Grok Build (`grok`).
 #[tauri::command(async)]
 pub fn harness_resolve_grok() -> Result<CursorBinary, String> {
     resolve_grok()
@@ -892,7 +869,6 @@ pub fn harness_resolve_grok() -> Result<CursorBinary, String> {
         })
 }
 
-/// Resolve Nous Research Hermes Agent (`hermes`).
 #[tauri::command(async)]
 pub fn harness_resolve_hermes() -> Result<CursorBinary, String> {
     resolve_hermes()
@@ -905,7 +881,6 @@ pub fn harness_resolve_hermes() -> Result<CursorBinary, String> {
         })
 }
 
-/// Resolve Cognition's Devin CLI (`devin`).
 #[tauri::command(async)]
 pub fn harness_resolve_devin() -> Result<CursorBinary, String> {
     resolve_devin()
@@ -918,8 +893,6 @@ pub fn harness_resolve_devin() -> Result<CursorBinary, String> {
         })
 }
 
-/// Antigravity CLI ships its ACP server inside `agy` (`agy acp`). The legacy
-/// standalone `agy_acp_server.par` remains a fallback when it is still installed.
 #[tauri::command(async)]
 pub fn harness_resolve_antigravity() -> Result<AntigravityBinary, String> {
     resolve_antigravity()
@@ -971,8 +944,6 @@ pub fn harness_resolve_minimax() -> Result<CursorBinary, String> {
         })
 }
 
-/// MiniMax Code installs its ACP server as `mcode`, either on PATH (npm) or
-/// under `~/.minimax-code/bin` (official installer).
 fn resolve_minimax() -> Option<PathBuf> {
     if let Some(from_path) = resolve_named_acp("mcode") {
         return Some(from_path);
@@ -980,7 +951,6 @@ fn resolve_minimax() -> Option<PathBuf> {
     dirs_home().and_then(|home| {
         first_binary(vec![
             PathBuf::from(&home).join(".minimax-code/bin/mcode"),
-            // Windows installer layout: `%USERPROFILE%\.minimax-code\mcode.cmd`.
             PathBuf::from(&home).join(".minimax-code/mcode"),
         ])
     })
@@ -998,7 +968,6 @@ fn resolve_named_acp(name: &str) -> Option<PathBuf> {
     })
 }
 
-/// Bind an ephemeral loopback port for `opencode serve`.
 #[tauri::command]
 pub fn harness_free_port() -> Result<u16, String> {
     TcpListener::bind("127.0.0.1:0")
@@ -1007,9 +976,6 @@ pub fn harness_free_port() -> Result<u16, String> {
         .map_err(|e| format!("Failed to reserve a local port: {e}"))
 }
 
-/// Off the main thread: fork/exec, and `apply_gui_env` can wait on the first
-/// login-shell read. Callers await this before writing to the child. Kill can
-/// still race the fork, so a cancelled spawn must not reinsert the child.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 pub fn harness_spawn(
@@ -1046,7 +1012,8 @@ pub fn harness_spawn(
         return Err("harness_spawn: not a resolved harness CLI".to_string());
     }
 
-    // `--config` is a global option, so it precedes the `acp` subcommand.
+    // EXTERNAL(Devin CLI): `--config` is a global option on `devin` and must precede the `acp`
+    // subcommand.
     let devin_config = match devin_ask_edits {
         None | Some(false) => Vec::new(),
         Some(true) if binary_provider.as_deref() == Some("devin") && args == ["acp"] => {
@@ -1086,8 +1053,9 @@ pub fn harness_spawn(
             let store =
                 crate::codex_vibe_store::prepare(&app, account.as_ref().map(|a| a.id.as_str()))?;
             let private_path = serde_json::to_string(&store.home).map_err(|e| e.to_string())?;
-            // Explicit config takes precedence over CODEX_SQLITE_HOME. Override
-            // both so a user's sqlite_home cannot index Monos in the Codex app.
+            // EXTERNAL(Codex CLI): Explicit config overrides `CODEX_SQLITE_HOME`, so both
+            // `CODEX_HOME` and `CODEX_SQLITE_HOME` must be overridden to prevent the user's
+            // sqlite_home from indexing sessions in the Codex app.
             cmd.env("CODEX_HOME", &store.home)
                 .env("CODEX_SQLITE_HOME", &store.home)
                 .args(["-c", &format!("sqlite_home={private_path}")]);
@@ -1099,14 +1067,10 @@ pub fn harness_spawn(
     };
 
     crate::control::configure_child(&app, &session_id, &mut cmd);
-    // The integrated browser's bridge coordinates ride the same child, so an
-    // agent that can run a shell can drive a pane this session owns.
     crate::browser::configure_child(&app, &session_id, &mut cmd);
-    // The Design Canvas bridge rides the same child: every harness gets the
-    // session capability environment, and MCP-capable ones get the server.
+    #[cfg(canvas_feature)]
     crate::canvas_bridge::configure_child(&app, &session_id, &mut cmd);
-    // Claude and Codex also accept the canvas MCP server on the command line;
-    // this covers sessions with no per-account config directory to register in.
+    #[cfg(canvas_feature)]
     crate::canvas_bridge::augment_child(
         &app,
         &session_id,
@@ -1114,9 +1078,6 @@ pub fn harness_spawn(
         &args,
         &mut cmd,
     );
-    // Discovery happens once, at spawn, against the environment this child was
-    // just given: it is the only point where the session's own config
-    // directory and token are both known.
     if let Some(provider) = binary_provider.as_deref() {
         let browser_env: Vec<(String, String)> = cmd
             .get_envs()
@@ -1128,6 +1089,7 @@ pub fn harness_spawn(
             })
             .collect();
         crate::browser::register_for_harness(&app, &session_id, provider, &workdir, &browser_env);
+        #[cfg(canvas_feature)]
         crate::canvas_bridge::register_for_harness(
             &app,
             &session_id,
@@ -1165,10 +1127,6 @@ pub fn harness_spawn(
         account,
     });
     if let Some(rejected) = host.install_spawn(session_id.clone(), epoch, kill_all, live) {
-        // A kill, or a newer spawn, won the race while this one was forking.
-        // Returning `Ok` here would hand the caller a dead pid to store as the
-        // session's live child, and this child's stdout would be parsed as the
-        // stream that replaced it. Reap it without emitting anything.
         terminate(rejected.pid);
         thread::spawn(move || {
             let _ = child.wait();
@@ -1226,7 +1184,6 @@ pub fn harness_spawn(
     let wait_pid = pid;
     thread::spawn(move || {
         let code = child.wait().ok().and_then(|status| status.code());
-        // Deliver the final batched lines before the exit that follows them.
         let _ = stdout_drained.recv_timeout(OUTPUT_DRAIN_WAIT);
         if let Some(store) = wait_store {
             store.sync_auth();
@@ -1273,8 +1230,6 @@ pub(crate) fn provider_account_dir(
     Ok(Some(dir))
 }
 
-/// Account directories hold provider credentials, so keep them owner-only as
-/// soon as they exist (the same mode `Profile::apply` enforces).
 fn restrict_account_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
@@ -1319,7 +1274,6 @@ pub(crate) fn provider_account_path(
         .join(account_id))
 }
 
-/// One account as the web UI knows it; the host adds the profile and binary.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShimAccountInput {
@@ -1337,8 +1291,6 @@ pub(crate) fn provider_shims_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(vibegrid_app::provider::cli_profiles::shims_dir(&root))
 }
 
-/// The PATH a VibeGrid terminal starts with: profile shims first, then the
-/// same GUI search path the rest of the app resolves tools through.
 pub(crate) fn terminal_search_path(app: &AppHandle) -> String {
     let Ok(shims) = provider_shims_path(app) else {
         return gui_search_path();
@@ -1351,8 +1303,6 @@ pub(crate) fn terminal_search_path(app: &AppHandle) -> String {
         .unwrap_or_else(|_| gui_search_path())
 }
 
-/// Reconciles the app-owned shim directory with the account list and returns
-/// the command now backing each account.
 #[tauri::command]
 pub fn provider_shims_sync(
     app: AppHandle,
@@ -1393,7 +1343,6 @@ pub fn provider_shims_sync(
     vibegrid_app::provider::cli_profiles::sync_shims(&dir, &shims)
 }
 
-/// The web reads these exact strings as the account's sign-in state.
 fn auth_status_value(state: vibegrid_app::provider::auth_status::AuthState) -> &'static str {
     use vibegrid_app::provider::auth_status::AuthState;
     match state {
@@ -1408,8 +1357,6 @@ fn auth_status_provider(provider: &str) -> Option<vibegrid_app::provider::Kind> 
         .filter(|kind| vibegrid_app::provider::auth_status::status_args(*kind).is_some())
 }
 
-/// The provider's own CLI under an account's profile, resolved exactly like a
-/// chat spawn so discovery sees the same install and settings.
 fn account_cli(
     app: &AppHandle,
     host: &HarnessHost,
@@ -1439,8 +1386,6 @@ fn account_cli(
     Ok((profile, binary))
 }
 
-/// Ask the CLI behind an account whether it is signed in, under that account's
-/// profile. Providers without a status command answer `None`, never a guess.
 #[tauri::command(async)]
 pub fn provider_auth_status(
     app: AppHandle,
@@ -1457,8 +1402,6 @@ pub fn provider_auth_status(
     )))
 }
 
-/// Installed plugins reported by the account's CLI. Read-only discovery:
-/// providers without a plugin command answer `None` and the UI hides the tab.
 #[tauri::command(async)]
 pub fn provider_plugins_list(
     app: AppHandle,
@@ -1534,7 +1477,6 @@ fn apply_provider_account(
     vibegrid_app::accounts::Profile::new(&account.id, &root).apply(kind, cmd)
 }
 
-/// Claude Code reads its artifacts opt-in once, at launch.
 fn apply_claude_artifacts(cmd: &mut Command, provider: Option<&str>, enabled: bool) {
     if provider != Some("claude") {
         return;
@@ -1572,9 +1514,6 @@ mod claude_artifacts_tests {
     }
 }
 
-/// A child that stops draining stdin can block `write_all` for minutes, so the
-/// write runs on the blocking pool — never on an async worker or the IPC path,
-/// where it would starve `harness_kill` and make the wedged child unrecoverable.
 #[tauri::command]
 pub async fn harness_write(
     host: State<'_, HarnessHost>,
@@ -1596,8 +1535,6 @@ pub async fn harness_write(
     .map_err(|e| format!("Harness write task failed: {e}"))?
 }
 
-/// `async` dispatch keeps kill executable while a sibling `harness_write` is
-/// blocked on a wedged child's stdin.
 #[tauri::command(async)]
 pub fn harness_kill(host: State<'_, HarnessHost>, session_id: String) -> Result<(), String> {
     host.stop_sse(&session_id);
@@ -1607,8 +1544,6 @@ pub fn harness_kill(host: State<'_, HarnessHost>, session_id: String) -> Result<
     Ok(())
 }
 
-/// Off the main thread: `kill_all` waits for the children to die before it
-/// returns, and a window close calls this while the app keeps running.
 #[tauri::command(async)]
 pub fn harness_kill_all(host: State<'_, HarnessHost>) -> Result<(), String> {
     host.kill_all();
@@ -1792,13 +1727,10 @@ const EXEC_ALLOWED_ARGS: &[&[&str]] = &[
     &["agent", "list"],
 ];
 
-// OpenCode 2.x runs as a background service; other providers' CLIs may give
-// these subcommands unrelated meanings, so they stay OpenCode-only.
 const OPENCODE_EXEC_ALLOWED_ARGS: &[&[&str]] = &[
     &["service", "status"],
     &["service", "start"],
     &["service", "get", "password"],
-    // The shared v2 service rereads project config on an explicit reload.
     &["reload"],
 ];
 
@@ -1806,7 +1738,6 @@ fn exec_args_allowed(binary_provider: Option<&str>, args: &[String]) -> bool {
     let matches = |a: &&[&str]| a.len() == args.len() && a.iter().zip(args).all(|(x, y)| x == y);
     EXEC_ALLOWED_ARGS.iter().any(matches)
         || (binary_provider == Some("opencode") && OPENCODE_EXEC_ALLOWED_ARGS.iter().any(matches))
-        // Devin reads its login location from `auth status`.
         || (binary_provider == Some("devin") && matches(&&["auth", "status"][..]))
         || (binary_provider == Some("grok")
             && args.len() == 4
@@ -1817,8 +1748,6 @@ fn exec_args_allowed(binary_provider: Option<&str>, args: &[String]) -> bool {
             && uuid::Uuid::parse_str(&args[3]).is_ok())
 }
 
-/// Must be a path a resolver would hand back, not an arbitrary binary
-/// that merely shares a file name.
 pub(crate) fn is_resolved_harness_binary(
     command: &str,
     binary_provider: Option<&str>,
@@ -1835,7 +1764,6 @@ pub(crate) fn is_resolved_harness_binary(
     resolved.is_ok_and(|path| path == Path::new(command))
 }
 
-/// One-shot provider commands: catalog probes and temporary-session cleanup.
 #[tauri::command]
 pub async fn harness_exec(
     app: AppHandle,
@@ -1961,26 +1889,16 @@ pub(crate) fn exec_output_with_account(
 }
 
 const KILL_ESCALATE: Duration = Duration::from_secs(2);
-/// Quit and `Drop` cannot wait on a detached escalate thread — the process
-/// exits first and isolated harness groups stay behind as PID-1 orphans.
 #[cfg(not(windows))]
 const KILL_ALL_GRACE: Duration = Duration::from_millis(300);
 #[cfg(not(windows))]
 const KILL_ALL_KILL_WAIT: Duration = Duration::from_millis(150);
 const HARNESS_PARENT_ENV: &str = "VIBEGRID_HARNESS_PARENT";
 
-/// An interactive shell has to source the user's whole rc file; nvm alone can
-/// take a second.
 const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A spawn that was cancelled mid-fork. The session it was starting is already
-/// gone or already replaced, so callers must not register this child.
 const SPAWN_CANCELLED: &str = "Harness start was cancelled";
 
-/// Its own process group, so one signal reaches the whole tree, plus the
-/// marker a later launch reads to recognise what this run left behind. Every
-/// harness spawn goes through here, probes included: a `--help` probe that
-/// hangs is a `node` process too, and an unmarked one is unreapable.
 fn isolate_child(cmd: &mut Command, keep_responsive: bool) {
     crate::background_work::configure_child(cmd, keep_responsive);
     cmd.env(HARNESS_PARENT_ENV, std::process::id().to_string());
@@ -2024,12 +1942,9 @@ fn spawn_managed(cmd: &mut Command, keep_responsive: bool) -> std::io::Result<st
     }
 }
 
-/// Linux refuses to `execve` a file that any process holds open for writing,
-/// and whether one does is not ours to decide: a sibling thread's spawn
-/// inherits our write handles for the moment before it execs its own program.
-/// So a binary written seconds ago — a CLI mid-upgrade, or a `--version` probe
-/// of a path the user just pointed us at — can be briefly unrunnable rather
-/// than wrong, and reporting it as invalid is the wrong answer.
+// EXTERNAL(Linux): Linux refuses `execve` (ETXTBSY) while any process or sibling thread's
+// pre-exec child holds the binary open for writing, requiring retries during upgrades or
+// concurrent spawns.
 #[cfg(unix)]
 fn spawn_retrying_text_file_busy(cmd: &mut Command) -> std::io::Result<std::process::Child> {
     const ATTEMPTS: u32 = 4;
@@ -2072,7 +1987,6 @@ fn terminate_after(pid: u32, escalate: Duration) {
     }
 }
 
-/// SIGTERM every tree, then SIGKILL whatever is still standing, before return.
 pub(crate) fn terminate_all(pids: &[u32]) {
     let pids: Vec<u32> = pids.iter().copied().filter(|pid| *pid > 1).collect();
     #[cfg(windows)]
@@ -2103,10 +2017,6 @@ pub(crate) fn terminate_all(pids: &[u32]) {
     }
 }
 
-/// The thread that owns each `Child` reaps it, so a killed leader stops
-/// answering `kill(pid, 0)` within a poll or two. Reaping here instead would
-/// race that thread for the exit status and free the pid while we still signal
-/// it.
 #[cfg(not(windows))]
 fn wait_until_dead(pids: &[u32], until: Instant) {
     while Instant::now() < until {
@@ -2132,10 +2042,6 @@ fn signal_tree(pid: u32, signal: TreeSignal) {
         };
         let ipid = pid as i32;
         unsafe {
-            // Every child is isolated with process_group(0), so its pid is the
-            // stable group id even after the leader exits. Signal the group
-            // first; looking it up through a dead leader loses descendants
-            // that ignored SIGTERM and prevents the SIGKILL escalation.
             libc::kill(-ipid, sig);
             libc::kill(ipid, sig);
         }
@@ -2196,11 +2102,6 @@ struct ProcessSnapshot {
     harness_parent: Option<u32>,
 }
 
-/// Kill harness trees left behind by a previous VibeGrid that exited
-/// before SIGKILL ran (crash, force-quit, or the detached escalate thread).
-/// Off-thread: the sweep shells out to `ps` and then waits on a SIGKILL, and
-/// launch would otherwise hold the first window for both. Nothing this run
-/// spawns can be caught by it — our own children carry our pid as the marker.
 pub(crate) fn reap_orphaned_harness_processes() {
     #[cfg(unix)]
     {
@@ -2234,7 +2135,6 @@ fn should_reap_process(
     proc.ppid == 1 && is_legacy_orphaned_cursor_acp(&proc.args)
 }
 
-/// Pre-marker leftovers: `cursor-agent acp` reparented to launchd.
 #[cfg(any(unix, test))]
 fn is_legacy_orphaned_cursor_acp(args: &str) -> bool {
     if !args.contains("cursor-agent") {
@@ -2243,9 +2143,6 @@ fn is_legacy_orphaned_cursor_acp(args: &str) -> bool {
     args.split_whitespace().any(|part| part == "acp")
 }
 
-/// Argv of an agent CLI we spawned — not a shell, tmux, or `npm start`.
-/// Used to decide whose environment is worth opening; the marker still
-/// decides what actually dies.
 #[cfg(any(unix, test))]
 fn looks_like_harness_argv(args: &str) -> bool {
     if is_legacy_orphaned_cursor_acp(args) {
@@ -2322,9 +2219,8 @@ fn harness_parent_from_bytes(buf: &[u8]) -> Option<u32> {
         .ok()
 }
 
-/// List processes by argv, then open environ only for agent CLIs. Linux
-/// orphans sit under `systemd --user`, not pid 1, so the marker (not ppid)
-/// is what identifies them.
+// EXTERNAL(Linux): On Linux, `systemd --user` adopts orphaned user-session processes instead of
+// PID 1, so orphan detection cannot rely on `ppid == 1` and must check the process marker.
 #[cfg(unix)]
 fn snapshot_processes() -> Vec<ProcessSnapshot> {
     #[cfg(target_os = "linux")]
@@ -2337,9 +2233,9 @@ fn snapshot_processes() -> Vec<ProcessSnapshot> {
     }
 }
 
-/// `ps -E`/`-e` dumps every process environment; skip that. List argv only,
-/// then open environ for agent CLIs. Linux orphans sit under `systemd --user`,
-/// not pid 1, so the marker (not ppid) is what identifies them.
+// EXTERNAL(POSIX / Linux): `ps -E`/`-e` dumps every process's environment on Unix; listing argv
+// first and reading environ only for agent CLIs avoids exposing unrelated process secrets while
+// handling Linux `systemd --user` adoption.
 #[cfg(all(unix, not(target_os = "linux")))]
 fn snapshot_from_ps() -> Vec<ProcessSnapshot> {
     let mut cmd = Command::new("ps");
@@ -2470,8 +2366,8 @@ fn proc_ppid(dir: &Path) -> Option<u32> {
     parse_proc_ppid(&std::fs::read_to_string(dir.join("stat")).ok()?)
 }
 
-/// Field 4 of `stat`, counted from the last closing paren: `comm` is unquoted
-/// and can hold spaces and parens of its own.
+// EXTERNAL(Linux procfs): In Linux `/proc/<pid>/stat`, `comm` is unquoted and can contain
+// spaces or parentheses, so field 4 (`ppid`) must be parsed starting after the last `)`.
 #[cfg(any(target_os = "linux", test))]
 fn parse_proc_ppid(stat: &str) -> Option<u32> {
     stat.get(stat.rfind(')')? + 1..)?
@@ -2485,9 +2381,8 @@ fn resolve_cursor_agent() -> Option<PathBuf> {
     let home = dirs_home().map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = Vec::new();
 
-    // Stable shims first. `command -v` often returns a versioned path
-    // (`…/versions/<build>/cursor-agent`); macOS TCC then treats each
-    // upgrade as a new binary.
+    // EXTERNAL(macOS): Resolving versioned Cursor paths causes macOS TCC to treat every CLI
+    // upgrade as a new binary, so stable shims must be preferred first.
     if let Some(home) = &home {
         candidates.push(home.join(".local/bin/cursor-agent"));
         candidates.push(home.join(".local/bin/agent"));
@@ -2627,7 +2522,8 @@ fn is_supported_harness_version(version: &str) -> bool {
 }
 
 fn validate_harness_binary_version(provider: &str, path: &Path) -> Result<(), String> {
-    // `agy --version` is a plain semver; the legacy .par has no version flag.
+    // EXTERNAL(Antigravity CLI): `agy --version` returns a plain semver, whereas the legacy
+    // `agy_acp_server.par` has no version flag and must skip version probing.
     if provider == "antigravity" && !binary_name_eq(path, "agy") {
         return Ok(());
     }
@@ -2707,9 +2603,8 @@ fn validate_configured_harness_binary_identity(
     }
 }
 
-/// Prefers whatever `codex` the user's own shell resolves, like
-/// `resolve_claude`. Trying `~/.local/bin/codex` first picks the ChatGPT app's
-/// wrapper, pinned to an older bundled CLI, over a newer Homebrew or npm install.
+// EXTERNAL(Codex CLI): `~/.local/bin/codex` may be the ChatGPT desktop app's older bundled
+// wrapper, so shell-resolved `codex` must take precedence over `~/.local/bin/codex`.
 fn resolve_codex() -> Option<PathBuf> {
     let home = dirs_home().map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -2729,9 +2624,6 @@ fn resolve_codex() -> Option<PathBuf> {
     candidates.push(PathBuf::from("/usr/bin/codex"));
     candidates.push(PathBuf::from("/snap/bin/codex"));
 
-    // Last resort: the Codex app bundles its own CLI, but never puts it on
-    // PATH. It is pinned to the app release (often a prerelease), so a real
-    // CLI install always wins.
     if let Some(home) = &home {
         candidates.push(home.join("Applications/Codex.app/Contents/Resources/codex"));
     }
@@ -2755,8 +2647,6 @@ fn resolve_opencode() -> Option<PathBuf> {
     }
     #[cfg(windows)]
     {
-        // Windows installs land in npm's global prefix or the desktop app's
-        // program directory rather than the Unix locations above.
         if let Some(app_data) = std::env::var_os("APPDATA").map(PathBuf::from) {
             candidates.push(app_data.join("npm/opencode"));
         }
@@ -2777,13 +2667,6 @@ fn resolve_opencode() -> Option<PathBuf> {
     first_binary(candidates)
 }
 
-/// Prefers whatever `claude` the user's own shell resolves.
-///
-/// The fixed paths below are a fallback for a GUI launch that never sees the
-/// shell. Trying them first picks an install the user may have long since
-/// replaced: an abandoned `~/.local/bin/claude` silently wins over the one on
-/// their PATH, and the app then runs a different, older CLI than the terminal
-/// does — with features the newer one has simply absent.
 fn resolve_claude() -> Option<PathBuf> {
     let home = dirs_home().map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -2840,7 +2723,6 @@ fn resolve_omp() -> Option<PathBuf> {
     let home = dirs_home().map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = Vec::new();
 
-    // Installer default first, then bun/brew, then anything on the login PATH.
     if let Some(home) = &home {
         candidates.push(home.join(".local/bin/omp"));
         candidates.push(home.join(".bun/bin/omp"));
@@ -2860,9 +2742,8 @@ fn resolve_omp() -> Option<PathBuf> {
     first_binary_matching(candidates, is_omp_agent)
 }
 
-/// omp ships as a ~126MB compiled binary, so the cheap string scan that
-/// identifies the npm-installed Pi CLI finds nothing in its Mach-O header.
-/// Identify it by name plus a `--help` probe instead.
+// EXTERNAL(omp CLI): `omp` ships as a ~126MB compiled Mach-O binary without npm script markers,
+// so identifying it requires checking the binary name plus a `--help` probe.
 fn is_omp_agent(path: &Path) -> bool {
     if !path.is_file() {
         return false;
@@ -2877,7 +2758,6 @@ fn resolve_fx() -> Option<PathBuf> {
     let home = dirs_home().map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = Vec::new();
 
-    // Installer default first so a Homebrew JSON-viewer `fx` does not win.
     if let Some(home) = &home {
         candidates.push(home.join(".local/bin/fx"));
         candidates.push(home.join(".fx/bin/fx"));
@@ -2925,8 +2805,6 @@ fn resolve_hermes() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
 
     if let Some(home) = &home {
-        // Official per-user installer, then its underlying virtualenv in case
-        // the launcher symlink has not been added to PATH yet.
         candidates.push(home.join(".local/bin/hermes"));
         candidates.push(home.join(".hermes/hermes-agent/venv/bin/hermes"));
         candidates.push(home.join(".hermes/hermes-agent/.venv/bin/hermes"));
@@ -2936,7 +2814,6 @@ fn resolve_hermes() -> Option<PathBuf> {
     }
     #[cfg(windows)]
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        // Native Windows installer launchers, then the underlying virtualenv.
         candidates.push(local_app_data.join("hermes/bin/hermes"));
         candidates.push(local_app_data.join("hermes/hermes-agent/venv/Scripts/hermes"));
     }
@@ -2957,12 +2834,10 @@ fn resolve_devin() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
 
     if let Some(home) = &home {
-        // Official installer target on macOS and Linux.
         candidates.push(home.join(".local/bin/devin"));
     }
     #[cfg(windows)]
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        // The Windows installer keeps its launcher beside versioned builds.
         candidates.push(local_app_data.join("devin/cli/bin/devin"));
     }
     #[cfg(target_os = "macos")]
@@ -2979,21 +2854,17 @@ fn resolve_devin() -> Option<PathBuf> {
 fn resolve_antigravity() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     let mut legacy = Vec::new();
-    // Prefer the login shell's `agy`: the official installer puts it in
-    // ~/.local/bin, but a user may have moved or aliased it.
     if let Some(from_shell) = which_via_login_shell("agy") {
         candidates.push(from_shell);
     }
     if let Some(home) = dirs_home().map(PathBuf::from) {
         candidates.push(home.join(".local/bin/agy"));
         candidates.push(home.join(".local/share/agy-acp/agy"));
-        // The pre-`agy acp` standalone server, kept as a last resort.
         legacy.push(home.join(".local/bin/agy_acp_server.par"));
         legacy.push(home.join(".local/share/agy-acp/agy_acp_server.par"));
     }
     #[cfg(windows)]
     if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        // The PowerShell installer's target, whether or not PATH was reloaded.
         candidates.push(local_app_data.join("Antigravity/bin/agy"));
     }
     candidates.push(PathBuf::from("/opt/homebrew/bin/agy"));
@@ -3040,8 +2911,8 @@ fn help_mentions_rpc_mode(path: &Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // npm-installed harnesses are `#!/usr/bin/env node` scripts, so this probe
-    // fails outright without a PATH that has node on it.
+    // EXTERNAL(Node.js / npm): npm-installed harness CLIs use `#!/usr/bin/env node`, so
+    // `--help` probes fail outright unless the GUI PATH containing `node` is applied.
     apply_gui_env(&mut cmd);
     isolate_child(&mut cmd, true);
     let Ok(child) = spawn_managed(&mut cmd, true) else {
@@ -3086,17 +2957,14 @@ fn is_grok_agent(path: &Path) -> bool {
     if !binary_name_eq(path, "grok") {
         return false;
     }
-    // Official installer: ~/.grok/bin/grok
     if path_has_component(path, ".grok") {
         return true;
     }
     file_mentions_grok_agent(path) || grok_help_mentions_agent(path)
 }
 
-/// The fx markers sit megabytes into the compiled binary, so a small head-read
-/// never matched and every resolve fell through to spawning `fx --help`. Scan
-/// the whole file in chunks instead, overlapping enough to catch a marker that
-/// straddles a boundary.
+// EXTERNAL(fx CLI): The compiled `fx` binary places its identifying markers megabytes into the
+// file, so a head-only read misses them and requires overlapping chunked scanning.
 fn file_mentions_fx_agent(path: &Path) -> bool {
     const MARKERS: [&str; 4] = ["vercel-labs/fx", "FX_MODEL", "createFxAgent", "fx acp"];
     const CHUNK: usize = 1024 * 1024;
@@ -3131,8 +2999,8 @@ fn fx_help_mentions_acp(path: &Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // npm-installed harnesses are `#!/usr/bin/env node` scripts, so this probe
-    // fails outright without a PATH that has node on it.
+    // EXTERNAL(Node.js / npm): npm-installed harness CLIs use `#!/usr/bin/env node`, so
+    // `--help` probes fail outright unless the GUI PATH containing `node` is applied.
     apply_gui_env(&mut cmd);
     isolate_child(&mut cmd, true);
     let Ok(child) = spawn_managed(&mut cmd, true) else {
@@ -3232,8 +3100,8 @@ fn is_cursor_agent(path: &Path) -> bool {
         return true;
     }
     if binary_name_eq(path, "agent") {
-        // One symlink hop. canonicalize() can walk into another .app
-        // and trip macOS "data from other apps" TCC.
+        // EXTERNAL(macOS): Calling `canonicalize()` on a symlink can walk into another `.app`
+        // bundle and trigger macOS "data from other apps" TCC prompts.
         if let Ok(target) = std::fs::read_link(path) {
             let resolved = if target.is_absolute() {
                 target
@@ -3250,10 +3118,6 @@ fn is_cursor_agent(path: &Path) -> bool {
     false
 }
 
-/// Look `name` up in the interactive login shell's PATH.
-///
-/// Reads the cached PATH rather than spawning a shell per lookup: six
-/// resolvers each asking `command -v` meant six shell startups per probe.
 fn which_via_login_shell(name: &str) -> Option<PathBuf> {
     which_in_path(&gui_search_path(), name)
 }
@@ -3367,9 +3231,9 @@ fn is_executable_file(path: &Path) -> bool {
     }
 }
 
-/// Resolve `name` the way a terminal would, then fall back to common install
-/// dirs. Finder-launched apps inherit launchd's PATH (`/usr/bin:/bin/…`), so
-/// Homebrew / mise / `~/.local/bin` tools look missing unless we search here.
+// EXTERNAL(macOS): Finder-launched macOS apps inherit launchd's minimal PATH
+// (`/usr/bin:/bin:...`), causing Homebrew, mise, and `~/.local/bin` tools to look missing
+// unless searched explicitly.
 pub(crate) fn resolve_gui_binary(name: &str) -> Option<PathBuf> {
     which_in_path(&gui_search_path(), name)
 }
@@ -3378,10 +3242,6 @@ pub(crate) fn gui_search_path() -> String {
     gui_search_path_from(login_shell_path(), dirs_home(), std::env::var("PATH").ok())
 }
 
-/// `gui_search_path` without ever starting the login shell: its PATH is used
-/// only when something already read it. Frequent git calls take this so
-/// filters like git-lfs resolve from a Finder launch without a status refresh
-/// waiting on a slow `.zshrc`.
 pub(crate) fn cached_gui_search_path() -> String {
     gui_search_path_from(
         peek_login_shell_path(&LOGIN_SHELL_ENV),
@@ -3396,12 +3256,6 @@ fn gui_search_path_from(
     existing: Option<String>,
 ) -> String {
     let mut parts: Vec<PathBuf> = Vec::new();
-    // Login-shell PATH first so Homebrew, mise, nvm, and custom dirs match
-    // the user's terminal. Our own PATH next: that read can fail or time out,
-    // and an app started from a terminal still inherits the real thing, which
-    // beats guessing. The fixed dirs come last — they are all a Finder launch
-    // has, since launchd hands it a bare PATH, and preferring them over an
-    // inherited PATH is how an abandoned `~/.local/bin` install wins.
     if let Some(path) = login_path {
         parts.extend(std::env::split_paths(&path));
     }
@@ -3428,8 +3282,6 @@ fn gui_search_path_from(
     parts.push("/snap/bin".into());
     #[cfg(windows)]
     {
-        // Every Windows package manager picks its own directory, and a native
-        // .exe launched from Explorer inherits no shell PATH to find them.
         if let Some(app_data) = std::env::var_os("APPDATA").map(PathBuf::from) {
             parts.push(app_data.join("npm"));
         }
@@ -3503,11 +3355,9 @@ fn prepare_child(cmd: &mut Command, command: &str, keep_responsive: bool) {
     isolate_child(cmd, keep_responsive);
 }
 
-/// fx keeps its Gateway credential in the macOS Keychain and reads it by
-/// shelling out to `osascript`. From a bundled app that read can block on a
-/// SecurityAgent prompt nobody ever sees, and fx then rejects `initialize`
-/// outright. Forwarding an API key from the login shell skips the Keychain
-/// entirely for users who have one set.
+// EXTERNAL(fx CLI / macOS): `fx` reads its Gateway credential from the macOS Keychain via
+// `osascript`, which can block on an unseen SecurityAgent prompt in a bundled app unless an API
+// key is forwarded via environment variables.
 fn apply_fx_env(cmd: &mut Command) {
     for key in [
         "AI_GATEWAY_API_KEY",
@@ -3536,8 +3386,6 @@ fn apply_grok_env(cmd: &mut Command) {
 
 static LOGIN_SHELL_ENV: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
-/// Keys worth keeping out of `printenv`. PATH is the important one: a
-/// Finder-launched app inherits only launchd's bare PATH.
 const LOGIN_SHELL_KEYS: [&str; 6] = [
     "PATH",
     "AI_GATEWAY_API_KEY",
@@ -3551,8 +3399,6 @@ fn login_shell_path() -> Option<String> {
     login_shell_env("PATH")
 }
 
-/// `try_lock`, not `lock`: the read holds the lock while the shell runs, so
-/// waiting for it would block just like resolving it.
 fn peek_login_shell_path(cache: &Mutex<Option<HashMap<String, String>>>) -> Option<String> {
     let cache = cache.try_lock().ok()?;
     cache
@@ -3562,9 +3408,6 @@ fn peek_login_shell_path(cache: &Mutex<Option<HashMap<String, String>>>) -> Opti
         .filter(|value| !value.is_empty())
 }
 
-/// Read the login-shell environment on a background thread during startup,
-/// so the first command that needs it does not run `zsh -lic` on the main
-/// thread while the webview is still fetching its modules.
 pub(crate) fn warm_login_shell_env() {
     let _ = thread::Builder::new()
         .name("login-shell-env".into())
@@ -3593,12 +3436,8 @@ fn load_login_shell_env() -> HashMap<String, String> {
     load_unix_login_shell_env()
 }
 
-/// Read the environment the user actually gets in a terminal.
-///
-/// `-lic`, not `-lc`: zsh reads `.zshrc` only for *interactive* shells, and
-/// version managers (nvm, fnm, mise, volta) all initialize from there. A
-/// login-but-not-interactive shell sees `.zshenv`/`.zprofile` only, so every
-/// nvm-managed CLI looks uninstalled.
+// EXTERNAL(zsh): `zsh` sources `.zshrc` (where nvm, fnm, mise, and volta initialize) only for
+// interactive shells (`-lic`), not login-only (`-lc`) shells.
 #[cfg(not(windows))]
 fn load_unix_login_shell_env() -> HashMap<String, String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| {
@@ -3641,10 +3480,6 @@ fn load_unix_login_shell_env() -> HashMap<String, String> {
     map
 }
 
-/// Windows keeps the inherited environment, then prepends whatever PATH the
-/// user's PowerShell profile builds. Version managers on Windows (nvm, fnm,
-/// mise, Volta) append to PATH from the profile, so a window launched from
-/// Explorer cannot see any of their CLIs without this read.
 #[cfg(windows)]
 fn load_windows_login_env() -> HashMap<String, String> {
     let mut map: HashMap<String, String> = LOGIN_SHELL_KEYS
@@ -3669,9 +3504,9 @@ fn load_windows_login_env() -> HashMap<String, String> {
 fn windows_profile_path() -> Option<String> {
     const START: &str = "__VIBEGRID_PATH_START__";
     const END: &str = "__VIBEGRID_PATH_END__";
-    // Console output encoding must be set explicitly: Windows PowerShell
-    // otherwise writes redirected stdout in the OEM code page and users with
-    // non-ASCII profile paths get a mangled PATH.
+    // EXTERNAL(PowerShell): Windows PowerShell writes redirected stdout in the OEM code page
+    // unless `[Console]::OutputEncoding` is explicitly set to UTF-8, mangling non-ASCII profile
+    // PATH entries.
     let script = format!(
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
          Write-Output '{START}'; \
@@ -3717,8 +3552,6 @@ fn extract_marked_value(output: &str, start_marker: &str, end_marker: &str) -> O
     (!value.is_empty()).then(|| value.to_string())
 }
 
-/// Windows PATH comparison is case-insensitive, and profile scripts commonly
-/// append entries the machine environment already has.
 #[cfg(any(windows, test))]
 fn merge_windows_path_entries<'a>(entries: impl IntoIterator<Item = &'a str>) -> String {
     let mut seen = std::collections::HashSet::new();
@@ -3770,8 +3603,6 @@ mod tests {
         false
     }
 
-    /// A real child so `install_spawn` can be exercised directly, rather than
-    /// through a helper that re-states its condition.
     fn live_child() -> (Arc<LiveChild>, std::process::Child) {
         let mut child = Command::new("sleep")
             .arg("30")
@@ -3932,8 +3763,6 @@ mod tests {
     fn kill_completes_while_a_stdin_write_is_blocked() {
         use std::io::Write;
         let host = HarnessHost::new();
-        // `sleep` never drains stdin: filling the pipe wedges the writer while
-        // it holds the stdin mutex — the worst case recovery must survive.
         let (live, mut child) = live_child();
         host.lock_inner()
             .children
@@ -3944,7 +3773,6 @@ mod tests {
             let _ = stdin.write_all(&payload);
         });
         thread::sleep(Duration::from_millis(200));
-        // Kill needs neither the stdin mutex nor the writer's thread.
         let live = host
             .kill_session("wedged")
             .expect("wedged child registered");
@@ -4013,9 +3841,6 @@ mod tests {
         let (epoch, kill_all, _) = host.begin_spawn("s1");
         let (live, child) = live_group("trap '' TERM; while true; do sleep 1; done");
         let pid = live.pid;
-        // `harness_spawn` always leaves a thread owning the `Child`. Without one
-        // the SIGKILLed leader lingers as a zombie that `kill(pid, 0)` still
-        // answers, so the test would not be exercising the real shutdown.
         let waiter = thread::spawn(move || {
             let mut child = child;
             let _ = child.wait();
@@ -4087,9 +3912,6 @@ mod tests {
         reap(child);
     }
 
-    /// The marker is what lets the next launch tell a crashed run's leftovers
-    /// from a live instance's children. Every spawn funnels through
-    /// `isolate_child`, so losing it here silently un-reaps probes and shells.
     #[cfg(unix)]
     #[test]
     fn only_text_file_busy_is_worth_respawning_for() {
@@ -4412,7 +4234,6 @@ mod tests {
             std::fs::create_dir_all(sub).unwrap();
         }
 
-        // A same-named file that is not executable must not win.
         let decoy = unreadable.join("claude");
         std::fs::write(&decoy, b"not a program\n").unwrap();
         std::fs::set_permissions(&decoy, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -4451,9 +4272,6 @@ mod tests {
         assert!(at("/tmp/home/.local/bin") < at("/opt/homebrew/bin"));
     }
 
-    /// The login read can fail or time out, and the fixed dirs are guesses: a
-    /// `claude` the user actually installed, on the PATH we were launched with,
-    /// has to win over an abandoned `~/.local/bin` one.
     #[test]
     fn inherited_path_beats_fixed_dirs_when_the_login_read_fails() {
         let path = gui_search_path_from(
@@ -4481,9 +4299,6 @@ mod tests {
         assert_eq!(peek_login_shell_path(&cache), Some("/login/bin".into()));
     }
 
-    /// LFS repos run `git-lfs` from `status` and `diff`, and a Finder launch
-    /// inherits only `/usr/bin:/bin:…`, so the cached path has to add the
-    /// fixed dirs, plus the login PATH once it has been read.
     #[test]
     fn cached_gui_search_path_finds_homebrew_tools_from_a_finder_launch() {
         let path = gui_search_path_from(
@@ -4561,7 +4376,6 @@ mod tests {
 
         let other = dir.join("pi");
         std::fs::write(&other, b"#!/bin/sh\necho 3.14159\n").unwrap();
-        // Overwrite the shim: a calculator named `pi` must not match.
         assert!(!file_mentions_pi_coding_agent(&other));
         assert!(!is_pi_coding_agent(&other));
 
@@ -4575,8 +4389,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
-        // omp is a compiled binary, so identification leans on the --help probe.
-        // A shell stub that answers `--help` the same way stands in for it here.
         let agent = dir.join("omp");
         std::fs::write(
             &agent,
@@ -4591,7 +4403,6 @@ mod tests {
         #[cfg(unix)]
         assert!(is_omp_agent(&agent));
 
-        // oh-my-posh and friends must not win the name.
         let other = dir.join("oh-my-posh");
         std::fs::write(&other, b"#!/bin/sh\necho prompt theme engine\n").unwrap();
         assert!(!is_omp_agent(&other));
@@ -4623,8 +4434,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The real fx binary carries its markers megabytes in. A head-only read
-    /// missed them and silently fell back to spawning `fx --help`.
     #[test]
     fn fx_marker_is_found_past_the_first_chunk() {
         let dir = std::env::temp_dir().join(format!("vibegrid-fx-deep-{}", std::process::id()));
@@ -4637,7 +4446,6 @@ mod tests {
         std::fs::write(&agent, &blob).unwrap();
         assert!(file_mentions_fx_agent(&agent));
 
-        // A marker straddling a chunk boundary must still be caught.
         let split = dir.join("fx-split");
         let mut edge = vec![b'\0'; 1024 * 1024 - 4];
         edge.extend_from_slice(b"vercel-labs/fx");

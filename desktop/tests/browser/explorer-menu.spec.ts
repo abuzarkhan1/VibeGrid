@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 type Opened = { editorId: string; target: string };
 
 test("explorer opens a file in a detected editor", async ({ page }) => {
-  // The submenu slides in from its anchored edge; measure it at rest.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/explorer-menu.html");
 

@@ -19,7 +19,6 @@ export type UnifiedDiffFileModel = {
   canStage?: boolean;
   canDiscard?: boolean;
   canStageHunk?: boolean;
-  /** False when new line numbers describe the index, not a tree blame can read. */
   blameable?: boolean;
 };
 
@@ -57,8 +56,6 @@ type CachedBody = {
   digits: number;
 };
 
-/** File bodies survive unrelated file loads and scrolls. Only changed blocks,
- * notices, or staging availability need to be flattened again. */
 export class ReviewDocumentBuilder {
   private bodies = new Map<string, CachedBody>();
 
@@ -225,7 +222,6 @@ function hunkRange(lines: readonly UnifiedLine[]): string {
   return `@@ -${old[0] ?? 0},${old.length} +${next[0] ?? 0},${next.length} @@`;
 }
 
-/** Monospace columns, accounting for tab stops and wide source characters. */
 export function visualColumns(text: string): number {
   let columns = 0;
   for (const character of text) {

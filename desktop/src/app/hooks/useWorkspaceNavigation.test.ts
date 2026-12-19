@@ -279,7 +279,6 @@ it("opening the same session still cancels a pending move", async () => {
   await mount();
   await select(treeA);
   await act(async () => directOpen("blank"));
-  // Cancellation preserves the draft while the old operation cleans up.
   expect(navigation.pending).toBeNull();
   expect(navigation.isSwitching("blank")).toBe(true);
   await act(async () => first.resolve());

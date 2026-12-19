@@ -42,8 +42,6 @@ type Options = {
 const workspaceKey = (project: string, path: string) =>
   `${pathKey(project)}\0${pathKey(path)}`;
 
-/** Workspace requests own their async completion. Ordinary tab/session opens
- * cancel them and never invoke the remembered-tab selection path. */
 export function useWorkspaceNavigation(options: Options) {
   const latest = useRef(options);
   latest.current = options;
@@ -96,8 +94,6 @@ export function useWorkspaceNavigation(options: Options) {
       while (mounted.current && request.current) {
         const next = request.current;
         const view = latest.current;
-        // A project request is recorded in the same event as openProjects.
-        // Wait for its landing tab to render before choosing its workspace.
         if (!sameProjectPath(view.project, next.project)) break;
         const tab = view.tabs.find((entry) => entry.id === view.activeTabId);
         if (!tab) break;
@@ -114,9 +110,6 @@ export function useWorkspaceNavigation(options: Options) {
             ?.focusedId === tab.focusedId &&
           sameProjectPath(latest.current.project, next.project);
         try {
-          // Mixed-project split tabs keep their existing grouping when the
-          // focused pane's project changes. Consume the request without
-          // moving the tab or leaving an unfinished navigation behind.
           if (
             !sameProjectPath(
               workspaceTabCwd(tab, view.sessions) ?? "",
@@ -168,16 +161,11 @@ export function useWorkspaceNavigation(options: Options) {
             if (!isCurrent()) continue;
             tabId = tab.id;
           } else if (next.kind === "project") {
-            // Returning through the project rail keeps its landing
-            // conversation when the remembered workspace has no open tab.
-            // Its checkout stays attached to that conversation.
             tabId = tab.id;
           } else {
             tabId = view.createTab(next.project, next.focus);
           }
           if (!isCurrent()) continue;
-          // Only a successful, current request publishes the workspace. A
-          // superseded move never changes focus or pins an unrelated tab.
           if (view.pins.get(tabId) !== path) {
             view.pins.set(tabId, path);
             refreshPins((value) => value + 1);
@@ -187,9 +175,6 @@ export function useWorkspaceNavigation(options: Options) {
           view.activateTab(tabId);
         } catch (caught) {
           if (isCurrent()) {
-            // A project rail landing may still be in its default workspace.
-            // If restoring the remembered workspace fails, keep that landing
-            // usable and label the workspace it actually belongs to.
             if (next.kind === "project") {
               const landing =
                 view.tabWorkspace(tab, view.sessions) ?? next.project;
@@ -227,8 +212,6 @@ export function useWorkspaceNavigation(options: Options) {
     };
   }, []);
 
-  // A session opened directly joins the workspace on screen without changing
-  // the session's checkout. No navigation reason survives for a future open.
   const focusedId = options.tabs.find(
     (tab) => tab.id === options.activeTabId,
   )?.focusedId;

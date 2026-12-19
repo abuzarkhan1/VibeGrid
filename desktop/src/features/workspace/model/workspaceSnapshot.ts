@@ -27,6 +27,7 @@ import {
   type ProjectTerminalDock,
 } from "../../projects/model/projectTerminal";
 import { normalizeProjectPath } from "../../projects/model/recents";
+import { CANVAS_INCLUDED } from "../../canvas/model/canvasFeature";
 import { pathKey } from "../../../shared/lib/paths";
 import { normalizeCompareRef } from "../../source-control/model/compareRefs";
 import {
@@ -92,8 +93,6 @@ export function collectWorkspaceSnapshot(
   lastDockSide?: DockSide,
   keepTab?: (tab: WorkspaceTab) => boolean,
 ): WorkspaceSnapshot {
-  // Tabs left out (another worktree's, say) do not reopen, and neither do
-  // sessions that only they showed.
   const kept = keepTab ? tabs.filter(keepTab) : tabs;
   const keptIds = new Set(kept.flatMap((tab) => leafIds(tab.layout)));
   const droppedIds = new Set(
@@ -157,12 +156,6 @@ function parseProjectReturnTargets(raw: unknown): ProjectReturnMemory {
   return memory;
 }
 
-/**
- * Agent tabs watch a live worker, and subagent tabs watch a run on their
- * parent's block; neither outlives the window that started it. Dropping them
- * in `sanitizeFile` would strand an empty pane and cost the whole workspace
- * tab on restore, so the pane is closed here instead.
- */
 function withoutAgentTabs(tabs: WorkspaceTab[]): WorkspaceTab[] {
   const liveOnly = (file: FilePaneTab) =>
     isAgentTab(file) || isSubagentTab(file);
@@ -222,7 +215,6 @@ function withoutDeletedSessions(
   };
 }
 
-/** Also removes tabs saved by the earlier, persistent Inbox implementation. */
 function withoutInboxSessions(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
   const inboxIds = snapshot.sessions
     .filter((session) => session.inboxAsk)
@@ -304,10 +296,6 @@ export function workspaceSnapshotKey(snapshot: WorkspaceSnapshot): string {
   return JSON.stringify(snapshot);
 }
 
-/**
- * Reopen the saved tabs/panes. Transcripts come from `loaded` when the
- * session was persisted; blank tabs fall back to the stub.
- */
 export function hydrateWorkspaceSnapshot(
   snapshot: WorkspaceSnapshot,
   loaded: Map<string, Session>,
@@ -344,9 +332,6 @@ export function hydrateWorkspaceSnapshot(
     if (!base || base.inboxAsk) return null;
     const resolved =
       base.fleet || !stub?.fleet ? base : { ...base, fleet: stub.fleet };
-    // A crash skips the quit writes: a record still marked live at boot was
-    // cut off mid-turn. The snapshot's in-flight refs cover the normal quit;
-    // this infers the interruption the quit path never got to record.
     const crashed =
       resolved.turnState === "running" || resolved.turnState === "starting";
     const recovered = interruptedIds.has(id) || crashed;
@@ -512,8 +497,6 @@ function sessionFromStub(stub: WorkspaceSessionStub): Session {
   return {
     ...session,
     id: stub.id,
-    // A snapshot is a saved choice, not a new conversation. Catalog discovery
-    // and the current picker preferences must not replace its model.
     model: stub.model || session.model,
     modelSettings: { ...stub.modelSettings },
     title: stub.title,
@@ -624,9 +607,11 @@ function sanitizeTab(raw: unknown): WorkspaceTab | null {
   const editorPanes = editorResult.panes;
   const terminalPanes = terminalResult.panes;
   const layoutLeafIds = new Set(leafIds(layout));
-  const canvasPanes = sanitizeCanvasPanes(value.canvasPanes).filter((pane) =>
-    layoutLeafIds.has(pane.id),
-  );
+  const canvasPanes = CANVAS_INCLUDED
+    ? sanitizeCanvasPanes(value.canvasPanes).filter((pane) =>
+        layoutLeafIds.has(pane.id),
+      )
+    : [];
   const focusedId =
     typeof value.focusedId === "string" && value.focusedId
       ? value.focusedId
@@ -639,8 +624,6 @@ function sanitizeTab(raw: unknown): WorkspaceTab | null {
     focusedId,
     editorPanes,
     terminalPanes,
-    // Browser panes are ephemeral: their ids are never restored, so no tab
-    // written by this build ever carries one.
     browserPanes: [],
     ...(canvasPanes.length > 0 ? { canvasPanes } : {}),
     ...(value.diffOpen === true ? { diffOpen: true } : {}),

@@ -58,12 +58,6 @@ type Props = {
   description?: string;
   menuLabel?: string;
   includeCurrent?: boolean;
-  /**
-   * Hide `fromModel` from `from`'s own model list instead of offering it
-   * back as a target. Only the plain "Second opinion" button sets this —
-   * `BuildTargetButton` still needs to reselect the same model to change
-   * its effort, so it leaves this off.
-   */
   excludeFromModel?: boolean;
   disabled?: boolean;
   triggerClassName?: string;
@@ -73,9 +67,7 @@ const MENU_WIDTH = 240;
 const SUBMENU_WIDTH = 240;
 const SUBMENU_MAX_HEIGHT = 288;
 const EFFORT_MENU_WIDTH = 200;
-/** The flyout tucks under the parent menu's edge rather than floating free. */
 const SUBMENU_OVERLAP = -4;
-/** Neither menu is inside the other, so a click in one is not a click away. */
 const SELF = "[data-provider-target]";
 
 export function HandoffButton({
@@ -186,8 +178,6 @@ export function SecondOpinionButton({
     void catalogVersion;
     if (!activeHarness) return [];
     const list = modelsFor(activeHarness);
-    // The current model is not a second opinion on itself, so it is not an
-    // option once the picker lets the turn's own harness back in.
     return excludeFromModel && activeHarness === from && fromModel
       ? list.filter((model) => model.id !== fromModel)
       : list;
@@ -259,12 +249,6 @@ export function SecondOpinionButton({
     if (restoreFocus) button.current?.focus();
   };
 
-  // With the current model hidden, a target harness only counts as usable
-  // if it still has a model left to offer once that exclusion is applied.
-  // A harness whose catalog has not loaded yet (e.g. Codex, which has no
-  // built-in fallback list) cannot be confirmed empty, so it gets the
-  // benefit of the doubt rather than disabling the button before the menu
-  // can even open to trigger `refreshHarnessCatalogs`.
   const hasSelectableModel =
     !excludeFromModel || !fromModel
       ? true
@@ -488,7 +472,6 @@ export function SecondOpinionButton({
           </Popover>
           {showSubmenu ? (
             <Popover
-              // Remounting per row re-measures the flyout against that row.
               key={active}
               ref={lockOverscroll}
               anchor={activeRow}

@@ -1,5 +1,3 @@
-//! Read-only adaptation of original Block.btwThreads. Opening the side surface
-//! never rewrites source blocks, provider bindings, or the desktop schema.
 use super::{shared, Store};
 use crate::{
     provider::Kind,
@@ -20,8 +18,6 @@ pub struct DesktopSideThread {
     pub status: String,
     pub error: Option<String>,
     pub rows: Vec<Row>,
-    /// Preserve original message IDs, timestamps, rich blocks, providerThreadId
-    /// and unknown metadata without using that provider ID to resume a session.
     pub original: Value,
 }
 
@@ -225,7 +221,6 @@ impl Store {
                 else {
                     continue;
                 };
-                // A future turn cannot be substituted for the saved source bound.
                 if end < owner
                     || blocks[owner + 1..=end].iter().any(|block| {
                         block["role"] == "user"

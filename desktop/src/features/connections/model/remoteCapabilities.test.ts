@@ -20,7 +20,6 @@ describe("hostSupports", () => {
 
   it("answers from the advertised list, not from a version number", () => {
     expect(hostSupports(host("sessions"), HOST_CAPABILITY.sessions)).toBe(true);
-    // A newer desktop cannot assume a feature an older host never named.
     expect(
       hostSupports(host("sessions"), HOST_CAPABILITY.projectFolders),
     ).toBe(false);
@@ -87,7 +86,6 @@ describe("hostMissingRequired", () => {
     expect(REQUIRED_HOST_CAPABILITIES).toEqual(["sessions"]);
     expect(hostMissingRequired(host())).toEqual(["sessions"]);
     expect(hostMissingRequired(host("sessions"))).toEqual([]);
-    // An optional feature never makes a host unusable.
     expect(hostMissingRequired(host("sessions"))).toEqual([]);
   });
 });

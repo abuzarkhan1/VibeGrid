@@ -110,7 +110,6 @@ async function startTurn(
   return { events, turn };
 }
 
-/** What Claude streams when a finished task wakes it for another turn. */
 function emitFollowUpTurn(text: string) {
   emit({ type: "system", subtype: "init", session_id: "sess_1" });
   emit({
@@ -130,7 +129,6 @@ function emitFollowUpTurn(text: string) {
   emit({ type: "result", subtype: "success", session_id: "sess_1" });
 }
 
-/** A subagent Claude ran inline: its report comes back on the parent's stream. */
 function emitInlineSubagent(taskId = "t1") {
   emit({
     type: "assistant",
@@ -532,7 +530,6 @@ describe("claude task tools", () => {
     ]);
   });
 
-  /** A later turn that must launch a new Claude process. */
   async function restartedTurn(
     events: HarnessEvent[],
     options: {
@@ -682,7 +679,6 @@ describe("claude task tools", () => {
       newSession("claude", "/repo"),
     );
 
-    // App restart: all module state is gone; only the saved transcript remains.
     await stopClaudeSession("s1");
     __claudeTestReset();
     bindClaudeSession("s1", "sess_1", "/repo");
@@ -720,7 +716,6 @@ describe("claude task tools", () => {
     ]);
   });
 
-  /** Conversation A: tasks #1 and #2 in sess_1, reduced like the saved transcript. */
   async function conversationWithTasks() {
     const first = await startTurn("s1");
     emitTaskTool(
@@ -743,7 +738,6 @@ describe("claude task tools", () => {
     );
   }
 
-  /** Conversation B updates A's #1, then creates its own #1. */
   function emitConversationB() {
     emitTaskTool(
       "toolu_u1",
@@ -897,7 +891,6 @@ describe("claude task tools", () => {
 describe("claude streamed text pacing", () => {
   it("delivers a burst of deltas as one update, in order", async () => {
     const { events, turn } = await startTurn("s1");
-    // Claude writes a paragraph in many pieces within one frame.
     for (const piece of ["The ", "rail ", "now ", "folds ", "twice."]) {
       emit({
         type: "stream_event",
@@ -912,7 +905,6 @@ describe("claude streamed text pacing", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
 
-    // One paragraph, not five rebuilds of the same paragraph.
     expect(events.filter((event) => event.type === "message.delta")).toEqual([
       { type: "message.delta", text: "The rail now folds twice." },
     ]);
@@ -947,7 +939,6 @@ describe("claude streamed text pacing", () => {
           delta: { type: "text_delta", text },
         },
       });
-    // A provider that thinks, answers, then thinks again in one frame.
     reasoning("Checking the store. ");
     says("The rail folds. ");
     reasoning("Then the label.");
@@ -974,7 +965,6 @@ describe("claude streamed text pacing", () => {
         delta: { type: "text_delta", text: "Reading the store first." },
       },
     });
-    // A tool starts in the same burst: it must not appear above the prose.
     emit({
       type: "assistant",
       session_id: "sess_1",
@@ -1347,7 +1337,6 @@ describe("claude subagents", () => {
           })),
         },
       });
-      // Claude lists the tasks, with no tool_use_id, before it announces them.
       emit({
         type: "system",
         subtype: "background_tasks_changed",
@@ -1357,8 +1346,6 @@ describe("claude subagents", () => {
           description: agent.description,
         })),
       });
-      // Each listed task must claim a different call, even before task_started
-      // supplies the authoritative IDs for agents with identical descriptions.
       expect(
         new Set(
           events.flatMap((event) =>
@@ -1432,7 +1419,6 @@ describe("claude subagents", () => {
       task_type: "local_agent",
       description,
     };
-    // A task can be listed without an Agent call in the parent transcript.
     for (let i = 0; i < 2; i++) {
       emit({
         type: "system",
@@ -1564,8 +1550,6 @@ describe("claude subagents", () => {
       status: "completed",
       summary: "Found the tokens",
     });
-    // The notification wakes Claude for a follow-up turn; that turn's result
-    // is what ends the VibeGrid turn.
     await new Promise((r) => setTimeout(r, 30));
     expect(settled).toBe(false);
     emitFollowUpTurn("The explorer found the tokens.");
@@ -1583,9 +1567,6 @@ describe("claude subagents", () => {
       settled = true;
     });
 
-    // After a resume, the CLI re-reports a background task the session had
-    // started and answers it with an empty zero-turn result before the real
-    // turn runs.
     emit({
       type: "system",
       subtype: "task_notification",
@@ -1886,7 +1867,6 @@ describe("claude subagents", () => {
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
 
-    // The parent stays in flight: only the subagent's own row settles.
     expect(
       events.some(
         (event) =>
@@ -2088,7 +2068,6 @@ describe("claude subagents", () => {
         ],
       },
     });
-    // A beat that lands after its call finished must not reopen anything.
     heartbeat("toolu_bash-heartbeat-2", "toolu_bash", "Bash");
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
@@ -2159,8 +2138,6 @@ describe("claude background tasks", () => {
         }),
       ],
     ]);
-    // The command waited on sits under the message Claude left off with as
-    // a row of its own, and the reply is a new message after it, once.
     const session = events.reduce(
       applyHarnessEvent,
       newSession("claude", "/repo"),
@@ -2185,7 +2162,6 @@ describe("claude background tasks", () => {
     expect(answer?.type === "block" && answer.block.text).toBe(
       "It finished and printed done.",
     );
-    // What Claude yielded with is its answer; the follow-up does not fold it.
     expect(
       (fold ? foldedBlocks(items, fold) : []).map((block) => block.text),
     ).not.toContain("waiting");
@@ -2264,7 +2240,6 @@ describe("claude background tasks", () => {
       request_id: expect.any(String),
       request: { subtype: "stop_task", task_id: "b9" },
     });
-    // Success needs nothing: the terminal patch settles the row, not the ack.
     emit({
       type: "control_response",
       response: { subtype: "success", request_id: stop!.request_id },
@@ -2321,7 +2296,6 @@ describe("claude background tasks", () => {
     expect(
       interjection && "text" in interjection && interjection.text,
     ).toContain("Task is not stoppable");
-    // The failed stop did not settle the task; it still reads as running.
     expect(
       backgroundUpdates(events)
         .at(-1)!
@@ -2356,7 +2330,6 @@ describe("claude background tasks", () => {
     emitBackgroundBash("b2");
     await new Promise((r) => setTimeout(r, 30));
     const updates = backgroundUpdates(second.events);
-    // The new turn opens with the previous turn's outcome still visible.
     expect(updates[0]).toEqual([
       expect.objectContaining({ id: "b1", status: "finished" }),
     ]);
@@ -2493,8 +2466,6 @@ describe("claude plan permissions", () => {
     );
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
 
-    // The turn must end for the session to stop being busy; until it does, the
-    // plan's Build control stays disabled however the plan block itself reads.
     await turn;
     expect(settled).toBe(true);
 

@@ -1,4 +1,3 @@
-//! GitHub Inbox models and parsers shared with the original implementation.
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -36,18 +35,12 @@ pub struct GitHubWorkItem {
     pub repo: String,
 }
 
-/// What a pull request action answered. The mutation is acknowledged on its own,
-/// so a failed follow-up read can never turn a merge that happened into an error
-/// the user would retry; `item` carries the fresh state when the read worked.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PrActionResult {
     pub acknowledged: bool,
-    /// `merged` when GitHub merged now, `enqueued` when it handed the pull
-    /// request to a merge queue, absent when the action was something else.
     pub outcome: Option<String>,
     pub item: Option<GitHubWorkItem>,
-    /// Why the fresh state is missing, when it is. The mutation still stands.
     pub warning: Option<String>,
 }
 
@@ -282,12 +275,10 @@ pub(super) fn git_github_pr_action_for(
 ) -> Result<PrActionResult, String> {
     let args = github_pr_action_args(repo, number, action)?;
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    // The mutation is the fallible part. Its exit status confirms the action
-    // ran; what it printed is the only place a merge-queue handover is visible.
+    // EXTERNAL(GitHub CLI): `gh pr merge` only surfaces a merge-queue handover in its printed
+    // stdout/stderr prose rather than via exit status or JSON output.
     let (stdout, stderr) = super::run_gh_output(root, &refs)?;
     let outcome = merge_outcome(&format!("{stdout}\n{stderr}"));
-    // The read is best effort on purpose: reporting a merge as failed because
-    // the follow-up could not be read is how a user merges a pull request twice.
     match git_github_work_item_for(root, repo, "pr", number) {
         Ok(item) => Ok(PrActionResult {
             acknowledged: true,
@@ -304,9 +295,6 @@ pub(super) fn git_github_pr_action_for(
     }
 }
 
-/// Whether a merge happened now or was handed to GitHub's merge queue. The CLI
-/// prints one of these on success; anything else is an action with no outcome
-/// to report (close, reopen, ready, draft).
 fn merge_outcome(output: &str) -> Option<String> {
     let lower = output.to_ascii_lowercase();
     if lower.contains("queued for merging")
@@ -1236,9 +1224,6 @@ fn github_pr_check_from_row(row: GitHubStatusCheckRow) -> GitHubPrCheck {
     }
 }
 
-/// An unfinished CheckRun reports its execution state instead of a stale
-/// conclusion. Only a completed or entirely missing status trusts the
-/// conclusion; any other nonempty status stays unknown.
 fn github_check_state(status: &str, conclusion: &str) -> String {
     match status.trim().to_ascii_uppercase().as_str() {
         "QUEUED" | "IN_PROGRESS" | "PENDING" | "WAITING" | "REQUESTED" => {
@@ -1416,8 +1401,6 @@ mod pr_action_tests {
 
     #[test]
     fn a_handover_to_the_merge_queue_is_not_a_merge() {
-        // Reporting this as "merged" would hide that the queue can still reject
-        // it, which is the one thing the user needs to know.
         for answer in [
             "✓ Pull request #12 is queued for merging",
             "Enqueued pull request #12",

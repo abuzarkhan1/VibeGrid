@@ -1,19 +1,12 @@
 import { attachmentsFromFiles } from "../../sessions/model/attachments";
 import type { Attachment } from "../../sessions/model/session";
 
-/** As the phone's composer allows; bounds what one command can stage. */
 const MAX_MOBILE_ATTACHMENTS = 10;
 
-/** True when a phone command carries any files, before any are staged. */
 export function hasMobileAttachments(value: unknown): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
-/**
- * The files a phone sent with a message, as `{ name, mimeType, data }` in
- * base64. Staged as pasted files are here: vision images travel inline and
- * anything else is written to disk for the agent to read.
- */
 export async function mobileAttachments(value: unknown): Promise<Attachment[]> {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > MAX_MOBILE_ATTACHMENTS)

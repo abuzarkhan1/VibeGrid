@@ -23,8 +23,6 @@ export class JsonRpcError extends Error {
   }
 }
 
-// A child wedged hard enough to block stdin writes is unrecoverable; the
-// write deadline fails the request so the caller can recycle the generation.
 const WRITE_TIMEOUT_MS = 15_000;
 
 export type JsonRpcHandlers = {
@@ -37,15 +35,12 @@ export type JsonRpcHandlers = {
 };
 
 export type JsonRpcClientOptions = {
-  /** Include `"jsonrpc":"2.0"` on outbound messages. Default true (ACP). Codex omits it. */
+  // EXTERNAL(Codex CLI): Codex app-server JSONL frames omit the `"jsonrpc":"2.0"` field that
+  // ACP and standard JSON-RPC 2.0 require.
   includeJsonrpc?: boolean;
   label?: string;
 };
 
-/**
- * Bidirectional JSON-RPC / JSONL client over a harness child process stdin/stdout.
- * Supports numeric and string request ids; Codex app-server uses headerless frames.
- */
 export class JsonRpcClient {
   private nextId = 1;
   private readonly pending = new Map<string, Pending>();
@@ -85,7 +80,6 @@ export class JsonRpcClient {
     this.rejectPending(err);
   }
 
-  /** Drop in-flight client requests so a cancelled turn can unwind. */
   rejectPending(error?: Error) {
     const err = error ?? new Error("cancelled");
     for (const [, pending] of this.pending) pending.reject(err);
@@ -104,9 +98,9 @@ export class JsonRpcClient {
     if (this.closed) throw new Error("Harness process is not running");
     const id = this.nextId++;
     const key = String(id);
-    // Register before writing. A local harness can answer quickly enough for
-    // Tauri to deliver its stdout event before harness_write resolves; adding
-    // the pending entry after send() silently discarded that response.
+    // EXTERNAL(Tauri): A local harness can reply quickly enough that Tauri delivers its stdout
+    // event to the frontend before the `harness_write` invoke promise resolves, dropping the
+    // response if registered after send().
     const response = new Promise<T>((resolve, reject) => {
       const timer =
         timeoutMs > 0
@@ -126,9 +120,6 @@ export class JsonRpcClient {
         },
       });
     });
-    // The deadline may settle `response` while we are still suspended in
-    // send() below; mark it handled so that window can't surface as an
-    // unhandled rejection. The promise returned to the caller still settles.
     response.catch(() => undefined);
     try {
       await this.send({
@@ -178,9 +169,6 @@ export class JsonRpcClient {
   }
 
   private async send(payload: object): Promise<void> {
-    // Bound the write: a child that stops draining stdin must not let a
-    // blocked harness_write outlive the request's own deadline (or wedge a
-    // cancellation waiting on the session/cancel notify).
     const line = JSON.stringify(payload);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
