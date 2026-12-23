@@ -86,7 +86,6 @@ export function CanvasLiveDraft({
             });
           }
         } catch {
-          /* Incomplete or dependent edits wait for the next valid batch. */
         }
         return;
       }
@@ -125,15 +124,12 @@ export function CanvasLiveDraft({
           },
         });
       } catch {
-        /* Partial tags can be invalid until the next delta. */
       }
     };
     const receive = (event: Event) => {
       const { id, raw } = (event as CustomEvent<{ id: string; raw: string }>)
         .detail;
       if (id !== call) {
-        // Provider streams are window-wide. Keep the current preview until
-        // a new call identifies this page, even when deltas interleave.
         const input = draftInput(raw);
         if (input?.workId !== workId || input.pageId !== pageId) return;
         clear();

@@ -635,7 +635,6 @@ html[data-motion="reduced"] *::after {
       --rail-strength: var(--rail-opacity, 76%);
     }
 
-    /* A library editor inherits the library backdrop. Split panes own theirs. */
     & :is(
       .project-rail-surface,
       [data-app-settings],

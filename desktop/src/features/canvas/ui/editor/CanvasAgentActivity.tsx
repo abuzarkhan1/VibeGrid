@@ -350,13 +350,10 @@ export function CanvasAgentReveals({
             id === FRAME_ACTIVITY_KEY || entry.kind === "delete"
               ? box
               : renderer.elementForLayer(id);
-          // Activity can arrive before the updated layer tree. Retry after render.
           if (!element) continue;
           seen.set(frameId + "/" + id, entry.at);
           targets.set(element, entry.kind);
         }
-        // A write often names both a container and its descendants. Only
-        // animate the outermost nodes so nested clips never hide each other.
         const regions = [];
         for (const [element, kind] of targets) {
           let parent = element.parentElement;

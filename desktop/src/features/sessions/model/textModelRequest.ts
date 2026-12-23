@@ -152,7 +152,6 @@ function resolveTextModel(
   const fast = preferFast ? pickFastModel(catalog, selected) : undefined;
   const chosen = fast ?? selected;
   const requested = input.model?.trim() ?? "";
-  // A native ID can contain a colon (e.g. OpenRouter's :free suffix).
   const requestedNative =
     !preferFast && !requested.startsWith(input.harness + ":")
       ? requested

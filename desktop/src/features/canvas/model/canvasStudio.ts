@@ -320,7 +320,6 @@ export function themed(frame: DesignFrame, style: Palette) {
   };
 }
 
-// Follow device and component chains once. Locked targets stop propagation.
 export function linkedEdits(
   frames: DesignFrame[],
   sources: DesignFrame[],

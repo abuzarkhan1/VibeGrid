@@ -5,7 +5,6 @@ import { applyCanvasWorkSnapshot } from "../../src/features/canvas/model/canvasS
 import { CanvasPane } from "../../src/features/canvas/ui/CanvasPane";
 import { fixtureWork, installCanvasMock, type CanvasMockWindow } from "./canvas-editor-mock";
 
-// Tests can reopen the exact revision returned by the mock store.
 const saved = sessionStorage.getItem("canvas-test-reopen");
 sessionStorage.removeItem("canvas-test-reopen");
 const work: ReturnType<typeof fixtureWork> = saved ? JSON.parse(saved) : fixtureWork();

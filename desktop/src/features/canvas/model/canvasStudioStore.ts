@@ -93,7 +93,6 @@ function open() {
     req.onerror = () => reject(req.error);
   }));
 }
-// Serialize read-modify-write checkpoints per page, never across projects.
 const pending = new Map<string, Promise<unknown>>();
 function stored<T>(
   key: string,
@@ -173,7 +172,6 @@ export function saveHistory(
   stamp: string,
   history: CanvasHistory,
 ) {
-  // Bound disk use for frames with embedded media.
   const bounded = {
     past: history.past.slice(-30),
     future: history.future.slice(0, 30),

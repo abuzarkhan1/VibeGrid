@@ -1,4 +1,3 @@
-// This script runs offline in the exported HTML. Designs supply data only.
 (() => {
   const { screens, links, start, review } = JSON.parse(
     document.getElementById("project").textContent,

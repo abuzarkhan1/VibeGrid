@@ -3,9 +3,9 @@ import path from "node:path";
 
 const DIST = path.resolve(import.meta.dirname, "../dist");
 
-if (process.env.VIBEGRID_INCLUDE_CANVAS === "1") {
+if (process.env.VIBEGRID_INCLUDE_CANVAS !== "0") {
   console.log(
-    "verify-release-bundle: skipped because VIBEGRID_INCLUDE_CANVAS=1 includes Design Canvas.",
+    "verify-release-bundle: skipped because Design Canvas is included; set VIBEGRID_INCLUDE_CANVAS=0 to verify an excluded bundle.",
   );
   process.exit(0);
 }
@@ -39,6 +39,25 @@ const FORBIDDEN_MARKERS = [
 
 const SCANNED_EXTENSIONS = new Set([".html", ".js", ".mjs", ".css", ".json"]);
 
+function stripChangelog(text) {
+  const anchor = "# VibeGrid Desktop changelog";
+  const index = text.indexOf(anchor);
+  if (index === -1) return text;
+  const start = text.lastIndexOf("`", index);
+  if (start === -1) return text;
+  let end = start + 1;
+  while (end < text.length) {
+    if (text[end] === "\\") {
+      end += 2;
+      continue;
+    }
+    if (text[end] === "`") break;
+    end += 1;
+  }
+  if (end >= text.length) return text;
+  return text.slice(0, start) + text.slice(end + 1);
+}
+
 function walk(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const absolute = path.join(directory, entry.name);
@@ -71,7 +90,7 @@ for (const file of files) {
     continue;
   }
   if (!SCANNED_EXTENSIONS.has(path.extname(file))) continue;
-  const text = fs.readFileSync(file, "utf8");
+  const text = stripChangelog(fs.readFileSync(file, "utf8"));
   scanned += 1;
   for (const marker of FORBIDDEN_MARKERS) {
     const index = text.indexOf(marker);

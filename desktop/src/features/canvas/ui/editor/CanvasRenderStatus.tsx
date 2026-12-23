@@ -69,7 +69,6 @@ export function CanvasRenderStatus({
         frameId: step.frameId ?? "",
         label: step.phase + " · " + step.title,
       });
-  // A committed revision may arrive before the work cache and its renderer.
   for (const [frameId, entries] of Object.entries(layers)) {
     const frame = frames.find((f) => f.id === frameId);
     if (

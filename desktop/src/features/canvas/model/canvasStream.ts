@@ -1,5 +1,3 @@
-// Tool JSON arrives in arbitrary chunks, including in the middle of an
-// escape sequence. Only read complete scalar fields and the live HTML prefix.
 export function draftInput(raw: string) {
   if (raw.length > 256 * 1024) return null;
   const fields: Record<string, string> = Object.create(null);
@@ -46,8 +44,6 @@ export function publishDraft(tool: {
   );
 }
 
-// Read complete operations and the current text/markup prefix. This is only
-// for the isolated preview. The bridge requires a complete validated batch.
 export function draftOperations(raw: string) {
   if (raw.length > 256 * 1024) return [];
   const match = /"operations"\s*:\s*\[/.exec(raw);
@@ -85,7 +81,6 @@ export function draftOperations(raw: string) {
       if (["set_text", "insert_html", "replace_html"].includes(op.op))
         ops.push(op);
     } catch {
-      /* An incomplete escape will be resolved on the next chunk. */
     }
   }
   return ops;

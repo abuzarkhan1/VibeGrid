@@ -162,7 +162,6 @@ export function usePromptEnhance(
         signal: controller.signal,
       }).catch(async (error: unknown) => {
         if (controller.signal.aborted || !quotaExceeded(error)) throw error;
-        // Never retry a quota refusal on a different account or paid model.
         const rewrite = await invoke<string | null>("enhance_prompt_locally", {
           draft: trimmed,
         }).catch(() => null);

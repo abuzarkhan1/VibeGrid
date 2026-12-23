@@ -85,7 +85,7 @@ export default defineConfig(async ({ mode, command }) => {
   const includeCanvas =
     command !== "build" ||
     // @ts-expect-error process is a nodejs global
-    process.env.VIBEGRID_INCLUDE_CANVAS === "1";
+    process.env.VIBEGRID_INCLUDE_CANVAS !== "0";
 
   return {
     define: {

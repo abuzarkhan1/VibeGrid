@@ -382,34 +382,33 @@ Windows; Windows test executables receive the Common Controls v6 manifest from
 
 ### Release builds
 
-Design Canvas is excluded from release builds by default. The exclusion is
-build-time, so release bundles carry no Canvas UI, agent tools, bridge, hidden
-render worker or Canvas assets:
+Design Canvas ships in release builds by default. The feature is still
+build-time gated, so a release bundle can be built without it:
 
-- **Frontend**: Vite defines `__VIBEGRID_CANVAS__` as `false` for `vite build`
-  unless `VIBEGRID_INCLUDE_CANVAS=1` (the dev server and Vitest always include
-  Canvas). `features/canvas/model/canvasFeature.ts` exposes that as
-  `CANVAS_INCLUDED`; every non-Canvas module gates its Canvas imports behind
-  `if (CANVAS_INCLUDED)`, `dropUnreachableChunks()` in `vite.config.ts` deletes
-  orphaned Canvas chunks, and `scripts/verify-release-bundle.mjs` (run by
-  `npm run build` and `npm run build:web`) fails the build if a Canvas file or
-  marker string survives in `dist/`.
-- **Rust**: both build scripts set `cfg(canvas_feature)` for debug builds and
-  for release builds with `VIBEGRID_INCLUDE_CANVAS=1`; release builds otherwise
-  compile out the Canvas modules, Tauri commands, `vibegridcanvas://` scheme,
-  harness hooks, session tables and the `canvas-mcp`/`canvas` CLI modes.
-  `app/src/canvas_stub.rs` keeps the provider adapters compiling with no-op
-  bridge functions. Set `VIBEGRID_INCLUDE_CANVAS=0` to force the excluded
-  configuration in a debug build (`VIBEGRID_INCLUDE_CANVAS=0 cargo clippy
-  --locked --workspace --all-targets -- -D warnings`).
-- **Opting back in**: `VIBEGRID_INCLUDE_CANVAS=1 npm run build:web` (and the
-  same variable for `cargo run --example canvas_worker_runtime_proof --features
-  runtime-proof`) builds the full feature. CI enables Canvas for `webview2-probe`.
-  To include Canvas in release jobs, set the repository Actions variable
-  `VIBEGRID_INCLUDE_CANVAS` to `1` before building the release.
-- Pending Canvas changelog entries live in `docs/design-canvas-changelog.md`
-  so the bundled release notes and `desktop/CHANGELOG.md` do not advertise the
-  feature. Move them back when Canvas ships.
+- **Frontend**: Vite defines `__VIBEGRID_CANVAS__` as `true` unless
+  `VIBEGRID_INCLUDE_CANVAS=0` is set for `vite build` (the dev server and
+  Vitest always include Canvas). `features/canvas/model/canvasFeature.ts`
+  exposes that as `CANVAS_INCLUDED`; every non-Canvas module gates its Canvas
+  imports behind `if (CANVAS_INCLUDED)`, `dropUnreachableChunks()` in
+  `vite.config.ts` deletes orphaned Canvas chunks, and
+  `scripts/verify-release-bundle.mjs` (run by `npm run build` and
+  `npm run build:web`) fails the build if a Canvas file or marker string
+  survives in `dist/` when the exclusion is requested.
+- **Rust**: both build scripts set `cfg(canvas_feature)` unless
+  `VIBEGRID_INCLUDE_CANVAS=0`; an excluded build compiles out the Canvas
+  modules, Tauri commands, `vibegridcanvas://` scheme, harness hooks, session
+  tables and the `canvas-mcp`/`canvas` CLI modes. `app/src/canvas_stub.rs`
+  keeps the provider adapters compiling with no-op bridge functions.
+- **Excluding Canvas**: `VIBEGRID_INCLUDE_CANVAS=0 npm run build:web` and
+  `VIBEGRID_INCLUDE_CANVAS=0 cargo clippy --locked --workspace --all-targets
+  -- -D warnings` build and check the excluded configuration. CI runs that
+  bundle check in the `web` job. Set the repository Actions variable
+  `VIBEGRID_INCLUDE_CANVAS` to `0` to exclude Canvas from release jobs.
+- **Canvas proof**: `VIBEGRID_INCLUDE_CANVAS=1 cargo run --example
+  canvas_worker_runtime_proof --features runtime-proof` exercises the hidden
+  render worker; CI runs it in the `webview2-probe` job.
+- Release notes live in `desktop/CHANGELOG.md`; Canvas entries are part of the
+  normal release notes now that the feature ships.
 
 ### Safety
 

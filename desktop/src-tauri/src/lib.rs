@@ -59,7 +59,6 @@ mod fx_credits;
 mod gitlab;
 mod harness;
 mod harness_updates;
-mod local_prompt;
 mod hermes_usage;
 mod hooks;
 mod hotkeys;
@@ -71,6 +70,7 @@ mod keep_awake;
 mod library;
 mod linear;
 mod link_preview;
+mod local_prompt;
 mod local_servers;
 #[cfg(target_os = "macos")]
 mod macos;

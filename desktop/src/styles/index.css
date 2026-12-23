@@ -4314,7 +4314,6 @@ html.theme-glass :is(.user-message-bubble, .agent-chat-user-bubble) {
   --canvas-pin-scale: 1;
   --canvas-comment-cursor: crosshair;
 }
-/* Keep the document and exported frames independent of the workspace material. */
 @media (forced-colors: none) {
   html.theme-glass:not(.has-chat-background, [data-custom-theme])
     :is([data-app-canvas], [data-canvas-pane]:not([data-app-canvas] *)) {
@@ -4341,7 +4340,6 @@ html.theme-glass :is(.user-message-bubble, .agent-chat-user-bubble) {
     --canvas-chrome-border: var(--color-border);
     --canvas-chrome-shadow: var(--shadow-float);
 
-    /* Blur the grid behind the panel without changing fixed menu coordinates. */
     & [data-canvas-inspector] {
       position: relative;
     }

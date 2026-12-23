@@ -1191,7 +1191,6 @@ export function CanvasWorkEditor({
     }: CanvasCommandExecuteInput) => {
       if (readOnly) return;
       const before = selectionRef.current;
-      // One restore operation keeps source and all linked sizes in the same undo entry.
       const current = pageRef.current;
       if (data.autoSync && Object.keys(data.bindings).length) {
         let sources: DesignFrame[] = [];

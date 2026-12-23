@@ -8,12 +8,7 @@ fn main() {
 fn canvas_feature() {
     println!("cargo:rustc-check-cfg=cfg(canvas_feature)");
     println!("cargo:rerun-if-env-changed=VIBEGRID_INCLUDE_CANVAS");
-    let release = std::env::var("PROFILE").as_deref() == Ok("release");
-    let include = match std::env::var("VIBEGRID_INCLUDE_CANVAS").as_deref() {
-        Ok("1") => true,
-        Ok("0") => false,
-        _ => !release,
-    };
+    let include = std::env::var("VIBEGRID_INCLUDE_CANVAS").as_deref() != Ok("0");
     if include {
         println!("cargo:rustc-cfg=canvas_feature");
     }

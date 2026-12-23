@@ -195,7 +195,6 @@ test("preserves each cursor anchor during a burst of wheel events", async ({ pag
   await openEditor(page);
   const expected = await page.locator("[data-canvas-viewport]").evaluate((viewport) => {
     const rect = viewport.getBoundingClientRect();
-    // Start at the actual camera origin, including the toolbar clearance.
     const world = viewport.querySelector("[data-canvas-world]")!;
     const start = new DOMMatrix(getComputedStyle(world).transform);
     let x = start.e,

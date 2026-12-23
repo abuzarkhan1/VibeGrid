@@ -57,7 +57,6 @@ function resolveInitialCamera(
   ) {
     return cameraForViewport(initialViewport);
   }
-  // Leave room for the floating toolbar and frame label on first open.
   return { ...IDENTITY_CAMERA, y: 80 };
 }
 

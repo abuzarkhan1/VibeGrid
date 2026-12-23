@@ -1,7 +1,7 @@
 {
   "name": "vibegrid-desktop",
   "private": true,
-  "version": "0.17.9",
+  "version": "0.18.0",
   "packageManager": "npm@11.21.3",
   "engines": {
     "node": ">=24.24.0 <25",

@@ -72,8 +72,7 @@ pub fn canvas_set_qa_strict(settings: State<'_, CanvasQaSettings>, enabled: bool
     enabled
 }
 
-// Use the existing sandboxed artifact protocol. A srcdoc iframe would
-// inherit the desktop application's restriction on inline scripts.
+// EXTERNAL(WebView): a srcdoc iframe would inherit the desktop app's restriction on inline scripts.
 #[tauri::command]
 pub fn canvas_run_app(host: State<'_, CanvasBridgeHost>, html: String) -> Result<String, String> {
     if html.len() > 32 * 1024 * 1024 {
@@ -136,8 +135,6 @@ fn approved_edits(
         .collect()
 }
 
-// Drafts and review previews use exactly the same validation as the final write.
-// This command has no store handle and cannot commit partial input.
 #[tauri::command(async)]
 pub fn canvas_preview_edits(
     mut frame: vibegrid_app::canvas::model::DesignFrame,
@@ -214,8 +211,6 @@ pub fn canvas_pause_writes(
 }
 
 impl CanvasBridgeHost {
-    // Never wait while holding a database transaction. Return an explicit
-    // retryable result before the bridge's 120 second invocation deadline.
     fn wait_for_resume(&self, work: &str, session: &str) -> Result<(), String> {
         let pending = self.paused.lock().map_err(|_| "Canvas pause unavailable")?;
         if !pending.contains(work) {
@@ -319,8 +314,6 @@ struct TauriCanvasBackend {
 }
 
 impl TauriCanvasBackend {
-    // Await the designer outside the SQLite lock. Recheck the revision under
-    // the write lock so an approval cannot overwrite an intervening edit.
     fn review_write(
         &self,
         session: &str,
@@ -373,8 +366,6 @@ impl TauriCanvasBackend {
         Ok(review.contains(&format!("{work}/{page}")))
     }
 
-    // Publish before the document change and screenshot QA. The editor
-    // waits for this exact revision before revealing its new layers.
     fn announce_frame(
         &self,
         work: &str,

@@ -28,8 +28,6 @@ export function useRenderTasks() {
   return useSyncExternalStore(subscribe, snapshot);
 }
 
-// A worker can handle the same request in another window. Track only local
-// work and remove each request independently when it settles.
 export function startRenderTask(
   { requestId, workId, pageId, frameId }: Omit<Task, "phase">,
   initial: RenderPhase = "Loading screen",
@@ -44,7 +42,6 @@ export function startRenderTask(
   return update;
 }
 
-// Image fetches can outlive both the DOM commit and the cursor animation.
 export function trackFrameImages(host: HTMLElement, task: Omit<Task, "phase">) {
   const images = Array.from(
     host.shadowRoot?.querySelectorAll("img[src]") ?? [],

@@ -228,7 +228,6 @@ export function frameLinks(frame: DesignFrame) {
   });
 }
 
-// Suggestions are separate trees. The original frame is never patched during review.
 export function suggestState(
   base: DesignFrame,
   name: string,
@@ -504,7 +503,6 @@ export function suggestState(
     ...frame,
     layers: {
       roots: [...base.layers.roots, layer.id],
-      // Controls covered by a blocking state must not navigate away.
       nodes: [
         ...nodes.map((node) => {
           if (node.type !== "element") return node;

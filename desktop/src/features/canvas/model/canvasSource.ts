@@ -1,8 +1,6 @@
 import { loadProjectFiles } from "../../files/model/fileIndex";
 import { readTextFile } from "../../../platform/tauri/fs";
 
-// Extract bounded navigation and styling hints, never the source body.
-// Dynamic paths and framework conventions still need inspection by the agent.
 export function sourceSignals(source: string) {
   const text = source.slice(0, 256 * 1024);
   const values = (pattern: RegExp) =>
