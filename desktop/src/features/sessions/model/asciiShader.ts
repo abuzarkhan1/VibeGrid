@@ -11,9 +11,9 @@ import {
   type AsciiRipple,
 } from "./asciiRipple";
 
-export const GLYPHS = " .,:;-~=+*!?/|\\<>^()[]{}10#%&$@";
+export const GLYPHS = " .,:-~+=*!/<>01#%&@";
 
-export const CELL_HEIGHT = 16;
+export const CELL_HEIGHT = 14;
 export const CELL_ASPECT = 0.6;
 
 export const REVEAL_SECONDS = 1.15;
@@ -26,6 +26,7 @@ export const UNIFORM_NAMES = [
   "uRes",
   "uTime",
   "uCell",
+  "uCols",
   "uGlyphCount",
   "uAtlas",
   "uTile",
@@ -60,6 +61,7 @@ in vec2 aCorner;
 uniform vec2 uRes;
 uniform float uTime;
 uniform vec2 uCell;
+uniform int uCols;
 uniform float uGlyphCount;
 uniform vec2 uAtlas;
 uniform vec2 uTile;
@@ -86,6 +88,7 @@ uniform vec3 uHighlight;
 
 flat out vec3 vColor;
 flat out float vAlpha;
+flat out float vBlend;
 out vec2 vUv;
 
 // 3D simplex noise (Ashima Arts / Stefan Gustavson, MIT).
@@ -146,52 +149,29 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
-// Cheap value noise for the secondary layers; a fraction of simplex's cost.
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash12(i);
-  float b = hash12(i + vec2(1.0, 0.0));
-  float c = hash12(i + vec2(0.0, 1.0));
-  float d = hash12(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-// 4x4 ordered-dither threshold in [0, 1): 16 evenly spaced levels.
-float bayer2(vec2 a) {
-  a = floor(a);
-  return fract(a.x * 0.5 + a.y * a.y * 0.75);
-}
-
-float bayer4(vec2 a) {
-  return bayer2(a * 0.5) * 0.25 + bayer2(a);
-}
-
-// Rolling bands warped by drifting noise, broken up by finer detail.
+// Advect a broad fold and its finer contours together. The phase varies
+// mainly along the horizontal axis so adjacent rows travel in unison.
 float field(vec2 p, float t) {
-  float warp = snoise(vec3(p * 0.85, t * 0.22));
-  float drift = snoise(vec3(p * 2.1 + vec2(7.3, 1.9), t * 0.34));
-  float waves = sin((p.y * 2.4 + warp * 1.25 + drift * 0.35) * 3.14159265 - t * 0.5);
-  float n = waves * 0.5 + 0.5;
-  float cloud = snoise(vec3(p * 1.55 + vec2(3.1, 5.7), t * 0.28)) * 0.5 + 0.5;
-  n = mix(n, cloud, uDetail * 0.45);
-  float fine = vnoise(p * 4.8 + vec2(t * 0.35, -t * 0.22));
-  n = mix(n, fine, uDetail * 0.16);
-  return clamp(n, 0.0, 1.0);
+  float x = p.x + 0.085 * t;
+  float swell = sin(x * 2.85 + 0.6 * sin(t * 0.23));
+  float bend = snoise(vec3(p * vec2(0.78, 0.46), t * 0.075));
+  float grain = snoise(vec3(p * 2.4 + vec2(t * 0.10, 3.5), t * 0.08));
+  float y = p.y + 0.24 * swell + 0.11 * sin(x * 5.3 - t * 0.57 + p.y * 2.0)
+          + 0.16 * bend + 0.10 * uDetail * grain;
+  float phase = y * 6.8 + 1.25 + 0.44 * sin(t * 0.32);
+  float wave = 0.5 + 0.5 * cos(phase);
+  float ridge = pow(wave, 7.0);
+  float strands = 0.5 + 0.5 * cos(phase * 3.0 + bend * 2.0 + t * 0.38);
+  float light = 0.5 + 0.5 * sin(3.7 * p.x - t * 0.51 + bend + p.y * 3.0);
+  float body = wave * (0.24 + 0.34 * strands) + ridge * (0.48 + 0.16 * light);
+  return body * (0.81 + 0.19 * light) + 0.14 * uDetail * grain;
 }
 
 void main() {
-  float cols = ceil(uRes.x / uCell.x);
-  float col = mod(float(gl_InstanceID), cols);
-  float row = floor(float(gl_InstanceID) / cols);
-  vec2 cellIdx = vec2(col, row);
+  int cols = max(1, uCols);
+  int col = gl_InstanceID % cols;
+  int row = gl_InstanceID / cols;
+  vec2 cellIdx = vec2(float(col), float(row));
   vec2 cellCenter = (cellIdx + 0.5) * uCell;
 
   vec2 p = (cellCenter - 0.5 * uRes) / uRes.y * uScale;
@@ -227,29 +207,18 @@ void main() {
     ${ASCII_RIPPLE_TROUGH_STRENGTH} * rippleTrough;
   float rippleLit = min(1.0, rippleCrest * 1.4);
 
-  float n = field(p, uTime);
-  // Lift the field so mid-tones carry ink, then stretch its range.
-  n = clamp((n - 0.5) * (1.0 + uContrast * 1.1) + 0.52, 0.0, 1.0);
-  n = pow(n, 1.15);
-
-  // Calm swells where the field rests: only ridges carry ink, so the texture
-  // reads as bands with room to breathe instead of an even grain.
-  float calm = vnoise(p * 1.15 + vec2(11.7 + uTime * 0.06, 4.3 - uTime * 0.05));
-  calm = 0.5 + (calm - 0.5) * 0.8;
-  n *= smoothstep(mix(0.50, 0.26, uDensity), mix(0.70, 0.46, uDensity), calm);
-
-  // A click ripple adds density on its crest and removes it in its trough.
+  // Keep a soft bed of punctuation under the stronger moving crests.
+  float wave = field(p, uTime);
+  float n = smoothstep(0.20 - 0.36 * uDensity, 1.19 - 0.24 * uContrast, wave);
   n = clamp(n + rippleDelta, 0.0, 1.0);
 
-  // Empty ellipse behind the landing copy; the field returns gradually around it.
+  // Apply the same quiet zones to both the decode and the settled field.
   vec2 q = (cellCenter - uClearCenter) / max(uClearRadii, vec2(1.0));
-  n *= mix(1.0, smoothstep(0.68, 1.35, length(q)), uClearing);
-
-  // Keep the composer band quiet, soften the sidebar seam and the corners.
-  n *= smoothstep(uFooter * 0.35, uFooter, cellCenter.y);
-  n *= smoothstep(0.0, uEdgeFade, cellCenter.x);
-  float vig = 1.0 - smoothstep(0.40, 0.92, length((cellCenter / uRes - 0.5) * vec2(1.0, 0.92)));
-  n *= 0.35 + 0.65 * vig;
+  float mask = mix(1.0, smoothstep(0.66, 1.16, length(q)), uClearing);
+  float bottom = uFooter + 0.5 * uCell.y;
+  mask *= smoothstep(bottom, bottom + min(110.0 * uPixelRatio, uRes.y * 0.15), cellCenter.y);
+  mask *= smoothstep(0.0, uEdgeFade, cellCenter.x);
+  mask *= 1.0 - 0.48 * smoothstep(0.43, 0.72, length(cellCenter / uRes - 0.5));
 
   // Arrival: a decode band sweeps the field diagonally. Cells ahead stay dark,
   // cells under the band scramble between ramp glyphs, cells behind settle.
@@ -257,26 +226,19 @@ void main() {
   float lead = -uBandHalf + uReveal * (1.0 + 2.0 * uBandHalf);
   float ahead = across - lead;
 
-  float g = n * (uGlyphCount - 1.0);
-  float colorN = n;
-  float alphaMul = 1.0;
-  if (ahead > uBandHalf) {
-    alphaMul = 0.0;
-  } else if (ahead > -uBandHalf) {
-    float flicker = floor(uTime * 11.0);
-    g = 1.0 + floor(hash21(cellIdx + vec2(flicker, flicker * 0.37)) * (uGlyphCount - 1.0));
-    alphaMul = 0.72;
-    colorN = max(n, 0.55);
+  float arrival = 1.0 - smoothstep(-uBandHalf, uBandHalf, ahead);
+  float decode = 4.0 * arrival * (1.0 - arrival);
+  float seed = hash21(cellIdx);
+  float level = n * (0.84 + 0.16 * seed);
+  if (decode > 0.0) {
+    float tick = floor(uTime * 9.0 + seed);
+    level = mix(level, hash21(cellIdx + vec2(tick, tick * 0.37)), decode);
   }
-
-  // One glyph per cell: the ordered-dither threshold decides whether the cell
-  // steps up to the next ramp entry, so neighbours blend without ghosting.
-  float threshold = bayer4(cellIdx) + 0.03125;
-  g = min(floor(g) + (fract(g) > threshold ? 1.0 : 0.0), uGlyphCount - 1.0);
-
-  // Spaces and cells the masks/reveal emptied collapse off-screen: no quad,
-  // no fragments, no atlas sample. Roughly half the grid is skipped this way.
-  if (alphaMul <= 0.0 || g < 0.5) {
+  float colorN = mix(n, max(n, 0.58), decode);
+  float g = level * (uGlyphCount - 1.0);
+  vBlend = smoothstep(0.24, 0.76, fract(g));
+  g = floor(g);
+  if (arrival * mask <= 0.0 || (g < 0.5 && vBlend == 0.0)) {
     gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
     vAlpha = 0.0;
     return;
@@ -289,11 +251,18 @@ void main() {
     (uTilePad + (1.0 - aCorner.y) * uTile.y) / uAtlas.y
   );
 
-  vec3 color = mix(uFaint, uBright, smoothstep(0.35, 0.95, colorN));
+  vec3 color = mix(uFaint, uBright, smoothstep(0.15, 0.85, colorN));
   color = mix(color, uAccent, smoothstep(0.70, 1.0, colorN) * 0.55);
-  color = mix(color, uHighlight, rippleLit);
-  vColor = color;
-  vAlpha = (0.30 + 0.70 * colorN) * uIntensity * mix(0.6, 1.35, uDensity) * alphaMul;
+  // Borrow the mark's cool shadows only for the neutral accent.
+  float chroma = max(max(uAccent.r, uAccent.g), uAccent.b) - min(min(uAccent.r, uAccent.g), uAccent.b);
+  float silver = 1.0 - smoothstep(0.02, 0.12, chroma);
+  color *= mix(vec3(1.0), vec3(0.73, 0.85, 1.1), silver * (1.0 - 0.48 * colorN));
+
+  // A moving silver edge catches the light without tinting the whole field.
+  float glint = smoothstep(0.81, 1.0, n) * (0.5 + 0.5 * sin(p.x * 5.0 - uTime * 0.7 + p.y));
+  color = mix(color, uHighlight, max(rippleLit, glint * 0.45));
+  vColor = min(color, vec3(1.0));
+  vAlpha = (0.48 + 0.52 * colorN + 0.22 * glint) * uIntensity * mix(0.6, 1.35, uDensity) * arrival * mask;
 
   gl_Position = vec4((cellIdx + aCorner) * uCell / uRes * 2.0 - 1.0, 0.0, 1.0);
 }
@@ -306,12 +275,14 @@ uniform sampler2D uGlyphs;
 
 flat in vec3 vColor;
 flat in float vAlpha;
+flat in float vBlend;
 in vec2 vUv;
 
 out vec4 outColor;
 
 void main() {
-  float ink = texture(uGlyphs, vUv).a;
+  vec2 pair = texture(uGlyphs, vUv).rg;
+  float ink = mix(pair.r, pair.g, vBlend);
   float alpha = ink * vAlpha;
   outColor = vec4(vColor * alpha, alpha);
 }
@@ -335,6 +306,7 @@ export type AsciiClearZone = {
   centerY: number;
   radiusX: number;
   radiusY: number;
+  footerHeight?: number;
 };
 
 export type AsciiShaderOptions = {
@@ -352,7 +324,7 @@ const DEFAULTS: Required<AsciiShaderOptions> = {
   contrast: 0.66,
   detail: 0.34,
   scale: 2.0,
-  intensity: 0.36,
+  intensity: 0.42,
 };
 
 export type GlyphAtlasLayout = {
@@ -392,19 +364,23 @@ export function buildGlyphAtlas(
   canvas.height = layout.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return { ...layout, canvas };
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = "lighter";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const fontPx = Math.max(1, Math.round(layout.tileHeight * 0.86));
   ctx.font = `600 ${fontPx}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
   for (let i = 0; i < glyphs.length; i += 1) {
     if (glyphs[i] === " ") continue;
-    ctx.fillText(
-      glyphs[i],
-      i * layout.stride + layout.pad + layout.tileWidth / 2,
-      layout.pad + layout.tileHeight / 2 + layout.tileHeight * 0.04,
-    );
+    const x = i * layout.stride + layout.pad + layout.tileWidth / 2;
+    const y = layout.pad + layout.tileHeight * 0.54;
+    ctx.fillStyle = "#f00";
+    ctx.fillText(glyphs[i], x, y);
+    if (i > 0) {
+      ctx.fillStyle = "#0f0";
+      ctx.fillText(glyphs[i], x - layout.stride, y);
+    }
   }
   return { ...layout, canvas };
 }
@@ -490,7 +466,11 @@ export class AsciiShaderRenderer {
       return null;
     }
     const program = gl.createProgram();
-    if (!program) return null;
+    if (!program) {
+      gl.deleteShader(vertex);
+      gl.deleteShader(fragment);
+      return null;
+    }
     gl.attachShader(program, vertex);
     gl.attachShader(program, fragment);
     gl.linkProgram(program);
@@ -589,7 +569,7 @@ export class AsciiShaderRenderer {
     const tileHeight = Math.max(1, Math.round(cellHeight));
     if (tileHeight !== this.atlasTileHeight) this.uploadAtlas(tileHeight);
     this.pixelRatio = ratio;
-    this.footer = Math.min(250, Math.max(110, cssHeight * 0.26)) * ratio;
+    this.footer = clear?.footerHeight ?? cssHeight * 0.2 * ratio;
     this.edgeFade = 110 * ratio;
     if (clear) {
       this.clearCenter = [clear.centerX, clear.centerY];
@@ -620,6 +600,7 @@ export class AsciiShaderRenderer {
     gl.uniform2f(u("uRes"), this.deviceWidth, this.deviceHeight);
     gl.uniform1f(u("uTime"), frame.time);
     gl.uniform2f(u("uCell"), this.cell[0], this.cell[1]);
+    gl.uniform1i(u("uCols"), this.grid[0]);
     gl.uniform1f(u("uGlyphCount"), this.glyphCount);
     gl.uniform2f(u("uAtlas"), this.atlasSize[0], this.atlasSize[1]);
     gl.uniform2f(u("uTile"), this.tileSize[0], this.tileSize[1]);
@@ -657,8 +638,18 @@ export class AsciiShaderRenderer {
     gl.uniform1f(u("uFooter"), this.footer);
     gl.uniform1f(u("uEdgeFade"), this.edgeFade);
     gl.uniform3f(u("uFaint"), frame.faint[0], frame.faint[1], frame.faint[2]);
-    gl.uniform3f(u("uBright"), frame.bright[0], frame.bright[1], frame.bright[2]);
-    gl.uniform3f(u("uAccent"), frame.accent[0], frame.accent[1], frame.accent[2]);
+    gl.uniform3f(
+      u("uBright"),
+      frame.bright[0],
+      frame.bright[1],
+      frame.bright[2],
+    );
+    gl.uniform3f(
+      u("uAccent"),
+      frame.accent[0],
+      frame.accent[1],
+      frame.accent[2],
+    );
     gl.uniform3f(
       u("uHighlight"),
       frame.highlight[0],

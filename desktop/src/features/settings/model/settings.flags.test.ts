@@ -42,7 +42,7 @@ describe.each([
     "vibegrid.tabAnimationsEnabled",
     settings.loadTabAnimationsEnabled,
     settings.saveTabAnimationsEnabled,
-    false,
+    true,
     undefined,
   ],
   [

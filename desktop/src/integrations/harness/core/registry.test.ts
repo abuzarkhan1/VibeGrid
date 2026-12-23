@@ -28,10 +28,14 @@ import {
   type HarnessAdapter,
 } from "./registry";
 import type { SendTurnInput, SteerTurnInput } from "./types";
+import {
+  isHarnessCatalogRefreshing,
+  resetHarnessCatalogRefreshState,
+} from "./catalogRefreshState";
 import { registerBuiltinHarnesses } from "./register";
 
 function stub(
-  id: "cursor" | "codex" | "claude" | "pi",
+  id: HarnessId,
   extra: Partial<HarnessAdapter> = {},
 ): HarnessAdapter {
   return {
@@ -571,6 +575,25 @@ describe("harness registry", () => {
     registerHarness(stub("pi", { refreshCatalog: pi }));
     await refreshHarnessCatalogs([]);
     expect(pi).not.toHaveBeenCalled();
+  });
+
+  it("tracks in-flight catalog refreshes and clears state on completion", async () => {
+    resetHarnessCatalogRefreshState();
+    let resolveProbe!: () => void;
+    const probe = new Promise<void>((resolve) => {
+      resolveProbe = resolve;
+    });
+    registerHarness(
+      stub("alysis", {
+        refreshCatalog: () => probe,
+      }),
+    );
+
+    const pending = refreshHarnessCatalogs(["alysis"]);
+    expect(isHarnessCatalogRefreshing("alysis")).toBe(true);
+    resolveProbe();
+    await pending;
+    expect(isHarnessCatalogRefreshing("alysis")).toBe(false);
   });
 
   it("parks a live child a few minutes after the turn settles", async () => {

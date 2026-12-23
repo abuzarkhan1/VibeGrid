@@ -81,6 +81,7 @@ export async function runOpenCodeTextPrompt(input: {
   model?: string;
   modelSettings?: Record<string, string>;
   intent?: TurnIntent;
+  noTools?: boolean;
   prompt: string;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -100,6 +101,7 @@ async function promptOnLive(input: {
   model?: string;
   modelSettings?: Record<string, string>;
   intent?: TurnIntent;
+  noTools?: boolean;
   prompt: string;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -122,7 +124,10 @@ async function promptOnLive(input: {
       session.client.prompt({
         sessionID: session.sessionId,
         model: session.model,
-        agent: openCodeTextAgent(input.intent, session.modelSettings),
+        agent: openCodeTextAgent(
+          input.noTools ? "plan" : input.intent,
+          session.modelSettings,
+        ),
         variant: session.modelSettings?.variant,
         parts: [{ type: "text", text: input.prompt }],
         timeoutMs: input.timeoutMs ?? REQUEST_TIMEOUT_MS,
@@ -131,10 +136,12 @@ async function promptOnLive(input: {
     ]);
     const error = result.info?.error;
     if (error) {
+      const detail = asRecord(error);
+      const data = asRecord(detail?.data);
       throw new Error(
-        typeof error === "object" && error && "message" in error
-          ? String((error as { message: unknown }).message)
-          : "OpenCode text generation failed",
+        stringField(data, "message") ??
+          stringField(detail, "message") ??
+          "OpenCode text generation failed",
       );
     }
     const text = getOpenCodeTextResponse(result.parts);

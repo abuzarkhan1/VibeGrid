@@ -1,8 +1,11 @@
+import { presetWallpaper } from "./wallpapers";
+import { clearActiveSelection } from "../../themes/library";
 import { defaultStyle, updateWorkspaceStyle } from "./workspaceStyle";
 import {
   useCallback,
   useEffect,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   applyChatBackground,
@@ -48,9 +51,7 @@ import {
   loadComposerFrost,
   saveComposerFrost,
   COMPOSER_FROST_DEFAULT,
-  loadCompanionPet,
-  saveCompanionPet,
-  COMPANION_PET_DEFAULT,
+  subscribeComposerFrost,
   THEME_DARK_LIGHTNESS_DEFAULT,
   THEME_HUE_DEFAULT,
   THEME_SATURATION_DEFAULT,
@@ -122,11 +123,22 @@ export function useAppearanceSettings(
   const [showExcludedFiles, setShowExcludedFiles] = useState(
     loadShowExcludedFiles,
   );
-  const [composerFrost, setComposerFrost] = useState(loadComposerFrost);
-  const [companionPet, setCompanionPet] = useState(loadCompanionPet);
+  const composerFrost = useSyncExternalStore(
+    subscribeComposerFrost,
+    loadComposerFrost,
+    () => COMPOSER_FROST_DEFAULT,
+  );
   const [chatBackgroundPath, setChatBackgroundPath] = useState(
     loadChatBackgroundPath,
   );
+  const [importedWallpaper, setImportedWallpaper] = useState(() => {
+    if (chatBackgroundPath && !presetWallpaper(chatBackgroundPath)) return chatBackgroundPath;
+    try {
+      return localStorage.getItem("vibegrid.importedWallpaper");
+    } catch {
+      return null;
+    }
+  });
   const [chatBackgroundEmptyOpacity, setChatBackgroundEmptyOpacity] = useState(
     loadChatBackgroundEmptyOpacity,
   );
@@ -209,15 +221,23 @@ export function useAppearanceSettings(
     setShowExcludedFiles(next);
   }, []);
 
-  const onComposerFrost = useCallback((next: boolean) => {
-    saveComposerFrost(next);
-    setComposerFrost(next);
+  const onComposerFrost = saveComposerFrost;
+
+  const onSelectChatBackground = useCallback((path: string | null) => {
+    setChatBackgroundError(null);
+    saveChatBackgroundPath(path);
+    applyChatBackground(path);
+    setChatBackgroundPath(path);
   }, []);
 
-  const onCompanionPet = useCallback((next: boolean) => {
-    saveCompanionPet(next);
-    setCompanionPet(next);
-  }, []);
+  useEffect(() => {
+    const path = importedWallpaper;
+    try {
+      if (path) localStorage.setItem("vibegrid.importedWallpaper", path);
+      else localStorage.removeItem("vibegrid.importedWallpaper");
+    } catch {
+        }
+  }, [importedWallpaper]);
 
   const onChooseChatBackground = useCallback(async () => {
     setChatBackgroundBusy(true);
@@ -225,9 +245,8 @@ export function useAppearanceSettings(
     try {
       const path = await pickAndSaveChatBackground();
       if (!path) return;
-      saveChatBackgroundPath(path);
-      applyChatBackground(path);
-      setChatBackgroundPath(path);
+      setImportedWallpaper(path);
+      onSelectChatBackground(path);
     } catch (error) {
       setChatBackgroundError(
         error instanceof Error ? error.message : String(error),
@@ -235,16 +254,15 @@ export function useAppearanceSettings(
     } finally {
       setChatBackgroundBusy(false);
     }
-  }, []);
+  }, [onSelectChatBackground]);
 
   const onClearChatBackground = useCallback(async () => {
     setChatBackgroundBusy(true);
     setChatBackgroundError(null);
     try {
-      await removeChatBackground();
-      saveChatBackgroundPath(null);
-      applyChatBackground(null);
-      setChatBackgroundPath(null);
+      if (importedWallpaper) await removeChatBackground();
+      setImportedWallpaper(null);
+      if (chatBackgroundPath === importedWallpaper) onSelectChatBackground(null);
     } catch (error) {
       setChatBackgroundError(
         error instanceof Error ? error.message : String(error),
@@ -252,7 +270,7 @@ export function useAppearanceSettings(
     } finally {
       setChatBackgroundBusy(false);
     }
-  }, []);
+  }, [onSelectChatBackground, importedWallpaper, chatBackgroundPath]);
 
   const onChatBackgroundEmptyOpacity = useCallback((percent: number) => {
     const next = applyChatBackgroundEmptyOpacity(percent / 100);
@@ -324,12 +342,12 @@ export function useAppearanceSettings(
   const restoreDefaults = useCallback(() => {
     updateWorkspaceStyle(defaultStyle);
     onThemePreference(THEME_PREFERENCE_DEFAULT);
+    clearActiveSelection();
     onAccentColor(ACCENT_COLOR_DEFAULT);
     onTint(THEME_HUE_DEFAULT, THEME_SATURATION_DEFAULT);
     onDarkLightness(THEME_DARK_LIGHTNESS_DEFAULT);
     onShowExcludedFiles(SHOW_EXCLUDED_FILES_DEFAULT);
     onComposerFrost(COMPOSER_FROST_DEFAULT);
-    onCompanionPet(COMPANION_PET_DEFAULT);
     onChatBackgroundEmptyOpacity(
       Math.round(CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT * 100),
     );
@@ -340,7 +358,7 @@ export function useAppearanceSettings(
     onDiffPalette(DIFF_PALETTE_DEFAULT);
     onNewThreadBackgroundEffect(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
     onAppIcon(APP_ICON_DEFAULT);
-    if (chatBackgroundPath) void onClearChatBackground();
+    onSelectChatBackground(null);
     onUiScale(Math.round(UI_SCALE_DEFAULT * 100));
     onChatWidth(CHAT_WIDTH_DEFAULT);
     onBaseFontSize(BASE_FONT_SIZE_DEFAULT);
@@ -349,18 +367,16 @@ export function useAppearanceSettings(
     onTerminalFontFamily("");
     onCollapsedProjectRailMode(COLLAPSED_PROJECT_RAIL_MODE_DEFAULT);
   }, [
-    chatBackgroundPath,
+    onSelectChatBackground,
     onChatBackgroundEmptyOpacity,
     onChatBackgroundSessionOpacity,
     onChatBackgroundScope,
     onDiffPalette,
     onNewThreadBackgroundEffect,
     onAppIcon,
-    onClearChatBackground,
     onAccentColor,
     onShowExcludedFiles,
     onComposerFrost,
-    onCompanionPet,
     onThemePreference,
     onTint,
     onDarkLightness,
@@ -382,7 +398,6 @@ export function useAppearanceSettings(
     appIcon,
     showExcludedFiles,
     composerFrost,
-    companionPet,
     chatBackgroundPath,
     chatBackgroundEmptyOpacity,
     chatBackgroundSessionOpacity,
@@ -404,7 +419,8 @@ export function useAppearanceSettings(
     onDarkLightness,
     onShowExcludedFiles,
     onComposerFrost,
-    onCompanionPet,
+    importedWallpaper,
+    onSelectChatBackground,
     onChooseChatBackground,
     onClearChatBackground,
     onChatBackgroundEmptyOpacity,

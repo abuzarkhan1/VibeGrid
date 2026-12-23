@@ -12,6 +12,7 @@ import * as kimi from "../src/integrations/harness/providers/kimi/kimi";
 import * as commandcode from "../src/integrations/harness/providers/commandcode/commandcode";
 import * as devin from "../src/integrations/harness/providers/devin/devin";
 import * as minimax from "../src/integrations/harness/providers/minimax/minimax";
+import * as alysis from "../src/integrations/harness/providers/alysis/alysis";
 import type {
   SendTurnInput,
   CompactContextInput,
@@ -183,6 +184,14 @@ export const hostProviders: Record<RemoteProvider, HostProvider> = {
     approve: minimax.respondMinimaxApproval,
     answer: minimax.respondMinimaxQuestion,
     generateTitle: generateMinimaxSessionTitle,
+  },
+  alysis: {
+    send: alysis.sendAlysisTurn,
+    cancel: alysis.cancelAlysisTurn,
+    stop: alysis.forgetAlysisSession,
+    bind: alysis.bindAlysisSession,
+    approve: alysis.respondAlysisApproval,
+    answer: alysis.respondAlysisQuestion,
   },
 };
 

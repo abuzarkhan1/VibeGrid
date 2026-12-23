@@ -1,4 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { trackFrameImages } from "../../model/canvasRenderProgress";
 import { canvasAssetUrl } from "../../model/canvasApi";
 import type { DesignFrame } from "../../model/types";
 import { createCanvasRenderer, type CanvasRenderer } from "./canvasRenderer";
@@ -6,6 +7,7 @@ import { createCanvasRenderer, type CanvasRenderer } from "./canvasRenderer";
 export interface CanvasFrameViewProps {
   frame: DesignFrame;
   workId: string;
+  pageId: string;
   selected: boolean;
   registerRenderer(frameId: string, renderer: CanvasRenderer | null): void;
   registerElement(frameId: string, element: HTMLDivElement | null): void;
@@ -15,11 +17,13 @@ export interface CanvasFrameViewProps {
 export const CanvasFrameView = memo(function CanvasFrameView({
   frame,
   workId,
+  pageId,
   selected,
   registerRenderer,
   registerElement,
   onRendered,
 }: CanvasFrameViewProps) {
+  const requestId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<CanvasRenderer | null>(null);
@@ -55,7 +59,10 @@ export const CanvasFrameView = memo(function CanvasFrameView({
     if (!renderer) return;
     renderer.render(frame);
     onRenderedRef.current(frame.id);
-  }, [frame, onRendered]);
+    if (hostRef.current && !frame.hidden) {
+      return trackFrameImages(hostRef.current, { workId, pageId, frameId: frame.id, requestId });
+    }
+  }, [frame, onRendered, workId, pageId, requestId]);
 
   return (
     <div
@@ -68,8 +75,9 @@ export const CanvasFrameView = memo(function CanvasFrameView({
         width: frame.width,
         height: frame.height,
         transform: `translate(${frame.x}px, ${frame.y}px)`,
+        contentVisibility: selected ? "visible" : "auto",
         display: frame.hidden ? "none" : "block",
-        boxShadow: selected ? "0 0 0 2px var(--color-accent, #6366f1)" : undefined,
+        boxShadow: "var(--canvas-frame-shadow)",
       }}
     >
       <div

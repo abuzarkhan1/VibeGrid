@@ -4,6 +4,7 @@ export type WorkspaceStyle = {
   density: "compact" | "standard" | "roomy";
   contrast: number;
   wallpaper: number;
+  homeLandscape: number;
   glassOpacity: number;
   fieldDensity: number;
   texture: boolean;
@@ -15,6 +16,7 @@ export const defaultStyle: WorkspaceStyle = {
   density: "standard",
   contrast: 0,
   wallpaper: 80,
+  homeLandscape: 80,
   glassOpacity: 76,
   fieldDensity: 50,
   texture: false,
@@ -36,6 +38,7 @@ export function loadWorkspaceStyle(): WorkspaceStyle {
           ? data.density
           : "standard",
       contrast: bounded(data.contrast, 0),
+      homeLandscape: bounded(data.homeLandscape, defaultStyle.homeLandscape),
       wallpaper: bounded(data.wallpaper, defaultStyle.wallpaper),
       glassOpacity: bounded(data.glassOpacity, defaultStyle.glassOpacity, 40),
       fieldDensity: bounded(data.fieldDensity, defaultStyle.fieldDensity),
@@ -57,6 +60,7 @@ function apply(next: WorkspaceStyle) {
   root.dataset.density = next.density;
   root.dataset.motion = next.motion;
   root.classList.toggle("workspace-texture", next.texture);
+  root.style.setProperty("--home-landscape", String(next.homeLandscape / 100));
   root.style.setProperty("--wallpaper-strength", String(next.wallpaper / 100));
   root.style.setProperty("--rail-opacity", next.glassOpacity + "%");
   root.style.setProperty("--secondary-ink", 76 + next.contrast * 0.18 + "%");

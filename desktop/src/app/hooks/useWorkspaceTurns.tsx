@@ -1480,6 +1480,8 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                 }
                 const canvasContext = await buildCanvasTurnContext(
                   sessionId,
+                  promptText,
+                  workCwd,
                 ).catch(() => null);
                 if (canvasContext) appContext.push(canvasContext);
               }

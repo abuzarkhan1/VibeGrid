@@ -25,6 +25,7 @@ const binaryNames: Record<RemoteProvider, string[]> = {
   kimi: ["kimi"],
   commandcode: ["commandcode"],
   minimax: ["mcode"],
+  alysis: ["alysis"],
 };
 
 const providerDirectories = (provider: RemoteProvider): string[] => {
@@ -53,6 +54,45 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
         : join(home, ".local", "bin"),
     ],
     minimax: [join(home, ".minimax-code", "bin"), join(home, ".minimax-code")],
+    alysis:
+      process.platform === "win32"
+        ? [
+            join(home, "pipx", "venvs", "alysis-code", "Scripts"),
+            join(
+              process.env.APPDATA ?? join(home, "AppData", "Roaming"),
+              "uv",
+              "tools",
+              "alysis-code",
+              "Scripts",
+            ),
+            join(
+              process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"),
+              "uv",
+              "tools",
+              "alysis-code",
+              "Scripts",
+            ),
+            join(
+              process.env.LOCALAPPDATA ?? join(home, "AppData", "Local"),
+              "pipx",
+              "venvs",
+              "alysis-code",
+              "Scripts",
+            ),
+          ]
+        : [
+            join(home, ".local", "share", "uv", "tools", "alysis-code", "bin"),
+            join(home, ".local", "pipx", "venvs", "alysis-code", "bin"),
+            join(
+              home,
+              "Library",
+              "Application Support",
+              "pipx",
+              "venvs",
+              "alysis-code",
+              "bin",
+            ),
+          ],
   };
   return [
     ...new Set([
@@ -91,7 +131,32 @@ async function matchesProvider(
       "createfxagent",
       "fx acp",
     ]);
+  if (provider === "alysis") {
+    if (
+      await fileContains(
+        candidate,
+        ["alysis_code", "alysis-code", "alysis code", "alysis acp"],
+        4 * 1024 * 1024,
+      )
+    )
+      return true;
+    return isVersionManagerShim(candidate);
+  }
   return true;
+}
+
+// EXTERNAL(Pyenv / mise / asdf): Version-manager shims are generic launchers whose text does
+// not name the underlying tool, so resolve them by their shim location or target binary name.
+async function isVersionManagerShim(candidate: string): Promise<boolean> {
+  const shimPattern = /[\\/](?:\.pyenv|\.asdf|\.local[\\/]share[\\/]mise|\.config[\\/]mise)[\\/]shims[\\/]/i;
+  if (shimPattern.test(candidate)) return true;
+  try {
+    const target = await realpath(candidate);
+    const base = basename(target).toLowerCase();
+    return base === "mise" || base === "pyenv" || base === "asdf";
+  } catch {
+    return false;
+  }
 }
 
 async function fileContains(

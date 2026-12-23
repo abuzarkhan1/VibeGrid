@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { updateFailureMessage } from "../model/updateProgress";
 import type { UpdaterPhase, UpdaterSnapshot } from "../model/updater";
 import {
   SidebarUpdate,
@@ -60,6 +61,7 @@ describe("UpdateProgressPopup", () => {
     expect(markup).toContain('role="progressbar"');
     expect(markup).toContain('aria-valuenow="41"');
     expect(markup).toContain('role="status"');
+    expect(markup).toContain("Downloading update 40%");
     expect(markup).toContain("rounded-full");
   });
 
@@ -75,6 +77,28 @@ describe("UpdateProgressPopup", () => {
         }),
       ),
     ).toBe("");
+  });
+
+  it("shows real bytes when the server has no total and confirms completion before install", () => {
+    const base = { phase: "downloading", currentVersion: "0.17.2" } as const;
+    expect(updateProgressLabel(base)).toBe("Starting download…");
+    expect(updateProgressLabel({ ...base, progress: 0, downloadedBytes: 16384, totalBytes: 31927293 }))
+      .toBe("Downloading · 16 KB / 31.9 MB");
+    expect(updateProgressLabel({ ...base, downloadedBytes: 1500000 })).toBe("Downloading · 1.5 MB");
+    expect(updateProgressLabel({ ...base, phase: "installing", totalBytes: 20000000 })).toBe(
+      "Downloaded 20.0 MB · Installing…",
+    );
+  });
+
+  it("explains a dropped connection without exposing the transport error", () => {
+    const failed = {
+      phase: "error", currentVersion: "0.17.8", error: "error decoding response body",
+    } as const;
+    expect(updateFailureMessage(failed).title).toBe("Couldn’t check for updates");
+    const message = updateFailureMessage({ ...failed, availableVersion: "0.17.9" });
+    expect(message.title).toBe("Download interrupted");
+    expect(message.description).toContain("0.17.9");
+    expect(message.description).toContain("try again");
   });
 
   it("names the install and restart phases", () => {

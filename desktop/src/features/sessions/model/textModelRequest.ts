@@ -135,16 +135,28 @@ function lowEffortSettings(
   return settingId ? { [settingId]: "low" } : undefined;
 }
 
-export function fastTextModelRequest(
+export function fastTextModelRequest(input: TextModelRequestInput): TextModelRequest {
+  return resolveTextModel(input, true);
+}
+
+export function selectedTextModelRequest(input: TextModelRequestInput): TextModelRequest {
+  return resolveTextModel(input, !input.model?.trim());
+}
+
+function resolveTextModel(
   input: TextModelRequestInput,
+  preferFast: boolean,
 ): TextModelRequest {
   const catalog = modelsFor(input.harness, input.providerAccountId);
   const selected = selectedModel(input.harness, input.model, catalog);
-  const fast = pickFastModel(catalog, selected);
+  const fast = preferFast ? pickFastModel(catalog, selected) : undefined;
   const chosen = fast ?? selected;
-  const requestedNative = input.model?.trim()
-    ? nativeModelId(input.model).trim()
-    : "";
+  const requested = input.model?.trim() ?? "";
+  // A native ID can contain a colon (e.g. OpenRouter's :free suffix).
+  const requestedNative =
+    !preferFast && !requested.startsWith(input.harness + ":")
+      ? requested
+      : nativeModelId(requested).trim();
   const model = chosen
     ? nativeModelId(chosen).trim() || undefined
     : requestedNative || undefined;

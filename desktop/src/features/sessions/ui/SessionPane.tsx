@@ -1,3 +1,4 @@
+import { animateExitSnapshot } from "../../../shared/lib/motion";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useSessionSnapshot } from "../model/sessionStateStore";
 import { lazySurface } from "../../../shared/ui/lazySurface";
@@ -102,6 +103,9 @@ import {
 } from "../model/pinnedMessages";
 import { useThreadRecap } from "./useThreadRecap";
 import { EmptySession } from "./EmptySession";
+import { useActiveTheme } from "../../themes/library";
+import { Wallpaper } from "../../themes/Wallpaper";
+import { useColorScheme } from "../../../shared/hooks/useColorScheme";
 import { InkFieldBackground } from "./InkFieldBackground";
 import {
   vibeForSession,
@@ -333,6 +337,11 @@ type Props = SessionPaneProps & {
   allowedModelHarnesses?: readonly HarnessId[];
 };
 
+function environmentCardRef(card: HTMLDivElement | null) {
+  if (!card) return;
+  return () => animateExitSnapshot(card, { shiftY: -4, scale: 0.99 });
+}
+
 export const SessionPane = memo(function SessionPane(input: SessionPaneProps) {
   const session = useSessionSnapshot(input.session, input.visible);
   const props = session === input.session ? input : { ...input, session };
@@ -496,6 +505,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
     projectChatBackgroundRevision,
     projectChatBackgroundRevision,
   );
+  const theme = useActiveTheme();
+  const scheme = useColorScheme();
   const globalBackgroundPath = useSyncExternalStore(
     subscribeChatBackgroundPath,
     loadChatBackgroundPath,
@@ -1021,11 +1032,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
       data-project-background-scope={projectBackground?.scope}
       style={projectBackgroundStyle}
       className={`${
-        agent && !projectBackground ? "" : "chat-pane-background "
+        (agent || theme) && !projectBackground ? "" : "chat-pane-background "
       }relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col`}
       onMouseDown={() => onFocus(session.id)}
     >
-      {isEmpty &&
+      {theme && visible && !projectBackground && !agent && !session.inboxAsk && !remoteSessionLoading ? (
+        <Wallpaper theme={theme} mode={scheme} view={isEmpty ? "home" : "chat"} />
+      ) : null}
+      {!theme && isEmpty &&
       visible &&
       !agent &&
       !session.inboxAsk &&
@@ -1036,6 +1050,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       ) : null}
       {projectBackground?.effect === "gradient-blur" ||
       (!agent &&
+        !theme &&
         !projectBackground &&
         globalBackgroundPath &&
         globalBackgroundEffect === "gradient-blur") ? (
@@ -1526,7 +1541,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
               data-environment-card
               className="absolute right-0 top-0 z-30 flex h-full w-[312px] flex-col items-end p-3"
             >
-              <div className="flex max-h-full w-72 flex-col">
+              <div ref={environmentCardRef} className="flex max-h-full w-72 flex-col">
                 <EnvironmentPanel
                   onRunAction={onRunProjectAction}
                   onOpenDiff={onOpenDiff}

@@ -402,7 +402,7 @@ it("keeps the tunnel hostname after a rejected code and shows the host error", a
 it("revives a dropped link by default and lets the user turn it off", async () => {
   await render();
   const toggle = container.querySelector<HTMLInputElement>(
-    '[data-setting-id="remote-auto-reconnect"]',
+    '#setting-remote-auto-reconnect input[type="checkbox"]',
   )!;
   expect(toggle.checked).toBe(true, "revival ships on");
   expect(invoke).toHaveBeenCalledWith("remote_set_auto_reconnect", {
@@ -449,7 +449,7 @@ it("keeps the reconnect preference unchanged and reports a native failure", asyn
   });
   await render();
   const toggle = container.querySelector<HTMLInputElement>(
-    '[data-setting-id="remote-auto-reconnect"]',
+    '#setting-remote-auto-reconnect input[type="checkbox"]',
   )!;
   const previous = localStorage.getItem("vibegrid.remoteAutoReconnect");
   await act(async () => {

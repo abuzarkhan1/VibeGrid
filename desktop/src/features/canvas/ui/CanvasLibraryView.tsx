@@ -438,7 +438,7 @@ function LibrarySkeleton({ view, label }: { view: View; label: string }) {
           {placeholders.map((key) => (
             <div
               key={key}
-              className="rounded-lg border border-stroke bg-surface p-1"
+              className="rounded-lg border border-stroke bg-[var(--canvas-chrome-bg)] p-1"
             >
               <div className={`aspect-[256/168] w-full rounded-md ${bar}`} />
               <div className="flex flex-col gap-1.5 ps-2 pe-1.5 pt-2 pb-2">
@@ -1056,7 +1056,7 @@ export function CanvasView({
     <div
       key={folder.id}
       data-canvas-folder={folder.id}
-      className="group/folder-card h-12 rounded-lg border border-stroke bg-surface p-1"
+      className="group/folder-card h-12 rounded-lg border border-stroke bg-[var(--canvas-chrome-bg)] p-1"
       onContextMenu={openContextMenu(folder)}
     >
       <div className="flex h-full items-center gap-1 rounded-md pe-2 transition-colors group-hover/folder-card:bg-content/8">
@@ -1089,7 +1089,7 @@ export function CanvasView({
     <article
       key={work.id}
       data-canvas-work-card={work.id}
-      className="group/work-card relative overflow-hidden rounded-lg border border-stroke bg-surface p-1"
+      className="group/work-card relative overflow-hidden rounded-lg border border-stroke bg-[var(--canvas-chrome-bg)] p-1"
       onContextMenu={openContextMenu(work)}
     >
       <button

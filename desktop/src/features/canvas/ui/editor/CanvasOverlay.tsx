@@ -46,15 +46,45 @@ interface CanvasOverlayProps {
   onRenameFrame?(frameId: string, title: string): void;
 }
 
-const HANDLE_SIZE = 7;
+const HANDLE_SIZE = 8;
 const ROTATE_HANDLE_OFFSET = 24;
-const LABEL_ROW_HEIGHT = 20;
+const LABEL_ROW_HEIGHT = 22;
 const LABEL_FONT_SIZE = 12;
 const BADGE_FONT_SIZE = 11;
 const SELECTION_COLOR = "var(--canvas-accent)";
 const HOVER_COLOR = "var(--canvas-hover)";
 
-function handlePosition(handle: string, rect: GestureRect, size: number): CSSProperties {
+function invZoom(px: number): string {
+  return `calc(${px}px / var(--canvas-zoom, 1))`;
+}
+
+const HANDLE_ANGLES: Record<string, number> = {
+  n: 0,
+  ne: 45,
+  e: 90,
+  se: 135,
+  s: 180,
+  sw: 225,
+  w: 270,
+  nw: 315,
+};
+
+function resizeCursorForHandle(handle: string, rotation = 0): string {
+  const base = HANDLE_ANGLES[handle];
+  if (base === undefined) return "default";
+  const angle = (((base + rotation) % 180) + 180) % 180;
+  const sector = Math.round(angle / 45) % 4;
+  if (sector === 0) return "ns-resize";
+  if (sector === 1) return "nesw-resize";
+  if (sector === 2) return "ew-resize";
+  return "nwse-resize";
+}
+
+function handlePosition(
+  handle: string,
+  rect: GestureRect,
+  rotation = 0,
+): CSSProperties {
   const left =
     handle.includes("w") ? rect.x : handle.includes("e") ? rect.x + rect.width : rect.x + rect.width / 2;
   const top =
@@ -62,19 +92,19 @@ function handlePosition(handle: string, rect: GestureRect, size: number): CSSPro
   return {
     left,
     top,
-    width: size,
-    height: size,
+    width: invZoom(HANDLE_SIZE),
+    height: invZoom(HANDLE_SIZE),
     transform: "translate(-50%, -50%)",
+    cursor: resizeCursorForHandle(handle, rotation),
   };
 }
 
 function layerHandlePosition(
   handle: string,
   rect: GestureRect,
-  size: number,
   rotation: number,
 ): CSSProperties {
-  const base = handlePosition(handle, rect, size);
+  const base = handlePosition(handle, rect, rotation);
   if (!rotation) return base;
   const center = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   const rotated = rotatePointAround(
@@ -130,21 +160,19 @@ function labelOverlapsAnotherFrame(
   return false;
 }
 
-function handleStyle(zoom: number): CSSProperties {
+function handleStyle(): CSSProperties {
   return {
-    backgroundColor: "#fff",
-    boxShadow: `0 0 0 ${1 / zoom}px ${SELECTION_COLOR}`,
+    backgroundColor: "var(--color-accent-foreground)",
+    boxShadow: `0 0 0 ${invZoom(1.25)} ${SELECTION_COLOR}`,
   };
 }
 
 function FrameLabelInput({
   frame,
-  zoom,
   onCommit,
   onCancel,
 }: {
   frame: DesignFrame;
-  zoom: number;
   onCommit(title: string): void;
   onCancel(): void;
 }) {
@@ -188,13 +216,13 @@ function FrameLabelInput({
           cancel();
         }
       }}
-      className="pointer-events-auto absolute rounded border border-[color:var(--canvas-accent)] bg-content px-1 font-medium text-content outline-none"
+      className="pointer-events-auto absolute rounded border border-[color:var(--canvas-accent)] bg-surface px-1.5 font-medium text-content shadow-raised outline-none"
       style={{
         left: frame.x,
-        top: frame.y - LABEL_ROW_HEIGHT / zoom,
-        height: LABEL_ROW_HEIGHT / zoom,
-        width: Math.max(120, frame.title.length * 7 + 32) / zoom,
-        fontSize: LABEL_FONT_SIZE / zoom,
+        top: `calc(${frame.y}px - ${invZoom(LABEL_ROW_HEIGHT + 2)})`,
+        height: invZoom(LABEL_ROW_HEIGHT),
+        width: invZoom(Math.max(128, frame.title.length * 7 + 36)),
+        fontSize: invZoom(LABEL_FONT_SIZE),
         lineHeight: 1.2,
       }}
     />
@@ -217,15 +245,15 @@ export function CanvasOverlay({
   onRenameFrame,
 }: CanvasOverlayProps) {
   const safeZoom = Math.max(0.01, zoom);
-  const handleSize = HANDLE_SIZE / safeZoom;
-  const borderWidth = Math.max(1 / safeZoom, 1.5 / safeZoom);
+  const borderWidth = invZoom(1.5);
   const selectedFrameIds = new Set(selection.frameIds);
   const selectedLayerIds = new Set(selection.layerIds);
+  const selectedFrames = frames.filter(
+    (frame) => selectedFrameIds.has(frame.id) && !frame.hidden,
+  );
   const selectedFrame =
     selection.frameIds.length === 1 && selection.layerIds.length === 0
-      ? frames.find(
-          (frame) => frame.id === selection.frameIds[0] && !frame.hidden,
-        )
+      ? selectedFrames[0]
       : undefined;
   const selectedLayers = layerRects.filter((entry) =>
     selectedLayerIds.has(entry.layerId),
@@ -289,7 +317,7 @@ export function CanvasOverlay({
     singleLayer && measureTarget
       ? measureDistances(singleLayer.rect, measureTarget.rect, safeZoom)
       : [];
-  const labelHeight = LABEL_ROW_HEIGHT / safeZoom;
+  const labelHeightWorld = LABEL_ROW_HEIGHT / safeZoom;
 
   return (
     <div
@@ -307,7 +335,7 @@ export function CanvasOverlay({
         const hideLabel =
           !isSelected &&
           !frame.locked &&
-          labelOverlapsAnotherFrame(frame, approximateWidth, labelHeight, frames);
+          labelOverlapsAnotherFrame(frame, approximateWidth, labelHeightWorld, frames);
         if (hideLabel) return null;
         const isCover = coverFrameId === frame.id;
         if (renamingFrameId === frame.id && onRenameFrame) {
@@ -315,9 +343,8 @@ export function CanvasOverlay({
             <FrameLabelInput
               key={`label-${frame.id}`}
               frame={frame}
-              zoom={safeZoom}
-              onCommit={(title) => {
-                onRenameFrame(frame.id, title);
+              onCommit={(nextTitle) => {
+                onRenameFrame(frame.id, nextTitle);
                 onEndFrameRename?.();
               }}
               onCancel={() => onEndFrameRename?.()}
@@ -328,94 +355,90 @@ export function CanvasOverlay({
         return (
           <div
             key={`label-${frame.id}`}
-            data-canvas-frame-label={frame.id}
-            data-canvas-frame-label-selected={isSelected ? "" : undefined}
-            data-canvas-frame-label-locked={frame.locked ? "" : undefined}
-            data-canvas-frame-cover-marker={isCover ? "" : undefined}
-            className={`absolute flex items-center gap-1 whitespace-nowrap font-medium ${
-              interactive ? "pointer-events-auto" : "pointer-events-none"
-            } ${
-              !isSelected && !frame.locked
-                ? "text-content-muted transition-colors hover:text-content"
-                : ""
-            }`}
+            className="absolute flex flex-wrap items-center justify-between overflow-hidden"
             style={{
               left: frame.x,
-              top: frame.y - labelHeight,
-              height: labelHeight,
-              fontSize: LABEL_FONT_SIZE / safeZoom,
-              lineHeight: 1.2,
-              color: isSelected
-                ? SELECTION_COLOR
-                : frame.locked
-                  ? "var(--color-content-muted)"
-                  : undefined,
+              top: `calc(${frame.y}px - ${invZoom(LABEL_ROW_HEIGHT + 2)})`,
+              width: frame.width,
+              height: invZoom(LABEL_ROW_HEIGHT),
+              columnGap: invZoom(8),
             }}
-            onPointerDown={
-              interactive ? (event) => event.stopPropagation() : undefined
-            }
-            onClick={
-              interactive
-                ? (event) => {
-                    event.stopPropagation();
-                    onSelectFrame?.(frame.id);
-                  }
-                : undefined
-            }
-            onDoubleClick={
-              interactive
-                ? (event) => {
-                    event.stopPropagation();
-                    onStartFrameRename?.(frame.id);
-                  }
-                : undefined
-            }
-            title={
-              interactive && onStartFrameRename ? "Double-click to rename" : undefined
-            }
           >
-            {isCover ? (
+            <div
+              data-canvas-frame-label={frame.id}
+              data-canvas-frame-label-selected={isSelected ? "" : undefined}
+              data-canvas-frame-label-locked={frame.locked ? "" : undefined}
+              data-canvas-frame-cover-marker={isCover ? "" : undefined}
+              className={`flex max-w-full items-center whitespace-nowrap font-medium ${
+                interactive ? "pointer-events-auto cursor-pointer" : "pointer-events-none"
+              } ${
+                !isSelected && !frame.locked
+                  ? "text-content-muted transition-colors hover:text-content"
+                  : ""
+              }`}
+              style={{
+                height: invZoom(LABEL_ROW_HEIGHT),
+                gap: invZoom(5),
+                fontSize: invZoom(LABEL_FONT_SIZE),
+                lineHeight: 1.2,
+                color: isSelected
+                  ? SELECTION_COLOR
+                  : frame.locked
+                    ? "var(--color-content-muted)"
+                    : undefined,
+              }}
+              onPointerDown={
+                interactive ? (event) => event.stopPropagation() : undefined
+              }
+              onClick={
+                interactive
+                  ? (event) => {
+                      event.stopPropagation();
+                      onSelectFrame?.(frame.id);
+                    }
+                  : undefined
+              }
+              onDoubleClick={
+                interactive
+                  ? (event) => {
+                      event.stopPropagation();
+                      onStartFrameRename?.(frame.id);
+                    }
+                  : undefined
+              }
+              title={
+                interactive && onStartFrameRename ? "Double-click to rename" : undefined
+              }
+            >
+              {isCover || isSelected ? (
+                <span
+                  aria-hidden
+                  className="inline-block shrink-0 rounded-full"
+                  style={{
+                    width: invZoom(5),
+                    height: invZoom(5),
+                    backgroundColor: SELECTION_COLOR,
+                  }}
+                />
+              ) : null}
+              <span className="truncate">{title}</span>
+              {frame.locked ? (
+                <Lock
+                  aria-hidden
+                  strokeWidth={2}
+                  style={{ width: invZoom(11), height: invZoom(11) }}
+                />
+              ) : null}
+            </div>
+            {!frame.locked && !isSelected && (
               <span
-                aria-hidden
-                className="inline-block rounded-full"
-                style={{
-                  width: 5 / safeZoom,
-                  height: 5 / safeZoom,
-                  backgroundColor: SELECTION_COLOR,
-                }}
-              />
-            ) : null}
-            <span>{title}</span>
-            {frame.locked ? (
-              <Lock
-                aria-hidden
-                strokeWidth={2}
-                style={{ width: 11 / safeZoom, height: 11 / safeZoom }}
-              />
-            ) : null}
-          </div>
-        );
-      })}
-
-      {frames.map((frame) => {
-        if (frame.hidden || frame.locked) return null;
-        if (selectedFrameIds.has(frame.id)) return null;
-        return (
-          <div
-            key={`size-${frame.id}`}
-            data-canvas-frame-size={frame.id}
-            className="pointer-events-none absolute whitespace-nowrap text-right"
-            style={{
-              left: frame.x + frame.width,
-              top: frame.y - labelHeight,
-              height: labelHeight,
-              fontSize: (LABEL_FONT_SIZE - 1) / safeZoom,
-              lineHeight: 1.2,
-              color: "var(--color-content-muted)",
-              transform: "translateX(-100%)",
-            }}
-          >
-            {formatSize(frame)}
+                data-canvas-frame-size={frame.id}
+                className="flex items-center whitespace-nowrap tabular-nums text-content-muted opacity-75"
+                style={{ height: invZoom(LABEL_ROW_HEIGHT), fontSize: invZoom(LABEL_FONT_SIZE - 1) }}
+              >
+                {formatSize(frame)}
+              </span>
+            )}
           </div>
         );
       })}
@@ -429,7 +452,7 @@ export function CanvasOverlay({
             top: hoveredLayer.rect.y,
             width: hoveredLayer.rect.width,
             height: hoveredLayer.rect.height,
-            outline: `${2 / safeZoom}px solid ${HOVER_COLOR}`,
+            outline: `${invZoom(1.5)} solid ${HOVER_COLOR}`,
             outlineOffset: 0,
             ...(hoveredLayer.rotation
               ? {
@@ -441,47 +464,44 @@ export function CanvasOverlay({
         />
       ) : null}
 
-      {selectedFrame ? (
-        <>
-          <div
-            data-canvas-selection-frame={selectedFrame.id}
-            className="pointer-events-none absolute"
-            style={{
-              left: selectedFrame.x,
-              top: selectedFrame.y,
-              width: selectedFrame.width,
-              height: selectedFrame.height,
-              borderStyle: "solid",
-              borderColor: SELECTION_COLOR,
-              borderWidth,
-            }}
-          />
-          {selectedFrame.locked
-            ? null
-            : RESIZE_HANDLES.map((handle) => (
-                <div
-                  key={handle}
-                  data-canvas-handle={handle}
-                  data-canvas-handle-frame={selectedFrame.id}
-                  aria-hidden
-                  className="pointer-events-auto absolute rounded-[2px]"
-                  style={{
-                    ...handlePosition(
-                      handle,
-                      {
-                        x: selectedFrame.x,
-                        y: selectedFrame.y,
-                        width: selectedFrame.width,
-                        height: selectedFrame.height,
-                      },
-                      handleSize,
-                    ),
-                    ...handleStyle(safeZoom),
-                  }}
-                />
-              ))}
-        </>
-      ) : null}
+      {selectedFrames.map((frame) => (
+        <div
+          key={`selection-${frame.id}`}
+          data-canvas-selection-frame={frame.id}
+          className="pointer-events-none absolute"
+          style={{
+            left: frame.x,
+            top: frame.y,
+            width: frame.width,
+            height: frame.height,
+            borderStyle: "solid",
+            borderColor: SELECTION_COLOR,
+            borderWidth,
+          }}
+        />
+      ))}
+
+      {selectedFrame && !selectedFrame.locked
+        ? RESIZE_HANDLES.map((handle) => (
+            <div
+              key={handle}
+              data-canvas-handle={handle}
+              data-canvas-handle-frame={selectedFrame.id}
+              aria-hidden
+              className="pointer-events-auto absolute"
+              style={{
+                ...handlePosition(handle, {
+                  x: selectedFrame.x,
+                  y: selectedFrame.y,
+                  width: selectedFrame.width,
+                  height: selectedFrame.height,
+                }),
+                borderRadius: invZoom(2),
+                ...handleStyle(),
+              }}
+            />
+          ))
+        : null}
 
       {selectedLayers.map((entry) => (
         <div
@@ -518,7 +538,7 @@ export function CanvasOverlay({
             height: multiLayerBounds.height,
             borderStyle: "dashed",
             borderColor: SELECTION_COLOR,
-            borderWidth: 1 / safeZoom,
+            borderWidth: invZoom(1),
           }}
         />
       ) : null}
@@ -531,15 +551,15 @@ export function CanvasOverlay({
               data-canvas-handle-frame={singleLayer.frameId}
               data-canvas-handle-layer={singleLayer.layerId}
               aria-hidden
-              className="pointer-events-auto absolute rounded-[2px]"
+              className="pointer-events-auto absolute"
               style={{
                 ...layerHandlePosition(
                   handle,
                   singleLayer.rect,
-                  handleSize,
                   singleLayer.rotation ?? 0,
                 ),
-                ...handleStyle(safeZoom),
+                borderRadius: invZoom(2),
+                ...handleStyle(),
               }}
             />
           ))
@@ -552,29 +572,45 @@ export function CanvasOverlay({
               x: singleLayer.rect.x + singleLayer.rect.width / 2,
               y: singleLayer.rect.y + singleLayer.rect.height / 2,
             };
-            const anchor = {
+            const topMid = {
               x: center.x,
-              y: singleLayer.rect.y - ROTATE_HANDLE_OFFSET / safeZoom,
+              y: singleLayer.rect.y,
             };
-            const position = rotation
-              ? rotatePointAround(center, anchor, rotation)
-              : anchor;
+            const stemOrigin = rotation
+              ? rotatePointAround(center, topMid, rotation)
+              : topMid;
             return (
-              <div
-                data-canvas-handle="rotate"
-                data-canvas-handle-frame={singleLayer.frameId}
-                data-canvas-handle-layer={singleLayer.layerId}
-                aria-hidden
-                className="pointer-events-auto absolute cursor-grab rounded-full"
-                style={{
-                  left: position.x,
-                  top: position.y,
-                  width: handleSize,
-                  height: handleSize,
-                  transform: "translate(-50%, -50%)",
-                  ...handleStyle(safeZoom),
-                }}
-              />
+              <>
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute"
+                  style={{
+                    left: stemOrigin.x,
+                    top: stemOrigin.y,
+                    width: invZoom(1),
+                    height: invZoom(ROTATE_HANDLE_OFFSET),
+                    backgroundColor: SELECTION_COLOR,
+                    transformOrigin: "50% 0%",
+                    transform: `translate(-50%, 0) rotate(${rotation + 180}deg)`,
+                    opacity: 0.65,
+                  }}
+                />
+                <div
+                  data-canvas-handle="rotate"
+                  data-canvas-handle-frame={singleLayer.frameId}
+                  data-canvas-handle-layer={singleLayer.layerId}
+                  aria-hidden
+                  className="pointer-events-auto absolute cursor-grab rounded-full"
+                  style={{
+                    left: stemOrigin.x,
+                    top: stemOrigin.y,
+                    width: invZoom(HANDLE_SIZE),
+                    height: invZoom(HANDLE_SIZE),
+                    transform: `translate(-50%, -50%) rotate(${rotation}deg) translateY(${invZoom(-ROTATE_HANDLE_OFFSET)})`,
+                    ...handleStyle(),
+                  }}
+                />
+              </>
             );
           })()
         : null}
@@ -597,12 +633,12 @@ export function CanvasOverlay({
               style={{
                 left: spacing.x,
                 top: spacing.y,
-                width: 9 / safeZoom,
-                height: 9 / safeZoom,
+                width: invZoom(9),
+                height: invZoom(9),
                 transform: "translate(-50%, -50%)",
-                backgroundColor: "#fff",
+                backgroundColor: "var(--color-accent-foreground)",
                 borderColor: SELECTION_COLOR,
-                borderWidth: 1 / safeZoom,
+                borderWidth: invZoom(1.25),
               }}
             />
           ))
@@ -617,7 +653,7 @@ export function CanvasOverlay({
             top: parentLayerRect.rect.y,
             width: parentLayerRect.rect.width,
             height: parentLayerRect.rect.height,
-            outline: `${2 / safeZoom}px solid ${HOVER_COLOR}`,
+            outline: `${invZoom(1.5)} solid ${HOVER_COLOR}`,
             outlineOffset: 0,
           }}
         />
@@ -633,7 +669,7 @@ export function CanvasOverlay({
                 ? {
                     left: line.x,
                     top: line.from,
-                    width: 1 / safeZoom,
+                    width: invZoom(1),
                     height: Math.max(0, line.to - line.from),
                     backgroundColor: MEASURE_COLOR,
                   }
@@ -641,21 +677,24 @@ export function CanvasOverlay({
                     left: line.from,
                     top: line.y,
                     width: Math.max(0, line.to - line.from),
-                    height: 1 / safeZoom,
+                    height: invZoom(1),
                     backgroundColor: MEASURE_COLOR,
                   }
             }
           />
           <div
             data-canvas-measure-chip
-            className="pointer-events-none absolute whitespace-nowrap rounded-[2px] font-medium tabular-nums text-white"
+            className="pointer-events-none absolute whitespace-nowrap font-medium tabular-nums text-background-base"
             style={{
               left: line.axis === "y" ? line.x : (line.from + line.to) / 2,
               top: line.axis === "y" ? (line.from + line.to) / 2 : line.y,
               transform:
-                line.axis === "y" ? "translate(5px, -50%)" : "translate(-50%, 4px)",
-              padding: `${1 / safeZoom}px ${3 / safeZoom}px`,
-              fontSize: 10 / safeZoom,
+                line.axis === "y"
+                  ? `translate(${invZoom(6)}, -50%)`
+                  : `translate(-50%, ${invZoom(5)})`,
+              padding: `${invZoom(1)} ${invZoom(4)}`,
+              borderRadius: invZoom(3),
+              fontSize: invZoom(10),
               lineHeight: 1.3,
               backgroundColor: MEASURE_COLOR,
             }}
@@ -668,13 +707,14 @@ export function CanvasOverlay({
       {badgeRect && !selectedFrame?.locked ? (
         <div
           data-canvas-size-badge
-          className="pointer-events-none absolute whitespace-nowrap rounded-[3px] font-medium text-white"
+          className="pointer-events-none absolute whitespace-nowrap font-medium tabular-nums text-accent-foreground"
           style={{
             left: badgeRect.x,
-            top: badgeRect.y + badgeRect.height + 6 / safeZoom,
-            padding: `${1 / safeZoom}px ${5 / safeZoom}px`,
-            fontSize: BADGE_FONT_SIZE / safeZoom,
-            lineHeight: 1.4,
+            top: `calc(${badgeRect.y + badgeRect.height}px + ${invZoom(6)})`,
+            padding: `${invZoom(2)} ${invZoom(6)}`,
+            borderRadius: invZoom(4),
+            fontSize: invZoom(BADGE_FONT_SIZE),
+            lineHeight: 1.35,
             backgroundColor: SELECTION_COLOR,
           }}
         >

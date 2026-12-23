@@ -1428,11 +1428,34 @@ pub fn run_text(mut request: Request, cancel: Arc<AtomicBool>) -> Result<String,
 
 pub(crate) fn catalog_for(kind: Kind, account: crate::accounts::Profile) -> Result<Value, String> {
     let binary = resolve(kind).ok_or_else(|| kind.unavailable_hint())?;
-    let cwd = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
-    run_process(
+    let ephemeral_probe_dir = (kind == Kind::Alysis)
+        .then(|| {
+            // EXTERNAL(Alysis Code): `session/new` refuses `$HOME` and large plain folders as
+            // broad workspaces, so model probing runs inside an isolated empty scratch folder.
+            let dir = std::env::temp_dir()
+                .join(format!("vibegrid-alysis-probe-{}", rand::random::<u128>()));
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(&dir)
+                    .map_err(|e| e.to_string())?;
+            }
+            #[cfg(not(unix))]
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            Ok::<PathBuf, String>(dir)
+        })
+        .transpose()?;
+    let cwd = match &ephemeral_probe_dir {
+        Some(dir) => dir.clone(),
+        None => std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?),
+    };
+    let result = run_process(
         Request {
             kind,
             binary,
@@ -1450,8 +1473,11 @@ pub(crate) fn catalog_for(kind: Kind, account: crate::accounts::Profile) -> Resu
         None,
         true,
         |_| Ok(()),
-    )?
-    .ok_or_else(|| format!("{} returned no model catalog", kind.label()))
+    );
+    if let Some(dir) = ephemeral_probe_dir {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    result?.ok_or_else(|| format!("{} returned no model catalog", kind.label()))
 }
 
 fn run_process(

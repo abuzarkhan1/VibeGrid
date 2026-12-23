@@ -63,11 +63,15 @@ async function titleCenter(page: Page) {
   return box;
 }
 
+async function clickCard(page: Page) {
+  const frame = await page.locator('[data-canvas-frame-view="frame-1"]').boundingBox();
+  if (!frame) throw new Error("missing frame");
+  await page.mouse.click(frame.x + 170, frame.y + 95);
+}
+
 async function placeCommentAtCard(page: Page) {
   await page.locator('[data-canvas-tool="comment"]').click();
-  const viewport = await page.locator("[data-canvas-viewport]").boundingBox();
-  if (!viewport) throw new Error("missing viewport");
-  await page.mouse.click(viewport.x + 210, viewport.y + 135);
+  await clickCard(page);
   await expect(page.locator("[data-canvas-comments-panel]")).toBeVisible();
 }
 
@@ -83,9 +87,7 @@ test("creates, replies, edits, resolves and reopens a thread from the panel", as
     "true",
   );
 
-  const viewport = await page.locator("[data-canvas-viewport]").boundingBox();
-  if (!viewport) throw new Error("missing viewport");
-  await page.mouse.click(viewport.x + 210, viewport.y + 135);
+  await clickCard(page);
   await expect(page.locator("[data-canvas-comments-panel]")).toBeVisible();
   await expect(page.locator('[data-canvas-tool="select"]')).toHaveAttribute(
     "aria-pressed",

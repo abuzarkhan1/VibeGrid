@@ -153,11 +153,77 @@ describe("installPendingUpdate", () => {
     expect(mocks.relaunch).not.toHaveBeenCalled();
   });
 
+  it("retries a deferred or failed restart without downloading the package again", async () => {
+    const updater = await updaterWithPendingUpdate();
+    mocks.downloadAndInstall.mockResolvedValue(true);
+    await updater.installPendingUpdate();
+    const emit = mocks.listen.mock.calls.at(-1)?.[1];
+    const base = { currentVersion: "0.1.22", version: "0.1.23", phase: "ready" };
+    emit({ payload: { ...base, revision: 1 } });
+    expect(updater.getUpdaterSnapshot()).toMatchObject({ phase: "available", restartRequired: true });
+    await updater.installPendingUpdate();
+    emit({ payload: { ...base, revision: 2, error: "Workspace save failed" } });
+    expect(updater.getUpdaterSnapshot()).toMatchObject({
+      phase: "error", restartRequired: true, error: "Workspace save failed",
+    });
+    await updater.installPendingUpdate();
+    expect(mocks.downloadAndInstall).toHaveBeenCalledOnce();
+    expect(mocks.relaunch).toHaveBeenCalledTimes(3);
+  });
+
   it("does not record when no update is pending", async () => {
     const updater = await import("./updater");
 
     expect((await updater.installPendingUpdate()).phase).toBe("idle");
     expect(mocks.remember).not.toHaveBeenCalled();
     expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it("re-checks periodically when the app stays open across a release", async () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, Set<() => void>>();
+    const intervals: Array<() => void> = [];
+    vi.stubGlobal("window", {
+      setInterval: (fn: () => void) => {
+        intervals.push(fn);
+        return 1;
+      },
+      addEventListener: (event: string, fn: () => void) => {
+        const set = listeners.get(event) ?? new Set();
+        set.add(fn);
+        listeners.set(event, set);
+      },
+    });
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      addEventListener: () => {},
+    });
+    mocks.check
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ version: "0.1.24" });
+
+    try {
+      const updater = await import("./updater");
+      updater.initializeUpdater();
+      await vi.waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(1));
+      expect(updater.getUpdaterSnapshot().phase).toBe("current");
+
+      vi.advanceTimersByTime(updater.FOCUS_CHECK_COOLDOWN_MS + 1000);
+      for (const fn of listeners.get("focus") ?? []) fn();
+      await vi.waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(2));
+      expect(updater.getUpdaterSnapshot().phase).toBe("current");
+
+      vi.advanceTimersByTime(updater.BACKGROUND_CHECK_INTERVAL_MS);
+      for (const fn of intervals) fn();
+      await vi.waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(3));
+      expect(updater.getUpdaterSnapshot()).toMatchObject({
+        phase: "available",
+        availableVersion: "0.1.24",
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

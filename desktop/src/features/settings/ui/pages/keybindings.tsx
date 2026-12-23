@@ -174,10 +174,13 @@ export function KeybindingsPage() {
     );
 
   return (
-    <section aria-label="Keyboard shortcuts" className="space-y-4">
-      <div className="flex justify-end">
-        <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-content/10 bg-content/[0.03] px-3 text-content-muted focus-within:border-content/30 sm:w-64">
-          <Search className="size-4 shrink-0" strokeWidth={1.75} />
+    <section aria-label="Keyboard shortcuts" className="space-y-4 pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-ui-sm text-content-muted">
+          Click a shortcut to rebind it, or reset back to defaults.
+        </p>
+        <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-stroke bg-content/[0.03] px-3 text-content-muted focus-within:border-content/30 @min-[640px]/settings:w-64">
+          <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -185,69 +188,71 @@ export function KeybindingsPage() {
             aria-label="Filter keybindings"
             spellCheck={false}
             autoComplete="off"
-            className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
+            className="min-w-0 flex-1 bg-transparent text-ui-sm text-content outline-none placeholder:text-content-muted"
           />
         </label>
       </div>
       {rows.length === 0 && canvasGroups.length === 0 ? (
-        <p className="py-8 text-center text-[12px] text-content-muted">
+        <p className="py-8 text-center text-ui-sm text-content-muted">
           No matching shortcuts
         </p>
       ) : (
         <>
           {rows.length > 0 ? (
-            <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-content/10 bg-content/[0.025] @min-[520px]/settings:grid-cols-2 @min-[880px]/settings:grid-cols-4">
-              {rows.map((row) => {
-                const override = overrides[row.command];
-                const disabled = override?.disabled === true;
-                return (
-                  <div
-                    key={row.command}
-                    className="flex min-w-0 flex-col gap-3 border-b border-r border-content/8 p-4 transition-colors hover:bg-content/[0.04]"
-                  >
-                    <div className="flex min-w-0 items-start justify-between gap-2">
-                      <span
-                        className={`min-w-0 text-[12px] font-medium ${disabled ? "text-content-muted" : "text-content/90"}`}
-                        title={
-                          row.command === "App: Toggle Mono"
+            <div className="settings-surface overflow-hidden rounded-xl border border-stroke bg-content/[0.025]">
+              <div className="-mr-px -mb-px grid grid-cols-1 @min-[520px]/settings:grid-cols-2 @min-[780px]/settings:grid-cols-3">
+                {rows.map((row) => {
+                  const override = overrides[row.command];
+                  const disabled = override?.disabled === true;
+                  return (
+                    <div
+                      key={row.command}
+                      className="flex min-w-0 flex-col gap-2.5 border-r border-b border-stroke p-4 transition-colors hover:bg-content/[0.04]"
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`min-w-0 flex-[1_1_7rem] text-ui font-medium ${disabled ? "text-content-muted" : "text-content"}`}
+                          title={
+                            row.command === "App: Toggle Mono"
+                              ? "App: Toggle Vibe"
+                              : row.command
+                          }
+                        >
+                          {row.command === "App: Toggle Mono"
                             ? "App: Toggle Vibe"
-                            : row.command
+                            : row.command}
+                        </span>
+                        {row.fixed ? (
+                          <span className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-stroke bg-content/5 px-1.5 font-mono text-ui-xs text-content-muted">
+                            {row.keys}
+                          </span>
+                        ) : row.command === "App: Quick Composer" ? (
+                          <QuickComposerShortcutEditor />
+                        ) : (
+                          <KeybindingShortcutEditor
+                            command={row.command}
+                            display={disabled ? null : row.keys}
+                            modified={Boolean(override)}
+                            onSave={save}
+                          />
+                        )}
+                      </div>
+                      <div
+                        className="-mt-1 truncate text-ui-xs text-content-muted"
+                        title={
+                          row.when === "Project with a mono"
+                            ? "Project with a Vibe"
+                            : row.when
                         }
                       >
-                        {row.command === "App: Toggle Mono"
-                          ? "App: Toggle Vibe"
-                          : row.command}
-                      </span>
-                      {row.fixed ? (
-                        <span className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-content/10 bg-content/5 px-1.5 font-mono text-[11px] text-content/60">
-                          {row.keys}
-                        </span>
-                      ) : row.command === "App: Quick Composer" ? (
-                        <QuickComposerShortcutEditor />
-                      ) : (
-                        <KeybindingShortcutEditor
-                          command={row.command}
-                          display={disabled ? null : row.keys}
-                          modified={Boolean(override)}
-                          onSave={save}
-                        />
-                      )}
-                    </div>
-                    <div
-                      className="-mt-2 truncate text-[11px] text-content-muted"
-                      title={
-                        row.when === "Project with a mono"
+                        {row.when === "Project with a mono"
                           ? "Project with a Vibe"
-                          : row.when
-                      }
-                    >
-                      {row.when === "Project with a mono"
-                        ? "Project with a Vibe"
-                        : row.when}
+                          : row.when}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           ) : null}
           {canvasGroups.length > 0 ? (

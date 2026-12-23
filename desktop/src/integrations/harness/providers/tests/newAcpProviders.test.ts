@@ -2,19 +2,21 @@ import { describe, expect, it } from "vitest";
 import * as kimi from "../kimi/kimiProtocol";
 import * as commandcode from "../commandcode/commandcodeProtocol";
 import * as minimax from "../minimax/minimaxProtocol";
+import * as alysis from "../alysis/alysisProtocol";
 
 const providers = [
-  { id: "kimi", protocol: kimi, mode: kimi.kimiModeId },
-  { id: "commandcode", protocol: commandcode, mode: commandcode.commandcodeModeId },
-  { id: "minimax", protocol: minimax, mode: minimax.minimaxModeId },
+  { id: "kimi", protocol: kimi, mode: kimi.kimiModeId, planMode: "plan" },
+  { id: "commandcode", protocol: commandcode, mode: commandcode.commandcodeModeId, planMode: "plan" },
+  { id: "minimax", protocol: minimax, mode: minimax.minimaxModeId, planMode: "plan" },
+  { id: "alysis", protocol: alysis, mode: alysis.alysisModeId, planMode: "read_only" },
 ] as const;
 
-describe.each(providers)("$id ACP integration", ({ id, protocol, mode }) => {
+describe.each(providers)("$id ACP integration", ({ id, protocol, mode, planMode }) => {
   it("defaults to supervised mode and only chooses advertised modes", () => {
     expect(mode("supervised", false, ["default", "bypass"])).toBe("default");
     expect(mode("auto-accept-edits", false, ["default", "auto-accept"])).toBe("default");
     expect(mode("auto-accept-edits", false, ["default"])).toBe("default");
-    expect(mode("supervised", true, ["default", "plan"])).toBe("plan");
+    expect(mode("supervised", true, ["default", planMode])).toBe(planMode);
   });
 
   it("does not auto-approve supervised actions and respects opaque option IDs", () => {

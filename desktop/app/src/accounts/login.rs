@@ -30,6 +30,8 @@ pub fn arguments(kind: Kind, action: AuthAction) -> Option<&'static [&'static st
         (Kind::OpenCode, AuthAction::SignOut) => Some(&["auth", "logout"]),
         (Kind::Minimax, AuthAction::SignIn) => Some(&["login"]),
         (Kind::Minimax, AuthAction::SignOut) => Some(&["logout"]),
+        (Kind::Alysis, AuthAction::SignIn) => Some(&["login"]),
+        (Kind::Alysis, AuthAction::SignOut) => Some(&["logout"]),
         (Kind::Fx, AuthAction::SignIn) => Some(&["login", "vercel"]),
         // EXTERNAL(Kimi Code): Kimi Code only supports interactive TUI sign-in via /login and
         // exposes no non-interactive CLI authentication command.
@@ -205,6 +207,14 @@ mod tests {
         );
         assert_eq!(
             arguments(Kind::Minimax, AuthAction::SignOut),
+            Some(["logout"].as_slice())
+        );
+        assert_eq!(
+            arguments(Kind::Alysis, AuthAction::SignIn),
+            Some(["login"].as_slice())
+        );
+        assert_eq!(
+            arguments(Kind::Alysis, AuthAction::SignOut),
             Some(["logout"].as_slice())
         );
         assert!(arguments(Kind::Kimi, AuthAction::SignIn).is_none());

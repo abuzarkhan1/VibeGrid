@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { prefersReducedMotion } from "../../../shared/lib/motion";
 import { canvasAssetUrl } from "../model/canvasApi";
 import type { DesignFrame } from "../model/types";
 import { createCanvasRenderer, type CanvasRenderer } from "./editor/canvasRenderer";
@@ -9,6 +10,7 @@ interface CanvasFramePreviewProps {
   fitHeight?: number;
   natural?: boolean;
   className?: string;
+  activeLayer?: string;
 }
 
 export function CanvasFramePreview({
@@ -17,6 +19,7 @@ export function CanvasFramePreview({
   fitHeight,
   natural = false,
   className,
+  activeLayer,
 }: CanvasFramePreviewProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -59,6 +62,28 @@ export function CanvasFramePreview({
     rendererRef.current?.render(frame);
   }, [frame]);
 
+  const marker = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const icon = marker.current;
+    const wrap = wrapRef.current;
+    if (!activeLayer || !icon || !wrap) return;
+    const step = requestAnimationFrame(() => {
+      const layer = rendererRef.current?.elementForLayer(activeLayer);
+      const rect = layer?.getBoundingClientRect();
+      if (!rect?.width || !rect.height) {
+        icon.style.opacity = "0";
+        return;
+      }
+      const origin = wrap.getBoundingClientRect();
+      const x = Math.min(origin.width - 16, Math.max(0, rect.right - origin.left - 4));
+      const y = Math.min(origin.height - 16, Math.max(0, rect.bottom - origin.top - 4));
+      icon.style.transition = prefersReducedMotion() ? "none" : "transform 145ms ease-out";
+      icon.style.transform = `translate(${x}px, ${y}px)`;
+      icon.style.opacity = "1";
+    });
+    return () => cancelAnimationFrame(step);
+  }, [activeLayer, frame, width]);
+
   const naturalWidth = Math.max(1, frame.width);
   const naturalHeight = Math.max(1, frame.height);
   const measured = !natural && width > 0;
@@ -98,6 +123,13 @@ export function CanvasFramePreview({
           }}
         />
       </div>
+      {activeLayer && (
+        <svg ref={marker} aria-hidden="true" viewBox="0 0 18 18"
+          className="pointer-events-none absolute left-0 top-0 size-4 opacity-0 drop-shadow"
+          fill="var(--canvas-agent, var(--canvas-accent))">
+          <path d="M1 1L16 8L9 10L6 17Z" stroke="white" strokeLinejoin="round" />
+        </svg>
+      )}
     </div>
   );
 }

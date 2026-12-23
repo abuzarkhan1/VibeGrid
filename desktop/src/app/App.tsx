@@ -1,9 +1,13 @@
+import { ThemeHost } from "../features/themes/ThemeLibrary";
 import { RemoteNotice } from "../features/remote-notice/RemoteNotice";
 import { LiquidGlassWallpaper } from "./shell/LiquidGlassWallpaper";
 import { PersistenceStatus } from "../shared/ui/PersistenceStatus";
 import { SessionStateContext } from "../features/sessions/model/sessionStateStore";
 import { FleetLaunchCover } from "../features/fleet/ui/FleetLaunchCover";
-import { OrchestrationActions, OrchestrationWorkers } from "../features/orchestration/ui/OrchestrationActions";
+import {
+  OrchestrationActions,
+  OrchestrationWorkers,
+} from "../features/orchestration/ui/OrchestrationActions";
 import { message } from "@tauri-apps/plugin-dialog";
 import { Suspense } from "react";
 import { AppUpdateDialog } from "./shell/AppUpdateDialog";
@@ -30,7 +34,14 @@ import { IS_MAC } from "../platform/tauri/platform";
 import { appsnapOpenPermissionSettings } from "../platform/tauri/appsnap";
 import { AppSnapWindowPicker } from "../features/appsnap/ui/WindowPicker";
 import { AppSnapPermissionDialog } from "../features/appsnap/ui/PermissionDialog";
-import { applyUiScale, loadUiScale, saveUiScale, UI_SCALE_DEFAULT, zoomInUiScale, zoomOutUiScale } from "../features/settings/model/uiScale";
+import {
+  applyUiScale,
+  loadUiScale,
+  saveUiScale,
+  UI_SCALE_DEFAULT,
+  zoomInUiScale,
+  zoomOutUiScale,
+} from "../features/settings/model/uiScale";
 import type { WindowTransferPayload } from "./model/windowTransfer";
 import { registerBuiltinHarnesses } from "../integrations/harness";
 import { sameProjectPath } from "../features/projects/model/recents";
@@ -57,7 +68,20 @@ import { useWorkspaceAutomation } from "./hooks/useWorkspaceAutomation";
 import { useWorkspaceLifecycle } from "./hooks/useWorkspaceLifecycle";
 import { useWorkspaceActions } from "./hooks/useWorkspaceActions";
 import { useWorkspaceChrome } from "./hooks/useWorkspaceChrome";
-import { SearchView, SettingsView, InboxView, LinkedWorkItemPanel, NotesView, CanvasView, CanvasRuntime, AutomationsView, AgentsView, TasksView, BoardView, UsageView } from "./workspaceSurfaces";
+import {
+  SearchView,
+  SettingsView,
+  InboxView,
+  LinkedWorkItemPanel,
+  NotesView,
+  CanvasView,
+  CanvasRuntime,
+  AutomationsView,
+  AgentsView,
+  TasksView,
+  BoardView,
+  UsageView,
+} from "./workspaceSurfaces";
 import type { WorkspacePropsInput } from "./model/workspaceTypes";
 
 registerBuiltinHarnesses();
@@ -361,6 +385,7 @@ function Workspace({
                     }
                   >
                     <div
+                      data-workspace-home
                       className={
                         sessionSidebarMaximized ||
                         hubsViewOpen ||
@@ -965,10 +990,16 @@ function Workspace({
                     ) : null}
                     {settingsOpen ? (
                       <SettingsView
-                        saveStatus={persistence.status === "saved" ? null : (
-                          <PersistenceStatus inline status={persistence.status} pending={persistence.pending}
-                            onRetry={() => persistenceQueue.retry()} />
-                        )}
+                        saveStatus={
+                          persistence.status === "saved" ? null : (
+                            <PersistenceStatus
+                              inline
+                              status={persistence.status}
+                              pending={persistence.pending}
+                              onRetry={() => persistenceQueue.retry()}
+                            />
+                          )
+                        }
                         section={settingsSection}
                         anchor={settingsAnchor}
                         notificationProjectPath={notificationProjectPath}
@@ -1007,7 +1038,9 @@ function Workspace({
                     ) : null}
                   </div>
                   <div
-                    data-panel-host={sessionSidebarMaximized ? "maximized" : "docked"}
+                    data-panel-host={
+                      sessionSidebarMaximized ? "maximized" : "docked"
+                    }
                     ref={setSessionPanelHost}
                     className={
                       sessionSidebarMaximized
@@ -1094,11 +1127,13 @@ function Workspace({
               onFocusSession={onOpenApprovalSession}
               onApproval={onApproval}
             />
-            {!settingsOpen && <PersistenceStatus
-              status={persistence.status}
-              pending={persistence.pending}
-              onRetry={() => persistenceQueue.retry()}
-            />}
+            {!settingsOpen && (
+              <PersistenceStatus
+                status={persistence.status}
+                pending={persistence.pending}
+                onRetry={() => persistenceQueue.retry()}
+              />
+            )}
             <ReminderNotices
               reminders={sessionReminders.due}
               error={sessionReminders.error}
@@ -1137,6 +1172,7 @@ function Workspace({
                 onClose={() => setFeedbackContext(null)}
               />
             ) : null}
+            <ThemeHost />
             <AppUpdateDialog />
             {quitDialogRequest ? (
               <QuitChatsDialog request={quitDialogRequest} />

@@ -8,6 +8,7 @@ import {
   computerUseStatus,
   type ComputerUseStatus,
 } from "../../../platform/tauri/computerUse";
+import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import {
   appsnapOpenPermissionSettings,
   appsnapRequestScreenRecording,
@@ -23,14 +24,9 @@ function ControlButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="rounded-md border border-content/10 px-2 py-1 text-content/70 hover:bg-content/10 hover:text-content"
-    >
+    <SecondaryButton aria-label={label} onClick={onClick}>
       {text}
-    </button>
+    </SecondaryButton>
   );
 }
 
@@ -159,7 +155,7 @@ export function ComputerUseSettings() {
     <div
       id="setting-computer-use"
       data-setting-id="computer-use"
-      className="settings-row flex items-start gap-6 border-b border-content/5 px-4 py-3.5"
+      className="settings-row flex items-center gap-5 border-b border-stroke px-3 py-3.5 transition-colors last:border-b-0"
     >
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-content">Computer Use</div>
@@ -167,14 +163,14 @@ export function ComputerUseSettings() {
           {stateLabel}
         </div>
         {status?.supported ? (
-          <div className="mt-1 text-[12px] text-content-muted">
+          <div className="mt-1 text-[12px] leading-relaxed text-content-muted">
             {status.killShortcutRegistered
               ? `Press ${KILL_SHORTCUT} from any app to stop computer control, or use the kill switch here.`
               : "Global shortcut unavailable. Use the kill switch here."}
           </div>
         ) : null}
         {(status?.authorization.grants.length ?? 0) > 0 ? (
-          <div className="mt-2 text-[12px] text-content-muted">
+          <div className="mt-2 text-[12px] leading-relaxed text-content-muted">
             A chat agent holds these approvals. Revoking one ends its next action, and the kill
             switch ends every one of them now.
           </div>
@@ -196,12 +192,12 @@ export function ComputerUseSettings() {
           </div>
         ))}
         {error ? (
-          <div role="alert" className="mt-1 text-[12px] text-content-muted">
+          <div role="alert" className="mt-1 text-[12px] text-state-danger">
             {error}
           </div>
         ) : null}
       </div>
-      <div className="settings-row-control flex shrink-0 flex-wrap items-center justify-end gap-2">
+      <div className="settings-row-control flex min-w-0 max-w-[60%] shrink-0 flex-wrap items-center justify-end gap-2">
         {status?.supported && !status.permissionGranted ? (
           <>
             <ControlButton

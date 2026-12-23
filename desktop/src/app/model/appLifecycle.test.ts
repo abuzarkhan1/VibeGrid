@@ -6,6 +6,7 @@ import { killAllChildren } from "../../integrations/harness/core/child";
 import { newSession } from "../../features/sessions/model/session";
 import { newTab } from "../../features/workspace/model/layout";
 import {
+  abortQuit,
   answerQuitConfirmation,
   askQuitConfirmation,
   closeBusyWindow,
@@ -357,6 +358,15 @@ describe("coordinated quit", () => {
       inFlight: 0,
       chats: [],
     });
+  });
+
+  it("releases a stale confirmation when the native quit is aborted", async () => {
+    await askQuitConfirmation(10, 1, ["First chat"]);
+    abortQuit();
+    expect(peekQuitDialogRequest()).toBeNull();
+    await askQuitConfirmation(11, 1, ["Second chat"]);
+    expect(peekQuitDialogRequest()?.id).toBe(11);
+    await answerQuitConfirmation(11, false);
   });
 
   it("passes a declined dialog back as a refusal", async () => {

@@ -1,8 +1,18 @@
+import { editInstruction } from "../../model/canvasMentions";
 import { useState, type KeyboardEvent } from "react";
-import { Chatting, CornerDownRight, Sparkles } from "../../../../shared/ui/icons";
+import {
+  Chatting,
+  CornerDownRight,
+  Sparkles,
+} from "../../../../shared/ui/icons";
 import { formatRelativeCompact } from "../../../../shared/lib/relativeTime";
 import type { CanvasPage, CanvasWork } from "../../model/types";
-import { findFrame, findLayer, layerLabel, type CanvasSelection } from "../../model/canvasSelection";
+import {
+  findFrame,
+  findLayer,
+  layerLabel,
+  type CanvasSelection,
+} from "../../model/canvasSelection";
 
 export function CanvasChatPanel({
   work,
@@ -24,7 +34,9 @@ export function CanvasChatPanel({
     frame && selection.layerIds.length > 0
       ? selection.layerIds
           .map((layerId) => findLayer(frame.layers, layerId))
-          .filter((layer): layer is NonNullable<typeof layer> => layer !== undefined)
+          .filter(
+            (layer): layer is NonNullable<typeof layer> => layer !== undefined,
+          )
       : [];
   const contextLabel = !frame
     ? null
@@ -36,7 +48,19 @@ export function CanvasChatPanel({
     const text = draft.trim();
     if (!text || readOnly) return;
     setDraft("");
-    onSend(text);
+    onSend(
+      frame && layers.length && !/(?:^|\s)@canvas[: ]/i.test(text)
+        ? [
+            text,
+            "Canvas " + work.id + " / page " + page.id,
+            "For a change request only: " +
+              editInstruction(
+                frame,
+                layers.map((l) => l.id),
+              ),
+          ].join("\n")
+        : text,
+    );
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -49,7 +73,7 @@ export function CanvasChatPanel({
     <div
       data-canvas-chat-panel
       aria-label="Chat"
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface text-content"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-transparent text-content"
     >
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         <div className="mb-3 flex items-center gap-2 text-[11px] text-content-muted">
@@ -60,7 +84,9 @@ export function CanvasChatPanel({
         {chats.length > 0 ? (
           <ul className="flex flex-col gap-1" aria-label="Canvas chats">
             {chats.map((chat) => {
-              const chatPage = work.pages.find((entry) => entry.id === chat.pageId);
+              const chatPage = work.pages.find(
+                (entry) => entry.id === chat.pageId,
+              );
               return (
                 <li
                   key={`${chat.threadId}:${chat.pageId}`}
@@ -89,10 +115,17 @@ export function CanvasChatPanel({
             })}
           </ul>
         ) : (
-          <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-stroke px-4 py-8 text-center">
-            <Sparkles className="size-5 text-content-muted" strokeWidth={1.5} />
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-stroke bg-content/[0.02] px-4 py-7 text-center">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-content-muted">
+              <span
+                aria-hidden
+                className="size-1.5 rounded-full bg-[var(--canvas-accent)]"
+              />
+              <span>Agent Studio</span>
+            </div>
+            <Sparkles className="size-4 text-content-muted" strokeWidth={1.6} />
             <p className="text-[12px] font-medium">Design with the agent</p>
-            <p className="max-w-[220px] text-[11px] text-content-muted">
+            <p className="max-w-[220px] text-[11px] leading-relaxed text-content-muted">
               Ask for screens, edits or reviews. Chats started from this canvas
               stay linked to the work.
             </p>
@@ -108,7 +141,7 @@ export function CanvasChatPanel({
       ) : null}
 
       <div className="shrink-0 border-t border-stroke p-2.5">
-        <div className="flex items-end gap-2 rounded-lg border border-stroke bg-content/[.02] p-1.5 focus-within:border-accent">
+        <div className="flex items-end gap-2 rounded-xl border border-stroke bg-surface p-1.5 transition-colors focus-within:border-[color:var(--canvas-accent)]">
           <textarea
             data-canvas-chat-input
             value={draft}
@@ -118,7 +151,11 @@ export function CanvasChatPanel({
             onKeyDown={onKeyDown}
             aria-label="Message the agent"
             placeholder={
-              readOnly ? "Archived canvases are read-only" : "Ask the agent about this canvas…"
+              readOnly
+                ? "Archived canvases are read-only"
+                : layers.length
+                  ? "Describe a change to the selection…"
+                  : "Ask the agent about this canvas…"
             }
             className="max-h-32 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-1 text-[12px] text-content outline-none placeholder:text-content-muted disabled:cursor-default"
           />

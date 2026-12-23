@@ -471,8 +471,8 @@ export function CanvasCommentsPanel({
       title={workTitle ? `Comments — ${workTitle}` : "Comments"}
       className={
         embedded
-          ? "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface text-content"
-          : "absolute bottom-2 right-2 top-2 z-20 flex w-72 flex-col overflow-hidden rounded-xl border border-stroke bg-surface text-content shadow-raised"
+          ? "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent text-content"
+          : "absolute bottom-2.5 right-2.5 top-2.5 z-20 flex w-72 flex-col overflow-hidden rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] text-content shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
       }
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2">
@@ -576,7 +576,7 @@ export function CanvasCommentsPanel({
               data-comment-filter-menu
               role="menu"
               aria-label="Sort and filter"
-              className="absolute right-2 top-11 z-30 w-52 rounded-xl border border-stroke bg-surface p-1 shadow-raised"
+              className="absolute right-2 top-11 z-30 w-52 rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] p-1.5 shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
             >
               <FilterGroup label="Sort">
                 <FilterRadio
@@ -743,7 +743,7 @@ function ThreadRow({
               ? "bg-content-muted/45 text-white"
               : agentAuthor
                 ? "border border-stroke bg-surface text-content-muted"
-                : "bg-accent text-white"
+                : "bg-accent text-accent-foreground"
           }`}
         >
           {resolved ? (

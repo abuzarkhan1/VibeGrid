@@ -9,7 +9,11 @@ import {
   ACCENT_COLOR_DEFAULT,
   CHAT_BACKGROUND_OPACITY_DEFAULT,
   CHAT_BACKGROUND_SCOPE_DEFAULT,
+  applyChatBackgroundOpacity,
   loadChatBackgroundOpacity,
+  loadChatBackgroundEmptyOpacity,
+  loadChatBackgroundSessionOpacity,
+  saveChatBackgroundEmptyOpacity,
   loadAccentColor,
   loadChatBackgroundPath,
   loadChatBackgroundScope,
@@ -139,8 +143,8 @@ describe("sidebar tab order", () => {
     expect(loadSidebarTabOrder()).toEqual([...order, "background"]);
   });
 
-  it("starts with review and browser available", () => {
-    expect(loadSidebarTabOrder()).toEqual(["review", "browser"]);
+  it("starts with the new tab launcher", () => {
+    expect(loadSidebarTabOrder()).toEqual([]);
   });
 });
 
@@ -315,12 +319,22 @@ describe("chat background setting", () => {
     expect(loadChatBackgroundPath()).toBeNull();
   });
 
+  it("shows Home artwork at full opacity without changing chat visibility", () => {
+    expect(loadChatBackgroundEmptyOpacity()).toBe(1);
+    expect(loadChatBackgroundSessionOpacity()).toBe(0.24);
+    saveChatBackgroundEmptyOpacity(0.88);
+    expect(loadChatBackgroundEmptyOpacity()).toBe(0.88);
+    expect(loadChatBackgroundSessionOpacity()).toBe(0.24);
+  });
+
   it("defaults and clamps background visibility", () => {
     expect(loadChatBackgroundOpacity()).toBe(CHAT_BACKGROUND_OPACITY_DEFAULT);
     saveChatBackgroundOpacity(1);
     expect(loadChatBackgroundOpacity()).toBe(0.65);
+    expect(applyChatBackgroundOpacity(1)).toBe(0.65);
     saveChatBackgroundOpacity(0);
     expect(loadChatBackgroundOpacity()).toBe(0.05);
+    expect(applyChatBackgroundOpacity(0)).toBe(0.05);
   });
 
   it("persists where the background is shown", () => {
@@ -423,9 +437,9 @@ describe("theme preference setting", () => {
     Reflect.deleteProperty(globalThis, "window");
   });
 
-  it("defaults to dark", () => {
-    expect(THEME_PREFERENCE_DEFAULT).toBe("dark");
-    expect(loadThemePreference()).toBe("dark");
+  it("defaults to glass", () => {
+    expect(THEME_PREFERENCE_DEFAULT).toBe("glass");
+    expect(loadThemePreference()).toBe("glass");
   });
 
   it("persists each preference", () => {

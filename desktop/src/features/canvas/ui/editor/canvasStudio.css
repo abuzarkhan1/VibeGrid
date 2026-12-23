@@ -1,0 +1,143 @@
+.canvas-studio {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  font-size: 13px;
+  height: min(565px, 70vh);
+  min-height: 0;
+  color: var(--color-content);
+  --line: color-mix(in srgb, currentColor 12%, transparent);
+  --wash: color-mix(in srgb, currentColor 7%, transparent);
+}
+.canvas-studio nav {
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  gap: 3px;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.canvas-studio section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  overflow: auto;
+  min-width: 0;
+}
+.canvas-studio section > * {
+  flex-shrink: 0;
+}
+.canvas-studio :is(button, input, select, textarea) {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 7px 10px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  transition: background-color 0.15s;
+}
+.canvas-studio select {
+  max-width: min(235px, 100%);
+  text-overflow: ellipsis;
+}
+.canvas-studio :is(input, select, textarea) {
+  background: var(--wash);
+}
+.canvas-studio button {
+  text-align: left;
+  cursor: pointer;
+}
+.canvas-studio button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.canvas-studio :is(nav button, .item) {
+  border-color: transparent;
+  white-space: nowrap;
+}
+.canvas-studio :is(button:not(:disabled):hover, button[aria-pressed="true"]) {
+  background: var(--wash);
+}
+.canvas-studio button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-weight: 550;
+}
+.canvas-studio .item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: normal;
+}
+.canvas-studio h3 {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.canvas-studio :is(small, p) {
+  font-size: 12px;
+  color: var(--color-content-muted);
+}
+.canvas-studio small {
+  max-width: 48%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.canvas-studio p[role="alert"] {
+  color: var(--color-state-danger);
+}
+.canvas-studio :is(button.primary, button.primary:hover) {
+  background: var(--color-content);
+  color: var(--color-background-base, var(--color-surface));
+  font-weight: 550;
+}
+.canvas-studio .studio-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: 16px;
+}
+.canvas-studio .studio-columns > * {
+  min-width: 0;
+}
+@media (max-width: 680px) {
+  .canvas-studio {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .canvas-studio nav {
+    flex-direction: row;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .canvas-studio nav button {
+    flex: none;
+  }
+}
+.canvas-studio select {
+  appearance: none;
+  min-height: 34px;
+  padding-right: 28px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' d='M2 4l4 4 4-4'/%3E%3C/svg%3E");
+  background-size: 11px;
+  background-position: right 9px center;
+  background-repeat: no-repeat;
+}
+
+@container stage (max-width: 386px) {
+  [data-canvas-utilities] button {
+    width: 24px;
+    height: 28px;
+  }
+  [data-canvas-utilities] [role="group"] {
+    gap: 0;
+    padding: 3px;
+  }
+}
+@container stage (max-width: 272px) {
+  [data-canvas-utilities] {
+    flex-wrap: wrap;
+  }
+}

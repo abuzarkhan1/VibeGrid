@@ -1,3 +1,4 @@
+import { WorkspaceLauncher } from "./WorkspaceLauncher";
 import { isOwnChatWorkspace, needsChatWorkspace } from "../../features/sessions/model/chatWorkspace";
 import { SettingsQuickMenu } from "./SettingsQuickMenu";
 import { NO_BRANCH_LABEL } from "../../features/source-control/model/worktrees";
@@ -29,6 +30,7 @@ import {
   Inbox,
   ListEnd,
   Maximize2,
+  MoreHorizontal,
   MessageSquare,
   Minimize2,
   Palette,
@@ -69,7 +71,7 @@ import {
   loadWorkspaceSidebarWidth,
   saveWorkspaceSidebarWidth,
   WORKSPACE_SIDEBAR_WIDTH_DEFAULT,
-  WORKSPACE_SIDEBAR_WIDTH_MAX,
+  WORKSPACE_SIDEBAR_WIDTH_MIN,
   type SidebarTabId,
 } from "../../features/settings/model/appearance";
 import { formatInteger } from "../../shared/lib/numbers";
@@ -98,6 +100,16 @@ import {
 } from "../../features/workspace/model/paneDrop";
 import type { PaneEdge } from "../../features/workspace/model/layout";
 import { suppressTextSelection } from "../../shared/lib/drag";
+import {
+  beginLayoutTransition,
+  layoutTransitionActive,
+  onLayoutTransitionEnd,
+} from "../../shared/lib/layoutTransition";
+import {
+  canAnimateElement,
+  canAnimateLayout,
+  panelTiming,
+} from "../../shared/lib/motion";
 import { RevealHeight } from "../../shared/ui/RevealHeight";
 import { MODE_COMMAND_STYLES } from "../../features/sessions/ui/modeCommands";
 import { OPERATOR_COMMAND } from "../../features/sessions/model/operatorCommand";
@@ -250,7 +262,9 @@ import {
   remoteProjectFor,
 } from "../../features/connections/model/remoteProjects";
 
-const MIN_WIDTH = 260;
+function dockLimit(width: number) {
+  return width < 800 ? width : width - 320;
+}
 const REMINDERS_COLOR = "#f59e0b";
 const EMPTY_SESSION_IDS: ReadonlySet<string> = new Set();
 const NO_SESSION_DROP = () => false;
@@ -270,10 +284,10 @@ const TAB_LABELS: Record<SidebarTab, string> = {
 const LAUNCHER_LABELS: Record<SidebarTab, string> = {
   review: "Review",
   terminal: "Terminal",
-  browser: "Browser",
+  browser: "Page",
   files: "Files",
-  changes: "Source control",
-  sidechats: "Side chats",
+  changes: "Changes",
+  sidechats: "Side chat",
   background: "Background tasks",
 };
 
@@ -758,19 +772,47 @@ function SidebarComponent({
           remoteExecutionCwd ?? hostProject.cwd,
         )
       : gitCwd || cwd;
-  const minWidth = MIN_WIDTH;
-  const [initialWidth] = useState(loadWorkspaceSidebarWidth);
+  const [preferredWidth, setPreferredWidth] = useState(loadWorkspaceSidebarWidth);
+  const [layoutWidth, setLayoutWidth] = useState(() => window.innerWidth);
+  useLayoutEffect(() => {
+    const layout = panelHost?.closest(".chat-layout");
+    if (!layout || maximized) return;
+    let pendingWidth = 0;
+    let constrained = true;
+    const flush = () => {
+      if (pendingWidth) setLayoutWidth(pendingWidth);
+      pendingWidth = 0;
+    };
+    const measure = () => {
+      const width = layout.clientWidth;
+      if (!width) return;
+      pendingWidth = width;
+      const needsClamp = dockLimit(width) < preferredWidth;
+      if (constrained || needsClamp || !layoutTransitionActive()) flush();
+      constrained = needsClamp;
+    };
+    measure();
+    const unsubscribe = onLayoutTransitionEnd(flush);
+    const observer = new ResizeObserver(measure);
+    observer.observe(layout);
+    return () => {
+      unsubscribe();
+      observer.disconnect();
+    };
+  }, [panelHost, maximized, preferredWidth]);
+
+  const maxWidth = dockLimit(layoutWidth);
+  const minWidth = Math.min(WORKSPACE_SIDEBAR_WIDTH_MIN, maxWidth);
   const resize = useDragResize({
     direction: "left",
     min: minWidth,
-    max: () =>
-      Math.min(
-        WORKSPACE_SIDEBAR_WIDTH_MAX,
-        Math.floor(window.innerWidth * 0.5),
-      ),
+    max: () => maxWidth,
     defaultWidth: WORKSPACE_SIDEBAR_WIDTH_DEFAULT,
-    initial: initialWidth,
-    onCommit: saveWorkspaceSidebarWidth,
+    initial: preferredWidth,
+    onCommit: (width) => {
+      setPreferredWidth(width);
+      saveWorkspaceSidebarWidth(width);
+    },
   });
   const { setPaneWidth: setSidebarWidth, width: sidebarWidth } = resize;
   const attachPane = useCallback(
@@ -783,16 +825,17 @@ function SidebarComponent({
     },
     [maximized, resize.setPaneRef],
   );
-  useEffect(() => {
-    const clampToWindow = () => setSidebarWidth(sidebarWidth);
-    window.addEventListener("resize", clampToWindow);
-    return () => window.removeEventListener("resize", clampToWindow);
-  }, [sidebarWidth, setSidebarWidth]);
+  useLayoutEffect(() => {
+    if (!maximized) setSidebarWidth(preferredWidth);
+  }, [maximized, maxWidth, preferredWidth, setSidebarWidth]);
   const [tabOrder, setTabOrder] = useState<SidebarTab[]>(loadSidebarTabOrder);
   const [addPanelAnchor, setAddPanelAnchor] = useState<HTMLElement | null>(
     null,
   );
-  const addPanelRef = useRef<HTMLElement | null>(null);
+  const [newTab, setNewTab] = useState(false);
+  const [pageRequest, setPageRequest] = useState<{url: string}>();
+  const strip = useRef<HTMLDivElement>(null);
+  const addPanelRef = useRef<HTMLSpanElement>(null);
   const [now, setNow] = useState(() => Date.now());
   const [sessionMenu, setSessionMenu] = useState<{
     x: number;
@@ -925,8 +968,19 @@ function SidebarComponent({
       pruneSessionSelection(current, available),
     );
   }, [cwd, sessionNavigationKey]);
+  const generalChatActive =
+    !!activeSessionId &&
+    (needsChatWorkspace(cwd) || isOwnChatWorkspace(cwd, activeSessionId));
+  const inProject = !generalChatActive && looksLikeProject(cwd);
   const visibleTabs = tabOrder;
-  const activeTab: SidebarTab | null = visibleTabs.includes(tab)
+  const launching = newTab || visibleTabs.length === 0;
+  const prevTabRef = useRef(tab);
+  useEffect(() => {
+    if (prevTabRef.current === tab) return;
+    prevTabRef.current = tab;
+    setNewTab(false);
+  }, [tab]);
+  const activeTab: SidebarTab | null = launching ? null : visibleTabs.includes(tab)
     ? tab
     : (visibleTabs[0] ?? null);
   const onReorderTabs = (ids: SidebarTab[]) => {
@@ -956,12 +1010,19 @@ function SidebarComponent({
   );
   const showProjectRail = Boolean(onSelectProject && onOpenProject);
   const railVisible = showProjectRail && (projectRailOpen || settingsOpen);
-  const railMounted = useRef(railVisible);
-  if (railVisible) railMounted.current = true;
+  const initialRailVisibleRef = useRef(railVisible);
+  const [railMounted, setRailMounted] = useState(railVisible);
+  if (railVisible && !railMounted) setRailMounted(true);
+  const [railClosing, setRailClosing] = useState(false);
+  const prevRailVisible = useRef(railVisible);
+  if (prevRailVisible.current !== railVisible) {
+    prevRailVisible.current = railVisible;
+    const nextClosing = !railVisible && showProjectRail;
+    if (railClosing !== nextClosing) setRailClosing(nextClosing);
+  }
+  const onRailCloseComplete = useCallback(() => setRailClosing(false), []);
   const compactRailVisible =
-    compactProjectRail && showProjectRail && !railVisible;
-  const generalChatActive = !!activeSessionId && (needsChatWorkspace(cwd) || isOwnChatWorkspace(cwd, activeSessionId));
-  const inProject = !generalChatActive && looksLikeProject(cwd);
+    compactProjectRail && showProjectRail && !railVisible && !railClosing;
   const showSidebarFooter = !projectRailOpen;
   const otherViewActive =
     searchActive ||
@@ -981,8 +1042,20 @@ function SidebarComponent({
     : undefined;
   const highlightedSessionId =
     otherViewActive || monoViewActive ? undefined : activeListedSessionId;
-  const sidebarAvailable = !otherViewActive && !monoViewActive && inProject;
+  const sidebarAvailable = !otherViewActive && !monoViewActive;
   const sidebarVisible = open && sidebarAvailable;
+  const [sidebarMounted, setSidebarMounted] = useState(sidebarVisible);
+  if (sidebarVisible && !sidebarMounted) setSidebarMounted(true);
+  const sidebarClosing =
+    sidebarMounted && !sidebarVisible && !maximized;
+  const sidebarRendered = sidebarVisible || sidebarClosing;
+  const sidebarShellRef = useRef<HTMLDivElement>(null);
+  const sidebarAnimation = useRef<Animation | null>(null);
+  const sidebarContentAnimation = useRef<Animation | null>(null);
+  const sidebarStartFrame = useRef(0);
+  const sidebarTransitionEnd = useRef<(() => void) | null>(null);
+  const wasSidebarVisible = useRef(sidebarVisible);
+
   const drawerMode = compactRailVisible && !open;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -992,14 +1065,22 @@ function SidebarComponent({
     drawerMounted && !drawerVisible && drawerMode && sidebarAvailable;
   const drawerRendered = drawerVisible || drawerClosing;
   const drawerAnimation = useRef<Animation | null>(null);
+  const drawerStartFrame = useRef(0);
+  const drawerTransitionEnd = useRef<(() => void) | null>(null);
+  const wasDrawerVisible = useRef(drawerVisible);
+  const sidebarWidthRef = useRef(sidebarWidth);
+  sidebarWidthRef.current = sidebarWidth;
   const panelOpen = open || drawerVisible;
-  const panesOpen = panelOpen;
+  const panesOpen = sidebarRendered || drawerRendered;
   const explorer = useRef<{ cwd: string; rootLabel?: string } | null>(null);
-  if (panesOpen && tab === "files") {
+  if (inProject && panesOpen && activeTab === "files") {
     explorer.current = { cwd: gitRoot, rootLabel: explorerRootLabel };
   }
-  const gitStatuses = useGitFileStatuses(gitRoot, panesOpen && tab === "files");
-  const changeStats = useProjectDiffStats(gitRoot, panesOpen);
+  const gitStatuses = useGitFileStatuses(
+    gitRoot,
+    inProject && panesOpen && activeTab === "files",
+  );
+  const changeStats = useProjectDiffStats(gitRoot, inProject && panesOpen);
   const projectFolders = useSyncExternalStore(
     subscribeProjectFolders,
     () => projectFoldersSnapshot(gitRoot),
@@ -1011,51 +1092,218 @@ function SidebarComponent({
   }, [drawerMode, sidebarAvailable]);
 
   useEffect(() => {
+    if (sidebarVisible) setSidebarMounted(true);
+    else if (!sidebarClosing) setSidebarMounted(false);
+  }, [sidebarVisible, sidebarClosing]);
+
+  useEffect(() => {
     if (drawerVisible) setDrawerMounted(true);
     else if (!drawerClosing) setDrawerMounted(false);
   }, [drawerVisible, drawerClosing]);
 
   useLayoutEffect(() => {
-    const drawer = drawerRef.current;
-    if (!drawerRendered || !drawer) {
-      drawerAnimation.current = null;
+    const shell = sidebarShellRef.current;
+    if (!sidebarRendered || !shell || maximized) {
+      if (sidebarStartFrame.current) {
+        cancelAnimationFrame(sidebarStartFrame.current);
+        sidebarStartFrame.current = 0;
+      }
+      const activeSidebar = sidebarAnimation.current;
+      sidebarAnimation.current = null;
+      activeSidebar?.cancel();
+      const activeContent = sidebarContentAnimation.current;
+      sidebarContentAnimation.current = null;
+      activeContent?.cancel();
+      sidebarTransitionEnd.current?.();
+      sidebarTransitionEnd.current = null;
+      wasSidebarVisible.current = sidebarVisible;
+      if (!sidebarVisible) setSidebarMounted(false);
       return;
     }
-    const full =
+
+    if (wasSidebarVisible.current === sidebarVisible) return;
+    wasSidebarVisible.current = sidebarVisible;
+
+    const inner =
+      shell.firstElementChild instanceof HTMLElement
+        ? shell.firstElementChild
+        : null;
+    const inFlight = sidebarAnimation.current;
+    const fromWidth = inFlight ? shell.getBoundingClientRect().width : null;
+    const fromOpacity =
+      inFlight && inner
+        ? Math.min(
+            1,
+            Math.max(
+              0,
+              Number.parseFloat(getComputedStyle(inner).opacity) || 0,
+            ),
+          )
+        : null;
+    if (sidebarStartFrame.current) {
+      cancelAnimationFrame(sidebarStartFrame.current);
+      sidebarStartFrame.current = 0;
+    }
+    sidebarAnimation.current = null;
+    inFlight?.cancel();
+    const previousContent = sidebarContentAnimation.current;
+    sidebarContentAnimation.current = null;
+    previousContent?.cancel();
+    sidebarTransitionEnd.current?.();
+    sidebarTransitionEnd.current = null;
+
+    if (!canAnimateLayout(shell)) {
+      if (sidebarClosing) setSidebarMounted(false);
+      return;
+    }
+
+    const full = inner?.offsetWidth || sidebarWidth;
+    const from = fromWidth ?? (sidebarClosing ? full : 0);
+    const to = sidebarClosing ? 0 : full;
+    const endTransition = beginLayoutTransition();
+    sidebarTransitionEnd.current = endTransition;
+
+    const timing = panelTiming(from, to, full, !sidebarClosing);
+    const animation = shell.animate(
+      [{ width: `${from}px` }, { width: `${to}px` }],
+      timing,
+    );
+    let contentAnimation: Animation | null = null;
+    if (canAnimateElement(inner)) {
+      const startOpacity = fromOpacity ?? (sidebarClosing ? 1 : 0);
+      contentAnimation = inner.animate(
+        [{ opacity: startOpacity }, { opacity: sidebarClosing ? 0 : 1 }],
+        timing,
+      );
+      sidebarContentAnimation.current = contentAnimation;
+    }
+    sidebarAnimation.current = animation;
+    if (
+      typeof animation.pause === "function" &&
+      typeof animation.play === "function"
+    ) {
+      animation.pause();
+      contentAnimation?.pause?.();
+      sidebarStartFrame.current = requestAnimationFrame(() => {
+        sidebarStartFrame.current = 0;
+        if (sidebarAnimation.current !== animation) return;
+        animation.play();
+        contentAnimation?.play?.();
+      });
+    }
+    const finishSidebar = () => {
+      if (sidebarAnimation.current !== animation) return;
+      if (sidebarClosing) {
+        setSidebarMounted(false);
+      } else {
+        sidebarAnimation.current = null;
+        const content = sidebarContentAnimation.current;
+        sidebarContentAnimation.current = null;
+        content?.cancel();
+        animation.cancel();
+        sidebarTransitionEnd.current?.();
+        sidebarTransitionEnd.current = null;
+      }
+    };
+    animation.onfinish = finishSidebar;
+    animation.oncancel = finishSidebar;
+  }, [sidebarVisible, sidebarRendered, sidebarClosing, maximized]);
+
+  useLayoutEffect(() => {
+    const drawer = drawerRef.current;
+    if (!drawerRendered || !drawer) {
+      if (drawerStartFrame.current) {
+        cancelAnimationFrame(drawerStartFrame.current);
+        drawerStartFrame.current = 0;
+      }
+      const activeDrawer = drawerAnimation.current;
+      drawerAnimation.current = null;
+      activeDrawer?.cancel();
+      drawerTransitionEnd.current?.();
+      drawerTransitionEnd.current = null;
+      wasDrawerVisible.current = drawerVisible;
+      return;
+    }
+    if (wasDrawerVisible.current === drawerVisible) return;
+    wasDrawerVisible.current = drawerVisible;
+    const inner =
       drawer.firstElementChild instanceof HTMLElement
-        ? drawer.firstElementChild.offsetWidth
-        : 0;
-    const from = drawerAnimation.current
+        ? drawer.firstElementChild
+        : null;
+    const full = inner?.offsetWidth || sidebarWidthRef.current;
+    const inFlight = drawerAnimation.current;
+    const from = inFlight
       ? drawer.getBoundingClientRect().width
       : drawerClosing
         ? full
         : 0;
-    drawerAnimation.current?.cancel();
+    if (drawerStartFrame.current) {
+      cancelAnimationFrame(drawerStartFrame.current);
+      drawerStartFrame.current = 0;
+    }
     drawerAnimation.current = null;
-    const reduceMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    if (typeof drawer.animate !== "function" || reduceMotion) {
+    inFlight?.cancel();
+    drawerTransitionEnd.current?.();
+    drawerTransitionEnd.current = null;
+
+    if (!canAnimateElement(drawer)) {
       if (drawerClosing) setDrawerMounted(false);
       return;
     }
+    const endTransition = beginLayoutTransition();
+    drawerTransitionEnd.current = endTransition;
+    const to = drawerClosing ? 0 : full;
     const animation = drawer.animate(
-      [{ width: `${from}px` }, { width: `${drawerClosing ? 0 : full}px` }],
-      drawerClosing
-        ? {
-            duration: 160,
-            easing: "cubic-bezier(0.4, 0, 1, 1)",
-            fill: "forwards",
-          }
-        : { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      [{ width: `${from}px` }, { width: `${to}px` }],
+      panelTiming(from, to, full, !drawerClosing),
     );
     drawerAnimation.current = animation;
-    animation.onfinish = () => {
+    if (
+      typeof animation.pause === "function" &&
+      typeof animation.play === "function"
+    ) {
+      animation.pause();
+      drawerStartFrame.current = requestAnimationFrame(() => {
+        drawerStartFrame.current = 0;
+        if (drawerAnimation.current !== animation) return;
+        animation.play();
+      });
+    }
+    const finishDrawer = () => {
       if (drawerAnimation.current !== animation) return;
-      drawerAnimation.current = null;
-      if (drawerClosing) setDrawerMounted(false);
+      if (drawerClosing) {
+        setDrawerMounted(false);
+      } else {
+        drawerAnimation.current = null;
+        animation.cancel();
+        drawerTransitionEnd.current?.();
+        drawerTransitionEnd.current = null;
+      }
     };
-  }, [drawerRendered, drawerClosing]);
+    animation.onfinish = finishDrawer;
+    animation.oncancel = finishDrawer;
+  }, [drawerVisible, drawerRendered, drawerClosing]);
+
+  useEffect(
+    () => () => {
+      if (sidebarStartFrame.current) cancelAnimationFrame(sidebarStartFrame.current);
+      if (drawerStartFrame.current) cancelAnimationFrame(drawerStartFrame.current);
+      const sidebarAnim = sidebarAnimation.current;
+      sidebarAnimation.current = null;
+      sidebarAnim?.cancel();
+      const sidebarContentAnim = sidebarContentAnimation.current;
+      sidebarContentAnimation.current = null;
+      sidebarContentAnim?.cancel();
+      sidebarTransitionEnd.current?.();
+      sidebarTransitionEnd.current = null;
+      const drawerAnim = drawerAnimation.current;
+      drawerAnimation.current = null;
+      drawerAnim?.cancel();
+      drawerTransitionEnd.current?.();
+      drawerTransitionEnd.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!drawerVisible) return;
@@ -1889,7 +2137,16 @@ function SidebarComponent({
     );
   };
 
+  useEffect(() => {
+    const row = strip.current;
+    const selected = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (row && selected && row.scrollWidth > row.clientWidth) {
+      selected.scrollIntoView({block: "nearest", inline: "nearest"});
+    }
+  }, [activeTab, launching, visibleTabs.length]);
+
   const onTabPick = (itemId: SidebarTab) => {
+    setNewTab(false);
     onTabChange(itemId);
   };
 
@@ -1897,18 +2154,14 @@ function SidebarComponent({
     if (drawerMode) {
       setDrawerOpen(!(drawerVisible && tab === itemId));
     }
-    onTabChange(itemId);
+    onTabPick(itemId);
   };
 
   const changeAdditions = changeStats?.additions ?? 0;
   const changeDeletions = changeStats?.deletions ?? 0;
   const hasChanges = (changeStats?.files ?? 0) > 0;
-  const canReview = hasChanges;
-  const canSourceControl = changeStats !== null;
   const canSideChats = Boolean(activeSessionId);
   const launcherItems = ALL_TABS.filter((itemId) => {
-    if (itemId === "review") return canReview;
-    if (itemId === "changes") return canSourceControl;
     if (itemId === "sidechats") return canSideChats;
     if (itemId === "background") return false;
     return true;
@@ -1930,18 +2183,20 @@ function SidebarComponent({
       setTabOrder(next);
       saveSidebarTabOrder(next);
     }
-    onTabChange(itemId);
+    onTabPick(itemId);
   };
 
   const closeTab = (itemId: SidebarTab) => {
+    if (itemId === "browser") setPageRequest(undefined);
     const index = tabOrder.indexOf(itemId);
     if (index < 0) return;
     const next = tabOrder.filter((id) => id !== itemId);
     setTabOrder(next);
     saveSidebarTabOrder(next);
-    if (tab !== itemId) return;
+    if (activeTab !== itemId) return;
     const fallback = next[Math.min(index, next.length - 1)];
     if (fallback) onTabChange(fallback);
+    else setNewTab(true);
   };
 
   const openTabRef = useRef(openTab);
@@ -1949,11 +2204,21 @@ function SidebarComponent({
   useEffect(() => {
     const onOpenDockTab = (event: Event) => {
       const detail = (event as CustomEvent<{ tab?: string }>).detail;
-      if (detail?.tab === "background") openTabRef.current("background");
+      if (detail?.tab === "background" || detail?.tab === "changes") {
+        openTabRef.current(detail.tab);
+      }
     };
     window.addEventListener(OPEN_DOCK_TAB_EVENT, onOpenDockTab);
     return () => window.removeEventListener(OPEN_DOCK_TAB_EVENT, onOpenDockTab);
   }, []);
+
+  useEffect(() => {
+    if (filesSearchOpen) openTabRef.current("files");
+  }, [filesSearchOpen, searchFocusToken]);
+  useEffect(() => {
+    if (tab === "changes" && (selectedDiffPath || selectedCommitSha))
+      openTabRef.current("changes");
+  }, [tab, selectedDiffPath, selectedCommitSha]);
 
   const workspaceTabItems = visibleTabs.map((itemId) => {
     const active = activeTab === itemId;
@@ -1962,8 +2227,15 @@ function SidebarComponent({
     return (
       <div
         key={itemId}
+        data-active={active || undefined}
         ref={(el) => sortable.setItemRef(itemId, el)}
-        data-tour={isChangesTab ? "changes" : itemId === "browser" ? "browser" : undefined}
+        data-tour={
+          isChangesTab
+            ? "changes"
+            : itemId === "browser"
+              ? "browser"
+              : undefined
+        }
         className="reorder-item workspace-tab relative flex min-w-0 flex-1 touch-none items-stretch"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
@@ -1981,11 +2253,13 @@ function SidebarComponent({
             if (sortable.consumeClick()) return;
             onTabPick(itemId);
           }}
-          className={`flex h-7 min-w-0 flex-1 items-center justify-center self-center rounded-md pl-2 pr-6 text-ui-sm leading-none ${
+          className={`flex h-7 min-w-0 flex-1 items-center self-center rounded-lg pl-2.5 pr-6 text-ui-sm leading-none ${
             active ? "bg-selection text-content" : "text-content-muted"
           }`}
         >
-          {visibleTabs.length <= 2 ? <TabIcon className="mr-1.5 size-3.5 shrink-0" /> : null}
+          {visibleTabs.length <= 2 ? (
+            <TabIcon className="mr-1.5 size-3.5 shrink-0" />
+          ) : null}
           {isChangesTab && hasChangeStats ? (
             <DiffStat additions={changeAdditions} deletions={changeDeletions} />
           ) : (
@@ -2014,28 +2288,105 @@ function SidebarComponent({
     kind: "item",
     id: itemId,
     label: TAB_LABELS[itemId],
-    disabled: tabOrder.includes(itemId),
+    disabled: !launching && tabOrder.includes(itemId),
   }));
 
+  if (inProject && onGoToFile)
+    addPanelMenuItems.push({
+      kind: "item",
+      id: "go-file",
+      label: "Go to File",
+    });
+  if (onNew)
+    addPanelMenuItems.push({
+      kind: "item",
+      id: "new-session",
+      label: "New session",
+    });
+
+  const dismissLauncher = visibleTabs.length
+    ? () => setNewTab(false)
+    : onToggleSessionSidebar;
   const workspaceTabRow = (
-    <div className="flex h-9 shrink-0 items-center gap-px overflow-visible border-b border-stroke px-2">
-      {/* EXTERNAL(WAI-ARIA): ARIA tablist semantics forbid non-tab buttons (such as close and panel actions) as children of role="tablist", requiring aria-owns to associate the tab buttons instead. */}
+    <div
+      className="dock-bar flex h-9 shrink-0 items-center gap-1 px-1.5"
+      data-tauri-drag-region="deep"
+    >
       <div
+        ref={strip}
         role="tablist"
-        aria-label="Workspace"
-        aria-owns={visibleTabs.map((itemId) => `workspace-tab-${itemId}`).join(" ")}
-        className="contents"
-      />
-      {workspaceTabItems}
-      <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-1">
-        <span ref={addPanelRef} className="flex">
-          <IconButton
-            label="Add panel"
-            onClick={() => setAddPanelAnchor(addPanelRef.current)}
+        aria-label={compactRailVisible ? "Workspace tabs" : "Workspace"}
+        className="dock-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        data-tauri-drag-region="false"
+      >
+        {workspaceTabItems}
+        {launching && (
+          <div
+            className="workspace-tab relative flex min-w-0 flex-1 items-center rounded-lg bg-content/8"
+            data-active
           >
-            <Plus className="size-3.5" strokeWidth={1.75} />
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              id="workspace-new-tab"
+              onClick={() =>
+                strip.current
+                  ?.closest("aside")
+                  ?.querySelector<HTMLInputElement>(
+                    "[data-workspace-launcher] input",
+                  )
+                  ?.focus()
+              }
+              className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-6 text-ui"
+            >
+              <Plus className="size-4 shrink-0" />
+              <span className="truncate">New tab</span>
+            </button>
+            {dismissLauncher && (
+              <button
+                type="button"
+                aria-label="Close new tab"
+                onClick={dismissLauncher}
+                className="absolute right-1 grid size-5 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <div
+        className="flex shrink-0 items-center gap-0.5"
+        data-tauri-drag-region="false"
+      >
+        {!launching && (
+          <IconButton label="New workspace tab" onClick={() => setNewTab(true)}>
+            <Plus className="size-4" />
           </IconButton>
-        </span>
+        )}
+        {!launching && (
+          <span ref={addPanelRef} className="flex">
+            <IconButton
+              label="Add panel"
+              onClick={() => setAddPanelAnchor(addPanelRef.current)}
+            >
+              <MoreHorizontal className="size-4" />
+            </IconButton>
+          </span>
+        )}
+        <div className="dock-worktree empty:hidden">
+          {inProject && !remoteProject && cwd && cwd !== "~" ? (
+            <SidebarWorktreeSwitcher
+              worktrees
+              cwd={cwd}
+              tabStats={worktreeTabStats}
+              onSelect={onSelectWorkspace}
+              pending={workspaceSwitchPending}
+              switchError={workspaceSwitchError}
+            />
+          ) : null}
+        </div>
         {panelHost && onToggleMaximized ? (
           <IconButton
             label={
@@ -2050,73 +2401,84 @@ function SidebarComponent({
             )}
           </IconButton>
         ) : null}
-      </span>
-    </div>
-  );
-
-  const emptyLauncher = (
-    <div
-      data-workspace-launcher
-      className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto p-6"
-    >
-      <div className="flex w-full max-w-sm flex-col gap-1.5">
-        {launcherItems.map((itemId) => {
-          const Glyph = COMPACT_TAB_ICONS[itemId];
-          return (
+        {!onToggleSessionSidebar ? null : (
+          <span data-session-sidebar-toggle className="flex">
             <button
-              key={itemId}
               type="button"
-              data-open-panel={itemId}
-              data-tour={itemId === "browser" ? "browser" : undefined}
-              onClick={() => openTab(itemId)}
-              className="flex h-11 w-full items-center justify-start gap-3 rounded-xl bg-content/4 px-4 text-left text-ui-lg font-normal text-content hover:bg-content/8 focus-visible:bg-content/8"
+              className="return-to-chat rounded-md px-2 text-ui-sm hover:bg-content/10"
+              onClick={onToggleSessionSidebar}
             >
-              <Glyph className="size-4 shrink-0" strokeWidth={1.75} />
-              {LAUNCHER_LABELS[itemId]}
+              Back to chat
             </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const workspaceHeader = (
-    <div
-      className="flex h-9 shrink-0 select-none items-center gap-1 border-b border-stroke pl-3 pr-1.5"
-      data-tauri-drag-region="deep"
-    >
-      <div className="flex min-w-0 flex-1 items-center">
-        {!remoteProject && cwd && cwd !== "~" ? (
-          <SidebarWorktreeSwitcher
-            worktrees
-            cwd={cwd}
-            tabStats={worktreeTabStats}
-            onSelect={onSelectWorkspace}
-            pending={workspaceSwitchPending}
-            switchError={workspaceSwitchError}
-          />
-        ) : (
-          <span className="min-w-0 truncate text-ui font-medium leading-tight">
-            Workspace
+            <IconButton
+              label={`Toggle Session Sidebar (${MOD}${SHIFT}B)`}
+              active
+              expanded
+              controls="workspace-panel"
+              onClick={onToggleSessionSidebar}
+            >
+              <PanelRightToggle className="size-3.5" strokeWidth={1.75} />
+            </IconButton>
           </span>
         )}
       </div>
-      <WorkspaceTitleActions onSearch={onGoToFile} onNew={onNew} />
-      {!onToggleSessionSidebar ? null : (
-        <span data-session-sidebar-toggle className="flex">
-          <button type="button" className="return-to-chat rounded-md px-2 text-ui-sm hover:bg-content/10"
-            onClick={onToggleSessionSidebar}>Back to chat</button>
-          <IconButton
-            label={`Toggle Session Sidebar (${MOD}${SHIFT}B)`}
-            active
-            expanded
-            controls="workspace-panel"
-            onClick={onToggleSessionSidebar}
+    </div>
+  );
+
+  const quickTools: SidebarTab[] = [
+    canSideChats ? "sidechats" : "files",
+    "changes",
+    "terminal",
+    "browser",
+  ];
+  const emptyLauncher = (
+    <WorkspaceLauncher
+      key={gitRoot}
+      cwd={inProject ? gitRoot : undefined}
+      focus={newTab}
+      onDismiss={dismissLauncher}
+      onMore={setAddPanelAnchor}
+      onOpenProject={onOpenProject}
+      onPage={(url) => {
+        if (!remoteBrowserOwner) setPageRequest({ url });
+        openTab("browser");
+      }}
+      onOpenFile={(...args) => {
+        if (maximized) onToggleMaximized?.();
+        onOpenFile(...args);
+      }}
+    >
+      {quickTools.map((itemId) => {
+        const Glyph = COMPACT_TAB_ICONS[itemId];
+        return (
+          <button
+            key={itemId}
+            type="button"
+            data-open-panel={itemId}
+            data-tour={itemId === "browser" ? "browser" : undefined}
+            onClick={() => openTab(itemId)}
+            className="flex min-w-0 flex-col items-start justify-between rounded-2xl bg-content/6 text-left text-ui text-content motion-safe:transition-colors hover:bg-content/12 focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <PanelRightToggle className="size-3.5" strokeWidth={1.75} />
-          </IconButton>
-        </span>
-      )}
+            <Glyph className="size-4 shrink-0" strokeWidth={1.75} />
+            {LAUNCHER_LABELS[itemId]}
+          </button>
+        );
+      })}
+    </WorkspaceLauncher>
+  );
+
+  const noProjectPane = (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 p-6 text-center">
+      <p className="text-ui-sm text-content-muted">No project folder</p>
+      {onOpenProject ? (
+        <button
+          type="button"
+          onClick={onOpenProject}
+          className="rounded-lg bg-content/6 px-3 py-1.5 text-ui-sm font-medium text-content hover:bg-content/10"
+        >
+          Choose a project
+        </button>
+      ) : null}
     </div>
   );
 
@@ -2133,7 +2495,7 @@ function SidebarComponent({
           onOpenFile={onOpenFile}
           onClose={() => onFilesSearchOpenChange(false)}
         />
-      ) : cwd && cwd !== "~" ? (
+      ) : inProject && cwd && cwd !== "~" ? (
         <div className="flex min-h-0 flex-1 flex-col">
           {explorer.current ? (
             <FileTree
@@ -2151,35 +2513,41 @@ function SidebarComponent({
           ) : null}
         </div>
       ) : (
-        <p className="px-3 py-2 text-ui-sm text-content-muted">
-          No project folder
-        </p>
+        noProjectPane
       )}
     </div>
   );
   const reviewPane =
     activeTab === "review" ? (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <WorkingTreeDiffSurface cwd={gitRoot} visible={panesOpen} />
+        {inProject ? (
+          <WorkingTreeDiffSurface cwd={gitRoot} visible={panesOpen} />
+        ) : (
+          noProjectPane
+        )}
       </div>
     ) : null;
   const changesPane =
     activeTab === "changes" ? (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <SourceControl
-          cwd={gitRoot}
-          enabled={panesOpen}
-          textHarness={textHarness}
-          selectedPath={selectedDiffPath}
-          selectedKind={selectedDiffKind}
-          selectedSha={selectedCommitSha}
-          onOpenFile={
-            onOpenDiff ??
-            ((path) => onOpenFile(path, undefined, { exact: true }))
-          }
-          onOpenAllChanges={onOpenAllChanges ?? (() => {})}
-          onOpenCommit={onOpenCommit ?? (() => {})}
-        />
+        {inProject ? (
+          <SourceControl
+            cwd={gitRoot}
+            enabled={panesOpen}
+            textHarness={textHarness}
+            selectedPath={selectedDiffPath}
+            selectedKind={selectedDiffKind}
+            selectedSha={selectedCommitSha}
+            onOpenFile={
+              onOpenDiff ??
+              ((path) => onOpenFile(path, undefined, { exact: true }))
+            }
+            onOpenAllChanges={onOpenAllChanges ?? (() => {})}
+            onOpenCommit={onOpenCommit ?? (() => {})}
+          />
+        ) : (
+          noProjectPane
+        )}
       </div>
     ) : null;
   const terminalPane = visibleTabs.includes("terminal") ? (
@@ -2189,7 +2557,7 @@ function SidebarComponent({
       }`}
     >
       <DockTerminalPane
-        projectPath={cwd ?? gitRoot}
+        projectPath={cwd || gitRoot || "~"}
         visible={panesOpen && activeTab === "terminal"}
         onClosePane={() => closeTab("terminal")}
       />
@@ -2219,6 +2587,7 @@ function SidebarComponent({
           // EXTERNAL(Tauri): Native child webviews render in an OS layer above DOM popovers, so
           // the browser pane must be hidden while an overlapping menu is open.
           visible={panesOpen && activeTab === "browser" && !addPanelAnchor}
+          pageRequest={pageRequest}
           ownerSessionId={activeSessionId}
           onClosePane={() => closeTab("browser")}
         />
@@ -2301,14 +2670,9 @@ function SidebarComponent({
       style={maximized ? { width: "100%" } : undefined}
       className="relative flex h-full min-h-0 shrink-0 flex-col body-surface border-l border-stroke"
     >
-      {railVisible ? (
+      {!railVisible && (
         <>
-          {workspaceHeader}
-          {visibleTabs.length > 0 ? workspaceTabRow : null}
-        </>
-      ) : (
-        <>
-          {titleBarAbove ? null : (
+          {titleBarAbove || panelHost ? null : (
             <div
               className="flex h-9 shrink-0 select-none items-center border-b border-stroke pr-1.5"
               data-tauri-drag-region="deep"
@@ -2328,7 +2692,7 @@ function SidebarComponent({
               />
             </div>
           )}
-          {compactRailVisible ? workspaceHeader : null}
+
           {onSelectProject && !compactRailVisible ? (
             <SidebarProjectPicker
               cwd={cwd}
@@ -2365,25 +2729,20 @@ function SidebarComponent({
               inboxUnseen={inboxUnseen}
             />
           ) : null}
-          {!compactRailVisible && visibleTabs.length > 0
-            ? workspaceTabRow
-            : null}
         </>
       )}
+      {workspaceTabRow}
+      <div className="dock-content flex min-h-0 flex-1 flex-col">
+        {launching ? emptyLauncher : null}
+        {filesPane}
+        {reviewPane}
+        {changesPane}
+        {terminalPane}
+        {browserPane}
+        {sidechatsPane}
+        {backgroundPane}
+      </div>
       <>
-        {visibleTabs.length === 0 ? (
-          emptyLauncher
-        ) : (
-          <>
-            {filesPane}
-            {reviewPane}
-            {changesPane}
-            {terminalPane}
-            {browserPane}
-            {sidechatsPane}
-            {backgroundPane}
-          </>
-        )}
         {showSidebarFooter ? (
           <>
             <LiveAgentsPreview
@@ -2467,7 +2826,9 @@ function SidebarComponent({
           items={addPanelMenuItems}
           ariaLabel="Add panel"
           onPick={(itemId) => {
-            openTab(itemId as SidebarTab);
+            if (itemId === "go-file") onGoToFile?.();
+            else if (itemId === "new-session") onNew?.();
+            else openTab(itemId as SidebarTab);
             setAddPanelAnchor(null);
           }}
           onClose={() => setAddPanelAnchor(null)}
@@ -2480,9 +2841,9 @@ function SidebarComponent({
           aria-label="Resize sidebar"
           aria-valuenow={resize.width}
           aria-valuemin={minWidth}
-          aria-valuemax={WORKSPACE_SIDEBAR_WIDTH_MAX}
-          className={`absolute inset-y-0 -left-px z-10 w-1.5 cursor-col-resize touch-none${
-            resize.dragging ? " bg-content/15" : " hover:bg-content/10"
+          aria-valuemax={maxWidth}
+          className={`absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none after:absolute after:inset-y-0 after:left-1/2 after:w-0.5${
+            resize.dragging ? " after:bg-ring" : " hover:after:bg-ring/70"
           }`}
           onPointerDown={resize.onPointerDown}
           onDoubleClick={resize.onDoubleClick}
@@ -2541,7 +2902,7 @@ function SidebarComponent({
           monoViewActive={monoViewActive}
         />
       ) : null}
-      {railMounted.current && onSelectProject && onOpenProject ? (
+      {showProjectRail && railMounted && onSelectProject && onOpenProject ? (
         <ProjectRail
           onNewGeneralSession={onNewGeneralSession}
           generalSessions={generalSessions}
@@ -2553,6 +2914,11 @@ function SidebarComponent({
           onArchiveGeneralSession={onArchiveLocalSession}
           onSearch={onSearch}
           visible={railVisible}
+          closing={railClosing}
+          animateOnMount={!initialRailVisibleRef.current}
+          collapseToWidth={compactProjectRail ? 48 : 0}
+          onCloseComplete={onRailCloseComplete}
+          headerless={titleBarAbove}
           cwd={generalChatActive ? "" : cwd}
           recents={recents}
           inboxUnseen={inboxUnseen}
@@ -2625,13 +2991,28 @@ function SidebarComponent({
 
   const sidePanel = (
     <>
-      {sidebarVisible ? sidebarContent : null}
+      {sidebarRendered ? (
+        maximized ? (
+          sidebarContent
+        ) : (
+          <div
+            ref={sidebarShellRef}
+            data-sidebar-panel={sidebarClosing ? "closing" : "open"}
+            inert={sidebarClosing || undefined}
+            className={`flex h-full shrink-0 justify-start overflow-hidden ${
+              sidebarClosing ? "pointer-events-none" : ""
+            }`}
+          >
+            {sidebarContent}
+          </div>
+        )
+      ) : null}
       {drawerRendered ? (
         <div
           ref={drawerRef}
           data-sidebar-drawer={drawerClosing ? "closing" : "open"}
           inert={drawerClosing || undefined}
-          className={`flex shrink-0 justify-end overflow-hidden ${
+          className={`flex h-full shrink-0 justify-start overflow-hidden ${
             drawerClosing ? "pointer-events-none" : ""
           }`}
         >
@@ -2644,7 +3025,11 @@ function SidebarComponent({
   return (
     <div
       className={`flex h-full shrink-0 ${
-        railVisible || compactRailVisible || sidebarVisible || drawerRendered
+        railVisible ||
+        railClosing ||
+        compactRailVisible ||
+        sidebarRendered ||
+        drawerRendered
           ? ""
           : "hidden"
       }`}
@@ -3383,33 +3768,6 @@ function CompactRailAction({
         />
       ) : null}
     </button>
-  );
-}
-
-function WorkspaceTitleActions({
-  onSearch,
-  onNew,
-}: {
-  onSearch?: () => void;
-  onNew?: () => void;
-}) {
-  if (!onSearch && !onNew) return null;
-  return (
-    <div
-      className="flex shrink-0 items-center gap-0.5"
-      data-tauri-drag-region="false"
-    >
-      {onSearch ? (
-        <IconButton label={`Go to File (${MOD}P)`} onClick={onSearch}>
-          <Search className="size-3.5" strokeWidth={1.75} />
-        </IconButton>
-      ) : null}
-      {onNew ? (
-        <IconButton label={`New session (${MOD}T)`} onClick={onNew}>
-          <Plus className="size-3.5" strokeWidth={1.75} />
-        </IconButton>
-      ) : null}
-    </div>
   );
 }
 
@@ -4967,7 +5325,7 @@ export const SessionCard = memo(function SessionCard({
                       ? `text-ui ${
                           isActive || isSelected
                             ? "text-content"
-                            : "text-content/55 group-hover:text-content/80"
+                            : "text-content/80 group-hover:text-content"
                         }`
                       : "text-ui font-medium text-content"
                   }`}

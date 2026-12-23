@@ -1,7 +1,27 @@
+import { CanvasProposal } from "./CanvasProposal";
+import { CanvasLiveDraft } from "./CanvasLiveDraft";
+import { CanvasStudio } from "./CanvasStudio";
+import { CanvasPrototype } from "./CanvasPrototype";
+import { CanvasMap, CanvasWires } from "./CanvasMap";
+import { linkedEdits, linksFor, type Wire } from "../../model/canvasStudio";
+import {
+  useStudio,
+  checkpoint,
+  loadHistory,
+  saveHistory,
+  fingerprint,
+} from "../../model/canvasStudioStore";
+import {
+  getCanvasActivitySnapshot,
+  canvasActivityKey,
+} from "../../model/canvasActivity";
+import { CanvasFlowReview } from "./CanvasFlowReview";
+import { cloneFramesForClipboard } from "../../model/canvasClipboard";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -128,11 +148,14 @@ import {
 import { screenToWorld } from "../../model/canvasCamera";
 import {
   CANVAS_SHORTCUTS,
+  canvasShortcutGroups,
   formatShortcutKeys,
   isEditableShortcutTarget,
   matchCanvasShortcut,
   type CanvasTool,
 } from "../../model/canvasShortcuts";
+import { X } from "../../../../shared/ui/icons";
+import { useDialogFocusScope } from "../../../../shared/hooks/useDialogFocusScope";
 import {
   applyFramesOptimistic,
   applyLayerEditsOptimistic,
@@ -185,6 +208,11 @@ import { CanvasExportDialog } from "./CanvasExportDialog";
 import { CanvasWorkspaceExportSection } from "./CanvasWorkspaceExportSection";
 import { CanvasAgentReveals } from "./CanvasAgentActivity";
 import { CanvasChatPanel } from "./CanvasChatPanel";
+import { CanvasDotGrid } from "./CanvasDotGrid";
+import {
+  placementForPresetFrame,
+  type CanvasFramePreset,
+} from "./canvasFramePresets";
 import { CanvasLayersPanel } from "./CanvasLayersPanel";
 import { CanvasSidePanel, type CanvasSideTab } from "./CanvasSidePanel";
 import { CanvasToolbar } from "./CanvasToolbar";
@@ -204,6 +232,23 @@ import { useCanvasTextEditing } from "./useCanvasTextEditing";
 
 let memoryClipboardText = "";
 let memoryClipboardHtml = "";
+
+const GRID_VISIBLE_KEY = "vibegrid:canvas-grid-visible";
+
+function readGridVisible(): boolean {
+  try {
+    return localStorage.getItem(GRID_VISIBLE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function writeGridVisible(visible: boolean): void {
+  try {
+    localStorage.setItem(GRID_VISIBLE_KEY, String(visible));
+  } catch {
+  }
+}
 
 function menuKeys(action: string): string | undefined {
   const keys = CANVAS_SHORTCUTS.find((entry) => entry.action === action)?.keys;
@@ -321,6 +366,112 @@ function createdRootsInOrder(
   return roots;
 }
 
+function CanvasShortcutsDialog({
+  groups,
+  onClose,
+}: {
+  groups: ReturnType<typeof canvasShortcutGroups>;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const results = groups
+    .map((group) => ({
+      ...group,
+      shortcuts: group.shortcuts.filter((item) =>
+        [group.group, item.label, item.keys, formatShortcutKeys(item.keys)]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+      ),
+    }))
+    .filter((group) => group.shortcuts.length);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const panelRef = useDialogFocusScope<HTMLDivElement>({
+    trap: true,
+    initialFocus: searchRef,
+  });
+  return (
+    <div
+      data-canvas-shortcuts-backdrop
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="absolute inset-0 z-40 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+    >
+      <div
+        ref={panelRef}
+        data-canvas-shortcuts-dialog
+        role="dialog"
+        aria-modal="true"
+        aria-label="Keyboard shortcuts"
+        tabIndex={-1}
+        className="@container/shortcuts flex max-h-[82%] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] text-content shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
+      >
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-stroke px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden
+              className="size-1.5 rounded-full bg-[var(--canvas-accent)]"
+            />
+            <h2 className="text-[13px] font-semibold text-content">
+              Keyboard shortcuts
+            </h2>
+          </div>
+          <button
+            type="button"
+            data-canvas-shortcuts-close
+            aria-label="Close shortcuts"
+            onClick={onClose}
+            className="grid size-6 place-items-center rounded-lg text-content-muted transition-colors hover:bg-content/10 hover:text-content"
+          >
+            <X className="size-3.5" strokeWidth={1.75} />
+          </button>
+        </header>
+        <input
+          type="search"
+          ref={searchRef}
+          aria-label="Search shortcuts"
+          placeholder="Search shortcuts"
+          className="mx-4 mt-3 rounded-lg border border-stroke bg-content/5 px-3 py-2 text-ui"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {!results.length && (
+          <p role="status" className="px-4 pt-3 text-ui text-content-muted">
+            No matching shortcuts
+          </p>
+        )}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto p-4 @min-[460px]/shortcuts:grid-cols-2 @min-[700px]/shortcuts:grid-cols-3">
+          {results.map((group) => (
+            <div key={group.group} className="min-w-0 space-y-2">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-content-muted">
+                <span
+                  aria-hidden
+                  className="size-1 rounded-full bg-content/35"
+                />
+                <span>{group.group}</span>
+              </div>
+              <ul className="space-y-1">
+                {group.shortcuts.map((entry) => (
+                  <li
+                    key={entry.action}
+                    className="flex items-center justify-between gap-2 text-[11px] text-content/90"
+                  >
+                    <span className="min-w-0 truncate">{entry.label}</span>
+                    <kbd className="shrink-0 rounded-md border border-stroke bg-content/5 px-1.5 py-0.5 font-mono text-[10px] text-content-muted">
+                      {formatShortcutKeys(entry.keys)}
+                    </kbd>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function CanvasWorkEditor({
   work,
   page,
@@ -334,6 +485,53 @@ export function CanvasWorkEditor({
   onSetCover,
   onOpenLibrary,
 }: CanvasWorkEditorProps) {
+  const studioKey = work.id + "/" + page.id;
+  const [studio, setStudio] = useState(false);
+  const [playing, setPlaying] = useState<string>();
+  const [paused, setPaused] = useState(false);
+  const { data, patch } = useStudio(studioKey);
+  const visibleFrames = useMemo(
+    () => page.frames.filter((f) => !f.hidden),
+    [page.frames],
+  );
+  const wires = useMemo(
+    () => linksFor(visibleFrames, data.links),
+    [visibleFrames, data.links],
+  );
+  const connect = (wire: Wire) =>
+    patch({
+      flow: true,
+      links: [
+        ...data.links.filter(
+          (l) =>
+            l.from !== wire.from ||
+            l.layer !== wire.layer ||
+            l.trigger !== wire.trigger ||
+            (l.condition ?? "Always") !== (wire.condition ?? "Always"),
+        ),
+        wire,
+      ],
+    });
+  useEffect(() => {
+    let alive = true;
+    if (isTauri())
+      void invoke<boolean>("canvas_pause_writes", { workId: work.id })
+        .then((v) => {
+          if (alive) setPaused(v);
+        })
+        .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [work.id]);
+  const pause = async (next: boolean) => {
+    setPaused(
+      await invoke<boolean>("canvas_pause_writes", {
+        workId: work.id,
+        paused: next,
+      }),
+    );
+  };
   const workRef = useRef(work);
   workRef.current = work;
   const pageRef = useRef(page);
@@ -398,7 +596,10 @@ export function CanvasWorkEditor({
   const commentsHiddenRef = useRef(false);
   commentsHiddenRef.current = commentsHidden;
   const [layersCollapseTick, setLayersCollapseTick] = useState(0);
-  const [renamingFrameId, setRenamingFrameId] = useState<string | null>(null);
+  const [renamingFrame, setRenamingFrame] = useState<{
+    frameId: string;
+    source: "canvas" | "layers";
+  } | null>(null);
   const setTool = useCallback((next: CanvasTool) => {
     toolRef.current = next;
     setToolState(next);
@@ -413,30 +614,92 @@ export function CanvasWorkEditor({
   const [historyVersion, setHistoryVersion] = useState(0);
   const bumpHistory = useCallback(() => setHistoryVersion((value) => value + 1), []);
 
-  const [sideTab, setSideTab] = useState<CanvasSideTab | null>("layers");
+  const historyPage = useRef("");
+  useEffect(() => {
+    const clean = createCanvasHistory();
+    historyRef.current = clean;
+    historyPage.current = studioKey;
+    let alive = true;
+    void loadHistory(studioKey)
+      .then((saved) => {
+        if (
+          !alive ||
+          !saved ||
+          historyRef.current !== clean ||
+          saved.stamp !== fingerprint(pageRef.current.frames)
+        )
+          return;
+        historyRef.current = saved.history;
+        bumpHistory();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [studioKey, bumpHistory]);
+  useEffect(() => {
+    const history = historyRef.current;
+    if (
+      historyPage.current !== studioKey ||
+      (!history.past.length && !history.future.length)
+    )
+      return;
+    void saveHistory(studioKey, fingerprint(framesRef.current), history).catch(
+      () => pushCanvasToast("History could not be saved locally", "error"),
+    );
+  }, [historyVersion, studioKey]);
+  const lastFrames = useRef(page.frames);
+  const versionKey = useRef(studioKey);
+  useEffect(() => {
+    const old = lastFrames.current;
+    lastFrames.current = page.frames;
+    if (versionKey.current !== studioKey) {
+      versionKey.current = studioKey;
+      return;
+    }
+    const agents =
+      getCanvasActivitySnapshot().frames[canvasActivityKey(work.id, page.id)];
+    if (!agents) return;
+    for (const f of page.frames) {
+      const prior = old.find((item) => item.id === f.id);
+      if (prior && prior.revision !== f.revision && agents[f.id])
+        void checkpoint(studioKey, prior, "Before update").catch(() =>
+          pushCanvasToast("Could not save automatic checkpoint", "error"),
+        );
+    }
+  }, [studioKey, work.id, page.id, page.frames]);
+  const [paneWidth, setPaneWidth] = useState(1000);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const measure = () => {
+      if (root.clientWidth > 0) setPaneWidth(root.clientWidth);
+    };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
+  const singlePanel = paneWidth < 920;
+  const compact = paneWidth < 640;
+  const [activePanel, setActivePanel] = useState<"side" | "inspector" | null>(null);
+  const [requestedTab, requestTab] = useState<CanvasSideTab | null>("layers");
+  const [inspectorRequested, setInspectorRequested] = useState(true);
+  const sideTab = singlePanel && (activePanel === "inspector" || (compact && !activePanel))
+    ? null : requestedTab;
+  const inspectorOpen = inspectorRequested && (!singlePanel || activePanel === "inspector");
+  const setSideTab = useCallback((next: CanvasSideTab | null) => {
+    setActivePanel("side");
+    requestTab(next);
+  }, []);
   const layersOpen = sideTab === "layers";
   const commentsOpen = sideTab === "comments";
-  const setLayersOpen = useCallback(
-    (next: boolean | ((open: boolean) => boolean)) => {
-      setSideTab((current) => {
-        const value =
-          typeof next === "function" ? next(current === "layers") : next;
-        return value ? "layers" : current === "layers" ? null : current;
-      });
-    },
-    [],
-  );
-  const setCommentsOpen = useCallback(
-    (next: boolean | ((open: boolean) => boolean)) => {
-      setSideTab((current) => {
-        const value =
-          typeof next === "function" ? next(current === "comments") : next;
-        return value ? "comments" : current === "comments" ? null : current;
-      });
-    },
-    [],
-  );
-  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+  const [gridVisible, setGridVisible] = useState<boolean>(readGridVisible);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const shortcutsOpenRef = useRef(shortcutsOpen);
+  shortcutsOpenRef.current = shortcutsOpen;
   const [uiHidden, setUiHidden] = useState(false);
   const uiHiddenRef = useRef(false);
   uiHiddenRef.current = uiHidden;
@@ -547,7 +810,8 @@ export function CanvasWorkEditor({
   }, []);
 
   useEffect(() => {
-    historyRef.current = createCanvasHistory();
+    setPlaying(undefined);
+    setStudio(false);
     bumpHistory();
     setSelection(emptySelection());
     setTool("select");
@@ -561,7 +825,7 @@ export function CanvasWorkEditor({
     setRenamingLayerId(null);
     setCommentDraft(null);
     setActiveThreadId(null);
-    setCommentsOpen(false);
+    requestTab((tab) => tab === "comments" ? null : tab);
     setExportDialog(null);
     setExportBusy(null);
   }, [work.id, page.id, bumpHistory, setSelection, setTool]);
@@ -919,9 +1183,67 @@ export function CanvasWorkEditor({
   }, []);
 
   const execute = useCallback(
-    async ({ label, redo, undo, selectionAfter }: CanvasCommandExecuteInput) => {
+    async ({
+      label,
+      redo,
+      undo,
+      selectionAfter,
+    }: CanvasCommandExecuteInput) => {
       if (readOnly) return;
       const before = selectionRef.current;
+      // One restore operation keeps source and all linked sizes in the same undo entry.
+      const current = pageRef.current;
+      if (data.autoSync && Object.keys(data.bindings).length) {
+        let sources: DesignFrame[] = [];
+        if (redo.kind === "layer_edits") {
+          const { frameId, operations } = redo;
+          if (Object.values(data.bindings).some((b) => b.source === frameId)) {
+            const result = applyLayerEditsOptimistic(
+              workRef.current,
+              current.id,
+              frameId,
+              operations,
+            );
+            if (result.applied)
+              sources =
+                result.work.pages
+                  .find((p) => p.id === current.id)
+                  ?.frames.filter((f) => f.id === frameId) ?? [];
+          }
+        } else if (redo.kind === "frames" && !redo.removeFrameIds?.length) {
+          sources = (redo.frames ?? []).filter((f) =>
+            current.frames.some(
+              (old) => old.id === f.id && old.layers !== f.layers,
+            ),
+          );
+        }
+        if (sources.length) {
+          const linked = linkedEdits(
+            current.frames,
+            sources,
+            data.bindings,
+          ).slice(sources.length);
+          if (linked.length) {
+            const updates = [
+              ...(redo.kind === "frames" ? (redo.frames ?? []) : sources),
+              ...linked,
+            ];
+            const prior = current.frames.filter((f) =>
+              updates.some((n) => n.id === f.id),
+            );
+            if (prior.length === updates.length) {
+              redo = {
+                kind: "frames",
+                frames: updates.map((f) => ({
+                  ...f,
+                  lastLayerEdit: undefined,
+                })),
+              };
+              undo = { kind: "frames", frames: prior };
+            }
+          }
+        }
+      }
       await applyAction(redo);
       historyRef.current = pushCanvasHistory(historyRef.current, {
         label,
@@ -933,7 +1255,14 @@ export function CanvasWorkEditor({
       bumpHistory();
       setSelection(selectionAfter);
     },
-    [applyAction, bumpHistory, readOnly, setSelection],
+    [
+      applyAction,
+      bumpHistory,
+      readOnly,
+      setSelection,
+      data.autoSync,
+      data.bindings,
+    ],
   );
 
   const undo = useCallback(async () => {
@@ -1134,13 +1463,22 @@ export function CanvasWorkEditor({
     [execute, reportError],
   );
 
+  const toggleGridVisible = useCallback(() => {
+    setGridVisible((current) => {
+      const next = !current;
+      writeGridVisible(next);
+      return next;
+    });
+  }, []);
+
   const createFrame = useCallback(
-    async (rect: GestureRect) => {
-      if (readOnly) return;
+    async (rect: GestureRect, customTitle?: string): Promise<DesignFrame | null> => {
+      if (readOnly) return null;
       const workId = workRef.current.id;
       const pageId = pageRef.current.id;
       const frameId = newCanvasId("frame");
-      const title = `Frame ${pageRef.current.frames.length + 1}`;
+      const title =
+        customTitle?.trim() || `Frame ${pageRef.current.frames.length + 1}`;
       const width = Math.min(
         CANVAS_LIMITS.frameMaxWidth,
         Math.max(CANVAS_LIMITS.frameMinSize, Math.round(rect.width)),
@@ -1202,11 +1540,44 @@ export function CanvasWorkEditor({
         });
         bumpHistory();
         setSelection(selectionAfter);
+        return created;
       } catch (error) {
         reportError(error);
+        return null;
       }
     },
     [bumpHistory, readOnly, reportError, setSelection],
+  );
+
+  const presetFramePendingRef = useRef(false);
+  const createPresetFrame = useCallback(
+    (preset: Pick<CanvasFramePreset, "label" | "width" | "height">) => {
+      if (readOnly || presetFramePendingRef.current) return;
+      presetFramePendingRef.current = true;
+      const pageId = pageRef.current.id;
+      const existing = framesRef.current;
+      const rect = placementForPresetFrame(
+        existing,
+        cameraRef.current,
+        cameraController.viewportSize(),
+        preset,
+      );
+      const matchingCount = existing.filter((frame) =>
+        frame.title.startsWith(preset.label),
+      ).length;
+      const title =
+        matchingCount > 0 ? `${preset.label} ${matchingCount + 1}` : preset.label;
+      setTool("select");
+      void createFrame(rect, title)
+        .then((created) => {
+          if (!created || pageRef.current.id !== pageId) return;
+          cameraController.fit([created]);
+        })
+        .finally(() => {
+          presetFramePendingRef.current = false;
+        });
+    },
+    [cameraController, cameraRef, createFrame, readOnly, setTool],
   );
 
   const createLayer = useCallback(
@@ -1646,7 +2017,7 @@ export function CanvasWorkEditor({
   );
 
   const startLayerRename = useCallback((layerId: string) => {
-    setLayersOpen(true);
+    setSideTab("layers");
     setRenamingLayerId(layerId);
   }, []);
 
@@ -1679,7 +2050,7 @@ export function CanvasWorkEditor({
   );
 
   const endFrameRename = useCallback(() => {
-    setRenamingFrameId(null);
+    setRenamingFrame(null);
     try {
       viewportRef.current?.focus({ preventScroll: true });
     } catch {
@@ -1737,7 +2108,7 @@ export function CanvasWorkEditor({
         layerId: anchored,
       });
       setActiveThreadId(null);
-      setCommentsOpen(true);
+      setSideTab("comments");
     },
     [showHiddenComments],
   );
@@ -1786,7 +2157,7 @@ export function CanvasWorkEditor({
       });
       setCommentDraft(null);
       setActiveThreadId(threadId);
-      setCommentsOpen(true);
+      setSideTab("comments");
       void runCommentOperation(operation);
     },
     [runCommentOperation],
@@ -1852,7 +2223,7 @@ export function CanvasWorkEditor({
     (threadId: string | null) => {
       setActiveThreadId(threadId);
       if (!threadId) return;
-      setCommentsOpen(true);
+      setSideTab("comments");
       showHiddenComments();
       const thread = pageRef.current.comments.find((entry) => entry.id === threadId);
       if (thread && threadIsUnread(thread)) {
@@ -1868,7 +2239,7 @@ export function CanvasWorkEditor({
         onSelectPage?.(targetPageId);
       }
       setActiveThreadId(threadId);
-      setCommentsOpen(true);
+      setSideTab("comments");
       showHiddenComments();
       const targetPage = workRef.current.pages.find(
         (entry) => entry.id === targetPageId,
@@ -2483,28 +2854,10 @@ export function CanvasWorkEditor({
         }
       }
       if (rects.length === 0) return;
-      let minX = Number.POSITIVE_INFINITY;
-      let minY = Number.POSITIVE_INFINITY;
-      let maxX = Number.NEGATIVE_INFINITY;
-      let maxY = Number.NEGATIVE_INFINITY;
-      for (const rect of rects) {
-        minX = Math.min(minX, rect.x);
-        minY = Math.min(minY, rect.y);
-        maxX = Math.max(maxX, rect.x + rect.width);
-        maxY = Math.max(maxY, rect.y + rect.height);
-      }
-      cameraController.fit([
-        {
-          x: minX,
-          y: minY,
-          width: Math.max(1, maxX - minX),
-          height: Math.max(1, maxY - minY),
-          hidden: false,
-        },
-      ]);
+      cameraController.fit(rects.map((rect) => ({ ...rect, hidden: false })), 4);
     },
     startRename: (layerId) => startLayerRename(layerId),
-    startFrameRename: (frameId) => setRenamingFrameId(frameId),
+    startFrameRename: (frameId) => setRenamingFrame({ frameId, source: "canvas" }),
     startTextEdit: (frameId, layerId) => {
       const frame = findFrame(pageRef.current, frameId);
       if (!frame) return;
@@ -2533,7 +2886,11 @@ export function CanvasWorkEditor({
       const next = !uiHiddenRef.current;
       uiHiddenRef.current = next;
       setUiHidden(next);
-      if (next) pushCanvasToast("Press . or ⌘\\ to show the UI", "info");
+      if (next)
+        pushCanvasToast(
+          `Press . or ${formatShortcutKeys("Mod+\\")} to show the UI`,
+          "info",
+        );
     },
     toggleComments: () => {
       const next = !commentsHiddenRef.current;
@@ -2606,6 +2963,7 @@ export function CanvasWorkEditor({
       const active = document.activeElement;
       const inside = active !== null && (active === root || root.contains(active));
       if (!inside) return;
+      if (shortcutsOpenRef.current || event.defaultPrevented || event.isComposing) return;
       const target = event.target;
       const viewport = viewportRef.current;
       const panContext =
@@ -2615,6 +2973,7 @@ export function CanvasWorkEditor({
         active === document.body;
       if (event.key === " " && panContext && !isEditableShortcutTarget(target)) {
         spaceHeldRef.current = true;
+        if (viewport) viewport.dataset.canvasSpaceHeld = "";
         event.preventDefault();
         return;
       }
@@ -2627,6 +2986,11 @@ export function CanvasWorkEditor({
         return;
       }
       event.preventDefault();
+      if (match.action === "studio") return setStudio(true);
+      if (match.action === "play") return setPlaying(selectionRef.current.activeFrameId??pageRef.current.frames.find(f=>!f.hidden)?.id);
+      if (match.action === "review-states") return setReviewOpen(true);
+      if (match.action === "shortcut-help") return setShortcutsOpen(true);
+      if (match.action === "toggle-grid") return toggleGridVisible();
       if (match.action === "opacity" && match.opacity !== undefined) {
         const digit = match.opacity === 1 ? 0 : Math.round(match.opacity * 10);
         const now = Date.now();
@@ -2644,10 +3008,16 @@ export function CanvasWorkEditor({
       void runCommand(match.action, match.step, match.opacity);
     };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === " ") spaceHeldRef.current = false;
+      if (event.key === " ") {
+        spaceHeldRef.current = false;
+        const viewport = viewportRef.current;
+        if (viewport) delete viewport.dataset.canvasSpaceHeld;
+      }
     };
     const onBlur = () => {
       spaceHeldRef.current = false;
+      const viewport = viewportRef.current;
+      if (viewport) delete viewport.dataset.canvasSpaceHeld;
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -2657,7 +3027,7 @@ export function CanvasWorkEditor({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [runCommand]);
+  }, [runCommand, toggleGridVisible]);
 
   const commandState = useMemo(
     () =>
@@ -3174,7 +3544,7 @@ export function CanvasWorkEditor({
           onSelect: () => {
             const frameId = menu.frameId;
             closeMenu();
-            if (frameId) setRenamingFrameId(frameId);
+            if (frameId) setRenamingFrame({ frameId, source: "canvas" });
           },
         });
       }
@@ -3328,17 +3698,141 @@ export function CanvasWorkEditor({
       />
     ) : undefined;
 
+  const showStudioFrame = (frame: DesignFrame, id?: string) => {
+    setStudio(false);
+    setSelection(
+      id
+        ? selectLayer(emptySelection(), frame.id, id)
+        : selectFrame(emptySelection(), frame.id),
+    );
+    cameraController.fit([frame]);
+  };
+  const studioChange = async (label: string, next: DesignFrame[]) => {
+    if (readOnly || !next.length) return;
+    const prior = page.frames.filter((f) => next.some((n) => n.id === f.id));
+    const added = next
+      .filter((n) => !prior.some((f) => f.id === n.id))
+      .map((f) => f.id);
+    if (page.frames.length + added.length > CANVAS_LIMITS.framesPerPage)
+      throw new Error("This page is full.");
+    if (next.some((f) => f.title.length > CANVAS_LIMITS.titleChars))
+      throw new Error("Shorten the screen name first.");
+    if (prior.some((f) => f.locked) && label !== "Toggle frame lock")
+      throw new Error("Unlock the screen first.");
+    await execute({
+      label,
+      redo: {
+        kind: "frames",
+        frames: next.map((f) => ({ ...f, lastLayerEdit: undefined })),
+      },
+      undo: { kind: "frames", frames: prior, removeFrameIds: added },
+      selectionAfter: {
+        frameIds: next.map((f) => f.id),
+        layerIds: [],
+        activeFrameId: next[0].id,
+      },
+    });
+    cameraController.fit(next);
+  };
+  const studioCommand = (action: CanvasCommandId) => {
+    setStudio(false);
+    if (action === "studio") return setStudio(true);
+    if (action === "play")
+      return setPlaying(selection.activeFrameId ?? visibleFrames[0]?.id);
+    if (action === "review-states") return setReviewOpen(true);
+    if (action === "shortcut-help") return setShortcutsOpen(true);
+    if (action === "toggle-grid") return toggleGridVisible();
+    void runCommand(action);
+  };
+  const start = visibleFrames.find((f) => f.id === playing);
+  const showState = (frame: DesignFrame) => {
+    setReviewOpen(false);
+    setSelection({
+      frameIds: [frame.id],
+      layerIds: [],
+      activeFrameId: frame.id,
+    });
+    cameraController.fit([frame]);
+  };
+  const addStates = async (previews: DesignFrame[]) => {
+    if (page.frames.length + previews.length > CANVAS_LIMITS.framesPerPage) {
+      throw new Error(
+        "Not enough space on this page. Add individual states or move frames to another page.",
+      );
+    }
+    if (
+      previews.some(
+        (f) =>
+          f.layers.nodes.length > CANVAS_LIMITS.layersPerFrame ||
+          f.title.length > CANVAS_LIMITS.titleChars,
+      )
+    ) {
+      throw new Error(
+        "Shorten the screen title or reduce its layer count before adding this state.",
+      );
+    }
+    const frames = cloneFramesForClipboard(previews, () =>
+      newCanvasId("frame"),
+    );
+    const startX =
+      Math.max(...page.frames.map((item) => item.x + item.width)) + 96;
+    const columns = Math.ceil(Math.sqrt(frames.length));
+    frames.forEach((frame, i) => {
+      frame.x = startX + (i % columns) * (frame.width + 96);
+      frame.y = previews[0].y + Math.floor(i / columns) * (frame.height + 96);
+      frame.locked = false;
+    });
+    const frameIds = frames.map((frame) => frame.id);
+    await execute({
+      label: frames.length === 1 ? "Add state" : "Add states",
+      redo: { kind: "frames", frames },
+      undo: { kind: "frames", removeFrameIds: frameIds },
+      selectionAfter: { frameIds, layerIds: [], activeFrameId: frames[0].id },
+    });
+    setReviewOpen(false);
+    cameraController.fit(frames);
+  };
+
+  const shortcutGroups = useMemo(() => canvasShortcutGroups(), []);
+
+  useEffect(() => {
+    if (!shortcutsOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setShortcutsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [shortcutsOpen]);
+
   return (
     <div
       ref={rootRef}
       data-canvas-editor
+      data-canvas-page-fill={page.color ? "" : undefined}
+      data-canvas-compact={compact ? "" : undefined}
       data-canvas-work-id={work.id}
       data-canvas-page-id={page.id}
-      className={`relative flex min-h-0 min-w-0 flex-1 text-content ${className ?? ""}`}
+      className={`relative flex min-h-0 min-w-0 flex-1 overflow-hidden text-content ${className ?? ""}`}
+      style={{ backgroundColor: page.color ?? "var(--canvas-stage, var(--canvas-backdrop))" }}
       data-canvas-ui-hidden={uiHidden ? "" : undefined}
     >
+      <CanvasDotGrid
+        visible={gridVisible}
+        editorRef={rootRef}
+        viewportRef={viewportRef}
+        subscribeFrame={cameraController.subscribeFrame}
+        initialCamera={cameraController.camera}
+        layoutKey={`${uiHidden ? "hidden" : "shown"}:${sideTab ?? "none"}:${inspectorOpen ? "inspector" : "none"}:${activePanel ?? "none"}:${compact ? "compact" : "full"}`}
+      />
       {!uiHidden && sideTab ? (
         <CanvasSidePanel
+          maxWidth={
+            compact ? paneWidth - 20 : paneWidth - (inspectorOpen ? 616 : 350)
+          }
           tab={sideTab}
           onTab={(next) => setSideTab(next)}
           onClose={() => setSideTab(null)}
@@ -3357,13 +3851,20 @@ export function CanvasWorkEditor({
               frames={page.frames}
               selection={selection}
               onSelectFrame={(frameId) =>
-                setSelection({ frameIds: [frameId], layerIds: [], activeFrameId: frameId })
+                setSelection({
+                  frameIds: [frameId],
+                  layerIds: [],
+                  activeFrameId: frameId,
+                })
               }
               onSelectLayer={(frameId, layerId, additive) =>
-                setSelection(selectLayer(selectionRef.current, frameId, layerId, additive))
+                setSelection(
+                  selectLayer(selectionRef.current, frameId, layerId, additive),
+                )
               }
               onMoveLayer={(layerId, targetId, zone) => {
-                if (activeFrame) onLayerMove(activeFrame.id, layerId, targetId, zone);
+                if (activeFrame)
+                  onLayerMove(activeFrame.id, layerId, targetId, zone);
               }}
               onReorder={reorderLayers}
               onDuplicate={() => void runCommand("duplicate")}
@@ -3372,8 +3873,16 @@ export function CanvasWorkEditor({
               hoveredLayerId={hoveredLayerId}
               onHoverLayer={setHoveredLayerId}
               onFocusLayer={focusLayer}
-              renamingFrameId={renamingFrameId}
-              onStartFrameRename={readOnly ? undefined : setRenamingFrameId}
+              renamingFrameId={
+                renamingFrame?.source === "layers"
+                  ? renamingFrame.frameId
+                  : null
+              }
+              onStartFrameRename={
+                readOnly
+                  ? undefined
+                  : (frameId) => setRenamingFrame({ frameId, source: "layers" })
+              }
               onEndFrameRename={endFrameRename}
               onRenameFrame={readOnly ? undefined : onRenameFrame}
               readOnly={readOnly}
@@ -3419,94 +3928,177 @@ export function CanvasWorkEditor({
         </CanvasSidePanel>
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 min-w-0 flex-1">
-        <CanvasViewport
-          workId={work.id}
-          page={page}
-          frames={page.frames}
-          selection={selection}
-          camera={cameraController.camera}
-          overlayRects={overlayRects}
-          spacingHandles={spacingHandles}
-          altHeld={altHeld}
-          hoveredLayerId={hoveredLayerId}
-          coverFrameId={
-            work.cover?.pageId === page.id ? work.cover.frameId : null
-          }
-          renamingFrameId={renamingFrameId}
-          onSelectFrame={(frameId) =>
-            setSelection(selectFrame(emptySelection(), frameId))
-          }
-          onStartFrameRename={readOnly ? undefined : setRenamingFrameId}
-          onEndFrameRename={endFrameRename}
-          onRenameFrame={readOnly ? undefined : onRenameFrame}
-          tool={tool}
-          showEmptyHint={!readOnly}
-          readOnly={readOnly}
-          viewportRef={viewportRef}
-          worldRef={worldRef}
-          gestureLayerRef={gestureLayerDomRef}
-          handlers={handlers}
-          onContextMenu={onContextMenu}
-          registerRenderer={registerRenderer}
-          registerElement={registerElement}
-          onFrameRendered={onFrameRendered}
-          editing={textEditing.editing}
-          onTextChange={textEditing.update}
-          onTextSelect={textEditing.setSelection}
-          onTextToggleFormat={textEditing.toggleFormat}
-          onTextCommit={textEditing.commit}
-          onTextCancel={textEditing.cancel}
-          pins={commentPins}
-          agentRevealsRef={agentRevealsRef}
-        />
-        <CanvasAgentReveals
-          workId={work.id}
-          pageId={page.id}
-          frames={page.frames}
-          container={agentRevealsRef}
-          renderersRef={renderersRef}
-          frameElsRef={frameElsRef}
-        />
+        <div className="@container/stage relative flex min-h-0 min-w-0 flex-1">
+          {!uiHidden && data.map && (
+            <CanvasMap
+              frames={visibleFrames}
+              open={showStudioFrame}
+              sections={data.sections}
+            />
+          )}
+          {paused && (
+            <button
+              className="absolute top-16 left-3 z-30 rounded-xl bg-background-base p-2 text-ui"
+              onClick={() => void pause(false).catch(reportError)}
+            >
+              Resume writes
+            </button>
+          )}
+          <CanvasViewport
+            wires={
+              data.flow && (
+                <CanvasWires
+                  frames={visibleFrames}
+                  links={wires}
+                  active={selection.activeFrameId}
+                  layer={selection.layerIds[0]}
+                  rect={overlayRects[0]?.rect}
+                  camera={cameraController.camera}
+                  connect={readOnly ? undefined : connect}
+                />
+              )
+            }
+            workId={work.id}
+            page={page}
+            frames={page.frames}
+            selection={selection}
+            camera={cameraController.camera}
+            overlayRects={overlayRects}
+            spacingHandles={spacingHandles}
+            altHeld={altHeld}
+            hoveredLayerId={hoveredLayerId}
+            coverFrameId={
+              work.cover?.pageId === page.id ? work.cover.frameId : null
+            }
+            renamingFrameId={
+              renamingFrame?.source === "canvas" ? renamingFrame.frameId : null
+            }
+            onSelectFrame={(frameId) =>
+              setSelection(selectFrame(emptySelection(), frameId))
+            }
+            onStartFrameRename={
+              readOnly
+                ? undefined
+                : (frameId) => setRenamingFrame({ frameId, source: "canvas" })
+            }
+            onEndFrameRename={endFrameRename}
+            onRenameFrame={readOnly ? undefined : onRenameFrame}
+            tool={tool}
+            showEmptyHint={!readOnly && !uiHidden}
+            readOnly={readOnly}
+            viewportRef={viewportRef}
+            worldRef={worldRef}
+            gestureLayerRef={gestureLayerDomRef}
+            handlers={handlers}
+            onContextMenu={onContextMenu}
+            registerRenderer={registerRenderer}
+            registerElement={registerElement}
+            onFrameRendered={onFrameRendered}
+            editing={textEditing.editing}
+            onTextChange={textEditing.update}
+            onTextSelect={textEditing.setSelection}
+            onTextToggleFormat={textEditing.toggleFormat}
+            onTextCommit={textEditing.commit}
+            onTextCancel={textEditing.cancel}
+            onCreatePresetFrame={readOnly ? undefined : createPresetFrame}
+            onOpenChat={readOnly ? undefined : () => setSideTab("chat")}
+            pins={commentPins}
+            agentRevealsRef={agentRevealsRef}
+          />
+          {!readOnly && (
+            <CanvasProposal
+              key={"review" + studioKey}
+              workId={work.id}
+              pageId={page.id}
+              retry={onSendChat}
+            />
+          )}
+          <CanvasLiveDraft
+            frames={page.frames}
+            key={studioKey}
+            workId={work.id}
+            pageId={page.id}
+            paused={paused}
+          />
+          <CanvasAgentReveals
+            workId={work.id}
+            pageId={page.id}
+            frames={page.frames}
+            container={agentRevealsRef}
+            renderersRef={renderersRef}
+            frameElsRef={frameElsRef}
+          />
           {!uiHidden ? (
-            <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
-              <CanvasToolbar
-                tool={tool}
-                onTool={setTool}
-                canUndo={commandState.canUndo}
-                canRedo={commandState.canRedo}
-                undoLabel={undoLabel}
-                redoLabel={redoLabel}
-                onUndo={() => void runCommand("undo")}
-                onRedo={() => void runCommand("redo")}
-                zoom={cameraController.camera.zoom}
-                onZoomChange={(zoom) => cameraController.zoomTo(zoom)}
-                onZoomIn={zoomIn}
-                onZoomOut={zoomOut}
-                onZoomFit={zoomFit}
-                onZoom100={() => cameraController.zoom100()}
-                onZoomSelection={() => void runCommand("zoom-selection")}
-                layersOpen={layersOpen}
-                onToggleLayers={() => setLayersOpen((open) => !open)}
-                inspectorOpen={inspectorOpen}
-                onToggleInspector={() => setInspectorOpen((open) => !open)}
-                commentsOpen={commentsOpen}
-                onToggleComments={() => setCommentsOpen((open) => !open)}
-                commentsHidden={commentsHidden}
-                onToggleCommentsHidden={() => void runCommand("toggle-comments")}
-                unreadComments={commentCounts.unread}
-                onInsertImage={readOnly ? undefined : () => imageInputRef.current?.click()}
-                onOpenExport={exportTarget ? openExportDialog : undefined}
-                disabled={readOnly}
+            <CanvasToolbar
+              tool={tool}
+              onTool={setTool}
+              canUndo={commandState.canUndo}
+              canRedo={commandState.canRedo}
+              undoLabel={undoLabel}
+              redoLabel={redoLabel}
+              onUndo={() => void runCommand("undo")}
+              onRedo={() => void runCommand("redo")}
+              zoom={cameraController.camera.zoom}
+              onZoomChange={(zoom) => cameraController.zoomTo(zoom)}
+              onZoomIn={zoomIn}
+              onZoomOut={zoomOut}
+              onZoomFit={zoomFit}
+              onZoom100={() => cameraController.zoom100()}
+              onZoomSelection={
+                selection.frameIds.length || selection.layerIds.length
+                  ? () => void runCommand("zoom-selection")
+                  : undefined
+              }
+              subscribeFrame={cameraController.subscribeFrame}
+              layersOpen={layersOpen}
+              onToggleLayers={() => setSideTab(layersOpen ? null : "layers")}
+              inspectorOpen={inspectorOpen}
+              onToggleInspector={() => {
+                setActivePanel("inspector");
+                setInspectorRequested(!inspectorOpen);
+              }}
+              commentsOpen={commentsOpen}
+              onToggleComments={() =>
+                setSideTab(commentsOpen ? null : "comments")
+              }
+              commentsHidden={commentsHidden}
+              onToggleCommentsHidden={() => void runCommand("toggle-comments")}
+              gridVisible={gridVisible}
+              onToggleGrid={toggleGridVisible}
+              onToggleUi={() => void runCommand("toggle-ui")}
+              onStudio={()=>setStudio(true)}
+              onReview={() => setReviewOpen(true)}
+              shortcutsOpen={shortcutsOpen}
+              onToggleShortcuts={() => setShortcutsOpen((open) => !open)}
+              onCreatePresetFrame={readOnly ? undefined : createPresetFrame}
+              unreadComments={commentCounts.unread}
+              onInsertImage={
+                readOnly ? undefined : () => imageInputRef.current?.click()
+              }
+              onOpenExport={exportTarget ? openExportDialog : undefined}
+              disabled={readOnly}
+            />
+          ) : (
+            <button
+              type="button"
+              data-canvas-show-ui-hint
+              onClick={() => setUiHidden(false)}
+              className="absolute right-3.5 top-3.5 z-20 flex h-7 items-center gap-1.5 rounded-full border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] px-2.5 text-[11px] font-medium text-content-muted shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md transition-colors hover:text-content"
+            >
+              <span
+                aria-hidden
+                className="size-1.5 rounded-full bg-[var(--canvas-accent)]"
               />
-            </div>
-          ) : null}
+              <span>Show UI</span>
+              <kbd className="font-mono text-[10px] opacity-70">.</kbd>
+            </button>
+          )}
         </div>
       </div>
       {!uiHidden && inspectorOpen ? (
         <div
           data-canvas-inspector-column
-          className="relative z-10 flex min-h-0 shrink-0"
+          className="relative z-10 flex min-h-0 shrink-0 py-2.5 pr-2.5"
         >
           <CanvasInspector
             work={work}
@@ -3589,20 +4181,97 @@ export function CanvasWorkEditor({
         onChange={onFontInputChange}
       />
 
+      {studio && (
+        <CanvasStudio
+          key={studioKey}
+          work={work}
+          page={page}
+          selection={selection}
+          data={data}
+          patch={patch}
+          readOnly={readOnly}
+          close={() => setStudio(false)}
+          play={(f) => {
+            setStudio(false);
+            setPlaying(f.id);
+          }}
+          show={showStudioFrame}
+          change={studioChange}
+          links={wires}
+          connect={connect}
+          command={studioCommand}
+          ask={onSendChat}
+          comment={(frameId, text) =>
+            runCommentOperation({
+              op: "create",
+              frameId,
+              threadId: newCanvasId("thread"),
+              messageId: newCanvasId("message"),
+              x: 16,
+              y: 16,
+              text: "Review · " + text,
+              author: "user",
+            })
+          }
+          copy={writeClipboardText}
+          exportCode={(frameId, layerId) =>
+            setExportDialog({ frameId, layerId })
+          }
+          pause={pause}
+          paused={paused}
+        />
+      )}
+      {start && (
+        <CanvasPrototype
+          frames={visibleFrames}
+          start={start}
+          links={wires}
+          close={() => setPlaying(undefined)}
+        />
+      )}
+      {reviewOpen && (
+        <CanvasFlowReview
+          wires={wires}
+          workId={work.id}
+          key={page.id}
+          frames={page.frames}
+          activeId={selection.activeFrameId}
+          layerId={selection.layerIds[0]}
+          onClose={() => setReviewOpen(false)}
+          onShow={showState}
+          onAdd={readOnly ? undefined : addStates}
+        />
+      )}
+
+      {shortcutsOpen ? (
+        <CanvasShortcutsDialog
+          groups={shortcutGroups}
+          onClose={() => setShortcutsOpen(false)}
+        />
+      ) : null}
+
       {toasts.length > 0 ? (
         <div
           data-canvas-toasts
-          className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1.5"
+          className="pointer-events-none absolute bottom-[68px] left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1.5"
         >
           {toasts.map((toast) => (
             <div
               key={toast.id}
               role={toast.tone === "error" ? "alert" : "status"}
               data-canvas-toast={toast.tone}
-              className={`pointer-events-auto flex items-center gap-2 rounded-md border border-stroke bg-surface px-3 py-1.5 text-[12px] shadow-raised ${
+              className={`pointer-events-auto flex items-center gap-2 rounded-xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] px-3 py-1.5 text-[12px] shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md ${
                 toast.tone === "error" ? "text-state-danger" : "text-content"
               }`}
             >
+              <span
+                aria-hidden
+                className={`size-1.5 shrink-0 rounded-full ${
+                  toast.tone === "error"
+                    ? "bg-state-danger"
+                    : "bg-[var(--canvas-accent)]"
+                }`}
+              />
               <span>{toast.message}</span>
               {toast.action ? (
                 <button

@@ -1025,6 +1025,24 @@ describe("codex catalog tier labels and descriptions", () => {
       ["ultrafast", "Ultrafast"],
     ]);
   });
+
+  it("upgrades the Alysis placeholder model to the live default once models load", () => {
+    expect(resolveModel("alysis", "alysis:default").id).toBe("alysis:default");
+    setHarnessModels("alysis", [
+      { id: "alysis:auto", harness: "alysis", name: "Auto", nativeId: "auto" },
+      {
+        id: "alysis:deepseek-flash",
+        harness: "alysis",
+        name: "DeepSeek V4.1 Flash",
+        nativeId: "deepseek-flash",
+      },
+    ]);
+    expect(resolveModel("alysis", "alysis:default").id).toBe("alysis:auto");
+    expect(resolveModel("alysis", "alysis:gpt-6.1-terra").id).toBe("alysis:auto");
+    expect(resolveModel("alysis", "alysis:deepseek-flash").name).toBe(
+      "DeepSeek V4.1 Flash",
+    );
+  });
 });
 
 describe("per-provider model memory", () => {

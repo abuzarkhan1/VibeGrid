@@ -542,9 +542,9 @@ describe("tab animations setting", () => {
     localStorage.removeItem(TAB_ANIMATIONS_KEY);
   });
 
-  it("defaults to off", () => {
-    expect(TAB_ANIMATIONS_ENABLED_DEFAULT).toBe(false);
-    expect(loadTabAnimationsEnabled()).toBe(false);
+  it("defaults to on", () => {
+    expect(TAB_ANIMATIONS_ENABLED_DEFAULT).toBe(true);
+    expect(loadTabAnimationsEnabled()).toBe(true);
   });
 
   it("persists an off switch", () => {
@@ -671,6 +671,19 @@ describe("settings search", () => {
     expect(searchSettings("autofill")[0]).toMatchObject({
       section: "browser",
       settingId: "browser-saved-logins",
+    });
+  });
+
+  it("finds the check-for-updates setting by update queries", () => {
+    expect(searchSettings("see for update")[0]).toMatchObject({
+      section: "general",
+      settingId: "update",
+      label: "Check for updates",
+    });
+    expect(searchSettings("check for updates")[0]).toMatchObject({
+      section: "general",
+      settingId: "update",
+      label: "Check for updates",
     });
   });
 

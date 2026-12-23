@@ -95,7 +95,7 @@ export function JiraSettings() {
   };
 
   return (
-    <div className="px-4 py-3.5">
+    <div className="px-3 py-3.5">
       {checking ? (
         <p className="text-[12px] text-content-muted">Checking Jira connection…</p>
       ) : status?.connected ? (

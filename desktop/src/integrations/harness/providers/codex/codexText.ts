@@ -169,7 +169,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
         model: session.model || undefined,
         effort: session.effort,
         serviceTier: session.serviceTier,
-        intent: input.intent,
+        intent: input.noTools ? "plan" : input.intent,
       }),
       timeoutMs,
     );

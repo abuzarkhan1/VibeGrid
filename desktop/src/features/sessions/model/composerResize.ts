@@ -3,6 +3,7 @@ export const COMPOSER_MAX_HEIGHT = 160;
 type Resizable = {
   style: { height: string };
   scrollHeight: number;
+  dataset?: { maxHeight?: string };
   parentElement?: {
     style: { minHeight: string };
     offsetHeight: number;
@@ -22,6 +23,7 @@ function measurementKey(el: HTMLTextAreaElement): string {
     style.textIndent,
     style.padding,
     el.style.height,
+    el.dataset?.maxHeight,
   ].join("\0");
 }
 
@@ -32,7 +34,10 @@ export function restoreComposerSize(el: HTMLTextAreaElement) {
 
 // EXTERNAL(Browser DOM): Hidden DOM elements with no layout box report `scrollHeight === 0`
 // even when populated, so resizing must bail out to avoid collapsing mounted hidden tabs.
-export function resizeComposer(el: Resizable, maxHeight = COMPOSER_MAX_HEIGHT) {
+export function resizeComposer(
+  el: Resizable,
+  maxHeight = Number(el.dataset?.maxHeight) || COMPOSER_MAX_HEIGHT,
+) {
   if (el.scrollHeight === 0) return;
   const wrapper = el.parentElement;
   const minHeight = wrapper?.style.minHeight ?? "";

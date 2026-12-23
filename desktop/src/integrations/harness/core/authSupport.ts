@@ -11,6 +11,7 @@ const LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
   fx: ["login", "vercel"],
   devin: ["auth", "login"],
   minimax: ["login"],
+  alysis: ["login"],
 };
 
 export function supportsHarnessLogin(harness: HarnessId): boolean {
@@ -30,6 +31,7 @@ const TERMINAL_LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
   opencode: ["auth", "login"],
   minimax: ["login"],
   kimi: [],
+  alysis: ["login"],
 };
 
 export function harnessTerminalLoginArgs(

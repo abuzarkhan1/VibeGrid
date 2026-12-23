@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   activateBrowserTab,
   addBrowserTab,
@@ -11,14 +11,26 @@ import { BrowserPaneView } from "./BrowserPaneView";
 
 type Props = {
   visible: boolean;
+  pageRequest?: { url: string };
   ownerSessionId?: string;
   onClosePane: () => void;
 };
 
-export function DockBrowserPane({ visible, ownerSessionId, onClosePane }: Props) {
+export function DockBrowserPane({
+  visible,
+  pageRequest,
+  ownerSessionId,
+  onClosePane,
+}: Props) {
   const [pane, setPane] = useState<BrowserPane>(() =>
-    newBrowserPane(ownerSessionId),
+    newBrowserPane(ownerSessionId, pageRequest?.url),
   );
+  const opened = useRef(pageRequest);
+  useEffect(() => {
+    if (!pageRequest || pageRequest === opened.current) return;
+    opened.current = pageRequest;
+    setPane((current) => addBrowserTab(current, pageRequest.url));
+  }, [pageRequest]);
 
   const closeTab = (tabId: string) => {
     const next = closeBrowserTab(pane, tabId);

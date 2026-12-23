@@ -1,3 +1,4 @@
+import { Toggle } from "../../settings/ui/settingsPrimitives";
 import { useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search } from "../../../shared/ui/icons";
 import { useProviderPlugins } from "../../providers/model/useProviderPlugins";
@@ -64,13 +65,13 @@ export function PluginLibrary({
   ).join("  ·  ");
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-3 pb-3">
-        <span className="shrink-0 text-[12px] text-content/40 tabular-nums">
+      <div className="flex flex-wrap items-center gap-3 pb-4">
+        <span className="shrink-0 text-[12px] text-content-muted tabular-nums">
           {loading
             ? "…"
             : `${filtered.length} ${filtered.length === 1 ? "plugin" : "plugins"}`}
         </span>
-        <label className="flex h-7 w-52 min-w-0 flex-1 items-center gap-2 rounded-md border border-content/10 px-2 text-content-muted focus-within:border-content/20">
+        <label className="flex h-8 w-52 min-w-0 flex-1 items-center gap-2 rounded-lg border border-stroke bg-content/[0.03] px-2.5 text-content-muted focus-within:border-content/30">
           <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
           <input
             value={query}
@@ -87,7 +88,7 @@ export function PluginLibrary({
           aria-label="Refresh plugins"
           title="Re-read installed plugins"
           onClick={() => setReload((value) => value + 1)}
-          className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content"
+          className="grid size-8 shrink-0 place-items-center rounded-lg border border-stroke text-content-muted hover:bg-content/[.06] hover:text-content"
         >
           <RefreshCw
             className={`size-3.5 ${loading ? "animate-spin" : ""}`}
@@ -117,13 +118,19 @@ export function PluginLibrary({
       ))}
 
       {loading && plugins.length === 0 ? (
-        <p className="text-[12px] text-content-muted">Loading plugins…</p>
+        <div className="settings-surface overflow-hidden rounded-xl border border-stroke">
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
+            Loading plugins…
+          </p>
+        </div>
       ) : filtered.length === 0 ? (
-        <p className="text-[12px] text-content/45">
-          {plugins.length === 0 ? "No plugins installed." : "No matching plugins"}
-        </p>
+        <div className="settings-surface overflow-hidden rounded-xl border border-stroke">
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
+            {plugins.length === 0 ? "No plugins installed." : "No matching plugins"}
+          </p>
+        </div>
       ) : (
-        <ul className="overflow-hidden rounded-lg border border-content/10">
+        <ul className="settings-surface overflow-hidden rounded-xl border border-stroke">
           {filtered.map((plugin) => {
             const subject = {
               provider: plugin.provider,
@@ -141,7 +148,7 @@ export function PluginLibrary({
             return (
               <li
                 key={pluginPolicyKey(subject)}
-                className="border-b border-content/5 px-3 py-2 last:border-b-0"
+                className="settings-row border-b border-stroke px-3 py-2.5 transition-colors last:border-b-0"
               >
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 truncate text-[12px] text-content">
@@ -150,11 +157,11 @@ export function PluginLibrary({
                   <span className="shrink-0 rounded-full bg-content/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-content/60">
                     {providerName}
                   </span>
-                  <span className="shrink-0 truncate text-[11px] text-content-muted">
+                  <span className="min-w-0 truncate text-[11px] text-content-muted">
                     {accountLabel}
                   </span>
                   {plugin.marketplace ? (
-                    <span className="w-32 shrink-0 truncate text-right font-sans text-[11px] text-content-muted">
+                    <span className="max-w-[30%] truncate text-right font-sans text-[11px] text-content-muted">
                       {plugin.marketplace}
                     </span>
                   ) : null}
@@ -191,26 +198,14 @@ export function PluginLibrary({
                       <option value="blocked">Blocked</option>
                     </select>
                   </label>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label={enabledLabel}
-                    aria-checked={entry.enabled}
+                  <Toggle
+                    label={enabledLabel}
+                    on={entry.enabled}
                     disabled={policy.invalid || entry.trust !== "trusted"}
-                    onClick={() => {
-                      commitPolicy(
-                        updatePluginPolicy(policy.entries, subject, {
-                          enabled: !entry.enabled,
-                        }),
-                      );
-                    }}
-                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${entry.enabled ? "bg-accent" : "bg-content/20"}`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`absolute top-0.5 size-4 rounded-full bg-white transition-[left] ${entry.enabled ? "left-4.5" : "left-0.5"}`}
-                    />
-                  </button>
+                    onChange={(enabled) =>
+                      commitPolicy(updatePluginPolicy(policy.entries, subject, { enabled }))
+                    }
+                  />
                   <span className="text-[11px] text-content-muted">
                     {plugin.provider === "claude"
                       ? "VibeGrid catalog gate; Claude execution still follows provider settings."

@@ -18,6 +18,9 @@ vi.mock("./BrowserPaneView", () => ({
         "data-visible": String(props.visible),
         "data-owner": props.pane.ownerSessionId ?? "",
         "data-tabs": String(props.pane.tabs.length),
+        "data-first-url": String(
+          (props.pane.tabs[0] as { url?: string } | undefined)?.url ?? "",
+        ),
       },
       createElement("button", {
         "data-close-tab": "1",
@@ -37,6 +40,7 @@ let root: Root;
 
 async function mount(props: {
   visible?: boolean;
+  pageRequest?: { url: string };
   ownerSessionId?: string;
   onClosePane?: () => void;
 } = {}) {
@@ -44,6 +48,7 @@ async function mount(props: {
     root.render(
       createElement(DockBrowserPane, {
         visible: props.visible ?? true,
+        pageRequest: props.pageRequest,
         ownerSessionId: props.ownerSessionId,
         onClosePane: props.onClosePane ?? (() => {}),
       }),
@@ -75,6 +80,12 @@ describe("DockBrowserPane", () => {
         .querySelector<HTMLElement>("[data-dock-browser]")!
         .dataset.visible,
     ).toBe("false");
+  });
+
+  it("opens a requested page in the initial browser tab", async () => {
+    await mount({ pageRequest: { url: "https://example.com/docs" } });
+    const view = container.querySelector<HTMLElement>("[data-dock-browser]")!;
+    expect(view.dataset.firstUrl).toBe("https://example.com/docs");
   });
 
   it("closes the dock tab when the pane loses its last browser tab", async () => {

@@ -1,3 +1,4 @@
+import { Toggle } from "../../settings/ui/settingsPrimitives";
 import {
   useEffect,
   useId,
@@ -252,16 +253,15 @@ export function SkillsPage({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col @3xl/skills:flex-row">
         <div
           ref={lockOverscroll}
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
+          data-settings-scroll
+          className="@container/settings min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
         >
-          <div
-            className={`mx-auto w-full max-w-5xl py-8 ${previewOpen ? "px-4" : "px-8"}`}
-          >
+          <div className="settings-page">
             {header}
             <div
               role="group"
               aria-label="Skills and plugins"
-              className="flex items-center gap-1 pb-3"
+              className="flex items-center gap-1 pt-6 pb-4"
             >
               {(
                 [
@@ -274,9 +274,9 @@ export function SkillsPage({
                   type="button"
                   aria-pressed={view === id}
                   onClick={() => setView(id)}
-                  className={`rounded-md px-2.5 py-1 text-[12px] ${
+                  className={`rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors ${
                     view === id
-                      ? "bg-content/10 text-content"
+                      ? "bg-selection text-content"
                       : "text-content-muted hover:bg-content/5 hover:text-content"
                   }`}
                 >
@@ -285,17 +285,19 @@ export function SkillsPage({
               ))}
             </div>
             {view === "plugins" ? (
-              <PluginLibrary cwd={cwd} />
+              <div key="plugins" className="settings-page-enter">
+                <PluginLibrary cwd={cwd} />
+              </div>
             ) : (
-              <>
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <span className="shrink-0 text-[12px] text-content/40 tabular-nums">
+              <div key="skills" className="settings-page-enter">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+              <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-3">
+                <span className="shrink-0 text-[12px] text-content-muted tabular-nums">
                   {skills == null
                     ? "…"
                     : `${filtered.length} ${filtered.length === 1 ? "skill" : "skills"}`}
                 </span>
-                <label className="flex h-7 w-52 min-w-0 flex-1 items-center gap-2 rounded-md border border-content/10 px-2 text-content-muted focus-within:border-content/20">
+                <label className="flex h-8 w-52 min-w-0 flex-1 items-center gap-2 rounded-lg border border-stroke bg-content/[0.03] px-2.5 text-content-muted focus-within:border-content/30">
                   <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
                   <input
                     ref={filterInput}
@@ -318,7 +320,7 @@ export function SkillsPage({
                     window.dispatchEvent(new Event(SKILLS_CHANGE_EVENT));
                     setReload((value) => value + 1);
                   }}
-                  className="grid size-6 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/10 hover:text-content"
+                  className="grid size-8 shrink-0 place-items-center rounded-lg border border-stroke text-content-muted hover:bg-content/[.06] hover:text-content"
                 >
                   <RefreshCw className="size-3.5" strokeWidth={1.75} />
                 </button>
@@ -329,7 +331,7 @@ export function SkillsPage({
                   aria-label={adding ? "Close skill form" : "Add skill"}
                   ref={addSkillButton}
                   disabled={busy}
-                  className="rounded-md border border-content/10 px-2.5 py-1 text-[12px] text-content/70 hover:bg-content/10 disabled:opacity-40"
+                  className="h-8 rounded-lg border border-stroke px-3 text-ui font-medium text-content hover:bg-content/[.06] disabled:opacity-40"
                   onClick={() => {
                     setAdding((value) => !value);
                     setCreateError(null);
@@ -342,7 +344,7 @@ export function SkillsPage({
             </div>
 
             {adding ? (
-              <div className="mb-4 overflow-hidden rounded-lg border border-content/10 bg-content/[0.03]">
+              <div className="settings-surface mb-4 overflow-hidden rounded-xl border border-stroke bg-content/[0.03]">
                 <CreateSkillForm
                   key={cwd}
                   query={query}
@@ -377,11 +379,15 @@ export function SkillsPage({
                 {error}
               </p>
             ) : skills == null ? (
-              <p className="text-[12px] text-content-muted">Loading skills…</p>
+              <div className="settings-surface overflow-hidden rounded-xl border border-stroke">
+                <p className="px-3 py-3.5 text-[12px] text-content-muted">
+                  Loading skills…
+                </p>
+              </div>
             ) : (
-              <div className="overflow-hidden rounded-lg border border-content/10">
+              <div className="settings-surface overflow-hidden rounded-xl border border-stroke">
                 {filtered.length === 0 ? (
-                  <p className="px-3 py-3 text-[12px] text-content/45">
+                  <p className="px-3 py-3.5 text-[12px] text-content-muted">
                     {skills.length === 0
                       ? "No skills yet."
                       : "No matching skills"}
@@ -392,7 +398,7 @@ export function SkillsPage({
                     return (
                       <div
                         key={skill.path}
-                        className={`border-b border-content/5 px-3 py-2 last:border-b-0 ${previewSkill?.path === skill.path ? "bg-content/5" : ""} ${
+                        className={`settings-row border-b border-stroke px-3 py-2.5 transition-colors last:border-b-0 ${previewSkill?.path === skill.path ? "bg-content/5" : ""} ${
                           disabled ? "opacity-50" : ""
                         }`}
                       >
@@ -415,21 +421,14 @@ export function SkillsPage({
                                 ? "VibeGrid"
                                 : "Project"}
                           </span>
-                          <span className="w-20 shrink-0 truncate text-right font-sans text-[11px] text-content-muted">
+                          <span className="max-w-[23%] shrink-0 truncate text-right font-sans text-[11px] text-content-muted">
                             {skill.source}
                           </span>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-label={`Include ${skill.name} in VibeGrid catalog`}
-                            aria-checked={!disabled}
-                            onClick={() => onToggle(skill.path, disabled)}
-                            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${disabled ? "bg-content/20" : "bg-accent"}`}
-                          >
-                            <span
-                              className={`absolute top-0.5 size-4 rounded-full bg-white transition-[left] ${disabled ? "left-0.5" : "left-4.5"}`}
-                            />
-                          </button>
+                          <Toggle
+                            label={`Include ${skill.name} in VibeGrid catalog`}
+                            on={!disabled}
+                            onChange={() => onToggle(skill.path, disabled)}
+                          />
                         </div>
                         {skill.description ? (
                           <p
@@ -501,7 +500,7 @@ export function SkillsPage({
               personally; harness folders are also picked up.
               </p>
             </details>
-              </>
+              </div>
             )}
           </div>
         </div>
@@ -509,7 +508,7 @@ export function SkillsPage({
           <aside
             id={previewId}
             aria-label="Skill preview"
-            className="flex min-h-0 min-w-0 flex-1 flex-col border-t border-stroke @3xl/skills:max-w-[720px] @3xl/skills:border-t-0 @3xl/skills:border-l"
+            className="app-view-enter flex min-h-0 min-w-0 flex-1 flex-col border-t border-stroke @3xl/skills:max-w-[720px] @3xl/skills:border-t-0 @3xl/skills:border-l"
           >
             <header className="flex shrink-0 items-start gap-2 px-4 pt-4 pb-2">
               <h2 className="min-w-0 flex-1 break-words text-[16px] font-semibold text-content">

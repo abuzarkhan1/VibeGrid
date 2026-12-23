@@ -251,3 +251,41 @@ it.each([true, false])(
     expect(onToggleSidebar).not.toHaveBeenCalled();
   },
 );
+
+it("keeps workspace and environment toggles visible in projectless general sessions", () => {
+  const onToggleEnvironment = vi.fn();
+  const onToggleSessionSidebar = vi.fn();
+  act(() =>
+    root.render(
+      createElement(TitleBar, {
+        tabs: [tab("active")],
+        activeId: "active",
+        cwd: "/Users/me/Library/Application Support/com.vibegrid.desktop/chats/s1",
+        projectRailOpen: true,
+        sessionSidebarOpen: false,
+        environmentOpen: false,
+        onToggleSidebar: vi.fn(),
+        onToggleSessionSidebar,
+        onToggleEnvironment,
+        onSelect: vi.fn(),
+        onClose: vi.fn(),
+        onCloseMany: vi.fn(),
+        onReorder: vi.fn(),
+      }),
+    ),
+  );
+
+  const environment = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Toggle Environment Panel"]',
+  );
+  const dock = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Toggle Session Sidebar"]',
+  );
+  expect(environment).not.toBeNull();
+  expect(dock).not.toBeNull();
+
+  act(() => environment!.click());
+  expect(onToggleEnvironment).toHaveBeenCalledOnce();
+  act(() => dock!.click());
+  expect(onToggleSessionSidebar).toHaveBeenCalledOnce();
+});

@@ -14,9 +14,10 @@ pub enum Kind {
     Kimi,
     Commandcode,
     Minimax,
+    Alysis,
 }
 impl Kind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Claude,
         Self::Codex,
         Self::Cursor,
@@ -31,6 +32,7 @@ impl Kind {
         Self::Kimi,
         Self::Commandcode,
         Self::Minimax,
+        Self::Alysis,
     ];
     pub fn id(self) -> &'static str {
         match self {
@@ -48,6 +50,7 @@ impl Kind {
             Self::Kimi => "kimi",
             Self::Commandcode => "commandcode",
             Self::Minimax => "minimax",
+            Self::Alysis => "alysis",
         }
     }
     pub fn label(self) -> &'static str {
@@ -66,6 +69,7 @@ impl Kind {
             Self::Kimi => "Kimi Code",
             Self::Commandcode => "Command Code",
             Self::Minimax => "MiniMax Code",
+            Self::Alysis => "Alysis Code",
         }
     }
     pub fn parse(id: &str) -> Option<Self> {
@@ -91,6 +95,15 @@ impl Kind {
             Self::Hermes => &[
                 ".hermes/hermes-agent/venv/bin",
                 ".hermes/hermes-agent/.venv/bin",
+            ],
+            Self::Alysis => &[
+                ".local/pipx/venvs/alysis-code/bin",
+                ".local/share/uv/tools/alysis-code/bin",
+                "Library/Application Support/pipx/venvs/alysis-code/bin",
+                "pipx/venvs/alysis-code/Scripts",
+                "AppData/Roaming/uv/tools/alysis-code/Scripts",
+                "AppData/Local/uv/tools/alysis-code/Scripts",
+                "AppData/Local/pipx/venvs/alysis-code/Scripts",
             ],
             _ => &[],
         }
@@ -120,6 +133,7 @@ impl Kind {
             Self::Kimi => "Kimi Code CLI",
             Self::Commandcode => "Command Code CLI",
             Self::Minimax => "MiniMax Code CLI",
+            Self::Alysis => "Alysis Code CLI",
         }
     }
     fn install_command(self) -> Option<&'static str> {
@@ -138,6 +152,7 @@ impl Kind {
             Self::Devin => Some("irm https://static.devin.ai/cli/setup.ps1 | iex"),
             #[cfg(not(windows))]
             Self::Devin => Some("curl -fsSL https://cli.devin.ai/install.sh | bash"),
+            Self::Alysis => Some("pipx install alysis-code"),
             Self::Codex
             | Self::Claude
             | Self::Cursor

@@ -46,6 +46,12 @@ canvas tool call.
 5. Finish with a final reply: the mood and palette line, the frames you made
    and anything left open.
 
+For new flows use editable "Screen · State" frames for relevant states.
+Link controls with data-name="Action → Screen · State" on the same page.
+For redesigns inspect routes and reuse the existing theme before writing.
+For selected edits preserve unrelated layers. Separate changes by operation.
+Only approvedOperationIndices (zero-based) apply after partial review.
+
 ## Brief before the first write
 
 - Moods considered: 3-5 candidates, some expected for the category and some

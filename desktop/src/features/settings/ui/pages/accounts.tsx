@@ -12,13 +12,12 @@ import {
   saveUsageBudget,
   useUsageBudget,
 } from "../../model/usageBudget";
-import { Group, PageHeader, Row, Toggle } from "../settingsPrimitives";
+import { Group, Row, Toggle } from "../settingsPrimitives";
 import { ProviderAccountsSettings } from "../../../providers/ui/ProviderAccountsSettings";
 
 export function AccountsPage() {
   return (
     <>
-      <PageHeader title="Accounts" />
       <ProviderAccountsSettings />
       <UsageDisplaySettings />
     </>

@@ -6,13 +6,9 @@ import {
   FolderTree,
   Inbox,
   PanelLeft,
-  PanelRightToggle,
-  PanelTop,
   Plug,
   Search,
   Settings,
-  SplitDown,
-  SplitRight,
   Palette,
   StickyNote,
   Terminal,
@@ -419,6 +415,7 @@ function TitleTabItem({
         data-tauri-drag-region="false"
         data-title-tab
         data-title-tab-active={active || undefined}
+        aria-current={active ? "page" : undefined}
         onClick={() => {
           if (sortable.consumeClick()) return;
           onSelect(tab.id);
@@ -426,12 +423,10 @@ function TitleTabItem({
         onDoubleClick={() => {
           if (tab.previewFileId) onPinFile?.(tab.previewFileId);
         }}
-        className={`relative mt-1 flex h-[calc(100%-4px)] min-w-0 flex-1 cursor-default items-center gap-2 self-end rounded-t-xl border border-b-0 border-transparent px-3 text-left transition-colors focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-ring ${
+        className={`relative flex h-7 min-w-0 flex-1 cursor-default items-center gap-2 rounded-lg pl-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring ${
           closable ? "pr-7" : "pr-2.5"
         } ${
-          active
-            ? "border-content/10 bg-surface text-content"
-            : "text-content-muted hover:bg-content/[.06] hover:text-content"
+          active ? "text-content" : "text-content-muted hover:text-content"
         }`}
       >
         {AppViewIcon ? (
@@ -465,9 +460,9 @@ function TitleTabItem({
         <span className="flex min-w-0 flex-1 flex-col justify-center">
           <span className="flex min-w-0 items-center gap-1">
             <TabLabel
-              className={`leading-tight ${tab.previewFileId ? "italic" : ""} ${
+              className={`leading-tight tracking-[-0.01em] ${tab.previewFileId ? "italic" : ""} ${
                 meta
-                  ? "text-ui @min-[11rem]:text-ui-2xs @min-[11rem]:font-medium"
+                  ? "text-ui @min-[11rem]:text-ui-2xs"
                   : "text-ui"
               }`}
             >
@@ -500,7 +495,7 @@ function TitleTabItem({
             e.stopPropagation();
             onClose(tab.id);
           }}
-          className="absolute right-2 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-md text-content/50 opacity-0 hover:bg-content/10 hover:text-content group-hover:opacity-100 focus-visible:opacity-100"
+          className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-md text-content/60 opacity-0 hover:bg-content/10 hover:text-content group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
         >
           <X className="size-3" strokeWidth={1.75} />
         </button>
@@ -526,12 +521,55 @@ function TabStripChevron({
       data-tauri-drag-region="false"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={onClick}
-      className={`absolute top-1/2 z-40 grid size-6 -translate-y-1/2 place-items-center rounded-md bg-content/10 text-content/70 hover:bg-content/15 hover:text-content ${
+      className={`absolute top-1/2 z-40 grid size-6 -translate-y-1/2 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content ${
         side === "left" ? "left-1" : "right-1"
       }`}
     >
       <Icon className="size-3.5" strokeWidth={1.75} />
     </button>
+  );
+}
+
+function PaneGlyph({
+  layout,
+  open,
+}: {
+  layout: "columns" | "rows" | "top" | "right";
+  open?: boolean;
+}) {
+  const split = layout === "columns" || layout === "rows";
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {split ? (
+        <g transform={layout === "rows" ? "rotate(90 8 8)" : undefined}>
+          <rect x="1.5" y="1.5" width="5" height="13" rx="1.7" />
+          <rect x="9.5" y="1.5" width="5" height="13" rx="1.7" />
+        </g>
+      ) : (
+        <g transform={layout === "right" ? "rotate(90 8 8)" : undefined}>
+          <rect x="1.5" y="1.5" width="13" height="13" rx="3" />
+          {open && (
+            <path
+              d="M2 5.5V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1.5Z"
+              fill="currentColor"
+              fillOpacity=".46"
+              stroke="none"
+            />
+          )}
+          <path d="M2 5.5h12" />
+        </g>
+      )}
+    </svg>
   );
 }
 
@@ -929,7 +967,7 @@ function TitleBarComponent({
 
   useLayoutEffect(() => {
     syncTabOverflow();
-  }, [activeId, syncTabOverflow, tabs]);
+  }, [activeId, syncTabOverflow, tabs, displayed.length]);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeId),
@@ -1115,8 +1153,7 @@ function TitleBarComponent({
     projectless &&
     railClosed &&
     Boolean(onOpenInbox || onOpenNotes || onOpenSettings);
-  const showWorkspaceControls =
-    !mono && !projectless && Boolean(onToggleSessionSidebar);
+  const showWorkspaceControls = !mono && Boolean(onToggleSessionSidebar);
   const trailingControls =
     showTrailingActions ||
     showWorkspaceControls ||
@@ -1155,7 +1192,11 @@ function TitleBarComponent({
           </div>
         ) : null}
         {showWorkspaceControls ? (
-          <div className="flex items-center gap-0.5 pr-1.5">
+          <div
+            className="titlebar-tools flex items-center gap-0.5 pr-2"
+            role="group"
+            aria-label="Workspace panels"
+          >
             {onToggleEnvironment ? (
               <div data-environment-toggle className="flex items-center">
                 <IconButton
@@ -1164,7 +1205,7 @@ function TitleBarComponent({
                   sizeClass="size-7"
                   onClick={onToggleEnvironment}
                 >
-                  <PanelTop className="size-4" strokeWidth={1.75} />
+                  <PaneGlyph layout="top" open={environmentOpen} />
                 </IconButton>
               </div>
             ) : null}
@@ -1176,7 +1217,7 @@ function TitleBarComponent({
                 sizeClass="size-7"
                 onClick={onToggleSessionSidebar}
               >
-                <PanelRightToggle className="size-4" strokeWidth={1.75} />
+                <PaneGlyph layout="right" open={sessionSidebarOpen} />
               </IconButton>
             </div>
           </div>
@@ -1263,6 +1304,9 @@ function TitleBarComponent({
             <div
               ref={setTabStripRef}
               data-title-tab-strip
+              data-single={displayed.length === 1 || undefined}
+              data-scroll-left={tabOverflow.left || undefined}
+              data-scroll-right={tabOverflow.right || undefined}
               className="scrollbar-none flex h-full min-w-0 cursor-default items-center gap-0.5 overflow-x-auto overflow-y-hidden overscroll-none pl-1.5 pr-2.5"
             >
               {displayed.map((entry) => {
@@ -1273,7 +1317,7 @@ function TitleBarComponent({
                     className={
                       entry.closing || entry.opening
                         ? "relative flex h-full w-full min-w-0 overflow-hidden items-center"
-                        : "relative flex h-full w-56 min-w-[var(--tab-min-width)] shrink cursor-default items-center"
+                        : "relative flex h-full w-[var(--tab-slot-width)] min-w-[var(--tab-min-width)] shrink cursor-default items-center"
                     }
                     data-title-tab-id={entry.closing ? undefined : tab.id}
                     data-tab-slot-id={entry.closing ? undefined : tab.id}
@@ -1349,23 +1393,27 @@ function TitleBarComponent({
         {onSplit ? (
           <div
             data-titlebar-pane-actions
-            className="flex h-full shrink-0 items-center gap-0.5 px-1"
+            role="group"
+            aria-label="Split pane"
+            className="titlebar-tools flex h-full shrink-0 items-center gap-0.5 px-1"
           >
             <IconButton
+              sizeClass="size-7"
               label={`Split Pane Right (${MOD}D)`}
               title={splitDisabled ? REMOTE_SPLIT_EXPLANATION : undefined}
               disabled={splitDisabled}
               onClick={() => onSplit("right")}
             >
-              <SplitRight className="size-3.5" strokeWidth={1.75} />
+              <PaneGlyph layout="columns" />
             </IconButton>
             <IconButton
+              sizeClass="size-7"
               label={`Split Pane Down (${MOD}${SHIFT}D)`}
               title={splitDisabled ? REMOTE_SPLIT_EXPLANATION : undefined}
               disabled={splitDisabled}
               onClick={() => onSplit("down")}
             >
-              <SplitDown className="size-3.5" strokeWidth={1.75} />
+              <PaneGlyph layout="rows" />
             </IconButton>
           </div>
         ) : null}

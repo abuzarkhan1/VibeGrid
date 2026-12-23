@@ -1,3 +1,5 @@
+import { CANVAS_INCLUDED } from "../../../../features/canvas/model/canvasFeature";
+import { publishDraft } from "../../../../features/canvas/model/canvasStream";
 import { TurnNotReadyError } from "../../core/types";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { taskListFromToolInput } from "../../../../features/sessions/model/taskList";
@@ -947,6 +949,7 @@ function handleFrame(
     const tool = live.toolsByIndex.get(jsonDelta.index);
     if (tool) {
       tool.partialJson += jsonDelta.delta;
+      if (CANVAS_INCLUDED) publishDraft(tool);
       const parsed = tryParseJsonRecord(tool.partialJson);
       if (parsed) updateTool(live, tool, parsed);
     }

@@ -10,6 +10,7 @@ import {
 } from "../../../shared/ui/icons";
 import {
   Fragment,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -18,6 +19,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import {
   coerceModelPickerTab,
@@ -47,6 +49,7 @@ import {
   subscribeProviderAccounts,
 } from "../../providers/model/providerAccounts";
 import { refreshCodexCatalog } from "../../../integrations/harness/providers/codex/codexCatalog";
+import { beginHarnessCatalogRefresh } from "../../../integrations/harness/core/catalogRefreshState";
 import {
   isProviderHidden,
   projectProvidersRevision,
@@ -57,6 +60,10 @@ import {
   subscribeHarnessAvailability,
   getHarnessAvailabilitySnapshot,
 } from "../../../integrations/harness/core/availability";
+import {
+  getHarnessCatalogRefreshSnapshot,
+  subscribeHarnessCatalogRefresh,
+} from "../../../integrations/harness/core/catalogRefreshState";
 import { useModelSource, type ModelSource } from "./modelSource";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../model/session";
 import {
@@ -124,13 +131,7 @@ const SETTING_MENU_WIDTH = 210;
 const SUBMENU_OVERLAP = -4;
 const SELF = "[data-model-picker]";
 
-const PROVIDER_TAB_SIZE = 32;
-const PROVIDER_TAB_GAP = 4;
-const PROVIDER_RAIL_PADDING = 12;
-const MODEL_MENU_HEIGHT =
-  (HARNESSES.length + 1) * PROVIDER_TAB_SIZE +
-  HARNESSES.length * PROVIDER_TAB_GAP +
-  PROVIDER_RAIL_PADDING;
+const MODEL_MENU_HEIGHT = 360;
 const MODEL_MENU_FRAME_HEIGHT = MODEL_MENU_HEIGHT + 2;
 
 const SETTING_ORDER = [
@@ -535,9 +536,22 @@ export function ModelPicker({
       ? (accountId ?? selectedProviderAccountId("codex", project))
       : undefined;
   const accountScoped = catalogAccount != null && catalogAccount !== "default";
+  const refreshModels = useCallback(
+    (target: ModelPickerTab, options?: { force?: boolean }) => {
+      if (target === "favorites") return;
+      if (target === "codex" && accountScoped && catalogAccount) {
+        const finish = beginHarnessCatalogRefresh("codex");
+        void refreshCodexCatalog(catalogAccount).finally(finish);
+        return;
+      }
+      source.refresh([target], options);
+    },
+    [accountScoped, catalogAccount, source],
+  );
   useEffect(() => {
     if (accountScoped && !hasLiveCatalog("codex", catalogAccount)) {
-      void refreshCodexCatalog(catalogAccount);
+      const finish = beginHarnessCatalogRefresh("codex");
+      void refreshCodexCatalog(catalogAccount).finally(finish);
     }
   }, [accountScoped, catalogAccount]);
   useSyncExternalStore(
@@ -1109,6 +1123,8 @@ export function ModelPicker({
           onActive={setActiveModel}
           onPick={(item) => pickModel(item, keepsOpenFor(item))}
           onToggleFavorite={toggleFavorite}
+          catalogAccount={accountScoped ? catalogAccount : undefined}
+          onRefreshTab={refreshModels}
         />
       ) : null}
 
@@ -1366,6 +1382,8 @@ export function ModelPicker({
               onActive={setActiveModel}
               onPick={(item) => pickModel(item, keepsOpenFor(item))}
               onToggleFavorite={toggleFavorite}
+              catalogAccount={accountScoped ? catalogAccount : undefined}
+              onRefreshTab={refreshModels}
             />
           ) : null}
         </>
@@ -2011,6 +2029,8 @@ function ModelFlyout({
   onActive,
   onPick,
   onToggleFavorite,
+  catalogAccount,
+  onRefreshTab,
 }: {
   anchor: HTMLButtonElement | { current: HTMLButtonElement | null };
   side?: "right" | "top" | "bottom";
@@ -2029,17 +2049,83 @@ function ModelFlyout({
   onActive: (index: number) => void;
   onPick: (model: AgentModel) => void;
   onToggleFavorite: (id: string) => void;
+  catalogAccount?: string;
+  onRefreshTab?: (tab: ModelPickerTab, options?: { force?: boolean }) => void;
 }) {
   const source = useModelSource();
+  useSyncExternalStore(
+    subscribeHarnessCatalogRefresh,
+    getHarnessCatalogRefreshSnapshot,
+    getHarnessCatalogRefreshSnapshot,
+  );
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
+  const lockRailOverscroll = useLockOverscroll<HTMLElement>();
+  const railRef = useRef<HTMLElement | null>(null);
+  const selectedTabRef = useRef<HTMLButtonElement | null>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
+  const [railScroll, setRailScroll] = useState({ top: false, bottom: false });
+  const scrollTabIntoViewRef = useRef(true);
   const groups = modelGroups(tab, models);
   const missing =
     source.probed() && tab !== "favorites" && !source.available(tab);
+  const refreshing =
+    tab !== "favorites" && (source.refreshing?.(tab) ?? false);
+  const scopedAccount = tab === "codex" ? catalogAccount : undefined;
+  const showCatalogLoading =
+    tab !== "favorites" &&
+    !missing &&
+    refreshing &&
+    !query.trim() &&
+    (models.length === 0 || !hasLiveCatalog(tab, scopedAccount));
+  const refreshTab = (options?: { force?: boolean }) => {
+    if (tab === "favorites") return;
+    if (onRefreshTab) onRefreshTab(tab, options);
+    else source.refresh([tab], options);
+  };
+  const tabs = useMemo<ModelPickerTab[]>(
+    () => ["favorites", ...harnesses],
+    [harnesses],
+  );
+
+  const syncRailScroll = useCallback(() => {
+    const el = railRef.current;
+    if (!el) return;
+    const top = el.scrollTop > 2;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setRailScroll((prev) =>
+      prev.top === top && prev.bottom === bottom ? prev : { top, bottom },
+    );
+  }, []);
+
+  const setRailNode = useCallback(
+    (node: HTMLElement | null) => {
+      railRef.current = node;
+      lockRailOverscroll(node);
+    },
+    [lockRailOverscroll],
+  );
 
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest" });
   }, [active]);
+
+  useEffect(() => {
+    if (scrollTabIntoViewRef.current) {
+      selectedTabRef.current?.scrollIntoView({ block: "nearest" });
+      scrollTabIntoViewRef.current = false;
+    }
+    syncRailScroll();
+  }, [tab, harnesses.length, syncRailScroll]);
+
+  useEffect(() => {
+    const el = railRef.current;
+    if (!el) return;
+    syncRailScroll();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncRailScroll);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [harnesses.length, syncRailScroll]);
 
   // EXTERNAL(Browser / React): Browsers silently drop focus() on hidden elements, and React's
   // autoFocus runs during the initial commit before the popover's layout effect measures and
@@ -2120,12 +2206,40 @@ function ModelFlyout({
       className="flex min-h-0 overflow-hidden font-sans"
     >
       <nav
+        ref={setRailNode}
         role="tablist"
         aria-label="Providers"
         aria-orientation="vertical"
-        className="flex w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto overscroll-none border-r border-stroke p-1.5"
+        data-scroll-top={railScroll.top ? "" : undefined}
+        data-scroll-bottom={railScroll.bottom ? "" : undefined}
+        onScroll={syncRailScroll}
+        onKeyDown={(event) => {
+          const currentIndex = tabs.indexOf(tab);
+          if (currentIndex < 0 || tabs.length === 0) return;
+          let nextIndex: number;
+          if (event.key === "ArrowDown") {
+            nextIndex = (currentIndex + 1) % tabs.length;
+          } else if (event.key === "ArrowUp") {
+            nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+          } else if (event.key === "Home") {
+            nextIndex = 0;
+          } else if (event.key === "End") {
+            nextIndex = tabs.length - 1;
+          } else {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          scrollTabIntoViewRef.current = true;
+          onSelectTab(tabs[nextIndex]);
+          event.currentTarget
+            .querySelectorAll<HTMLButtonElement>('[role="tab"]')
+            [nextIndex]?.focus({ preventScroll: true });
+        }}
+        className="model-picker-rail scrollbar-none flex w-11 shrink-0 flex-col items-center gap-1 overflow-y-auto overscroll-none border-r border-stroke bg-content/[0.02] p-1.5"
       >
         <ProviderTabButton
+          buttonRef={tab === "favorites" ? selectedTabRef : undefined}
           title="Favorites"
           selected={tab === "favorites"}
           onSelect={() => onSelectTab("favorites")}
@@ -2139,6 +2253,7 @@ function ModelFlyout({
         {harnesses.map((harness) => (
           <ProviderTabButton
             key={harness}
+            buttonRef={tab === harness ? selectedTabRef : undefined}
             title={HARNESS_TITLE[harness]}
             tooltip={capabilitySummaryText(harness, HARNESS_TITLE[harness])}
             selected={tab === harness}
@@ -2155,32 +2270,54 @@ function ModelFlyout({
         {tab === "favorites" ? null : (
           <p
             data-provider-capabilities
-            className="m-0 shrink-0 border-b border-stroke px-3 py-1.5 text-[11px] leading-4 text-content-muted"
+            className="m-0 shrink-0 border-b border-stroke bg-content/[0.015] px-3 py-1.5 text-[11px] leading-4 text-content-muted"
           >
             {capabilitySummary(tab).bare
               ? `${HARNESS_TITLE[tab]} supports conversations only`
               : `${HARNESS_TITLE[tab]} supports ${capabilitySummary(tab).labels.join(", ")}`}
           </p>
         )}
-        <label className="flex shrink-0 items-center gap-2 border-b border-stroke px-3 py-2.5 text-content-muted">
-          <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
-          <input
-            ref={searchRef}
-            type="text"
-            value={query}
-            placeholder="Search models"
-            aria-label="Search models"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted"
-            onChange={(event) => onQuery(event.target.value)}
-            onKeyDown={onSearchKey}
-          />
-        </label>
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-stroke px-3 py-2 text-content-muted">
+          <label className="flex min-w-0 flex-1 items-center gap-2">
+            <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
+            <input
+              ref={searchRef}
+              type="text"
+              value={query}
+              placeholder="Search models"
+              aria-label="Search models"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-content outline-none placeholder:text-content-muted"
+              onChange={(event) => onQuery(event.target.value)}
+              onKeyDown={onSearchKey}
+            />
+          </label>
+          {tab !== "favorites" && !missing ? (
+            <button
+              type="button"
+              aria-label={`Refresh ${HARNESS_TITLE[tab]} models`}
+              title={
+                refreshing
+                  ? `Refreshing ${HARNESS_TITLE[tab]} models…`
+                  : `Refresh ${HARNESS_TITLE[tab]} models`
+              }
+              disabled={refreshing}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => refreshTab({ force: true })}
+              className="grid size-6 shrink-0 place-items-center rounded-md text-content-muted transition-colors hover:bg-content/8 hover:text-content disabled:pointer-events-none disabled:opacity-50"
+            >
+              <RotateCcw
+                className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
+                strokeWidth={1.75}
+              />
+            </button>
+          ) : null}
+        </div>
 
         <div
           ref={lockOverscroll}
           role="listbox"
           aria-label="Models"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5"
         >
           {missing ? (
             <div
@@ -2190,11 +2327,24 @@ function ModelFlyout({
               <p>{harnessUnavailableHint(tab)}</p>
               <button
                 type="button"
-                onClick={() => source.refresh([tab], { force: true })}
+                onClick={() => refreshTab({ force: true })}
                 className="mt-1 rounded px-1.5 py-0.5 font-medium text-content/75 hover:bg-content/10 hover:text-content"
               >
                 Refresh
               </button>
+            </div>
+          ) : null}
+          {showCatalogLoading && models.length > 0 ? (
+            <div
+              role="status"
+              data-catalog-loading
+              className="flex items-center gap-1.5 px-2 py-1.5 text-[11px] text-content-muted"
+            >
+              <RotateCcw
+                className="size-3 shrink-0 animate-spin"
+                strokeWidth={1.75}
+              />
+              <span>Loading {HARNESS_TITLE[tab]} models…</span>
             </div>
           ) : null}
           {models.length === 0 ? (
@@ -2202,9 +2352,11 @@ function ModelFlyout({
               <div className="px-2 py-3 text-[12px] text-content-muted">
                 {tab === "favorites" && !query.trim()
                   ? "No favorite models"
-                  : tab === "codex" && !query.trim()
-                    ? "Loading Codex models…"
-                    : "No matching models"}
+                  : showCatalogLoading
+                    ? `Loading ${HARNESS_TITLE[tab]} models…`
+                    : tab === "codex" && !query.trim()
+                      ? "Loading Codex models…"
+                      : "No matching models"}
               </div>
             )
           ) : (
@@ -2317,6 +2469,7 @@ function ModelFlyout({
 }
 
 function ProviderTabButton({
+  buttonRef,
   title,
   tooltip,
   selected,
@@ -2325,6 +2478,7 @@ function ProviderTabButton({
   onSelect,
   children,
 }: {
+  buttonRef?: Ref<HTMLButtonElement>;
   title: string;
   tooltip?: string;
   selected: boolean;
@@ -2336,11 +2490,13 @@ function ProviderTabButton({
   const label = unavailable ? `${title}, unavailable` : title;
   return (
     <button
+      ref={buttonRef}
       type="button"
       role="tab"
       title={unavailable ? (hint ?? label) : (tooltip ?? title)}
       aria-label={label}
       aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
       onMouseDown={(event) => event.preventDefault()}
       onMouseEnter={selected ? undefined : onSelect}
       onClick={onSelect}

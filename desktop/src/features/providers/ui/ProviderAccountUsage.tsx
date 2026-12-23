@@ -103,39 +103,35 @@ export function AccountUsageMeters({
   now: number;
 }) {
   const windows = meterWindows(limits);
+  const balance = limits?.extraUsageBalance;
 
-  if (windows.length === 0) {
+  if (windows.length === 0 && balance == null) {
     const loading =
       !limits || limits.status === "idle" || limits.status === "fetching";
-    return (
-      <div className="hidden shrink-0 gap-4 sm:flex">
-        {loading ? (
-          <>
-            <MeterSkeleton />
-            <MeterSkeleton />
-          </>
-        ) : (
-          <span className="w-[19rem]" aria-hidden />
-        )}
+    return loading ? (
+      <div className="col-span-full grid grid-cols-2 gap-4">
+        <MeterSkeleton />
+        <MeterSkeleton />
       </div>
-    );
+    ) : null;
   }
 
   return (
-    <div className="hidden shrink-0 gap-4 sm:flex">
+    <div className="col-span-full flex flex-wrap items-start gap-x-4 gap-y-2">
       {windows.map((entry) => (
         <UsageMeter
           key={entry.title}
+          className="min-w-[8.5rem] flex-1"
           title={entry.title}
           window={entry.window}
           now={now}
         />
       ))}
-      {limits?.extraUsageBalance != null ? (
-        <div className="w-16 text-[10px] leading-3" title="Extra usage balance">
+      {balance != null ? (
+        <div className="w-16 shrink-0 text-[10px] leading-3" title="Extra usage balance">
           <div className="truncate text-content-muted">Extra</div>
           <div className="mt-1 font-medium tabular-nums text-content/70">
-            {formatExtraUsageBalance(limits.extraUsageBalance)}
+            {formatExtraUsageBalance(balance)}
           </div>
         </div>
       ) : null}
@@ -209,8 +205,8 @@ export function UsageMeter({
 
 function MeterSkeleton() {
   return (
-    <div className="w-36 animate-pulse" aria-hidden>
-      <div className="h-3 w-20 rounded bg-content/10" />
+    <div className="min-w-0 animate-pulse" aria-hidden>
+      <div className="h-3 w-20 max-w-full rounded bg-content/10" />
       <div className="mt-1.5 h-1 rounded-full bg-content/10" />
     </div>
   );

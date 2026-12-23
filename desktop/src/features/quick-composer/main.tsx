@@ -16,6 +16,7 @@ import {
 } from "../settings/model/appearance";
 import { QuickGitPopup } from "./ui/QuickGitPopup";
 import { QuickComposer } from "./ui/QuickComposer";
+import { paintActiveTheme, startLibrary } from "../themes/library";
 import "../../styles/index.css";
 
 function applyAppearance() {
@@ -24,6 +25,7 @@ function applyAppearance() {
   applyThemeTint(loadThemeHue(), loadThemeSaturation());
   applyThemeDarkLightness(loadThemeDarkLightness());
   const scheme = applyThemePreference(loadThemePreference());
+  paintActiveTheme();
   // EXTERNAL(Tauri): Tauri's native window appearance follows the window theme rather than page
   // CSS styling, so setTheme must be called explicitly to match the app theme.
   void getCurrentWindow()
@@ -31,6 +33,7 @@ function applyAppearance() {
     .catch(() => undefined);
 }
 
+startLibrary();
 applyAppearance();
 installNativeContextMenuGuard();
 

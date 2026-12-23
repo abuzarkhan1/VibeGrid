@@ -12,7 +12,8 @@ import {
   ColorSwatchRow,
 } from "../../../../shared/ui/ColorPickerPopover";
 import { Popover } from "../../../../shared/ui/Popover";
-import { SecondaryButton } from "../../../../shared/ui/SecondaryButton";
+import alpine from "../../../../assets/wallpapers/liquid-glass.jpg";
+import { wallpapers } from "../../model/wallpapers";
 import { Segmented } from "../../../../shared/ui/Segmented";
 import { GradientBlurBackground } from "../GradientBlurBackground";
 import { useColorScheme } from "../../../../shared/hooks/useColorScheme";
@@ -52,6 +53,8 @@ import {
   STATUSLINE_TOKENS,
   useCustomStatusline,
 } from "../../model/statusline";
+import { MyThemes } from "../../../themes/ThemeLibrary";
+import { useActiveTheme } from "../../../themes/library";
 import { Group, Row, Toggle } from "../settingsPrimitives";
 import { Select } from "../settingsSelect";
 
@@ -62,10 +65,12 @@ export function AppearancePage({
 }: {
   appearance: AppearanceSettings;
 }) {
+  const customTheme = useActiveTheme();
   const style = useWorkspaceStyle();
   const saveError = useWorkspaceSaveError();
   const lightScheme = useColorScheme() === "light";
   const glassTheme = appearance.themePreference === "glass";
+  const intensity = glassTheme ? "wallpaper" : "homeLandscape";
   const nestAgentCreatedThreads = useNestAgentCreatedThreads();
 
   return (
@@ -73,7 +78,7 @@ export function AppearancePage({
       {saveError && (
         <p
           role="alert"
-          className="flex items-center gap-2 text-ui-sm text-danger-fg"
+          className="mt-4 flex items-center gap-2 text-ui-sm text-danger-fg"
         >
           Workspace preferences couldn’t be saved.
           <button
@@ -105,38 +110,42 @@ export function AppearancePage({
             onChange={appearance.onThemePreference}
           />
         </Row>
-        {glassTheme && (
-          <>
-            <Row label="Wallpaper intensity">
-              <Slider
-                label="Wallpaper intensity"
-                min={0}
-                max={100}
-                value={style.wallpaper}
-                display={style.wallpaper + "%"}
-                onChange={(wallpaper) => updateWorkspaceStyle({ wallpaper })}
-              />
-            </Row>
-            <Row label="Sidebar opacity">
-              <Slider
-                label="Sidebar opacity"
-                min={40}
-                max={100}
-                value={style.glassOpacity}
-                display={style.glassOpacity + "%"}
-                onChange={(glassOpacity) =>
-                  updateWorkspaceStyle({ glassOpacity })
-                }
-              />
-            </Row>
-          </>
+        {(glassTheme || (!customTheme && !appearance.chatBackgroundPath)) && (
+          <Row label="Wallpaper intensity">
+            <Slider
+              label="Wallpaper intensity"
+              min={0}
+              max={100}
+              value={style[intensity]}
+              display={style[intensity] + "%"}
+              onChange={(wallpaper) =>
+                updateWorkspaceStyle({ [intensity]: wallpaper })
+              }
+            />
+          </Row>
         )}
-        <Row id="accent-color" label="Accent color">
-          <AccentColorPicker
-            value={appearance.accentColor}
-            onChange={appearance.onAccentColor}
-          />
-        </Row>
+        {glassTheme && (
+          <Row label="Sidebar opacity">
+            <Slider
+              label="Sidebar opacity"
+              min={40}
+              max={100}
+              value={style.glassOpacity}
+              display={style.glassOpacity + "%"}
+              onChange={(glassOpacity) =>
+                updateWorkspaceStyle({ glassOpacity })
+              }
+            />
+          </Row>
+        )}
+        {!customTheme && (
+          <Row id="accent-color" label="Accent color">
+            <AccentColorPicker
+              value={appearance.accentColor}
+              onChange={appearance.onAccentColor}
+            />
+          </Row>
+        )}
         <Row id="diff-colors" label="Diff colors">
           <Segmented
             label="Diff colors"
@@ -150,6 +159,10 @@ export function AppearancePage({
           />
         </Row>
       </Group>
+
+      <ChatBackgroundCard appearance={appearance} />
+
+      <MyThemes />
 
       <Group
         title="Workspace"
@@ -246,53 +259,55 @@ export function AppearancePage({
         </Row>
       </Group>
 
-      <Group title="Color">
-        <Row id="hue" label="Hue">
-          <Slider
-            label="Hue"
-            value={appearance.themeHue}
-            display={`${appearance.themeHue}°`}
-            min={THEME_HUE_MIN}
-            max={THEME_HUE_MAX}
-            onChange={(value) =>
-              appearance.onTint(value, appearance.themeSaturation)
-            }
-          />
-        </Row>
-        <Row id="saturation" label="Saturation">
-          <Slider
-            label="Saturation"
-            value={appearance.themeSaturation}
-            display={`${appearance.themeSaturation}%`}
-            min={THEME_SATURATION_MIN}
-            max={THEME_SATURATION_MAX}
-            onChange={(value) => appearance.onTint(appearance.themeHue, value)}
-          />
-        </Row>
-        <Row
-          id="dark-lightness"
-          label="Dark-mode lightness"
-          description={
-            glassTheme
-              ? "Liquid Glass uses an alpine wallpaper. This slider only affects Dark mode."
-              : lightScheme
-                ? "This only affects dark mode. Your dark-mode value is preserved."
-                : "Base brightness of the dark theme. Lower values are darker; zero is true black."
-          }
-        >
-          <Slider
+      {!customTheme && (
+        <Group title="Color">
+          <Row id="hue" label="Hue">
+            <Slider
+              label="Hue"
+              value={appearance.themeHue}
+              display={`${appearance.themeHue}°`}
+              min={THEME_HUE_MIN}
+              max={THEME_HUE_MAX}
+              onChange={(value) =>
+                appearance.onTint(value, appearance.themeSaturation)
+              }
+            />
+          </Row>
+          <Row id="saturation" label="Saturation">
+            <Slider
+              label="Saturation"
+              value={appearance.themeSaturation}
+              display={`${appearance.themeSaturation}%`}
+              min={THEME_SATURATION_MIN}
+              max={THEME_SATURATION_MAX}
+              onChange={(value) =>
+                appearance.onTint(appearance.themeHue, value)
+              }
+            />
+          </Row>
+          <Row
+            id="dark-lightness"
             label="Dark-mode lightness"
-            value={appearance.themeDarkLightness}
-            display={`${appearance.themeDarkLightness}%`}
-            min={THEME_DARK_LIGHTNESS_MIN}
-            max={THEME_DARK_LIGHTNESS_MAX}
-            onChange={appearance.onDarkLightness}
-            disabled={lightScheme || glassTheme}
-          />
-        </Row>
-      </Group>
-
-      <ChatBackgroundCard appearance={appearance} />
+            description={
+              glassTheme
+                ? "Liquid Glass uses an alpine wallpaper. This slider only affects Dark mode."
+                : lightScheme
+                  ? "This only affects dark mode. Your dark-mode value is preserved."
+                  : "Base brightness of the dark theme. Lower values are darker; zero is true black."
+            }
+          >
+            <Slider
+              label="Dark-mode lightness"
+              value={appearance.themeDarkLightness}
+              display={`${appearance.themeDarkLightness}%`}
+              min={THEME_DARK_LIGHTNESS_MIN}
+              max={THEME_DARK_LIGHTNESS_MAX}
+              onChange={appearance.onDarkLightness}
+              disabled={lightScheme || glassTheme}
+            />
+          </Row>
+        </Group>
+      )}
 
       <Group title="Layout">
         <Row id="collapsed-project-rail" label="Collapsed project rail">
@@ -348,24 +363,13 @@ export function AppearancePage({
         </Row>
         <Row
           id="composer-frost"
-          label="Winter composer frost"
-          description="Adds falling snow, a top snow ridge, and frosted ice corners to the chat composer."
+          label="Frost and 3D mascot"
+          description="Turn off to animate the composer border with your accent color."
         >
           <Toggle
-            label="Winter composer frost"
+            label="Frost and 3D mascot"
             on={appearance.composerFrost}
             onChange={appearance.onComposerFrost}
-          />
-        </Row>
-        <Row
-          id="companion-pet"
-          label="Companion pet"
-          description="Shows the winter mascot climbing onto the composer to wave hello."
-        >
-          <Toggle
-            label="Companion pet"
-            on={appearance.companionPet}
-            onChange={appearance.onCompanionPet}
           />
         </Row>
         <Row
@@ -570,6 +574,31 @@ function ChatBackgroundCard({
     appearance.chatBackgroundSessionOpacity * 100,
   );
   const busy = appearance.chatBackgroundBusy;
+  const imported = appearance.importedWallpaper;
+  const { homeLandscape } = useWorkspaceStyle();
+  const custom = useActiveTheme();
+  const showLandscape = !custom && appearance.themePreference !== "glass";
+  const selected =
+    appearance.chatBackgroundPath ??
+    (showLandscape && homeLandscape ? "alpine" : null);
+  const choices = [
+    { path: null, name: "None", src: null },
+    ...(showLandscape
+      ? [{ path: "alpine", name: "Alpine mist", src: alpine }]
+      : []),
+    ...wallpapers,
+    ...(imported
+      ? [
+          {
+            path: imported,
+            name: "Imported wallpaper",
+            src: chatBackgroundSrc(imported),
+          },
+        ]
+      : []),
+  ];
+  const tile =
+    "relative flex aspect-[8/5] min-h-9 min-w-0 items-center justify-center overflow-hidden rounded-lg border text-ui-sm text-content-muted outline-offset-2 focus-visible:outline-2 focus-visible:outline-content motion-safe:transition disabled:opacity-50";
 
   return (
     <Group
@@ -577,75 +606,114 @@ function ChatBackgroundCard({
       title="Chat background"
       description="Images stay on this device."
     >
-      <div className="border-b border-content/5 p-4 last:border-b-0">
-        <div className="overflow-hidden rounded-lg border border-content/10">
-          {hasImage ? (
-            <div
-              className={`relative h-36 ${appearance.newThreadBackgroundEffect === "gradient-blur" ? "bg-background-base" : ""}`}
-            >
-              {appearance.newThreadBackgroundEffect === "gradient-blur" ? (
-                <GradientBlurBackground
-                  className="gradient-blur-preview absolute inset-0"
-                  style={{ opacity: appearance.chatBackgroundEmptyOpacity }}
-                />
-              ) : (
-                <div
-                  aria-hidden
-                  className="chat-background-fade size-full bg-cover bg-center bg-no-repeat"
-                  style={{
-                    backgroundImage: "var(--chat-background-image)",
-                    opacity: appearance.chatBackgroundEmptyOpacity,
-                  }}
-                />
-              )}
-              <span className="pointer-events-none absolute bottom-2 left-2 text-[11px] text-content-muted">
-                Empty chat preview at {emptyVisibility}%
-              </span>
-            </div>
-          ) : (
+      <div className="border-b border-stroke p-4">
+        <div
+          role="group"
+          aria-label="Wallpapers"
+          className={`grid grid-cols-3 gap-2.5 @min-[290px]/setting:grid-cols-4 ${choices.length === 8 ? "@min-[590px]/setting:grid-cols-9" : choices.length === 7 ? "@min-[540px]/setting:grid-cols-8" : "@min-[480px]/setting:grid-cols-7"}`}
+        >
+          {choices.map(({ name, src, path }) => (
             <button
+              key={path ?? "none"}
               type="button"
-              onClick={() => void appearance.onChooseChatBackground()}
+              aria-label={name}
+              title={name}
+              aria-pressed={selected === path}
               disabled={busy}
-              className="flex h-36 w-full flex-col items-center justify-center gap-2 text-content-muted hover:bg-content/5 hover:text-content/70 disabled:cursor-default disabled:opacity-40"
+              onClick={() => {
+                if (showLandscape && (path === null || path === "alpine")) {
+                  updateWorkspaceStyle({
+                    homeLandscape: path
+                      ? homeLandscape || defaultStyle.homeLandscape
+                      : 0,
+                  });
+                }
+                appearance.onSelectChatBackground(
+                  path === "alpine" ? null : path,
+                );
+              }}
+              className={`${tile} group bg-background-base border-stroke hover:border-content/50 aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-background-base`}
             >
-              {busy ? (
-                <Loader className="size-5 animate-spin" aria-hidden />
+              {src ? (
+                <img
+                  alt=""
+                  draggable={false}
+                  src={src}
+                  className="size-full object-cover motion-safe:transition-transform motion-safe:group-hover:scale-105"
+                />
               ) : (
-                <ImagePlus className="size-5" aria-hidden />
+                name
               )}
-              <span className="text-[12px]">Choose an image</span>
             </button>
-          )}
+          ))}
+          <button
+            type="button"
+            aria-label="Import wallpaper"
+            title={imported ? "Replace imported wallpaper" : "Import wallpaper"}
+            onClick={() => void appearance.onChooseChatBackground()}
+            disabled={busy}
+            aria-busy={busy}
+            className={`${tile} border-dashed border-content/45 bg-transparent hover:border-accent hover:text-accent`}
+          >
+            {busy ? (
+              <Loader className="size-4 animate-spin" aria-hidden />
+            ) : (
+              <ImagePlus className="size-4" aria-hidden />
+            )}
+          </button>
         </div>
-        {hasImage ? (
-          <div className="mt-3 flex items-center justify-end gap-2">
-            <SecondaryButton
-              onClick={() => void appearance.onChooseChatBackground()}
-              disabled={busy}
-            >
-              {busy ? (
-                <Loader className="size-3.5 animate-spin" aria-hidden />
-              ) : null}
-              Change
-            </SecondaryButton>
-            <SecondaryButton
-              onClick={() => void appearance.onClearChatBackground()}
-              disabled={busy}
-              danger
-            >
-              Remove
-            </SecondaryButton>
-          </div>
-        ) : null}
-        {appearance.chatBackgroundError ? (
-          <p className="mt-2 text-[12px] text-state-danger">
+        {imported && (
+          <button
+            type="button"
+            disabled={busy}
+            className="mt-3 text-ui-sm text-content-muted hover:text-state-danger"
+            onClick={() => void appearance.onClearChatBackground()}
+          >
+            Remove imported wallpaper
+          </button>
+        )}
+        {appearance.chatBackgroundError && (
+          <p role="alert" className="mt-2 text-ui-sm text-state-danger">
             {appearance.chatBackgroundError}
           </p>
-        ) : null}
+        )}
       </div>
+      <Row label="Keep the background in chats">
+        <Toggle
+          label="Keep the background in chats"
+          on={appearance.chatBackgroundScope === "all"}
+          onChange={(on) =>
+            appearance.onChatBackgroundScope(on ? "all" : "empty")
+          }
+        />
+      </Row>
       {hasImage ? (
-        <>
+        <details className="border-t border-stroke">
+          <summary className="cursor-pointer px-3 py-3 text-ui-sm text-content-muted hover:text-content">
+            Preview and effects
+          </summary>
+          <div
+            className={`relative h-36 ${appearance.newThreadBackgroundEffect === "gradient-blur" ? "bg-background-base" : ""}`}
+          >
+            {appearance.newThreadBackgroundEffect === "gradient-blur" ? (
+              <GradientBlurBackground
+                className="gradient-blur-preview absolute inset-0"
+                style={{ opacity: appearance.chatBackgroundEmptyOpacity }}
+              />
+            ) : (
+              <div
+                aria-hidden
+                className="size-full bg-cover bg-center bg-no-repeat"
+                style={{
+                  backgroundImage: "var(--chat-background-image)",
+                  opacity: appearance.chatBackgroundEmptyOpacity,
+                }}
+              />
+            )}
+            <span className="pointer-events-none absolute bottom-2 left-2 text-[11px] text-content-muted">
+              Empty chat preview at {emptyVisibility}%
+            </span>
+          </div>
           <Row
             label="Background effect"
             description={
@@ -665,38 +733,29 @@ function ChatBackgroundCard({
               optionIdPrefix="new-thread-background-effect"
             />
           </Row>
-          <Row label="Show on">
-            <Segmented
-              label="Show background on"
-              value={appearance.chatBackgroundScope}
-              options={[
-                { value: "empty", label: "Empty only" },
-                { value: "all", label: "All sessions" },
-              ]}
-              onChange={appearance.onChatBackgroundScope}
-            />
-          </Row>
           <Row label="Empty chat visibility">
             <Slider
               label="Empty chat background visibility"
               value={emptyVisibility}
               display={`${emptyVisibility}%`}
               min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
-              max={Math.round(CHAT_BACKGROUND_OPACITY_MAX * 100)}
+              max={100}
               onChange={appearance.onChatBackgroundEmptyOpacity}
             />
           </Row>
-          <Row label="Session visibility">
-            <Slider
-              label="Session background visibility"
-              value={sessionVisibility}
-              display={`${sessionVisibility}%`}
-              min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
-              max={Math.round(CHAT_BACKGROUND_OPACITY_MAX * 100)}
-              onChange={appearance.onChatBackgroundSessionOpacity}
-            />
-          </Row>
-        </>
+          {appearance.chatBackgroundScope === "all" && (
+            <Row label="Session visibility">
+              <Slider
+                label="Session background visibility"
+                value={sessionVisibility}
+                display={`${sessionVisibility}%`}
+                min={Math.round(CHAT_BACKGROUND_OPACITY_MIN * 100)}
+                max={Math.round(CHAT_BACKGROUND_OPACITY_MAX * 100)}
+                onChange={appearance.onChatBackgroundSessionOpacity}
+              />
+            </Row>
+          )}
+        </details>
       ) : null}
     </Group>
   );

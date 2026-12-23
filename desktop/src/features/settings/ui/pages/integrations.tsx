@@ -1,14 +1,9 @@
-import { useContext } from "react";
 import {
   JiraSettings,
 } from "../JiraSettings";
 import { InboxProviderMark } from "../../../inbox/ui/InboxProviderMark";
 import { type RecentProject } from "../../../projects/model/recents";
-import {
-  Group,
-  RevealedSetting,
-  settingDomId,
-} from "../settingsPrimitives";
+import { Group } from "../settingsPrimitives";
 import { ProjectNotificationSettings } from "../../../notifications/ui/ProjectNotificationSettings";
 
 import { AzureDevOpsSettings } from "./integrations/azureDevOpsSettings";
@@ -27,21 +22,15 @@ export function InboxPage({
   notificationProjectPath?: string | null;
   notificationSettingsRequest?: number;
 }) {
-  const revealed = useContext(RevealedSetting);
   return (
     <>
-      <div
-        id={settingDomId("project-notifications")}
-        data-setting-id="project-notifications"
-      >
-        <ProjectNotificationSettings
-          cwd={cwd}
-          recents={recents}
-          notificationProjectPath={notificationProjectPath}
-          notificationSettingsRequest={notificationSettingsRequest}
-          highlighted={revealed === "project-notifications"}
-        />
-      </div>
+      <ProjectNotificationSettings
+        cwd={cwd}
+        recents={recents}
+        notificationProjectPath={notificationProjectPath}
+        notificationSettingsRequest={notificationSettingsRequest}
+        settingId="project-notifications"
+      />
       <Group
         id="github"
         title={

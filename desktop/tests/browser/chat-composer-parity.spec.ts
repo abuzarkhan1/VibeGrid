@@ -415,3 +415,22 @@ test("styles markdown in the composer without changing text metrics", async ({
   expect(metrics.spans.length).toBeGreaterThan(8);
   for (const span of metrics.spans) expect(span).toEqual(metrics.base);
 });
+
+test("mentions a linked screen by name in the composer",async({page})=>{
+  await openLanding(page);
+  await page.evaluate(()=>{
+    const api=(window as any).__TAURI_INTERNALS__;
+    const original=api.invoke;
+    api.invoke=async(name:string,args:any)=>{
+      if(name==="canvas_list")return {works:[{id:"shop"}]};
+      if(name==="canvas_get")return {work:{pages:[{id:"page",title:"Store",frames:[{id:"frame",title:"Checkout summary"}]}]}};
+      return original(name,args);
+    };
+  });
+  const field=page.getByRole("textbox",{name:"Message the agent"});
+  await field.fill("@canvas:check");
+  const row=page.locator("[data-mention-picker]").getByRole("option",{name:/Checkout summary/});
+  await expect(row).toBeVisible({timeout:5000});
+  await field.press("Enter");
+  await expect(field).toHaveValue('@canvas:"Checkout summary" ');
+});

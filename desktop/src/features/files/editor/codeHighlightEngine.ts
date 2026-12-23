@@ -74,8 +74,23 @@ export function createBoundedCodePlugin(
       highlighter = createHighlighter({ themes: pair, langs: [], engine });
       highlighters.set(key, highlighter);
       highlighter.catch(() => highlighters.delete(key));
+    } else {
+      highlighters.delete(key);
+      highlighters.set(key, highlighter);
     }
     return highlighter;
+  };
+
+  const trimHighlighters = () => {
+    if (pending.size) return;
+    for (const [key, instance] of highlighters) {
+      if (highlighters.size <= 2) break;
+      highlighters.delete(key);
+      if (checkpoint?.config.endsWith(`\u0000${key}`)) checkpoint = undefined;
+      void instance
+        .then((highlighter) => highlighter.dispose())
+        .catch(() => {});
+    }
   };
 
   const remember = (key: string, result: HighlightResult) => {
@@ -187,10 +202,12 @@ export function createBoundedCodePlugin(
           remember(key, result);
           const callbacks = pending.get(key);
           pending.delete(key);
+          trimHighlighters();
           callbacks?.forEach((notify) => notify(result));
         })
         .catch((error: unknown) => {
           pending.delete(key);
+          trimHighlighters();
           options.onError?.(error);
           console.error("[Code highlight] Failed to highlight code:", error);
         });

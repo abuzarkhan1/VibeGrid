@@ -261,6 +261,7 @@ fn record_ready(slot: &mut Option<QuitRun>, id: u32, label: &str) -> Next {
     }
     run.pending.remove(label);
     if run.pending.is_empty() {
+        *slot = None;
         Next::Exit
     } else {
         Next::Wait
@@ -285,14 +286,32 @@ fn drop_window(slot: &mut Option<QuitRun>, label: &str) -> Next {
     if run.stage == Stage::Polling {
         Next::Confirm
     } else {
+        *slot = None;
         Next::Exit
     }
+}
+
+fn take_run(slot: &mut Option<QuitRun>, id: u32, stage: Stage) -> Option<QuitRun> {
+    if !slot
+        .as_ref()
+        .is_some_and(|run| run.id == id && run.stage == stage)
+    {
+        return None;
+    }
+    slot.take()
+}
+
+fn consume_run(app: &AppHandle, id: u32, stage: Stage) -> Option<bool> {
+    let mut guard = QUIT_RUN.lock().unwrap();
+    take_run(&mut guard, id, stage)?;
+    Some(crate::app_update::restart_pending(app))
 }
 
 pub fn request_quit(app: &AppHandle) {
     let labels = workspace_labels(app);
     if labels.is_empty() {
-        confirm_quit(app.clone());
+        let restart = crate::app_update::restart_pending(app);
+        confirm_quit(app.clone(), restart);
         return;
     }
     let id = QUIT_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -356,35 +375,49 @@ pub fn quit_decision(app: AppHandle, window: Window, id: u32, confirmed: bool) {
     if confirmed {
         start_commit(&app, id);
     } else {
-        clear_run(id);
+        abort_run(&app, id, Stage::Confirming, None);
     }
 }
 
 #[tauri::command]
 pub fn quit_ready(app: AppHandle, window: Window, id: u32, persisted: bool) {
     if !persisted {
-        clear_run(id);
-        let _ = app.emit(QUIT_ABORTED, ());
+        abort_run(
+            &app,
+            id,
+            Stage::Committing,
+            Some("Could not save your workspace. Restart again when it is saved."),
+        );
         return;
     }
-    let next = record_ready(&mut QUIT_RUN.lock().unwrap(), id, window.label());
-    if next == Next::Exit {
-        confirm_quit(app);
+    let exit = {
+        let mut guard = QUIT_RUN.lock().unwrap();
+        let next = record_ready(&mut guard, id, window.label());
+        if next == Next::Exit {
+            Some(crate::app_update::restart_pending(&app))
+        } else {
+            None
+        }
+    };
+    if let Some(restart) = exit {
+        confirm_quit(app, restart);
     }
 }
 
 pub fn forget_quit_window(app: &AppHandle, label: &str) {
-    let (id, next) = {
+    let (id, next, restart) = {
         let mut guard = QUIT_RUN.lock().unwrap();
         let Some(id) = guard.as_ref().map(|run| run.id) else {
             return;
         };
-        (id, drop_window(&mut guard, label))
+        let next = drop_window(&mut guard, label);
+        let restart = next == Next::Exit && crate::app_update::restart_pending(app);
+        (id, next, restart)
     };
     match next {
         Next::Confirm => start_confirm(app, id),
-        Next::Exit => confirm_quit(app.clone()),
-        Next::Abort => clear_run(id),
+        Next::Exit => confirm_quit(app.clone(), restart),
+        Next::Abort => abort_run(app, id, Stage::Confirming, None),
         Next::Wait => {}
     }
 }
@@ -398,8 +431,9 @@ fn start_confirm(app: &AppHandle, id: u32) {
         return;
     }
     if workspace_windows(app).is_empty() {
-        clear_run(id);
-        confirm_quit(app.clone());
+        if let Some(restart) = consume_run(app, id, Stage::Confirming) {
+            confirm_quit(app.clone(), restart);
+        }
         return;
     }
     let _ = show_hidden_or_open_new(app);
@@ -412,8 +446,9 @@ fn start_confirm(app: &AppHandle, id: u32) {
             .unwrap_or_default()
     };
     let Some(label) = prompt_window(app, &replied) else {
-        clear_run(id);
-        confirm_quit(app.clone());
+        if let Some(restart) = consume_run(app, id, Stage::Confirming) {
+            confirm_quit(app.clone(), restart);
+        }
         return;
     };
     if let Some(run) = QUIT_RUN.lock().unwrap().as_mut() {
@@ -430,7 +465,7 @@ fn start_confirm(app: &AppHandle, id: u32) {
         .emit_to(EventTarget::webview_window(&label), QUIT_CONFIRM, payload)
         .is_err()
     {
-        clear_run(id);
+        abort_run(app, id, Stage::Confirming, None);
         return;
     }
     watch_stage(app, id, Stage::Confirming, CONFIRM_TIMEOUT);
@@ -443,7 +478,9 @@ fn start_commit(app: &AppHandle, id: u32) {
         return;
     }
     if empty {
-        confirm_quit(app.clone());
+        if let Some(restart) = consume_run(app, id, Stage::Committing) {
+            confirm_quit(app.clone(), restart);
+        }
         return;
     }
     let _ = app.emit(QUIT_COMMIT, id);
@@ -496,27 +533,40 @@ fn watch_stage(app: &AppHandle, id: u32, stage: Stage, wait: Duration) {
         }
         match stage {
             Stage::Polling => start_confirm(&app, id),
-            Stage::Committing => confirm_quit(app),
-            Stage::Confirming => clear_run(id),
+            Stage::Committing => {
+                let Some(restart) = consume_run(&app, id, Stage::Committing) else {
+                    return;
+                };
+                if restart {
+                    crate::app_update::defer_restart(
+                        &app,
+                        Some("Workspace save timed out. Try restarting again."),
+                    );
+                    let _ = app.emit(QUIT_ABORTED, ());
+                } else {
+                    confirm_quit(app, false);
+                }
+            }
+            Stage::Confirming => abort_run(&app, id, Stage::Confirming, None),
         }
     });
 }
 
-fn clear_run(id: u32) {
-    let mut guard = QUIT_RUN.lock().unwrap();
-    if guard.as_ref().is_some_and(|run| run.id == id) {
-        *guard = None;
+fn abort_run(app: &AppHandle, id: u32, stage: Stage, error: Option<&str>) {
+    let cleared = {
+        let mut guard = QUIT_RUN.lock().unwrap();
+        if take_run(&mut guard, id, stage).is_none() {
+            return;
+        }
+        crate::app_update::defer_restart(app, error);
+        true
+    };
+    if cleared {
+        let _ = app.emit(QUIT_ABORTED, ());
     }
 }
 
-// EXTERNAL(tauri-plugin-window-state): Windows must be shown before quitting so
-// tauri-plugin-window-state does not persist them as hidden for the next launch.
-pub fn confirm_quit(app: AppHandle) {
-    *QUIT_RUN.lock().unwrap() = None;
-    ALLOW_EXIT.store(true, Ordering::SeqCst);
-    for window in workspace_windows(&app) {
-        let _ = window.show();
-    }
+pub(crate) fn cleanup_before_exit(app: &AppHandle) {
     // EXTERNAL(macOS / Tauri): A macOS terminate path that skips the run loop will not reach
     // Tauri's RunEvent::Exit, requiring explicit child reaping before exit.
     if let Some(host) = app.try_state::<crate::harness::HarnessHost>() {
@@ -525,7 +575,28 @@ pub fn confirm_quit(app: AppHandle) {
     if let Some(host) = app.try_state::<crate::pty::PtyHost>() {
         host.kill_all();
     }
-    app.exit(0);
+}
+
+// EXTERNAL(tauri-plugin-window-state): Windows must be shown before quitting so
+// tauri-plugin-window-state does not persist them as hidden for the next launch.
+pub fn confirm_quit(app: AppHandle, restart: bool) {
+    for window in workspace_windows(&app) {
+        let _ = window.show();
+    }
+    cleanup_before_exit(&app);
+    if restart {
+        if let Err(error) = crate::app_update::install_pending(&app) {
+            crate::app_update::defer_restart(&app, Some(&error));
+            let _ = app.emit(QUIT_ABORTED, ());
+            return;
+        }
+    }
+    ALLOW_EXIT.store(true, Ordering::SeqCst);
+    if restart {
+        app.request_restart();
+    } else {
+        app.exit(0);
+    }
 }
 
 #[cfg(test)]
@@ -705,6 +776,40 @@ mod tests {
             run.prompt = Some("main".to_string());
         }
         assert_eq!(drop_window(&mut slot, "main"), Next::Abort);
+    }
+
+    #[test]
+    fn the_last_ready_window_consumes_the_run_atomically() {
+        let mut slot = polling(&["main"]);
+        record_reply(&mut slot, 1, "main", 1, vec![]);
+        close_poll(&mut slot, 1);
+        assert!(open_commit(&mut slot, 1, vec!["main".to_string()]));
+        assert_eq!(record_ready(&mut slot, 1, "main"), Next::Exit);
+        assert!(slot.is_none());
+        assert_eq!(record_ready(&mut slot, 1, "main"), Next::Wait);
+    }
+
+    #[test]
+    fn a_closed_committing_window_consumes_the_run() {
+        let mut slot = polling(&["main", "window-2"]);
+        record_reply(&mut slot, 1, "main", 0, vec![]);
+        record_reply(&mut slot, 1, "window-2", 0, vec![]);
+        close_poll(&mut slot, 1);
+        assert!(open_commit(&mut slot, 1, vec!["main".to_string()]));
+        assert_eq!(drop_window(&mut slot, "main"), Next::Exit);
+        assert!(slot.is_none());
+        assert_eq!(drop_window(&mut slot, "main"), Next::Wait);
+    }
+
+    #[test]
+    fn aborting_requires_the_matching_committing_stage() {
+        let mut slot = polling(&["main"]);
+        record_reply(&mut slot, 1, "main", 0, vec![]);
+        assert!(take_run(&mut slot, 1, Stage::Committing).is_none());
+        assert!(slot.is_some());
+        assert!(open_commit(&mut slot, 1, vec!["main".to_string()]));
+        assert!(take_run(&mut slot, 1, Stage::Committing).is_some());
+        assert!(slot.is_none());
     }
 
     #[test]

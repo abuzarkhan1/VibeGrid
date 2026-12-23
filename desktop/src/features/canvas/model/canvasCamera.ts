@@ -136,18 +136,27 @@ export function fitCamera(
   frames: readonly Pick<DesignFrame, "x" | "y" | "width" | "height" | "hidden">[],
   viewport: CanvasSize,
   padding = 48,
+  maxZoom = 1,
+  topInset = 0,
+  bottomInset = 0,
 ): CanvasCamera {
   const bounds = frameBounds(frames);
   if (!bounds) return { ...IDENTITY_CAMERA };
   const usableWidth = Math.max(1, viewport.width - padding * 2);
-  const usableHeight = Math.max(1, viewport.height - padding * 2);
+  const usableHeight = Math.max(
+    1,
+    viewport.height - topInset - bottomInset - padding * 2,
+  );
   const zoom = clampZoom(
-    Math.min(1, usableWidth / bounds.width, usableHeight / bounds.height),
+    Math.min(maxZoom, usableWidth / bounds.width, usableHeight / bounds.height),
   );
   return {
     zoom,
     x: (viewport.width - bounds.width * zoom) / 2 - bounds.x * zoom,
-    y: (viewport.height - bounds.height * zoom) / 2 - bounds.y * zoom,
+    y:
+      topInset +
+      (viewport.height - topInset - bottomInset - bounds.height * zoom) / 2 -
+      bounds.y * zoom,
   };
 }
 
@@ -170,12 +179,95 @@ export function interpolateCamera(
   progress: number,
 ): CanvasCamera {
   const t = Math.min(1, Math.max(0, progress));
+  const zoomDiff = to.zoom - from.zoom;
+  if (Math.abs(zoomDiff) < 1e-6) {
+    return {
+      x: from.x + (to.x - from.x) * t,
+      y: from.y + (to.y - from.y) * t,
+      zoom: from.zoom + zoomDiff * t,
+    };
+  }
   const zoom = from.zoom * (to.zoom / from.zoom) ** t;
+  const u = (zoom - from.zoom) / zoomDiff;
   return {
-    x: from.x + (to.x - from.x) * t,
-    y: from.y + (to.y - from.y) * t,
+    x: from.x + (to.x - from.x) * u,
+    y: from.y + (to.y - from.y) * u,
     zoom,
   };
+}
+
+export interface DotGridMetrics {
+  minorStep: number;
+  majorStep: number;
+  minorOffsetX: number;
+  minorOffsetY: number;
+  majorOffsetX: number;
+  majorOffsetY: number;
+  subdivisionOpacity: number;
+}
+
+const BASE_GRID_WORLD_STEP = 24;
+const MIN_SCREEN_DOT_STEP = 16;
+const MAX_SCREEN_DOT_STEP = MIN_SCREEN_DOT_STEP * 2;
+const MAJOR_GRID_STRIDE = 4;
+
+function positiveMod(value: number, period: number): number {
+  if (period <= 0 || !Number.isFinite(value)) return 0;
+  return ((value % period) + period) % period;
+}
+
+export function dotGridMetrics(
+  camera: CanvasCamera,
+  origin: CanvasPoint = { x: 0, y: 0 },
+): DotGridMetrics {
+  const safeZoom = clampZoom(camera.zoom);
+  let worldStep = BASE_GRID_WORLD_STEP;
+  while (worldStep * safeZoom < MIN_SCREEN_DOT_STEP) {
+    worldStep *= 2;
+  }
+  while (worldStep * safeZoom >= MAX_SCREEN_DOT_STEP) {
+    worldStep /= 2;
+  }
+  const minorStep = worldStep * safeZoom;
+  const majorStep = minorStep * MAJOR_GRID_STRIDE;
+  const originX = origin.x + camera.x;
+  const originY = origin.y + camera.y;
+  const t = Math.max(0, (minorStep - 24) / (MAX_SCREEN_DOT_STEP - 24));
+  return {
+    minorStep,
+    majorStep,
+    minorOffsetX: positiveMod(originX, minorStep),
+    minorOffsetY: positiveMod(originY, minorStep),
+    majorOffsetX: positiveMod(originX, majorStep),
+    majorOffsetY: positiveMod(originY, majorStep),
+    subdivisionOpacity: t * t * (3 - 2 * t),
+  };
+}
+
+export interface WheelDeltaLike {
+  deltaX: number;
+  deltaY: number;
+  deltaMode: number;
+}
+
+export function normalizeWheelDelta(event: WheelDeltaLike): CanvasPoint {
+  const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
+  return {
+    x: event.deltaX * scale,
+    y: event.deltaY * scale,
+  };
+}
+
+export function isDiscreteWheelZoom(event: WheelDeltaLike): boolean {
+  if (event.deltaMode !== 0) return true;
+  const absY = Math.abs(event.deltaY);
+  return absY >= 40 && Math.abs(absY - Math.round(absY)) < 0.001;
+}
+
+export function wheelZoomFactor(deltaY: number, discrete: boolean): number {
+  const clamped = Math.max(-240, Math.min(240, deltaY));
+  const sensitivity = discrete ? 0.0018 : 0.0045;
+  return Math.exp(-clamped * sensitivity);
 }
 
 export function cameraEquals(a: CanvasCamera, b: CanvasCamera): boolean {

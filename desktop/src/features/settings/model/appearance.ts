@@ -1,3 +1,4 @@
+import { presetWallpaper } from "./wallpapers";
 import { initWorkspaceStyle } from "./workspaceStyle";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { isHexColor } from "../../../shared/lib/colorUtils";
@@ -33,6 +34,7 @@ const CHANGES_VIEW_KEY = "vibegrid.changesView";
 const DIFF_PALETTE_KEY = "vibegrid.diffPalette";
 const SHOW_EXCLUDED_FILES_KEY = "vibegrid.showExcludedFiles";
 const COMPOSER_FROST_KEY = "vibegrid.composerFrost";
+const COMPOSER_WINTER_KEY = "vibegrid.composerWinter";
 const COMPANION_PET_KEY = "vibegrid.companionPet";
 let chatBackgroundRevision = Date.now();
 
@@ -79,7 +81,7 @@ export const NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS: Record<
   "gradient-blur": "Blurs and fades the artwork into the background below.",
 };
 
-export const THEME_PREFERENCE_DEFAULT: ThemePreference = "dark";
+export const THEME_PREFERENCE_DEFAULT: ThemePreference = "glass";
 
 export const ACCENT_COLOR_DEFAULT = null;
 
@@ -108,10 +110,6 @@ export const COMPOSER_FROST_DEFAULT = true;
 
 export const COMPOSER_FROST_CHANGE_EVENT = "vibegrid:composerfrostchange";
 
-export const COMPANION_PET_DEFAULT = true;
-
-export const COMPANION_PET_CHANGE_EVENT = "vibegrid:companionpetchange";
-
 export type SidebarTabId =
   | "review"
   | "terminal"
@@ -121,7 +119,7 @@ export type SidebarTabId =
   | "sidechats"
   | "background";
 
-const DEFAULT_SIDEBAR_TAB_ORDER: SidebarTabId[] = ["review", "browser"];
+const DEFAULT_SIDEBAR_TAB_ORDER: SidebarTabId[] = [];
 
 export const THEME_HUE_MIN = 0;
 export const THEME_HUE_MAX = 360;
@@ -139,15 +137,13 @@ export const PROJECT_RAIL_WIDTH_MIN = 220;
 export const PROJECT_RAIL_WIDTH_MAX = 360;
 export const PROJECT_RAIL_WIDTH_DEFAULT = 302;
 
-export const WORKSPACE_SIDEBAR_WIDTH_MIN = 200;
-export const WORKSPACE_SIDEBAR_WIDTH_MAX = 560;
+export const WORKSPACE_SIDEBAR_WIDTH_MIN = 260;
 export const WORKSPACE_SIDEBAR_WIDTH_DEFAULT = 380;
 
 export const CHAT_BACKGROUND_OPACITY_MIN = 0.05;
 export const CHAT_BACKGROUND_OPACITY_MAX = 0.65;
 export const CHAT_BACKGROUND_OPACITY_DEFAULT = 0.24;
-export const CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT =
-  CHAT_BACKGROUND_OPACITY_DEFAULT;
+export const CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT = 1;
 export const CHAT_BACKGROUND_SESSION_OPACITY_DEFAULT =
   CHAT_BACKGROUND_OPACITY_DEFAULT;
 export const CHAT_BACKGROUND_SCOPE_DEFAULT: ChatBackgroundScope = "all";
@@ -213,10 +209,32 @@ export function saveAccentColor(value: string | null) {
   }
 }
 
+export function restoreAccentColorVariables() {
+  const root = document.documentElement;
+  const next = root.classList.contains("has-user-accent")
+    ? loadAccentColor()
+    : null;
+  if (next == null) {
+    root.style.removeProperty("--user-accent-color");
+    root.style.removeProperty("--user-accent-foreground");
+  } else {
+    root.style.setProperty("--user-accent-color", next);
+    root.style.setProperty("--user-accent-foreground", accentForeground(next));
+  }
+}
+
 export function applyAccentColor(value: string | null) {
   const next = normalizeAccentColor(value);
   const root = document.documentElement;
   root.classList.toggle("has-user-accent", next != null);
+  if (root.dataset.customTheme) {
+    window.dispatchEvent(
+      new CustomEvent<string | null>(ACCENT_COLOR_CHANGE_EVENT, {
+        detail: next,
+      }),
+    );
+    return next;
+  }
   if (next == null) {
     root.style.removeProperty("--user-accent-color");
     root.style.removeProperty("--user-accent-foreground");
@@ -447,6 +465,7 @@ export function subscribeChatBackgroundPath(onStoreChange: () => void) {
 export function applyChatBackground(path: string | null) {
   const root = document.documentElement;
   root.classList.toggle("has-chat-background", !!path);
+  root.classList.toggle("has-landscape", !!presetWallpaper(path));
   if (!path) {
     clearPreparedNewThreadBackground();
     return null;
@@ -457,7 +476,8 @@ export function applyChatBackground(path: string | null) {
 }
 
 export function chatBackgroundSrc(path: string | null): string | null {
-  return path ? `${convertFileSrc(path)}?v=${chatBackgroundRevision}` : null;
+  if (!path) return null;
+  return presetWallpaper(path)?.src ?? `${convertFileSrc(path)}?v=${chatBackgroundRevision}`;
 }
 
 function isNewThreadBackgroundEffect(
@@ -520,7 +540,7 @@ export function setNewThreadBackgroundEffect(
 }
 
 export function loadChatBackgroundOpacity(): number {
-  return loadChatBackgroundEmptyOpacity();
+  return loadChatBackgroundOpacityValue(CHAT_BACKGROUND_EMPTY_OPACITY_KEY);
 }
 
 export function saveChatBackgroundOpacity(value: number) {
@@ -535,51 +555,64 @@ export function saveChatBackgroundOpacity(value: number) {
 }
 
 export function applyChatBackgroundOpacity(value: number) {
-  const next = applyChatBackgroundEmptyOpacity(value);
-  applyChatBackgroundSessionOpacity(next);
-  return next;
-}
-
-function loadChatBackgroundOpacityValue(key: string): number {
-  const next = clamp(
-    readNumber(key) ??
-      readNumber(CHAT_BACKGROUND_OPACITY_KEY) ??
-      CHAT_BACKGROUND_OPACITY_DEFAULT,
-    CHAT_BACKGROUND_OPACITY_MIN,
-    CHAT_BACKGROUND_OPACITY_MAX,
-  );
-  return next;
-}
-
-function saveChatBackgroundOpacityValue(key: string, value: number) {
-  writeNumber(
-    key,
-    clamp(value, CHAT_BACKGROUND_OPACITY_MIN, CHAT_BACKGROUND_OPACITY_MAX),
-  );
-}
-
-function applyChatBackgroundOpacityValue(variable: string, value: number) {
   const next = clamp(
     value,
     CHAT_BACKGROUND_OPACITY_MIN,
     CHAT_BACKGROUND_OPACITY_MAX,
   );
+  applyChatBackgroundEmptyOpacity(next);
+  applyChatBackgroundSessionOpacity(next);
+  return next;
+}
+
+function loadChatBackgroundOpacityValue(
+  key: string,
+  fallback = CHAT_BACKGROUND_OPACITY_DEFAULT,
+  max = CHAT_BACKGROUND_OPACITY_MAX,
+): number {
+  const next = clamp(
+    readNumber(key) ?? readNumber(CHAT_BACKGROUND_OPACITY_KEY) ?? fallback,
+    CHAT_BACKGROUND_OPACITY_MIN,
+    max,
+  );
+  return next;
+}
+
+function saveChatBackgroundOpacityValue(
+  key: string,
+  value: number,
+  max = CHAT_BACKGROUND_OPACITY_MAX,
+) {
+  writeNumber(key, clamp(value, CHAT_BACKGROUND_OPACITY_MIN, max));
+}
+
+function applyChatBackgroundOpacityValue(
+  variable: string,
+  value: number,
+  max = CHAT_BACKGROUND_OPACITY_MAX,
+) {
+  const next = clamp(value, CHAT_BACKGROUND_OPACITY_MIN, max);
   document.documentElement.style.setProperty(variable, String(next));
   return next;
 }
 
 export function loadChatBackgroundEmptyOpacity(): number {
-  return loadChatBackgroundOpacityValue(CHAT_BACKGROUND_EMPTY_OPACITY_KEY);
+  return loadChatBackgroundOpacityValue(
+    CHAT_BACKGROUND_EMPTY_OPACITY_KEY,
+    CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT,
+    1,
+  );
 }
 
 export function saveChatBackgroundEmptyOpacity(value: number) {
-  saveChatBackgroundOpacityValue(CHAT_BACKGROUND_EMPTY_OPACITY_KEY, value);
+  saveChatBackgroundOpacityValue(CHAT_BACKGROUND_EMPTY_OPACITY_KEY, value, 1);
 }
 
 export function applyChatBackgroundEmptyOpacity(value: number) {
   return applyChatBackgroundOpacityValue(
     "--chat-background-empty-opacity",
     value,
+    1,
   );
 }
 
@@ -735,26 +768,17 @@ export function saveProjectRailWidth(value: number) {
 }
 
 export function loadWorkspaceSidebarWidth(): number {
-  return Math.round(
-    clamp(
-      readNumber(WORKSPACE_SIDEBAR_WIDTH_KEY) ??
-        WORKSPACE_SIDEBAR_WIDTH_DEFAULT,
-      WORKSPACE_SIDEBAR_WIDTH_MIN,
-      WORKSPACE_SIDEBAR_WIDTH_MAX,
-    ),
+  const width = readNumber(WORKSPACE_SIDEBAR_WIDTH_KEY);
+  return Math.max(
+    WORKSPACE_SIDEBAR_WIDTH_MIN,
+    Math.round(width ?? WORKSPACE_SIDEBAR_WIDTH_DEFAULT),
   );
 }
 
 export function saveWorkspaceSidebarWidth(value: number) {
   writeNumber(
     WORKSPACE_SIDEBAR_WIDTH_KEY,
-    Math.round(
-      clamp(
-        value,
-        WORKSPACE_SIDEBAR_WIDTH_MIN,
-        WORKSPACE_SIDEBAR_WIDTH_MAX,
-      ),
-    ),
+    Math.max(WORKSPACE_SIDEBAR_WIDTH_MIN, Math.round(value)),
   );
 }
 
@@ -841,11 +865,20 @@ export function subscribeShowExcludedFiles(onStoreChange: () => void) {
 }
 
 export function loadComposerFrost(): boolean {
-  return readFlag(COMPOSER_FROST_KEY) ?? COMPOSER_FROST_DEFAULT;
+  const winter = readFlag(COMPOSER_WINTER_KEY);
+  if (winter !== null) return winter;
+  if (readFlag(COMPOSER_FROST_KEY) === false || readFlag(COMPANION_PET_KEY) === false)
+    return false;
+  try {
+    const design = localStorage.getItem("vibegrid.composerDesign.v1");
+    if (design && JSON.parse(design)?.frost === "Off") return false;
+  } catch {
+  }
+  return COMPOSER_FROST_DEFAULT;
 }
 
 export function saveComposerFrost(value: boolean) {
-  writeFlag(COMPOSER_FROST_KEY, value);
+  writeFlag(COMPOSER_WINTER_KEY, value);
   if (typeof window === "undefined") return;
   window.dispatchEvent(
     new CustomEvent<boolean>(COMPOSER_FROST_CHANGE_EVENT, {
@@ -856,28 +889,13 @@ export function saveComposerFrost(value: boolean) {
 
 export function subscribeComposerFrost(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
+  const storage = (event: StorageEvent) => {
+    if (!event.key || event.key === COMPOSER_WINTER_KEY) onStoreChange();
+  };
   window.addEventListener(COMPOSER_FROST_CHANGE_EVENT, onStoreChange);
-  return () =>
+  window.addEventListener("storage", storage);
+  return () => {
     window.removeEventListener(COMPOSER_FROST_CHANGE_EVENT, onStoreChange);
-}
-
-export function loadCompanionPet(): boolean {
-  return readFlag(COMPANION_PET_KEY) ?? COMPANION_PET_DEFAULT;
-}
-
-export function saveCompanionPet(value: boolean) {
-  writeFlag(COMPANION_PET_KEY, value);
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent<boolean>(COMPANION_PET_CHANGE_EVENT, {
-      detail: value,
-    }),
-  );
-}
-
-export function subscribeCompanionPet(onStoreChange: () => void) {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(COMPANION_PET_CHANGE_EVENT, onStoreChange);
-  return () =>
-    window.removeEventListener(COMPANION_PET_CHANGE_EVENT, onStoreChange);
+    window.removeEventListener("storage", storage);
+  };
 }

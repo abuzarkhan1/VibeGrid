@@ -1,3 +1,4 @@
+import { updateProgressLabel } from "../../../../app/model/updateProgress";
 import {
   ArrowDownCircle,
   Loader,
@@ -227,6 +228,10 @@ export function GeneralPage({
 
   return (
     <>
+      <Group title="Updates">
+        <UpdateRow onOpenWhatsNew={onOpenWhatsNew} />
+      </Group>
+
       <Group title="Alerts">
         <Row
           id="sounds"
@@ -468,7 +473,6 @@ export function GeneralPage({
       </Group>
 
       <Group title="About">
-        <UpdateRow onOpenWhatsNew={onOpenWhatsNew} />
         <Row id="feature-tour" label="Feature tour">
           <SecondaryButton onClick={() => onReplayTour?.()}>
             Replay tour
@@ -522,18 +526,16 @@ function UpdateRow({
   const busy = updateIsBusy(snapshot);
   const hasUpdate = snapshot.phase === "available" || !!snapshot.availableVersion;
 
-  const onClick = () => {
-    if (hasUpdate) showUpdateDialog();
-    else void runUpdateFlow(true);
-  };
-
   const statuses = {
-    idle: snapshot.packageManaged ? packageManagerHint(snapshot.packageManaged) : snapshot.unavailable,
+    idle: snapshot.packageManaged
+      ? packageManagerHint(snapshot.packageManaged)
+      : (snapshot.unavailable ??
+        "Check for new VibeGrid releases and install updates in the app."),
     checking: "Checking for updates…",
     current: "You’re up to date.",
-    available: `Version ${snapshot.availableVersion} is available.`,
-    downloading: `Downloading${snapshot.progress != null ? ` ${snapshot.progress}%` : "…"}`,
-    installing: "Installing update…",
+    available: snapshot.restartRequired ? "Update installed. Restart to finish." : `Version ${snapshot.availableVersion} is available.`,
+    downloading: updateProgressLabel(snapshot),
+    installing: updateProgressLabel(snapshot),
     restarting: "Restarting VibeGrid…",
     error: snapshot.availableVersion ? "The update needs attention." : "Update check failed.",
   };
@@ -543,31 +545,41 @@ function UpdateRow({
       id="update"
       label={
         <span className="flex items-baseline gap-2">
-          Version
+          Check for updates
           <span className="font-mono text-[12px] text-content-muted">
-            {snapshot.currentVersion}
+            v{snapshot.currentVersion}
           </span>
         </span>
       }
       description={statuses[snapshot.phase]}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <SecondaryButton
           onClick={() => onOpenWhatsNew(snapshot.currentVersion)}
           disabled={snapshot.currentVersion === "…"}
         >
           What's new
         </SecondaryButton>
-        <SecondaryButton onClick={() => void onClick()} disabled={busy}>
+        <SecondaryButton onClick={() => void runUpdateFlow(true)} disabled={busy}>
           {busy ? (
             <Loader className="size-3.5 animate-spin" aria-hidden />
-          ) : hasUpdate ? (
-            <ArrowDownCircle className="size-3.5 text-accent" aria-hidden />
           ) : (
             <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden />
           )}
-          {hasUpdate ? "View update" : "Check for updates"}
+          Check for updates
         </SecondaryButton>
+        {hasUpdate ? (
+          <button
+            type="button"
+            onClick={showUpdateDialog}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent/15 px-3 text-[12px] font-medium text-content hover:bg-accent/25 disabled:opacity-60"
+          >
+            <ArrowDownCircle className="size-3.5 text-accent" aria-hidden />
+            {busy ? "View progress" : snapshot.restartRequired
+              ? "Restart to finish"
+              : `Update to ${snapshot.availableVersion}`}
+          </button>
+        ) : null}
       </div>
     </Row>
   );
@@ -578,15 +590,13 @@ function NotificationsBlocked() {
     <span className="flex items-center gap-2 text-[12px] text-content-muted">
       Permission needed
       {IS_MAC || IS_WIN ? (
-        <button
-          type="button"
+        <SecondaryButton
           onClick={() => {
             void openNotificationSettings().catch(() => {});
           }}
-          className="rounded-md border border-content/10 px-2 py-1 text-content/70 hover:bg-content/10 hover:text-content"
         >
           Open System Settings
-        </button>
+        </SecondaryButton>
       ) : null}
     </span>
   );

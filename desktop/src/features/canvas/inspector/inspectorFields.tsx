@@ -36,9 +36,8 @@ import {
 
 export const CHECKERBOARD_STYLE: CSSProperties = {
   backgroundImage:
-    "linear-gradient(45deg, rgba(128,128,128,0.35) 25%, transparent 25%), linear-gradient(-45deg, rgba(128,128,128,0.35) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(128,128,128,0.35) 75%), linear-gradient(-45deg, transparent 75%, rgba(128,128,128,0.35) 75%)",
+    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='4' height='4' fill='%23808080' fill-opacity='0.35'/%3E%3Crect x='4' y='4' width='4' height='4' fill='%23808080' fill-opacity='0.35'/%3E%3C/svg%3E\")",
   backgroundSize: "8px 8px",
-  backgroundPosition: "0 0, 0 4px, 4px -4px, -4px 0px",
 };
 
 export function InspectorSection({
@@ -60,30 +59,38 @@ export function InspectorSection({
 }) {
   const canAdd = dimmed && onAdd !== undefined && !disabled;
   const titleClass =
-    "min-w-0 flex-1 truncate text-left text-[11px] font-semibold uppercase tracking-wide transition-colors";
+    "min-w-0 flex-1 truncate text-left text-[10px] font-semibold uppercase tracking-[0.11em] transition-colors";
   return (
     <section
       data-inspector-section={testId ?? title.toLowerCase()}
       data-inspector-dimmed={dimmed ? "" : undefined}
-      className="border-b border-stroke px-3 py-2.5 last:border-b-0"
+      className="border-b border-stroke/80 px-3 py-2.5 last:border-b-0"
     >
       <header
         className={`flex min-h-5 items-center justify-between gap-2 ${
           dimmed ? "" : "mb-2"
         }`}
       >
-        {canAdd ? (
-          <button
-            type="button"
-            onClick={onAdd}
-            title={`Add ${title.toLowerCase()}`}
-            className={`${titleClass} text-content-muted hover:text-content focus-visible:underline focus-visible:outline-none`}
-          >
-            {title}
-          </button>
-        ) : (
-          <h3 className={`${titleClass} text-content-muted`}>{title}</h3>
-        )}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span
+            aria-hidden
+            className={`size-1 shrink-0 rounded-full ${
+              dimmed ? "bg-content/20" : "bg-[var(--canvas-accent)]/70"
+            }`}
+          />
+          {canAdd ? (
+            <button
+              type="button"
+              onClick={onAdd}
+              title={`Add ${title.toLowerCase()}`}
+              className={`${titleClass} text-content-muted hover:text-content focus-visible:underline focus-visible:outline-none`}
+            >
+              {title}
+            </button>
+          ) : (
+            <h3 className={`${titleClass} text-content-muted`}>{title}</h3>
+          )}
+        </div>
         {dimmed ? null : action}
       </header>
       {dimmed ? null : <div className="flex flex-col gap-2">{children}</div>}

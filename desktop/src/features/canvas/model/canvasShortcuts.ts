@@ -5,6 +5,11 @@
 export type CanvasTool = "select" | "frame" | "rect" | "text" | "hand" | "comment";
 
 export type CanvasShortcutAction =
+  | "studio"
+  | "play"
+  | "review-states"
+  | "shortcut-help"
+  | "toggle-grid"
   | "undo"
   | "redo"
   | "delete"
@@ -205,6 +210,11 @@ export const CANVAS_SHORTCUTS: readonly CanvasShortcutDef[] = [
   { action: "text-line-height-down", label: "Decrease line height", keys: "Alt+Shift+,", group: "Text" },
   { action: "text-letter-spacing-up", label: "Increase letter spacing", keys: "Alt+.", group: "Text" },
   { action: "text-letter-spacing-down", label: "Decrease letter spacing", keys: "Alt+,", group: "Text" },
+  {action:"studio",label:"Canvas tools",keys:"Mod+K",group:"View"},
+  {action:"play",label:"Play prototype",keys:"Shift+P",group:"View"},
+  { action: "review-states", label: "States & flows", keys: "Shift+S", group: "View" },
+  { action: "shortcut-help", label: "Keyboard shortcuts", keys: "?", group: "View" },
+  { action: "toggle-grid", label: "Toggle grid", keys: "Shift+G", group: "View" },
   { action: "zoom-in", label: "Zoom in", keys: "Mod+Plus", group: "View" },
   { action: "zoom-out", label: "Zoom out", keys: "Mod+Minus", group: "View" },
   { action: "zoom-fit", label: "Zoom to fit", keys: "Shift+1", group: "View" },
@@ -269,6 +279,9 @@ export function matchCanvasShortcut(
   const digit = digitKey(event);
   const code = event.code ?? "";
 
+  if(mod&&!alt&&!shift&&letter==="k")return {action:"studio"};
+  if(!mod&&!alt&&shift&&letter==="p")return {action:"play"};
+  if (!mod && !alt && (key === "?" || (shift && code === "Slash"))) return { action: "shortcut-help" };
   if (ctrl && alt && !meta) {
     if (letter === "h") return { action: "distribute-h" };
     if (letter === "v") return { action: "distribute-v" };
@@ -338,6 +351,16 @@ export function matchCanvasShortcut(
     if (letter === "x") return { action: "text-strikethrough" };
     if (code === "Period" || key === ">" || key === ".") return { action: "text-size-up" };
     if (code === "Comma" || key === "<" || key === ",") return { action: "text-size-down" };
+    if (code === "Equal" || code === "NumpadAdd" || key === "+" || key === "=") {
+      return { action: "zoom-in" };
+    }
+    if (code === "Minus" || code === "NumpadSubtract" || key === "_" || key === "-") {
+      return { action: "zoom-out" };
+    }
+    if (key === "ArrowLeft") return { action: "resize-left", step: CANVAS_RESIZE_LARGE_STEP };
+    if (key === "ArrowRight") return { action: "resize-right", step: CANVAS_RESIZE_LARGE_STEP };
+    if (key === "ArrowUp") return { action: "resize-up", step: CANVAS_RESIZE_LARGE_STEP };
+    if (key === "ArrowDown") return { action: "resize-down", step: CANVAS_RESIZE_LARGE_STEP };
     return null;
   }
 
@@ -364,15 +387,16 @@ export function matchCanvasShortcut(
     if (key === "]") return { action: "forward" };
     if (key === "[") return { action: "backward" };
     if (key === "\\") return { action: "toggle-ui" };
-    const step = shift ? CANVAS_RESIZE_LARGE_STEP : CANVAS_RESIZE_STEP;
-    if (key === "ArrowLeft") return { action: "resize-left", step };
-    if (key === "ArrowRight") return { action: "resize-right", step };
-    if (key === "ArrowUp") return { action: "resize-up", step };
-    if (key === "ArrowDown") return { action: "resize-down", step };
+    if (key === "ArrowLeft") return { action: "resize-left", step: CANVAS_RESIZE_STEP };
+    if (key === "ArrowRight") return { action: "resize-right", step: CANVAS_RESIZE_STEP };
+    if (key === "ArrowUp") return { action: "resize-up", step: CANVAS_RESIZE_STEP };
+    if (key === "ArrowDown") return { action: "resize-down", step: CANVAS_RESIZE_STEP };
     return null;
   }
 
   if (shift) {
+    if (letter === "s") return { action: "review-states" };
+    if (letter === "g") return { action: "toggle-grid" };
     if (digit === 1 || key === "!") return { action: "zoom-fit" };
     if (digit === 2 || key === "@") return { action: "zoom-selection" };
     if (digit === 0 || key === ")") return { action: "zoom-100" };

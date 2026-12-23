@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Copy, LoaderCircle, RefreshCw, Trash2 } from "../../../shared/ui/icons";
+import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
+import { Group } from "./settingsPrimitives";
 import { projectName } from "../../../shared/lib/paths";
 import {
   externalAudit,
@@ -167,37 +169,37 @@ export function ExternalMcpSettings({ projects }: { projects: Project[] }) {
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold">External integrations</h2>
+    <Group
+      title="External integrations"
+      description="Create scoped pairing tokens so external tools can reach selected projects."
+      action={
         <div className="flex items-center gap-2">
-          <button
-            type="button"
+          <SecondaryButton
             aria-label="New integration"
             disabled={busy !== null}
             onClick={() => {
               setError("");
               setFormOpen((open) => !open);
             }}
-            className="h-7 rounded-md border border-stroke px-2 text-xs hover:bg-content/5 disabled:opacity-50"
           >
             New integration
-          </button>
+          </SecondaryButton>
           <button
             type="button"
             aria-label="Refresh external integrations"
             onClick={() => void refresh()}
             disabled={loading || busy !== null}
-            className="grid size-7 place-items-center rounded-md border border-stroke text-content/55 hover:bg-content/5 disabled:opacity-50"
+            className="grid size-8 place-items-center rounded-lg border border-stroke text-content-muted hover:bg-content/[.06] hover:text-content disabled:opacity-40"
           >
             <RefreshCw className="size-3.5" />
           </button>
         </div>
-      </div>
+      }
+    >
       {error ? (
         <p
           role="alert"
-          className="rounded-md border border-state-danger/30 bg-state-danger/10 p-3 text-xs text-state-danger"
+          className="mx-3 mt-3 rounded-md border border-state-danger/30 bg-state-danger/10 p-3 text-xs text-state-danger"
         >
           {error}
         </p>
@@ -205,25 +207,25 @@ export function ExternalMcpSettings({ projects }: { projects: Project[] }) {
       {formOpen ? (
         <form
           onSubmit={(event) => void create(event)}
-          className="space-y-3 rounded-lg border border-content/10 bg-content/3 p-3"
+          className="space-y-3 border-b border-stroke px-3 py-3.5"
         >
-          <label className="block text-xs text-content/65">
+          <label className="block text-xs text-content-muted">
             Name
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
               aria-label="Integration name"
               spellCheck={false}
-              className="mt-1 block h-7 w-full max-w-64 rounded-md border border-stroke bg-background-base px-2 text-[12px] text-content"
+              className="mt-1 block h-8 w-full max-w-64 rounded-md border border-stroke bg-content/[0.04] px-2 text-[12px] text-content outline-none focus:border-accent"
             />
           </label>
           <fieldset>
-            <legend className="text-xs text-content/65">Projects</legend>
+            <legend className="text-xs text-content-muted">Projects</legend>
             <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5">
               {projects.map((project) => (
                 <label
                   key={project.id}
-                  className="flex items-center gap-1.5 text-xs text-content/75"
+                  className="flex items-center gap-1.5 text-xs text-content"
                 >
                   <input
                     type="checkbox"
@@ -243,12 +245,12 @@ export function ExternalMcpSettings({ projects }: { projects: Project[] }) {
             </div>
           </fieldset>
           <fieldset>
-            <legend className="text-xs text-content/65">Permissions</legend>
+            <legend className="text-xs text-content-muted">Permissions</legend>
             <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5">
               {scopeOptions.map((scope) => (
                 <label
                   key={scope.key}
-                  className="flex items-center gap-1.5 text-xs text-content/75"
+                  className="flex items-center gap-1.5 text-xs text-content"
                 >
                   <input
                     type="checkbox"
@@ -267,7 +269,7 @@ export function ExternalMcpSettings({ projects }: { projects: Project[] }) {
               ))}
             </div>
           </fieldset>
-          <label className="block text-xs text-content/65">
+          <label className="block text-xs text-content-muted">
             Expiry days
             <input
               type="number"
@@ -278,30 +280,25 @@ export function ExternalMcpSettings({ projects }: { projects: Project[] }) {
               onChange={(event) =>
                 setExpiryDays(Number(event.target.value) || 0)
               }
-              className="mt-1 block h-7 w-24 rounded-md border border-stroke bg-background-base px-2 text-[12px] text-content"
+              className="mt-1 block h-8 w-24 rounded-md border border-stroke bg-content/[0.04] px-2 text-[12px] text-content outline-none focus:border-accent"
             />
           </label>
           <div className="flex items-center gap-2">
-            <button
+            <SecondaryButton
               type="submit"
               aria-label="Create integration"
               disabled={busy !== null}
-              className="h-7 rounded-md border border-stroke px-3 text-xs hover:bg-content/5 disabled:opacity-50"
             >
               {busy === "create" ? "Creating…" : "Create"}
-            </button>
-            <button
-              type="button"
-              onClick={resetForm}
-              className="h-7 rounded-md border border-stroke px-3 text-xs hover:bg-content/5"
-            >
+            </SecondaryButton>
+            <SecondaryButton onClick={resetForm}>
               Cancel
-            </button>
+            </SecondaryButton>
           </div>
         </form>
       ) : null}
       {pairing ? (
-        <div className="space-y-2 rounded-lg border border-content/10 bg-content/3 p-3">
+        <div className="space-y-2 border-b border-stroke px-3 py-3.5">
           <div className="flex items-center justify-between gap-3">
             <span className="font-mono text-base font-semibold tracking-wider text-content">
               {pairing.code}
@@ -314,31 +311,29 @@ export function ExternalMcpSettings({ projects }: { projects: Project[] }) {
               value={pairing.command}
               aria-label="Pairing command"
               spellCheck={false}
-              className="h-7 min-w-0 flex-1 rounded-md border border-stroke bg-background-base px-2 font-mono text-[11px] text-content/75"
+              className="h-8 min-w-0 flex-1 rounded-md border border-stroke bg-content/[0.04] px-2 font-mono text-[11px] text-content"
             />
-            <button
-              type="button"
+            <SecondaryButton
               aria-label="Copy command"
               onClick={() => void copyCommand()}
-              className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-stroke px-2 text-xs hover:bg-content/5"
             >
-              <Copy className="size-3" />
+              <Copy className="size-3.5" />
               {copied ? "Copied" : "Copy"}
-            </button>
+            </SecondaryButton>
           </div>
         </div>
       ) : null}
       {loading ? (
-        <p className="flex items-center gap-2 text-sm text-content-muted">
+        <p className="flex items-center gap-2 px-3 py-3.5 text-[12px] text-content-muted">
           <LoaderCircle className="size-3.5 animate-spin" />
           Checking integrations…
         </p>
       ) : views.length > 0 ? (
-        <div className="overflow-hidden rounded-xl border border-content/10 bg-content/3">
+        <div className="divide-y divide-stroke">
           {views.map((view) => (
             <div
               key={view.id}
-              className="flex flex-wrap items-center gap-3 border-b border-content/5 px-4 py-3 last:border-b-0"
+              className="settings-row flex flex-wrap items-center gap-3 px-3 py-3.5 transition-colors"
             >
               <div className="min-w-0 flex-1">
                 <div className="text-[13px] font-medium text-content">
@@ -358,52 +353,51 @@ export function ExternalMcpSettings({ projects }: { projects: Project[] }) {
               </div>
               <StateChip view={view} />
               {view.state === "waiting" ? (
-                <button
-                  type="button"
+                <SecondaryButton
                   aria-label={`Pair ${view.name}`}
                   disabled={busy !== null}
                   onClick={() => void pair(view)}
-                  className="rounded-md border border-stroke px-2 py-1 text-xs hover:bg-content/5 disabled:opacity-50"
                 >
                   Pair
-                </button>
+                </SecondaryButton>
               ) : null}
               {view.state !== "revoked" ? (
-                <button
-                  type="button"
+                <SecondaryButton
+                  danger
                   aria-label={`Revoke ${view.name}`}
                   disabled={busy !== null}
                   onClick={() => void revoke(view)}
-                  className="flex items-center gap-1 rounded-md border border-stroke px-2 py-1 text-xs hover:bg-content/5 disabled:opacity-50"
                 >
-                  <Trash2 className="size-3" />
+                  <Trash2 className="size-3.5" />
                   Revoke
-                </button>
+                </SecondaryButton>
               ) : null}
             </div>
           ))}
         </div>
       ) : (
-        <p className="text-xs text-content-muted">No external integrations yet.</p>
+        <p className="px-3 py-3.5 text-[12px] text-content-muted">
+          No external integrations yet.
+        </p>
       )}
       {entries.length > 0 ? (
-        <div className="space-y-1.5">
-          <h3 className="text-xs font-semibold text-content/65">
+        <div className="border-t border-stroke">
+          <h3 className="px-3 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-content-muted">
             Recent activity
           </h3>
-          <div className="overflow-hidden rounded-lg border border-content/10 bg-content/3">
+          <div className="divide-y divide-stroke">
             {entries.map((entry, index) => (
               <div
                 key={`${entry.at}-${index}`}
-                className="flex items-baseline gap-2 border-b border-content/5 px-3 py-1.5 text-[11px] last:border-b-0"
+                className="flex items-baseline gap-2 px-3 py-2 text-[11px]"
               >
                 <span className="text-content-muted">
                   {new Date(entry.at).toLocaleTimeString()}
                 </span>
-                <span className="font-mono text-content/75">
+                <span className="font-mono text-content">
                   {auditToolLabel(entry.tool)}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-content/45">
+                <span className="min-w-0 flex-1 truncate text-content-muted">
                   {entry.project ? projectName(entry.project) : ""}
                 </span>
                 <span
@@ -422,6 +416,6 @@ export function ExternalMcpSettings({ projects }: { projects: Project[] }) {
           </div>
         </div>
       ) : null}
-    </div>
+    </Group>
   );
 }

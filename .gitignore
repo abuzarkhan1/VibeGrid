@@ -63,6 +63,7 @@ Desktop.ini
 /.perch/
 /.workbuddy-ai/
 /desktop/src-tauri/opencode.json
+/opencode.json
 
 # Generated image scratch (mockups and screenshots, not app assets)
 /vibe_images/

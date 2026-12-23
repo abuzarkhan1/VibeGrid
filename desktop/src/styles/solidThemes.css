@@ -1,0 +1,136 @@
+html:not(.theme-glass, [data-custom-theme]) {
+  --canvas-tint: 218 46%;
+  --color-chrome: color-mix(in srgb, var(--color-background-base) 70%, #090e17);
+  --color-rail: color-mix(in srgb, var(--color-background-base) 54%, #080e18);
+  --color-rail-hover: color-mix(in srgb, var(--color-rail) 92%, white);
+  --color-editor: var(--color-background-base);
+  --color-surface: color-mix(
+    in srgb,
+    var(--color-background-base) 94%,
+    #d3e2ff
+  );
+  --color-surface-hi: color-mix(in srgb, var(--color-surface) 93%, white);
+  --color-border: color-mix(in srgb, var(--color-content) 8%, transparent);
+  --mode-fill: var(--color-surface-hi);
+  --panel-light: rgb(204 224 255 / 5%);
+  --panel-edge: rgb(235 244 255 / 9%);
+  --ambient-shadow: rgb(0 4 15 / 34%);
+  --composer-glass-surface: var(--color-surface);
+  --composer-glass-opacity: 84%;
+  --composer-glass-filter: blur(24px) saturate(125%);
+  --shadow-float:
+    inset 0 1px var(--panel-edge), 0 2px 4px -2px var(--ambient-shadow),
+    0 16px 38px -14px var(--ambient-shadow);
+  --scene-opacity: 0.68;
+  --scene-tone: #749dd4;
+
+  &.theme-light {
+    color-scheme: light;
+    --background-lightness: 98%;
+    --canvas-tint: 218 58%;
+    --content-lightness: 14%;
+    --color-chrome: color-mix(
+      in srgb,
+      var(--color-background-base) 94%,
+      #6381aa
+    );
+    --color-rail: color-mix(in srgb, var(--color-background-base) 91%, #6687af);
+    --color-rail-hover: color-mix(in srgb, var(--color-rail) 94%, #243451);
+    --color-editor: #fff;
+    --color-surface: #fff;
+    --color-surface-hi: #edf0f6;
+    --mode-fill: white;
+    --mode-shadow: 0 1px 3px rgb(23 42 77 / 12%), 0 0 0 1px rgb(25 42 69 / 5%);
+    --panel-light: rgb(255 255 255 / 52%);
+    --panel-edge: rgb(255 255 255 / 85%);
+    --ambient-shadow: rgb(28 47 78 / 16%);
+    --composer-glass-surface: white;
+    --composer-glass-opacity: 82%;
+    --scene-opacity: 0.38;
+    --scene-tone: #7faadb;
+  }
+
+  & :is(.sidebar-surface, #workspace-panel) {
+    background:
+      linear-gradient(155deg, var(--panel-light), transparent 54%),
+      var(--color-rail);
+    box-shadow: inset 0 1px var(--panel-edge);
+  }
+
+  & header.body-surface {
+    background: var(--color-chrome);
+    box-shadow: inset 0 1px var(--panel-edge);
+  }
+
+  &
+    .chat-pane-background[data-global-chat-background="false"][data-project-chat-background="false"]:has(
+      .landing-pane
+    )::before {
+    background: var(--scene-tone) url("../assets/wallpapers/liquid-glass.jpg")
+      center / cover;
+    background-blend-mode: luminosity;
+    opacity: calc(var(--scene-opacity) * var(--home-landscape, 0.8));
+    --scene-mask: linear-gradient(transparent, #0003 24%, #000 65%, #0005);
+    -webkit-mask-image: var(--scene-mask);
+    mask-image: var(--scene-mask);
+  }
+
+  & .ink-field-background {
+    opacity: calc(1 - var(--home-landscape, 0.8) * 0.38);
+  }
+
+  & .landing-suggestions button {
+    color: var(--color-content);
+  }
+
+  & .landing-mark {
+    box-shadow:
+      0 1px 2px var(--ambient-shadow),
+      0 8px 20px -5px var(--ambient-shadow);
+  }
+
+  & [data-composer-box]:not(.chat-input-drop-target, [data-composer-editing]) {
+    background:
+      linear-gradient(155deg, var(--panel-light), transparent 68%),
+      color-mix(
+        in srgb,
+        var(--composer-glass-surface) var(--composer-glass-opacity),
+        transparent
+      );
+    border-color: color-mix(in srgb, var(--color-content) 15%, transparent);
+    box-shadow: var(--shadow-float);
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        border-color 160ms ease,
+        box-shadow 160ms ease;
+    }
+
+    &:focus-within {
+      border-color: color-mix(
+        in srgb,
+        var(--user-accent-color, var(--color-content)) 42%,
+        transparent
+      );
+    }
+  }
+
+  & :is(.popover-backdrop, .modal-surface) {
+    background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+    -webkit-backdrop-filter: blur(22px);
+    backdrop-filter: blur(22px);
+    box-shadow: var(--shadow-float);
+    border-color: var(--color-stroke);
+  }
+
+  & :is(.settings-surface, .settings-stack > article) {
+    background-color: color-mix(in srgb, var(--color-surface) 78%, transparent);
+    box-shadow:
+      inset 0 1px var(--panel-edge),
+      0 2px 5px -4px var(--ambient-shadow);
+  }
+
+  & .settings-nav button[aria-current="true"] {
+    background-color: var(--mode-fill);
+    box-shadow: var(--mode-shadow);
+  }
+}

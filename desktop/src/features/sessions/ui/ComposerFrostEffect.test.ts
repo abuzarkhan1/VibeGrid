@@ -130,6 +130,22 @@ describe("ComposerFrostEffect", () => {
     expect(container.querySelector("[data-composer-frost-backdrop]")).not.toBeNull();
   });
 
+  it.each([
+    ["vibegrid.composerFrost", "0"],
+    ["vibegrid.companionPet", "0"],
+    ["vibegrid.composerDesign.v1", '{"frost":"Off"}'],
+  ])("honors an earlier opt-out in %s until the combined visual is enabled", async (key, value) => {
+    localStorage.setItem(key, value);
+    await renderComposer();
+    expect(container.querySelector("[data-companion-pet]")).toBeNull();
+    expect(container.querySelector("[data-winter-frost]")).toBeNull();
+    expect(container.querySelector(".composer-accent-loop")).not.toBeNull();
+    await act(async () => saveComposerFrost(true));
+    expect(container.querySelector("[data-companion-pet]")).not.toBeNull();
+    expect(container.querySelector("[data-winter-frost]")).not.toBeNull();
+    expect(container.querySelector(".composer-accent-loop")).toBeNull();
+  });
+
   it("omits the winter frost layers on compact composers", async () => {
     await renderComposer(true);
     expect(container.querySelector("[data-composer-winter-crown]")).toBeNull();

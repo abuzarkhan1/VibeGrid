@@ -1,5 +1,5 @@
 :root {
-  --disclosure-duration: 220ms;
+  --disclosure-duration: var(--motion-duration-panel, 220ms);
   --row-adjust: 0px;
 }
 html[data-density="compact"] {
@@ -29,6 +29,7 @@ html:is([data-density="compact"], [data-density="roomy"]) {
   background: color-mix(in srgb, var(--color-content) 4%, transparent);
 }
 .liquid-glass-wallpaper-img {
+  background: var(--chat-background-image, url("../assets/wallpapers/liquid-glass.jpg")) center / cover no-repeat;
   opacity: var(--wallpaper-strength, 0.8);
 }
 .theme-glass
@@ -64,16 +65,9 @@ html:is([data-density="compact"], [data-density="roomy"]) {
   );
 }
 
-.settings-row:has(.theme-options) {
-  flex-direction: column;
-  gap: 10px;
-}
-.settings-row:has(.theme-options) .settings-row-control,
 .segmented.theme-options {
   width: 100%;
   max-width: 100%;
-}
-.segmented.theme-options {
   background: transparent;
   gap: 8px;
 }
@@ -91,16 +85,16 @@ html:is([data-density="compact"], [data-density="roomy"]) {
   margin-bottom: 5px;
   overflow: hidden;
   border-radius: 6px;
-  background: #151719;
+  background: linear-gradient(#13171dcc, #0d254488), url("../assets/wallpapers/liquid-glass.jpg") center / cover;
   color: white;
   box-shadow: inset 0 0 0 1px var(--color-stroke);
 }
 .theme-mini[data-preview="light"] {
-  background: #eeeae5;
+  background: linear-gradient(#f9faffef, #d9e8ffc4), url("../assets/wallpapers/liquid-glass.jpg") center / cover;
   color: #343330;
 }
 .theme-mini[data-preview="system"] {
-  background: linear-gradient(115deg, #e7e4db 50%, #151719 50%);
+  background: linear-gradient(115deg, #edf1f7 50%, #13171d 50%);
 }
 .theme-mini[data-preview="glass"] {
   background: url("../assets/wallpapers/liquid-glass.jpg") center / cover;
@@ -129,20 +123,12 @@ html:is([data-density="compact"], [data-density="roomy"]) {
   border-radius: 50%;
   background: var(--user-accent-color, currentColor);
 }
-@container settings (width < 370px) {
-  .segmented.theme-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-}
 .return-to-chat {
   display: none;
 }
 .chat-layout {
   container: chat-layout / inline-size;
   --review-height: clamp(160px, 34%, 320px);
-}
-[data-panel-host="docked"] #workspace-panel {
-  max-width: max(320px, 100cqi - 440px);
 }
 @container chat-layout (width < 800px) {
   [data-panel-host="docked"] .return-to-chat {
@@ -577,8 +563,8 @@ html.theme-light .compact-popover {
   line-height: var(--cp-line-height);
   text-align: left;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .compact-popover__item:hover,
@@ -640,4 +626,185 @@ html[data-motion="reduced"] *::after {
   [data-landing-winter-atmosphere] {
     display: none;
   }
+}
+
+@media (forced-colors: none) {
+  html.has-chat-background:not([data-custom-theme]) {
+    &.theme-glass {
+      --rail-tint: var(--glass-ink);
+      --rail-strength: var(--rail-opacity, 76%);
+    }
+
+    /* A library editor inherits the library backdrop. Split panes own theirs. */
+    & :is(
+      .project-rail-surface,
+      [data-app-settings],
+      #workspace-panel,
+      [data-app-canvas],
+      [data-canvas-pane]:not([data-app-canvas] *)
+    ) {
+      position: relative;
+      isolation: isolate;
+      background: var(--rail-tint, var(--color-rail));
+
+      &::before {
+        content: "";
+        position: absolute;
+        pointer-events: none;
+        z-index: -1;
+        inset: 0;
+        clip-path: inset(0);
+        opacity: calc(100% - var(--rail-strength, 76%));
+        background: var(--chat-background-image) center / cover fixed;
+        filter: blur(12px) saturate(125%);
+      }
+    }
+
+    & #workspace-panel {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border-left-color: rgb(9 18 30 / 48%);
+      box-shadow: inset 1px 0 rgb(255 255 255 / 44%);
+    }
+  }
+}
+
+.project-rail-header {
+
+  & [title="Development build"] {
+    color: color-mix(in srgb, var(--color-skill) 54%, var(--color-content));
+    background: color-mix(in srgb, var(--color-skill) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-skill) 16%, transparent);
+    letter-spacing: 0.015em;
+  }
+
+  & button {
+    border-radius: 7px;
+  }
+
+  & button:enabled:hover {
+    background: var(--color-selection-hover);
+  }
+
+  & button:focus-visible {
+    outline: 2px solid var(--user-accent-color, var(--color-content));
+    outline-offset: -2px;
+  }
+}
+
+.project-rail-body {
+  --rail-active: color-mix(in srgb, var(--user-accent-color, var(--color-content)) 13%, transparent);
+  --rail-marker: var(--user-accent-color, var(--color-content));
+
+  & .rail-switcher {
+    --switch-inset: 3px;
+    border-radius: 12px;
+    margin: 10px 10px 6px;
+    background: color-mix(in srgb, var(--color-content) 6%, transparent);
+    box-shadow: inset 0 0 0 1px var(--color-stroke);
+  }
+
+  & .rail-switcher::before,
+  & .rail-switcher button {
+    border-radius: 9px;
+  }
+
+  & .rail-switcher::before {
+    background: color-mix(in srgb, var(--rail-marker) 8%, var(--mode-fill, transparent));
+    box-shadow: var(--mode-shadow, inset 0 1px rgb(255 255 255 / 16%), 0 1px 3px rgb(0 0 0 / 12%));
+  }
+
+  html:not(.theme-light, [data-custom-theme], .diff-palette-colorblind, .diff-palette-high-contrast) & .project-card-stats {
+    --color-diff-add-fg: #80e6af;
+    --color-diff-del-fg: #ffaaa4;
+  }
+
+  & .rail-browse button[aria-pressed="true"] {
+    font-weight: 600;
+    border-color: var(--rail-marker);
+  }
+
+  & .rail-section-title {
+    letter-spacing: 0.075em;
+    color: var(--color-content-muted);
+  }
+
+  & :is(.rail-action, .recent-chat-row, .project-reorder-item, [data-session-card]) {
+    border-radius: 8px;
+  }
+
+  & [data-project-card] .project-reorder-item:not([data-selected], [data-dragging]) {
+    opacity: 0.9;
+  }
+
+  & [data-session-select][aria-current="true"] {
+    font-weight: 500;
+  }
+
+  & .rail-action:hover:not(:disabled) {
+    background-color: var(--color-selection-hover);
+  }
+
+  & .rail-action:not(:disabled) > svg {
+    opacity: 0.92;
+  }
+
+  & :is(.rail-action, .rail-browse button, .rail-switcher button, [data-session-select]):focus-visible {
+    outline: 2px solid var(--rail-marker);
+    outline-offset: -2px;
+  }
+
+  & :is(.recent-chat-row, [data-session-card]):has(> [aria-current]:not([aria-current="false"], [aria-pressed="true"])) {
+    background-color: var(--rail-active);
+    box-shadow: inset 3px 0 var(--rail-marker);
+    color: var(--color-content);
+  }
+}
+
+
+.dock-strip { scrollbar-width: none; }
+.dock-strip::-webkit-scrollbar { display: none; }
+.dock-strip .workspace-tab {
+  min-width: 6.25rem;
+  max-width: 15rem;
+}
+.dock-strip .workspace-tab[data-active] { min-width: min(8rem, 100%); }
+.dock-worktree { width: 1.75rem; }
+.dock-worktree > button {
+  margin: 0;
+  padding: 0;
+  justify-content: center;
+}
+.dock-worktree > button > span:first-child { display: none; }
+[data-workspace-launcher] {
+  container: dock-start / size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.dock-start {
+  width: min(36rem, 100% - 2.5rem);
+  padding-block: 1.5rem;
+  margin-block: auto;
+  position: relative;
+  top: -6cqh;
+}
+.dock-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.dock-actions button {
+  min-height: 5rem;
+  padding: 1rem;
+}
+@container dock-start (width >= 480px) {
+  .dock-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dock-actions button {
+    min-height: 5.5rem;
+    padding: 1.25rem clamp(0.9rem, 3cqw, 1.5rem);
+  }
+}
+@container dock-start (height < 460px) {
+  .dock-start { top: 0; }
 }

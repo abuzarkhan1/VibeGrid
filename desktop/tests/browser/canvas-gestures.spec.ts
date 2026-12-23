@@ -260,10 +260,12 @@ test("marquee selects every frame it touches", async ({ page }) => {
   await openEditor(page);
   const viewport = await page.locator("[data-canvas-viewport]").boundingBox();
   if (!viewport) throw new Error("missing viewport");
+  const first = await frameBox(page);
+  const second = await frameBox(page, "frame-2");
   await dragMouse(
     page,
-    { x: viewport.x + 20, y: viewport.y + 20 },
-    { x: viewport.x + viewport.width - 20, y: viewport.y + 280 },
+    { x: first.x - 20, y: first.y - 20 },
+    { x: second.x + second.width + 20, y: first.y + first.height + 20 },
     8,
   );
   await expect(page.locator("[data-canvas-frame-selected]")).toHaveCount(2);

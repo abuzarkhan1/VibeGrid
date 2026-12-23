@@ -142,6 +142,7 @@ export {
   generateCommitMessage,
   generatePrContent,
   pickTextHarness,
+  TEXT_HARNESSES,
   reviewWorkingTreeChanges,
   warmupText,
 } from "./core/textHarness";

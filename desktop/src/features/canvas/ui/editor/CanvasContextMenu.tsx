@@ -22,7 +22,7 @@ interface CanvasContextMenuProps {
 }
 
 const ROW_CLASS =
-  "flex h-8 w-full items-center justify-between gap-3 rounded-md px-2.5 text-left text-[12px] text-content hover:bg-content/8 focus-visible:bg-content/8 focus-visible:outline-none disabled:opacity-40";
+  "flex h-7 w-full items-center justify-between gap-3 rounded-lg px-2 text-left text-[12px] text-content transition-colors hover:bg-content/8 focus-visible:bg-content/8 focus-visible:outline-none disabled:opacity-40";
 
 export function CanvasContextMenu({
   x,
@@ -146,7 +146,7 @@ export function CanvasContextMenu({
               data-canvas-context-submenu={entry.id}
               role="menu"
               aria-label={entry.label}
-              className="absolute left-full top-0 z-40 ml-1 min-w-44 rounded-xl border border-stroke bg-surface p-1 shadow-raised"
+              className="absolute left-full top-0 z-40 ml-1.5 min-w-44 rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] p-1.5 shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
             >
               {renderEntries(entry.submenu)}
             </div>
@@ -162,7 +162,7 @@ export function CanvasContextMenu({
       {...(pagesMenu ? { "data-canvas-pages-menu": "" } : {})}
       role="menu"
       aria-label="Canvas actions"
-      className="absolute z-30 min-w-48 rounded-xl border border-stroke bg-surface p-1 shadow-raised"
+      className="absolute z-30 min-w-48 rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] p-1.5 shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
       style={{ left: x, top: y }}
     >
       {renderEntries(entries)}

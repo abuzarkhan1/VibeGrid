@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useDialogFocusScope } from "../../shared/hooks/useDialogFocusScope";
 import { LAYER } from "../../shared/lib/layers";
-import { updateProgressLabel } from "./SidebarUpdate";
+import { updateFailureMessage, updateProgressLabel } from "../model/updateProgress";
 import { SecondaryButton } from "../../shared/ui/SecondaryButton";
 import {
   dismissUpdateDialog,
@@ -34,13 +34,14 @@ function UpdatePanel({ snapshot }: { snapshot: UpdaterSnapshot }) {
   let description: string | undefined;
   if (restartRequired) {
     title = "Restart VibeGrid to finish";
-    description = failed ? "The update is installed. Try restarting again." : undefined;
+    description = failed
+      ? snapshot.error ?? "The update is installed. Try restarting again."
+      : `Version ${availableVersion} is installed. Restart when you’re ready.`;
   } else if (phase === "available") {
     title = `VibeGrid ${availableVersion} is available`;
     description = `You’re on ${currentVersion}. VibeGrid restarts after installing the update.`;
   } else if (failed) {
-    title = availableVersion ? "Couldn’t install the update" : "Couldn’t check for updates";
-    description = snapshot.error ?? (availableVersion ? "Try again or download the installer from GitHub." : "Try again in a moment.");
+    ({ title, description } = updateFailureMessage(snapshot));
   } else if (phase === "current") {
     title = "You’re up to date";
     description = `VibeGrid ${currentVersion}`;
@@ -48,7 +49,7 @@ function UpdatePanel({ snapshot }: { snapshot: UpdaterSnapshot }) {
     title = "Update manually";
     description = packageManaged ? packageManagerHint(packageManaged) : unavailable;
   } else if (inProgress) {
-    title = "Update in progress";
+    title = availableVersion ? `Updating to VibeGrid ${availableVersion}` : "Update in progress";
     description = updateProgressLabel(snapshot);
   }
 
@@ -69,18 +70,21 @@ function UpdatePanel({ snapshot }: { snapshot: UpdaterSnapshot }) {
             dismissUpdateDialog();
           }
         }}
-        className="modal-surface absolute left-1/2 top-[22%] flex w-[min(440px,calc(100vw-24px))] -translate-x-1/2 flex-col gap-3 rounded-lg border border-content/10 bg-background-base p-4 shadow-xl dark:bg-surface"
+        className="modal-surface absolute left-1/2 top-1/2 flex max-h-[calc(100dvh-24px)] -translate-y-1/2 overflow-y-auto w-[min(440px,calc(100vw-24px))] -translate-x-1/2 flex-col gap-3 rounded-lg border border-content/10 bg-background-base p-4 shadow-xl dark:bg-surface"
       >
-        <div className="flex flex-col gap-1" aria-live="polite">
-          <h2 id="app-update-title" className="text-[13px] font-medium leading-tight text-content">{title}</h2>
+        <div className="flex flex-col gap-1" aria-live={phase === "downloading" ? "off" : "polite"}>
+          <h2 id="app-update-title" className="text-ui-lg font-semibold leading-tight text-content">{title}</h2>
           {description && (
-            <p id="app-update-description" className="whitespace-pre-line break-words text-[12px] leading-snug text-content-muted">
+            <p id="app-update-description" className="whitespace-pre-line break-words tabular-nums text-ui-sm leading-snug text-content-muted">
               {description}
             </p>
           )}
         </div>
+        {phase === "downloading" && (
+          <progress aria-label="Update download" className="h-1.5 w-full accent-accent" max={100} value={snapshot.progress} />
+        )}
         {phase === "available" && notes && (
-          <p className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-stroke p-2 text-[12px] text-content/80">
+          <p className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-stroke p-2 text-ui-sm text-content/80">
             {notes}
           </p>
         )}
@@ -97,7 +101,7 @@ function UpdatePanel({ snapshot }: { snapshot: UpdaterSnapshot }) {
           {(canInstall || failed) && (
             <button
               type="button"
-              className="rounded-md bg-accent/15 px-3 py-1.5 text-[12px] font-medium text-content hover:bg-accent/25"
+              className="rounded-md bg-content px-3 py-1.5 text-ui-sm font-medium text-background-base hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
                 if (canInstall) {
                   dismissUpdateDialog();

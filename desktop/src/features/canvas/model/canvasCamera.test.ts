@@ -6,20 +6,25 @@ import {
   cameraForViewport,
   cameraStorageKey,
   clampZoom,
+  dotGridMetrics,
   easeOutCubic,
   fitCamera,
   frameBounds,
   interpolateCamera,
+  isDiscreteWheelZoom,
   loadStoredCamera,
+  normalizeWheelDelta,
   panCamera,
   screenToWorld,
   storeCamera,
   viewportForCamera,
+  wheelZoomFactor,
   worldToScreen,
   zoomCameraAt,
   zoomCameraTo,
   type CanvasCamera,
 } from "./canvasCamera";
+import { matchCanvasShortcut } from "./canvasShortcuts";
 
 function memoryStorage() {
   const map = new Map<string, string>();
@@ -69,6 +74,15 @@ describe("canvas camera", () => {
     expect(camera.zoom).toBe(1);
     expect(camera.x).toBe((1000 - 800) / 2);
     expect(camera.y).toBe((800 - 300) / 2);
+  });
+
+  it("can enlarge a selection while regular fit stays capped at actual size", () => {
+    const bounds = [{ x: -100, y: 50, width: 50, height: 50 }];
+    const viewport = { width: 800, height: 600 };
+    expect(fitCamera(bounds, viewport).zoom).toBe(1);
+    const fit = fitCamera(bounds, viewport, 40, 4);
+    expect(fit.zoom).toBe(4);
+    expect(worldToScreen(fit, { x: -75, y: 75 })).toEqual({ x: 400, y: 300 });
   });
 
   it("shrinks zoom when the content is larger than the viewport", () => {
@@ -152,5 +166,65 @@ describe("canvas camera", () => {
   it("compares cameras with a small tolerance", () => {
     expect(cameraEquals({ x: 0, y: 0, zoom: 1 }, { x: 0.001, y: 0, zoom: 1 })).toBe(true);
     expect(cameraEquals({ x: 0, y: 0, zoom: 1 }, { x: 0, y: 0, zoom: 2 })).toBe(false);
+  });
+
+  it("keeps the zoom anchor fixed without curved drift during interpolation", () => {
+    const from: CanvasCamera = { x: 40, y: -30, zoom: 1 };
+    const anchor = { x: 420, y: 260 };
+    const to = zoomCameraAt(from, anchor, 3);
+    const expectedWorld = screenToWorld(from, anchor);
+    for (const progress of [0.2, 0.5, 0.8]) {
+      const mid = interpolateCamera(from, to, progress);
+      const midWorld = screenToWorld(mid, anchor);
+      expect(midWorld.x).toBeCloseTo(expectedWorld.x, 5);
+      expect(midWorld.y).toBeCloseTo(expectedWorld.y, 5);
+    }
+  });
+
+  it("fades subdivisions in before the grid switches density", () => {
+    const grid = (zoom: number) => dotGridMetrics({ x: 0, y: 0, zoom });
+    expect(grid(1).subdivisionOpacity).toBe(0);
+    expect(grid(28 / 24).subdivisionOpacity).toBeCloseTo(0.5);
+    expect(grid(31.999 / 24).subdivisionOpacity).toBeCloseTo(1);
+    expect(grid(32 / 24).minorStep).toBe(16);
+    expect(grid(32 / 24).subdivisionOpacity).toBe(0);
+  });
+
+  it("computes octave-stepped dot grid metrics aligned to camera and viewport origin", () => {
+    const normal = dotGridMetrics({ x: 10, y: 5, zoom: 1 }, { x: 20, y: 0 });
+    expect(normal.minorStep).toBe(24);
+    expect(normal.majorStep).toBe(96);
+    expect(normal.minorOffsetX).toBe(6);
+    expect(normal.minorOffsetY).toBe(5);
+
+    const zoomedOut = dotGridMetrics({ x: 0, y: 0, zoom: 0.2 });
+    expect(zoomedOut.minorStep).toBeGreaterThanOrEqual(16);
+    expect(zoomedOut.majorStep).toBe(zoomedOut.minorStep * 4);
+
+    const zoomedIn = dotGridMetrics({ x: 0, y: 0, zoom: 4 });
+    expect(zoomedIn.minorStep).toBeLessThanOrEqual(56);
+    expect(zoomedIn.minorStep).toBeGreaterThanOrEqual(16);
+  });
+
+  it("normalizes wheel deltas and differentiates discrete mouse wheels from trackpad pinch", () => {
+    expect(normalizeWheelDelta({ deltaX: 2, deltaY: -3, deltaMode: 1 })).toEqual({
+      x: 32,
+      y: -48,
+    });
+    expect(isDiscreteWheelZoom({ deltaX: 0, deltaY: 120, deltaMode: 0 })).toBe(true);
+    expect(isDiscreteWheelZoom({ deltaX: 0, deltaY: 3, deltaMode: 1 })).toBe(true);
+    expect(isDiscreteWheelZoom({ deltaX: 0, deltaY: -4.5, deltaMode: 0 })).toBe(false);
+    expect(wheelZoomFactor(-100, true)).toBeGreaterThan(1);
+    expect(wheelZoomFactor(100, true)).toBeLessThan(1);
+    expect(wheelZoomFactor(-9999, true)).toBeCloseTo(wheelZoomFactor(-240, true), 6);
+  });
+
+  it("matches Mod+Shift+Arrow for large canvas resize shortcuts", () => {
+    expect(
+      matchCanvasShortcut({ key: "ArrowRight", metaKey: true, shiftKey: true }),
+    ).toEqual({ action: "resize-right", step: 8 });
+    expect(
+      matchCanvasShortcut({ key: "ArrowDown", ctrlKey: true, shiftKey: false }),
+    ).toEqual({ action: "resize-down", step: 1 });
   });
 });

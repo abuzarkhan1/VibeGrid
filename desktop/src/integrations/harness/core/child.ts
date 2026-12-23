@@ -439,6 +439,7 @@ async function resolveHarnessBinary(
     kimi: "harness_resolve_kimi",
     commandcode: "harness_resolve_commandcode",
     minimax: "harness_resolve_minimax",
+    alysis: "harness_resolve_alysis",
   };
   return invoke(command[provider]);
 }
@@ -507,6 +508,10 @@ export function resolveCommandcodeBinary(binaryPath?: string | null): Promise<{ 
 
 export function resolveMinimaxBinary(binaryPath?: string | null): Promise<{ path: string; args: string[] }> {
   return resolveHarnessBinary("minimax", binaryPath).then(({ path, args }) => ({ path, args: args ?? ["acp"] }));
+}
+
+export function resolveAlysisBinary(binaryPath?: string | null): Promise<{ path: string; args: string[] }> {
+  return resolveHarnessBinary("alysis", binaryPath).then(({ path, args }) => ({ path, args: args ?? ["acp"] }));
 }
 
 export function resolveDevinBinary(
@@ -626,4 +631,10 @@ export function resolveHarnessBinaryFor(
   binaryPath?: string | null,
 ): Promise<{ path: string; args?: string[] }> {
   return resolveHarnessBinary(provider, binaryPath);
+}
+
+export function probeHarnessDir(
+  provider: ConfigurableBinaryProvider,
+): Promise<string> {
+  return invoke<string>("harness_probe_dir", { provider });
 }

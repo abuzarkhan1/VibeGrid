@@ -434,6 +434,11 @@ describe("canvas shortcuts", () => {
     expect(action({ key: "c", metaKey: true, shiftKey: true })).toBe("copy-png");
     expect(action({ key: "=", metaKey: true })).toBe("zoom-in");
     expect(action({ key: "-", metaKey: true })).toBe("zoom-out");
+    expect(action({ key: "+", metaKey: true, shiftKey: true, code: "Equal" })).toBe("zoom-in");
+    expect(action({ key: "=", metaKey: true, shiftKey: true, code: "Equal" })).toBe("zoom-in");
+    expect(action({ key: "Add", metaKey: true, shiftKey: true, code: "NumpadAdd" })).toBe("zoom-in");
+    expect(action({ key: "_", metaKey: true, shiftKey: true, code: "Minus" })).toBe("zoom-out");
+    expect(action({ key: "Subtract", metaKey: true, shiftKey: true, code: "NumpadSubtract" })).toBe("zoom-out");
     expect(action({ key: "0", metaKey: true })).toBe("zoom-100");
     expect(action({ key: "!", shiftKey: true })).toBe("zoom-fit");
     expect(action({ key: "Escape" })).toBe("deselect");

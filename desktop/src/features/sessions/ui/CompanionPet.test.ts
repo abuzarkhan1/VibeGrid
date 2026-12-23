@@ -30,9 +30,9 @@ import {
   evaluateClimbPose,
 } from "./ComposerClimbMascot";
 import {
-  COMPANION_PET_DEFAULT,
-  loadCompanionPet,
-  saveCompanionPet,
+  COMPOSER_FROST_DEFAULT,
+  loadComposerFrost,
+  saveComposerFrost,
 } from "../../settings/model/appearance";
 
 describe("CompanionPet", () => {
@@ -83,8 +83,8 @@ describe("CompanionPet", () => {
   }
 
   it("keeps EmptySession heading clean without a separate hero mascot", async () => {
-    expect(COMPANION_PET_DEFAULT).toBe(true);
-    expect(loadCompanionPet()).toBe(true);
+    expect(COMPOSER_FROST_DEFAULT).toBe(true);
+    expect(loadComposerFrost()).toBe(true);
 
     await act(async () => {
       root.render(
@@ -127,7 +127,7 @@ describe("CompanionPet", () => {
     expect(pet()?.getAttribute("data-companion-state")).toBe("peeking");
 
     await act(async () => {
-      saveCompanionPet(false);
+      saveComposerFrost(false);
     });
     expect(pet()).toBeNull();
   });

@@ -116,6 +116,8 @@ import {
 } from "../../source-control/model/worktrees";
 import { Session } from "../../sessions/model/session";
 import { useAppearanceSettings } from "../model/appearanceSettings";
+import { resolveColorScheme } from "../model/appearance";
+import { useActiveTheme } from "../../themes/library";
 
 export function preloadSettingsPages(): Promise<unknown> {
   return Promise.all([
@@ -214,6 +216,23 @@ export function SettingsView({
     collapsedProjectRailMode,
     onCollapsedProjectRailModeChange,
   );
+  const customTheme = useActiveTheme();
+  const hiddenSettings = useMemo(() => {
+    const hidden = new Set<string>();
+    if (customTheme) {
+      hidden.add("accent-color");
+      hidden.add("hue");
+      hidden.add("saturation");
+      hidden.add("dark-lightness");
+    }
+    if (
+      appearance.themePreference === "glass" ||
+      resolveColorScheme(appearance.themePreference) === "light"
+    ) {
+      hidden.add("field-density");
+    }
+    return hidden;
+  }, [customTheme, appearance.themePreference]);
 
   useEffect(() => setRevealed(anchor), [anchor, notificationSettingsRequest]);
 
@@ -222,10 +241,15 @@ export function SettingsView({
     if (!revealed || !panel) return;
     const targetId = settingDomId(revealed);
     let timer: number | undefined;
+    let guard: number | undefined;
+    const stop = () => {
+      observer.disconnect();
+      window.clearTimeout(guard);
+    };
     const revealTarget = () => {
       const target = panel.ownerDocument.getElementById(targetId);
       if (!target || !panel.contains(target)) return;
-      observer.disconnect();
+      stop();
       if (!(revealed === "project-notifications" && notificationProjectPath)) {
         target.scrollIntoView?.({ block: "center" });
       }
@@ -233,9 +257,14 @@ export function SettingsView({
     };
     const observer = new MutationObserver(revealTarget);
     observer.observe(panel, { childList: true, subtree: true });
+    guard = window.setTimeout(() => {
+      observer.disconnect();
+      setRevealed(null);
+    }, 1500);
     revealTarget();
     return () => {
       observer.disconnect();
+      window.clearTimeout(guard);
       window.clearTimeout(timer);
     };
   }, [revealed, section, notificationProjectPath, notificationSettingsRequest, settingsFocus]);
@@ -285,13 +314,19 @@ export function SettingsView({
           <button
             type="button"
             onClick={appearance.restoreDefaults}
+            aria-label="Restore defaults"
+            title="Restore defaults"
             className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-content-muted hover:bg-content/10 hover:text-content"
           >
             <RotateCcw className="size-3.5" strokeWidth={1.75} />
-            Restore defaults
+            <span className="@max-[540px]/settings-header:hidden">Restore defaults</span>
           </button>
         ) : null}
-        <SettingsSearch inputRef={searchFocus} onReveal={onReveal} />
+        <SettingsSearch
+          inputRef={searchFocus}
+          hiddenSettings={hiddenSettings}
+          onReveal={onReveal}
+        />
       </div>
     </>
   );
@@ -304,11 +339,7 @@ export function SettingsView({
         onReplayTour={onReplayTour}
       />
     ),
-    connections: (
-      <div className="flex flex-col gap-10">
-        <ConnectionsSettings />
-      </div>
-    ),
+    connections: <ConnectionsSettings />,
     appearance: <AppearancePage appearance={appearance} />,
     chat: <ChatPage />,
     keybindings: <KeybindingsPage />,
@@ -362,14 +393,14 @@ export function SettingsView({
       {headerHost !== undefined ? (
         headerHost &&
         createPortal(
-          <div className="flex h-full min-w-0 flex-1 items-center">
+          <div className="@container/settings-header flex h-full min-w-0 flex-1 items-center">
             {settingsHeader}
           </div>,
           headerHost,
         )
       ) : (
         <div
-          className="flex h-9 shrink-0 select-none items-center border-b border-stroke"
+          className="@container/settings-header flex h-9 shrink-0 select-none items-center border-b border-stroke"
           data-tauri-drag-region="deep"
         >
           {IS_MAC && !besideRail ? <div className="w-[78px] shrink-0" /> : null}
@@ -378,7 +409,9 @@ export function SettingsView({
         </div>
       )}
 
-      {saveStatus ? <div className="flex justify-end px-4">{saveStatus}</div> : null}
+      <div className="settings-save-status flex h-7 shrink-0 justify-end px-4">
+        {saveStatus}
+      </div>
       {section === "skills" ? (
         <SkillsPage
           key={cwd}
@@ -393,10 +426,12 @@ export function SettingsView({
       ) : (
         <RevealedSetting.Provider value={revealed}>
           <div
+            key={section}
             ref={lockOverscroll}
+            data-settings-scroll
             className="@container/settings min-h-0 flex-1 overflow-y-auto overscroll-none"
           >
-            <div className="mx-auto w-full max-w-5xl px-5 py-6 pb-16 @min-[560px]/settings:px-10 @min-[560px]/settings:py-10">
+            <div className="settings-page settings-page-enter">
               <PageHeader
                 title={settingsSectionLabel(section)}
                 description={settingsSectionDescription(section)}
@@ -412,16 +447,24 @@ export function SettingsView({
 
 function SettingsSearch({
   inputRef,
+  hiddenSettings,
   onReveal,
 }: {
   inputRef: RefObject<HTMLInputElement | null>;
+  hiddenSettings: ReadonlySet<string>;
   onReveal: (section: SettingsSectionId, settingId: string | null) => void;
 }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const results = useMemo(() => searchSettings(query), [query]);
+  const results = useMemo(
+    () =>
+      searchSettings(query).filter(
+        (result) => !result.settingId || !hiddenSettings.has(result.settingId),
+      ),
+    [query, hiddenSettings],
+  );
   const open = query.trim().length > 0;
 
   useEffect(() => setActive(0), [query]);
@@ -452,7 +495,7 @@ function SettingsSearch({
 
   return (
     <div ref={root} className="relative shrink-0">
-      <label className="flex h-7 w-48 items-center gap-2 rounded-md border border-content/10 bg-content/3 px-2 text-content-muted focus-within:border-accent/50">
+      <label className="flex h-7 w-48 @max-[440px]/settings-header:w-36 items-center gap-2 rounded-md border border-content/10 bg-content/3 px-2 text-content-muted focus-within:border-accent/50">
         <Search className="size-3.5 shrink-0" strokeWidth={1.75} />
         <input
           ref={inputRef}
@@ -520,7 +563,7 @@ function SettingsSearch({
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate">{result.label}</span>
-                <span className="shrink-0 text-[11px] text-content/40">
+                <span className="shrink-0 text-[11px] text-content-muted">
                   {result.settingId ? result.sectionLabel : "Page"}
                 </span>
               </button>

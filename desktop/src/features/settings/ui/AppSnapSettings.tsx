@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
   appsnapOpenPermissionSettings,
@@ -28,53 +28,15 @@ import {
   isGlobalShortcut,
   quickComposerShortcutLabel,
 } from "../../quick-composer/model/quickComposerShortcut";
-import { Toggle } from "./settingsPrimitives";
+import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
+import { Row, Toggle } from "./settingsPrimitives";
 import { ShortcutEditor } from "./ShortcutEditor";
-
-const settingDomId = (id: string) => `setting-${id}`;
-
-function SnapRow({
-  id,
-  label,
-  description,
-  children,
-}: {
-  id: string;
-  label: ReactNode;
-  description?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div
-      id={settingDomId(id)}
-      data-setting-id={id}
-      className="settings-row flex items-start gap-6 border-b border-content/5 px-4 py-3.5 transition-colors last:border-b-0"
-    >
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-content">{label}</div>
-        {description ? (
-          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
-            {description}
-          </p>
-        ) : null}
-      </div>
-      <div className="settings-row-control flex min-w-0 max-w-[60%] shrink-0 flex-wrap items-center justify-end gap-2">
-        {children}
-      </div>
-    </div>
-  );
-}
 
 function RowButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      className="rounded-md border border-content/10 px-2 py-1 text-content/70 hover:bg-content/10 hover:text-content"
-    >
+    <SecondaryButton aria-label={label} onClick={onClick}>
       {label}
-    </button>
+    </SecondaryButton>
   );
 }
 
@@ -191,21 +153,21 @@ export function AppSnapSettings() {
 
   return (
     <>
-      <SnapRow
+      <Row
         id="appsnap"
         label="App window capture"
         description={`Attach the frontmost window with ${quickComposerShortcutLabel(shortcut)} or from the composer. VibeGrid cannot capture itself.`}
       >
         {error ? (
-          <span className="text-[12px] text-content-muted">{error}</span>
+          <span className="text-[12px] text-state-danger">{error}</span>
         ) : null}
         <Toggle
           label="App window capture"
           on={enabled}
           onChange={(next) => void onEnabled(next)}
         />
-      </SnapRow>
-      <SnapRow id="appsnap-shortcut" label="Capture shortcut">
+      </Row>
+      <Row id="appsnap-shortcut" label="Capture shortcut">
         <ShortcutEditor
           name="app window capture"
           display={enabled ? quickComposerShortcutLabel(shortcut) : null}
@@ -221,8 +183,8 @@ export function AppSnapSettings() {
           }}
           onReset={resetShortcut}
         />
-      </SnapRow>
-      <SnapRow
+      </Row>
+      <Row
         id="appsnap-audio-levels"
         label="Audio levels only"
         description="Microphone levels are displayed during capture, never stored or sent."
@@ -232,8 +194,8 @@ export function AppSnapSettings() {
           on={audioLevels}
           onChange={onAudioLevels}
         />
-      </SnapRow>
-      <SnapRow
+      </Row>
+      <Row
         id="appsnap-excluded-apps"
         label="Excluded apps"
         description="Bundle ids that are never captured or listed, one per line."
@@ -246,11 +208,11 @@ export function AppSnapSettings() {
           rows={2}
           spellCheck={false}
           placeholder="com.example.App"
-          className="h-14 w-56 resize-none rounded-md border border-content/10 bg-transparent px-2 py-1 font-mono text-[11px] leading-5 text-content/80 outline-none placeholder:text-content-muted focus:border-accent"
+          className="h-14 w-56 resize-none rounded-md border border-stroke bg-content/[0.04] px-2 py-1 font-mono text-[11px] leading-5 text-content outline-none placeholder:text-content-muted focus:border-accent"
         />
-      </SnapRow>
-      <SnapRow id="appsnap-screen-recording" label="Screen Recording">
-        <span className="text-[12px] text-content/45">
+      </Row>
+      <Row id="appsnap-screen-recording" label="Screen Recording">
+        <span className="text-[12px] text-content-muted">
           {status
             ? status.screenRecording
               ? "Granted"
@@ -269,13 +231,13 @@ export function AppSnapSettings() {
             />
           </>
         ) : null}
-      </SnapRow>
-      <SnapRow
+      </Row>
+      <Row
         id="appsnap-microphone"
         label="Microphone"
         description="Used only for the level trail during capture."
       >
-        <span className="text-[12px] text-content/45">
+        <span className="text-[12px] text-content-muted">
           {status ? MIC_LABELS[status.microphone] : "Checking…"}
         </span>
         {status && status.microphone === "not_determined" ? (
@@ -290,7 +252,7 @@ export function AppSnapSettings() {
             onClick={() => openPane("microphone")}
           />
         ) : null}
-      </SnapRow>
+      </Row>
     </>
   );
 }

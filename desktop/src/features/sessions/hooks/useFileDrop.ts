@@ -40,9 +40,17 @@ export function useFileDrop({
     let nativeDropAt = 0;
     let cancelled = false;
 
+    const studioBlocksDrop = () => {
+      const root = dropRoot();
+      return (
+        Boolean(document.querySelector("[data-theme-studio]")) &&
+        !root?.hasAttribute("data-theme-studio")
+      );
+    };
+
     const overTarget = (x: number, y: number) => {
       const root = dropRoot();
-      if (!root) return false;
+      if (!root || studioBlocksDrop()) return false;
       const rect = root.getBoundingClientRect();
       return (
         x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
@@ -52,6 +60,10 @@ export function useFileDrop({
     const onDragOver = (event: DragEvent) => {
       const data = event.dataTransfer;
       if (!hasFiles(data)) return;
+      if (studioBlocksDrop()) {
+        setFileDrag(false);
+        return;
+      }
       event.preventDefault();
       const supported = state.current.attachmentsSupported;
       data.dropEffect = supported ? "copy" : "none";
@@ -69,6 +81,7 @@ export function useFileDrop({
       if (!hasFiles(data)) return;
       event.preventDefault();
       setFileDrag(false);
+      if (studioBlocksDrop()) return;
       if (!state.current.attachmentsSupported) return;
       if (Date.now() - nativeDropAt < 250) return;
       const files = filesFromClipboard(data);

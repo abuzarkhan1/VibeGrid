@@ -99,7 +99,7 @@ export function Select({
   };
 
   return (
-    <div ref={root} className="relative max-w-52">
+    <div ref={root} className="relative min-w-0 max-w-[min(100%,13rem)]">
       <button
         type="button"
         ref={trigger}
@@ -107,7 +107,7 @@ export function Select({
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between gap-2 rounded-md border border-content/10 bg-content/5 px-2 py-1 text-left text-[12px] text-content outline-none hover:border-content/20"
+        className="flex w-full items-center justify-between gap-2 rounded-md border border-stroke bg-content/5 px-2 py-1 text-left text-[12px] text-content outline-none hover:border-content/20 focus-visible:border-ring"
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           {selected?.icon ? (

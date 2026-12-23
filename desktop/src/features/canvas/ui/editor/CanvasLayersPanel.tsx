@@ -407,7 +407,7 @@ export function CanvasLayersPanel({
       aria-label="Layers"
       className={
         embedded
-          ? "flex min-h-0 min-w-0 flex-1 flex-col bg-surface"
+          ? "flex min-h-0 min-w-0 flex-1 flex-col bg-transparent"
           : "flex w-56 shrink-0 flex-col border-l border-stroke bg-content/[.02]"
       }
     >
@@ -423,7 +423,7 @@ export function CanvasLayersPanel({
       <header className="flex shrink-0 items-center gap-1 border-b border-stroke px-2 py-1.5">
         {embedded ? (
           <span className="min-w-0 flex-1 truncate text-[11px] text-content-muted">
-            {frame ? frame.title || "Untitled frame" : "No frame selected"}
+            {frame ? frame.title || "Untitled frame" : "Frames"}
           </span>
         ) : (
           <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-content">
@@ -499,7 +499,7 @@ export function CanvasLayersPanel({
                     cancelFrameRename();
                   }
                 }}
-                className="h-5 min-w-0 flex-1 rounded border border-accent bg-content px-1 text-[11px] text-content outline-none"
+                className="h-5 min-w-0 flex-1 rounded border border-[color:var(--canvas-accent)] bg-surface px-1 text-[11px] text-content outline-none"
               />
             ) : (
               <span
@@ -587,7 +587,7 @@ export function CanvasLayersPanel({
                           cancelFrameRename();
                         }
                       }}
-                      className="h-5 min-w-0 flex-1 rounded border border-accent bg-content px-2 text-[12px] text-content outline-none"
+                      className="h-5 min-w-0 flex-1 rounded border border-[color:var(--canvas-accent)] bg-surface px-2 text-[12px] text-content outline-none"
                     />
                   ) : (
                     <button
@@ -737,7 +737,7 @@ export function CanvasLayersPanel({
                         if (nextId) onStartRename(nextId);
                       }
                     }}
-                    className="h-5 min-w-0 flex-1 rounded border border-accent bg-content px-1 text-[12px] text-content outline-none"
+                    className="h-5 min-w-0 flex-1 rounded border border-[color:var(--canvas-accent)] bg-surface px-1 text-[12px] text-content outline-none"
                   />
                 ) : (
                   <>

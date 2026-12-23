@@ -1,6 +1,6 @@
 import type { HarnessId } from "./session";
 import {
-  fastTextModelRequest,
+  selectedTextModelRequest,
   type TextModelRequest,
 } from "./textModelRequest";
 
@@ -8,7 +8,7 @@ export const PROMPT_ENHANCE_MAX_INPUT_CHARS = 12_000;
 
 export const PROMPT_ENHANCE_MAX_OUTPUT_CHARS = 16_000;
 
-export const PROMPT_ENHANCE_TIMEOUT_MS = 20_000;
+export const PROMPT_ENHANCE_TIMEOUT_MS = 60_000;
 
 const DRAFT_BEGIN = "<<<BEGIN DRAFT>>>";
 const DRAFT_END = "<<<END DRAFT>>>";
@@ -196,5 +196,5 @@ export function promptEnhanceTextRequest(input: {
   readonly modelSettings?: Record<string, string>;
   readonly providerAccountId?: string;
 }): TextModelRequest {
-  return fastTextModelRequest(input);
+  return selectedTextModelRequest(input);
 }

@@ -159,6 +159,7 @@ fn schema_read() -> Value {
 fn schema_put_view() -> Value {
     object_schema(
         json!({
+            "group": {"type":"string","maxLength":80,"description":"Visible design step. Start with a layout skeleton, then send a separate call per section as you design it."},
             "workId": id_prop("Work to write the frame into."),
             "pageId": {"type": "string", "description": "Target page; defaults to the chat's linked page or the first page."},
             "frameId": {"type": "string", "description": "Replace this existing frame; omit to create a new frame."},
@@ -301,6 +302,7 @@ fn schema_find_layers() -> Value {
 fn schema_edit_layers() -> Value {
     object_schema(
         json!({
+            "group": {"type":"string","maxLength":80,"description":"Visible design step. Start with a layout skeleton, then send a separate call per section as you design it."},
             "workId": id_prop("Work containing the frame."),
             "pageId": {"type": "string", "minLength": 1},
             "frameId": {"type": "string", "minLength": 1},

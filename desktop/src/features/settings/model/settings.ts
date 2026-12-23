@@ -284,8 +284,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   {
     id: "update",
     section: "general",
-    label: "Version",
-    keywords: "update upgrade release what's new build changelog",
+    label: "Check for updates",
+    keywords:
+      "update updates check see for update version upgrade release download install what's new build changelog",
   },
   {
     id: "feedback",
@@ -439,6 +440,13 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "dark light system appearance mode glass wallpaper intensity sidebar opacity",
   },
   {
+    id: "my-themes",
+    section: "appearance",
+    label: "My Themes",
+    keywords:
+      "custom theme create import export ai wallpaper accent saved themes",
+  },
+  {
     id: "ui-density",
     section: "appearance",
     label: "Density",
@@ -563,14 +571,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   {
     id: "composer-frost",
     section: "appearance",
-    label: "Winter composer frost",
-    keywords: "winter snow frost ice crystals composer seasonal effect",
-  },
-  {
-    id: "companion-pet",
-    section: "appearance",
-    label: "Companion pet",
-    keywords: "mascot pet 3d companion winter blob idle waving star composer home",
+    label: "Frost and 3D mascot",
+    keywords: "winter cold snow ice crystals composer seasonal effect pet companion animated accent border",
   },
   {
     id: "show-excluded-files",
@@ -949,7 +951,7 @@ export function saveFileTabMode(value: FileTabMode) {
   }
 }
 
-export const TAB_ANIMATIONS_ENABLED_DEFAULT = false;
+export const TAB_ANIMATIONS_ENABLED_DEFAULT = true;
 
 export function loadTabAnimationsEnabled(): boolean {
   return readFlag(TAB_ANIMATIONS_ENABLED_KEY) ?? TAB_ANIMATIONS_ENABLED_DEFAULT;

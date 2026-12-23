@@ -9,6 +9,7 @@ import { transferProviderSession } from "./child";
 import type { GeneratedSessionTitle } from "../../../features/sessions/model/sessionTitle";
 import type { PrContent } from "../../../features/source-control/model/gitText";
 import { hasLiveCatalog } from "../../../features/sessions/model/models";
+import { beginHarnessCatalogRefresh } from "./catalogRefreshState";
 import type { UserQuestionReply } from "../../../features/sessions/model/userQuestion";
 import {
   providerSupportsNativeTurnFork,
@@ -44,6 +45,7 @@ export type TextPromptInput = {
   threadId?: string;
   onThreadId?: (threadId: string) => void;
   intent?: TurnIntent;
+  noTools?: boolean;
   prompt: string;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -599,9 +601,14 @@ export async function refreshHarnessCatalogs(
       .map(async (adapter) => {
         if (!adapter.refreshCatalog) return;
         if (!options?.force && hasLiveCatalog(adapter.id)) return;
-        await adapter.refreshCatalog().catch((error: unknown) => {
-          console.debug(`[vibegrid] ${adapter.id} catalog`, error);
-        });
+        const finishRefresh = beginHarnessCatalogRefresh(adapter.id);
+        try {
+          await adapter.refreshCatalog().catch((error: unknown) => {
+            console.debug(`[vibegrid] ${adapter.id} catalog`, error);
+          });
+        } finally {
+          finishRefresh();
+        }
       }),
   );
 }

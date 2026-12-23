@@ -70,6 +70,7 @@ import { discoverKimiModels } from "../src/integrations/harness/providers/kimi/k
 import { discoverCommandcodeModels } from "../src/integrations/harness/providers/commandcode/commandcodeCatalog";
 import { discoverDevinModels } from "../src/integrations/harness/providers/devin/devinCatalog";
 import { discoverMinimaxModels } from "../src/integrations/harness/providers/minimax/minimaxCatalog";
+import { discoverAlysisModels } from "../src/integrations/harness/providers/alysis/alysisCatalog";
 import { setHarnessModels, type AgentModel } from "../src/features/sessions/model/models";
 import {
   resolveAntigravityBinary,
@@ -86,6 +87,7 @@ import {
   resolveOpenCodeBinary,
   resolvePiBinary,
   resolveMinimaxBinary,
+  resolveAlysisBinary,
 } from "../src/integrations/harness/core/child";
 
 const exec = promisify(execFile);
@@ -108,6 +110,7 @@ const resolveBinary: Record<RemoteProvider, () => Promise<{ path: string }>> = {
   kimi: () => resolveKimiBinary(),
   commandcode: () => resolveCommandcodeBinary(),
   minimax: () => resolveMinimaxBinary(),
+  alysis: () => resolveAlysisBinary(),
 };
 const MAX_BODY = 16 * 1024 * 1024;
 const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel[]>> = {
@@ -125,6 +128,7 @@ const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel
   kimi: discoverKimiModels,
   commandcode: discoverCommandcodeModels,
   minimax: discoverMinimaxModels,
+  alysis: discoverAlysisModels,
 };
 
 async function body(
@@ -266,7 +270,8 @@ export function createHostServer(
       })().then(
         (result) => {
           if (
-            Object.keys(result.errors).length &&
+            (Object.keys(result.errors).length ||
+              Object.values(result.models).some((models) => models.length === 0)) &&
             catalogs.get(cwd)?.catalog === catalog
           )
             catalogs.delete(cwd);

@@ -1,0 +1,84 @@
+.settings-page {
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: 0.5rem 1.25rem 4rem;
+}
+
+@container settings (width >= 560px) {
+  .settings-page {
+    padding-inline: clamp(1.5rem, 4cqi, 2.5rem);
+    padding-top: 0.75rem;
+  }
+}
+
+@layer components {
+  .settings-surface {
+    background-color: color-mix(in srgb, var(--color-content) 3%, transparent);
+  }
+}
+
+html.theme-light [data-app-settings] {
+  --color-state-danger: var(--color-danger-fg);
+}
+
+[data-app-settings] .secondary-button:not(.text-danger-fg) {
+  border-color: var(--color-stroke);
+}
+
+.settings-save-status > [role="status"] {
+  background: transparent;
+}
+
+.settings-row:hover {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--color-content) 3%, transparent) 0 100%
+  );
+}
+
+.settings-row:has(.theme-options) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+}
+
+.settings-row:has(.theme-options) .settings-row-control {
+  width: 100%;
+  max-width: 100%;
+}
+
+.settings-row-control .segmented:not(.theme-options) [role="radio"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container setting (width < 30rem) {
+  .settings-row:has(> .settings-row-control:not(:empty)) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  .settings-row:has(> .settings-row-control > .setting-switch:only-child),
+  .settings-row:has(
+    > .settings-row-control > label:only-child .setting-switch
+  ) {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .settings-row-control {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+
+  .settings-row-control .segmented:not(.theme-options) [role="radio"] {
+    padding-inline: 0.375rem;
+  }
+}
+
+@container setting (width < 20rem) {
+  .segmented.theme-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}

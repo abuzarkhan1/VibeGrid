@@ -3,6 +3,7 @@ import claude from "../../../assets/providers/claude.svg";
 import kimi from "../../../assets/providers/kimi.svg";
 import commandcode from "../../../assets/providers/commandcode.svg";
 import minimax from "../../../assets/providers/minimax.svg";
+import alysis from "../../../assets/providers/alysis.svg";
 import codex from "../../../assets/providers/codex.svg";
 import cursor from "../../../assets/providers/cursor.svg";
 import devin from "../../../assets/providers/devin.svg";
@@ -30,6 +31,7 @@ export const HARNESS_ICONS: Record<HarnessId, string> = {
   kimi,
   commandcode,
   minimax,
+  alysis,
 };
 
 export const MONOCHROME_HARNESSES = new Set<HarnessId>([

@@ -1,10 +1,5 @@
 import { useWorkspaceStyle } from "../../settings/model/workspaceStyle";
-import { useEffect, useState, useSyncExternalStore } from "react";
-import {
-  COMPANION_PET_DEFAULT,
-  loadCompanionPet,
-  subscribeCompanionPet,
-} from "../../settings/model/appearance";
+import { useEffect, useState } from "react";
 import {
   CLIMB_SEQUENCE_MS,
   ComposerClimbMascot,
@@ -13,14 +8,6 @@ import {
 export const PEEK_INITIAL_DELAY_MS = 1_500;
 export const PEEK_INTERVAL_MS = 10 * 1_000;
 export const PEEK_DURATION_MS = CLIMB_SEQUENCE_MS;
-
-function useCompanionPetEnabled() {
-  return useSyncExternalStore(
-    subscribeCompanionPet,
-    loadCompanionPet,
-    () => COMPANION_PET_DEFAULT,
-  );
-}
 
 function prefersReducedMotion() {
   return (
@@ -32,7 +19,7 @@ function prefersReducedMotion() {
 
 export function ComposerPeekPet() {
   const { motion } = useWorkspaceStyle();
-  const enabled = useCompanionPetEnabled() && motion !== "reduced";
+  const enabled = motion !== "reduced";
   const [peeking, setPeeking] = useState(false);
   const [cycle, setCycle] = useState(0);
 

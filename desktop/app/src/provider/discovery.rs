@@ -2,7 +2,7 @@
 // binaries, so discovery must verify their CLI contract before marking them installed.
 use super::*;
 use std::sync::OnceLock;
-type IdentityCache = HashMap<(Kind, PathBuf), Option<std::time::SystemTime>>;
+type IdentityCache = HashMap<(Kind, PathBuf), (Option<std::time::SystemTime>, bool)>;
 pub(super) fn matches(kind: Kind, path: &Path) -> bool {
     if kind == Kind::Cursor {
         if path.components().any(|p| p.as_os_str() == ".grok") {
@@ -19,14 +19,23 @@ pub(super) fn matches(kind: Kind, path: &Path) -> bool {
             });
         }
     }
-    if !matches!(kind, Kind::Pi | Kind::Omp | Kind::Fx | Kind::Grok) {
+    if !matches!(
+        kind,
+        Kind::Pi | Kind::Omp | Kind::Fx | Kind::Grok | Kind::Alysis
+    ) {
         return true;
     }
     static CACHE: OnceLock<Mutex<IdentityCache>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let key = (kind, path.to_path_buf());
     let modified = path.metadata().ok().and_then(|m| m.modified().ok());
-    if cache.lock().unwrap().get(&key) == Some(&modified) {
+    if let Some((cached_modified, valid)) = cache.lock().unwrap().get(&key).copied() {
+        if cached_modified == modified {
+            return valid;
+        }
+    }
+    if kind == Kind::Alysis && file_mentions_alysis(path) {
+        cache.lock().unwrap().insert(key, (modified, true));
         return true;
     }
     let mut command = Command::new(path);
@@ -34,7 +43,7 @@ pub(super) fn matches(kind: Kind, path: &Path) -> bool {
         .arg("--help")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     crate::scm::shell::apply_gui_env(&mut command);
     process::isolate(&mut command);
     let Ok(mut child) = command.spawn() else {
@@ -42,20 +51,28 @@ pub(super) fn matches(kind: Kind, path: &Path) -> bool {
     };
     let _registration = process::register(child.id());
     let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take();
+    let stderr_reader = thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(stderr) = stderr {
+            let _ = stderr.take(4 * 1024 * 1024).read_to_string(&mut text);
+        }
+        text
+    });
     let (tx, rx) = mpsc::sync_channel(1);
     let reader = thread::spawn(move || {
         let mut text = String::new();
-        let _ = stdout.take(64 * 1024).read_to_string(&mut text);
+        let _ = stdout.take(4 * 1024 * 1024).read_to_string(&mut text);
         let _ = tx.send(text);
     });
-    let text = rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default();
+    let stdout_text = rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default();
     process::terminate(&mut child);
     drop(rx);
     let _ = reader.join();
-    let valid = help_matches(kind, &text.to_lowercase());
-    if valid {
-        cache.lock().unwrap().insert(key, modified);
-    }
+    let stderr_text = stderr_reader.join().unwrap_or_default();
+    let text = format!("{stdout_text}{stderr_text}").to_lowercase();
+    let valid = help_matches(kind, &text);
+    cache.lock().unwrap().insert(key, (modified, valid));
     valid
 }
 fn help_matches(kind: Kind, text: &str) -> bool {
@@ -65,7 +82,39 @@ fn help_matches(kind: Kind, text: &str) -> bool {
             text.contains("acp") && (text.contains("fx.sh") || text.contains("coding agent"))
         }
         Kind::Grok => text.contains("agent") && (text.contains("x.ai") || text.contains("grok")),
+        Kind::Alysis => text.contains("alysis") && text.contains("acp"),
         _ => true,
+    }
+}
+fn file_mentions_alysis(path: &Path) -> bool {
+    const MARKERS: [&str; 4] = ["alysis_code", "alysis-code", "alysis code", "alysis acp"];
+    const CHUNK: usize = 1024 * 1024;
+    const OVERLAP: usize = 64;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut reader = std::io::BufReader::new(file);
+    let mut buf = vec![0u8; CHUNK + OVERLAP];
+    let mut carry = 0usize;
+    let mut scanned = 0usize;
+    loop {
+        let Ok(n) = reader.read(&mut buf[carry..]) else {
+            return false;
+        };
+        if n == 0 {
+            return false;
+        }
+        scanned += n;
+        let filled = carry + n;
+        let text = String::from_utf8_lossy(&buf[..filled]).to_ascii_lowercase();
+        if MARKERS.iter().any(|marker| text.contains(marker)) {
+            return true;
+        }
+        if scanned >= 4 * 1024 * 1024 {
+            return false;
+        }
+        carry = filled.min(OVERLAP);
+        buf.copy_within(filled - carry..filled, 0);
     }
 }
 #[cfg(test)]
@@ -87,5 +136,10 @@ mod tests {
         ));
         assert!(help_matches(Kind::Pi, "pi --mode rpc"));
         assert!(help_matches(Kind::Grok, "grok build: x.ai agent stdio"));
+        assert!(!help_matches(Kind::Alysis, "alysis: unrelated cli tool"));
+        assert!(help_matches(
+            Kind::Alysis,
+            "usage: alysis [options] command\n  acp  run alysis code as an acp agent"
+        ));
     }
 }

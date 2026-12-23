@@ -17,6 +17,15 @@ function createLayerEl(className: string, styles: Partial<CSSStyleDeclaration>):
 }
 
 export class CanvasGestureLayer {
+  private guides = [createLayerEl("canvas-guide-x",{width:"1px",top:"0",bottom:"0",background:"var(--canvas-accent)"}),createLayerEl("canvas-guide-y",{height:"1px",left:"0",right:"0",background:"var(--canvas-accent)"})];
+  setGuides(guides:{axis:"x"|"y";value:number}[]){
+    for(const el of this.guides)el.style.display="none";
+    for(const {axis,value} of guides){
+      const el=this.guides[axis==="x"?0:1];
+      el.style.display="block";
+      el.style[axis==="x"?"left":"top"]=value+"px";
+    }
+  }
   private readonly root: HTMLElement;
   private readonly marqueeEl: HTMLDivElement;
   private readonly ghostEl: HTMLDivElement;
@@ -26,31 +35,34 @@ export class CanvasGestureLayer {
   constructor(root: HTMLElement) {
     this.root = root;
     this.marqueeEl = createLayerEl("canvas-gesture-marquee", {
-      border: "1px solid var(--color-accent, #6366f1)",
-      background: "color-mix(in srgb, var(--color-accent, #6366f1) 12%, transparent)",
-      borderRadius: "2px",
+      border: "1px solid var(--canvas-accent)",
+      background: "color-mix(in srgb, var(--canvas-accent) 10%, transparent)",
+      borderRadius: "4px",
     });
     this.ghostEl = createLayerEl("canvas-gesture-ghost", {
-      border: "1.5px solid var(--color-accent, #6366f1)",
-      background: "color-mix(in srgb, var(--color-accent, #6366f1) 8%, transparent)",
-      borderRadius: "2px",
+      border: "1.5px solid var(--canvas-accent)",
+      background: "color-mix(in srgb, var(--canvas-accent) 8%, transparent)",
+      borderRadius: "4px",
     });
     this.dropEl = createLayerEl("canvas-gesture-drop", {
-      background: "var(--color-accent, #6366f1)",
-      borderRadius: "1px",
+      background: "var(--canvas-accent)",
+      borderRadius: "2px",
     });
     this.chipEl = createLayerEl("canvas-gesture-chip", {
-      background: "#525252",
-      color: "#ffffff",
+      background: "var(--canvas-chrome-bg, var(--color-surface))",
+      color: "var(--color-content)",
+      border: "1px solid var(--canvas-chrome-border, var(--color-stroke))",
+      boxShadow: "var(--canvas-chrome-shadow)",
       fontSize: "11px",
-      lineHeight: "1.25",
-      padding: "1px 5px",
-      borderRadius: "3px",
+      fontWeight: "500",
+      lineHeight: "1.35",
+      padding: "2px 7px",
+      borderRadius: "6px",
       whiteSpace: "nowrap",
-      transform: "translate(10px, -50%)",
+      transform: "translate(12px, -50%)",
       fontVariantNumeric: "tabular-nums",
     });
-    this.root.append(this.marqueeEl, this.ghostEl, this.dropEl, this.chipEl);
+    this.root.append(...this.guides,this.marqueeEl, this.ghostEl, this.dropEl, this.chipEl);
   }
 
   private paint(element: HTMLDivElement, rect: ScreenRect | null): void {
@@ -89,6 +101,7 @@ export class CanvasGestureLayer {
   }
 
   clear(): void {
+    this.setGuides([]);
     this.paint(this.marqueeEl, null);
     this.paint(this.ghostEl, null);
     this.paint(this.dropEl, null);
@@ -96,6 +109,7 @@ export class CanvasGestureLayer {
   }
 
   dispose(): void {
+    this.guides.forEach(el=>el.remove());
     this.marqueeEl.remove();
     this.ghostEl.remove();
     this.dropEl.remove();

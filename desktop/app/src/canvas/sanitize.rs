@@ -100,6 +100,7 @@ fn tag_attributes(tag: &str) -> &'static [&'static str] {
         "img" => &["alt", "height", "src", "width"],
         "input" => &[
             "checked",
+            "required",
             "disabled",
             "max",
             "min",
@@ -112,9 +113,16 @@ fn tag_attributes(tag: &str) -> &'static [&'static str] {
         "li" => &["value"],
         "ol" => &["start"],
         "option" => &["disabled", "selected", "value"],
-        "select" => &["disabled", "multiple", "name"],
+        "select" => &["required", "disabled", "multiple", "name"],
         "td" | "th" => &["colspan", "rowspan"],
-        "textarea" => &["cols", "disabled", "name", "placeholder", "rows"],
+        "textarea" => &[
+            "required",
+            "cols",
+            "disabled",
+            "name",
+            "placeholder",
+            "rows",
+        ],
         "time" => &["datetime"],
         _ => &[],
     }

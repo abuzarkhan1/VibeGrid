@@ -102,7 +102,10 @@ export function CanvasPane({
         aria-busy
         className={`flex min-h-0 min-w-0 flex-1 items-center justify-center text-content-muted ${className ?? ""}`}
       >
-        <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
+        <span role="status" className="flex items-center gap-2 text-ui-sm">
+          <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={1.75} />
+          Loading canvas…
+        </span>
       </div>
     );
   }
@@ -313,7 +316,7 @@ function WorkPane({
       aria-label={work.title || "Canvas"}
       className={`flex min-h-0 min-w-0 flex-1 flex-col text-content ${className ?? ""}`}
     >
-      <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-stroke px-2">
+      <header className="relative z-30 flex h-11 shrink-0 items-center gap-1.5 border-b border-stroke bg-[var(--canvas-chrome-bg)] px-2.5">
         {onClose ? (
           <button
             type="button"
@@ -321,7 +324,7 @@ function WorkPane({
             title="All canvases"
             aria-label="All canvases"
             onClick={onClose}
-            className="grid size-7 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
+            className="grid size-7 shrink-0 place-items-center rounded-lg text-content-muted transition-colors hover:bg-content/10 hover:text-content"
           >
             <ArrowLeft className="size-4" strokeWidth={1.75} />
           </button>
@@ -341,28 +344,42 @@ function WorkPane({
           placeholder="Untitled canvas"
           spellCheck={false}
           autoComplete="off"
-          className="h-7 min-w-0 max-w-72 flex-1 rounded-md border border-transparent bg-transparent px-1.5 text-[13px] font-medium leading-tight text-content outline-none placeholder:text-content-muted hover:border-stroke focus:border-stroke disabled:cursor-default"
+          className="h-7 min-w-0 max-w-72 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-[13px] font-medium leading-tight text-content outline-none transition-colors placeholder:text-content-muted hover:border-stroke focus:border-[color:var(--canvas-accent)] disabled:cursor-default"
         />
         {archived ? (
-          <span className="shrink-0 rounded bg-content/8 px-1.5 py-0.5 text-[11px] text-content-muted">
+          <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-stroke bg-content/5 px-2 py-0.5 text-[11px] text-content-muted">
+            <span aria-hidden className="size-1.5 rounded-full bg-content/40" />
             Archived
           </span>
         ) : null}
         {readOnly ? (
           <span
             data-canvas-readonly
-            className="shrink-0 rounded bg-content/8 px-1.5 py-0.5 text-[11px] text-content-muted"
+            className="flex shrink-0 items-center gap-1.5 rounded-full border border-stroke bg-content/5 px-2 py-0.5 text-[11px] text-content-muted"
           >
+            <span aria-hidden className="size-1.5 rounded-full bg-content/40" />
             Read-only
           </span>
         ) : null}
         <span className="min-w-0 flex-1" />
-        <span className="hidden min-w-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-content-muted lg:flex">
+        <span className="hidden min-w-0 items-center gap-2 whitespace-nowrap rounded-full border border-stroke bg-content/[0.03] px-2.5 py-1 text-[11px] tabular-nums text-content-muted lg:flex">
+          <span
+            aria-hidden
+            className="size-1.5 shrink-0 rounded-full bg-[var(--canvas-accent)]/75"
+          />
           <span>
-            {work.pages.length} {work.pages.length === 1 ? "page" : "pages"} ·{" "}
+            {work.pages.length} {work.pages.length === 1 ? "page" : "pages"}
+          </span>
+          <span aria-hidden className="size-0.5 rounded-full bg-content/35" />
+          <span>
             {frameCount} {frameCount === 1 ? "frame" : "frames"}
           </span>
-          {updated ? <span>· Updated {updated}</span> : null}
+          {updated ? (
+            <>
+              <span aria-hidden className="size-0.5 rounded-full bg-content/35" />
+              <span>Updated {updated}</span>
+            </>
+          ) : null}
         </span>
         <label className="hidden shrink-0 items-center gap-1 xl:flex">
           <Folder className="size-3 shrink-0 text-content-muted" strokeWidth={1.75} />
@@ -440,7 +457,7 @@ function WorkPane({
               role="menu"
               aria-label="Canvas actions"
               data-canvas-work-actions-menu
-              className="absolute right-0 top-full z-40 mt-1 min-w-52 rounded-xl border border-stroke bg-surface p-1 shadow-raised"
+              className="absolute right-0 top-full z-40 mt-1.5 min-w-52 rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] p-1.5 shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
             >
               <MenuButton
                 label="Duplicate"
@@ -616,7 +633,7 @@ function PageSwitcher({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-7 max-w-40 items-center gap-1.5 rounded-md border border-stroke px-2 text-[12px] text-content hover:bg-content/8"
+        className="flex h-7 max-w-44 items-center gap-1.5 rounded-lg border border-stroke bg-content/[0.025] px-2 text-[12px] text-content transition-colors hover:bg-content/8"
       >
         {current ? (
           <span className="flex size-4 shrink-0 items-center justify-center">
@@ -644,7 +661,7 @@ function PageSwitcher({
           role="menu"
           aria-label="Pages"
           data-canvas-page-switcher-menu
-          className="absolute right-0 top-full z-40 mt-1 min-w-48 rounded-xl border border-stroke bg-surface p-1 shadow-raised"
+          className="absolute right-0 top-full z-40 mt-1.5 min-w-48 rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] p-1.5 shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
         >
           {items.map((entry) => {
             if (entry.kind === "divider") {

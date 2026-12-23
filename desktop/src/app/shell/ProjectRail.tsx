@@ -27,6 +27,7 @@ import {
   X,
 } from "../../shared/ui/icons";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -39,6 +40,12 @@ import type { TerminalAgentSession } from "../../features/fleet/model/terminalAg
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import { sessionDisplayTitle } from "../../features/sessions/model/session";
 import { useDragResize } from "../../shared/hooks/useDragResize";
+import { beginLayoutTransition } from "../../shared/lib/layoutTransition";
+import {
+  canAnimateElement,
+  canAnimateLayout,
+  panelTiming,
+} from "../../shared/lib/motion";
 import { useLockOverscroll } from "../../shared/hooks/useLockOverscroll";
 import { useProjectDiffStats } from "../../features/source-control/hooks/useProjectDiffStats";
 import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
@@ -144,6 +151,10 @@ const EMPTY_NEEDS_YOU: readonly NeedsYouItem[] = [];
 
 type Props = {
   visible?: boolean;
+  closing?: boolean;
+  animateOnMount?: boolean;
+  collapseToWidth?: number;
+  onCloseComplete?: () => void;
   headerless?: boolean;
   sharedWidth?: {
     width: number;
@@ -232,6 +243,10 @@ type Props = {
 
 export function ProjectRail({
   visible = true,
+  closing = false,
+  animateOnMount = false,
+  collapseToWidth = 0,
+  onCloseComplete,
   headerless = false,
   sharedWidth,
   onNewGeneralSession,
@@ -733,16 +748,196 @@ export function ProjectRail({
   }, [recentView, recentSessions, projectSessions, generalSessions, openSessions, now]);
   const [showAllGeneralSessions, setShowAllGeneralSessions] = useState(false);
   const railTooltip = useRailTooltip();
+  const railRendered = visible || closing;
+  const railNavRef = useRef<HTMLElement | null>(null);
+  const railInnerRef = useRef<HTMLDivElement | null>(null);
+  const railBodyRef = useRef<HTMLDivElement | null>(null);
+  const railAnimRef = useRef<Animation | null>(null);
+  const railBodyAnimRef = useRef<Animation | null>(null);
+  const railStartFrameRef = useRef(0);
+  const railTransitionEndRef = useRef<(() => void) | null>(null);
+  const wasRailVisibleRef = useRef(animateOnMount ? false : visible);
+  const resizeWidthRef = useRef(resize.width);
+  resizeWidthRef.current = resize.width;
+  const onCloseCompleteRef = useRef(onCloseComplete);
+  onCloseCompleteRef.current = onCloseComplete;
+  const setPaneRef = resize.setPaneRef;
+  const setNavRef = useCallback(
+    (node: HTMLElement | null) => {
+      railNavRef.current = node;
+      setPaneRef(node);
+    },
+    [setPaneRef],
+  );
+
+  useLayoutEffect(() => {
+    const nav = railNavRef.current;
+    const inner = railInnerRef.current;
+    const body = railBodyRef.current;
+
+    if (!visible && !closing) {
+      if (railStartFrameRef.current) {
+        cancelAnimationFrame(railStartFrameRef.current);
+        railStartFrameRef.current = 0;
+      }
+      railAnimRef.current?.cancel();
+      railAnimRef.current = null;
+      railBodyAnimRef.current?.cancel();
+      railBodyAnimRef.current = null;
+      if (nav) {
+        nav.removeAttribute("data-rail-animating");
+        nav.style.overflow = "";
+        nav.style.width = `${resizeWidthRef.current}px`;
+      }
+      if (inner) inner.style.minWidth = "";
+      railTransitionEndRef.current?.();
+      railTransitionEndRef.current = null;
+      wasRailVisibleRef.current = false;
+      return;
+    }
+
+    if (wasRailVisibleRef.current === visible) return;
+    wasRailVisibleRef.current = visible;
+
+    const full = resizeWidthRef.current;
+    const collapsedWidth = Math.min(collapseToWidth, full);
+    const fadeTarget = collapsedWidth > 0 ? body : inner;
+    const inFlight = railAnimRef.current;
+    const fromWidth = inFlight && nav ? nav.getBoundingClientRect().width : null;
+    const fromOpacity =
+      inFlight && fadeTarget
+        ? Math.min(
+            1,
+            Math.max(
+              0,
+              Number.parseFloat(getComputedStyle(fadeTarget).opacity) || 0,
+            ),
+          )
+        : null;
+    if (railStartFrameRef.current) {
+      cancelAnimationFrame(railStartFrameRef.current);
+      railStartFrameRef.current = 0;
+    }
+    inFlight?.cancel();
+    railAnimRef.current = null;
+    const previousBody = railBodyAnimRef.current;
+    railBodyAnimRef.current = null;
+    previousBody?.cancel();
+    railTransitionEndRef.current?.();
+    railTransitionEndRef.current = null;
+
+    if (!canAnimateLayout(nav)) {
+      const rail = railNavRef.current;
+      if (rail) {
+        rail.removeAttribute("data-rail-animating");
+        rail.style.overflow = "";
+        rail.style.width = `${resizeWidthRef.current}px`;
+      }
+      if (inner) inner.style.minWidth = "";
+      if (!visible) onCloseCompleteRef.current?.();
+      return;
+    }
+
+    const startWidth = fromWidth ?? (visible ? collapsedWidth : full);
+    const endWidth = visible ? full : collapsedWidth;
+    const endTransition = beginLayoutTransition();
+    railTransitionEndRef.current = endTransition;
+    nav.setAttribute("data-rail-animating", "");
+    nav.style.overflow = "hidden";
+    if (inner) inner.style.minWidth = `${full}px`;
+
+    const timing = panelTiming(startWidth, endWidth, full - collapsedWidth, visible);
+    const animation = nav.animate(
+      [{ width: `${startWidth}px` }, { width: `${endWidth}px` }],
+      timing,
+    );
+    let bodyAnimation: Animation | null = null;
+    if (canAnimateElement(fadeTarget)) {
+      const startOpacity = fromOpacity ?? (visible ? 0 : 1);
+      const endOpacity = visible ? 1 : 0;
+      const offset = (opacity: number) => collapsedWidth ? 0 : -12 * (1 - opacity);
+      bodyAnimation = fadeTarget.animate(
+        [startOpacity, endOpacity].map((opacity) => ({
+          opacity,
+          transform: `translate3d(${offset(opacity)}px, 0, 0)`,
+        })),
+        timing,
+      );
+      railBodyAnimRef.current = bodyAnimation;
+    }
+    railAnimRef.current = animation;
+    if (
+      typeof animation.pause === "function" &&
+      typeof animation.play === "function"
+    ) {
+      animation.pause();
+      bodyAnimation?.pause?.();
+      railStartFrameRef.current = requestAnimationFrame(() => {
+        railStartFrameRef.current = 0;
+        if (railAnimRef.current !== animation) return;
+        animation.play();
+        bodyAnimation?.play?.();
+      });
+    }
+    const finishRail = (cancelled: boolean) => {
+      if (railAnimRef.current !== animation) return;
+      if (visible) {
+        railAnimRef.current = null;
+        const body = railBodyAnimRef.current;
+        railBodyAnimRef.current = null;
+        body?.cancel();
+      }
+      nav.removeAttribute("data-rail-animating");
+      nav.style.overflow = "";
+      if (inner) inner.style.minWidth = "";
+      if (visible) {
+        nav.style.width = `${resizeWidthRef.current}px`;
+        if (!cancelled) animation.cancel();
+      } else {
+        const body = railBodyAnimRef.current;
+        railBodyAnimRef.current = null;
+        body?.cancel();
+      }
+      railTransitionEndRef.current?.();
+      railTransitionEndRef.current = null;
+      if (!visible) onCloseCompleteRef.current?.();
+    };
+    animation.onfinish = () => finishRail(false);
+    animation.oncancel = () => finishRail(true);
+  }, [visible, closing, collapseToWidth]);
+
+  useEffect(
+    () => () => {
+      if (railStartFrameRef.current) {
+        cancelAnimationFrame(railStartFrameRef.current);
+        railStartFrameRef.current = 0;
+      }
+      const railAnim = railAnimRef.current;
+      railAnimRef.current = null;
+      railAnim?.cancel();
+      const railBodyAnim = railBodyAnimRef.current;
+      railBodyAnimRef.current = null;
+      railBodyAnim?.cancel();
+      railTransitionEndRef.current?.();
+      railTransitionEndRef.current = null;
+    },
+    [],
+  );
+
   return (
     <nav
-      ref={resize.setPaneRef}
+      ref={setNavRef}
       aria-label="Projects"
       data-tour="rail"
-      className={`sidebar-surface relative shrink-0 flex-col border-r border-stroke ${visible ? "flex" : "hidden"}`}
+      inert={closing || undefined}
+      className={`sidebar-surface relative shrink-0 flex-col border-r border-stroke ${
+        railRendered ? "flex" : "hidden"
+      } ${closing ? "pointer-events-none" : ""}`}
     >
+      <div ref={railInnerRef} className="project-rail-surface flex min-h-0 flex-1 flex-col">
       {headerless ? null : (
         <div
-          className="flex h-9 shrink-0 select-none items-center pr-1.5"
+          className="project-rail-header flex h-9 shrink-0 select-none items-center pr-1.5"
           data-tauri-drag-region="deep"
         >
           {trafficLightsVisible ? <div className="w-[78px] shrink-0" /> : null}
@@ -764,7 +959,7 @@ export function ProjectRail({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="project-rail-body flex min-h-0 flex-1">
         <div
           aria-label="Main navigation"
           {...railTooltip.handlers}
@@ -886,7 +1081,7 @@ export function ProjectRail({
           </div>
           {railTooltip.tooltip}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div ref={railBodyRef} className="flex min-w-0 flex-1 flex-col">
           {settingsOpen ? (
             <SettingsNav
               section={settingsSection}
@@ -947,7 +1142,7 @@ export function ProjectRail({
                   </div>
                 ) : null}
                 {onSelectGeneralSession ? (
-                  <div role="group" aria-label="Browse sessions" className="mx-4 mb-1 flex gap-4 border-b border-stroke">
+                  <div role="group" aria-label="Browse sessions" className="rail-browse mx-4 mb-2 flex gap-4 border-b border-stroke">
                     {["By project", "Recent"].map((label, i) => (
                       <button key={label} type="button" aria-pressed={recentView === Boolean(i)}
                         className="h-8 border-b-2 border-transparent text-ui-sm text-content-muted hover:text-content aria-pressed:border-content/70 aria-pressed:text-content"
@@ -1012,7 +1207,7 @@ export function ProjectRail({
                   ) : <>
                   {generalSessions.length > 0 && onSelectGeneralSession ? (
                     <section aria-label="Recent chats" className="mb-3 px-2">
-                      <div className="px-2 pb-1 pt-2 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
+                      <div className="rail-section-title px-2 pb-1 pt-2 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
                         Recent chats
                       </div>
                       {generalSessions
@@ -1203,6 +1398,7 @@ export function ProjectRail({
           )}
         </div>
       </div>
+      </div>
       {visible ? projectMenu.element : null}
       {visible && inboxMenu ? (
         <InboxNotificationMenu
@@ -1332,7 +1528,7 @@ function ProjectSectionHeader({
 }) {
   return (
     <div className="flex items-center gap-1 px-3 pb-1.5 pt-1">
-      <span className="min-w-0 flex-1 truncate px-1 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
+      <span className="rail-section-title min-w-0 flex-1 truncate px-1 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
         {label}
       </span>
       {onAddGroup ? (

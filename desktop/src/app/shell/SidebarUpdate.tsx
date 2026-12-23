@@ -1,3 +1,4 @@
+import { updateProgressLabel } from "../model/updateProgress";
 import { ArrowDownCircle } from "../../shared/ui/icons";
 import { showUpdateDialog, useUpdater, type UpdaterSnapshot } from "../model/updater";
 import type { InstalledUpdate } from "../model/updateNotice";
@@ -13,13 +14,7 @@ export function updateIsInProgress(snapshot: UpdaterSnapshot): boolean {
     snapshot.phase === "restarting";
 }
 
-export function updateProgressLabel(snapshot: UpdaterSnapshot): string {
-  if (snapshot.phase === "downloading") {
-    return snapshot.progress != null ? `Downloading ${snapshot.progress}%` : "Downloading…";
-  }
-  if (snapshot.phase === "installing") return "Installing update…";
-  return "Restarting VibeGrid…";
-}
+export { updateProgressLabel };
 
 const RING_RADIUS = 9;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -83,12 +78,22 @@ export function UpdateProgressPopup({
   const label = updateProgressLabel(snapshot);
   const downloading = snapshot.phase === "downloading";
   const progress = downloading ? (snapshot.progress ?? null) : null;
+  const milestone = Math.floor((progress ?? 0) / 10) * 10;
+  const announcement = !downloading
+    ? label
+    : milestone
+      ? `Downloading update ${milestone}%`
+      : "Downloading update";
   return (
     <div className={`relative z-30 ${className}`}>
       <button
         type="button"
         onClick={showUpdateDialog}
-        aria-label={label}
+        aria-label={
+          snapshot.availableVersion
+            ? `VibeGrid ${snapshot.availableVersion} update`
+            : "Software update"
+        }
         className="relative grid size-8 shrink-0 place-items-center rounded-full bg-content text-background-base shadow-[0_2px_10px_rgba(0,0,0,0.35)] ring-1 ring-black/10 transition-transform active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ProgressRing
@@ -97,12 +102,13 @@ export function UpdateProgressPopup({
         />
       </button>
       <div
-        role="status"
-        aria-live="polite"
-        className="pointer-events-none absolute left-full top-1/2 ml-4 -translate-y-1/2 whitespace-nowrap rounded-full border border-white/10 bg-[#2c2c2e] px-3 py-1 text-[13px] font-medium leading-[1.35] text-[#f5f5f7] shadow-[0_10px_28px_rgba(0,0,0,0.5)]"
+        aria-hidden="true"
+        className="pointer-events-none absolute left-full top-1/2 ml-4 -translate-y-1/2 w-max max-w-[calc(100vw-6rem)] rounded-xl border border-stroke bg-background-base px-3 py-2 text-ui-sm font-medium leading-snug tabular-nums text-content shadow-lg"
       >
+        {snapshot.availableVersion && <span className="block text-ui-xs text-content-muted">VibeGrid {snapshot.availableVersion}</span>}
         {label}
       </div>
+      <span role="status" className="sr-only">{announcement}</span>
     </div>
   );
 }

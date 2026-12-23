@@ -334,7 +334,7 @@ fn verify_policy(
         "plugins",
         "quick_composer",
     ];
-    const PROVIDERS: [&str; 14] = [
+    const PROVIDERS: [&str; 15] = [
         "claude",
         "codex",
         "cursor",
@@ -349,6 +349,7 @@ fn verify_policy(
         "kimi",
         "commandcode",
         "minimax",
+        "alysis",
     ];
     let unique_features: BTreeSet<_> = policy.disabled_features.iter().collect();
     let unique_providers: BTreeSet<_> = policy.disabled_providers.iter().collect();

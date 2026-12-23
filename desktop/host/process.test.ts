@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveProvider, providerLaunch } from "./process";
 
-it.each(["cursor", "pi", "fx"] as const)(
+it.each(["cursor", "pi", "fx", "alysis"] as const)(
   "does not execute an unrelated ambiguous %s binary while resolving providers",
   async (provider) => {
     const directory = mkdtempSync(
@@ -190,3 +190,25 @@ it("follows MiniMax's versioned Windows installer launcher", async () => {
     rmSync(prefix, { recursive: true, force: true });
   }
 });
+
+it.runIf(process.platform !== "win32")(
+  "recognizes an Alysis Python launcher script without executing it",
+  async () => {
+    const directory = mkdtempSync(join(tmpdir(), "vibegrid-alysis-identity-"));
+    const candidate = join(directory, "alysis");
+    const sentinel = join(directory, "executed");
+    writeFileSync(
+      candidate,
+      `#!/usr/bin/env python3\n# from alysis_code.cli import app\nopen(${JSON.stringify(sentinel)}, 'w').write('bad')\n`,
+    );
+    chmodSync(candidate, 0o755);
+    vi.stubEnv("PATH", directory);
+    try {
+      expect(await resolveProvider("alysis")).toBe(candidate);
+      expect(existsSync(sentinel)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);

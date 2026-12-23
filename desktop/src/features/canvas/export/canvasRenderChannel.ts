@@ -1,3 +1,4 @@
+import { startRenderTask, type RenderPhase } from "../model/canvasRenderProgress";
 import { useEffect } from "react";
 import {
   canvasAssetUrl,
@@ -86,10 +87,12 @@ async function resolveAssetDataUrl(
 
 export async function answerCanvasRenderRequest(
   request: CanvasRenderRequest,
+  report?: (phase: RenderPhase) => void,
 ): Promise<CanvasRenderAnswer> {
   const work = await resolveWork(request.workId);
   const frame = findFrame(work, request.pageId, request.frameId);
   const resolveAsset = (assetId: string) => canvasAssetUrl(assetId);
+  if (request.measure || request.layerId) report?.("Measuring layout");
   if (request.measure) {
     const layerIds = request.layerId ? [request.layerId] : undefined;
     if (request.layerId && !frame.layers.nodes.some((node) => node.id === request.layerId)) {
@@ -122,6 +125,7 @@ export async function answerCanvasRenderRequest(
     crop = cropForLayerBox(first.box);
   }
   const scale = request.scale && request.scale > 0 ? request.scale : 1;
+  report?.("Rendering preview");
   const result = await rasterizeCanvasFrame(frame, {
     format: "png",
     scale,
@@ -133,6 +137,7 @@ export async function answerCanvasRenderRequest(
   const dataBase64 = await blobToBase64(result.blob);
   let qa: CanvasQaFrame | undefined;
   if (request.qa) {
+    report?.("Checking layout");
     try {
       qa = await captureCanvasQaFrame(frame, { resolveAsset });
     } catch {
@@ -154,9 +159,10 @@ export async function handleCanvasRenderRequest(
   request: CanvasRenderRequest,
   submit: (requestId: string, result: unknown) => Promise<boolean> = canvasSubmitRender,
 ): Promise<CanvasRenderAnswer | null> {
+  const report = startRenderTask(request);
   let answer: CanvasRenderAnswer;
   try {
-    answer = await answerCanvasRenderRequest(request);
+    answer = await answerCanvasRenderRequest(request, report);
   } catch (error) {
     answer = {
       requestId: request.requestId,
@@ -164,9 +170,20 @@ export async function handleCanvasRenderRequest(
       error: error instanceof Error ? error.message : "Render request failed",
     };
   }
+  let failed = answer.kind === "error";
+  if (answer.kind === "image") report("Sending preview");
+  if (answer.kind === "measure") report("Sending measurements");
   try {
     await submit(request.requestId, answer);
   } catch {
+    failed = true;
+  } finally {
+    if (failed) {
+      report(request.measure ? "Measurement failed" : "Preview failed");
+      setTimeout(() => report(), 3200);
+    } else {
+      report();
+    }
   }
   return answer;
 }

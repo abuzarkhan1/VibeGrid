@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { Group, Row, Toggle } from "../../settings/ui/settingsPrimitives";
 import { loadWorkspaceHooks, saveWorkspaceHooks } from "../model/hookBackend";
 import {
@@ -19,7 +20,7 @@ import {
 } from "../model/types";
 
 const fieldClass =
-  "min-w-0 rounded-md border border-content/15 bg-content/5 px-2 py-1 text-[12px] text-content outline-none focus:border-accent";
+  "min-w-0 rounded-md border border-stroke bg-content/[0.04] px-2 py-1 text-[12px] text-content outline-none focus:border-accent";
 
 function newHookId(existing: readonly HookDefinition[]): string {
   const taken = new Set(existing.map((hook) => hook.id));
@@ -42,7 +43,7 @@ function HookEditor({
   return (
     <div
       data-hook-id={hook.id}
-      className="flex flex-col gap-2 border-b border-content/8 px-3 py-3 last:border-b-0"
+      className="flex flex-col gap-2 border-b border-stroke px-3 py-3.5 last:border-b-0"
     >
       <div className="flex items-center gap-3">
         <Toggle
@@ -276,17 +277,12 @@ export function HooksPage({ cwd }: { cwd: string }) {
         description={`${HOOK_CONFIG_RELATIVE_PATH} in the current project. Hooks run in declaration order.`}
         action={
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="rounded-md border border-content/15 px-2.5 py-1 text-[12px] text-content hover:bg-content/10"
-              onClick={addHook}
-              disabled={!cwd}
-            >
+            <SecondaryButton onClick={addHook} disabled={!cwd}>
               Add hook
-            </button>
+            </SecondaryButton>
             <button
               type="button"
-              className="rounded-md bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-foreground disabled:opacity-40"
+              className="flex h-8 shrink-0 items-center rounded-lg bg-accent px-3 text-ui font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-40"
               onClick={() => void save()}
               disabled={!cwd || saving || !dirty}
             >
@@ -295,7 +291,7 @@ export function HooksPage({ cwd }: { cwd: string }) {
           </div>
         }
       >
-        <div className="px-3 py-3 text-[12px] text-content-muted">
+        <div className="px-3 py-3.5 text-[12px] text-content-muted">
           {!cwd ? (
             <p>Open a project to edit its workspace hooks.</p>
           ) : loadedCwd !== cwd ? (
@@ -311,14 +307,14 @@ export function HooksPage({ cwd }: { cwd: string }) {
                 </p>
               ) : null}
               {saveError ? (
-                <p role="alert" className="mt-1 text-red-400">
+                <p role="alert" className="mt-1 text-state-danger">
                   {saveError}
                 </p>
               ) : null}
               {issues.length > 0 ? (
                 <ul
                   aria-label="Hook config issues"
-                  className="mt-2 list-disc pl-4 text-red-400"
+                  className="mt-2 list-disc pl-4 text-state-danger"
                 >
                   {issues.map((issue, index) => (
                     <li key={`${issue}-${index}`}>{issue}</li>
@@ -330,7 +326,7 @@ export function HooksPage({ cwd }: { cwd: string }) {
         </div>
         {loadedCwd === cwd && cwd ? (
           hooks.length === 0 ? (
-            <p className="px-3 pb-3 text-[12px] text-content-muted">
+            <p className="px-3 pb-3.5 text-[12px] text-content-muted">
               No workspace hooks yet. Add a hook to run a command on session,
               turn, or tool events.
             </p>
@@ -355,28 +351,24 @@ export function HooksPage({ cwd }: { cwd: string }) {
         description="Failures, timeouts, and gate vetoes from the current app session."
         action={
           errors.length > 0 ? (
-            <button
-              type="button"
-              className="rounded-md px-2 py-1 text-[12px] text-content-muted hover:bg-content/10 hover:text-content"
-              onClick={() => hookRuntime.clearRecords()}
-            >
+            <SecondaryButton onClick={() => hookRuntime.clearRecords()}>
               Clear
-            </button>
+            </SecondaryButton>
           ) : null
         }
       >
         {errors.length === 0 ? (
-          <p className="px-3 py-3 text-[12px] text-content-muted">
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
             No hook errors recorded.
           </p>
         ) : (
-          <ul aria-label="Hook errors" className="divide-y divide-content/8">
+          <ul aria-label="Hook errors" className="divide-y divide-stroke">
             {errors.map((record) => (
-              <li key={record.id} className="px-3 py-2 text-[12px]">
+              <li key={record.id} className="px-3 py-2.5 text-[12px]">
                 <div className="flex items-center gap-2 text-content">
                   <span className="font-medium">{record.hookId}</span>
                   <span className="text-content-muted">{record.event}</span>
-                  <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[11px] text-red-400">
+                  <span className="rounded bg-state-danger/15 px-1.5 py-0.5 text-[11px] text-state-danger">
                     {record.status}
                   </span>
                   <span className="ml-auto text-[11px] text-content-muted">

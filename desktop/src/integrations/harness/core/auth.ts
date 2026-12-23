@@ -38,6 +38,7 @@ const LOGIN_RESOLVERS: Partial<
   fx: () => child.resolveFxBinary(),
   devin: () => child.resolveDevinBinary(),
   minimax: () => child.resolveMinimaxBinary(),
+  alysis: () => child.resolveAlysisBinary(),
 };
 
 const inflight = new Map<string, Promise<void>>();

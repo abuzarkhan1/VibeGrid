@@ -340,3 +340,28 @@ setInterval(() => {}, 1000);
     });
   }
 }, 10_000);
+
+it("creates an idempotent probe directory only for known providers", async () => {
+  const home = mkdtempSync(join(tmpdir(), "vibegrid-probe-test-"));
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  const backend = new HostChildBackend();
+  try {
+    const first = await backend.invoke<string>("harness_probe_dir", {
+      provider: "alysis",
+    });
+    const second = await backend.invoke<string>("harness_probe_dir", {
+      provider: "alysis",
+    });
+    expect(second).toBe(first);
+    expect(first).toBe(join(home, ".vibegrid-host", "probe", "alysis"));
+    expect(existsSync(first)).toBe(true);
+    await expect(
+      backend.invoke("harness_probe_dir", { provider: "../escape" }),
+    ).rejects.toThrow("Unsupported provider");
+  } finally {
+    await backend.close();
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

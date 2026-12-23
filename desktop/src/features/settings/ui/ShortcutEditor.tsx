@@ -135,7 +135,9 @@ export function ShortcutEditor({
   return (
     <div
       className={
-        compact ? "relative min-w-0 shrink-0" : "relative w-40 shrink-0"
+        compact
+          ? "relative ml-auto min-w-0 shrink-0"
+          : "relative w-40 shrink-0"
       }
     >
       <div className="flex items-center gap-0.5">
@@ -145,7 +147,7 @@ export function ShortcutEditor({
           style={
             compact
               ? {
-                  width: `calc(${(recording || busy ? preview || "Record…" : (display ?? "Disabled")).length}ch + 12px)`,
+                  width: `calc(${(recording || busy ? preview || "Record…" : (display ?? "Disabled")).length}ch + 18px)`,
                 }
               : undefined
           }
@@ -158,7 +160,7 @@ export function ShortcutEditor({
           onFocus={beginRecording}
           onClick={beginRecording}
           onBlur={() => setRecording(false)}
-          className={`h-6 shrink-0 truncate rounded-md border px-1.5 py-0 font-mono text-[11px] leading-none outline-none focus:border-accent ${compact ? "max-w-28 min-w-6 bg-content/5 text-center" : "w-28 bg-transparent"} ${
+          className={`h-6 shrink-0 truncate rounded-md border px-1.5 py-0 font-mono text-ui-xs leading-none outline-none focus:border-accent ${compact ? "max-w-28 min-w-6 bg-content/5 text-center" : "w-28 bg-transparent"} ${
             busy ? "opacity-50" : ""
           } ${
             display === null
@@ -180,7 +182,7 @@ export function ShortcutEditor({
       </div>
       {recording ? (
         <p
-          className="pointer-events-none absolute top-1/2 right-full z-40 mr-3 -translate-y-1/2 text-[10px] whitespace-nowrap text-content-muted"
+          className="pointer-events-none absolute top-full left-0 z-40 mt-1 text-ui-2xs whitespace-nowrap text-content-muted"
           aria-live="polite"
         >
           Del disables · Esc cancels
@@ -189,7 +191,7 @@ export function ShortcutEditor({
       {error ? (
         <p
           role="alert"
-          className="absolute top-full left-0 z-40 mt-1.5 w-max max-w-64 rounded-md border border-content/10 bg-background-base/95 px-2 py-1 text-[11px] whitespace-nowrap text-state-danger shadow-lg"
+          className="absolute top-full left-0 z-40 mt-1.5 w-max max-w-64 rounded-md border border-content/10 bg-background-base/95 px-2 py-1 text-ui-xs whitespace-nowrap text-state-danger shadow-lg"
         >
           {error}
         </p>

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 fn main() {
     canvas_feature();
+    local_prompt_model();
     println!("cargo:rerun-if-env-changed=VIBEGRID_TELEMETRY_URL");
     println!("cargo:rerun-if-env-changed=VIBEGRID_REMOTE_NOTICE_URL");
     println!("cargo:rerun-if-env-changed=VIBEGRID_REMOTE_NOTICE_PUBLIC_KEY");
@@ -54,4 +55,38 @@ fn link_test_manifest() {
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
     println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+}
+
+// Optional on older SDKs and non-Apple targets. Swift weak-links FoundationModels.
+fn local_prompt_model() {
+    println!("cargo:rustc-check-cfg=cfg(local_prompt_model)");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos")
+        || std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("aarch64")
+    {
+        return;
+    }
+    println!("cargo:rerun-if-changed=macos/PromptEnhance.swift");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("build output"));
+    let built = std::process::Command::new("xcrun")
+        .args([
+            "swiftc",
+            "-parse-as-library",
+            "-emit-library",
+            "-static",
+            "-target",
+            "arm64-apple-macosx13.0",
+            "macos/PromptEnhance.swift",
+            "-o",
+        ])
+        .arg(out.join("libprompt_enhance.a"))
+        .status();
+    if !built.is_ok_and(|status| status.success()) {
+        println!("cargo:warning=On-device prompt enhancement unavailable without Swift");
+        return;
+    }
+    println!("cargo:rustc-cfg=local_prompt_model");
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-search=native=/usr/lib/swift");
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static=prompt_enhance");
 }

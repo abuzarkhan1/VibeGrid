@@ -155,7 +155,7 @@ it("portals the workspace panel into the right-side host", async () => {
   await act(async () => render({ panelOnRight: true, panelHost: host }));
   const docked = separator(host);
   expect(docked).not.toBeNull();
-  expect(docked!.className).toContain("-left-px");
+  expect(docked!.className).toContain("cursor-col-resize");
   const aside = docked!.closest("aside")!;
   expect(aside.className).toContain("border-l");
   expect(aside.className.split(/\s+/)).not.toContain("border-r");
@@ -277,9 +277,9 @@ it("re-adds a closed panel from the header's add menu", async () => {
   expect(
     host.querySelector('button[aria-label="Close Explorer tab"]'),
   ).not.toBeNull();
-  expect(
-    JSON.parse(localStorage.getItem("vibegrid.sidebarTabOrder")!),
-  ).toEqual(["changes", "files"]);
+  expect(JSON.parse(localStorage.getItem("vibegrid.sidebarTabOrder")!)).toEqual(
+    ["changes", "files"],
+  );
 });
 
 it("shows the centered launcher when every panel is closed", async () => {
@@ -289,7 +289,7 @@ it("shows the centered launcher when every panel is closed", async () => {
   await act(async () => render({ panelHost: host, onTabChange }));
   const launcher = host.querySelector<HTMLElement>("[data-workspace-launcher]");
   expect(launcher).not.toBeNull();
-  expect(host.querySelectorAll('[role="tab"]').length).toBe(0);
+  expect(host.querySelector('[role="tab"]')?.textContent).toContain("New tab");
   const files = launcher!.querySelector<HTMLButtonElement>(
     '[data-open-panel="files"]',
   )!;
@@ -297,109 +297,70 @@ it("shows the centered launcher when every panel is closed", async () => {
   const changes = launcher!.querySelector<HTMLButtonElement>(
     '[data-open-panel="changes"]',
   )!;
-  expect(changes.textContent).toContain("Source control");
+  expect(changes.textContent).toContain("Changes");
   await act(async () => files.click());
   expect(onTabChange).toHaveBeenCalledWith("files");
   expect(host.querySelector("[data-workspace-launcher]")).toBeNull();
+  expect(JSON.parse(localStorage.getItem("vibegrid.sidebarTabOrder")!)).toEqual(
+    ["files"],
+  );
+});
+
+it("shows a search field and four quick actions for the active session", async () => {
+  await act(async () =>
+    render({ panelHost: host, activeSessionId: "session-1" }),
+  );
   expect(
-    JSON.parse(localStorage.getItem("vibegrid.sidebarTabOrder")!),
-  ).toEqual(["files"]);
-});
-
-it("renders the launcher as VibeGrid's subtle row column", async () => {
-  localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
-  diffStats.value = { files: 2, additions: 10, deletions: 3 };
-  await act(async () =>
-    render({ panelHost: host, activeSessionId: "session-1" }),
-  );
-  const launcher = host.querySelector<HTMLElement>("[data-workspace-launcher]")!;
-  const launcherClasses = launcher.className.split(/\s+/);
-  expect(launcherClasses).toEqual(
-    expect.arrayContaining(["p-6", "items-center", "justify-center"]),
-  );
-  const column = launcher.firstElementChild as HTMLElement;
-  expect(column.className.split(/\s+/)).toEqual(
-    expect.arrayContaining(["flex-col", "gap-1.5", "max-w-sm", "w-full"]),
-  );
-  const row = column.querySelector<HTMLElement>('[data-open-panel="files"]')!;
-  const rowClasses = row.className.split(/\s+/);
-  for (const expected of [
-    "h-11",
-    "rounded-xl",
-    "px-4",
-    "gap-3",
-    "justify-start",
-    "bg-content/4",
-    "text-ui-lg",
-    "font-normal",
-  ]) {
-    expect(rowClasses).toContain(expected);
-  }
-  expect(rowClasses).not.toContain("border");
-  expect(rowClasses).not.toContain("justify-center");
-  expect(row.querySelector("svg")!.getAttribute("class")).toContain("size-4");
-  expect(column.querySelectorAll("[data-open-panel]").length).toBe(6);
-});
-
-it("offers the six reference panes in VibeGrid's order and words", async () => {
-  localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
-  diffStats.value = { files: 2, additions: 10, deletions: 3 };
-  await act(async () =>
-    render({ panelHost: host, activeSessionId: "session-1" }),
-  );
+    host.querySelector('[role="combobox"]')?.getAttribute("placeholder"),
+  ).toBe("Search files or enter a URL");
   const rows = launcherRows(host);
   expect(rows.map((row) => row.dataset.openPanel)).toEqual([
-    "review",
-    "terminal",
-    "browser",
-    "files",
     "sidechats",
     "changes",
+    "terminal",
+    "browser",
   ]);
   expect(rows.map((row) => row.textContent?.trim())).toEqual([
-    "Review",
+    "Side chat",
+    "Changes",
     "Terminal",
-    "Browser",
-    "Files",
-    "Side chats",
-    "Source control",
+    "Page",
   ]);
-  for (const row of rows) {
-    expect(row.querySelector("svg")).not.toBeNull();
-  }
+  for (const row of rows) expect(row.querySelector("svg")).not.toBeNull();
 });
 
-it("hides Review until the working tree has changes", async () => {
+it("keeps Review and Explorer available under More without a project", async () => {
+  const onTabChange = vi.fn();
+  await act(async () =>
+    render({ panelHost: host, cwd: "~", onOpenProject: vi.fn(), onTabChange }),
+  );
+  expect(launcherRows(host).map((row) => row.dataset.openPanel)).toEqual([
+    "files",
+    "changes",
+    "terminal",
+    "browser",
+  ]);
+  await act(async () =>
+    host
+      .querySelector<HTMLButtonElement>('[aria-label="More workspace tools"]')!
+      .click(),
+  );
+  const items = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role="menu"] button'),
+  );
+  expect(items.some((item) => item.textContent?.trim() === "Explorer")).toBe(
+    true,
+  );
+  await act(async () =>
+    items.find((item) => item.textContent?.trim() === "Review")!.click(),
+  );
+  expect(onTabChange).toHaveBeenCalledWith("review");
+  expect(host.textContent).toContain("No project folder");
+});
+
+it("keeps Source control available in the launcher before git stats resolve", async () => {
   localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
-  diffStats.value = { files: 0, additions: 0, deletions: 0 };
   await act(async () => render({ panelHost: host }));
-  expect(
-    launcherRows(host).some((row) => row.dataset.openPanel === "review"),
-  ).toBe(false);
-  diffStats.value = { files: 1, additions: 4, deletions: 0 };
-  await remount({ panelHost: host });
-  expect(
-    launcherRows(host).some((row) => row.dataset.openPanel === "review"),
-  ).toBe(true);
-});
-
-it("drops the whole dock without a project folder", async () => {
-  localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
-  await act(async () => render({ panelHost: host, cwd: "~" }));
-  expect(host.querySelector("[data-workspace-launcher]")).toBeNull();
-  expect(host.querySelector("aside#workspace-panel")).toBeNull();
-  await remount({ panelHost: host });
-  expect(host.querySelector("[data-workspace-launcher]")).not.toBeNull();
-});
-
-it("hides Source control until a git repo answers", async () => {
-  localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
-  await act(async () => render({ panelHost: host }));
-  expect(
-    launcherRows(host).some((row) => row.dataset.openPanel === "changes"),
-  ).toBe(false);
-  diffStats.value = { files: 0, additions: 0, deletions: 0 };
-  await remount({ panelHost: host });
   expect(
     launcherRows(host).some((row) => row.dataset.openPanel === "changes"),
   ).toBe(true);
@@ -762,25 +723,26 @@ it("shows an empty state when the session has no side chats", async () => {
   expect(pane!.textContent).toContain("No side chats yet");
 });
 
-it("re-clamps the docked width when the window narrows", async () => {
-  const originalWidth = window.innerWidth;
-  localStorage.setItem("vibegrid.workspaceSidebarWidth", "480");
-  await act(async () => render({ panelOnRight: true, panelHost: host }));
-  const aside = separator(host)!.closest("aside") as HTMLElement;
-  expect(aside.style.width).toBe("480px");
-  Object.defineProperty(window, "innerWidth", {
-    configurable: true,
-    value: 800,
+it("limits the dock to available space without losing the preferred width", async () => {
+  localStorage.setItem("vibegrid.workspaceSidebarWidth", "900");
+  host.classList.add("chat-layout");
+  let width = 1300;
+  Object.defineProperty(host, "clientWidth", { get: () => width });
+  let measure!: () => void;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private callback: () => void) {}
+    observe(target: Element) {
+      if (target === host) measure = this.callback;
+    }
+    disconnect() {}
   });
-  try {
-    await act(async () => {
-      window.dispatchEvent(new Event("resize"));
-    });
-    expect(aside.style.width).toBe("400px");
-  } finally {
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      value: originalWidth,
-    });
-  }
+  await act(async () => render({ panelOnRight: true, panelHost: host }));
+  const aside = separator(host)!.closest("aside")!;
+  expect(aside.style.width).toBe("900px");
+  width = 800;
+  await act(async () => measure());
+  expect(aside.style.width).toBe("480px");
+  width = 1300;
+  await act(async () => measure());
+  expect(aside.style.width).toBe("900px");
 });

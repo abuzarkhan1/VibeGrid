@@ -261,8 +261,8 @@ jobs:
     env:
       VIBEGRID_TELEMETRY_URL: ${{ vars.VIBEGRID_TELEMETRY_URL || 'https://collector.thevibegrid.com/api/telemetry' }}
       VIBEGRID_FEEDBACK_ENDPOINT: ${{ vars.VIBEGRID_FEEDBACK_ENDPOINT || 'https://collector.thevibegrid.com/api/feedback' }}
-      # Release packages ship without Design Canvas.
-      VIBEGRID_INCLUDE_CANVAS: '0'
+      # Keep the default distribution unchanged. Opt in for Canvas releases.
+      VIBEGRID_INCLUDE_CANVAS: ${{ vars.VIBEGRID_INCLUDE_CANVAS == '1' && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -340,8 +340,8 @@ jobs:
     env:
       VIBEGRID_TELEMETRY_URL: ${{ vars.VIBEGRID_TELEMETRY_URL || 'https://collector.thevibegrid.com/api/telemetry' }}
       VIBEGRID_FEEDBACK_ENDPOINT: ${{ vars.VIBEGRID_FEEDBACK_ENDPOINT || 'https://collector.thevibegrid.com/api/feedback' }}
-      # Release packages ship without Design Canvas.
-      VIBEGRID_INCLUDE_CANVAS: '0'
+      # Keep the default distribution unchanged. Opt in for Canvas releases.
+      VIBEGRID_INCLUDE_CANVAS: ${{ vars.VIBEGRID_INCLUDE_CANVAS == '1' && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

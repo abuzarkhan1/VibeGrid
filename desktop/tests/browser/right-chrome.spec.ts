@@ -123,38 +123,17 @@ test("keeps the default environment card compact like the reference", async ({
   ).toHaveCount(0);
 });
 
-test("lays the empty-dock launcher out as a centered row column", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify([]));
-    localStorage.setItem("vibegrid.workspaceSidebarWidth", "480");
-  });
+test("centers the search and action grid inside the right dock", async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem("vibegrid.workspaceSidebarWidth","480"));
   await boot(page);
-  const dock = await page
-    .locator('aside[aria-label="Workspace panel"]')
-    .boundingBox();
-  const launcher = page.locator("[data-workspace-launcher]");
+  const launcher=page.locator("[data-workspace-launcher]");
   await expect(launcher).toBeVisible();
-  await expect(launcher.locator('[data-open-panel="files"]')).toBeVisible();
-  const files = await launcher
-    .locator('[data-open-panel="files"]')
-    .boundingBox();
-  const next = await launcher
-    .locator('[data-open-panel="sidechats"]')
-    .boundingBox();
-  const glyph = await launcher
-    .locator('[data-open-panel="files"] svg')
-    .boundingBox();
-  expect(Math.round(files!.height)).toBe(44);
-  expect(Math.round(files!.width)).toBe(384);
-  const insetLeft = files!.x - dock!.x;
-  const insetRight = dock!.x + dock!.width - (files!.x + files!.width);
-  expect(Math.abs(insetLeft - insetRight)).toBeLessThanOrEqual(1.5);
-  expect(insetLeft).toBeGreaterThanOrEqual(47);
-  expect(insetLeft).toBeLessThanOrEqual(50);
-  expect(Math.round(next!.y - (files!.y + files!.height))).toBe(6);
-  expect(Math.round(glyph!.x - files!.x)).toBe(16);
+  const bounds = (await launcher.boundingBox())!;
+  const grid = (await launcher.locator(".dock-actions").boundingBox())!;
+  const field = (await launcher.getByRole("combobox").boundingBox())!;
+  expect(Math.abs(grid.x + grid.width/2 - bounds.x - bounds.width/2)).toBeLessThan(1);
+  expect(field.y).toBeLessThan(grid.y);
+  await expect(launcher.locator("[data-open-panel]")).toHaveCount(4);
 });
 
 test("opens the section manager from the card's gear", async ({ page }) => {
@@ -166,6 +145,38 @@ test("opens the section manager from the card's gear", async ({ page }) => {
   await expect(
     card.getByRole("group", { name: "Environment sections" }),
   ).toBeVisible();
+});
+
+test("drags past half the window and restores the preferred dock width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await boot(page);
+  const panel = page.locator("#workspace-panel");
+  const handle = panel.getByRole("separator", { name: "Resize sidebar" });
+  const width = async () => Math.round((await panel.boundingBox())!.width);
+  const dragTo = async (target: number) => {
+    const box = (await handle.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + (await width()) - target, y, { steps: 8 });
+    await page.mouse.up();
+  };
+  await dragTo(900);
+  await expect.poll(width).toBe(900);
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await expect.poll(width).toBe(900);
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expect.poll(width).toBeLessThan(900);
+  await dragTo(400);
+  await expect.poll(width).toBe(400);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect.poll(width).toBe(400);
+  await handle.dblclick();
+  await expect.poll(width).toBe(380);
 });
 
 test("maximizes the dock over the whole window and restores its width", async ({
@@ -197,4 +208,38 @@ test("maximizes the dock over the whole window and restores its width", async ({
     .toBe(Math.round(before!.width));
   await expect(page.locator("[data-workspace-surface]")).toBeVisible();
   await expect(page.locator('nav[aria-label="Projects"]')).toBeVisible();
+});
+
+test("aligns the window title and all four pane actions in each theme", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/workspace-performance.html?parity");
+  const title = page.locator("[data-title-tab][aria-current=page]");
+  const actions = page.locator("header .titlebar-tools button");
+  await expect(actions).toHaveCount(4);
+  await expect(title).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark", "glass"]) {
+    await page.evaluate(async (theme) => {
+      const path = "/src/features/settings/model/appearance.ts";
+      (await import(path)).applyThemePreference(theme);
+    }, theme);
+    await expect(title).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(title).toHaveCSS("box-shadow", "none");
+    const bounds = (await title.boundingBox())!;
+    const strip = (await page.locator("[data-title-tab-strip]").boundingBox())!;
+    expect(bounds.width).toBeLessThan(strip.width / 2);
+    for (const button of await actions.all()) {
+      const rect = (await button.boundingBox())!;
+      expect(rect.width).toBe(28);
+      expect(rect.height).toBe(28);
+      expect(rect.y).toBeCloseTo(bounds.y, 0);
+      await expect(button).toHaveAttribute("data-tauri-drag-region", "false");
+    }
+  }
+  await title.hover();
+  await expect(page.locator("[data-title-tab-id] [data-no-drag]")).toHaveCSS(
+    "opacity",
+    "1",
+  );
 });

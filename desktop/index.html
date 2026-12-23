@@ -32,7 +32,8 @@
             root.style.setProperty("--sidebar-opacity", String(o));
           }
           var scheme = localStorage.getItem("vibegrid.colorScheme");
-          if (scheme === "glass") {
+          var resolvedMode = null;
+          if (scheme !== "light" && scheme !== "dark" && scheme !== "system") {
             root.classList.add("theme-glass");
           } else {
             if (scheme === "system") {
@@ -40,9 +41,27 @@
                 ? "light"
                 : "dark";
             }
+            resolvedMode = scheme;
             if (scheme === "light") {
               root.classList.add("theme-light");
             }
+          }
+          if (resolvedMode) {
+            try {
+              var rawVars = localStorage.getItem("vibegrid.activeThemeVars");
+              var customVars = rawVars ? JSON.parse(rawVars) : null;
+              var palette = customVars && customVars[resolvedMode];
+              if (palette && typeof palette === "object") {
+                Object.keys(palette).forEach(function (name) {
+                  if (
+                    name.indexOf("--") === 0 &&
+                    typeof palette[name] === "string"
+                  ) {
+                    root.style.setProperty(name, palette[name]);
+                  }
+                });
+              }
+            } catch (_) {}
           }
           var bodyGlass = localStorage.getItem("vibegrid.bodyGlass");
           if (bodyGlass == null || bodyGlass === "1" || bodyGlass === "true") {

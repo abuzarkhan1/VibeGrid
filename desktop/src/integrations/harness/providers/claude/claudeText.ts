@@ -43,6 +43,7 @@ type TextSettings = {
   settings: Record<string, boolean>;
   permissionMode?: "plan";
   maxTurns?: number;
+  tools?: string;
 };
 
 type InFlightTool = {
@@ -77,23 +78,25 @@ function textSettings(
   model: string,
   modelSettings?: Record<string, string>,
   intent?: TurnIntent,
+  noTools?: boolean,
 ): TextSettings {
   const effort = modelSettings?.effort?.trim() || undefined;
   const context = modelSettings?.context?.trim() || undefined;
   const thinking = modelSettings?.thinking === "true";
   const fast = modelSettings?.fast === "true";
-  const readOnly = intent === "plan";
+  const readOnly = intent === "plan" || noTools === true;
   const settings: Record<string, boolean> = {};
   if (thinking) settings.alwaysThinkingEnabled = true;
   if (fast) settings.fastMode = true;
   if (isClaudeUltracodeEffort(effort)) settings.ultracode = true;
   return {
-    key: JSON.stringify({ effort, context, thinking, fast, readOnly }),
+    key: JSON.stringify({ effort, context, thinking, fast, readOnly, noTools }),
     launchModel: resolveClaudeApiModelId(model, context),
     effort: normalizeClaudeCliEffort(effort, model),
     promptEffort: effort,
     settings,
     ...(readOnly ? { permissionMode: "plan" as const, maxTurns: 1 } : {}),
+    ...(noTools ? { tools: "" } : {}),
   };
 }
 
@@ -127,6 +130,7 @@ export async function runClaudeTextPrompt(input: {
   model?: string;
   modelSettings?: Record<string, string>;
   intent?: TurnIntent;
+  noTools?: boolean;
   prompt: string;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -146,6 +150,7 @@ async function promptOnLive(input: {
   model?: string;
   modelSettings?: Record<string, string>;
   intent?: TurnIntent;
+  noTools?: boolean;
   prompt: string;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -153,7 +158,12 @@ async function promptOnLive(input: {
 }): Promise<string> {
   input.signal?.throwIfAborted();
   const model = pickTextModel(input.model, input.providerAccountId);
-  const settings = textSettings(model, input.modelSettings, input.intent);
+  const settings = textSettings(
+    model,
+    input.modelSettings,
+    input.intent,
+    input.noTools,
+  );
   const session = await ensureLive(
     input.cwd,
     input.providerAccountId,
@@ -299,6 +309,7 @@ async function startLive(
         settings: settings.settings,
         permissionMode: settings.permissionMode,
         maxTurns: settings.maxTurns,
+        tools: settings.tools,
       }),
       cwd,
       { provider: "claude", id: providerAccountId ?? "default" },

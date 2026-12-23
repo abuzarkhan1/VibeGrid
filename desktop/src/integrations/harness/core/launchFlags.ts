@@ -94,6 +94,12 @@ export const LAUNCH_FLAGS: Record<HarnessId, HarnessLaunchFlags> = {
     source: "https://platform.minimax.io/docs",
     verified: "2026-12-14",
   },
+  alysis: {
+    mode: "unverified",
+    hint: "Alysis Code launches with its configured permission mode.",
+    source: "https://github.com/AlysisAi/AlysisCode/blob/main/docs/acp.md",
+    verified: "2026-12-20",
+  },
   devin: {
     // EXTERNAL(Devin CLI): Devin CLI's `--permission-mode` flag expects `dangerous`, unlike
     // Claude CLI's permission mode spellings.
@@ -163,11 +169,12 @@ function cap(
   source: string,
   flag?: string,
   hint?: string,
+  verified = VERIFIED,
 ): SandboxCapability {
   return {
     mode,
     source,
-    verified: VERIFIED,
+    verified,
     ...(flag ? { flag } : {}),
     ...(hint ? { hint } : {}),
   };
@@ -549,6 +556,43 @@ export const SANDBOX_CAPABILITIES: Record<
       "https://commandcode.ai/docs",
       "session/set_mode modeId=default",
       "VibeGrid auto-allows every permission request; Command Code keeps its safe default mode.",
+    ),
+  },
+  alysis: {
+    "read-only": cap(
+      "rpc",
+      "https://github.com/AlysisAi/AlysisCode/blob/main/docs/acp.md",
+      "session/set_mode modeId=read_only (must be advertised)",
+      undefined,
+      "2026-12-20",
+    ),
+    supervised: cap(
+      "rpc",
+      "https://github.com/AlysisAi/AlysisCode/blob/main/docs/acp.md",
+      "session/set_mode modeId=default",
+      undefined,
+      "2026-12-20",
+    ),
+    "auto-accept-edits": cap(
+      "rpc",
+      "https://github.com/AlysisAi/AlysisCode/blob/main/docs/acp.md",
+      "session/set_mode modeId=default",
+      "VibeGrid auto-allows edit requests; commands still ask for approval.",
+      "2026-12-20",
+    ),
+    auto: cap(
+      "rpc",
+      "https://github.com/AlysisAi/AlysisCode/blob/main/docs/acp.md",
+      "session/set_mode modeId=default",
+      "Alysis Code has no verified auto mode; commands and edits still ask for approval.",
+      "2026-12-20",
+    ),
+    "full-access": cap(
+      "rpc",
+      "https://github.com/AlysisAi/AlysisCode/blob/main/docs/acp.md",
+      "session/set_mode modeId=auto",
+      "VibeGrid auto-allows every permission request; Alysis Code runs in its approve-for-me mode.",
+      "2026-12-20",
     ),
   },
   minimax: {

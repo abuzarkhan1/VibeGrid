@@ -19,6 +19,7 @@ export const REMOTE_PROVIDERS = [
   "kimi",
   "commandcode",
   "minimax",
+  "alysis",
 ] as const;
 export type RemoteProvider = (typeof REMOTE_PROVIDERS)[number];
 export type HostDescriptor = {

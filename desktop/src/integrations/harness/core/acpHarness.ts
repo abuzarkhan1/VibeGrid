@@ -55,6 +55,7 @@ type Live = {
   modelConfigId: string;
   configOptions: SessionConfigOption[];
   availableModes: string[];
+  modesUnverified: boolean;
   muteUpdates: boolean;
   cancelled: boolean;
   stale: boolean;
@@ -73,6 +74,8 @@ type Resume = {
   acpSessionId: string;
   cwd: string;
   providerAccountId?: string;
+  availableModes?: string[];
+  configOptions?: SessionConfigOption[];
 };
 
 const INIT_TIMEOUT_MS = 12_000;
@@ -99,6 +102,7 @@ export type AcpHarnessProfile = {
   id: HarnessId;
   label: string;
   authHelp: string;
+  errorHelp?: (detail: string) => string | null;
   resolveBinary: (
     binaryPath?: string | null,
   ) => Promise<{ path: string; args?: string[] }>;
@@ -108,6 +112,11 @@ export type AcpHarnessProfile = {
     planning: boolean,
     availableModes: readonly string[],
   ) => string;
+  planModeId?: string;
+  supportsResume?: boolean;
+  initializeTimeoutMs?: number;
+  additionalFolderArgs?: "before" | "after";
+  clientCapabilitiesMeta?: Record<string, unknown>;
   promptBlocks?: (
     text: string,
     attachments?: Attachment[],
@@ -172,6 +181,12 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
   function harnessError(error: unknown): Error {
     const detail = error instanceof Error ? error.message : String(error);
     if (detail.includes(profile.authHelp)) return new Error(detail);
+    const help = profile.errorHelp?.(detail);
+    if (help) {
+      return new Error(
+        detail.includes(help) ? detail : `${detail.trim()}\n\n${help}`,
+      );
+    }
     return new Error(
       /auth|login|sign.in|credential|api.key/i.test(detail)
         ? `${detail.trim()}\n\n${profile.authHelp}`
@@ -348,7 +363,23 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
   ): void {
     const sessionId = acpSessionId.trim();
     if (!threadId || !sessionId || !cwd.trim()) return;
-    resumeByThread.set(threadId, { acpSessionId: sessionId, cwd, providerAccountId });
+    const existing = resumeByThread.get(threadId);
+    const sameBinding =
+      existing != null &&
+      existing.acpSessionId === sessionId &&
+      existing.cwd === cwd &&
+      sameProviderAccountId(existing.providerAccountId, providerAccountId);
+    resumeByThread.set(threadId, {
+      acpSessionId: sessionId,
+      cwd,
+      providerAccountId,
+      ...(sameBinding && existing.availableModes
+        ? { availableModes: [...existing.availableModes] }
+        : {}),
+      ...(sameBinding && existing.configOptions
+        ? { configOptions: [...existing.configOptions] }
+        : {}),
+    });
   }
 
   function settleLive(live: Live): void {
@@ -491,10 +522,12 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
 
     const { path, args } = await profile.resolveBinary();
     const extraFolders = additionalFolders(input);
-    const spawnArgs = [
-      ...(args ?? ["acp"]),
-      ...extraFolders.flatMap((folder) => ["--add-dir", folder]),
-    ];
+    const folderArgs = extraFolders.flatMap((folder) => ["--add-dir", folder]);
+    const baseArgs = args ?? ["acp"];
+    const spawnArgs =
+      profile.additionalFolderArgs === "before"
+        ? [...folderArgs, ...baseArgs]
+        : [...baseArgs, ...folderArgs];
     const handlers: AcpHandlers = {};
     const acp = new AcpClient(childKey, handlers);
     const pendingSetup = { acp, childKey };
@@ -505,10 +538,37 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       }
     };
     const liveRef: { current: Live | null } = { current: null };
+    let notifiedConfigOptions: SessionConfigOption[] | undefined;
+    let setupTargetSessionId: string | undefined;
+
+    const captureSetupNotification = (method: string, params: unknown) => {
+      if (method !== "session/update") return;
+      const rec = asRecord(params);
+      if (
+        setupTargetSessionId &&
+        typeof rec?.sessionId === "string" &&
+        rec.sessionId &&
+        rec.sessionId !== setupTargetSessionId
+      ) {
+        return;
+      }
+      const update = asRecord(rec?.update) ?? rec;
+      if (
+        (update?.sessionUpdate === "config_option_update" ||
+          update?.sessionUpdate === "config_options_update") &&
+        Array.isArray(update.configOptions)
+      ) {
+        const parsed = readConfigOptions(update.configOptions);
+        if (parsed.length > 0) notifiedConfigOptions = parsed;
+      }
+    };
 
     handlers.onNotification = (method, params) => {
       const live = liveRef.current;
-      if (!live) return;
+      if (!live) {
+        captureSetupNotification(method, params);
+        return;
+      }
       noteActivity(live);
       handleNotification(live, method, params);
     };
@@ -569,15 +629,19 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
           "initialize",
           {
             protocolVersion: 1,
-            clientCapabilities: CLIENT_CAPABILITIES,
+            clientCapabilities: profile.clientCapabilitiesMeta
+              ? { ...CLIENT_CAPABILITIES, _meta: profile.clientCapabilitiesMeta }
+              : CLIENT_CAPABILITIES,
             clientInfo: { name: "vibegrid", version: "0.1.0" },
           },
-          INIT_TIMEOUT_MS,
+          profile.initializeTimeoutMs ?? INIT_TIMEOUT_MS,
         );
       } catch (error) {
         throw harnessError(error);
       }
       if (retired()) throw new Error(stoppedMessage);
+
+      const shouldTryResume = profile.supportsResume !== false;
 
       let setup: SessionSetupResult | undefined;
       let acpSessionId: string | undefined;
@@ -587,18 +651,24 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       if (retired()) throw new Error(stoppedMessage);
 
       if (canLoad && resume) {
-        try {
-          setup = await acp.request<SessionSetupResult>(
-            "session/resume",
-            { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers },
-            SESSION_TIMEOUT_MS,
-          );
-          acpSessionId = sessionIdFromResult(setup) ?? resume.acpSessionId;
-          didLoad = true;
-          if (retired()) throw new Error(stoppedMessage);
-        } catch (error) {
-          if (retired()) throw new Error(stoppedMessage);
-          if (isTimeout(error)) throw error;
+        if (shouldTryResume) {
+          try {
+            setup = await acp.request<SessionSetupResult>(
+              "session/resume",
+              { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers },
+              SESSION_TIMEOUT_MS,
+            );
+            acpSessionId = sessionIdFromResult(setup) ?? resume.acpSessionId;
+            didLoad = true;
+            if (retired()) throw new Error(stoppedMessage);
+          } catch (error) {
+            if (retired()) throw new Error(stoppedMessage);
+            if (isTimeout(error)) throw error;
+          }
+        }
+        if (!acpSessionId) {
+          setupTargetSessionId = resume.acpSessionId;
+          notifiedConfigOptions = undefined;
           try {
             setup = await acp.request<SessionSetupResult>(
               "session/load",
@@ -618,12 +688,16 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
             setup = undefined;
             acpSessionId = undefined;
             didLoad = false;
+            notifiedConfigOptions = undefined;
+            setupTargetSessionId = undefined;
           }
         }
       }
 
       if (!acpSessionId) {
         if (retired()) throw new Error(stoppedMessage);
+        notifiedConfigOptions = undefined;
+        setupTargetSessionId = undefined;
         const droppedBinding = canLoad && resume != null;
         setup = await acp.request<SessionSetupResult>(
           "session/new",
@@ -644,7 +718,25 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       }
       if (retired()) throw new Error(stoppedMessage);
 
-      const configOptions = readConfigOptions(setup?.configOptions);
+      const loadedConfigOptions = readConfigOptions(setup?.configOptions);
+      const configOptions =
+        notifiedConfigOptions && notifiedConfigOptions.length > 0
+          ? notifiedConfigOptions
+          : loadedConfigOptions.length > 0
+            ? loadedConfigOptions
+            : didLoad && resume?.configOptions
+              ? [...resume.configOptions]
+              : [];
+      const parsedModes = availableModesFromSessionSetup(setup);
+      const resumedModes = didLoad ? resume?.availableModes : undefined;
+      const availableModes =
+        parsedModes.length > 0
+          ? parsedModes
+          : resumedModes && resumedModes.length > 0
+            ? [...resumedModes]
+            : [];
+      const modesUnverified =
+        didLoad && parsedModes.length === 0 && !(resumedModes && resumedModes.length > 0);
       const live: Live = {
         threadId: input.sessionId,
         childKey,
@@ -656,7 +748,8 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         additionalFolders: extraFolders,
         modelConfigId: extractModelConfigId(configOptions),
         configOptions,
-        availableModes: availableModesFromSessionSetup(setup),
+        availableModes,
+        modesUnverified,
         muteUpdates: didLoad,
         cancelled: false,
         stale: false,
@@ -676,6 +769,8 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
           acpSessionId,
           cwd: input.cwd,
           providerAccountId: input.providerAccountId,
+          ...(availableModes.length > 0 ? { availableModes } : {}),
+          ...(configOptions.length > 0 ? { configOptions } : {}),
         });
         clearPending();
       };
@@ -738,8 +833,18 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     runtimeMode: RuntimeMode,
     planning = false,
   ): Promise<void> {
+    const expectedPlanMode = profile.planModeId ?? "plan";
     const mode = modeId(runtimeMode, planning, live.availableModes);
-    if (!live.availableModes.includes(mode) || (planning && mode !== "plan")) {
+    if (planning) {
+      if (!live.availableModes.includes(expectedPlanMode) || mode !== expectedPlanMode) {
+        throw new Error(
+          "Provider did not advertise the required safe permission mode.",
+        );
+      }
+    } else if (
+      !live.availableModes.includes(mode) &&
+      !live.modesUnverified
+    ) {
       throw new Error(
         "Provider did not advertise the required safe permission mode.",
       );
@@ -752,6 +857,16 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       },
       CONTROL_TIMEOUT_MS,
     );
+    if (live.modesUnverified) {
+      live.modesUnverified = false;
+      if (!live.availableModes.includes(mode)) {
+        live.availableModes = [...live.availableModes, mode];
+      }
+      const resume = resumeByThread.get(live.threadId);
+      if (resume && resume.acpSessionId === live.acpSessionId) {
+        resume.availableModes = [...live.availableModes];
+      }
+    }
   }
 
   async function setConfigOption(
@@ -798,6 +913,10 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     if (Array.isArray(result?.configOptions)) {
       live.configOptions = readConfigOptions(result.configOptions);
       live.modelConfigId = extractModelConfigId(live.configOptions);
+      const resume = resumeByThread.get(live.threadId);
+      if (resume && resume.acpSessionId === live.acpSessionId) {
+        resume.configOptions = [...live.configOptions];
+      }
     }
   }
 
@@ -853,13 +972,26 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
   function handleNotification(live: Live, method: string, params: unknown) {
     if (method !== "session/update") return;
     const rec = asRecord(params);
+    if (
+      typeof rec?.sessionId === "string" &&
+      rec.sessionId &&
+      rec.sessionId !== live.acpSessionId
+    ) {
+      return;
+    }
     const update = asRecord(rec?.update) ?? rec;
     if (
-      update?.sessionUpdate === "config_option_update" &&
+      (update?.sessionUpdate === "config_option_update" ||
+        update?.sessionUpdate === "config_options_update") &&
       Array.isArray(update.configOptions)
     ) {
-      live.configOptions = readConfigOptions(update.configOptions);
-      live.modelConfigId = extractModelConfigId(live.configOptions);
+      const nextOptions = readConfigOptions(update.configOptions);
+      live.configOptions = nextOptions;
+      live.modelConfigId = extractModelConfigId(nextOptions);
+      const resume = resumeByThread.get(live.threadId);
+      if (resume && resume.acpSessionId === live.acpSessionId && nextOptions.length > 0) {
+        resume.configOptions = [...nextOptions];
+      }
     }
     if (live.muteUpdates) return;
     for (const event of live.subagents.route(params, parseEvents(params))) {

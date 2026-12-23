@@ -123,7 +123,7 @@ export function GitlabSettings() {
         )}
       </Row>
       {error ? (
-        <p className="border-b border-content/5 px-4 pb-3 text-[12px] text-state-danger/90 last:border-b-0">
+        <p className="border-b border-stroke px-3 py-3 text-[12px] text-danger-fg last:border-b-0">
           {error}
         </p>
       ) : null}

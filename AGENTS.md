@@ -15,9 +15,9 @@ If the `browser_*` tools are missing from the tool list, run the same tools
 through the sidecar:
 
 ```
-/Applications/VibeGrid.app/Contents/MacOS/vibegrid-bridge status
-/Applications/VibeGrid.app/Contents/MacOS/vibegrid-bridge navigate http://localhost:3000
-/Applications/VibeGrid.app/Contents/MacOS/vibegrid-bridge snapshot
+/Users/abuzar/Desktop/VibeGrid-Desktop-OpenSource/desktop/target/debug/VibeGrid.app/Contents/MacOS/../../../vibegrid-bridge status
+/Users/abuzar/Desktop/VibeGrid-Desktop-OpenSource/desktop/target/debug/VibeGrid.app/Contents/MacOS/../../../vibegrid-bridge navigate http://localhost:3000
+/Users/abuzar/Desktop/VibeGrid-Desktop-OpenSource/desktop/target/debug/VibeGrid.app/Contents/MacOS/../../../vibegrid-bridge snapshot
 ```
 
 Snapshot before clicking: a ref from an older snapshot is rejected as
@@ -44,9 +44,9 @@ treat a window that did not change as a failed step.
 reading one.
 
 ```
-/Applications/VibeGrid.app/Contents/MacOS/vibegrid-bridge computer-windows
-/Applications/VibeGrid.app/Contents/MacOS/vibegrid-bridge computer-observe 42 900 com.example.notes
-/Applications/VibeGrid.app/Contents/MacOS/vibegrid-bridge computer-act click 42 900 com.example.notes --element 7
+/Users/abuzar/Desktop/VibeGrid-Desktop-OpenSource/desktop/target/debug/VibeGrid.app/Contents/MacOS/../../../vibegrid-bridge computer-windows
+/Users/abuzar/Desktop/VibeGrid-Desktop-OpenSource/desktop/target/debug/VibeGrid.app/Contents/MacOS/../../../vibegrid-bridge computer-observe 42 900 com.example.notes
+/Users/abuzar/Desktop/VibeGrid-Desktop-OpenSource/desktop/target/debug/VibeGrid.app/Contents/MacOS/../../../vibegrid-bridge computer-act click 42 900 com.example.notes --element 7
 ```
 
 

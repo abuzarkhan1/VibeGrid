@@ -19,6 +19,7 @@ it("applies workspace preferences immediately and persists them across launches"
     texture: true,
     contrast: 50,
     wallpaper: 55,
+    homeLandscape: 30,
     fieldDensity: 70,
   } as const;
   updateWorkspaceStyle(style);
@@ -28,6 +29,7 @@ it("applies workspace preferences immediately and persists them across launches"
   expect(root.classList.contains("workspace-texture")).toBe(true);
   expect(root.style.getPropertyValue("--wallpaper-strength")).toBe("0.55");
   expect(root.style.getPropertyValue("--secondary-ink")).toBe("85%");
+  expect(root.style.getPropertyValue("--home-landscape")).toBe("0.3");
   expect(loadWorkspaceStyle()).toEqual(style);
 });
 

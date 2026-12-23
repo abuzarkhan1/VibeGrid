@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -23,7 +24,7 @@ export interface PromptEnhanceRequest {
 }
 
 export type PromptEnhanceOutcome =
-  | { readonly kind: "enhanced"; readonly text: string }
+  | { readonly kind: "enhanced"; readonly text: string; readonly local?: boolean }
   | { readonly kind: "unchanged" }
   | { readonly kind: "cancelled" }
   | { readonly kind: "failed"; readonly message: string };
@@ -51,6 +52,14 @@ function providerFailureDetail(error: unknown): string | null {
   const message = error.message.replace(/\s+/g, " ").trim();
   if (!message || /^(?:opencode\s+)?http\s+\d+$/i.test(message)) return null;
   return message.length > 280 ? `${message.slice(0, 279).trimEnd()}…` : message;
+}
+
+function quotaExceeded(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    (error as { status?: unknown }).status === 429 ||
+    /free usage limit|rate[ _-]?limit|quota exceeded|insufficient_quota|too many requests/i.test(error.message)
+  );
 }
 
 function failureMessage(error: unknown): string {
@@ -138,6 +147,7 @@ export function usePromptEnhance(
         : promptEnhanceTextRequest({ harness });
 
     try {
+      let local = false;
       const raw = await runHarnessTextPrompt({
         harness,
         cwd: config.cwd,
@@ -146,9 +156,19 @@ export function usePromptEnhance(
         model: text.model,
         modelSettings: text.modelSettings,
         ephemeral: true,
+        noTools: true,
         prompt: buildPromptEnhancePrompt({ draft: trimmed }),
         timeoutMs: PROMPT_ENHANCE_TIMEOUT_MS,
         signal: controller.signal,
+      }).catch(async (error: unknown) => {
+        if (controller.signal.aborted || !quotaExceeded(error)) throw error;
+        // Never retry a quota refusal on a different account or paid model.
+        const rewrite = await invoke<string | null>("enhance_prompt_locally", {
+          draft: trimmed,
+        }).catch(() => null);
+        if (!rewrite?.trim()) throw error;
+        local = true;
+        return rewrite;
       });
       if (activeRef.current !== owner) return { kind: "cancelled" };
       activeRef.current = null;
@@ -156,7 +176,7 @@ export function usePromptEnhance(
       setStatus("idle");
       const enhanced = sanitizeEnhancedPrompt(raw, trimmed);
       if (enhanced === null) return { kind: "unchanged" };
-      return { kind: "enhanced", text: enhanced };
+      return { kind: "enhanced", text: enhanced, ...(local ? { local } : {}) };
     } catch (err) {
       if (activeRef.current !== owner) return { kind: "cancelled" };
       activeRef.current = null;

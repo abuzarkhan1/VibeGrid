@@ -24,8 +24,18 @@ vi.mock("../../../integrations/harness/core/availability", () => ({
     `${id} CLI not found. Install it, or restart VibeGrid if it is already installed.`,
 }));
 
+const refreshCalls = vi.hoisted(
+  () => [] as Array<{ ids: string[]; options?: { force?: boolean } }>,
+);
+
 vi.mock("../../../integrations/harness/core/registry", () => ({
-  refreshHarnessCatalogs: () => Promise.resolve(),
+  refreshHarnessCatalogs: (
+    ids: Iterable<string>,
+    options?: { force?: boolean },
+  ) => {
+    refreshCalls.push({ ids: [...ids], options });
+    return Promise.resolve();
+  },
 }));
 
 vi.mock("../../../shared/ui/Popover", () => ({
@@ -90,6 +100,10 @@ import {
   setHarnessModelsForAccount,
 } from "../model/models";
 import {
+  beginHarnessCatalogRefresh,
+  resetHarnessCatalogRefreshState,
+} from "../../../integrations/harness/core/catalogRefreshState";
+import {
   saveProviderAccount,
   selectProviderAccount,
 } from "../../providers/model/providerAccounts";
@@ -101,6 +115,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   resetHarnessModelOverlays();
+  resetHarnessCatalogRefreshState();
+  refreshCalls.length = 0;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -109,6 +125,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   resetHarnessModelOverlays();
+  resetHarnessCatalogRefreshState();
   availability.probed = false;
   availability.unavailable.clear();
   container.remove();
@@ -192,9 +209,9 @@ describe("model picker", () => {
     const modelFlyout = container.querySelector<HTMLElement>(
       '[role="dialog"][aria-label="Models"]',
     )!;
-    expect(modelFlyout.style.height).toBe("548px");
-    expect(modelFlyout.dataset.minHeight).toBe("550");
-    expect(modelFlyout.dataset.maxHeight).toBe("550");
+    expect(modelFlyout.style.height).toBe("360px");
+    expect(modelFlyout.dataset.minHeight).toBe("362");
+    expect(modelFlyout.dataset.maxHeight).toBe("362");
     expect(
       container.querySelector('[role="tablist"][aria-orientation="vertical"]'),
     ).not.toBeNull();
@@ -2666,5 +2683,118 @@ describe("per-account codex catalogs", () => {
     )!;
     act(() => favoritesTab.click());
     expect(container.querySelector("[data-provider-capabilities]")).toBeNull();
+  });
+
+  it("scrolls the bounded provider rail, supports vertical rail keys, and displays Alysis loading, refresh, and grouped models", () => {
+    const scrollIntoView = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const endRefresh = beginHarnessCatalogRefresh("alysis");
+      act(() =>
+        root.render(
+          createElement(ModelPicker, {
+            harness: "alysis",
+            model: "alysis:default",
+            values: {},
+            hideSettings: true,
+            onChange: vi.fn(),
+            onSettingsChange: vi.fn(),
+          }),
+        ),
+      );
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!
+          .click(),
+      );
+
+      const flyout = container.querySelector<HTMLElement>(
+        '[role="dialog"][aria-label="Models"]',
+      )!;
+      expect(flyout.style.height).toBe("360px");
+      expect(flyout.dataset.maxHeight).toBe("362");
+
+      const rail = container.querySelector<HTMLElement>(
+        '[role="tablist"][aria-orientation="vertical"]',
+      )!;
+      expect(rail.className).toContain("overflow-y-auto");
+      expect(rail.className).toContain("model-picker-rail");
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+
+      expect(
+        container.querySelector("[data-catalog-loading]")?.textContent,
+      ).toContain("Loading Alysis Code models");
+
+      const refreshButton = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Refresh Alysis Code models"]',
+      )!;
+      expect(refreshButton.disabled).toBe(true);
+
+      act(() => {
+        setHarnessModels("alysis", [
+          {
+            id: "alysis:auto",
+            harness: "alysis",
+            name: "Auto",
+            nativeId: "auto",
+            provider: { id: "alysis", name: "Alysis" },
+          },
+          {
+            id: "alysis:deepseek-flash",
+            harness: "alysis",
+            name: "DeepSeek V4.1 Flash",
+            nativeId: "deepseek-flash",
+            provider: { id: "alysis", name: "Alysis" },
+          },
+          {
+            id: "alysis:openai::gpt-5.4",
+            harness: "alysis",
+            name: "GPT-5.4",
+            nativeId: "openai::gpt-5.4",
+            provider: { id: "openai", name: "OpenAI" },
+          },
+        ]);
+        endRefresh();
+      });
+
+      expect(container.querySelector("[data-catalog-loading]")).toBeNull();
+      expect(
+        [...container.querySelectorAll('[role="option"]')].map(
+          (option) => option.textContent,
+        ),
+      ).toEqual(["Auto", "DeepSeek V4.1 Flash", "GPT-5.4"]);
+      expect(
+        [...container.querySelectorAll('[role="group"]')].map((group) =>
+          group.getAttribute("aria-label"),
+        ),
+      ).toEqual(["Alysis", "OpenAI"]);
+
+      refreshCalls.length = 0;
+      const enabledRefresh = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Refresh Alysis Code models"]',
+      )!;
+      expect(enabledRefresh.disabled).toBe(false);
+      act(() => enabledRefresh.click());
+      expect(refreshCalls).toContainEqual({
+        ids: ["alysis"],
+        options: { force: true },
+      });
+
+      keyDown(rail, "Home");
+      expect(
+        container
+          .querySelector('[role="tab"][aria-label="Favorites"]')
+          ?.getAttribute("aria-selected"),
+      ).toBe("true");
+      keyDown(rail, "End");
+      expect(
+        container
+          .querySelector('[role="tab"][aria-label="Alysis Code"]')
+          ?.getAttribute("aria-selected"),
+      ).toBe("true");
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 });

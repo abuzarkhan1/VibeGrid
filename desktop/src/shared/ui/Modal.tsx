@@ -1,10 +1,23 @@
 import { NativePopupHost } from "./NativePopupHost";
 import { X } from "./icons";
-import { useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { useDialogFocusScope } from "../hooks/useDialogFocusScope";
 import { LAYER } from "../lib/layers";
+import {
+  animateExitSnapshot,
+  MOTION_DURATION_MODAL_CLOSE,
+  MOTION_EASE_PANEL,
+} from "../lib/motion";
 import { SurfaceBackdrop } from "../../app/shell/SurfaceBackdrop";
 import { InDialog } from "./Popover";
 
@@ -34,6 +47,10 @@ type Props = {
   children: ReactNode;
 };
 
+type PanelProps = Props & {
+  dialogSurfaceRef?: RefObject<HTMLDivElement | null>;
+};
+
 export function ModalPanel({
   onClose,
   title,
@@ -43,8 +60,9 @@ export function ModalPanel({
   hideClose = false,
   className,
   fitViewport = false,
+  dialogSurfaceRef,
   children,
-}: Props) {
+}: PanelProps) {
   const popupHost = useContext(NativePopupHost);
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useDialogFocusScope<HTMLDivElement>({
@@ -84,17 +102,20 @@ export function ModalPanel({
       }
     >
       <div
-        ref={panelRef}
+        ref={(node) => {
+          panelRef.current = node;
+          if (dialogSurfaceRef) dialogSurfaceRef.current = node;
+        }}
         role="dialog"
         tabIndex={-1}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         onMouseDown={(event) => event.stopPropagation()}
-        className={`relative isolate flex flex-col overflow-hidden rounded-3xl border border-border shadow-float ${fitViewport ? "max-h-[calc(100dvh-32px)]" : ""} ${className ?? ""}`}
+        className={`modal-panel relative isolate flex flex-col overflow-hidden rounded-3xl border border-border shadow-float ${fitViewport ? "max-h-[calc(100dvh-32px)]" : ""} ${className ?? ""}`}
       >
         <SurfaceBackdrop className="modal-surface bg-background-base" />
-        <div className="modal-panel relative z-[1] flex min-h-0 flex-1 flex-col">
+        <div className="modal-panel-content relative z-[1] flex min-h-0 flex-1 flex-col">
           <header
             className={
               minimalHeader
@@ -126,7 +147,7 @@ export function ModalPanel({
                 type="button"
                 aria-label="Close"
                 onClick={onClose}
-                className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/6 hover:text-content"
+                className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 transition-colors hover:bg-content/6 hover:text-content"
               >
                 <X className="size-3.5" strokeWidth={1.75} />
               </button>
@@ -146,14 +167,45 @@ export function ModalPanel({
 
 export function Modal(props: Props) {
   const host = useContext(NativePopupHost);
-  if (host) return createPortal(<ModalPanel {...props} />, host);
+  const hostRef = useRef(host);
+  hostRef.current = host;
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const dialogSurfaceRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(
+    () => () => {
+      if (hostRef.current) return;
+      animateExitSnapshot(backdropRef.current, {
+        scale: 1,
+        duration: MOTION_DURATION_MODAL_CLOSE,
+        easing: MOTION_EASE_PANEL,
+        zIndex: LAYER.dialog,
+      });
+      animateExitSnapshot(dialogSurfaceRef.current, {
+        shiftY: 4,
+        scale: 0.985,
+        duration: MOTION_DURATION_MODAL_CLOSE,
+        easing: MOTION_EASE_PANEL,
+        zIndex: LAYER.dialog,
+      });
+    },
+    [],
+  );
+
+  if (host) {
+    return createPortal(
+      <ModalPanel {...props} dialogSurfaceRef={dialogSurfaceRef} />,
+      host,
+    );
+  }
   return createPortal(
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
       <div
+        ref={backdropRef}
         className="modal-backdrop dialog-scrim absolute inset-0 z-0 bg-black/40"
         onMouseDown={props.onClose}
       />
-      <ModalPanel {...props} />
+      <ModalPanel {...props} dialogSurfaceRef={dialogSurfaceRef} />
     </div>,
     document.body,
   );

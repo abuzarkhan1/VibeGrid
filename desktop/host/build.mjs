@@ -8,7 +8,7 @@ await build({
   platform: "node",
   format: "esm",
   target: "node24",
-  loader: { ".ps1": "text" },
+  loader: { ".ps1": "text", ".png": "dataurl" },
   define: { "import.meta.hot": "undefined", "__VIBEGRID_CANVAS__": "false" },
   sourcemap: true,
 });

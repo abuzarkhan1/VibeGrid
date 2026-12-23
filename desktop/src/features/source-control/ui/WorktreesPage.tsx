@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Group } from "../../settings/ui/settingsPrimitives";
 import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
 import { DeleteWorktreeDialog } from "./DeleteWorktreeDialog";
 import { SearchableProjectPicker } from "../../projects/ui/SearchableProjectPicker";
@@ -65,171 +66,184 @@ export function WorktreesPage({
   const [deleting, setDeleting] = useState<Worktree>();
   const [refreshingAfterFailure, setRefreshingAfterFailure] = useState(false);
   return (
-    <div
-      data-setting-id="project-worktrees"
-      id="setting-project-worktrees"
-      className="flex flex-col gap-4"
-    >
-      <div className="flex flex-wrap items-center gap-1">
-        <SearchableProjectPicker
-          cwd={project || "~"}
-          recents={projects}
-          className="w-fit max-w-full shrink-0"
-          buttonClassName="h-7.5 max-w-full gap-2 bg-content/5 px-2.5 text-[13px] hover:bg-content/12 active:scale-[0.98]"
-          onSelectProject={(path) => {
-            setProject(path);
-            setError(undefined);
-            setDeleting(undefined);
-          }}
-        />
-        <button
-          type="button"
-          disabled={!data}
-          onClick={() => setCreating(true)}
-          className="flex h-7.5 items-center gap-1.5 rounded-md px-2 text-[11px] hover:bg-content/12 disabled:opacity-40 active:scale-[0.97]"
-        >
-          <Plus className="size-3" />
-          Create worktree
-        </button>
-      </div>
-      <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 flex-1 text-[12px] text-content-muted">
-          Deleting a worktree discards uncommitted changes. Sessions, branches,
-          and commits are kept by default.
-        </p>
-        <button
-          type="button"
-          title={
-            loadError
-              ? `Refresh failed: ${loadError}. Click to retry.`
-              : "Refresh worktrees"
-          }
-          aria-label="Refresh worktrees"
-          disabled={!project}
-          onClick={refresh}
-          className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-content/8 px-2 text-[11px] hover:bg-content/12 disabled:opacity-40 active:scale-[0.97] ${loadError ? "text-state-danger" : "text-content/65"}`}
-        >
-          <RefreshCw className="size-3.5" />
-          <span>Refresh</span>
-        </button>
-      </div>
-      {error && (
-        <p role="alert" className="break-words text-[12px] text-state-danger">
-          {error}
-        </p>
-      )}
-      {!project ? (
-        <p className="text-[12px] text-content-muted">
-          Add a project to manage its worktrees.
-        </p>
-      ) : !data && loadError ? (
-        <p role="alert" className="break-words text-[12px] text-state-danger">
-          {loadError}
-        </p>
-      ) : !data ? (
-        <p className="flex items-center gap-2 text-[12px] text-content-muted">
-          <Loader className="size-4 animate-spin" />
-          Loading worktrees…
-        </p>
-      ) : !worktrees.length ? (
-        <div className="flex flex-col items-center gap-2 rounded-xl border border-stroke px-4 py-8 text-center">
-          <FolderTree className="size-5 text-content/35" />
-          <p className="text-[13px] font-medium">No additional worktrees</p>
-          <p className="text-[12px] text-content-muted">
-            Work on another branch in a separate folder.
+    <>
+      <Group
+        id="project-worktrees"
+        title="Project worktrees"
+        description="Manage parallel Git worktrees for the selected project."
+        action={
+          <SearchableProjectPicker
+            cwd={project || "~"}
+            recents={projects}
+            className="w-fit max-w-full shrink-0"
+            buttonClassName="h-7.5 max-w-full gap-2 rounded-lg border border-stroke bg-content/[0.04] px-2.5 text-[12px] hover:bg-content/10 active:scale-[0.98]"
+            onSelectProject={(path) => {
+              setProject(path);
+              setError(undefined);
+              setDeleting(undefined);
+            }}
+          />
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stroke px-3 py-3">
+          <p className="min-w-0 flex-[1_1_14rem] text-[12px] leading-relaxed text-content-muted">
+            Deleting a worktree discards uncommitted changes. Sessions, branches,
+            and commits are kept by default.
           </p>
+          <button
+            type="button"
+            disabled={!data}
+            onClick={() => setCreating(true)}
+            className="flex h-7.5 shrink-0 items-center gap-1.5 rounded-lg border border-stroke px-2.5 text-[12px] font-medium text-content hover:bg-content/[.06] disabled:opacity-40 active:scale-[0.98]"
+          >
+            <Plus className="size-3.5" strokeWidth={1.75} />
+            Create worktree
+          </button>
+          <button
+            type="button"
+            title={
+              loadError
+                ? `Refresh failed: ${loadError}. Click to retry.`
+                : "Refresh worktrees"
+            }
+            aria-label="Refresh worktrees"
+            disabled={!project}
+            onClick={refresh}
+            className={`flex h-7.5 shrink-0 items-center gap-1.5 rounded-lg border border-stroke bg-content/8 px-2.5 text-[12px] font-medium hover:bg-content/12 disabled:opacity-40 active:scale-[0.98] ${loadError ? "text-state-danger" : "text-content"}`}
+          >
+            <RefreshCw className="size-3.5" strokeWidth={1.75} />
+            <span>Refresh</span>
+          </button>
         </div>
-      ) : (
-        <div className="divide-y divide-stroke overflow-hidden rounded-xl border border-stroke">
-          {worktrees.map((tree) => {
-            const count = worktreeSessionIds(tree, liveSessions).length;
-            const blocked = tree.locked
-              ? "Unlock this worktree in Git first"
-              : !tree.branch
-                ? "Create a branch before deleting this detached worktree"
-                : undefined;
-            return (
-              <div key={tree.path} className="flex items-start gap-3 p-4">
-                <FolderTree className="mt-0.5 size-4 shrink-0 text-content/45" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-medium">
-                      {projectName(tree.path)}
-                    </span>
-                    {pathKey(tree.path) === pathKey(project) && (
-                      <span className="text-[10px] text-content-muted">
-                        Selected project folder
+        {error && (
+          <p
+            role="alert"
+            className="break-words border-b border-stroke px-3 py-3 text-[12px] text-state-danger"
+          >
+            {error}
+          </p>
+        )}
+        {!project ? (
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
+            Add a project to manage its worktrees.
+          </p>
+        ) : !data && loadError ? (
+          <p
+            role="alert"
+            className="break-words px-3 py-3.5 text-[12px] text-state-danger"
+          >
+            {loadError}
+          </p>
+        ) : !data ? (
+          <p className="flex items-center gap-2 px-3 py-3.5 text-[12px] text-content-muted">
+            <Loader className="size-4 animate-spin" />
+            Loading worktrees…
+          </p>
+        ) : !worktrees.length ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+            <FolderTree className="size-5 text-content-muted" />
+            <p className="text-[13px] font-medium text-content">
+              No additional worktrees
+            </p>
+            <p className="text-[12px] text-content-muted">
+              Work on another branch in a separate folder.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-stroke">
+            {worktrees.map((tree) => {
+              const count = worktreeSessionIds(tree, liveSessions).length;
+              const blocked = tree.locked
+                ? "Unlock this worktree in Git first"
+                : !tree.branch
+                  ? "Create a branch before deleting this detached worktree"
+                  : undefined;
+              return (
+                <div
+                  key={tree.path}
+                  className="settings-row flex items-start gap-3 px-3 py-3.5 transition-colors"
+                >
+                  <FolderTree className="mt-0.5 size-4 shrink-0 text-content-muted" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13px] font-medium text-content">
+                        {projectName(tree.path)}
                       </span>
-                    )}
-                  </div>
-                  <p className="mt-1 break-all text-[11px] text-content-muted">
-                    {prettyCwd(tree.path)}
-                  </p>
-                  <p className="mt-2 flex items-center gap-1.5 text-[11px] text-content/55">
-                    <GitBranch className="size-3 shrink-0" />
-                    <span className="min-w-0 break-all">
-                      {tree.branch
-                        ? `Current branch: ${tree.branch}`
-                        : `Detached at ${tree.head.slice(0, 7)}`}
-                    </span>
-                  </p>
-                  <p className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-content-muted">
-                    <span>
-                      {count} session{count === 1 ? "" : "s"} in this worktree
-                    </span>
-                    <span className={tree.dirty ? "text-state-modified" : ""}>
-                      {tree.missing
-                        ? "Missing folder"
-                        : tree.dirty == null
-                          ? "Status unavailable"
-                          : tree.dirty
-                            ? "Uncommitted changes"
-                            : "Clean"}
-                    </span>
-                    {!!tree.unpushed && (
+                      {pathKey(tree.path) === pathKey(project) && (
+                        <span className="text-[10px] text-content-muted">
+                          Selected project folder
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 break-all text-[11px] text-content-muted">
+                      {prettyCwd(tree.path)}
+                    </p>
+                    <p className="mt-2 flex items-center gap-1.5 text-[11px] text-content-muted">
+                      <GitBranch className="size-3 shrink-0" />
+                      <span className="min-w-0 break-all">
+                        {tree.branch
+                          ? `Current branch: ${tree.branch}`
+                          : `Detached at ${tree.head.slice(0, 7)}`}
+                      </span>
+                    </p>
+                    <p className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-content-muted">
                       <span>
-                        {tree.unpushed} unpublished commit
-                        {tree.unpushed === 1 ? "" : "s"}
+                        {count} session{count === 1 ? "" : "s"} in this worktree
                       </span>
-                    )}
-                    {tree.locked && <span>Locked</span>}
-                  </p>
+                      <span className={tree.dirty ? "text-state-modified" : ""}>
+                        {tree.missing
+                          ? "Missing folder"
+                          : tree.dirty == null
+                            ? "Status unavailable"
+                            : tree.dirty
+                              ? "Uncommitted changes"
+                              : "Clean"}
+                      </span>
+                      {!!tree.unpushed && (
+                        <span>
+                          {tree.unpushed} unpublished commit
+                          {tree.unpushed === 1 ? "" : "s"}
+                        </span>
+                      )}
+                      {tree.locked && <span>Locked</span>}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={tree.missing}
+                    aria-label={`Reveal ${tree.branch ?? "worktree"}`}
+                    title="Reveal folder"
+                    onClick={() =>
+                      void revealPath(tree.path).catch((e) => setError(String(e)))
+                    }
+                    className="rounded-md p-1.5 text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-30"
+                  >
+                    <FolderOpen className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!blocked || refreshingAfterFailure || !!loadError}
+                    aria-label={`Delete ${tree.branch ?? "worktree"}`}
+                    title={blocked ?? "Delete worktree"}
+                    onClick={() => {
+                      setError(undefined);
+                      setDeleting(tree);
+                    }}
+                    className="rounded-md p-1.5 text-content-muted hover:bg-state-danger/10 hover:text-state-danger disabled:opacity-25"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={tree.missing}
-                  aria-label={`Reveal ${tree.branch ?? "worktree"}`}
-                  title="Reveal folder"
-                  onClick={() =>
-                    void revealPath(tree.path).catch((e) => setError(String(e)))
-                  }
-                  className="rounded-md p-1.5 text-content/40 hover:bg-content/8 hover:text-content disabled:opacity-30"
-                >
-                  <FolderOpen className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  disabled={!!blocked || refreshingAfterFailure || !!loadError}
-                  aria-label={`Delete ${tree.branch ?? "worktree"}`}
-                  title={blocked ?? "Delete worktree"}
-                  onClick={() => {
-                    setError(undefined);
-                    setDeleting(tree);
-                  }}
-                  className="rounded-md p-1.5 text-content/40 hover:bg-state-danger/10 hover:text-state-danger disabled:opacity-25"
-                >
-                  <Trash2 className="size-4" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {data && (
-        <p className="break-all text-[11px] text-content-muted">
-          New worktrees are created in {prettyCwd(data.defaultRoot)}.
-        </p>
-      )}
+              );
+            })}
+          </div>
+        )}
+        {data && (
+          <p className="break-all border-t border-stroke px-3 py-3 text-[11px] text-content-muted">
+            New worktrees are created in {prettyCwd(data.defaultRoot)}.
+          </p>
+        )}
+      </Group>
       {creating && (
         <CreateWorktreeDialog
           cwd={project}
@@ -291,6 +305,6 @@ export function WorktreesPage({
           }}
         />
       )}
-    </div>
+    </>
   );
 }

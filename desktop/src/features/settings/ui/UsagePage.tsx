@@ -21,8 +21,8 @@ import {
   useShowRemainingUsage,
   useUsagePopoverResetCredits,
 } from "../model/displayPrefs";
+import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import {
-  OUTLINE_XS_BUTTON_CLASS_NAME,
   ProviderUsageCard,
   hasUsageData,
   type ProviderUsageCardData,
@@ -145,38 +145,33 @@ export function UsagePage() {
         </Row>
       </Group>
 
-      <section className="pt-8">
-        <div className="flex items-center justify-between gap-2 pb-2.5">
-          <h2 className="text-[13px] font-semibold text-content">
-            Provider usage
-          </h2>
-          <button
-            type="button"
-            className={OUTLINE_XS_BUTTON_CLASS_NAME}
+      <Group
+        layout="cards"
+        title="Provider usage"
+        description="Usage is fetched directly from providers using local credentials."
+        action={
+          <SecondaryButton
             disabled={refreshing}
             onClick={() => void refresh()}
           >
-            <RotateCcw className={refreshing ? "animate-spin" : ""} />
+            <RotateCcw
+              className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
+              strokeWidth={1.75}
+            />
             Refresh
-          </button>
-        </div>
-        <div className="flex flex-col gap-3">
-          {initialLoading ? (
-            <div className="overflow-hidden rounded-xl border border-content/7 bg-content/3">
-              <div className="px-4 py-3.5 text-ui leading-snug text-content-muted">
-                Loading provider usage…
-              </div>
-            </div>
-          ) : (
-            cards.map((card) => (
-              <ProviderUsageCard key={card.key} data={card.data} now={now} />
-            ))
-          )}
-          <p className="px-2 text-ui-sm leading-relaxed text-content-muted">
-            Usage is fetched directly from providers using local credentials.
-          </p>
-        </div>
-      </section>
+          </SecondaryButton>
+        }
+      >
+        {initialLoading ? (
+          <div className="settings-surface rounded-xl border border-stroke px-3 py-3.5 text-ui leading-snug text-content-muted">
+            Loading provider usage…
+          </div>
+        ) : (
+          cards.map((card) => (
+            <ProviderUsageCard key={card.key} data={card.data} now={now} />
+          ))
+        )}
+      </Group>
     </>
   );
 }

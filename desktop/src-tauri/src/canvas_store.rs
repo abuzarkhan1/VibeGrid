@@ -96,6 +96,12 @@ pub fn ensure_canvas_tables(conn: &Connection) -> rusqlite::Result<()> {
            created_at INTEGER NOT NULL,
            updated_at INTEGER NOT NULL
          );
+         CREATE TABLE IF NOT EXISTS canvas_studio_records (
+           work_id TEXT NOT NULL REFERENCES canvas_works(id) ON DELETE CASCADE,
+           record_key TEXT PRIMARY KEY,
+           payload TEXT NOT NULL
+         );
+         CREATE INDEX IF NOT EXISTS canvas_studio_work ON canvas_studio_records(work_id);
          CREATE INDEX IF NOT EXISTS canvas_works_folder ON canvas_works(folder_id);
          CREATE INDEX IF NOT EXISTS canvas_works_updated ON canvas_works(updated_at);
 
@@ -885,6 +891,43 @@ pub fn update_entry(
     })
 }
 
+pub(crate) fn studio_record(
+    conn: &Connection,
+    key: String,
+    value: Option<String>,
+) -> Result<Option<String>, String> {
+    let (kind, scope) = key.split_once(':').ok_or("Missing record type")?;
+    if !matches!(kind, "versions" | "history" | "studio") {
+        return Err("Unknown canvas record".into());
+    }
+    let (work, _) = scope.split_once('/').ok_or("Missing page")?;
+
+    if let Some(data) = value {
+        if data.len() > 64 * 1024 * 1024 {
+            return Err("Canvas history is too large".into());
+        }
+        let changed = conn
+            .execute(
+                "INSERT INTO canvas_studio_records(work_id,record_key,payload)
+                 SELECT id,?2,?3 FROM canvas_works WHERE id=?1
+                 ON CONFLICT(record_key) DO UPDATE SET payload=excluded.payload",
+                params![work, key, data],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("Canvas no longer exists".into());
+        }
+        return Ok(None);
+    }
+    conn.query_row(
+        "SELECT payload FROM canvas_studio_records WHERE record_key=?1",
+        [&key],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
 pub fn delete_entry(conn: &Connection, id: &str) -> Result<bool, CanvasStoreError> {
     transact(conn, |tx| {
         let Some(row) = load_entry(tx, id)? else {
@@ -903,6 +946,10 @@ pub fn delete_entry(conn: &Connection, id: &str) -> Result<bool, CanvasStoreErro
             }
         } else {
             tx.execute("DELETE FROM canvas_assets WHERE work_id = ?1", params![id])?;
+            tx.execute(
+                "DELETE FROM canvas_studio_records WHERE work_id = ?1",
+                params![id],
+            )?;
             delete_frame_shots_for_work(tx, id)?;
         }
         tx.execute("DELETE FROM canvas_works WHERE id = ?1", params![id])?;
@@ -2284,6 +2331,25 @@ mod tests {
             locked: None,
         });
         work
+    }
+
+    #[test]
+    fn studio_records_survive_reopen_and_follow_work_deletion() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        let key = "studio:work-1/page-1";
+        assert!(studio_record(&conn, key.into(), Some("{}".into())).is_err());
+        create_work(&conn, sample_work("work-1")).unwrap();
+        for value in ["{}", "{\"map\":true}"] {
+            studio_record(&conn, key.into(), Some(value.into())).unwrap();
+            ensure_canvas_tables(&conn).unwrap();
+            assert_eq!(
+                studio_record(&conn, key.into(), None).unwrap().as_deref(),
+                Some(value)
+            );
+        }
+        delete_entry(&conn, "work-1").unwrap();
+        assert!(studio_record(&conn, key.into(), None).unwrap().is_none());
     }
 
     #[test]

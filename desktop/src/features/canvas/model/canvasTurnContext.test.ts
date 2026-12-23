@@ -159,3 +159,76 @@ describe("buildCanvasTurnContext", () => {
     expect(canvasSelectionForThread("thread-1")).toBeUndefined();
   });
 });
+
+it("grounds an explicit mention in its routes, style and missing states ahead of a stale selection", async () => {
+  const shop = work();
+  const page = shop.pages[0];
+  page.frames = [
+    "Cart",
+    "Checkout summary",
+    "Receipt",
+    "Checkout summary · Declined",
+  ].map((title, i) => ({
+    id: String(i),
+    title,
+    width: 390,
+    height: 800,
+    x: 0,
+    y: 0,
+    revision: 2,
+    layers: {
+      roots: ["button"],
+      nodes: [
+        {
+          id: "button",
+          type: "element",
+          tag: "button",
+          attributes: {
+            "data-name": [
+              "Pay → Checkout summary",
+              "Submit → Receipt",
+              "Back",
+              "Retry",
+            ][i],
+            style: "color:#123456;gap:8px",
+          },
+        },
+      ],
+    },
+  }));
+  api.canvasList.mockResolvedValue({ works: [{ id: shop.id }] });
+  api.canvasGet.mockResolvedValue({ work: shop });
+  const context = await buildCanvasTurnContext(
+    "thread-1",
+    '@canvas:"Checkout summary" redesign',
+  );
+  expect(context).toContain('"source":"Cart"');
+  expect(context).toContain('"destination":"Receipt"');
+  expect(context).toContain("#123456");
+  expect(context).toContain("Processing");
+  expect(context).not.toContain('"Declined"');
+  expect(context).toContain("editable alternative");
+});
+
+it("directs the agent to inspect project dependencies for a file in a new chat", async () => {
+  api.canvasList.mockResolvedValue({ works: [] });
+  const context = await buildCanvasTurnContext(
+    "thread-1",
+    "@canvas:src/pages/Account%20Details.tsx redesign",
+  );
+  expect(context).toContain("src/pages/Account Details.tsx");
+  expect(context).toContain("route definitions");
+  expect(context).toContain("Never modify project files");
+});
+
+it("extracts project route and styling signals without sending file contents", async () => {
+  const { sourceSignals } = await import("./canvasSource");
+  const hints = sourceSignals(
+    `import Panel from './Panel'; const text='private'; return <Panel disabled={isLoading} className="bg-primary"><Link to="/receipt">Continue</Link></Panel>`,
+  );
+  expect(hints.destinations).toEqual(["/receipt"]);
+  expect(hints.imports).toEqual(["./Panel"]);
+  expect(hints.colors).toContain("bg-primary");
+  expect(hints.states).toContain("isLoading");
+  expect(JSON.stringify(hints)).not.toContain("private");
+});

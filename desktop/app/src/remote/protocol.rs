@@ -20,6 +20,7 @@ pub fn supported_providers() -> &'static [&'static str] {
         "kimi",
         "commandcode",
         "minimax",
+        "alysis",
     ]
 }
 
@@ -323,5 +324,6 @@ mod provider_tests {
         assert!(supported_providers().contains(&"kimi"));
         assert!(supported_providers().contains(&"commandcode"));
         assert!(supported_providers().contains(&"minimax"));
+        assert!(supported_providers().contains(&"alysis"));
     }
 }

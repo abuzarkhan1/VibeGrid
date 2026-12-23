@@ -465,3 +465,57 @@ test("Dark ASCII keeps drifting slowly when a blur never gets its focus back", a
     .poll(async () => (await inkPixels(canvas)).count, { timeout: 3_000 })
     .toBeGreaterThan(0);
 });
+
+test("ASCII reveal and ripples leave the heading and composer clear", async ({
+  page,
+}) => {
+  await openLanding(page, false, true);
+  const frames = await page.evaluate(async () => {
+    const path = "/src/features/sessions/model/asciiShader.ts";
+    const { AsciiShaderRenderer } = await import(path);
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 480;
+    const renderer = AsciiShaderRenderer.create(canvas);
+    if (!renderer) throw new Error("Expected a WebGL2 renderer");
+    renderer.resize(640, 480, 1, 640, 480, {
+      centerX: 320,
+      centerY: 260,
+      radiusX: 160,
+      radiusY: 120,
+      footerHeight: 100,
+    });
+    const gl = canvas.getContext("webgl2")!;
+    const pixels = new Uint8Array(640 * 480 * 4);
+    const results = [0.5, 1].map((reveal) => {
+      renderer.draw({
+        time: 2,
+        reveal,
+        density: 1,
+        faint: [0.2, 0.2, 0.2],
+        bright: [0.7, 0.7, 0.7],
+        accent: [0.8, 0.4, 0.3],
+        highlight: [0.9, 0.75, 0.65],
+        ripples: [{ x: 320, y: 220, ageMs: 90, phaseA: 0, phaseB: 0 }],
+      });
+      gl.readPixels(0, 0, 640, 480, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      let visible = 0;
+      let obscured = 0;
+      for (let i = 0; i < pixels.length / 4; i++) {
+        if (!pixels[i * 4 + 3]) continue;
+        const x = i % 640;
+        const y = Math.floor(i / 640);
+        if (y < 100 || (Math.abs(x - 320) < 64 && Math.abs(y - 260) < 40))
+          obscured++;
+        else visible++;
+      }
+      return { visible, obscured };
+    });
+    renderer.dispose();
+    return results;
+  });
+  for (const frame of frames) {
+    expect(frame.visible).toBeGreaterThan(0);
+    expect(frame.obscured).toBe(0);
+  }
+});

@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { Monitor, SmartPhone, Sparkles, Square } from "../../../../shared/ui/icons";
 import type { CanvasSelection } from "../../model/canvasSelection";
 import type { CanvasCamera } from "../../model/canvasCamera";
 import {
@@ -18,6 +19,7 @@ import { CanvasAgentOutlines } from "./CanvasAgentActivity";
 import type { CanvasRenderer } from "./canvasRenderer";
 import { CanvasFrameView } from "./CanvasFrameView";
 import { CanvasOverlay, type OverlayLayerRect, type OverlaySpacingHandle } from "./CanvasOverlay";
+import { CANVAS_FRAME_PRESETS, type CanvasFramePreset } from "./canvasFramePresets";
 import type { CanvasTextEditState } from "./canvasTextEdit";
 import type { CanvasGestureHandlers } from "./useCanvasGestures";
 
@@ -54,6 +56,9 @@ interface CanvasViewportProps {
   onTextToggleFormat(format: RichTextFormatKey): void;
   onTextCommit(): void;
   onTextCancel(): void;
+  onCreatePresetFrame?(preset: Pick<CanvasFramePreset, "label" | "width" | "height">): void;
+  onOpenChat?(): void;
+  wires?: ReactNode;
   pins?: ReactNode;
   agentRevealsRef?: RefObject<HTMLDivElement | null>;
 }
@@ -130,7 +135,10 @@ export function CanvasViewport({
   onTextToggleFormat,
   onTextCommit,
   onTextCancel,
+  onCreatePresetFrame,
+  onOpenChat,
   pins,
+  wires,
   agentRevealsRef,
 }: CanvasViewportProps) {
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -171,7 +179,7 @@ export function CanvasViewport({
       aria-label="Canvas viewport"
       className="relative min-h-0 min-w-0 flex-1 touch-none select-none overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--canvas-accent)]"
       style={{
-        backgroundColor: page.color ?? "var(--canvas-backdrop)",
+        backgroundColor: "transparent",
         cursor: toolCursor(tool),
       }}
       onPointerDownCapture={(event) => {
@@ -200,6 +208,7 @@ export function CanvasViewport({
           <CanvasFrameView
             key={frame.id}
             frame={frame}
+            pageId={page.id}
             workId={workId}
             selected={
               selection.frameIds.includes(frame.id) ||
@@ -226,6 +235,7 @@ export function CanvasViewport({
           onRenameFrame={onRenameFrame}
         />
         <CanvasAgentOutlines workId={workId} pageId={page.id} frames={frames} />
+        {wires}
         {pins}
         <div
           ref={agentRevealsRef}
@@ -240,12 +250,49 @@ export function CanvasViewport({
         className="pointer-events-none absolute inset-0 overflow-hidden"
       />
 
-      {showEmptyHint && !readOnly && frames.length === 0 && !editing ? (
+      {showEmptyHint && tool === "select" && !readOnly && frames.length === 0 && !editing ? (
         <div
           data-canvas-empty-hint
-          className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-[12px] text-content-muted"
+          className="pointer-events-none absolute inset-x-3 top-14 bottom-28 flex items-center justify-center @min-[510px]/stage:bottom-16"
         >
-          Press F to draw a frame, or ask the agent in the chat
+          <div
+            onPointerDown={(event) => event.stopPropagation()}
+            className="pointer-events-auto flex max-h-full w-full max-w-[340px] flex-col gap-2 overflow-auto rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] p-2 shadow-[var(--canvas-chrome-shadow)]"
+          >
+            {onCreatePresetFrame && (
+              <div className="grid grid-cols-3 gap-1">
+                {CANVAS_FRAME_PRESETS.map((preset) => {
+                  const Icon = preset.id === "desktop" ? Monitor
+                    : preset.id === "mobile" ? SmartPhone : preset.id === "card" ? Square : null;
+                  if (!Icon) return null;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-canvas-empty-preset={preset.id}
+                      title={`${preset.width} × ${preset.height}`}
+                      onClick={() => onCreatePresetFrame(preset)}
+                      className="flex flex-col items-center gap-2 rounded-xl bg-content/5 py-4 text-xs font-medium transition-colors hover:bg-content/10 focus-visible:outline-[var(--canvas-accent)]"
+                    >
+                      <Icon className="size-5" strokeWidth={1.6} />
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {onOpenChat && (
+              <button
+                type="button"
+                data-canvas-empty-chat
+                onClick={onOpenChat}
+                className="flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl bg-accent text-xs font-medium text-accent-foreground transition-opacity hover:opacity-90"
+              >
+                <Sparkles className="size-4" strokeWidth={1.75} />
+                Ask agent
+              </button>
+            )}
+          </div>
         </div>
       ) : null}
 
@@ -255,10 +302,10 @@ export function CanvasViewport({
             data-canvas-text-toolbar
             role="toolbar"
             aria-label="Text formatting"
-            className="absolute z-20 flex items-center gap-0.5 rounded-lg border border-stroke bg-surface p-1 shadow-raised"
+            className="absolute z-20 flex items-center gap-0.5 rounded-xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] p-1 shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
             style={{
               left: Math.max(4, editing.rect.x),
-              top: Math.max(4, editing.rect.y - 38),
+              top: Math.max(4, editing.rect.y - 40),
             }}
           >
             {FORMAT_BUTTONS.map((entry) => {
@@ -336,7 +383,7 @@ export function CanvasViewport({
                 onTextCommit();
               }
             }}
-            className="absolute z-10 resize-none overflow-hidden rounded-[2px] border border-[color:var(--canvas-accent)] bg-content p-0 text-content shadow-raised outline-none"
+            className="absolute z-10 resize-none overflow-hidden rounded-[3px] border border-[color:var(--canvas-accent)] bg-surface p-0 text-content shadow-raised outline-none"
             style={{
               left: editing.rect.x,
               top: editing.rect.y,

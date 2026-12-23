@@ -1,4 +1,4 @@
-import { StickyNote } from "../../../shared/ui/icons";
+import { Palette, StickyNote } from "../../../shared/ui/icons";
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import type { RankedFile } from "../../files/model/fileIndex";
 import { isNoteMentionPath } from "../../notes";
@@ -107,7 +107,9 @@ export function FileMentionPicker({
                 }`}
               >
                 <span className="shrink-0">
-                  {isNoteMentionPath(file.path) ? (
+                  {file.path.startsWith("canvas:") ? (
+                    <Palette className="size-3.5 text-accent" />
+                  ) : isNoteMentionPath(file.path) ? (
                     <StickyNote className="size-3.5" strokeWidth={1.75} />
                   ) : (
                     <FileTypeIcon

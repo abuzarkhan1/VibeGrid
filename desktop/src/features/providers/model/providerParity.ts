@@ -113,6 +113,15 @@ export const PROVIDER_PARITY = {
     accounts: true,
     accountProfiles: true,
   },
+  // EXTERNAL(Alysis Code): `alysis acp` has no mid-turn steer method and no verified
+  // profile-directory override, so steering and isolated accounts are off.
+  alysis: {
+    forkMode: "seeded",
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
 } as const satisfies Record<HarnessId, ProviderParity>;
 
 function parityFor(provider: string): ProviderParity | undefined {

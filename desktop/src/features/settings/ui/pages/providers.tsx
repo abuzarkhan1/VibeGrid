@@ -223,7 +223,7 @@ export function ProvidersPage({
     <>
       <p
         data-accounts-moved
-        className="mb-4 rounded-xl border border-stroke/60 bg-content/[.03] px-4 py-3 text-[12px] leading-relaxed text-content-muted"
+        className="settings-surface mt-6 rounded-xl border border-stroke px-4 py-3 text-[12px] leading-relaxed text-content-muted"
       >
         Provider accounts — signing in, labels and command aliases — live on
         their own Accounts page.

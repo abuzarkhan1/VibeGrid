@@ -45,6 +45,11 @@ struct LiveTurn {
 
 #[derive(Default)]
 pub struct CanvasBridgeHost {
+    previews: Mutex<HashMap<String, (std::time::Instant, String)>>,
+    review: Mutex<HashSet<String>>,
+    decisions: Mutex<HashMap<String, std::sync::mpsc::Sender<ReviewDecision>>>,
+    paused: Mutex<HashSet<String>>,
+    resumed: std::sync::Condvar,
     turns: Mutex<HashMap<String, LiveTurn>>,
 }
 
@@ -65,6 +70,171 @@ pub fn canvas_set_qa_strict(settings: State<'_, CanvasQaSettings>, enabled: bool
         .strict
         .store(enabled, std::sync::atomic::Ordering::SeqCst);
     enabled
+}
+
+// Use the existing sandboxed artifact protocol. A srcdoc iframe would
+// inherit the desktop application's restriction on inline scripts.
+#[tauri::command]
+pub fn canvas_run_app(host: State<'_, CanvasBridgeHost>, html: String) -> Result<String, String> {
+    if html.len() > 32 * 1024 * 1024 {
+        return Err("Web app exceeds the 32 MB preview limit".into());
+    }
+    let mut entries = host.previews.lock().map_err(|_| "Preview unavailable")?;
+    entries.retain(|_, (created, _)| created.elapsed() < Duration::from_secs(30));
+    if entries.len() >= 4 {
+        return Err("Too many pending previews. Try again shortly.".into());
+    }
+    let id = fresh_id("canvaspreview");
+    entries.insert(id.clone(), (std::time::Instant::now(), html));
+    Ok(id)
+}
+
+impl CanvasBridgeHost {
+    pub fn take_preview(&self, id: &str) -> Option<String> {
+        let (created, html) = self.previews.lock().ok()?.remove(id)?;
+        (created.elapsed() < Duration::from_secs(30)).then_some(html)
+    }
+}
+
+#[tauri::command]
+pub fn canvas_review_mode(
+    host: State<'_, CanvasBridgeHost>,
+    key: String,
+    enabled: Option<bool>,
+) -> Result<bool, String> {
+    let mut active = host.review.lock().map_err(|_| "Review unavailable")?;
+    if let Some(value) = enabled {
+        if value {
+            active.insert(key.clone());
+        } else {
+            active.remove(&key);
+        }
+    }
+    Ok(active.contains(&key))
+}
+
+struct ReviewDecision {
+    accept: bool,
+    selected: Option<Vec<usize>>,
+}
+
+fn approved_edits(
+    operations: &[DesignLayerEdit],
+    selected: &[usize],
+) -> Result<Vec<DesignLayerEdit>, String> {
+    if selected.is_empty() || selected.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err("Choose at least one edit, in original order".into());
+    }
+    selected
+        .iter()
+        .map(|&index| {
+            operations
+                .get(index)
+                .cloned()
+                .ok_or_else(|| "Invalid review selection".to_string())
+        })
+        .collect()
+}
+
+// Drafts and review previews use exactly the same validation as the final write.
+// This command has no store handle and cannot commit partial input.
+#[tauri::command(async)]
+pub fn canvas_preview_edits(
+    mut frame: vibegrid_app::canvas::model::DesignFrame,
+    operations: Vec<DesignLayerEdit>,
+) -> Result<vibegrid_app::canvas::model::DesignFrame, String> {
+    let edit = CanvasEditLayersInput {
+        work_id: "preview".into(),
+        page_id: "preview".into(),
+        frame_id: frame.id.clone(),
+        expected_revision: Some(frame.revision),
+        mutation_id: fresh_id("preview"),
+        operations,
+    };
+    vibegrid_app::canvas::edit::apply_layer_edits(&mut frame, &edit)?;
+    Ok(frame)
+}
+
+#[tauri::command]
+pub fn canvas_decide(
+    host: State<'_, CanvasBridgeHost>,
+    id: String,
+    accept: bool,
+    selected: Option<Vec<usize>>,
+) -> Result<(), String> {
+    let send = host
+        .decisions
+        .lock()
+        .map_err(|_| "Review unavailable")?
+        .remove(&id)
+        .ok_or("Review expired")?;
+    send.send(ReviewDecision { accept, selected })
+        .map_err(|_| "Review expired".into())
+}
+
+#[tauri::command(async)]
+pub fn canvas_studio_record(
+    store: State<'_, SessionStore>,
+    key: String,
+    value: Option<String>,
+) -> Result<Option<String>, String> {
+    let conn = store.lock_conn().map_err(|e| e.to_string())?;
+    canvas_store::studio_record(&conn, key, value)
+}
+
+#[tauri::command(async)]
+pub fn canvas_preview_markup(html: String, css: Option<String>) -> Result<Value, String> {
+    let result = vibegrid_app::canvas::html::import_html(&html, css.as_deref())?;
+    Ok(json!({"layers":result.layers,"dropped":result.dropped}))
+}
+
+#[tauri::command]
+pub fn canvas_review_frame(frame: qa::QaFrame) -> Vec<qa::QaIssue> {
+    qa::analyze(&frame)
+}
+
+#[tauri::command]
+pub fn canvas_pause_writes(
+    host: State<'_, CanvasBridgeHost>,
+    work_id: String,
+    paused: Option<bool>,
+) -> Result<bool, String> {
+    let mut pending = host.paused.lock().map_err(|_| "Canvas pause unavailable")?;
+    match paused {
+        Some(true) => {
+            pending.insert(work_id.clone());
+        }
+        Some(false) => {
+            pending.remove(&work_id);
+            host.resumed.notify_all();
+        }
+        None => {}
+    }
+    Ok(pending.contains(&work_id))
+}
+
+impl CanvasBridgeHost {
+    // Never wait while holding a database transaction. Return an explicit
+    // retryable result before the bridge's 120 second invocation deadline.
+    fn wait_for_resume(&self, work: &str, session: &str) -> Result<(), String> {
+        let pending = self.paused.lock().map_err(|_| "Canvas pause unavailable")?;
+        if !pending.contains(work) {
+            return Ok(());
+        }
+        let (pending, _) = self
+            .resumed
+            .wait_timeout_while(pending, Duration::from_secs(35), |paused| {
+                paused.contains(work) && self.is_active(session)
+            })
+            .map_err(|_| "Canvas pause unavailable")?;
+        if !self.is_active(session) {
+            return Err("Canvas session ended".into());
+        }
+        if pending.contains(work) {
+            return Err("Design paused. Retry this group after the user resumes.".into());
+        }
+        Ok(())
+    }
 }
 
 impl CanvasBridgeHost {
@@ -149,6 +319,86 @@ struct TauriCanvasBackend {
 }
 
 impl TauriCanvasBackend {
+    // Await the designer outside the SQLite lock. Recheck the revision under
+    // the write lock so an approval cannot overwrite an intervening edit.
+    fn review_write(
+        &self,
+        session: &str,
+        work: &str,
+        page: &str,
+        before: Option<&vibegrid_app::canvas::model::DesignFrame>,
+        after: &vibegrid_app::canvas::model::DesignFrame,
+        operations: &[DesignLayerEdit],
+    ) -> Result<Option<Vec<usize>>, String> {
+        let host = self.app.state::<CanvasBridgeHost>();
+        let id = fresh_id("proposal");
+        let (send, recv) = std::sync::mpsc::channel();
+        host.decisions
+            .lock()
+            .map_err(|_| "Review unavailable")?
+            .insert(id.clone(), send);
+        let sent = self.app.emit(
+            "vibegrid:canvas-review",
+            json!({"id":id,"workId":work,"pageId":page,"before":before,"after":after,"operations":operations}),
+        );
+        let start = std::time::Instant::now();
+        let accepted = loop {
+            if sent.is_err()
+                || !host.is_active(session)
+                || start.elapsed() >= Duration::from_secs(60)
+            {
+                break None;
+            }
+            match recv.recv_timeout(Duration::from_millis(250)) {
+                Ok(value) => {
+                    break (value.accept && host.is_active(session)).then_some(value.selected)
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break None,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            }
+        };
+        host.decisions
+            .lock()
+            .map_err(|_| "Review unavailable")?
+            .remove(&id);
+        let _ = self.app.emit("vibegrid:canvas-review-ended", &id);
+        if let Some(selection) = accepted {
+            return Ok(selection);
+        }
+        Err("Designer declined the proposal or review expired. Do not retry without asking.".into())
+    }
+    fn reviewing(&self, work: &str, page: &str) -> Result<bool, String> {
+        let host = self.app.state::<CanvasBridgeHost>();
+        let review = host.review.lock().map_err(|_| "Review unavailable")?;
+        Ok(review.contains(&format!("{work}/{page}")))
+    }
+
+    // Publish before the document change and screenshot QA. The editor
+    // waits for this exact revision before revealing its new layers.
+    fn announce_frame(
+        &self,
+        work: &str,
+        page: &str,
+        frame: &str,
+        revision: u64,
+        kind: &str,
+        layers: &[String],
+    ) {
+        let _ = self.app.emit(
+            EVENT_ACTIVITY,
+            json!({
+                "threadId": self.thread_id,
+                "kind": kind,
+                "workId": work,
+                "pageId": page,
+                "frameIds": [frame],
+                "frameRevision": revision,
+                "layerIds": layers,
+                "expiresAt": now_millis() + ACTIVITY_TTL_MS,
+            }),
+        );
+    }
+
     fn conn(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>, String> {
         let store = self
             .app
@@ -619,6 +869,43 @@ impl CanvasToolBackend for TauriCanvasBackend {
                 let work_id = required(input, "workId")?;
                 let loaded = self.loaded(&conn, &work_id)?;
                 let page_id = self.selection_page(&loaded.work, get_str(input, "pageId"))?;
+                if let Some(id) = get_str(input, "frameId") {
+                    if find_frame(&loaded, &page_id, id).is_ok_and(|(_, f)| f.locked == Some(true))
+                    {
+                        return Err("Frame is locked by the designer".into());
+                    }
+                }
+                let conn = if self.reviewing(&work_id, &page_id)? {
+                    let current = get_str(input, "frameId")
+                        .and_then(|id| find_frame(&loaded, &page_id, id).ok().map(|(_, f)| f));
+                    let draft = vibegrid_app::canvas::model::DesignFrame {
+                        id: get_string(input, "frameId").unwrap_or_else(|| fresh_id("draft")),
+                        title: required(input, "title")?,
+                        x: 0.0,
+                        y: 0.0,
+                        width: get_u64(input, "width").unwrap_or(1440) as u32,
+                        height: get_u64(input, "height").unwrap_or(900) as u32,
+                        revision: current.map_or(1, |f| f.revision + 1),
+                        style: current.and_then(|f| f.style.clone()),
+                        layers: vibegrid_app::canvas::html::import_html(
+                            &required(input, "html")?,
+                            get_str(input, "css"),
+                        )?
+                        .layers,
+                        last_layer_edit: None,
+                        hidden: None,
+                        locked: None,
+                    };
+                    drop(conn);
+                    self.review_write(_session, &work_id, &page_id, current, &draft, &[])?;
+                    let conn = self.conn()?;
+                    if self.loaded(&conn, &work_id)?.row.revision != loaded.row.revision {
+                        return Err("Canvas changed during review. Request a fresh preview.".into());
+                    }
+                    conn
+                } else {
+                    conn
+                };
                 let before = self.snapshot(&conn, &work_id);
                 let (result, event) = canvas::do_put_frame(
                     &conn,
@@ -637,6 +924,14 @@ impl CanvasToolBackend for TauriCanvasBackend {
                     },
                 )
                 .map_err(tool_err)?;
+                self.announce_frame(
+                    &work_id,
+                    &page_id,
+                    &result.frame.id,
+                    result.frame.revision,
+                    "write",
+                    &[],
+                );
                 canvas::emit_changed(&self.app, &event);
                 self.record_turn_card(&conn, &work_id, &page_id, before.as_ref());
                 let frame_revision = result.frame.revision;
@@ -790,6 +1085,12 @@ impl CanvasToolBackend for TauriCanvasBackend {
                         .map_err(|error| format!("Invalid frame layout: {error}"))?,
                     _ => Vec::new(),
                 };
+                let loaded = self.loaded(&conn, &work_id)?;
+                for patch in &frames {
+                    if find_frame(&loaded, &page_id, &patch.frame_id)?.1.locked == Some(true) {
+                        return Err("Frame is locked by the designer".into());
+                    }
+                }
                 let frame_order: Option<Vec<String>> = match input.get("frameOrder") {
                     Some(value) if !value.is_null() => Some(
                         serde_json::from_value(value.clone())
@@ -895,25 +1196,80 @@ impl CanvasToolBackend for TauriCanvasBackend {
                 let work_id = required(input, "workId")?;
                 let page_id = required(input, "pageId")?;
                 let frame_id = required(input, "frameId")?;
+                let loaded = self.loaded(&conn, &work_id)?;
+                if find_frame(&loaded, &page_id, &frame_id)?.1.locked == Some(true) {
+                    return Err("Frame is locked by the designer".into());
+                }
                 let operations: Vec<DesignLayerEdit> =
                     serde_json::from_value(input.get("operations").cloned().unwrap_or(Value::Null))
                         .map_err(|error| format!("Invalid layer edit: {error}"))?;
+                let mut edit = CanvasEditLayersInput {
+                    work_id: work_id.clone(),
+                    page_id: page_id.clone(),
+                    frame_id: frame_id.clone(),
+                    expected_revision: get_u64(input, "expectedRevision"),
+                    mutation_id: get_string(input, "mutationId").unwrap_or_else(|| fresh_id("mut")),
+                    operations,
+                };
+                let mut approved = None;
+                let conn = if self.reviewing(&work_id, &page_id)? {
+                    let current = find_frame(&loaded, &page_id, &frame_id)?.1;
+                    let mut draft = current.clone();
+                    vibegrid_app::canvas::edit::apply_layer_edits(&mut draft, &edit)?;
+                    drop(conn);
+                    if let Some(indices) = self.review_write(
+                        _session,
+                        &work_id,
+                        &page_id,
+                        Some(current),
+                        &draft,
+                        &edit.operations,
+                    )? {
+                        edit.operations = approved_edits(&edit.operations, &indices)?;
+                        approved = Some(indices);
+                    }
+                    let conn = self.conn()?;
+                    if self.loaded(&conn, &work_id)?.row.revision != loaded.row.revision {
+                        return Err("Canvas changed during review. Request a fresh preview.".into());
+                    }
+                    conn
+                } else {
+                    conn
+                };
                 let before = self.snapshot(&conn, &work_id);
-                let mutation_id =
-                    get_string(input, "mutationId").unwrap_or_else(|| fresh_id("mut"));
-                let (result, event) = canvas::do_edit_layers(
-                    &conn,
-                    CanvasEditLayersInput {
-                        work_id: work_id.clone(),
-                        page_id: page_id.clone(),
-                        frame_id: frame_id.clone(),
-                        expected_revision: get_u64(input, "expectedRevision"),
-                        mutation_id,
-                        operations,
-                    },
-                )
-                .map_err(tool_err)?;
+                let mut reviewed_input = input.clone();
+                reviewed_input["operations"] = json!(&edit.operations);
+                let (result, event) = canvas::do_edit_layers(&conn, edit).map_err(tool_err)?;
                 if let Some(event) = &event {
+                    if result.created_node_ids.is_empty() {
+                        let ids: Vec<String> = reviewed_input["operations"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|op| get_string(op, "layerId"))
+                            .collect();
+                        let kind = vibegrid_app::canvas::tools::activity_for(
+                            "canvas_edit_layers",
+                            &reviewed_input,
+                        );
+                        self.announce_frame(
+                            &work_id,
+                            &page_id,
+                            &frame_id,
+                            result.revision,
+                            kind.as_str(),
+                            &ids,
+                        );
+                    } else {
+                        self.announce_frame(
+                            &work_id,
+                            &page_id,
+                            &frame_id,
+                            result.revision,
+                            "write",
+                            &result.created_node_ids,
+                        );
+                    }
                     canvas::emit_changed(&self.app, event);
                 }
                 self.record_turn_card(&conn, &work_id, &page_id, before.as_ref());
@@ -929,6 +1285,7 @@ impl CanvasToolBackend for TauriCanvasBackend {
                     "dropped": result.dropped,
                     "duplicates": result.duplicates,
                     "delta": result.delta.is_some(),
+                    "approvedOperationIndices": approved,
                     "updatedAt": result.updated_at,
                 });
                 if let Some(rendered) = self.render_frame_qa(&work_id, &page_id, &frame_id) {
@@ -1396,10 +1753,47 @@ fn run_invocation(
     session: &str,
     invocation: ToolInvocation,
 ) {
-    let outcome = gateway.execute(backend, session, &invocation.tool, invocation.input.clone());
+    let write = matches!(
+        invocation.tool.as_str(),
+        "canvas_put_view" | "canvas_edit_layers"
+    );
+    let job = fresh_id("job");
+    let input = &invocation.input;
+    let publish = |phase: &str| {
+        if write {
+            let _ = app.emit("vibegrid:canvas-step", json!({
+                "id":job, "workId":input["workId"], "pageId":input["pageId"],
+                "threadId":thread_id, "frameId":input["frameId"],
+                "title":get_str(input,"group").or_else(||get_str(input,"title")).unwrap_or("Layer update"),
+                "phase":phase
+            }));
+        }
+    };
+    publish("Preparing");
+    let outcome = (|| {
+        if vibegrid_app::canvas::tools::is_write_tool(&invocation.tool) {
+            if let Some(work) = get_str(input, "workId") {
+                let host = app.state::<CanvasBridgeHost>();
+                host.wait_for_resume(work, session)?;
+            }
+        }
+        publish("Building");
+        gateway.execute(backend, session, &invocation.tool, invocation.input.clone())
+    })();
+    publish(match &outcome {
+        Ok(_) => "Complete",
+        Err(message) if message.contains("Designer declined") => "Declined",
+        Err(_) => "Failed",
+    });
+
     match &outcome {
         Ok(outcome) => {
-            emit_activity(app, thread_id, outcome);
+            if !matches!(
+                invocation.tool.as_str(),
+                "canvas_put_view" | "canvas_edit_layers"
+            ) {
+                emit_activity(app, thread_id, outcome);
+            }
             if outcome.is_write() {
                 if let Some(work_id) = &outcome.work_id {
                     emit_pane_request(app, work_id, outcome.page_id.as_deref(), thread_id);
@@ -1426,6 +1820,7 @@ pub fn canvas_bridge_stop(
         .lock()
         .map_err(|_| "Canvas bridge is locked".to_string())?
         .remove(session_id.trim());
+    host.resumed.notify_all();
     match turn {
         Some(turn) => {
             turn.server.stop();
@@ -1514,6 +1909,9 @@ pub fn configure_child(app: &AppHandle, session: &str, cmd: &mut Command) {
     for key in ENV_KEYS {
         cmd.env_remove(key);
     }
+    if session.starts_with("vibegrid-") {
+        return;
+    }
     let Some(environment) = child_environment(app, session) else {
         return;
     };
@@ -1522,7 +1920,7 @@ pub fn configure_child(app: &AppHandle, session: &str, cmd: &mut Command) {
     }
 }
 
-fn augment_args(
+fn additional_args(
     provider: &str,
     args: &[String],
     environment: &HashMap<String, String>,
@@ -1547,7 +1945,7 @@ fn augment_args(
                 object.insert("env".into(), Value::Object(carried));
             }
             let config = json!({ "mcpServers": { SERVER_NAME: entry } }).to_string();
-            let mut next = args.to_vec();
+            let mut next = Vec::new();
             next.push("--mcp-config".into());
             next.push(config);
             if !args
@@ -1563,14 +1961,16 @@ fn augment_args(
             if args.first().is_none_or(|arg| arg != "app-server") {
                 return None;
             }
-            let prefix = format!("mcp_servers.{SERVER_NAME}=");
-            if args
-                .windows(2)
-                .any(|pair| pair[0] == "-c" && pair[1].starts_with(&prefix))
-            {
+            let prefix = format!("mcp_servers.{SERVER_NAME}");
+            if args.windows(2).any(|pair| {
+                pair[0] == "-c"
+                    && pair[1]
+                        .strip_prefix(&prefix)
+                        .is_some_and(|suffix| suffix.starts_with(['.', '=']))
+            }) {
                 return None;
             }
-            let mut next = args.to_vec();
+            let mut next = Vec::new();
             for (key, value) in [
                 ("command", json!(environment[ENV_EXECUTABLE])),
                 ("args", json!(["canvas-mcp"])),
@@ -1579,7 +1979,7 @@ fn augment_args(
                 // EXTERNAL(Codex CLI): Codex CLI -c overrides expect TOML literals, and JSON
                 // strings and string arrays are valid TOML syntax for these config values.
                 next.push("-c".into());
-                next.push(format!("{prefix}{key}={value}"));
+                next.push(format!("{prefix}.{key}={value}"));
             }
             Some(next)
         }
@@ -1597,10 +1997,13 @@ pub fn augment_child(
     let Some(provider) = provider else {
         return;
     };
+    if session.starts_with("vibegrid-") {
+        return;
+    }
     let Some(environment) = child_environment(app, session) else {
         return;
     };
-    if let Some(next) = augment_args(provider, args, &environment) {
+    if let Some(next) = additional_args(provider, args, &environment) {
         cmd.args(next);
     }
 }
@@ -1739,6 +2142,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn selected_preview_changes_only_the_approved_text() {
+        let frame: vibegrid_app::canvas::model::DesignFrame = serde_json::from_value(json!({
+          "id":"frame1","title":"Checkout","revision":1,"width":400,"height":300,"x":0,"y":0,
+          "layers":{"roots":["headline","caption"],"nodes":[
+            {"type":"text","id":"headline","text":"Buy"},
+            {"type":"text","id":"caption","text":"Free shipping"}
+          ]}
+        }))
+        .unwrap();
+        let edits = vec![
+            DesignLayerEdit::SetText {
+                layer_id: "headline".into(),
+                text: "Pay now".into(),
+            },
+            DesignLayerEdit::SetText {
+                layer_id: "caption".into(),
+                text: "Fees apply".into(),
+            },
+        ];
+        let preview =
+            canvas_preview_edits(frame.clone(), approved_edits(&edits, &[0]).unwrap()).unwrap();
+        assert_eq!(json!(preview)["layers"]["nodes"][0]["text"], "Pay now");
+        assert_eq!(
+            json!(preview)["layers"]["nodes"][1]["text"],
+            "Free shipping"
+        );
+        assert_eq!(json!(frame)["layers"]["nodes"][0]["text"], "Buy");
+    }
+
+    #[test]
+    fn review_preserves_order_and_rejects_invalid_subsets() {
+        let changes = vec![
+            DesignLayerEdit::Delete {
+                layer_id: "a".into(),
+            },
+            DesignLayerEdit::Delete {
+                layer_id: "b".into(),
+            },
+        ];
+        assert_eq!(approved_edits(&changes, &[1]).unwrap(), changes[1..]);
+        for invalid in [vec![], vec![2], vec![1, 0], vec![0, 0]] {
+            assert!(approved_edits(&changes, &invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn web_app_preview_is_single_use_and_expires() {
+        let host = CanvasBridgeHost::default();
+        let now = std::time::Instant::now();
+        let mut previews = host.previews.lock().unwrap();
+        previews.insert("fresh".into(), (now, "preview".into()));
+        previews.insert(
+            "expired".into(),
+            (now - Duration::from_secs(40), "old".into()),
+        );
+        drop(previews);
+        assert_eq!(host.take_preview("fresh").as_deref(), Some("preview"));
+        assert!(host.take_preview("fresh").is_none());
+        assert!(host.take_preview("expired").is_none());
+    }
+
+    #[test]
     fn canvas_mcp_config_carries_the_capability_environment() {
         let env = vec![
             (ENV_ENDPOINT.to_string(), "127.0.0.1:9".to_string()),
@@ -1786,8 +2251,8 @@ mod tests {
     fn claude_interactive_spawn_gets_canvas_mcp_config() {
         let env = capability_env();
         let args = vec!["--output-format".to_string(), "stream-json".to_string()];
-        let next = augment_args("claude", &args, &env).expect("claude args augmented");
-        assert_eq!(next[..2], args[..]);
+        let next = additional_args("claude", &args, &env).expect("claude args augmented");
+        assert!(!next.contains(&args[0]));
         let flag = next.iter().position(|arg| arg == "--mcp-config").unwrap();
         let config: Value = serde_json::from_str(&next[flag + 1]).unwrap();
         let server = &config["mcpServers"][SERVER_NAME];
@@ -1805,20 +2270,26 @@ mod tests {
             .iter()
             .map(|arg| arg.to_string())
             .collect();
-        assert!(augment_args("claude", &isolated, &env).is_none());
+        assert!(additional_args("claude", &isolated, &env).is_none());
         let already: Vec<String> = ["--mcp-config", "{\"mcpServers\":{}}"]
             .iter()
             .map(|arg| arg.to_string())
             .collect();
-        assert!(augment_args("claude", &already, &env).is_none());
+        assert!(additional_args("claude", &already, &env).is_none());
     }
 
     #[test]
     fn codex_app_server_spawn_gets_canvas_mcp_overrides() {
         let env = capability_env();
         let args = vec!["app-server".to_string()];
-        let next = augment_args("codex", &args, &env).expect("codex args augmented");
-        assert_eq!(next[0], "app-server");
+        let next = additional_args("codex", &args, &env).expect("codex args augmented");
+        assert!(!next.contains(&args[0]));
+        let mut child = Command::new("codex");
+        child.args(&args).args(&next);
+        assert_eq!(
+            child.get_args().filter(|arg| *arg == "app-server").count(),
+            1
+        );
         let overrides: Vec<&String> = next
             .windows(2)
             .filter(|pair| pair[0] == "-c")
@@ -1827,17 +2298,17 @@ mod tests {
         assert_eq!(overrides.len(), 3);
         assert!(overrides
             .iter()
-            .any(|value| value.starts_with("mcp_servers.vibegrid_canvas=command=")));
+            .any(|value| value.starts_with("mcp_servers.vibegrid_canvas.command=")));
         assert!(overrides
             .iter()
             .any(|value| value.contains("\"/opt/VibeGrid\"")));
         assert!(overrides
             .iter()
-            .any(|value| value.starts_with("mcp_servers.vibegrid_canvas=env_vars=")));
-        assert!(augment_args("codex", &["exec".to_string()], &env).is_none());
-        assert!(augment_args("opencode", &args, &env).is_none());
-        assert!(augment_args("cursor", &args, &env).is_none());
-        assert!(augment_args("pi", &args, &env).is_none());
-        assert!(augment_args("claude", &args, &HashMap::new()).is_none());
+            .any(|value| value.starts_with("mcp_servers.vibegrid_canvas.env_vars=")));
+        assert!(additional_args("codex", &["exec".to_string()], &env).is_none());
+        assert!(additional_args("opencode", &args, &env).is_none());
+        assert!(additional_args("cursor", &args, &env).is_none());
+        assert!(additional_args("pi", &args, &env).is_none());
+        assert!(additional_args("claude", &args, &HashMap::new()).is_none());
     }
 }

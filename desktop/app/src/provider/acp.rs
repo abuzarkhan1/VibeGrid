@@ -56,6 +56,7 @@ pub(super) struct State {
     notices: Vec<Event>,
     stale_model: Option<String>,
     mode: Option<&'static str>,
+    modes_unverified: bool,
 }
 
 pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), String> {
@@ -200,14 +201,14 @@ impl Protocol {
                 (Kind::Devin, Stage::ThoughtProbe) => Some(5),
                 (Kind::Cursor | Kind::Grok | Kind::Antigravity, _) => Some(12),
                 (Kind::Hermes, _) => Some(20),
-                (Kind::Devin, _) => Some(30),
+                (Kind::Devin | Kind::Alysis, _) => Some(30),
                 _ => None,
             }
         } else {
             match (self.request.kind, stage) {
                 (Kind::Cursor, _) => None,
                 (Kind::Grok | Kind::Fx | Kind::Antigravity, Stage::Initialize) => Some(12),
-                (Kind::Hermes | Kind::Devin, Stage::Initialize) => Some(20),
+                (Kind::Hermes | Kind::Devin | Kind::Alysis, Stage::Initialize) => Some(20),
                 (Kind::Grok, Stage::Authenticate) => Some(15),
                 (Kind::Devin, Stage::Authenticate) => {
                     Some(if params["_meta"]["api_key"].is_string() {
@@ -219,7 +220,7 @@ impl Protocol {
                 (Kind::Devin, Stage::New) if self.probe => Some(30),
                 (_, Stage::New | Stage::Load | Stage::Resume) => Some(45),
                 (Kind::Grok | Kind::Fx | Kind::Antigravity, Stage::Configure) => Some(15),
-                (Kind::Hermes | Kind::Devin, Stage::Configure) => Some(20),
+                (Kind::Hermes | Kind::Devin | Kind::Alysis, Stage::Configure) => Some(20),
                 (_, Stage::Prompt) => Some(30 * 60),
                 (Kind::Devin, Stage::ThoughtProbe) => Some(5),
                 (Kind::Devin, Stage::DeleteProbe) => Some(30),
@@ -246,6 +247,10 @@ impl Protocol {
         let mut params = json!({"protocolVersion":1,"clientInfo":{"name":"vibegrid","version":env!("CARGO_PKG_VERSION")},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false,"session":{"configOptions":{"boolean":{}}}}});
         if self.request.kind == Kind::Cursor {
             params["clientCapabilities"]["_meta"] = json!({"parameterizedModelPicker":true});
+        } else if self.request.kind == Kind::Alysis {
+            // EXTERNAL(Alysis Code): Advertising `_meta.alysis.aiSources: true` enables Alysis's
+            // multi-source model catalog and `<profile>::<model>` routing on `session/new`.
+            params["clientCapabilities"]["_meta"] = json!({"alysis":{"aiSources":true}});
         }
         self.acp_send(Stage::Initialize, "initialize", params, stdin)
     }
@@ -378,6 +383,27 @@ impl Protocol {
                     "default"
                 }
             }
+            // EXTERNAL(Alysis Code): `alysis acp` advertises three modes — `default`
+            // ("Ask for approval"), `auto` ("Approve for me") and `read_only`. There is no
+            // `plan` mode, so planning maps to `read_only` and never escalates to `auto`.
+            Kind::Alysis => {
+                let has = |id: &str| {
+                    setup["modes"]["availableModes"]
+                        .as_array()
+                        .is_some_and(|modes| modes.iter().any(|mode| mode["id"] == id))
+                };
+                if planning {
+                    if has("read_only") {
+                        "read_only"
+                    } else {
+                        "default"
+                    }
+                } else if settings.access == AccessMode::FullAccess && has("auto") {
+                    "auto"
+                } else {
+                    "default"
+                }
+            }
             Kind::Hermes => {
                 if planning {
                     "default"
@@ -418,12 +444,22 @@ impl Protocol {
             _ => "",
         };
         let modes = setup["modes"]["availableModes"].as_array();
-        if matches!(kind, Kind::Kimi | Kind::Commandcode | Kind::Minimax)
-            && ((planning && mode != "plan")
-                || !modes.is_some_and(|modes| modes.iter().any(|item| item["id"] == mode)))
+        let required_plan_mode = if kind == Kind::Alysis {
+            "read_only"
+        } else {
+            "plan"
+        };
+        let unverified_default_ok = self.acp.modes_unverified && !planning;
+        if matches!(
+            kind,
+            Kind::Kimi | Kind::Commandcode | Kind::Minimax | Kind::Alysis
+        ) && ((planning && mode != required_plan_mode)
+            || (!modes.is_some_and(|modes| modes.iter().any(|item| item["id"] == mode))
+                && !unverified_default_ok))
         {
+            let expected = if planning { required_plan_mode } else { mode };
             return Err(format!(
-                "{} did not advertise the required safe permission mode {mode}.",
+                "{} did not advertise the required safe permission mode {expected}.",
                 kind.label()
             ));
         }
@@ -432,7 +468,8 @@ impl Protocol {
                 || matches!(
                     kind,
                     Kind::Antigravity | Kind::Hermes | Kind::Devin | Kind::Fx
-                ))
+                )
+                || unverified_default_ok)
         {
             self.acp.mode = Some(mode);
         }
@@ -452,7 +489,8 @@ impl Protocol {
         if let Some(model) = selected_model
             .as_ref()
             .filter(|model| {
-                !matches!(kind, Kind::Hermes | Kind::Devin) || model.as_str() != "default"
+                !matches!(kind, Kind::Hermes | Kind::Devin | Kind::Alysis)
+                    || model.as_str() != "default"
             })
             .filter(|model| {
                 !matches!(kind, Kind::Hermes | Kind::Grok)
@@ -621,7 +659,7 @@ impl Protocol {
                     || (lower.contains("session") && lower.contains("not found"));
                 let replace = match kind {
                     Kind::Cursor | Kind::Grok | Kind::Fx | Kind::Hermes => true,
-                    Kind::Antigravity => !timed_out,
+                    Kind::Antigravity | Kind::Alysis => !timed_out,
                     Kind::Devin => !timed_out && devin_missing,
                     _ => false,
                 };
@@ -666,6 +704,17 @@ impl Protocol {
                 }
             }
             _ => {}
+        }
+        if kind == Kind::Alysis {
+            let lower = detail.to_ascii_lowercase();
+            if lower.contains("broad workspace")
+                || lower.contains("plain directory has many top-level entries")
+            {
+                return Err(format!(
+                    "{}: {detail}\n\nAlysis Code needs a project folder, not the home directory or a large plain folder. Open a project folder and start the session there.",
+                    kind.label()
+                ));
+            }
         }
         Err(format!("{}: {detail}", kind.label()))
     }
@@ -836,12 +885,16 @@ impl Protocol {
                             && self.request.kind != Kind::Devin
                             && !matches!(
                                 self.request.kind,
-                                Kind::Kimi | Kind::Commandcode | Kind::Minimax
+                                Kind::Kimi | Kind::Commandcode | Kind::Minimax | Kind::Alysis
                             ))
                         || (access == AccessMode::AutoAcceptEdits
                             && if matches!(
                                 self.request.kind,
-                                Kind::Antigravity | Kind::Kimi | Kind::Commandcode | Kind::Minimax
+                                Kind::Antigravity
+                                    | Kind::Kimi
+                                    | Kind::Commandcode
+                                    | Kind::Minimax
+                                    | Kind::Alysis
                             ) {
                                 kind == Some("edit")
                             } else {
@@ -1022,9 +1075,33 @@ impl Protocol {
                         self.done = true;
                     }
                 } else {
+                    self.acp.modes_unverified = self.acp.stage == Stage::Load
+                        && result["modes"]["availableModes"]
+                            .as_array()
+                            .is_none_or(|modes| modes.is_empty());
                     self.acp.setup = result.clone();
                     events.push(Event::SessionId(self.acp.session.clone()));
-                    if let Some(model) = result["models"]["currentModelId"].as_str() {
+                    let config_model = result["configOptions"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|option| config_id(option) == "model")
+                        .or_else(|| {
+                            result["configOptions"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .find(|option| {
+                                    option["category"] == "model" && config_id(option) != "provider"
+                                })
+                        })
+                        .and_then(|option| option["currentValue"].as_str())
+                        .filter(|model| !model.is_empty());
+                    if let Some(model) = result["models"]["currentModelId"]
+                        .as_str()
+                        .filter(|model| !model.is_empty())
+                        .or(config_model)
+                    {
                         events.push(Event::Model(model.into()));
                     }
                     self.acp_options(result)?;
@@ -1035,13 +1112,39 @@ impl Protocol {
                 if result["configOptions"].is_array() {
                     self.acp.setup["configOptions"] = result["configOptions"].clone();
                 }
+                if self.acp.modes_unverified && self.acp.pending_method == "session/set_mode" {
+                    self.acp.modes_unverified = false;
+                    if let Some(mode_id) = self.acp.pending_params["modeId"]
+                        .as_str()
+                        .filter(|mode| !mode.is_empty())
+                    {
+                        if !self.acp.setup.is_object() {
+                            self.acp.setup = json!({});
+                        }
+                        if !self.acp.setup["modes"].is_object() {
+                            self.acp.setup["modes"] = json!({});
+                        }
+                        if !self.acp.setup["modes"]["availableModes"].is_array() {
+                            self.acp.setup["modes"]["availableModes"] = json!([]);
+                        }
+                        if let Some(modes) =
+                            self.acp.setup["modes"]["availableModes"].as_array_mut()
+                        {
+                            if !modes.iter().any(|item| item["id"] == mode_id) {
+                                modes.push(json!({ "id": mode_id }));
+                            }
+                        }
+                    }
+                }
                 self.acp_next(stdin)?;
             }
             Stage::Prompt => {
-                if matches!(self.request.kind, Kind::Antigravity | Kind::Devin)
-                    && result["stopReason"]
-                        .as_str()
-                        .is_some_and(|reason| !matches!(reason, "end_turn" | "cancelled"))
+                if matches!(
+                    self.request.kind,
+                    Kind::Antigravity | Kind::Devin | Kind::Alysis
+                ) && result["stopReason"]
+                    .as_str()
+                    .is_some_and(|reason| !matches!(reason, "end_turn" | "cancelled"))
                 {
                     return Err(format!(
                         "{} ended the turn ({}).",
@@ -1819,8 +1922,204 @@ mod tests {
         );
     }
     #[test]
+    fn alysis_maps_planning_and_full_access_to_its_three_modes() {
+        let modes =
+            json!({"modes":{"availableModes":[{"id":"default"},{"id":"auto"},{"id":"read_only"}]}});
+        let mut p = protocol(Kind::Alysis);
+        p.request.settings.access = AccessMode::ReadOnly;
+        p.acp_options(&modes).unwrap();
+        assert_eq!(p.acp.mode, Some("read_only"));
+
+        let mut p = protocol(Kind::Alysis);
+        p.request.settings.access = AccessMode::FullAccess;
+        p.request.settings.plan = true;
+        p.acp_options(&modes).unwrap();
+        assert_eq!(p.acp.mode, Some("read_only"));
+
+        let mut p = protocol(Kind::Alysis);
+        p.request.settings.access = AccessMode::FullAccess;
+        p.acp_options(&modes).unwrap();
+        assert_eq!(p.acp.mode, Some("auto"));
+
+        let mut p = protocol(Kind::Alysis);
+        p.request.settings.access = AccessMode::Supervised;
+        p.acp_options(&modes).unwrap();
+        assert_eq!(p.acp.mode, Some("default"));
+
+        let mut p = protocol(Kind::Alysis);
+        p.request.settings.access = AccessMode::ReadOnly;
+        assert!(p
+            .acp_options(&json!({"modes":{"availableModes":[{"id":"default"}]}}))
+            .is_err());
+
+        let mut p = protocol(Kind::Alysis);
+        p.request.settings.access = AccessMode::FullAccess;
+        p.request.settings.plan = true;
+        assert!(p
+            .acp_options(&json!({"modes":{"availableModes":[{"id":"default"},{"id":"auto"}]}}))
+            .is_err());
+    }
+    #[test]
+    fn alysis_enforces_edit_only_auto_accept_timeouts_load_fallback_stop_reason_and_help() {
+        for kind_name in ["delete", "move", "execute", ""] {
+            let mut p = protocol(Kind::Alysis);
+            p.acp.stage = Stage::Prompt;
+            p.request.settings.access = AccessMode::AutoAcceptEdits;
+            let tool = if kind_name.is_empty() {
+                json!({"title":"Mystery"})
+            } else {
+                json!({"kind":kind_name})
+            };
+            let mut out = Vec::new();
+            let events = p
+                .frame(
+                    json!({"id":"perm","method":"session/request_permission","params":{"toolCall":tool,"options":[{"kind":"allow_once","optionId":"yes"},{"kind":"reject_once","optionId":"no"}]}}),
+                    &mut out,
+                )
+                .unwrap();
+            assert!(events
+                .iter()
+                .any(|event| matches!(event, Event::Approval(_))));
+            assert!(out.is_empty());
+        }
+
+        let mut p = protocol(Kind::Alysis);
+        p.acp.stage = Stage::Prompt;
+        p.request.settings.access = AccessMode::AutoAcceptEdits;
+        let mut out = Vec::new();
+        let events = p
+            .frame(
+                json!({"id":"perm-edit","method":"session/request_permission","params":{"toolCall":{"kind":"edit"},"options":[{"kind":"allow_once","optionId":"yes"},{"kind":"reject_once","optionId":"no"}]}}),
+                &mut out,
+            )
+            .unwrap();
+        assert!(events.is_empty());
+        assert_eq!(last(&mut out)["result"]["outcome"]["optionId"], "yes");
+
+        let mut p = protocol(Kind::Alysis);
+        p.probe = true;
+        let mut out = Vec::new();
+        p.acp_start(&mut out).unwrap();
+        assert!(p.acp.deadline.is_some());
+        assert_eq!(
+            last(&mut out)["params"]["clientCapabilities"]["_meta"]["alysis"]["aiSources"],
+            true
+        );
+
+        let mut p = protocol(Kind::Alysis);
+        p.request.model = Some("default".into());
+        p.acp_options(&json!({
+            "modes":{"availableModes":[{"id":"default"}]},
+            "configOptions":[{"id":"model","category":"model","currentValue":"auto","options":[{"value":"auto","name":"Auto"}]}]
+        }))
+        .unwrap();
+        assert!(!p
+            .acp
+            .options
+            .iter()
+            .any(|(method, _)| *method == "session/set_config_option"));
+
+        let mut p = protocol(Kind::Alysis);
+        let mut out = Vec::new();
+        p.acp_start(&mut out).unwrap();
+        assert!(p.acp.deadline.is_some());
+
+        let mut p = protocol(Kind::Alysis);
+        p.request.provider_id = Some("stale-session".into());
+        let mut out = Vec::new();
+        p.acp_session(&mut out).unwrap();
+        let load = last(&mut out);
+        assert_eq!(load["method"], "session/load");
+        p.frame(
+            json!({"id":load["id"],"error":{"code":-32000,"message":"session not found"}}),
+            &mut out,
+        )
+        .unwrap();
+        let fallback = last(&mut out);
+        assert_eq!(fallback["method"], "session/new");
+        let events = p
+            .frame(
+                json!({"id":fallback["id"],"result":{
+                    "sessionId":"fresh-session",
+                    "modes":{"availableModes":[{"id":"default"}]},
+                    "configOptions":[{"id":"model","category":"model","currentValue":"auto"}]
+                }}),
+                &mut out,
+            )
+            .unwrap();
+        assert!(events.contains(&Event::Model("auto".into())));
+        let mode_req = last(&mut out);
+        assert_eq!(mode_req["method"], "session/set_mode");
+        assert!(p.acp.deadline.is_some());
+        p.frame(json!({"id":mode_req["id"],"result":{}}), &mut out)
+            .unwrap();
+        let prompt_req = last(&mut out);
+        assert_eq!(prompt_req["method"], "session/prompt");
+        let err = p
+            .frame(
+                json!({"id":prompt_req["id"],"result":{"stopReason":"refusal"}}),
+                &mut out,
+            )
+            .unwrap_err();
+        assert!(err.contains("refusal"));
+
+        let mut p = protocol(Kind::Alysis);
+        let mut out = Vec::new();
+        p.acp_session(&mut out).unwrap();
+        let new = last(&mut out);
+        let err = p
+            .frame(
+                json!({"id":new["id"],"error":{"code":-32603,"message":"plain directory has many top-level entries"}}),
+                &mut out,
+            )
+            .unwrap_err();
+        assert!(err.contains("Open a project folder"));
+    }
+    #[test]
+    fn load_without_modes_allows_verified_default_but_refuses_planning() {
+        for kind in [Kind::Kimi, Kind::Commandcode, Kind::Minimax, Kind::Alysis] {
+            for payload in [json!({}), json!({"modes": {"availableModes": []}})] {
+                let mut p = protocol(kind);
+                p.request.provider_id = Some("saved".into());
+                let mut out = Vec::new();
+                p.acp_session(&mut out).unwrap();
+                let load = last(&mut out);
+                assert_eq!(load["method"], "session/load");
+                p.frame(json!({"id":load["id"],"result":payload}), &mut out)
+                    .unwrap();
+                let mode = last(&mut out);
+                assert_eq!(mode["method"], "session/set_mode");
+                assert_eq!(mode["params"]["modeId"], "default");
+                p.frame(json!({"id":mode["id"],"result":{}}), &mut out)
+                    .unwrap();
+                let prompt = last(&mut out);
+                assert_eq!(prompt["method"], "session/prompt");
+                p.frame(
+                    json!({"id":prompt["id"],"result":{"stopReason":"end_turn"}}),
+                    &mut out,
+                )
+                .unwrap();
+
+                p.acp_resume_warm(&mut out).unwrap();
+                let warm_mode = last(&mut out);
+                assert_eq!(warm_mode["method"], "session/set_mode");
+                assert_eq!(warm_mode["params"]["modeId"], "default");
+            }
+
+            let mut p = protocol(kind);
+            p.request.provider_id = Some("saved".into());
+            p.request.settings.plan = true;
+            let mut out = Vec::new();
+            p.acp_session(&mut out).unwrap();
+            let load = last(&mut out);
+            assert!(p
+                .frame(json!({"id":load["id"],"result":{}}), &mut out)
+                .is_err());
+        }
+    }
+    #[test]
     fn new_acp_providers_refuse_unverified_safe_mode() {
-        for kind in [Kind::Kimi, Kind::Commandcode, Kind::Minimax] {
+        for kind in [Kind::Kimi, Kind::Commandcode, Kind::Minimax, Kind::Alysis] {
             let mut p = protocol(kind);
             assert!(p.acp_options(&json!({})).is_err());
             assert!(p
@@ -1833,7 +2132,7 @@ mod tests {
     }
     #[test]
     fn new_acp_providers_keep_commands_supervised_in_auto_modes() {
-        for kind in [Kind::Kimi, Kind::Commandcode, Kind::Minimax] {
+        for kind in [Kind::Kimi, Kind::Commandcode, Kind::Minimax, Kind::Alysis] {
             for access in [
                 AccessMode::Supervised,
                 AccessMode::Auto,

@@ -26,6 +26,9 @@ const mock = vi.hoisted(() => {
     setupConfigOptions: null as unknown[] | null,
     setConfigResult: null as unknown,
     steerError: null as string | null,
+    sessionNewError: null as string | null,
+    loadReturnsEmpty: false,
+    loadConfigNotification: null as unknown[] | null,
   };
 });
 vi.mock("../../../platform/tauri/fs", () => ({ homeDir: async () => "/home/test" }));
@@ -41,6 +44,9 @@ vi.mock("../core/child", () => ({
   },
   resolveMinimaxBinary: async () => {
     return { path: "/fake/mcode", args: ["acp"] };
+  },
+  resolveAlysisBinary: async () => {
+    return { path: "/fake/alysis", args: ["acp"] };
   },
   spawnChild: mock.spawn,
   killChild: mock.kill,
@@ -69,6 +75,10 @@ vi.mock("../core/child", () => ({
         mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32602, message: mock.steerError } }));
         return;
       }
+      if (method === "session/new" && mock.sessionNewError) {
+        mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32603, message: mock.sessionNewError } }));
+        return;
+      }
       if (mock.fail.has(method)) {
         mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id,
           error: { code: -32601, message: method === "session/new" ? "Authentication required" : "unsupported" },
@@ -79,6 +89,11 @@ vi.mock("../core/child", () => ({
         mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", method: "session/update",
           params: { update: { sessionUpdate: "agent_message_chunk", content: { text: "OLD HISTORY" } } },
         }));
+        if (mock.loadConfigNotification) {
+          mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", method: "session/update",
+            params: { update: { sessionUpdate: "config_option_update", configOptions: mock.loadConfigNotification } },
+          }));
+        }
       }
       const setup = {
         sessionId: "provider-session",
@@ -94,13 +109,16 @@ vi.mock("../core/child", () => ({
           ] },
         ],
       };
-      const result = ["session/new", "session/load", "session/resume"].includes(method)
-        ? setup
-        : method === "session/prompt"
-          ? { stopReason: mock.promptStop }
-          : method === "session/set_config_option" && mock.setConfigResult != null
-            ? mock.setConfigResult
-          : {};
+      const result =
+        method === "session/load" && mock.loadReturnsEmpty
+          ? {}
+          : ["session/new", "session/load", "session/resume"].includes(method)
+            ? setup
+            : method === "session/prompt"
+              ? { stopReason: mock.promptStop }
+              : method === "session/set_config_option" && mock.setConfigResult != null
+                ? mock.setConfigResult
+              : {};
       mock.listeners.get(thread)?.(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
     });
   },
@@ -115,14 +133,16 @@ vi.mock("../../../platform/tauri/browser", async (importOriginal) => ({
 const kimi = await import("./kimi/kimi");
 const commandcode = await import("./commandcode/commandcode");
 const minimax = await import("./minimax/minimax");
+const alysis = await import("./alysis/alysis");
 const providers = [
-  { id: "kimi", send: kimi.sendKimiTurn, steer: kimi.steerKimiTurn, forget: kimi.forgetKimiSession, stop: kimi.stopKimiSession, answer: kimi.respondKimiQuestion, approve: kimi.respondKimiApproval },
-  { id: "commandcode", send: commandcode.sendCommandcodeTurn, steer: commandcode.steerCommandcodeTurn, forget: commandcode.forgetCommandcodeSession, stop: commandcode.stopCommandcodeSession, answer: commandcode.respondCommandcodeQuestion, approve: commandcode.respondCommandcodeApproval },
-  { id: "minimax", send: minimax.sendMinimaxTurn, steer: minimax.steerMinimaxTurn, forget: minimax.forgetMinimaxSession, stop: minimax.stopMinimaxSession, answer: minimax.respondMinimaxQuestion, approve: minimax.respondMinimaxApproval },
+  { id: "kimi", send: kimi.sendKimiTurn, steer: kimi.steerKimiTurn, forget: kimi.forgetKimiSession, stop: kimi.stopKimiSession, answer: kimi.respondKimiQuestion, approve: kimi.respondKimiApproval, bind: kimi.bindKimiSession },
+  { id: "commandcode", send: commandcode.sendCommandcodeTurn, steer: commandcode.steerCommandcodeTurn, forget: commandcode.forgetCommandcodeSession, stop: commandcode.stopCommandcodeSession, answer: commandcode.respondCommandcodeQuestion, approve: commandcode.respondCommandcodeApproval, bind: commandcode.bindCommandcodeSession },
+  { id: "minimax", send: minimax.sendMinimaxTurn, steer: minimax.steerMinimaxTurn, forget: minimax.forgetMinimaxSession, stop: minimax.stopMinimaxSession, answer: minimax.respondMinimaxQuestion, approve: minimax.respondMinimaxApproval, bind: minimax.bindMinimaxSession },
+  { id: "alysis", send: alysis.sendAlysisTurn, steer: alysis.steerAlysisTurn, forget: alysis.forgetAlysisSession, stop: alysis.stopAlysisSession, answer: alysis.respondAlysisQuestion, approve: alysis.respondAlysisApproval, bind: alysis.bindAlysisSession },
 ] as const;
 
 describe.each(providers)("$id lifecycle", (provider) => {
-  beforeEach(() => { mock.sent.length = 0; mock.spawn.mockClear(); mock.fail.clear(); mock.silent.clear(); mock.autoPrompt = false; mock.busy = false; mock.setupModes = null; mock.promptStop = "end_turn"; mock.blockWrites = false; mock.setupConfigOptions = null; mock.setConfigResult = null; mock.steerError = null; });
+  beforeEach(() => { mock.sent.length = 0; mock.spawn.mockClear(); mock.fail.clear(); mock.silent.clear(); mock.autoPrompt = false; mock.busy = false; mock.setupModes = null; mock.promptStop = "end_turn"; mock.blockWrites = false; mock.setupConfigOptions = null; mock.setConfigResult = null; mock.steerError = null; mock.sessionNewError = null; mock.loadReturnsEmpty = false; mock.loadConfigNotification = null; });
   afterEach(async () => { await provider.forget("thread"); resetHarnessModelOverlays(); });
   it("releases an outstanding question when the session stops", async () => {
     const events: HarnessEvent[] = [];
@@ -142,8 +162,183 @@ describe.each(providers)("$id lifecycle", (provider) => {
     await provider.send(input);
     await provider.stop("thread");
     await provider.send(input);
-    expect(mock.sent.find((message) => message.method === "session/resume")?.params).toMatchObject({ sessionId: "provider-session" });
+    if (provider.id === "alysis") {
+      expect(mock.sent.some((message) => message.method === "session/resume")).toBe(false);
+      expect(mock.sent.find((message) => message.method === "session/load")?.params).toMatchObject({ sessionId: "provider-session" });
+    } else {
+      expect(mock.sent.find((message) => message.method === "session/resume")?.params).toMatchObject({ sessionId: "provider-session" });
+    }
   });
+  it("restores a persisted binding when session/load returns an empty result", async () => {
+    mock.autoPrompt = true;
+    mock.loadReturnsEmpty = true;
+    mock.fail.add("session/resume");
+    provider.bind("thread", "provider-session", "/repo");
+    const events: HarnessEvent[] = [];
+    await provider.send({ sessionId: "thread", cwd: "/repo", model: `${provider.id}:m1`, text: "hello", runtimeMode: "supervised", onEvent: (event) => events.push(event) });
+    expect(mock.sent.find((m) => m.method === "session/load")?.params).toMatchObject({ sessionId: "provider-session" });
+    expect(mock.sent.findLast((m) => m.method === "session/set_mode")?.params).toMatchObject({ modeId: "default" });
+    expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true);
+    expect(events.some((event) => event.type === "session.error")).toBe(false);
+  });
+  it("fails closed for planning on a persisted binding whose load returned no modes", async () => {
+    mock.autoPrompt = true;
+    mock.loadReturnsEmpty = true;
+    mock.fail.add("session/resume");
+    provider.bind("thread", "provider-session", "/repo");
+    await expect(provider.send({ sessionId: "thread", cwd: "/repo", model: `${provider.id}:m1`, text: "plan", intent: "plan", runtimeMode: "full-access", onEvent: () => {} })).rejects.toThrow("safe permission mode");
+    expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(false);
+  });
+  it("reuses cached config options after an empty session/load and syncs updates across stops and re-binds", async () => {
+    mock.autoPrompt = true;
+    mock.fail.add("session/resume");
+    mock.fail.add("session/set_model");
+    const input: SendTurnInput = { sessionId: "thread", cwd: "/repo", model: `${provider.id}:m1`, text: "hello", runtimeMode: "supervised", onEvent: () => {} };
+    await provider.send(input);
+    mock.setConfigResult = {
+      configOptions: [
+        { id: "model", category: "model", currentValue: "m2", options: [
+          { value: "m1", name: "Model One" }, { value: "m2", name: "Model Two" },
+        ] },
+        { id: "thinking", category: "thought_level", currentValue: "high", options: [
+          { value: "low", name: "Low" }, { value: "high", name: "High" },
+        ] },
+      ],
+    };
+    await provider.send({ ...input, model: `${provider.id}:m2`, modelSettings: { thinking: "high" } });
+    await provider.stop("thread");
+    provider.bind("thread", "provider-session", "/repo");
+    mock.loadReturnsEmpty = true;
+    mock.setConfigResult = null;
+    mock.sent.length = 0;
+    await provider.send({ ...input, model: `${provider.id}:m1`, modelSettings: { thinking: "low" } });
+    const options = mock.sent.filter((m) => m.method === "session/set_config_option");
+    expect(options.some((m) => m.params?.configId === "model" && m.params?.value === "m1")).toBe(true);
+    expect(options.some((m) => m.params?.configId === "thinking" && m.params?.value === "low")).toBe(true);
+    expect(mock.sent.some((m) => m.method === "session/set_model")).toBe(false);
+  });
+  it("captures config option updates sent while session/load is still pending", async () => {
+    mock.autoPrompt = true;
+    mock.loadReturnsEmpty = true;
+    mock.fail.add("session/resume");
+    mock.loadConfigNotification = [
+      { id: "model", category: "model", currentValue: "m1", options: [
+        { value: "m1", name: "Model One" }, { value: "m2", name: "Model Two" },
+      ] },
+      { id: "thinking", category: "thought_level", currentValue: "low", options: [
+        { value: "low", name: "Low" }, { value: "high", name: "High" },
+      ] },
+    ];
+    provider.bind("thread", "provider-session", "/repo");
+    await provider.send({ sessionId: "thread", cwd: "/repo", model: `${provider.id}:m2`, modelSettings: { thinking: "high" }, text: "hello", runtimeMode: "supervised", onEvent: () => {} });
+    const options = mock.sent.filter((m) => m.method === "session/set_config_option");
+    expect(options.some((m) => m.params?.configId === "model" && m.params?.value === "m2")).toBe(true);
+    expect(options.some((m) => m.params?.configId === "thinking" && m.params?.value === "high")).toBe(true);
+    expect(mock.sent.some((m) => m.method === "session/set_model")).toBe(false);
+  });
+  it.runIf(provider.id === "alysis")(
+    "runs Alysis planning in read_only, maps full-access to auto, and refuses unadvertised read_only",
+    async () => {
+      mock.autoPrompt = true;
+      mock.setupModes = [{ id: "default" }, { id: "auto" }, { id: "read_only" }];
+      await provider.send({
+        sessionId: "thread",
+        cwd: "/repo",
+        model: "alysis:m1",
+        text: "plan this",
+        intent: "plan",
+        runtimeMode: "full-access",
+        onEvent: () => {},
+      });
+      expect(mock.sent.find((m) => m.method === "initialize")?.params).toMatchObject({
+        clientCapabilities: { _meta: { alysis: { aiSources: true } } },
+      });
+      expect(mock.sent.findLast((m) => m.method === "session/set_mode")?.params).toMatchObject({
+        modeId: "read_only",
+      });
+
+      await provider.send({
+        sessionId: "thread",
+        cwd: "/repo",
+        model: "alysis:m1",
+        text: "execute this",
+        runtimeMode: "full-access",
+        onEvent: () => {},
+      });
+      expect(mock.sent.findLast((m) => m.method === "session/set_mode")?.params).toMatchObject({
+        modeId: "auto",
+      });
+
+      await provider.stop("thread");
+      mock.loadReturnsEmpty = true;
+      await provider.send({
+        sessionId: "thread",
+        cwd: "/repo",
+        model: "alysis:m1",
+        text: "after reload",
+        intent: "plan",
+        runtimeMode: "supervised",
+        onEvent: () => {},
+      });
+      expect(mock.sent.findLast((m) => m.method === "session/set_mode")?.params).toMatchObject({
+        modeId: "read_only",
+      });
+
+      await provider.forget("thread");
+      mock.loadReturnsEmpty = false;
+      mock.setupModes = [{ id: "default" }, { id: "auto" }];
+      await expect(
+        provider.send({
+          sessionId: "thread",
+          cwd: "/repo",
+          model: "alysis:m1",
+          text: "plan without read_only",
+          intent: "plan",
+          runtimeMode: "full-access",
+          onEvent: () => {},
+        }),
+      ).rejects.toThrow("safe permission mode");
+    },
+  );
+  it.runIf(provider.id === "alysis")(
+    "surfaces broad-workspace guidance once for both home and large plain folders and places --add-dir before acp",
+    async () => {
+      mock.sessionNewError = "home directory is a broad workspace";
+      const homeErr = await provider
+        .send({
+          sessionId: "thread",
+          cwd: "/home/user",
+          model: "alysis:m1",
+          text: "hello",
+          runtimeMode: "supervised",
+          additionalFolders: ["/extra"],
+          onEvent: () => {},
+        })
+        .catch((error: Error) => error.message);
+      expect(homeErr).toContain("Open a project folder");
+      expect(homeErr?.split("Open a project folder").length).toBe(2);
+      expect(mock.spawn).toHaveBeenCalledWith(
+        expect.any(String),
+        "/fake/alysis",
+        ["--add-dir", "/extra", "acp"],
+        "/home/user",
+        expect.anything(),
+        "alysis",
+      );
+
+      mock.sessionNewError = "plain directory has many top-level entries";
+      await expect(
+        provider.send({
+          sessionId: "thread",
+          cwd: "/tmp",
+          model: "alysis:m1",
+          text: "hello",
+          runtimeMode: "supervised",
+          onEvent: () => {},
+        }),
+      ).rejects.toThrow("Open a project folder");
+    },
+  );
   it("refuses read-only planning when plan mode is not advertised", async () => {
     mock.setupModes = [{ id: "default" }];
     await expect(provider.send({ sessionId: "thread", cwd: "/repo", model: `${provider.id}:m1`, text: "hello", intent: "plan", runtimeMode: "supervised", onEvent: () => {} })).rejects.toThrow("safe permission mode");

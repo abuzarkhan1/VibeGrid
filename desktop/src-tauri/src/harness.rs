@@ -934,6 +934,105 @@ pub fn harness_resolve_commandcode() -> Result<CursorBinary, String> {
 }
 
 #[tauri::command(async)]
+pub fn harness_probe_dir(app: AppHandle, provider: String) -> Result<String, String> {
+    if vibegrid_app::provider::Kind::parse(&provider).is_none() {
+        return Err(format!("Unsupported harness provider: {provider}"));
+    }
+    let root = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| format!("Failed to locate app cache directory: {e}"))?;
+    let probe = root.join("probe");
+    let dir = probe.join(&provider);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        let builder = |path: &std::path::Path| {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(path)
+                .map_err(|e| format!("Failed to create probe directory: {e}"))
+        };
+        builder(&probe)?;
+        builder(&dir)?;
+        let euid = unsafe { libc::geteuid() };
+        for path in [&probe, &dir] {
+            let metadata = std::fs::symlink_metadata(path)
+                .map_err(|e| format!("Failed to inspect probe directory: {e}"))?;
+            if !metadata.file_type().is_dir() {
+                return Err("Probe directory path is not a real directory".into());
+            }
+            if metadata.uid() != euid {
+                return Err("Probe directory is not owned by the current user".into());
+            }
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| format!("Failed to secure probe directory: {e}"))?;
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create probe directory: {e}"))?;
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+            let _ = if is_dir {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+        }
+    }
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+#[tauri::command(async)]
+pub fn harness_resolve_alysis() -> Result<CursorBinary, String> {
+    resolve_alysis()
+        .map(|path| CursorBinary {
+            path: path.to_string_lossy().into_owned(),
+        })
+        .ok_or_else(|| {
+            "Alysis Code CLI not found. Install it with `pipx install alysis-code` (or the Alysis installer), run `alysis login`, then retry.".into()
+        })
+}
+
+// EXTERNAL(Alysis Code): `alysis` is installed by pipx/uv into a per-user bin or venv directory,
+// so discovery checks PATH first and then common pipx/uv locations while verifying CLI identity.
+fn resolve_alysis() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> =
+        std::env::split_paths(std::ffi::OsStr::new(&gui_search_path()))
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.join("alysis"))
+            .collect();
+    if let Some(home) = dirs_home() {
+        let home = PathBuf::from(home);
+        #[cfg(not(windows))]
+        {
+            candidates.push(home.join(".local/bin/alysis"));
+            candidates.push(home.join(".local/share/uv/tools/alysis-code/bin/alysis"));
+            candidates.push(home.join(".local/pipx/venvs/alysis-code/bin/alysis"));
+            candidates
+                .push(home.join("Library/Application Support/pipx/venvs/alysis-code/bin/alysis"));
+        }
+        #[cfg(windows)]
+        {
+            candidates.push(home.join("pipx/venvs/alysis-code/Scripts/alysis"));
+            candidates.push(home.join(".local/bin/alysis"));
+            if let Some(app_data) = std::env::var_os("APPDATA").map(PathBuf::from) {
+                candidates.push(app_data.join("uv/tools/alysis-code/Scripts/alysis"));
+                candidates.push(app_data.join("pipx/venvs/alysis-code/Scripts/alysis"));
+            }
+            if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+                candidates.push(local_app_data.join("uv/tools/alysis-code/Scripts/alysis"));
+                candidates.push(local_app_data.join("pipx/venvs/alysis-code/Scripts/alysis"));
+            }
+        }
+    }
+    first_binary_matching(candidates, is_alysis_agent)
+}
+
+#[tauri::command(async)]
 pub fn harness_resolve_minimax() -> Result<CursorBinary, String> {
     resolve_minimax()
         .map(|path| CursorBinary {
@@ -2172,6 +2271,7 @@ fn is_harness_argv_token(part: &str) -> bool {
             | "kimi"
             | "commandcode"
             | "mcode"
+            | "alysis"
             | "agy"
             | "agy_acp_server.par"
             | "pi"
@@ -2414,6 +2514,7 @@ fn resolve_harness_binary_default(provider: &str) -> Option<PathBuf> {
         "devin" => resolve_devin(),
         "kimi" | "commandcode" => resolve_named_acp(provider),
         "minimax" => resolve_minimax(),
+        "alysis" => resolve_alysis(),
         _ => None,
     }
 }
@@ -2460,6 +2561,7 @@ fn resolve_harness_binary_override(provider: &str, binary_path: &str) -> Result<
         "kimi" => &["kimi"],
         "commandcode" => &["commandcode"],
         "minimax" => &["mcode"],
+        "alysis" => &["alysis"],
         _ => {
             return Err(format!(
                 "Unsupported configured harness provider: {provider}"
@@ -2592,6 +2694,7 @@ fn validate_configured_harness_binary_identity(
         "omp" => is_omp_agent(path),
         "fx" => is_fx_agent(path),
         "grok" => is_grok_agent(path),
+        "alysis" => is_alysis_agent(path),
         _ => true,
     };
     if identity_valid {
@@ -2961,6 +3064,95 @@ fn is_grok_agent(path: &Path) -> bool {
         return true;
     }
     file_mentions_grok_agent(path) || grok_help_mentions_agent(path)
+}
+
+fn is_alysis_agent(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    if !binary_name_eq(path, "alysis") {
+        return false;
+    }
+    file_mentions_alysis_agent(path) || alysis_help_mentions_acp(path)
+}
+
+fn file_mentions_alysis_agent(path: &Path) -> bool {
+    const MARKERS: [&str; 4] = ["alysis_code", "alysis-code", "alysis code", "alysis acp"];
+    const CHUNK: usize = 512 * 1024;
+    const OVERLAP: usize = 64;
+
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut reader = BufReader::new(file);
+    let mut buf = vec![0u8; CHUNK + OVERLAP];
+    let mut carry = 0usize;
+    let mut scanned = 0usize;
+    loop {
+        let Ok(n) = reader.read(&mut buf[carry..]) else {
+            return false;
+        };
+        if n == 0 {
+            return false;
+        }
+        scanned += n;
+        let filled = carry + n;
+        let text = String::from_utf8_lossy(&buf[..filled]).to_ascii_lowercase();
+        if MARKERS.iter().any(|marker| text.contains(marker)) {
+            return true;
+        }
+        if scanned >= 4 * 1024 * 1024 {
+            return false;
+        }
+        carry = filled.min(OVERLAP);
+        buf.copy_within(filled - carry..filled, 0);
+    }
+}
+
+fn read_capped_help<R: std::io::Read + Send + 'static>(
+    stream: Option<R>,
+    limit: usize,
+) -> thread::JoinHandle<String> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut stream) = stream {
+            let _ = stream.by_ref().take(limit as u64).read_to_end(&mut bytes);
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
+}
+
+fn help_text_limited(path: &Path, limit: usize) -> Option<String> {
+    let mut cmd = Command::new(path);
+    cmd.arg("--help")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    apply_gui_env(&mut cmd);
+    isolate_child(&mut cmd, true);
+    let mut child = spawn_managed(&mut cmd, true).ok()?;
+    let pid = child.id();
+    let stdout = read_capped_help(child.stdout.take(), limit);
+    let stderr = read_capped_help(child.stderr.take(), limit);
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(child.wait());
+    });
+    if rx.recv_timeout(Duration::from_secs(2)).is_err() {
+        terminate(pid);
+        return None;
+    }
+    let text = format!(
+        "{}{}",
+        stdout.join().unwrap_or_default(),
+        stderr.join().unwrap_or_default()
+    );
+    Some(text.to_ascii_lowercase())
+}
+
+fn alysis_help_mentions_acp(path: &Path) -> bool {
+    help_text_limited(path, 64 * 1024)
+        .is_some_and(|text| text.contains("alysis") && text.contains("acp"))
 }
 
 // EXTERNAL(fx CLI): The compiled `fx` binary places its identifying markers megabytes into the
@@ -4842,5 +5034,32 @@ mod reap_logic_tests {
         assert!(!is_legacy_orphaned_cursor_acp(
             "node /usr/local/bin/typescript-language-server --stdio"
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn alysis_identity_accepts_alysis_launcher_and_rejects_unrelated_binary() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir =
+            std::env::temp_dir().join(format!("vibegrid-alysis-identity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let valid = dir.join("alysis");
+        std::fs::write(
+            &valid,
+            "#!/usr/bin/env python3\nfrom alysis_code.cli import app\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&valid, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(is_alysis_agent(&valid));
+
+        let fake = dir.join("alysis");
+        std::fs::write(&fake, "#!/bin/sh\necho 'unrelated tool 1.0.0'\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!is_alysis_agent(&fake));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

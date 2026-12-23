@@ -14,6 +14,7 @@ const ACP_PROTOCOLS: Record<string, string> = {
   grok: "providers/grok/grokProtocol.ts",
   kimi: "providers/kimi/kimiProtocol.ts",
   minimax: "providers/minimax/minimaxProtocol.ts",
+  alysis: "providers/alysis/alysisProtocol.ts",
 };
 
 const SHARED_EXPORTS = [

@@ -340,8 +340,9 @@ export function CanvasPagesSection({
       data-canvas-pages-section
       className="relative flex shrink-0 flex-col border-b border-stroke"
     >
-      <header className="flex h-8 shrink-0 items-center gap-1 px-2">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-content-muted">
+      <header className="flex h-8 shrink-0 items-center gap-1.5 px-2.5">
+        <span aria-hidden className="size-1 shrink-0 rounded-full bg-content/35" />
+        <span className="min-w-0 flex-1 truncate text-[10px] font-semibold uppercase tracking-[0.11em] text-content-muted">
           Pages
         </span>
         <button
@@ -533,7 +534,7 @@ export function CanvasPagesSection({
           data-canvas-page-icon-picker
           role="menu"
           aria-label="Page icon"
-          className="absolute z-40 w-44 rounded-xl border border-stroke bg-surface p-1 shadow-raised"
+          className="absolute z-40 w-44 rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] p-1.5 shadow-[var(--canvas-chrome-shadow)] backdrop-blur-md"
           style={{ left: iconPicker.x, top: iconPicker.y }}
         >
           <div className="grid grid-cols-4 gap-0.5">

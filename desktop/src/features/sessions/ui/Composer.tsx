@@ -1,3 +1,5 @@
+import { designStyle, useComposerDesign } from "../model/composerDesign";
+import { ComposerDesigner, FormatBar } from "./ComposerDesigner";
 import { isOwnChatWorkspace } from "../model/chatWorkspace";
 import {
   ArrowUp,
@@ -170,11 +172,6 @@ import {
 } from "../../notes";
 import { resolveTabGroupLogo } from "../../workspace/model/tabGroups";
 import {
-  COMPOSER_FROST_DEFAULT,
-  loadComposerFrost,
-  subscribeComposerFrost,
-} from "../../settings/model/appearance";
-import {
   ComposerFrostBackdrop,
   ComposerWinterCrown,
 } from "./ComposerFrostEffect";
@@ -195,6 +192,10 @@ import {
   ORCHESTRATOR_COMMAND,
 } from "../model/orchestratorCommand";
 import { consumeDraftCommand, DRAFT_COMMAND } from "../model/draftCommand";
+import { InlineTheme, useInlineTheme } from "../../themes/InlineTheme";
+import { THEME_COMMAND, themePrompt } from "../../themes/command";
+import { CANVAS_INCLUDED } from "../../canvas/model/canvasFeature";
+import type { RankedFile } from "../../files/model/fileIndex";
 import { DESIGN_COMMAND } from "../../canvas/model/designSkill";
 import {
   leadingModeCommand,
@@ -658,16 +659,22 @@ export function Composer({
     loadNotesEnabled,
     () => true,
   );
-  const modelControls = useSyncExternalStore(
+  const editor = useComposerDesign();
+  const { design, setPreview } = editor;
+  useEffect(() => {
+    if (!enabled || disabled) setPreview(null);
+  }, [enabled, disabled, setPreview]);
+  const storedModelControls = useSyncExternalStore(
     subscribeModelControls,
     loadModelControls,
     () => "menu" as const,
   );
-  const composerFrost = useSyncExternalStore(
-    subscribeComposerFrost,
-    loadComposerFrost,
-    () => COMPOSER_FROST_DEFAULT,
-  );
+  const modelControls =
+    design.model === "Default"
+      ? storedModelControls
+      : design.model === "Beside"
+        ? "beside"
+        : "menu";
   const [wideToolbar, setWideToolbar] = useState(true);
   useEffect(() => {
     const box = boxRef.current;
@@ -703,6 +710,7 @@ export function Composer({
   const [enhancedOriginal, setEnhancedOriginal] = useState<{
     original: string;
     enhanced: string;
+    local?: boolean;
   } | null>(null);
   const invalidateEnhancement = useCallback(() => {
     draftRevisionRef.current += 1;
@@ -729,8 +737,20 @@ export function Composer({
 
   attachmentsRef.current = attachments;
 
+  const canvasSearch = CANVAS_INCLUDED && !remote && /^canvas(:|$)/i.test(mention?.query ?? "") && loadCanvasEnabled();
+  const [screens, setScreens] = useState<RankedFile[]>([]);
+  useEffect(() => {
+    if (!CANVAS_INCLUDED || !canvasSearch || !sessionId) return;
+    let disposed = false;
+    void import("../../canvas/model/canvasMentions")
+      .then(async ({linkedCanvas, canvasChoices}) => {
+        const work = await linkedCanvas(sessionId);
+        if (!disposed && work) setScreens(canvasChoices(work));
+      }).catch(() => {});
+    return () => { disposed = true; setScreens([]); };
+  }, [canvasSearch, sessionId]);
   const mentionOpen =
-    !remote && mention !== null && (looksLikeProject(cwd) || notesEnabled);
+    !remote && mention !== null && (looksLikeProject(cwd) || notesEnabled || canvasSearch);
   const navigationEmpty =
     draft.length === 0 &&
     attachments.length === 0 &&
@@ -833,6 +853,7 @@ export function Composer({
         : [
             SESSION_FOLDER_COMMAND,
             MCP_COMMAND,
+            THEME_COMMAND,
             OPERATOR_COMMAND,
             ...(loadCanvasEnabled() ? [DESIGN_COMMAND] : []),
             ...(hideTopBar ? [] : [ORCHESTRATOR_COMMAND]),
@@ -845,7 +866,7 @@ export function Composer({
             ...(supportsBtwHarness(harness) ? [BTW_COMMAND] : []),
             ...skills.filter(
               (skill) =>
-                ![OPERATOR_COMMAND.name, "mono", "vibegrid"].includes(
+                ![THEME_COMMAND.name, OPERATOR_COMMAND.name, "mono", "vibegrid"].includes(
                   skill.name,
                 ) &&
                 (skill.kind === "native" ||
@@ -891,9 +912,11 @@ export function Composer({
     ? Number.POSITIVE_INFINITY
     : undefined;
   const rankedSkills = rankSkills(slashItems, slash?.query ?? "", skillLimit);
+  const inlineTheme = useInlineTheme(sessionId);
+  const themeInput = remote ? null : themePrompt(draft);
   const attachmentsSupported =
-    (!remote || !!remoteFeatures?.attachments) &&
-    harnessSupportsAttachments(harness);
+    themeInput !== null ||
+    ((!remote || !!remoteFeatures?.attachments) && harnessSupportsAttachments(harness));
   const artifactsHint =
     harness === "claude"
       ? claudeArtifactsHint(draft, loadClaudeArtifacts())
@@ -907,6 +930,9 @@ export function Composer({
   useLayoutEffect(() => {
     if (ref.current) resizeComposer(ref.current);
   }, [modeIndent]);
+  useLayoutEffect(() => {
+    if (ref.current) resizeComposer(ref.current);
+  }, [design.size, design.leading, design.height, design.face, design.weight]);
   const mentionIndex = useMemo(
     () =>
       sharedMentionIndex(files, notesEnabled ? notesAsProjectFiles(notes) : []),
@@ -916,6 +942,16 @@ export function Composer({
   mentionIndexRef.current = mentionIndex;
   const rankedFiles = useMemo(() => {
     if (!mentionOpen) return [];
+    if (canvasSearch) {
+      const query = (mention?.query ?? "").slice(7).toLowerCase();
+      const matches = screens.filter(s => s.relative.toLowerCase().includes(query));
+      const sources = looksLikeProject(executionCwd)
+        ? rankMentionFiles(files.filter(f => /\.(tsx?|jsx?|vue|svelte|html?|astro|swift|dart|kt)$/i.test(f.name)), query, recentOpenedFiles(executionCwd))
+          .filter(f => !f.isDir)
+          .map(f => ({ ...f, path: "canvas:" + encodeURI(f.relative).replace(/#/g, "%23") }))
+        : [];
+      return [...matches, ...sources];
+    }
     const fileHits = looksLikeProject(executionCwd)
       ? rankMentionFiles(
           files,
@@ -928,7 +964,7 @@ export function Composer({
       : [];
     const seen = new Set(noteHits.map((file) => file.path));
     return [...noteHits, ...fileHits.filter((file) => !seen.has(file.path))];
-  }, [executionCwd, files, mention?.query, mentionOpen, notes, notesEnabled]);
+  }, [canvasSearch, screens, executionCwd, files, mention?.query, mentionOpen, notes, notesEnabled]);
 
   const syncHasValue = useCallback(
     (text: string, files: Attachment[]) => {
@@ -1043,7 +1079,7 @@ export function Composer({
 
   const addAttachments = useCallback(
     (incoming: Attachment[]) => {
-      if (!harnessSupportsAttachments(harness) || incoming.length === 0) return;
+      if (!attachmentsSupported || incoming.length === 0) return;
       const next = mergeAttachments(attachmentsRef.current, incoming);
       attachmentsRef.current = next;
       setAttachments(next);
@@ -1052,7 +1088,7 @@ export function Composer({
       syncHasValue(ref.current?.value ?? "", next);
       ref.current?.focus();
     },
-    [harness, syncHasValue],
+    [attachmentsSupported, syncHasValue],
   );
   const fileDropStateRef = useRef({
     attachmentsSupported,
@@ -1142,7 +1178,7 @@ export function Composer({
   }, []);
 
   useEffect(() => {
-    if (harnessSupportsAttachments(harness)) return;
+    if (attachmentsSupported) return;
     const previous = attachmentsRef.current;
     if (previous.length === 0) return;
     for (const file of previous) {
@@ -1153,7 +1189,7 @@ export function Composer({
     attachmentsRef.current = [];
     setAttachments([]);
     syncHasValue(ref.current?.value ?? "", []);
-  }, [harness, syncHasValue]);
+  }, [attachmentsSupported, syncHasValue]);
 
   useEffect(() => {
     setSkillActive(0);
@@ -1282,6 +1318,10 @@ export function Composer({
     syncHasValue("", []);
   }, [draftResetToken, invalidateEnhancement, onDraftChange, syncHasValue]);
 
+  useLayoutEffect(() => {
+    if (ref.current) restoreComposerSize(ref.current);
+  }, [design]);
+
   const syncHighlightScroll = useCallback((el: HTMLTextAreaElement) => {
     const highlight = highlightRef.current;
     if (!highlight) return;
@@ -1298,7 +1338,7 @@ export function Composer({
       if (ref.current === el) syncHighlightScroll(el);
     });
     return () => cancelAnimationFrame(frame);
-  }, [draft, syncHighlightScroll]);
+  }, [draft, syncHighlightScroll, design]);
 
   const syncTokensFromTextarea = (el: HTMLTextAreaElement) => {
     if (creatingSkill) return;
@@ -1494,9 +1534,16 @@ export function Composer({
         setMention(null);
         return;
       }
-      const label = isNoteMentionPath(file.path)
+      let label = isNoteMentionPath(file.path)
         ? file.relative
         : mentionLabel(file, mentionIndexRef.current);
+      if (file.path.startsWith("canvas:")) {
+        label = file.path;
+        if (label.includes("#") && !/["#\n]/.test(file.name) &&
+          screens.filter(s => s.name.toLowerCase() === file.name.toLowerCase()).length === 1) {
+          label = 'canvas:"' + file.name + '"';
+        }
+      }
       const next = replaceMentionToken(el.value, token, label);
       el.value = next;
       resizeComposer(el);
@@ -1509,7 +1556,7 @@ export function Composer({
       setMention(null);
       el.focus();
     },
-    [invalidateEnhancement, syncHasValue],
+    [invalidateEnhancement, screens, syncHasValue],
   );
 
   useEffect(() => {
@@ -1531,7 +1578,7 @@ export function Composer({
       return;
     if (
       document.querySelector(
-        "[data-model-picker], [data-access-picker], [data-model-settings], [data-file-picker], [data-branch-picker]",
+        "[data-model-picker], [data-access-picker], [data-model-settings], [data-file-picker], [data-branch-picker], [data-composer-designer]",
       )
     )
       return;
@@ -1551,6 +1598,7 @@ export function Composer({
       text: string,
       nextAttachments: Attachment[],
       borrowedIds: ReadonlySet<string> = borrowedAttachmentIdsRef.current,
+      focus = true,
     ) => {
       invalidateEnhancement();
       setDraft(text);
@@ -1578,7 +1626,7 @@ export function Composer({
       attachmentsRef.current = nextAttachments;
       setAttachments(nextAttachments);
       syncHasValue(text, nextAttachments);
-      ref.current?.focus();
+      if (focus) ref.current?.focus();
     },
     [invalidateEnhancement, onDraftChange, syncHasValue],
   );
@@ -1625,11 +1673,11 @@ export function Composer({
       if (draftRevisionRef.current !== revision) return;
       if (!ref.current) return;
       const next = command ? `${command} ${outcome.text}` : outcome.text;
-      setEnhancedOriginal((current) =>
-        current && current.enhanced === original
-          ? { original: current.original, enhanced: next }
-          : { original, enhanced: next },
-      );
+      setEnhancedOriginal((current) => ({
+        original: current?.enhanced === original ? current.original : original,
+        enhanced: next,
+        local: outcome.local,
+      }));
       applyEnhancedDraft(next);
     });
   };
@@ -1709,15 +1757,15 @@ export function Composer({
     onRecallLastTurnReady(recallLastTurn);
   }, [editLastTurnSupported, onRecallLastTurnReady, recallLastTurn]);
 
-  const submit = (value: string) => {
+  function submit(value: string, localTheme = false) {
     if (disabled || worktreeRemoved || submitLockRef.current) return;
     invalidateEnhancement();
     submitLockRef.current = true;
-    void completeSubmit(value).finally(() => {
+    void completeSubmit(value, localTheme).finally(() => {
       submitLockRef.current = false;
     });
-  };
-  const completeSubmit = async (submittedValue: string) => {
+  }
+  const completeSubmit = async (submittedValue: string, localTheme: boolean) => {
     let pending = pasteFlightRef.current;
     const generation = pasteGenerationRef.current;
     while (pending) {
@@ -1727,6 +1775,44 @@ export function Composer({
     }
     const value = ref.current?.value ?? submittedValue;
     if (disabled || worktreeRemoved) return;
+    const theme = !remote ? themePrompt(value) : null;
+    if (theme !== null) {
+      const files = attachmentsRef.current;
+      setSlash(null);
+      setCreatingSkill(false);
+      setPasteError(null);
+      if (!theme && !files.length) {
+        restoreDraft("/theme ", []);
+        return;
+      }
+      const revision = draftRevisionRef.current;
+      void inlineTheme
+        .start(
+          theme,
+          files,
+          {
+            harness,
+            model,
+            cwd: executionCwd,
+            providerAccountId: pickerAccountId,
+          },
+          localTheme,
+        )
+        .then((saved) => {
+          if (
+            !saved ||
+            revision !== draftRevisionRef.current ||
+            ref.current?.value !== value ||
+            attachmentsRef.current !== files ||
+            pasteFlightRef.current
+          )
+            return;
+          const focused = document.activeElement === ref.current;
+          restoreDraft("", [], borrowedAttachmentIdsRef.current, focused);
+        });
+      return;
+    }
+    if (localTheme) return;
     if (isMcpCommand(value)) {
       mcpInsertAt.current = 0;
       if (ref.current) {
@@ -1861,7 +1947,19 @@ export function Composer({
       operatorSelected && !consumeOperatorCommand(text).matched
         ? `/operator ${text}`
         : text;
-    const files = attachmentsRef.current;
+    let files = attachmentsRef.current;
+    if (!attachmentsSupported && files.length > 0) {
+      for (const file of files) {
+        if (!borrowedAttachmentIdsRef.current.delete(file.id)) {
+          revokeAttachment(file);
+        }
+      }
+      files = [];
+      attachmentsRef.current = [];
+      setAttachments([]);
+      setPasteError(`${HARNESS_TITLE[harness]} does not support attachments`);
+      syncHasValue(ref.current?.value ?? "", []);
+    }
     if (!text && files.length === 0 && !noteCard && !handoffCard) return;
     const resendDraftRevision = draftRevisionRef.current;
     const resendBorrowedAttachmentIds = new Set(
@@ -2215,6 +2313,11 @@ export function Composer({
         return;
       }
       if (e.key === "Enter" && !e.shiftKey) {
+        if (!remote && attachmentsRef.current.length && themePrompt(e.currentTarget.value) !== null) {
+          e.preventDefault();
+          submit(e.currentTarget.value);
+          return;
+        }
         const skill = rankedSkills[skillActive];
         if (skill) {
           e.preventDefault();
@@ -2257,7 +2360,7 @@ export function Composer({
   };
 
   const onComposerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (disabled || editor.preview) return;
     if (
       !draftWorkspace ||
       !onWorkspaceModeChange ||
@@ -2396,6 +2499,83 @@ export function Composer({
           : "Rewrite the draft into a clear, to-the-point prompt";
   const restoreOriginalVisible =
     enhancedOriginal !== null && draft === enhancedOriginal.enhanced;
+  const quickTools = (side: "Left" | "Right") => (
+    <>
+      {!compact && design.attach === side ? (
+        <ToolButton
+          label="Attach files"
+          title={
+            attachmentsSupported
+              ? "Attach files"
+              : remote && !remoteFeatures?.attachments
+                ? "Update this machine’s host to attach files"
+                : `${HARNESS_TITLE[harness]} does not support attachments`
+          }
+          disabled={!attachmentsSupported}
+          onClick={attachFromPicker}
+        >
+          <Plus className="size-4" strokeWidth={1.75} />
+        </ToolButton>
+      ) : null}
+
+      {enhanceShown && design.enhance === side ? (
+        <ToolButton
+          label="Enhance prompt"
+          title={enhanceTitle}
+          busy={enhanceBusy}
+          disabled={enhanceDisabled}
+          onClick={enhancePrompt}
+        >
+          {enhanceBusy ? (
+            <span
+              aria-hidden
+              className="size-3.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent"
+            />
+          ) : (
+            <Sparkles className="size-3.5" strokeWidth={1.6} />
+          )}
+        </ToolButton>
+      ) : null}
+      {!compact &&
+      (design.mic === side ||
+        (design.mic === "Hidden" &&
+          side === "Right" &&
+          dictation.status !== "idle")) ? (
+        <ToolButton
+          label={dictationLabel}
+          title={dictationTitle}
+          active={dictation.status !== "idle"}
+          disabled={
+            disabled ||
+            !dictation.capability.supported ||
+            dictation.status === "finishing"
+          }
+          onClick={
+            dictation.capability.supported ? dictation.toggle : undefined
+          }
+        >
+          <Mic
+            className={`size-3.5 ${
+              dictation.status === "listening" ? "text-state-danger" : ""
+            }`}
+            strokeWidth={1.6}
+          />
+        </ToolButton>
+      ) : null}
+    </>
+  );
+  const chips =
+    attachments.length > 0 ? (
+      <div className="cd-chips flex flex-wrap gap-1.5 px-3 pt-2">
+        {attachments.map((file) => (
+          <AttachmentChip
+            key={file.id}
+            attachment={file}
+            onRemove={() => removeAttachment(file.id)}
+          />
+        ))}
+      </div>
+    ) : null;
   const workspaceBar = hideTopBar ? null : (
     <div
       data-composer-workspace
@@ -2471,11 +2651,19 @@ export function Composer({
     !questionExpanded &&
     !hasValue &&
     attachments.length === 0;
-  const showWinterFrost = composerFrost && !compact && !questionPill;
+  const showVisual = !compact && !questionPill;
+  const showWinterFrost = showVisual && design.winter;
   return (
     <div
       data-composer
       data-tour="composer"
+      style={designStyle(design)}
+      data-cd-surface={design.surface}
+      data-cd-outline={design.outline}
+      data-cd-shadow={design.shadow}
+      data-cd-action={design.action}
+      data-cd-accent={design.accent || undefined}
+      data-compact-access={!design.accessLabel || undefined}
       className={`relative shrink-0 ${shell || compact ? "" : "p-1.5 pt-0"}`}
       onMouseDown={disabled ? undefined : onFocus}
       onKeyDownCapture={disabled ? undefined : onComposerKeyDown}
@@ -2539,6 +2727,15 @@ export function Composer({
           </button>
         </div>
       ) : null}
+      {inlineTheme.state && (
+        <InlineTheme
+          key={"id" in inlineTheme.state ? inlineTheme.state.id : "generation"}
+          state={inlineTheme.state}
+          dismiss={inlineTheme.dismiss}
+          activeCommand={themeInput !== null}
+          retry={(local) => submit(ref.current?.value ?? "", local)}
+        />
+      )}
       <MessageQueue
         messages={queuedMessages}
         status={queueStatus}
@@ -2761,17 +2958,19 @@ export function Composer({
             />
           </div>
         ) : null}
+        {!questionPill && design.workspace === "Above" ? workspaceBar : null}
         <div
           data-composer-shell={compact || questionPill ? undefined : ""}
           className="relative"
         >
-          {!compact && !questionPill ? <ComposerPeekPet /> : null}
+          {showWinterFrost ? <ComposerPeekPet /> : null}
           <div
             ref={boxRef}
             data-composer-box
             data-composer-origin
             data-composer-editing={resendEdited ? "" : undefined}
             data-winter-frost={showWinterFrost ? "" : undefined}
+            data-accent-loop={showVisual && !design.winter ? "" : undefined}
             className={`relative z-10 border ${
               resendEdited
                 ? "edit-last-turn-composer rounded-[var(--composer-radius)]"
@@ -2783,6 +2982,21 @@ export function Composer({
                 <ComposerWinterCrown paused={!enabled} />
                 <ComposerFrostBackdrop />
               </>
+            ) : showVisual ? (
+              <svg
+                className="composer-accent-loop"
+                aria-hidden="true"
+                focusable="false"
+                data-paused={!enabled || undefined}
+              >
+                <g>
+                  <rect pathLength="100" strokeDasharray="20 80" opacity=".08" />
+                  <rect pathLength="100" strokeDasharray="16 84" opacity=".14" />
+                  <rect pathLength="100" strokeDasharray="12 88" opacity=".25" />
+                  <rect pathLength="100" strokeDasharray="8 92" opacity=".48" />
+                  <rect pathLength="100" strokeDasharray="4 96" />
+                </g>
+              </svg>
             ) : null}
             {questionPill ? (
               <button
@@ -2804,6 +3018,7 @@ export function Composer({
             ) : null}
             <div
               data-composer-body
+              data-cd-toolbar={design.toolbar}
               className={questionPill ? "hidden" : "relative z-1"}
             >
               {fileDrag ? (
@@ -2811,18 +3026,7 @@ export function Composer({
                   Drop files to attach
                 </div>
               ) : null}
-            {attachments.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5 px-3 pt-2">
-                {attachments.map((file) => (
-                  <AttachmentChip
-                    key={file.id}
-                    attachment={file}
-                    onRemove={() => removeAttachment(file.id)}
-                  />
-                ))}
-              </div>
-            ) : null}
-
+            {design.attachments === "Above" ? chips : null}
             {pasteError ? (
               <p role="alert" className="px-3 pt-2 text-xs text-state-danger">
                 {pasteError}
@@ -2856,10 +3060,21 @@ export function Composer({
                   <Undo2 className="size-3" strokeWidth={1.7} />
                   Restore original
                 </button>
+                {enhancedOriginal.local ? (
+                  <span role="status" className="text-ui-xs text-content/70">
+                    Enhanced on device · Provider limit reached
+                  </span>
+                ) : null}
               </div>
             ) : null}
 
-            <div className="relative">
+            {themeInput === "" && !skillPickerOpen && !attachments.length && (
+              <div className="px-4 pt-2 text-ui-xs text-content-muted">
+                Describe a theme or attach reference images
+              </div>
+            )}
+            {design.formatting && <FormatBar field={ref} disabled={!!disabled} />}
+            <div className="relative cd-field" data-align={leadingMode ? "Left" : design.align}>
               <div
                 ref={highlightRef}
                 aria-hidden
@@ -2869,6 +3084,7 @@ export function Composer({
                 }`}
               >
                 <ComposerHighlight
+                  markdown={design.markdown}
                   text={draft}
                   mode={leadingMode}
                   names={skillNames}
@@ -2891,6 +3107,7 @@ export function Composer({
               ) : null}
               <textarea
                 ref={ref}
+                data-max-height={design.height}
                 data-composer-empty={navigationEmpty ? "true" : undefined}
                 style={{ textIndent: modeIndent }}
                 rows={1}
@@ -2908,7 +3125,7 @@ export function Composer({
                           ? "Add a message, or send…"
                           : handoffCard
                             ? "Add context, or send to continue…"
-                            : (placeholder ??
+                            : (placeholder ?? (design.placeholder || undefined) ??
                               "Ask anything, @ to mention, / for actions")
                 }
                 aria-label={inputAriaLabel ?? "Message the agent"}
@@ -2961,6 +3178,8 @@ export function Composer({
               />
             </div>
 
+            {design.attachments === "Below" ? chips : null}
+            {design.count && <div className="px-4 text-right font-mono text-ui-xs text-content-muted">{Array.from(draft).length} characters</div>}
             {artifactsHint ? (
               <p className="px-3 pt-1.5 text-ui-xs leading-4 text-content-muted">
                 {artifactsHint}
@@ -3016,17 +3235,8 @@ export function Composer({
               </p>
             ) : null}
 
-            <div className="flex items-center gap-1 px-3 pt-1 pb-2.5">
-              <div className={compact ? "hidden" : "shrink-0"}>
-                <ToolButton
-                  label="Attach files"
-                  title={attachmentsSupported ? "Attach files" : remote && !remoteFeatures?.attachments ? "Update this machine’s host to attach files" : `${HARNESS_TITLE[harness]} does not support attachments`}
-                  disabled={!attachmentsSupported}
-                  onClick={attachFromPicker}
-                >
-                  <Plus className="size-4" strokeWidth={1.75} />
-                </ToolButton>
-              </div>
+            <div className="cd-toolbar flex items-center gap-1 px-3 pt-1 pb-2.5">
+              {quickTools("Left")}
               <div
                 className="composer-toolbar flex min-w-0 flex-1 items-center"
                 onWheel={(e) => {
@@ -3088,7 +3298,7 @@ export function Composer({
                   </div>
                   {!compact && harness !== "fx" ? (
                     <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                      <div className="composer-meter flex">
+                      <div className={design.context ? "composer-meter flex" : "hidden"}>
                       <ContextMeter
                         usage={context}
                         blocks={sessionBlocks}
@@ -3125,57 +3335,17 @@ export function Composer({
                   <span>Cancel edit</span>
                 </button>
               ) : null}
-              <div className="flex shrink-0 items-center gap-1.5">
-                {enhanceShown ? (
-                  <ToolButton
-                    label="Enhance prompt"
-                    title={enhanceTitle}
-                    busy={enhanceBusy}
-                    disabled={enhanceDisabled}
-                    onClick={enhancePrompt}
-                  >
-                    {enhanceBusy ? (
-                      <span
-                        aria-hidden
-                        className="size-3.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent"
-                      />
-                    ) : (
-                      <Sparkles className="size-3.5" strokeWidth={1.6} />
-                    )}
-                  </ToolButton>
-                ) : null}
-                {!compact ? (
-                  <ToolButton
-                    label={dictationLabel}
-                    title={dictationTitle}
-                    active={dictation.status !== "idle"}
-                    disabled={
-                      disabled ||
-                      !dictation.capability.supported ||
-                      dictation.status === "finishing"
-                    }
-                    onClick={
-                      dictation.capability.supported
-                        ? dictation.toggle
-                        : undefined
-                    }
-                  >
-                    <Mic
-                      className={`size-3.5 ${
-                        dictation.status === "listening"
-                          ? "text-state-danger"
-                          : ""
-                      }`}
-                      strokeWidth={1.6}
-                    />
-                  </ToolButton>
+              <div className="cd-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+                {quickTools("Right")}
+                {!compact && !disabled ? (
+                  <ComposerDesigner editor={editor} field={ref} box={boxRef} />
                 ) : null}
                 <ComposerAction
                   busy={busy}
                   disabled={disabled}
                   hasValue={hasValue && !worktreeRemoved}
                   allowBusySubmit={allowBusySubmit}
-                  label={draftActive ? "Save draft" : "Send"}
+                  label={themeInput !== null ? "Generate theme" : draftActive ? "Save draft" : "Send"}
                   onSend={() => submit(ref.current?.value ?? "")}
                   onStop={() => onStop?.()}
                   onResume={
@@ -3189,13 +3359,14 @@ export function Composer({
           </div>
         </div>
         </div>
-        {!questionPill ? workspaceBar : null}
+        {!questionPill && design.workspace === "Below" ? workspaceBar : null}
       </div>
     </div>
   );
 }
 
 function ComposerHighlight({
+  markdown,
   text,
   mode,
   names,
@@ -3203,13 +3374,18 @@ function ComposerHighlight({
   mcpTags,
 }: {
   text: string;
+  markdown: boolean;
   mode: ModeCommandToken | null;
   names: ReadonlySet<string>;
   mentions: ReadonlyMap<string, ProjectFile>;
   mcpTags: McpTag[];
 }) {
   const rest = mode ? text.slice(mode.end) : text;
-  const markdownParts = useMemo(() => composerMarkdownParts(rest), [rest]);
+  const markdownParts = useMemo<ComposerMarkdownPart[]>(
+    () =>
+      markdown ? composerMarkdownParts(rest) : [{ text: rest, kind: "plain" }],
+    [rest, markdown],
+  );
   return (
     <>
       {mode ? <ModeCommandText text={text} mode={mode} /> : null}

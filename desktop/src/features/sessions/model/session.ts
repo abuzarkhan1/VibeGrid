@@ -30,7 +30,8 @@ export type HarnessId =
   | "devin"
   | "kimi"
   | "commandcode"
-  | "minimax";
+  | "minimax"
+  | "alysis";
 
 export const HARNESSES: HarnessId[] = [
   "claude",
@@ -47,6 +48,7 @@ export const HARNESSES: HarnessId[] = [
   "kimi",
   "commandcode",
   "minimax",
+  "alysis",
 ];
 
 export type BlockRole =
@@ -506,6 +508,7 @@ export const HARNESS_LABEL: Record<HarnessId, string> = {
   kimi: "kimi",
   commandcode: "commandcode",
   minimax: "minimax",
+  alysis: "alysis",
 };
 
 export const HARNESS_TITLE: Record<HarnessId, string> = {
@@ -523,6 +526,7 @@ export const HARNESS_TITLE: Record<HarnessId, string> = {
   kimi: "Kimi Code",
   commandcode: "Command Code",
   minimax: "MiniMax Code",
+  alysis: "Alysis Code",
 };
 
 // EXTERNAL(fx ACP): The fx ACP provider rejects attachment prompt blocks, so attachment support

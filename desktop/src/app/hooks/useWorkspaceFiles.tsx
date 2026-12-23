@@ -1,3 +1,4 @@
+import { requestOpenDockTab } from "../../features/environment/model/environmentPanel";
 import { trackFeatureAction } from "../../features/telemetry/telemetry";
 import { updateSessionState } from "../model/sessionState";
 import { invoke } from "@tauri-apps/api/core";
@@ -342,8 +343,9 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
   );
 
   const onShowSourceControl = useCallback(() => {
+    requestOpenDockTab("changes");
     setSidebarTab("changes");
-  }, []);
+  }, [setSidebarTab]);
 
   const onToggleChanges = useCallback(() => {
     onShowSourceControl();

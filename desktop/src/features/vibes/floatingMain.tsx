@@ -14,6 +14,7 @@ import {
   watchSystemColorScheme,
 } from "../settings/model/appearance";
 import { FloatingVibeChat } from "./ui/FloatingVibeChat";
+import { paintActiveTheme, startLibrary } from "../themes/library";
 import { homeDir } from "../../platform/tauri/fs";
 import { setHomeDir } from "../../shared/lib/paths";
 import { installNativeContextMenuGuard } from "../../shared/lib/nativeContextMenu";
@@ -35,11 +36,13 @@ function applyFloatingAppearance() {
   applyThemeTint(loadThemeHue(), loadThemeSaturation());
   applyThemeDarkLightness(loadThemeDarkLightness());
   const scheme = applyThemePreference(loadThemePreference());
+  paintActiveTheme();
   void getCurrentWindow()
     .setTheme(scheme)
     .catch(() => undefined);
 }
 
+startLibrary();
 applyFloatingAppearance();
 watchSystemColorScheme();
 installNativeContextMenuGuard();

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LAYER } from "../../shared/lib/layers";
 import { useDialogFocusScope } from "../../shared/hooks/useDialogFocusScope";
+import { useUpdater } from "../model/updater";
 import { answerQuitConfirmation } from "../model/appLifecycle";
 import {
   loadResumeAfterQuit,
@@ -13,6 +14,7 @@ export function QuitChatsDialog({
 }: {
   request: { id: number; inFlight: number; chats: string[] };
 }) {
+  const restarting = useUpdater().snapshot.phase === "restarting";
   const [resume, setResume] = useState(loadResumeAfterQuit);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const panelRef = useDialogFocusScope<HTMLDivElement>({
@@ -55,9 +57,9 @@ export function QuitChatsDialog({
         role="dialog"
         tabIndex={-1}
         aria-modal="true"
-        aria-label="Quit VibeGrid"
+        aria-label={restarting ? "Restart VibeGrid" : "Quit VibeGrid"}
         onMouseDown={(event) => event.stopPropagation()}
-        className="modal-surface absolute z-[1] left-1/2 top-[22%] flex w-[min(440px,calc(100vw-24px))] -translate-x-1/2 flex-col gap-3 rounded-lg border border-content/10 bg-background-base p-4 shadow-xl dark:bg-surface"
+        className="modal-surface absolute z-[1] left-1/2 top-1/2 flex max-h-[calc(100dvh-24px)] -translate-y-1/2 overflow-y-auto w-[min(440px,calc(100vw-24px))] -translate-x-1/2 flex-col gap-3 rounded-lg border border-content/10 bg-background-base p-4 shadow-xl dark:bg-surface"
       >
         <div className="flex flex-col gap-1">
           <h2 className="text-[13px] font-medium leading-tight text-content">
@@ -66,8 +68,9 @@ export function QuitChatsDialog({
               : `${request.inFlight} chats are still running`}
           </h2>
           <p className="text-[12px] leading-snug text-content-muted">
-            Quitting interrupts their turns now. They pick back up when you
-            reopen VibeGrid.
+            {restarting
+              ? "Restarting interrupts active turns. Choose Restart later to keep working."
+              : "Quitting interrupts active turns."}
           </p>
         </div>
         {chats.length > 0 ? (
@@ -79,7 +82,7 @@ export function QuitChatsDialog({
               >
                 <span
                   aria-hidden
-                  className="size-1.5 shrink-0 animate-pulse rounded-full bg-state-waiting"
+                  className="size-1.5 shrink-0 motion-safe:animate-pulse rounded-full bg-state-waiting"
                 />
                 <span className="min-w-0 flex-1 truncate">{title}</span>
               </li>
@@ -93,9 +96,9 @@ export function QuitChatsDialog({
             onChange={(event) => setResumeAndSave(event.target.checked)}
             className="size-3.5 accent-current"
           />
-          Resume chats after quit
+          {restarting ? "Resume chats after restart" : "Resume chats after quit"}
         </label>
-        <p className="text-[11px] leading-snug text-content/40">
+        <p className="text-ui-sm leading-snug text-content-muted">
           {resume
             ? "VibeGrid sends “Continue from where you left off.” to every interrupted chat on launch."
             : "Interrupted chats stay put; you continue each one yourself."}
@@ -107,14 +110,14 @@ export function QuitChatsDialog({
             onClick={() => decide(false)}
             className="rounded-md px-3 py-1.5 text-[12px] text-content/70 hover:bg-content/8 hover:text-content"
           >
-            Cancel
+            {restarting ? "Restart later" : "Cancel"}
           </button>
           <button
             type="button"
             onClick={() => decide(true)}
             className="rounded-md bg-state-danger/20 px-3 py-1.5 text-[12px] font-medium text-state-danger hover:bg-state-danger/30"
           >
-            Quit
+            {restarting ? "Restart now" : "Quit"}
           </button>
         </div>
       </div>

@@ -440,6 +440,15 @@ pub fn models_for(kind: Kind, account: &crate::accounts::Profile) -> Result<Vec<
     if models.is_empty() {
         return Err(format!("{} returned an empty model catalog", kind.label()));
     }
+    if kind == Kind::Alysis
+        && models
+            .iter()
+            .all(|model| matches!(model.id.to_ascii_lowercase().as_str(), "auto" | "maxi"))
+    {
+        return Err(
+            "Alysis returned a plan-only model catalog; retry once AI sources are reachable".into(),
+        );
+    }
     let mut cache = cache.lock().unwrap();
     if cache
         .generation

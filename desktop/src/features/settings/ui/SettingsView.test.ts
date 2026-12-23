@@ -3,7 +3,7 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { ask } from "@tauri-apps/plugin-dialog";
+import { ask, open } from "@tauri-apps/plugin-dialog";
 import { preloadSettingsPages, SettingsView } from "./SettingsView";
 import { rememberNotificationProjects } from "../../notifications/model/notificationProjects";
 import {
@@ -44,7 +44,13 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn(async () => true) }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn(async () => true), open: vi.fn() }));
+const updaterPlugin = vi.hoisted(() => ({
+  check: vi.fn<() => Promise<{ version: string; body?: string } | null>>(
+    async () => null,
+  ),
+}));
+vi.mock("@tauri-apps/plugin-updater", () => updaterPlugin);
 
 const diagnosticsActions = vi.hoisted(() => ({
   pickExportFolder: vi.fn(async (): Promise<string | null> => "/tmp/exports"),
@@ -471,26 +477,50 @@ describe("settings pages", () => {
     document.documentElement.removeAttribute("style");
   });
 
-  it("shows background effect choices above scope when artwork is available", async () => {
-    localStorage.setItem(
-      "vibegrid.chatBackgroundPath",
-      "/app-data/backgrounds/chat-background.png",
-    );
+  it("keeps an imported wallpaper available when switching presets and clearing the selection", async () => {
+    localStorage.setItem("vibegrid.colorScheme", "dark");
     await render("appearance");
+    const find = (label: string) =>
+      container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const click = (label: string) => act(async () => find(label).click());
+    const key = "vibegrid.chatBackgroundPath";
+    await click("Alpine mist");
+    expect(find("Alpine mist").getAttribute("aria-pressed")).toBe("true");
+    await click("None");
+    expect(document.documentElement.style.getPropertyValue("--home-landscape")).toBe("0");
+    expect(find("None").getAttribute("aria-pressed")).toBe("true");
+    await click("Alpine mist");
+    expect(document.documentElement.style.getPropertyValue("--home-landscape")).toBe("0.8");
+    await click("Alpine moon");
+    expect(localStorage.getItem(key)).toBe("builtin:summit");
+    expect(document.documentElement.style.getPropertyValue("--chat-background-image")).toContain("summit.png");
+    await click("Keep the background in chats");
+    expect(localStorage.getItem("vibegrid.chatBackgroundScope")).toBe("empty");
+    vi.mocked(open).mockResolvedValueOnce(null);
+    await click("Import wallpaper");
+    expect(find("Alpine moon").getAttribute("aria-pressed")).toBe("true");
+    vi.mocked(open).mockResolvedValueOnce("/example.png");
+    vi.mocked(invoke).mockResolvedValueOnce("/background.png");
+    await click("Import wallpaper");
+    expect(invoke).toHaveBeenCalledWith("save_chat_background", { sourcePath: "/example.png" });
+    expect(localStorage.getItem(key)).toBe("/background.png");
+    await click("Morning tide");
+    await click("None");
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(invoke).not.toHaveBeenCalledWith("remove_chat_background");
+    await render("providers");
+    await render("appearance");
+    await click("Imported wallpaper");
+    expect(localStorage.getItem(key)).toBe("/background.png");
+    await click("None");
+  });
 
-    const effect = container.querySelector(
-      "#new-thread-background-effect-dither",
-    )!;
-    const effectRow = effect.closest(".settings-row")!;
-    const scopeRow = container
-      .querySelector('[aria-label="Show background on"]')!
-      .closest(".settings-row")!;
+  it("shows background effects alongside the chat toggle when artwork is available", async () => {
+    localStorage.setItem("vibegrid.chatBackgroundPath", "/app-data/backgrounds/chat-background.png");
+    await render("appearance");
+    const effect = container.querySelector("#new-thread-background-effect-dither")!;
+    expect(container.querySelector('[aria-label="Keep the background in chats"]')).not.toBeNull();
     expect(effect).not.toBeNull();
-    expect(
-      effectRow.compareDocumentPosition(scopeRow) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).not.toBe(0);
-
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({ ok: false })),
@@ -1134,16 +1164,16 @@ describe("settings pages", () => {
     expect(localStorage.getItem("vibegrid.fileTabMode")).toBe("workspace");
   });
 
-  it("offers tab animations as an opt-in", async () => {
+  it("allows disabling tab animations", async () => {
     await render("general");
     const control = container.querySelector<HTMLButtonElement>(
       '[role="switch"][aria-label="Tab animations"]',
     )!;
 
-    expect(control.getAttribute("aria-checked")).toBe("false");
-    await act(async () => control.click());
     expect(control.getAttribute("aria-checked")).toBe("true");
-    expect(localStorage.getItem("vibegrid.tabAnimationsEnabled")).toBe("1");
+    await act(async () => control.click());
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    expect(localStorage.getItem("vibegrid.tabAnimationsEnabled")).toBe("0");
   });
 
   it("asks before resuming a cold, large conversation only when switched on", async () => {
@@ -1395,6 +1425,7 @@ describe("settings pages", () => {
   )(
     "renders every indexed setting on the $section page",
     async ({ section }) => {
+          if (section === "appearance") localStorage.setItem("vibegrid.colorScheme", "dark");
       await render(section);
       const expected = SETTINGS_INDEX.filter(
         (entry) => entry.section === section,
@@ -1478,6 +1509,28 @@ describe("settings pages", () => {
           SETTINGS_INDEX.some((entry) => entry.id === id),
           `${section}: ${id}`,
         ).toBe(true);
+      }
+    }
+  });
+
+  it("renders a single page header and consistent group or surface structure on every section", async () => {
+    const surfaceSections = new Set<SettingsSectionId>(["keybindings", "skills"]);
+    for (const section of SETTINGS_SECTIONS.map((item) => item.id)) {
+      await render(section);
+      expect(
+        container.querySelectorAll("h1"),
+        `${section} should render exactly one PageHeader h1`,
+      ).toHaveLength(1);
+      if (surfaceSections.has(section)) {
+        expect(
+          container.querySelector(".settings-surface"),
+          `${section} should render a themed .settings-surface`,
+        ).not.toBeNull();
+      } else {
+        expect(
+          container.querySelectorAll(".settings-group").length,
+          `${section} should align inside .settings-group`,
+        ).toBeGreaterThan(0);
       }
     }
   });
@@ -1820,6 +1873,45 @@ describe("diagnostics", () => {
       "Could not write to that folder.",
     );
     expect(rowButton("Copy path")).toBeUndefined();
+  });
+});
+
+describe("general updates row", () => {
+  it("renders Check for updates at the top of General settings and reports available updates", async () => {
+    updaterPlugin.check.mockReset();
+    updaterPlugin.check.mockResolvedValueOnce(null);
+    await render("general");
+
+    expect(renderedSettingIds()[0]).toBe("update");
+    const updateRow = container.querySelector<HTMLElement>("#setting-update")!;
+    expect(updateRow.textContent).toContain("Check for updates");
+
+    const checkButton = () =>
+      Array.from(updateRow.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.textContent?.includes("Check for updates"),
+      );
+    expect(checkButton()).toBeTruthy();
+
+    await act(async () => {
+      checkButton()!.click();
+    });
+    await vi.waitFor(() => {
+      expect(updaterPlugin.check).toHaveBeenCalledTimes(1);
+      expect(updateRow.textContent).toContain("You’re up to date.");
+    });
+
+    updaterPlugin.check.mockResolvedValueOnce({
+      version: "0.17.9",
+      body: "New release",
+    });
+    await act(async () => {
+      checkButton()!.click();
+    });
+    await vi.waitFor(() => {
+      expect(updaterPlugin.check).toHaveBeenCalledTimes(2);
+      expect(updateRow.textContent).toContain("Version 0.17.9 is available.");
+      expect(updateRow.textContent).toContain("Update to 0.17.9");
+    });
   });
 });
 

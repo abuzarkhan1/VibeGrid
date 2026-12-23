@@ -59,6 +59,7 @@ mod fx_credits;
 mod gitlab;
 mod harness;
 mod harness_updates;
+mod local_prompt;
 mod hermes_usage;
 mod hooks;
 mod hotkeys;
@@ -108,6 +109,7 @@ mod session_store;
 mod skills;
 pub mod ssh_askpass;
 mod telemetry;
+mod theme_library;
 mod todos;
 mod tool_detail;
 #[cfg(target_os = "macos")]
@@ -330,7 +332,8 @@ pub fn run() {
         .manage(debugger::service::DebugService::new())
         .manage(remote::RemoteConnections::default())
         .manage(window_transfer::WindowTransferState::new())
-        .manage(keep_awake::KeepAwakeState::default());
+        .manage(keep_awake::KeepAwakeState::default())
+        .manage(theme_library::ThemeLibrary::default());
     #[cfg(canvas_feature)]
     let builder = builder
         .register_uri_scheme_protocol(canvas::CANVAS_SCHEME, |ctx, request| {
@@ -660,6 +663,8 @@ pub fn run() {
             harness::harness_resolve_kimi,
             harness::harness_resolve_commandcode,
             harness::harness_resolve_minimax,
+            harness::harness_resolve_alysis,
+            harness::harness_probe_dir,
             harness::harness_free_port,
             harness::harness_spawn,
             codex_vibe_store::codex_vibe_store_prepare,
@@ -672,6 +677,8 @@ pub fn run() {
             harness::harness_kill,
             harness::harness_kill_all,
             harness::harness_http,
+            local_prompt::enhance_prompt_locally,
+            local_prompt::local_prompt_available,
             harness::harness_sse_open,
             harness::harness_sse_close,
             harness::harness_exec,
@@ -840,6 +847,22 @@ pub fn run() {
             #[cfg(canvas_feature)]
             canvas::canvas_set_chat_selection,
             #[cfg(canvas_feature)]
+            canvas_bridge::canvas_studio_record,
+            #[cfg(canvas_feature)]
+            canvas_bridge::canvas_run_app,
+            #[cfg(canvas_feature)]
+            canvas_bridge::canvas_review_mode,
+            #[cfg(canvas_feature)]
+            canvas_bridge::canvas_decide,
+            #[cfg(canvas_feature)]
+            canvas_bridge::canvas_preview_markup,
+            #[cfg(canvas_feature)]
+            canvas_bridge::canvas_preview_edits,
+            #[cfg(canvas_feature)]
+            canvas_bridge::canvas_review_frame,
+            #[cfg(canvas_feature)]
+            canvas_bridge::canvas_pause_writes,
+            #[cfg(canvas_feature)]
             canvas_bridge::canvas_bridge_start,
             #[cfg(canvas_feature)]
             canvas_bridge::canvas_bridge_stop,
@@ -970,6 +993,9 @@ pub fn run() {
             vibe_chat::vibe_menu_bar_set_visible,
             window_transfer::stage_window_transfer,
             window_transfer::take_window_transfer,
+            theme_library::list_themes,
+            theme_library::change_theme,
+            theme_library::theme_scratch_dir,
             chat_background::save_chat_background,
             resources::resource_usage,
             resources::resource_processes,

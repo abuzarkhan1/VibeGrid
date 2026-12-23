@@ -92,14 +92,14 @@ export function ArchivePage({
     <>
       <Group title="Archived projects">
         {archivedProjects.length === 0 ? (
-          <p className="px-4 py-3.5 text-[12px] text-content-muted">
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
             No archived projects.
           </p>
         ) : (
           archivedProjects.map((project) => (
             <div
               key={project.path}
-              className="flex items-center gap-3 border-b border-content/5 px-4 py-2.5 last:border-b-0"
+              className="flex flex-wrap items-center gap-3 border-b border-stroke px-3 py-3 last:border-b-0"
             >
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px]">
@@ -139,18 +139,18 @@ export function ArchivePage({
           />
         </Row>
         {!looksLikeProject(cwd) ? (
-          <p className="px-4 py-3.5 text-[12px] text-content-muted">
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
             Open a project to see its archived conversations.
           </p>
         ) : archived.length === 0 ? (
-          <p className="px-4 py-3.5 text-[12px] text-content-muted">
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
             No archived conversations in this project.
           </p>
         ) : (
           archived.map((session) => (
             <div
               key={session.id}
-              className="flex items-center gap-3 border-b border-content/5 px-4 py-2.5 last:border-b-0"
+              className="flex flex-wrap items-center gap-3 border-b border-stroke px-3 py-3 last:border-b-0"
             >
               <HarnessIcon
                 harness={session.harness}
@@ -159,7 +159,7 @@ export function ArchivePage({
               <button
                 type="button"
                 onClick={() => onOpenSession(session.id)}
-                className="min-w-0 flex-1 truncate text-left text-[13px] hover:text-content"
+                className="min-w-0 flex-[1_1_10rem] truncate text-left text-[13px] hover:text-content"
               >
                 {sessionDisplayTitle(session.title, session.harness)}
               </button>

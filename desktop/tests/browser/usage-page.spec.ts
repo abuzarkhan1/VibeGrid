@@ -63,21 +63,21 @@ test("usage page matches VibeGrid's card and meter metrics", async ({ page }) =>
 
   const header = page.locator("h2", { hasText: "Provider usage" });
   expect(await header.evaluate((el) => getComputedStyle(el).fontSize)).toBe(
-    "13px",
+    "14px",
   );
 
-  const footer = page.getByText(
-    "Usage is read locally from each provider CLI's stored credentials",
+  const description = page.getByText(
+    "Usage is fetched directly from providers using local credentials.",
   );
-  await expect(footer).toBeVisible();
+  await expect(description).toBeVisible();
 
-  const refresh = page.getByRole("button", { name: "Refresh" });
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   await expect(refresh).toBeVisible();
   const refreshBox = (await refresh.boundingBox())!;
-  expect(Math.round(refreshBox.height)).toBe(24);
+  expect(Math.round(refreshBox.height)).toBe(32);
 
   await page.screenshot({
-    path: `${process.env.HOME}/usage-page.png`,
+    path: test.info().outputPath("usage-page.png"),
     fullPage: true,
   });
 });

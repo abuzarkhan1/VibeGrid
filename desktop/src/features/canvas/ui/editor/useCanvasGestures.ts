@@ -1,3 +1,4 @@
+import { snapFrame } from "../../model/canvasStudio";
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import {
   axisLockedDelta,
@@ -31,13 +32,16 @@ import {
 } from "../../model/canvasSelection";
 import type { CanvasTool } from "../../model/canvasShortcuts";
 import {
+  isDiscreteWheelZoom,
+  normalizeWheelDelta,
   panCamera,
   screenToWorld,
+  wheelZoomFactor,
   worldToScreen,
-  zoomCameraAt,
   type CanvasCamera,
   type CanvasPoint,
 } from "../../model/canvasCamera";
+import { claimTrackpadMagnify } from "../../../../platform/tauri/trackpadZoom";
 import {
   CANVAS_LIMITS,
   type CanvasFrameLayout,
@@ -255,6 +259,7 @@ export function useCanvasGestures({
   callbacksRef.current = callbacks;
   const dragRef = useRef<DragState | null>(null);
   const hoverRef = useRef<string | null>(null);
+  const lastPointerRef = useRef<CanvasPoint | null>(null);
   const lastHandlePressRef = useRef<{
     time: number;
     x: number;
@@ -277,6 +282,13 @@ export function useCanvasGestures({
     else delete viewport.dataset.canvasDragging;
   };
 
+  const setPanningChrome = (panning: boolean) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    if (panning) viewport.dataset.canvasPanning = "";
+    else delete viewport.dataset.canvasPanning;
+  };
+
   const releaseCapture = (pointerId: number) => {
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -292,7 +304,9 @@ export function useCanvasGestures({
     const cb = callbacksRef.current;
     cb.gestureLayer()?.clear();
     if (!drag) return;
-    if (drag.kind === "frame-move") {
+    if (drag.kind === "pan") {
+      cb.cameraController().commitCamera(drag.startCamera);
+    } else if (drag.kind === "frame-move") {
       for (const origin of drag.origins) {
         const el = cb.frameElement(origin.frameId);
         if (el) el.style.transform = `translate(${origin.x}px, ${origin.y}px)`;
@@ -339,6 +353,7 @@ export function useCanvasGestures({
     const cb = callbacksRef.current;
     const camera = cb.camera();
     const screen = toViewportPoint(viewport, event.clientX, event.clientY);
+    lastPointerRef.current = screen;
     const world = screenToWorld(camera, screen);
     const tool = cb.getTool();
     const target = event.target as Element | null;
@@ -348,8 +363,11 @@ export function useCanvasGestures({
     const handleEl = target?.closest?.("[data-canvas-handle]") as HTMLElement | null;
     const spacingEl = target?.closest?.("[data-canvas-spacing]") as HTMLElement | null;
 
+    if (event.button !== 0 && event.button !== 1) return;
+    cb.cameraController().stopMotion();
     if (event.button === 1 || cb.isSpaceHeld() || tool === "hand") {
       event.preventDefault();
+      setPanningChrome(true);
       dragRef.current = {
         kind: "pan",
         pointerId: event.pointerId,
@@ -363,7 +381,6 @@ export function useCanvasGestures({
       }
       return;
     }
-    if (event.button !== 0) return;
 
     try {
       viewport.focus({ preventScroll: true });
@@ -695,13 +712,15 @@ export function useCanvasGestures({
     const drag = dragRef.current;
     const viewport = viewportRef.current;
     if (!viewport) return;
+    const pointerScreen = toViewportPoint(viewport, event.clientX, event.clientY);
+    lastPointerRef.current = pointerScreen;
     if (!drag) {
       const cb = callbacksRef.current;
       if (cb.getTool() !== "select") {
         reportHover(null);
         return;
       }
-      const world = screenToWorld(cb.camera(), toViewportPoint(viewport, event.clientX, event.clientY));
+      const world = screenToWorld(cb.camera(), pointerScreen);
       const frame = hitFrameAt(cb.frames(), world);
       const hit =
         frame && !frame.locked
@@ -731,11 +750,17 @@ export function useCanvasGestures({
         cb.cameraController().applyCamera(panCamera(drag.startCamera, dx, dy));
         return;
       }
-      case "marquee":
+      case "marquee": {
+        drag.currentWorld = world;
+        const rect = rectFromPoints(drag.startWorld, world);
+        layer?.setMarquee(screenRectFromWorld(rect, camera));
+        return;
+      }
       case "draw": {
         drag.currentWorld = world;
         const rect = rectFromPoints(drag.startWorld, world);
         layer?.setMarquee(screenRectFromWorld(rect, camera));
+        layer?.setChip(`${Math.round(rect.width)} × ${Math.round(rect.height)}`, screen);
         return;
       }
       case "frame-move": {
@@ -750,6 +775,18 @@ export function useCanvasGestures({
         drag.moved = true;
         const delta = axisLockedDelta(dxWorld, dyWorld, event.shiftKey);
         drag.positions = movedFramePositions(drag.origins, delta.x, delta.y, false);
+        const first=drag.positions[0];
+        const base=cb.frames().find(f=>f.id===first?.frameId);
+        layer?.setGuides([]);
+        layer?.setChip(null);
+        if(base && !event.altKey && !event.shiftKey){
+          const moving=new Set(drag.positions.map(p=>p.frameId));
+          const snapped=snapFrame({...base,x:first.x,y:first.y},cb.frames().filter(f=>!moving.has(f.id)),camera.zoom);
+          const dx=snapped.x-first.x,dy=snapped.y-first.y;
+          for(const p of drag.positions){p.x+=dx;p.y+=dy}
+          if(snapped.gaps.length)layer?.setChip("Equal spacing · "+snapped.gaps.map(n=>Math.round(n)+" px").join(" / "),screen);
+          layer?.setGuides(snapped.guides.map(g=>({...g,value:g.value*camera.zoom+camera[g.axis]})));
+        }
         for (const position of drag.positions) {
           const el = cb.frameElement(position.frameId);
           if (el) el.style.transform = `translate(${position.x}px, ${position.y}px)`;
@@ -785,6 +822,10 @@ export function useCanvasGestures({
           renderer.host.style.width = `${drag.rect.width}px`;
           renderer.host.style.height = `${drag.rect.height}px`;
         }
+        layer?.setChip(
+          `${Math.round(drag.rect.width)} × ${Math.round(drag.rect.height)}`,
+          screen,
+        );
         return;
       }
       case "layer-move": {
@@ -864,6 +905,10 @@ export function useCanvasGestures({
           el.style.height = `${drag.rect.height}px`;
         }
         layer?.setGhost(screenRectFromWorld(drag.rect, camera));
+        layer?.setChip(
+          `${Math.round(drag.rect.width)} × ${Math.round(drag.rect.height)}`,
+          screen,
+        );
         return;
       }
       case "layer-rotate": {
@@ -889,6 +934,7 @@ export function useCanvasGestures({
           if (preview) el.setAttribute("style", preview);
           else el.removeAttribute("style");
         }
+        layer?.setChip(`${Math.round(next)}°`, screen);
         return;
       }
       case "spacing": {
@@ -924,6 +970,7 @@ export function useCanvasGestures({
     const world = screenToWorld(camera, screen);
     dragRef.current = null;
     setDraggingChrome(false);
+    setPanningChrome(false);
     releaseCapture(event.pointerId);
 
     if (cancelled) {
@@ -949,6 +996,7 @@ export function useCanvasGestures({
       }
       case "draw": {
         layer?.setMarquee(null);
+        layer?.setChip(null);
         const rect = rectFromPoints(drag.startWorld, world);
         if (rect.width < 4 || rect.height < 4) return;
         if (drag.tool === "frame") cb.onFrameCreate(rect);
@@ -957,6 +1005,8 @@ export function useCanvasGestures({
         return;
       }
       case "frame-move": {
+        layer?.setGuides([]);
+        layer?.setChip(null);
         if (!drag.moved || drag.positions.length === 0) return;
         cb.onFrameLayout(
           drag.positions.map((position) => ({
@@ -970,6 +1020,7 @@ export function useCanvasGestures({
         return;
       }
       case "frame-resize": {
+        layer?.setChip(null);
         if (!drag.moved) return;
         cb.onFrameLayout(
           [
@@ -995,6 +1046,7 @@ export function useCanvasGestures({
       }
       case "layer-resize": {
         layer?.setGhost(null);
+        layer?.setChip(null);
         if (!drag.moved) return;
         cb.onLayerResize(
           drag.frameId,
@@ -1005,6 +1057,7 @@ export function useCanvasGestures({
         return;
       }
       case "layer-rotate": {
+        layer?.setChip(null);
         if (!drag.moved) return;
         cb.onLayerRotate(drag.frameId, drag.layerId, drag.rotation);
         return;
@@ -1048,9 +1101,17 @@ export function useCanvasGestures({
     if (cb.getTool() !== "select") return;
     const camera = cb.camera();
     const screen = toViewportPoint(viewport, event.clientX, event.clientY);
+    lastPointerRef.current = screen;
     const world = screenToWorld(camera, screen);
     const frame = hitFrameAt(cb.frames(), world);
-    if (!frame || frame.locked) return;
+    if (!frame) {
+      if (cb.frames().length > 0) {
+        event.preventDefault();
+        cb.cameraController().fit(cb.frames());
+      }
+      return;
+    }
+    if (frame.locked) return;
     const renderer = cb.rendererFor(frame.id);
     const hit = hitLayer(renderer, frame.layers, event.clientX, event.clientY);
     if (!hit || !renderer) return;
@@ -1072,26 +1133,86 @@ export function useCanvasGestures({
       const cb = callbacksRef.current;
       const controller = cb.cameraController();
       event.preventDefault();
+      if (dragRef.current) return;
       const rect = viewport.getBoundingClientRect();
       const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-      const camera = controller.cameraRef.current;
+      lastPointerRef.current = point;
+      const normalized = normalizeWheelDelta(event);
       if (event.ctrlKey || event.metaKey) {
-        const factor = Math.exp(-event.deltaY * 0.0025);
-        controller.applyCamera(
-          zoomCameraAt(camera, point, camera.zoom * factor),
-        );
+        const discrete = isDiscreteWheelZoom(event);
+        const factor = wheelZoomFactor(normalized.y, discrete);
+        if (discrete) {
+          controller.smoothZoomAtScreen(point, factor);
+        } else {
+          controller.zoomAtScreen(point, controller.cameraRef.current.zoom * factor);
+          controller.scheduleCommit();
+        }
       } else {
-        controller.applyCamera(
-          panCamera(camera, -event.deltaX, -event.deltaY),
-        );
+        controller.panBy(-normalized.x, -normalized.y);
+        controller.scheduleCommit();
       }
-      controller.scheduleCommit();
     };
     viewport.addEventListener("wheel", onWheel, { passive: false });
-    return () => viewport.removeEventListener("wheel", onWheel);
+    let releaseMagnify: (() => void) | null = null;
+    const releaseClaim = () => {
+      releaseMagnify?.();
+      releaseMagnify = null;
+    };
+    const claim = () => {
+      if (releaseMagnify || document.hidden) return;
+      if (viewport.getClientRects().length === 0) return;
+      releaseMagnify = claimTrackpadMagnify((delta) => {
+        if (dragRef.current) return;
+        const rect = viewport.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const controller = callbacksRef.current.cameraController();
+        const last = lastPointerRef.current;
+        const point =
+          last &&
+          last.x >= 0 &&
+          last.x <= rect.width &&
+          last.y >= 0 &&
+          last.y <= rect.height
+            ? last
+            : { x: rect.width / 2, y: rect.height / 2 };
+        controller.zoomAtScreen(
+          point,
+          controller.cameraRef.current.zoom * Math.exp(delta),
+        );
+        controller.scheduleCommit();
+      });
+    };
+    const onPointerEnter = () => claim();
+    const onPointerLeave = () => releaseClaim();
+    const onVisibilityChange = () => {
+      if (document.hidden) releaseClaim();
+      else if (viewport.matches(":hover")) claim();
+    };
+    const intersection =
+      typeof IntersectionObserver === "function"
+        ? new IntersectionObserver((entries) => {
+            const visible = entries.some((entry) => entry.isIntersecting);
+            if (!visible) releaseClaim();
+            else if (viewport.matches(":hover")) claim();
+          })
+        : null;
+    viewport.addEventListener("pointerenter", onPointerEnter);
+    viewport.addEventListener("pointerleave", onPointerLeave);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    intersection?.observe(viewport);
+    if (viewport.matches(":hover")) claim();
+    return () => {
+      viewport.removeEventListener("wheel", onWheel);
+      viewport.removeEventListener("pointerenter", onPointerEnter);
+      viewport.removeEventListener("pointerleave", onPointerLeave);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      intersection?.disconnect();
+      releaseClaim();
+    };
   }, [viewportRef]);
 
   const onPointerLeave = () => {
+    lastPointerRef.current = null;
     if (!dragRef.current) reportHover(null);
   };
 

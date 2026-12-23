@@ -5,6 +5,7 @@ import {
   resolveKimiBinary,
   resolveCommandcodeBinary,
   resolveMinimaxBinary,
+  resolveAlysisBinary,
   resolveClaudeBinary,
   resolveCodexBinary,
   resolveCursorBinary,
@@ -60,6 +61,10 @@ const CLI: Record<HarnessId, { name: string; install?: string }> = {
   kimi: { name: "Kimi Code CLI" },
   commandcode: { name: "Command Code CLI" },
   minimax: { name: "MiniMax Code CLI" },
+  alysis: {
+    name: "Alysis Code CLI",
+    install: "pipx install alysis-code",
+  },
   devin: {
     name: "Devin CLI",
     install: IS_WIN
@@ -176,6 +181,14 @@ export function probeHarnessAvailability(
             : id === "commandcode"
               ? resolveCommandcodeBinary()
               : resolveMinimaxBinary());
+          return [id, true] as const;
+        } catch {
+          return [id, false] as const;
+        }
+      }
+      if (id === "alysis") {
+        try {
+          await resolveAlysisBinary();
           return [id, true] as const;
         } catch {
           return [id, false] as const;

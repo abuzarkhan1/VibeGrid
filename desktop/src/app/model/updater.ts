@@ -24,6 +24,7 @@ export type UpdaterSnapshot = {
   availableVersion?: string;
   progress?: number;
   downloadedBytes?: number;
+  totalBytes?: number;
   notes?: string;
   unavailable?: string;
   restartRequired?: boolean;
@@ -127,6 +128,7 @@ type NativeProgress = {
   currentVersion: string;
   version: string;
   downloadedBytes?: number | null;
+  totalBytes?: number | null;
   progress?: number | null;
   error?: string | null;
 };
@@ -140,14 +142,21 @@ function applyNativeProgress(progress: NativeProgress | null) {
   const { currentVersion, version: availableVersion } = progress;
   const base = { currentVersion, availableVersion };
   if (progress.phase === "ready") {
-    publish({ ...base, phase: "available", restartRequired: true });
+    if (progress.error) {
+      publish({ ...base, phase: "error", restartRequired: true, error: progress.error });
+      showUpdateDialog();
+    } else {
+      publish({ ...base, phase: "available", restartRequired: true });
+    }
   } else if (progress.phase === "failed") {
     publish({ ...base, phase: "error", error: progress.error ?? undefined });
   } else {
+    if (progress.phase === "restarting") dismissUpdateDialog();
     publish({
       ...base,
       phase: progress.phase,
       downloadedBytes: progress.downloadedBytes ?? undefined,
+      totalBytes: progress.totalBytes ?? undefined,
       progress: progress.progress ?? undefined,
     });
   }
@@ -166,11 +175,48 @@ function watchNativeUpdates() {
   return watching;
 }
 
+export const BACKGROUND_CHECK_INTERVAL_MS = 30 * 60_000;
+export const FOCUS_CHECK_COOLDOWN_MS = 15 * 60_000;
+
 let initialized = false;
+let scheduled = false;
+let lastCheckedAt = 0;
+let lastAnnouncedVersion: string | undefined;
+
+function canRunBackgroundCheck(): boolean {
+  const { phase, restartRequired, packageManaged, unavailable, availableVersion } = state.snapshot;
+  if (checking || installing || restartRequired || updateIsBusy(state.snapshot)) return false;
+  if (state.dialogOpen || availableVersion) return false;
+  if (phase === "available" || packageManaged || unavailable) return false;
+  return true;
+}
+
+function scheduleBackgroundChecks() {
+  if (scheduled || typeof window === "undefined") return;
+  scheduled = true;
+  const triggerIfDue = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (!canRunBackgroundCheck()) return;
+    if (Date.now() - lastCheckedAt < FOCUS_CHECK_COOLDOWN_MS) return;
+    void runUpdateFlow(false);
+  };
+  window.setInterval(() => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (!canRunBackgroundCheck()) return;
+    if (Date.now() - lastCheckedAt < BACKGROUND_CHECK_INTERVAL_MS) return;
+    void runUpdateFlow(false);
+  }, BACKGROUND_CHECK_INTERVAL_MS);
+  window.addEventListener("focus", triggerIfDue);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", triggerIfDue);
+  }
+}
+
 export function initializeUpdater() {
   if (initialized) return;
   initialized = true;
   void watchNativeUpdates().then(() => {
+    scheduleBackgroundChecks();
     if (nativeRevision === 0) return runUpdateFlow(false);
   });
 }
@@ -192,7 +238,6 @@ export function runUpdateFlow(manual: boolean): Promise<UpdaterSnapshot> {
 
 async function checkForUpdate(): Promise<UpdaterSnapshot> {
   const revision = nativeRevision;
-  const previousVersion = pendingUpdate?.version;
   pendingUpdate = null;
   publish({ phase: "checking", currentVersion: state.snapshot.currentVersion });
   trackFeatureAction("updates", "update_check_started");
@@ -206,18 +251,23 @@ async function checkForUpdate(): Promise<UpdaterSnapshot> {
   }
 
   try {
-    const update = await check();
+    const update = await check({ timeout: 30_000 });
     if (nativeRevision !== revision) {
       await update?.close?.().catch(() => undefined);
       return state.snapshot;
     }
     if (!update) {
+      lastCheckedAt = Date.now();
       trackFeatureAction("updates", "update_current");
       return publish({ phase: "current", currentVersion });
     }
+    lastCheckedAt = Date.now();
     pendingUpdate = update;
     trackFeatureAction("updates", "update_available");
-    if (update.version !== previousVersion) announceUpdateAvailable(update.version);
+    if (update.version !== lastAnnouncedVersion) {
+      lastAnnouncedVersion = update.version;
+      announceUpdateAvailable(update.version);
+    }
     return publish({
       phase: "available",
       currentVersion,
@@ -236,6 +286,7 @@ async function checkForUpdate(): Promise<UpdaterSnapshot> {
     }
 
     const error = err instanceof Error ? err.message : String(err);
+    lastCheckedAt = Date.now();
     recordDiagnostic("updater-check", error);
     trackFeatureAction("updates", "update_check_failed");
     return publish({ phase: "error", currentVersion, error });
@@ -269,6 +320,7 @@ async function performInstall(snapshot: UpdaterSnapshot): Promise<UpdaterSnapsho
       trackFeatureAction("updates", "update_install_completed");
     }
     if (availableVersion) rememberInstalledUpdate(availableVersion);
+    dismissUpdateDialog();
     publish({ phase: "restarting", currentVersion, availableVersion });
     await invoke("app_update_restart");
     return state.snapshot;

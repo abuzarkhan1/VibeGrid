@@ -45,6 +45,7 @@ export class JsonRpcClient {
   private nextId = 1;
   private readonly pending = new Map<string, Pending>();
   private closed = false;
+  private closeError: Error | null = null;
   private readonly includeJsonrpc: boolean;
   private readonly label: string;
 
@@ -77,6 +78,7 @@ export class JsonRpcClient {
     if (this.closed) return;
     this.closed = true;
     const err = error ?? new Error("Harness process exited");
+    this.closeError = err;
     this.rejectPending(err);
   }
 
@@ -95,7 +97,8 @@ export class JsonRpcClient {
     params?: unknown,
     timeoutMs = 0,
   ): Promise<T> {
-    if (this.closed) throw new Error("Harness process is not running");
+    if (this.closed)
+      throw this.closeError ?? new Error("Harness process is not running");
     const id = this.nextId++;
     const key = String(id);
     // EXTERNAL(Tauri): A local harness can reply quickly enough that Tauri delivers its stdout

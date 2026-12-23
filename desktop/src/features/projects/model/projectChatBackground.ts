@@ -3,7 +3,7 @@ import {
   CHAT_BACKGROUND_OPACITY_MIN,
   CHAT_BACKGROUND_SCOPE_DEFAULT,
   NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
-  loadChatBackgroundEmptyOpacity,
+  loadChatBackgroundOpacity,
   loadChatBackgroundSessionOpacity,
   loadChatBackgroundScope,
   NEW_THREAD_BACKGROUND_EFFECTS,
@@ -90,7 +90,7 @@ export function loadProjectChatBackgroundSettings(
   if (!path) return null;
   const legacyOpacity = storedOpacity(
     stored.opacity,
-    loadChatBackgroundEmptyOpacity(),
+    loadChatBackgroundOpacity(),
   );
   const hasStoredOpacity =
     typeof stored.opacity === "number" && Number.isFinite(stored.opacity);

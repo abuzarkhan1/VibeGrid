@@ -5,17 +5,17 @@
   font-family: var(--font-sans);
   font-size: var(--app-font-size-ui);
 }
-.release-dialog .modal-panel > header + div {
+.release-dialog .modal-panel-content > header + div {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-.release-dialog .modal-panel > header button {
+.release-dialog .modal-panel-content > header button {
   color: var(--color-content);
   background: color-mix(in srgb, var(--color-background-base) 52%, transparent);
   border-radius: 50%;
 }
-.release-dialog .modal-panel > header button:hover {
+.release-dialog .modal-panel-content > header button:hover {
   background: var(--color-background-base);
 }
 .release-masthead {

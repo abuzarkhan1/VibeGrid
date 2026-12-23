@@ -3,10 +3,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactElement,
 } from "react";
+import { useActiveTheme } from "../../themes/library";
+import { shikiThemes } from "../../themes/theme";
 import type { BundledLanguage } from "shiki";
 import type { HighlightResult } from "@streamdown/code";
 import { CodeBlockContainer, CodeBlockHeader } from "streamdown";
@@ -116,10 +119,19 @@ export function HighlightedCodeBlock({
   lineNumbers: boolean;
   startLine?: number;
 }) {
+  const theme = useActiveTheme();
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const themeKey = theme ? `${theme.id}:${theme.revision}` : "";
+  const pair = useMemo(
+    () => (themeRef.current ? shikiThemes(themeRef.current) : boundedCode.getThemes()),
+    [themeKey],
+  );
   const source = code.replace(/\n+$/, "");
   const visible = useContext(TranscriptVisibility);
   const priority = useContext(TranscriptHighlightPriority);
   const [highlighted, setHighlighted] = useState<{
+    pair: typeof pair;
     language: string;
     source: string;
     result: HighlightResult;
@@ -127,19 +139,19 @@ export function HighlightedCodeBlock({
   useEffect(() => {
     if (
       !visible ||
-      (highlighted?.language === language && highlighted.source === source)
+      (highlighted?.pair === pair && highlighted.language === language && highlighted.source === source)
     )
       return;
     return requestCodeHighlight(
       {
         code: source,
         language: language as BundledLanguage,
-        themes: boundedCode.getThemes(),
+        themes: pair,
       },
       (result) =>
         setHighlighted((previous) => {
           if (
-            previous?.language === language &&
+            previous?.pair === pair && previous.language === language &&
             source.startsWith(previous.source)
           ) {
             const completeLines =
@@ -154,13 +166,13 @@ export function HighlightedCodeBlock({
               ],
             };
           }
-          return { language, source, result };
+          return { pair, language, source, result };
         }),
       isIncomplete ? priority - 1 : priority,
     );
-  }, [source, language, visible, isIncomplete]);
+  }, [source, language, visible, isIncomplete, pair]);
   const result = useMemo(() => {
-    if (highlighted?.language !== language) return undefined;
+    if (highlighted?.pair !== pair || highlighted.language !== language) return undefined;
     if (highlighted.source === source) return highlighted.result;
     if (!source.startsWith(highlighted.source)) return undefined;
     const boundary = highlighted.source.lastIndexOf("\n") + 1;
@@ -176,7 +188,7 @@ export function HighlightedCodeBlock({
           .map((content) => [{ content, offset: 0 }]),
       ],
     };
-  }, [highlighted, language, source]);
+  }, [highlighted, language, source, pair]);
   return (
     <CodePresentation
       result={result}

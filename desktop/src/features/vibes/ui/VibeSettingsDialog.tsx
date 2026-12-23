@@ -76,7 +76,7 @@ export function VibeSettingsDialog({
       minimalHeader
       fitViewport
       onClose={onClose}
-      className="h-[min(680px,calc(100dvh-32px))] [&>.modal-panel>header]:top-1.5"
+      className="h-[min(680px,calc(100dvh-32px))] [&>.modal-panel-content>header]:top-1.5"
     >
       <div
         className="flex h-full min-h-0 font-sans"

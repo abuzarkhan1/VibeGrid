@@ -40,7 +40,7 @@ const INTERACTIVE_SELECTOR =
   "a,button,input,textarea,select,label,[contenteditable='true'],[role='button'],[role='combobox'],[role='menuitem'],[role='option'],[role='textbox'],[role='dialog'],[role='menu'],[role='listbox'],[data-composer-box]";
 const CLICK_SLOP_PX = 4;
 
-const IDLE_FRAME_MS = 1000 / 60 - 2;
+const IDLE_FRAME_MS = 1000 / 60;
 const UNFOCUSED_FRAME_MS = 250;
 const VISIBILITY_CHECK_MS = 120;
 
@@ -125,7 +125,13 @@ export function InkFieldBackground() {
   return <InteractiveInk ascii={ascii} density={fieldDensity / 100} />;
 }
 
-function InteractiveInk({ ascii, density }: { ascii: boolean; density: number }) {
+function InteractiveInk({
+  ascii,
+  density,
+}: {
+  ascii: boolean;
+  density: number;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const densityRef = useRef(density);
   densityRef.current = density;
@@ -164,6 +170,8 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
 
     let shader: AsciiShaderRenderer | null = null;
     let ctx: CanvasRenderingContext2D | null = null;
+    let contextLost = false;
+    const stage = container.parentElement?.querySelector(".landing-stage");
     let ink = themeInk();
     const createField = () =>
       ascii ? new AsciiField(rgbCss(ink.accent)) : new InkFieldSim();
@@ -180,7 +188,7 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     let reveal = 0;
 
     const drawShader = (revealValue: number) => {
-      if (!shader) return;
+      if (!shader || contextLost) return;
       const rawDensity = densityRef.current;
       const nowMs = performance.now();
       const activeRipples: AsciiRipple[] = [];
@@ -210,10 +218,6 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     };
 
     const clear = () => {
-      if (shader) {
-        drawShader(0);
-        return;
-      }
       if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -250,24 +254,32 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
         const welcome = container.parentElement
           ?.querySelector(".landing-welcome")
           ?.getBoundingClientRect();
+        const welcomeRect =
+          welcome && welcome.width > 2 && welcome.height > 2 ? welcome : null;
+        const stageBottom = stage?.getBoundingClientRect().bottom;
+        const footerHeight =
+          stageBottom === undefined
+            ? undefined
+            : Math.max(0, rect.bottom - stageBottom) * ratio;
         const clearZone: AsciiClearZone | undefined =
-          welcome && welcome.width > 2 && welcome.height > 2
+          welcomeRect || footerHeight !== undefined
             ? {
-                centerX: (welcome.left + welcome.width / 2 - rect.left) * ratio,
-                centerY:
-                  (rect.bottom - (welcome.top + welcome.height / 2)) * ratio,
-                radiusX: (welcome.width / 2 + 150) * ratio,
-                radiusY: (welcome.height / 2 + 140) * ratio,
+                centerX: welcomeRect
+                  ? (welcomeRect.left + welcomeRect.width / 2 - rect.left) * ratio
+                  : width * 0.5,
+                centerY: welcomeRect
+                  ? (rect.bottom - (welcomeRect.top + welcomeRect.height / 2)) * ratio
+                  : height * 0.5,
+                radiusX: welcomeRect
+                  ? (welcomeRect.width / 2 + 150) * ratio
+                  : Math.max(1, Math.min(400, rect.width * 0.44) * ratio),
+                radiusY: welcomeRect
+                  ? (welcomeRect.height / 2 + 104) * ratio
+                  : Math.max(1, Math.min(190, rect.height * 0.34) * ratio),
+                footerHeight,
               }
             : undefined;
-        shader.resize(
-          width,
-          height,
-          ratio,
-          rect.width,
-          rect.height,
-          clearZone,
-        );
+        shader.resize(width, height, ratio, rect.width, rect.height, clearZone);
         return;
       }
       if (!ctx) return;
@@ -433,7 +445,7 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
 
     const tick = (now: number) => {
       frameId = 0;
-      if (reduce || document.hidden) return;
+      if (reduce || document.hidden || contextLost) return;
       if (now - lastVisibilityCheck >= VISIBILITY_CHECK_MS) {
         lastVisibilityCheck = now;
         if (
@@ -466,9 +478,11 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
           : windowFocused
             ? IDLE_FRAME_MS
             : UNFOCUSED_FRAME_MS;
-        if (now - lastPaint >= interval) {
+        const elapsed = now - lastPaint;
+        if (elapsed >= interval - 0.5) {
           paintShader();
-          lastPaint = now;
+          lastPaint =
+            interval > 0 && elapsed < 2 * interval ? lastPaint + interval : now;
         }
         frameId = requestAnimationFrame(tick);
         return;
@@ -484,7 +498,7 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     };
 
     const wake = () => {
-      if (reduce || document.hidden) return;
+      if (reduce || document.hidden || contextLost) return;
       if (frameId !== 0) return;
       if (retryId !== 0) {
         window.clearTimeout(retryId);
@@ -590,12 +604,12 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     host.addEventListener("pointerleave", onPointerLeave, { passive: true });
 
     const resizeObserver = new ResizeObserver(() => {
-      if (reduce) return;
+      if (reduce && !shader) return;
       layout();
-      wake();
+      if (reduce) paintShader();
+      else wake();
     });
     resizeObserver.observe(container);
-    const stage = container.parentElement?.querySelector(".landing-stage");
     if (ascii && stage) resizeObserver.observe(stage);
     const welcome = container.parentElement?.querySelector(".landing-welcome");
     if (ascii && welcome) resizeObserver.observe(welcome);
@@ -620,6 +634,36 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
     };
     window.addEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
     window.addEventListener(ACCENT_COLOR_CHANGE_EVENT, onSchemeChange);
+
+    const onContextLost = (event: Event) => {
+      if (!ascii) return;
+      event.preventDefault();
+      contextLost = true;
+      if (frameId !== 0) cancelAnimationFrame(frameId);
+      frameId = 0;
+      if (retryId !== 0) window.clearTimeout(retryId);
+      retryId = 0;
+    };
+    const onContextRestored = () => {
+      if (!ascii) return;
+      contextLost = false;
+      shader?.dispose();
+      shader = AsciiShaderRenderer.create(canvas);
+      ctx = shader ? null : canvas.getContext("2d");
+      if (!shader) return;
+      ink = themeInk();
+      if (reduce) {
+        shaderTime = 0.6;
+        reveal = 1;
+        layout();
+        paintShader();
+      } else {
+        layout();
+        wake();
+      }
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost);
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
 
     const onMotionChange = () => {
       reduce = motionQuery.matches;
@@ -695,6 +739,8 @@ function InteractiveInk({ ascii, density }: { ascii: boolean; density: number })
       host.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
       window.removeEventListener(ACCENT_COLOR_CHANGE_EVENT, onSchemeChange);
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
       resizeObserver.disconnect();
       motionQuery.removeEventListener("change", onMotionChange);
       document.removeEventListener("visibilitychange", onVisibility);

@@ -148,10 +148,10 @@ describe("buildPromptEnhancePrompt", () => {
 });
 
 describe("promptEnhanceTextRequest", () => {
-  it("uses the provider's fast low-effort model from its catalog", () => {
+  it("keeps the selected chat model even when faster models exist", () => {
     expect(
       promptEnhanceTextRequest({ harness: "claude", model: "claude-sonnet" }),
-    ).toEqual({ model: "claude-haiku-4-5", modelSettings: { effort: "low" } });
+    ).toEqual({ model: "claude-sonnet", modelSettings: { effort: "low" } });
     setHarnessModels("codex", [
       {
         id: "codex:gpt-5.6-sol",
@@ -173,7 +173,7 @@ describe("promptEnhanceTextRequest", () => {
         modelSettings: { reasoningEffort: "high", serviceTier: "priority" },
       }),
     ).toEqual({
-      model: "gpt-5.6-luna",
+      model: "gpt-5.6-sol",
       modelSettings: { reasoningEffort: "low" },
     });
   });
@@ -201,13 +201,22 @@ describe("promptEnhanceTextRequest", () => {
     ).toEqual({ model: "composer-2.5", modelSettings: { effort: "low" } });
   });
 
-  it("uses a fast model from any text runner provider catalog", () => {
+  it("keeps the selected OpenCode model instead of switching to Flash", () => {
     expect(
       promptEnhanceTextRequest({
         harness: "opencode",
         model: "opencode:opencode/big-pickle",
         modelSettings: { variant: "high" },
       }),
-    ).toEqual({ model: "opencode/deepseek-v4.1-flash-free" });
+    ).toEqual({ model: "opencode/big-pickle" });
+  });
+
+  it.each([
+    ["opencode:opencode/flint-v1.1-free", "opencode/flint-v1.1-free"],
+    ["opencode:other/paid-large", "other/paid-large"],
+    ["openrouter/vendor/name:free", "openrouter/vendor/name:free"],
+    ["opencode:openrouter/vendor/name:free", "openrouter/vendor/name:free"],
+  ])("preserves the full provider slug for %s", (model, expected) => {
+    expect(promptEnhanceTextRequest({ harness: "opencode", model }).model).toBe(expected);
   });
 });

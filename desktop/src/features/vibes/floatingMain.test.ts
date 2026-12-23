@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), setTheme: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke, isTauri: () => false }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setTheme: native.setTheme }),
 }));

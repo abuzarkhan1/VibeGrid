@@ -1,0 +1,10 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="alysis-grad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2DD4BF"/>
+      <stop offset="1" stop-color="#0EA5E9"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#alysis-grad)"/>
+  <path d="M32 14L46 50H39.5L36.6 42H27.4L24.5 50H18L32 14ZM32 26.5L29.4 35.5H34.6L32 26.5Z" fill="white"/>
+</svg>

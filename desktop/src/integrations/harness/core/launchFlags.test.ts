@@ -26,6 +26,7 @@ import { devinModeId } from "../providers/devin/devinProtocol";
 import { kimiModeId } from "../providers/kimi/kimiProtocol";
 import { commandcodeModeId } from "../providers/commandcode/commandcodeProtocol";
 import { minimaxModeId } from "../providers/minimax/minimaxProtocol";
+import { alysisModeId } from "../providers/alysis/alysisProtocol";
 import { OMP_FLAVOR, PI_FLAVOR } from "../providers/pi/piFlavor";
 
 const RUNTIME_MODES: RuntimeMode[] = [
@@ -185,18 +186,18 @@ describe("SANDBOX_CAPABILITIES", () => {
   });
 
   it("marks providers without a documented mechanism as unverified/unsupported", () => {
-    for (const id of ["omp", "fx", "cursor", "kimi", "commandcode", "minimax"] as const) {
+    for (const id of ["omp", "fx", "cursor", "kimi", "commandcode", "minimax", "alysis"] as const) {
       const row = sandboxCapability(id, "full-access");
       expect(row.mode, `${id} full-access mode`).not.toBe("flag");
     }
-    for (const id of ["omp", "fx", "kimi", "commandcode", "minimax"] as const) {
+    for (const id of ["omp", "fx", "kimi", "commandcode", "minimax", "alysis"] as const) {
       expect(autonomyArgs(id, true), `${id} fleet args`).toBe("");
     }
     expect(autonomyArgs("cursor", true)).toBe("--force");
     for (const id of ["omp", "fx", "cursor"] as const) {
       expect(sandboxFlag(id, "full-access")).toBeUndefined();
     }
-    for (const id of ["kimi", "commandcode", "minimax"] as const) {
+    for (const id of ["kimi", "commandcode", "minimax", "alysis"] as const) {
       expect(sandboxFlag(id, "full-access")).not.toMatch(/^--/);
     }
     for (const mode of RUNTIME_MODES) {
@@ -362,5 +363,14 @@ describe("SANDBOX_CAPABILITIES", () => {
         "modeId=plan (must be advertised)",
       );
     }
+    expect(alysisModeId("supervised", true, ["default", "auto", "read_only"])).toBe("read_only");
+    expect(alysisModeId("full-access", false, ["default", "auto", "read_only"])).toBe("auto");
+    expect(alysisModeId("full-access", true, ["default", "auto"])).toBe("default");
+    expect(sandboxCapability("alysis", "read-only").flag).toContain(
+      "modeId=read_only (must be advertised)",
+    );
+    expect(sandboxCapability("alysis", "full-access").flag).toContain(
+      "modeId=auto",
+    );
   });
 });

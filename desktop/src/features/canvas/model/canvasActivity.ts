@@ -9,6 +9,7 @@ export type CanvasFrameActivity = {
 };
 
 export type CanvasLayerActivity = {
+  frameRevision?: number;
   threadId: string;
   kind: CanvasAgentActivityKind;
   at: number;
@@ -204,6 +205,7 @@ export function recordCanvasActivity(event: CanvasActivityEvent): void {
         ? byFrame[frameId]!
         : [FRAME_ACTIVITY_KEY];
       const entry: CanvasLayerActivity = {
+        frameRevision: event.frameRevision,
         threadId: event.threadId,
         kind,
         at: now,

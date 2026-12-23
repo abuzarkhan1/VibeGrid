@@ -14,7 +14,7 @@ import {
 } from "./registry";
 import { generateDiffReview } from "./diffReview";
 
-const TEXT_HARNESSES: HarnessId[] = [
+export const TEXT_HARNESSES: readonly HarnessId[] = [
   "claude",
   "cursor",
   "codex",

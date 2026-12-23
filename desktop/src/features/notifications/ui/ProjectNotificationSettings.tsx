@@ -21,6 +21,8 @@ import {
   resolveTabGroupColor,
   resolveTabGroupLogo,
 } from "../../workspace/model/tabGroups";
+import { Group } from "../../settings/ui/settingsPrimitives";
+import { prefersReducedMotion } from "../../../shared/lib/motion";
 import type { RecentProject } from "../../projects/model/recents";
 
 type Props = {
@@ -28,7 +30,7 @@ type Props = {
   recents?: RecentProject[];
   notificationProjectPath?: string | null;
   notificationSettingsRequest?: number;
-  highlighted?: boolean;
+  settingId?: string;
 };
 
 export function ProjectNotificationSettings({
@@ -36,7 +38,7 @@ export function ProjectNotificationSettings({
   recents = [],
   notificationProjectPath = null,
   notificationSettingsRequest = 0,
-  highlighted = false,
+  settingId,
 }: Props) {
   const notificationProjects = useNotificationProjects([
     cwd,
@@ -54,6 +56,7 @@ export function ProjectNotificationSettings({
   const [selected, setSelected] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [animating, setAnimating] = useState<string | null>(null);
   const selectedIds = selected.filter((id) =>
     projects.some((project) => project.id === id),
   );
@@ -105,49 +108,40 @@ export function ProjectNotificationSettings({
   }
 
   return (
-    <section
-      id="settings-project-notifications"
-      aria-label="Project notifications"
-      className="@container/notifications"
+    <Group
+      id={settingId}
+      title="Project notifications"
+      description="Mute pauses notifications without changing your choices."
+      action={
+        projects.length ? (
+          <SecondaryButton
+            type="button"
+            aria-pressed={selecting}
+            onClick={() => {
+              setSelecting(!selecting);
+              setSelected([]);
+            }}
+          >
+            {selecting ? "Done" : "Select projects"}
+          </SecondaryButton>
+        ) : null
+      }
     >
-      <div className="flex flex-wrap items-end gap-4 pb-2.5">
-        <div className="min-w-[min(100%,240px)] flex-1">
-          <h2 className="text-[13px] font-semibold text-content">
-            Project notifications
-          </h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
-            Mute pauses notifications without changing your choices.
-          </p>
-        </div>
-        {projects.length ? (
-          <div className="shrink-0 pb-0.5">
-            <SecondaryButton
-              type="button"
-              aria-pressed={selecting}
-              onClick={() => {
-                setSelecting(!selecting);
-                setSelected([]);
-              }}
-            >
-              {selecting ? "Done" : "Select projects"}
-            </SecondaryButton>
-          </div>
-        ) : null}
-      </div>
       <div
-        className={`overflow-hidden rounded-xl border bg-content/3 transition-colors ${
-          highlighted ? "border-accent/60" : "border-content/10"
-        }`}
+        id="settings-project-notifications"
+        role="region"
+        aria-label="Project notifications"
+        className="@container/notifications"
       >
         {error ? (
-          <p role="alert" className="px-4 py-3.5 text-[12px] text-state-danger">
+          <p role="alert" className="px-3 py-3.5 text-[12px] text-state-danger">
             {error}
           </p>
         ) : null}
         {projects.length === 0 ? (
           <p
             role="status"
-            className="px-4 py-3.5 text-[12px] leading-relaxed text-content-muted"
+            className="px-3 py-3.5 text-[12px] leading-relaxed text-content-muted"
           >
             Open a project or connect an Inbox provider to configure its notifications.
           </p>
@@ -155,7 +149,7 @@ export function ProjectNotificationSettings({
         {projects.length ? (
           <>
             {selecting ? (
-              <div className="flex min-h-9 flex-wrap items-center justify-between gap-3 border-b border-content/5 px-4 py-3.5">
+              <div className="flex min-h-9 flex-wrap items-center justify-between gap-3 border-b border-stroke px-3 py-3.5">
                 <label className="flex cursor-pointer items-center gap-2.5 text-[12px] text-content/55 hover:text-content/80">
                   <ProjectSelection
                     label="Select all projects"
@@ -217,10 +211,10 @@ export function ProjectNotificationSettings({
                     key={project.id}
                     ref={project.id === targetId ? targetCard : undefined}
                     tabIndex={-1}
-                    className="min-w-0 border-b border-content/5 outline-none last:border-b-0 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring/50"
+                    className="min-w-0 border-b border-stroke outline-none last:border-b-0 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring/50"
                   >
                     <legend className="sr-only">{project.name}</legend>
-                    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-3 py-3.5">
                       <div className="flex min-w-[min(100%,200px)] flex-1 items-center gap-3">
                         {selecting ? (
                           <ProjectSelection
@@ -240,9 +234,14 @@ export function ProjectNotificationSettings({
                           aria-label={`Notification categories for ${project.name}`}
                           aria-expanded={isExpanded}
                           aria-controls={panelId}
-                          onClick={() =>
-                            setExpanded(isExpanded ? null : project.id)
-                          }
+                          onClick={() => {
+                            setExpanded(isExpanded ? null : project.id);
+                            setAnimating(
+                              isExpanded || prefersReducedMotion()
+                                ? null
+                                : project.id,
+                            );
+                          }}
                           className="group flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
                         >
                           <span className="grid size-4 shrink-0 place-items-center">
@@ -276,7 +275,7 @@ export function ProjectNotificationSettings({
                             >
                               {project.name}
                             </p>
-                            <p className="mt-1 text-[12px] leading-relaxed text-content/45">
+                            <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
                               {project.kind === "local"
                                 ? "Local project · "
                                 : ""}
@@ -288,7 +287,7 @@ export function ProjectNotificationSettings({
                             </p>
                           </div>
                           <ChevronRight
-                            className={`size-3.5 shrink-0 text-content/40 ${isExpanded ? "rotate-90" : ""}`}
+                            className={`size-3.5 shrink-0 text-content/40 transition-transform duration-150 motion-reduce:transition-none ${isExpanded ? "rotate-90" : ""}`}
                             aria-hidden="true"
                           />
                         </button>
@@ -300,7 +299,14 @@ export function ProjectNotificationSettings({
                     <div
                       id={panelId}
                       hidden={!isExpanded}
-                      className="border-t border-content/5 px-4"
+                      className={`border-t border-stroke px-3 ${isExpanded && animating === project.id ? "reveal-height-in" : ""}`}
+                      onAnimationEnd={(event) => {
+                        if (event.target === event.currentTarget) {
+                          setAnimating((current) =>
+                            current === project.id ? null : current,
+                          );
+                        }
+                      }}
                     >
                       <div
                         className={
@@ -347,11 +353,11 @@ export function ProjectNotificationSettings({
                                 className="peer sr-only"
                               />
                               <span
-                                className="relative h-5 w-9 rounded-full bg-content/20 transition-colors peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-reduce:transition-none"
+                                className="setting-switch relative h-5 w-8 rounded-full bg-content/20 transition-colors peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-reduce:transition-none"
                                 aria-hidden="true"
                               />
                               <span
-                                className="pointer-events-none absolute left-0.5 top-0.5 size-4 rounded-full bg-white transition-transform peer-checked:translate-x-4 motion-reduce:transition-none"
+                                className="pointer-events-none absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-3 peer-checked:bg-accent-foreground motion-reduce:transition-none"
                                 aria-hidden="true"
                               />
                             </span>
@@ -366,7 +372,7 @@ export function ProjectNotificationSettings({
           </>
         ) : null}
       </div>
-    </section>
+    </Group>
   );
 }
 
@@ -395,12 +401,12 @@ function ProjectSelection({
       />
       {mixed ? (
         <Minus
-          className="pointer-events-none absolute size-3 text-white"
+          className="pointer-events-none absolute size-3 text-accent-foreground"
           aria-hidden="true"
         />
       ) : (
         <Check
-          className="pointer-events-none absolute hidden size-3 text-white peer-checked:block"
+          className="pointer-events-none absolute hidden size-3 text-accent-foreground peer-checked:block"
           aria-hidden="true"
         />
       )}

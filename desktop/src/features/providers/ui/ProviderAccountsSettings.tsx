@@ -226,9 +226,9 @@ export function ProviderAccountsSettings() {
           <div
             key={provider}
             data-provider-account-group={provider}
-            className="border-b border-content/5 last:border-b-0"
+            className="border-b border-stroke last:border-b-0"
           >
-            <div className="flex items-center gap-4 px-4 py-3.5">
+            <div className="flex items-center gap-4 px-3 py-3.5">
               <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-content/[0.05] ring-1 ring-inset ring-content/[0.06]">
                   <HarnessIcon harness={provider} className="size-4" />
@@ -255,7 +255,7 @@ export function ProviderAccountsSettings() {
                 </button>
               ) : null}
             </div>
-            <div className="border-t border-content/5 bg-content/[0.015] pl-10">
+            <div className="border-t border-stroke bg-content/[0.015] @min-[32rem]/setting:pl-9">
               {accounts.map((account) => {
                 const editing =
                   editor?.provider === provider &&
@@ -282,7 +282,7 @@ export function ProviderAccountsSettings() {
                 ) : (
                   <div
                     key={account.id}
-                    className="flex h-12 items-center gap-3 border-b border-content/5 px-4 py-2 last:border-b-0"
+                    className="grid min-h-12 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-stroke px-3 py-3 last:border-b-0"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 items-center gap-1.5">
@@ -290,16 +290,16 @@ export function ProviderAccountsSettings() {
                           {account.label}
                         </span>
                         {orgTag ? (
-                          <span className="max-w-[8rem] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content-muted">
+                          <span className="max-w-[45%] shrink-0 truncate rounded bg-content/[0.07] px-1 text-[9px] leading-4 text-content-muted">
                             {orgTag}
                           </span>
                         ) : null}
                       </div>
-                      <div className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[10px]">
+                      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px]">
                         {readsUsage ? (
                           <AccountStatusLabel
                             status={accountStatus(limits, usage.now)}
-                            className="shrink-0"
+                            className="max-w-full"
                           />
                         ) : null}
                         {authState != null ? (
@@ -330,9 +330,42 @@ export function ProviderAccountsSettings() {
                               ? "Provider CLI profile"
                               : "Isolated profile"
                           }
-                          className="truncate text-content/30"
+                          className="truncate text-content-muted"
                         />
                       </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-1">
+                      {account.isDefault ? (
+                        <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-content-muted">
+                          Default
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={Boolean(working)}
+                        aria-label={`Rename ${account.label}`}
+                        title="Rename account"
+                        onClick={() => startRename(account)}
+                        className="grid size-7 place-items-center rounded-md text-content-muted transition-[background-color,color,border-color,transform] duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-35"
+                      >
+                        <Pencil className="size-3.5" strokeWidth={1.75} />
+                      </button>
+                      {!account.isDefault ? (
+                        <button
+                          type="button"
+                          disabled={Boolean(working)}
+                          aria-label={`Remove ${account.label}`}
+                          title="Remove account"
+                          onClick={() => void removeAccount(account)}
+                          className="grid size-7 place-items-center rounded-md text-content-muted transition-[background-color,color,border-color,transform] duration-150 hover:bg-state-danger/10 hover:text-state-danger active:scale-[0.96] disabled:opacity-35"
+                        >
+                          {removing ? (
+                            <Loader className="size-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="size-3.5" strokeWidth={1.75} />
+                          )}
+                        </button>
+                      ) : null}
                     </div>
                     {command ? (
                       <button
@@ -340,7 +373,7 @@ export function ProviderAccountsSettings() {
                         title="Copy command"
                         aria-label={`Copy command ${command}`}
                         onClick={() => void copyText(command)}
-                        className="flex h-6 max-w-[11rem] shrink-0 items-center gap-1.5 rounded-md border border-content/10 px-2 font-mono text-[10.5px] text-content-muted transition-[background-color,color,border-color,transform] duration-150 hover:bg-content/10 hover:text-content active:scale-[0.97]"
+                        className="col-span-full flex h-6 w-fit max-w-full items-center gap-1.5 rounded-md border border-content/10 px-2 font-mono text-[10.5px] text-content-muted transition-[background-color,color,border-color,transform] duration-150 hover:bg-content/10 hover:text-content active:scale-[0.97]"
                       >
                         <Terminal
                           className="size-3 shrink-0"
@@ -353,39 +386,6 @@ export function ProviderAccountsSettings() {
                     {readsUsage ? (
                       <AccountUsageMeters limits={limits} now={usage.now} />
                     ) : null}
-                    <div className="flex w-24 shrink-0 items-center justify-end gap-1">
-                      {account.isDefault ? (
-                        <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-content-muted">
-                          Default
-                        </span>
-                      ) : null}
-                      <button
-                        type="button"
-                        disabled={Boolean(working)}
-                        aria-label={`Rename ${account.label}`}
-                        title="Rename account"
-                        onClick={() => startRename(account)}
-                        className="grid size-7 place-items-center rounded-md text-content/40 transition-[background-color,color,border-color,transform] duration-150 hover:bg-content/10 hover:text-content active:scale-[0.96] disabled:opacity-35"
-                      >
-                        <Pencil className="size-3.5" strokeWidth={1.75} />
-                      </button>
-                      {!account.isDefault ? (
-                        <button
-                          type="button"
-                          disabled={Boolean(working)}
-                          aria-label={`Remove ${account.label}`}
-                          title="Remove account"
-                          onClick={() => void removeAccount(account)}
-                          className="grid size-7 place-items-center rounded-md text-content/35 transition-[background-color,color,border-color,transform] duration-150 hover:bg-state-danger/10 hover:text-state-danger active:scale-[0.96] disabled:opacity-35"
-                        >
-                          {removing ? (
-                            <Loader className="size-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="size-3.5" strokeWidth={1.75} />
-                          )}
-                        </button>
-                      ) : null}
-                    </div>
                   </div>
                 );
               })}
@@ -408,7 +408,7 @@ export function ProviderAccountsSettings() {
       })}
       {error ? (
         <p
-          className="border-t border-content/5 px-4 py-2.5 text-[11px] leading-4 text-state-danger"
+          className="px-3 py-2.5 text-[11px] leading-4 text-state-danger"
           role="alert"
         >
           {error}
@@ -488,14 +488,14 @@ function ProviderAccountEditor({
   );
   return (
     <form
-      className="border-b border-content/5 px-4 py-2 last:border-b-0"
+      className="border-b border-stroke px-3 py-3 last:border-b-0"
       onSubmit={onSubmit}
     >
       <div
         data-provider-account-editor-field
-        className="flex items-center pr-1 h-8 min-w-0 flex-1 overflow-hidden rounded-md border border-content/10 bg-content/[0.04] focus-within:border-content/20"
+        className="flex min-h-8 min-w-0 flex-wrap items-center justify-end gap-y-1 p-1 rounded-md border border-content/10 bg-content/[0.04] focus-within:border-content/20"
       >
-        <label className="h-full min-w-0 flex-1">
+        <label className="h-7 min-w-0 flex-[1_1_9rem]">
           <span className="sr-only">Account name</span>
           <input
             autoFocus
@@ -512,7 +512,7 @@ function ProviderAccountEditor({
         {showsAlias ? (
           <>
             <div className="mx-1 h-4 w-px shrink-0 bg-content/10" aria-hidden />
-            <label className="h-full w-24 shrink-0">
+            <label className="h-7 w-24 shrink-0">
               <span className="sr-only">Command alias</span>
               <input
                 type="text"

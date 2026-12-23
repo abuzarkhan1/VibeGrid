@@ -17,6 +17,7 @@ let availability: HarnessAvailability = {
   kimi: false,
   commandcode: false,
   minimax: false,
+  alysis: false,
 };
 let version = 0;
 let probedAt = 0;

@@ -110,6 +110,55 @@ on the right. You can:
 - **Undo/redo**: every editor mutation is undoable, including style edits,
   text edits, layout changes and layer operations.
 
+### Redesign a page from the composer
+
+In a desktop chat with Canvas enabled, type `@canvas:` and start typing a name.
+Choose a page or screen from the linked Canvas, or a UI file from the active
+project. Use the arrow keys and Enter to insert the reference.
+
+- `@canvas:"Checkout summary" Trace the previous and next screens. Redesign the summary in the same style.`
+- `@canvas:src/pages/Orders.tsx Keep our theme and design an empty state with a recovery action.`
+
+The agent receives a summary of visible frames, known navigation links,
+design tokens, frequently used styles and candidate states. For a source file,
+VibeGrid extracts hints from the file and up to eight related layout, routing
+or theme files. The agent must verify dynamic navigation and inspect the
+surrounding code. A redesign requests a separate editable alternative by
+default. Ask explicitly for an in-place change to reuse the original.
+
+For a smaller change, select a layer, open **Canvas tools → AI design**, type
+a request and choose **Edit selected layer**. You can also use the Canvas chat
+with the layer selected. When review is enabled, uncheck individual operations
+and inspect the updated preview before choosing **Accept selected**. Dependent
+changes must form a valid batch. Whole-screen replacements are reviewed as a
+single change.
+
+### From AI draft to a running app
+
+Open **Canvas tools** on the page you want to edit.
+
+1. In **AI design**, enable **Review AI screens and layer edits before saving**
+   for this page in the current desktop session. Ask the agent for a flow such as
+   `Checkout · Loading`, `Checkout · Error` and `Checkout · Success`. Providers
+   that expose partial tool arguments can show work as it arrives. Other agents
+   show progress as they submit changes. Review each proposed screen or layer
+   edit within 60 seconds. A rejected, expired or stale proposal cannot overwrite
+   your work. This switch covers `canvas_put_view` and `canvas_edit_layers`.
+2. In **Layout**, create a linked size. In **Components**, turn on **Auto-sync
+   layer edits to linked screens** to propagate supported local edits and undo
+   them together. Use **Update linked screens** after external changes.
+3. In **Prototype**, choose a trigger and destination, then connect the screens.
+   For forms, use required inputs and set separate valid and invalid routes.
+   Choose the transition, duration and easing. Save a checkpoint in **History**
+   before trying a different direction.
+4. Select a start screen and choose **Code → Run web app**. **Download HTML**
+   saves the connected, visible screens on this page and their linked sizes in
+   one offline file. Test navigation and form validation at different widths.
+   The file has no backend or network access.
+5. For asynchronous review, share a **Save review copy** export. The reviewer
+   uses **Leave feedback** to save a JSON file and returns it to you. Use
+   **Load feedback** and confirm each comment before adding it to the canvas.
+
 ### Design tokens
 
 The inspector's **Design tokens** section edits work-level color, font and
@@ -278,7 +327,9 @@ return an incremental delta; other mutations trigger a refetch.
 ### Storage
 
 Tables added to the session SQLite database: `canvas_works`, `canvas_asset_blobs`,
-`canvas_assets`, `canvas_turn_history`, `canvas_frame_shots`. Every mutation is
+`canvas_assets`, `canvas_turn_history`, `canvas_frame_shots` and `canvas_studio_records`.
+Studio records keep local history and page preferences alongside the work.
+Each design mutation is
 one SQLite transaction with optimistic revision checks. Mutating Tauri commands
 also serialize per work through `CanvasWorkLocks` (`src-tauri/src/canvas_locks.rs`):
 one FIFO mutex per work ID, multi-work operations acquire locks in sorted ID
@@ -331,7 +382,7 @@ Windows; Windows test executables receive the Common Controls v6 manifest from
 
 ### Release builds
 
-Design Canvas is excluded from release builds for now. The exclusion is
+Design Canvas is excluded from release builds by default. The exclusion is
 build-time, so release bundles carry no Canvas UI, agent tools, bridge, hidden
 render worker or Canvas assets:
 
@@ -353,8 +404,9 @@ render worker or Canvas assets:
   --locked --workspace --all-targets -- -D warnings`).
 - **Opting back in**: `VIBEGRID_INCLUDE_CANVAS=1 npm run build:web` (and the
   same variable for `cargo run --example canvas_worker_runtime_proof --features
-  runtime-proof`) builds the full feature. CI sets it for the `webview2-probe`
-  job only; release jobs leave it unset.
+  runtime-proof`) builds the full feature. CI enables Canvas for `webview2-probe`.
+  To include Canvas in release jobs, set the repository Actions variable
+  `VIBEGRID_INCLUDE_CANVAS` to `1` before building the release.
 - Pending Canvas changelog entries live in `docs/design-canvas-changelog.md`
   so the bundled release notes and `desktop/CHANGELOG.md` do not advertise the
   feature. Move them back when Canvas ships.

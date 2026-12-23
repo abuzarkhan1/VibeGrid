@@ -18,7 +18,7 @@ import {
   type VaultLogin,
   type VaultSnapshot,
 } from "../../../platform/tauri/browserVault";
-import { Toggle } from "./settingsPrimitives";
+import { Group, Row, Toggle } from "./settingsPrimitives";
 
 const REVEAL_TICK = 250;
 const MIN_MASTER_CHARS = 12;
@@ -204,9 +204,19 @@ export function BrowserVaultPage() {
     changeNext === changeConfirm;
 
   return (
-    <div className="flex flex-col">
-      <Card id="browser-vault-lock" title="Vault protection">
-        <SettingRow
+    <>
+      {error ? (
+        <p role="alert" className="mt-4 text-[12px] text-state-danger">
+          {error}
+        </p>
+      ) : null}
+
+      <Group
+        id="browser-vault-lock"
+        title="Vault protection"
+        description="Protect saved browser credentials with the OS key store or a master password."
+      >
+        <Row
           label="Protection"
           description={
             loading
@@ -247,11 +257,11 @@ export function BrowserVaultPage() {
               Lock now
             </SecondaryButton>
           ) : null}
-        </SettingRow>
+        </Row>
 
         {setupOpen && !configured ? (
-          <div className="flex flex-wrap items-center gap-2 border-b border-content/5 px-4 py-3 last:border-b-0">
-            <label className="flex h-7 w-48 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+          <div className="flex flex-wrap items-center gap-2 border-b border-stroke px-3 py-3 last:border-b-0">
+            <label className="flex h-8 w-48 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
               <input
                 type="password"
                 value={setupPassword}
@@ -262,7 +272,7 @@ export function BrowserVaultPage() {
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
               />
             </label>
-            <label className="flex h-7 w-48 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+            <label className="flex h-8 w-48 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
               <input
                 type="password"
                 value={setupConfirm}
@@ -290,7 +300,7 @@ export function BrowserVaultPage() {
             >
               Save master password
             </SecondaryButton>
-            <span className="text-[11px] text-content/40">
+            <span className="text-[11px] text-content-muted">
               {setupMismatch
                 ? "Passwords do not match."
                 : `At least ${MIN_MASTER_CHARS} characters.`}
@@ -299,8 +309,8 @@ export function BrowserVaultPage() {
         ) : null}
 
         {configured && locked ? (
-          <div className="flex flex-wrap items-center gap-2 border-b border-content/5 px-4 py-3 last:border-b-0">
-            <label className="flex h-7 w-52 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+          <div className="flex flex-wrap items-center gap-2 border-b border-stroke px-3 py-3 last:border-b-0">
+            <label className="flex h-8 w-52 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
               <input
                 type="password"
                 value={unlockPassword}
@@ -328,8 +338,8 @@ export function BrowserVaultPage() {
         ) : null}
 
         {configured && !locked && changeOpen ? (
-          <div className="flex flex-wrap items-center gap-2 border-b border-content/5 px-4 py-3 last:border-b-0">
-            <label className="flex h-7 w-48 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+          <div className="flex flex-wrap items-center gap-2 border-b border-stroke px-3 py-3 last:border-b-0">
+            <label className="flex h-8 w-48 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
               <input
                 type="password"
                 value={changeCurrent}
@@ -340,7 +350,7 @@ export function BrowserVaultPage() {
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
               />
             </label>
-            <label className="flex h-7 w-48 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+            <label className="flex h-8 w-48 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
               <input
                 type="password"
                 value={changeNext}
@@ -351,7 +361,7 @@ export function BrowserVaultPage() {
                 className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
               />
             </label>
-            <label className="flex h-7 w-48 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+            <label className="flex h-8 w-48 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
               <input
                 type="password"
                 value={changeConfirm}
@@ -388,10 +398,14 @@ export function BrowserVaultPage() {
             </SecondaryButton>
           </div>
         ) : null}
-      </Card>
+      </Group>
 
-      <Card id="browser-saved-logins" title="Saved logins">
-        <SettingRow id="browser-offer-save" label="Offer to save logins">
+      <Group
+        id="browser-saved-logins"
+        title="Saved logins"
+        description="Manage autofill behavior and credentials stored for the built-in browser."
+      >
+        <Row id="browser-offer-save" label="Offer to save logins">
           <Toggle
             label="Offer to save logins"
             on={offerSave}
@@ -405,8 +419,8 @@ export function BrowserVaultPage() {
               );
             }}
           />
-        </SettingRow>
-        <SettingRow id="browser-autosave" label="Save logins without asking">
+        </Row>
+        <Row id="browser-autosave" label="Save logins without asking">
           <Toggle
             label="Save logins without asking"
             on={autosave}
@@ -417,13 +431,13 @@ export function BrowserVaultPage() {
               );
             }}
           />
-        </SettingRow>
+        </Row>
 
         {ready ? (
-          <div className="flex flex-wrap items-center gap-2 border-b border-content/5 px-4 py-3 last:border-b-0">
+          <div className="flex flex-wrap items-center gap-2 border-b border-stroke px-3 py-3 last:border-b-0">
             {addOpen ? (
               <>
-                <label className="flex h-7 w-52 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+                <label className="flex h-8 w-52 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
                   <input
                     value={addSite}
                     onChange={(event) => setAddSite(event.target.value)}
@@ -433,7 +447,7 @@ export function BrowserVaultPage() {
                     className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
                   />
                 </label>
-                <label className="flex h-7 w-40 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+                <label className="flex h-8 w-40 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
                   <input
                     value={addUsername}
                     onChange={(event) => setAddUsername(event.target.value)}
@@ -443,7 +457,7 @@ export function BrowserVaultPage() {
                     className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
                   />
                 </label>
-                <label className="flex h-7 w-40 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+                <label className="flex h-8 w-40 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
                   <input
                     type="password"
                     value={addPassword}
@@ -454,7 +468,7 @@ export function BrowserVaultPage() {
                     className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
                   />
                 </label>
-                <label className="flex h-7 w-32 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+                <label className="flex h-8 w-32 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
                   <input
                     value={addLabel}
                     onChange={(event) => setAddLabel(event.target.value)}
@@ -512,7 +526,7 @@ export function BrowserVaultPage() {
             <div
               key={login.id}
               data-vault-login={login.id}
-              className="settings-row flex items-start gap-6 border-b border-content/5 px-4 py-3 last:border-b-0"
+              className="settings-row flex items-center gap-5 border-b border-stroke px-3 py-3.5 transition-colors last:border-b-0"
             >
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] font-medium text-content">
@@ -523,10 +537,10 @@ export function BrowserVaultPage() {
                   {login.label ? ` · ${login.label}` : ""}
                 </p>
                 {revealed?.id === login.id ? (
-                  <div className="mt-1.5 flex items-center gap-2">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     <code
                       data-vault-revealed="true"
-                      className="select-all rounded bg-content/10 px-1.5 py-0.5 font-mono text-[12px] text-content"
+                      className="select-all break-all rounded bg-content/10 px-1.5 py-0.5 font-mono text-[12px] text-content"
                     >
                       {revealed.password}
                     </code>
@@ -536,8 +550,8 @@ export function BrowserVaultPage() {
                   </div>
                 ) : null}
                 {revealTarget === login.id ? (
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <label className="flex h-7 w-48 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <label className="flex h-8 w-48 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
                       <input
                         type="password"
                         value={revealMaster}
@@ -559,13 +573,14 @@ export function BrowserVaultPage() {
                   </div>
                 ) : null}
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="settings-row-control flex max-w-[60%] shrink-0 flex-wrap items-center justify-end gap-2">
                 {removingId === login.id ? (
                   <>
                     <span className="text-[12px] text-content-muted">
                       Remove login?
                     </span>
                     <SecondaryButton
+                      danger
                       onClick={() => {
                         setRemovingId(null);
                         void apply(() => removeBrowserVaultLogin(login.id));
@@ -608,9 +623,13 @@ export function BrowserVaultPage() {
             </div>
           ))
         )}
-      </Card>
+      </Group>
 
-      <Card id="browser-cookie-import" title="Import cookies">
+      <Group
+        id="browser-cookie-import"
+        title="Import cookies"
+        description="Bring signed-in sessions from an installed browser into the built-in browser."
+      >
         {cookieSources === null ? (
           <InfoRow>Looking for browser cookies…</InfoRow>
         ) : cookieSources.length === 0 || !cookieSource ? (
@@ -619,7 +638,7 @@ export function BrowserVaultPage() {
           </InfoRow>
         ) : (
           <>
-            <SettingRow label="Browser">
+            <Row label="Browser">
               <Segmented
                 label="Browser"
                 value={cookieSource.id}
@@ -635,10 +654,10 @@ export function BrowserVaultPage() {
                 }}
                 optionIdPrefix="cookie-source"
               />
-            </SettingRow>
+            </Row>
 
             {cookieProfiles.length > 1 ? (
-              <SettingRow label="Profile">
+              <Row label="Profile">
                 <Segmented
                   label="Profile"
                   value={cookieProfile ? cookieProfile.id : ""}
@@ -653,10 +672,10 @@ export function BrowserVaultPage() {
                   }}
                   optionIdPrefix="cookie-profile"
                 />
-              </SettingRow>
+              </Row>
             ) : null}
 
-            <SettingRow
+            <Row
               label="Cookies to import"
               description="A whole profile includes cookies from every site."
             >
@@ -674,11 +693,11 @@ export function BrowserVaultPage() {
                 }}
                 optionIdPrefix="cookie-scope"
               />
-            </SettingRow>
+            </Row>
 
             {cookieScope === "site" ? (
-              <SettingRow label="Site">
-                <label className="flex h-7 w-52 max-w-full items-center rounded-md border border-content/10 px-2 focus-within:border-content/20">
+              <Row label="Site">
+                <label className="flex h-8 w-52 max-w-full items-center rounded-md border border-stroke bg-content/[0.04] px-2 focus-within:border-content/25">
                   <input
                     value={cookieHost}
                     onChange={(event) => setCookieHost(event.target.value)}
@@ -691,12 +710,12 @@ export function BrowserVaultPage() {
                     className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"
                   />
                 </label>
-              </SettingRow>
+              </Row>
             ) : null}
 
             {cookieConfirm ? (
-              <div className="flex flex-wrap items-center gap-2 border-b border-content/5 px-4 py-3 last:border-b-0">
-                <span className="text-[12px] text-content/60">
+              <div className="flex flex-wrap items-center gap-2 border-b border-stroke px-3 py-3 last:border-b-0">
+                <span className="text-[12px] text-content-muted">
                   Import every cookie saved in {cookieProfile?.name}? They join
                   the shared browser store that every pane and session reads.
                 </span>
@@ -714,7 +733,7 @@ export function BrowserVaultPage() {
                 </SecondaryButton>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-2 border-b border-content/5 px-4 py-3 last:border-b-0">
+              <div className="flex flex-wrap items-center gap-2 border-b border-stroke px-3 py-3 last:border-b-0">
                 <SecondaryButton
                   onClick={() => void onImportCookies()}
                   disabled={!cookieReady}
@@ -728,12 +747,8 @@ export function BrowserVaultPage() {
             {cookieReport ? <InfoRow>{cookieReport}</InfoRow> : null}
           </>
         )}
-      </Card>
-
-      {error ? (
-        <p className="pt-3 text-[12px] text-state-danger/90">{error}</p>
-      ) : null}
-    </div>
+      </Group>
+    </>
   );
 }
 
@@ -765,64 +780,9 @@ function cookieReportText(report: CookieImportReport): string {
   return parts.join(" · ");
 }
 
-function Card({
-  id,
-  title,
-  children,
-}: {
-  id: string;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      id={`setting-${id}`}
-      data-setting-id={id}
-      className="pt-8 first:pt-2"
-    >
-      <h2 className="pb-2.5 text-[13px] font-semibold text-content">{title}</h2>
-      <div className="overflow-hidden rounded-xl border border-content/7 bg-content/3">
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function SettingRow({
-  id,
-  label,
-  description,
-  children,
-}: {
-  id?: string;
-  label: string;
-  description?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div
-      id={id ? `setting-${id}` : undefined}
-      data-setting-id={id}
-      className="settings-row flex items-start gap-6 border-b border-content/5 px-4 py-3.5 transition-colors last:border-b-0"
-    >
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-content">{label}</div>
-        {description ? (
-          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
-            {description}
-          </p>
-        ) : null}
-      </div>
-      <div className="settings-row-control flex min-w-0 max-w-[60%] shrink-0 flex-wrap items-center justify-end gap-2">
-        {children}
-      </div>
-    </div>
-  );
-}
-
 function InfoRow({ children }: { children: ReactNode }) {
   return (
-    <div className="border-b border-content/5 px-4 py-3 text-[12px] text-content-muted last:border-b-0">
+    <div className="border-b border-stroke px-3 py-3.5 text-[12px] text-content-muted last:border-b-0">
       {children}
     </div>
   );

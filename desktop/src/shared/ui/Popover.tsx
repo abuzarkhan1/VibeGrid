@@ -21,6 +21,11 @@ import {
 } from "../hooks/useDialogFocusScope";
 import { LAYER } from "../lib/layers";
 import {
+  animateExitSnapshot,
+  MOTION_DURATION_FAST,
+  MOTION_EASE_OUT,
+} from "../lib/motion";
+import {
   placePopover,
   type AnchorRect,
   type PopoverAlign,
@@ -494,8 +499,32 @@ function WebPopover({
   anchorRef.current = anchor;
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
+  const sideRef = useRef(side);
+  sideRef.current = position?.side ?? side;
+  const layerRef = useRef(layer);
+  layerRef.current = layer;
+  const positionedRef = useRef(false);
+  positionedRef.current = position !== null;
   const dismissible = onDismiss !== undefined;
   const key = anchorKey(anchor);
+
+  useLayoutEffect(
+    () => () => {
+      if (!positionedRef.current) return;
+      const activeSide = sideRef.current;
+      const shiftX = activeSide === "right" ? -3 : activeSide === "left" ? 3 : 0;
+      const shiftY = activeSide === "bottom" ? -3 : activeSide === "top" ? 3 : 0;
+      animateExitSnapshot(frame.current, {
+        shiftX,
+        shiftY,
+        scale: 0.975,
+        duration: MOTION_DURATION_FAST,
+        easing: MOTION_EASE_OUT,
+        zIndex: layerRef.current,
+      });
+    },
+    [],
+  );
 
   const place = useCallback(() => {
     const el = frame.current;
@@ -582,8 +611,12 @@ function WebPopover({
       ref={frame}
       data-popover-side={position?.side ?? side}
       data-dialog-popover={inDialog || undefined}
-      style={{ ...placed, zIndex: layer }}
-      className={bare ? undefined : `${FRAME} ${rounded}`}
+      style={{
+        ...placed,
+        zIndex: layer,
+        transformOrigin: origin(position?.side ?? side, align),
+      }}
+      className={`${position ? "popover-open " : ""}${bare ? "" : `${FRAME} ${rounded}`}`}
     >
       {bare ? null : <SurfaceBackdrop />}
       <div
@@ -596,10 +629,9 @@ function WebPopover({
         data-popover-side={position?.side ?? side}
         style={{
           ...(contentMaxHeight != null ? { maxHeight: contentMaxHeight } : {}),
-          transformOrigin: origin(position?.side ?? side, align),
           ...style,
         }}
-        className={`${position ? "popover-open " : ""}relative z-[1] outline-none ${className ?? ""}`}
+        className={`relative z-[1] outline-none ${className ?? ""}`}
       >
         {children}
       </div>

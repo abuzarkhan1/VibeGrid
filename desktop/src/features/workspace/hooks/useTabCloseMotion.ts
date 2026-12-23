@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from "../../../shared/lib/motion";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { loadTabAnimationsEnabled } from "../../settings/model/settings";
 
@@ -8,10 +9,6 @@ export type TabMotionEntry<T extends { id: string }> = {
   opening: boolean;
   width: number;
 };
-
-function reducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 function orderWithClosingTabs(
   oldOrder: readonly string[],
@@ -63,7 +60,7 @@ export function useTabCloseMotion<T extends { id: string }>(
       previousIds.length > 0 &&
       nextIds.length > 0 &&
       previousIds.every((id) => !nextIdSet.has(id));
-    const skipMotion = reducedMotion() || !loadTabAnimationsEnabled();
+    const skipMotion = prefersReducedMotion() || !loadTabAnimationsEnabled();
 
     if (replaceAll || skipMotion) {
       rendered = items.map(idleEntry);

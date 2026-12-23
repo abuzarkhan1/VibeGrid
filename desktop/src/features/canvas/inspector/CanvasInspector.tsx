@@ -965,7 +965,7 @@ export function CanvasInspector({
       : "row-gap";
   const summary =
     targets.length === 0
-      ? "No selection"
+      ? page?.title || "Page"
       : frameMode
         ? frame?.title || "Frame"
         : targetLayers.length === 1
@@ -983,9 +983,15 @@ export function CanvasInspector({
     <aside
       data-canvas-inspector
       aria-label="Inspector"
-      className="flex h-full w-64 shrink-0 flex-col border-l border-stroke bg-surface"
+      className="flex h-full w-64 shrink-0 flex-col rounded-2xl border border-[color:var(--canvas-chrome-border)] bg-[var(--canvas-chrome-bg)] shadow-[var(--canvas-chrome-shadow)]"
     >
-      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-stroke px-3">
+      <header className="flex h-10 shrink-0 items-center gap-2 rounded-t-2xl border-b border-stroke px-3">
+        <span
+          aria-hidden
+          className={`size-1.5 shrink-0 rounded-full transition-colors ${
+            targets.length > 0 ? "bg-[var(--canvas-accent)]" : "bg-content/25"
+          }`}
+        />
         <span className="shrink-0 text-[12px] font-medium text-content">Inspector</span>
         <span
           data-inspector-summary
@@ -995,16 +1001,7 @@ export function CanvasInspector({
         </span>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {targets.length === 0 ? (
-          <p
-            data-inspector-empty
-            className="px-3 py-4 text-[12px] text-content-muted"
-          >
-            Select a layer or frame to edit its styles.
-          </p>
-        ) : null}
-
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-b-2xl">
         {targets.length === 0 && page ? (
           <InspectorSection title="Page" testId="page">
             <InspectorRow label="Title">
@@ -1016,7 +1013,7 @@ export function CanvasInspector({
               </span>
             </InspectorRow>
             <ColorField
-              label="Page color"
+              label="Color"
               value={
                 page.color
                   ? { kind: "single", value: page.color }
@@ -1393,6 +1390,7 @@ export function CanvasInspector({
           </InspectorSection>
         ) : null}
 
+        {targets.length > 0 && <>
         <InspectorSection title="Radius" testId="radius">
           <NumericField
             label="Radius"
@@ -1989,7 +1987,9 @@ export function CanvasInspector({
           )}
         </InspectorSection>
 
-        <InspectorSection title="Export" testId="export">
+        </>}
+
+        {(canExport || targets.length > 0) && <InspectorSection title="Export" testId="export">
           <div className="grid grid-cols-2 gap-1.5">
             <InspectorActionButton
               label="Export…"
@@ -2016,7 +2016,7 @@ export function CanvasInspector({
               onClick={() => onCopyCode?.("tailwind")}
             />
           </div>
-        </InspectorSection>
+        </InspectorSection>}
 
         {layerMode && targets.length > 0 ? (
           <InspectorSection title="Context" testId="context">

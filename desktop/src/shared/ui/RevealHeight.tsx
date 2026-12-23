@@ -1,4 +1,15 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  hasMeasuredLayout,
+  MOTION_DURATION_PANEL_CLOSE,
+  prefersReducedMotion,
+} from "../lib/motion";
 
 export function RevealHeight({
   open = true,
@@ -12,34 +23,60 @@ export function RevealHeight({
   className?: string;
   children: ReactNode;
 } & Record<`data-${string}`, string | undefined>) {
-  const [growIn, setGrowIn] = useState(animateIn);
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setGrowIn(true);
-  }
+  const ref = useRef<HTMLDivElement>(null);
   const [rendered, setRendered] = useState(open);
+  const [expanded, setExpanded] = useState(
+    open && (!animateIn || prefersReducedMotion()),
+  );
+  if (open && !rendered) setRendered(true);
   const closing = rendered && !open;
 
-  useEffect(() => {
-    if (open) {
-      setRendered(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!rendered || !el) return;
+    if (prefersReducedMotion() || !hasMeasuredLayout(el)) {
+      if (open) setExpanded(true);
+      else setRendered(false);
       return;
     }
-    if (document.documentElement.dataset.motion === "reduced" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
-      setRendered(false);
-  }, [open]);
+    if (open) {
+      if (expanded) return;
+      const frame = requestAnimationFrame(() => setExpanded(true));
+      return () => cancelAnimationFrame(frame);
+    }
+    setExpanded(false);
+  }, [open, rendered, expanded]);
+
+  useEffect(() => {
+    if (!closing) return;
+    const timer = window.setTimeout(
+      () => setRendered(false),
+      MOTION_DURATION_PANEL_CLOSE + 60,
+    );
+    return () => window.clearTimeout(timer);
+  }, [closing]);
+
+  useEffect(() => {
+    if (!open && !rendered) setExpanded(false);
+  }, [open, rendered]);
 
   if (!rendered && !open) return null;
+  const state = open && expanded ? "open" : "closed";
   return (
     <div
       {...attributes}
-      className={`${className} ${
-        closing ? "reveal-height-out" : growIn ? "reveal-height-in" : ""
-      }`}
+      ref={ref}
+      data-reveal-state={state}
+      className={`reveal-height ${className}`}
       inert={closing || undefined}
-      onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget && closing) setRendered(false);
+      onTransitionEnd={(event) => {
+        if (
+          event.target === event.currentTarget &&
+          event.propertyName === "grid-template-rows" &&
+          !open
+        ) {
+          setRendered(false);
+        }
       }}
     >
       {children}

@@ -322,7 +322,13 @@ export function acpModelsFromSessionNew(
   const rec = asRecord(raw);
   const options = Array.isArray(rec?.configOptions) ? rec.configOptions : [];
   const modelId = extractModelConfigId(readConfigOptions(options));
-  const modelOption = options.map(asRecord).find((item) => item?.id === modelId);
+  const modelOption = options
+    .map(asRecord)
+    .find(
+      (item) =>
+        (stringField(item ?? {}, "id") ?? stringField(item ?? {}, "configId")) ===
+        modelId,
+    );
   const choices = configChoices(modelOption?.options);
   const settings: ModelSetting[] = [];
   for (const item of options) {

@@ -3,6 +3,9 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const localRewrite = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: localRewrite }));
+
 const textPrompt = vi.hoisted(() => vi.fn());
 const canRunTextPrompt = vi.hoisted(() => vi.fn(() => true));
 const pickTextHarnessMock = vi.hoisted(() => vi.fn((harness: string) => harness));
@@ -40,6 +43,7 @@ describe("usePromptEnhance", () => {
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     textPrompt.mockReset();
+    localRewrite.mockReset().mockResolvedValue(null);
     canRunTextPrompt.mockReset().mockReturnValue(true);
     pickTextHarnessMock.mockReset().mockImplementation((harness: string) => harness);
     container = document.createElement("div");
@@ -57,7 +61,7 @@ describe("usePromptEnhance", () => {
     await act(async () => root.render(createElement(Probe, { request: next })));
   }
 
-  it("runs one ephemeral fast-model prompt and returns the sanitized rewrite", async () => {
+  it("runs one ephemeral selected-model prompt and returns the sanitized rewrite", async () => {
     textPrompt.mockResolvedValue("Fix the login flow and verify it with tests.");
     await render(request);
     expect(latest?.canEnhance).toBe(true);
@@ -82,10 +86,10 @@ describe("usePromptEnhance", () => {
       providerAccountId?: string;
     };
     expect(call.prompt).toContain("<<<BEGIN DRAFT>>>\nfix login\n<<<END DRAFT>>>");
-    expect(call.timeoutMs).toBe(20_000);
+    expect(call.timeoutMs).toBe(60_000);
     expect(call.ephemeral).toBe(true);
     expect(call.harness).toBe("claude");
-    expect(call.model).toBe("claude-haiku-4-5");
+    expect(call.model).toBe("claude-sonnet");
     expect(call.modelSettings).toEqual({ effort: "low" });
     expect(call.cwd).toBe("/repo");
     expect(call.providerAccountId).toBe("acct-1");
@@ -154,6 +158,40 @@ describe("usePromptEnhance", () => {
       await latest!.enhance("fix login");
     });
     expect(latest?.error).toBe("Prompt enhancement timed out. Try again.");
+  });
+
+  it("uses only the on-device model after an OpenCode free limit", async () => {
+    textPrompt.mockRejectedValue(
+      Object.assign(new Error("Free usage limit reached."), { status: 503 }),
+    );
+    localRewrite.mockResolvedValue("Fix the login flow.");
+    await render({ ...request, harness: "opencode", model: "opencode:opencode/big-pickle" });
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await latest!.enhance("fix login");
+    });
+    expect(textPrompt).toHaveBeenCalledTimes(1);
+    expect(textPrompt).toHaveBeenCalledWith(expect.objectContaining({
+      harness: "opencode",
+      providerAccountId: "acct-1",
+      model: "opencode/big-pickle",
+      noTools: true,
+    }));
+    expect(localRewrite).toHaveBeenCalledWith("enhance_prompt_locally", { draft: "fix login" });
+    expect(outcome).toEqual({ kind: "enhanced", text: "Fix the login flow.", local: true });
+  });
+
+  it("discards an on-device rewrite after cancellation", async () => {
+    textPrompt.mockRejectedValue(Object.assign(new Error("Busy"), { status: 429 }));
+    localRewrite.mockImplementation(async () => {
+      latest!.cancel();
+      return "Stale result";
+    });
+    await render(request);
+    await act(async () => {
+      expect(await latest!.enhance("fix login")).toEqual({ kind: "cancelled" });
+    });
+    expect(latest?.status).toBe("idle");
   });
 
   it("surfaces a provider HTTP refusal instead of blaming the connection", async () => {

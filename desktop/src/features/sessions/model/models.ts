@@ -272,6 +272,7 @@ export const MODELS: AgentModel[] = [
   { id: "kimi:default", harness: "kimi", name: "Configured model", nativeId: "" },
   { id: "commandcode:default", harness: "commandcode", name: "Configured model", nativeId: "" },
   { id: "minimax:default", harness: "minimax", name: "Configured model", nativeId: "" },
+  { id: "alysis:default", harness: "alysis", name: "Configured model", nativeId: "" },
   {
     id: "devin:adaptive",
     harness: "devin",
@@ -295,6 +296,7 @@ export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
   kimi: "kimi:default",
   commandcode: "commandcode:default",
   minimax: "minimax:default",
+  alysis: "alysis:default",
 };
 
 const FAVORITES_KEY = "vibegrid.favoriteModels";
@@ -328,6 +330,7 @@ const HARNESS_ORDER: HarnessId[] = [
   "kimi",
   "commandcode",
   "minimax",
+  "alysis",
 ];
 
 const EMPTY_MODELS: AgentModel[] = [];
@@ -555,7 +558,15 @@ export function resolveModel(
       return hits[0];
     }
     const bundled = bundledById.get(id);
-    if (bundled && bundled.harness === harness) {
+    if (
+      bundled &&
+      bundled.harness === harness &&
+      !(
+        harness === "alysis" &&
+        bundled.nativeId === "" &&
+        hasLiveCatalog(harness, accountId)
+      )
+    ) {
       return withAliasSettings(bundled, available);
     }
 

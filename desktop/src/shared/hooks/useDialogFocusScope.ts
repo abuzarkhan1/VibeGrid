@@ -1,4 +1,10 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { LAYER } from "../lib/layers";
+import {
+  animateExitSnapshot,
+  MOTION_DURATION_MODAL_CLOSE,
+  MOTION_EASE_PANEL,
+} from "../lib/motion";
 
 type Options = {
   initialFocus?: RefObject<HTMLElement | null>;
@@ -200,6 +206,39 @@ export function useDialogFocusScope<T extends HTMLElement>(
       if (target?.isConnected) target.focus({ preventScroll: true });
     };
   }, []);
+
+  useLayoutEffect(
+    () => () => {
+      const panel = panelRef.current;
+      if (!panel || panel.classList.contains("modal-panel")) return;
+      const scrim = panel.previousElementSibling;
+      if (
+        !(scrim instanceof HTMLElement) ||
+        !scrim.classList.contains("dialog-scrim")
+      ) {
+        return;
+      }
+      const wrapper = panel.parentElement;
+      const parsed = wrapper
+        ? Number.parseInt(getComputedStyle(wrapper).zIndex, 10)
+        : Number.NaN;
+      const zIndex = Number.isFinite(parsed) ? parsed : LAYER.dialog;
+      animateExitSnapshot(scrim, {
+        scale: 1,
+        duration: MOTION_DURATION_MODAL_CLOSE,
+        easing: MOTION_EASE_PANEL,
+        zIndex,
+      });
+      animateExitSnapshot(panel, {
+        shiftY: 4,
+        scale: 0.985,
+        duration: MOTION_DURATION_MODAL_CLOSE,
+        easing: MOTION_EASE_PANEL,
+        zIndex,
+      });
+    },
+    [],
+  );
 
   return panelRef;
 }

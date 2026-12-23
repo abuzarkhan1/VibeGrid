@@ -20,6 +20,11 @@ type ModeCommandStyle = {
 };
 
 export const MODE_COMMAND_STYLES: Record<string, ModeCommandStyle> = {
+  theme: {
+    Icon: Palette,
+    className: "text-accent",
+    menu: { label: "Theme", description: "Build your own theme", iconClassName: "text-accent" },
+  },
   [PLAN_COMMAND.name]: {
     Icon: AiIdea,
     className: "text-content",

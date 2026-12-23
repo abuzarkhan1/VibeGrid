@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import liquidGlassWallpaperUrl from "../../assets/wallpapers/liquid-glass.jpg";
 import {
   isGlassTheme,
   SCHEME_CHANGE_EVENT,
@@ -36,12 +35,7 @@ export function LiquidGlassWallpaper() {
       data-liquid-glass-wallpaper
       className="liquid-glass-wallpaper pointer-events-none absolute inset-0 z-0 overflow-hidden select-none"
     >
-      <img
-        src={liquidGlassWallpaperUrl}
-        alt=""
-        draggable={false}
-        className="liquid-glass-wallpaper-img h-full w-full object-cover"
-      />
+      <div className="liquid-glass-wallpaper-img size-full" />
       <div className="liquid-glass-wallpaper-veil absolute inset-0" />
     </div>
   );

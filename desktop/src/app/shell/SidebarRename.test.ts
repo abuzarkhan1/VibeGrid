@@ -1880,6 +1880,65 @@ describe("collapsed rail Inbox actions", () => {
     expect(drawer()).toBeNull();
   });
 
+  it("keeps the compact rail unmounted until the closing project rail finishes sliding to 48px", async () => {
+    const navAnimations: { keyframes: Keyframe[]; animation: Animation }[] = [];
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
+      this: HTMLElement,
+      keyframes,
+    ) {
+      const animation = {
+        cancel: vi.fn(),
+        onfinish: null,
+      } as unknown as Animation;
+      if (this.getAttribute("aria-label") === "Projects") {
+        navAnimations.push({ keyframes: keyframes as Keyframe[], animation });
+      }
+      return animation;
+    });
+    props.projectRailOpen = true;
+    props.compactProjectRail = true;
+    props.onSelectProject = vi.fn();
+    props.onOpenProject = vi.fn();
+    await act(async () => render());
+
+    const rail = container.querySelector<HTMLElement>(
+      'nav[aria-label="Projects"]',
+    )!;
+    rail.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: 260,
+        bottom: 700,
+        width: 260,
+        height: 700,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    props.projectRailOpen = false;
+    await act(async () => render());
+
+    expect(navAnimations).toHaveLength(1);
+    expect(navAnimations[0].keyframes.at(-1)).toEqual({ width: "48px" });
+    expect(rail.classList.contains("hidden")).toBe(false);
+    expect(
+      container.querySelector("[data-compact-project-rail]"),
+    ).toBeNull();
+
+    await act(async () => {
+      navAnimations[0].animation.onfinish?.call(
+        navAnimations[0].animation,
+        new Event("finish") as never,
+      );
+    });
+    expect(rail.classList.contains("hidden")).toBe(true);
+    expect(
+      container.querySelector("[data-compact-project-rail]"),
+    ).not.toBeNull();
+  });
+
   it.each([
     ["compact rail", true],
     ["sidebar header", false],

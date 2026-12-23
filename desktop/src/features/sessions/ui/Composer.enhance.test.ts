@@ -24,9 +24,11 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => {
   return {
     ...original,
     invoke: (command: string, args?: unknown) =>
-      command === "mcp_discover" || command === "claude_mcp_list"
-        ? Promise.resolve([])
-        : original.invoke(command, args),
+      command === "enhance_prompt_locally"
+        ? Promise.resolve("Fix the login flow.")
+        : command === "mcp_discover" || command === "claude_mcp_list"
+          ? Promise.resolve([])
+          : original.invoke(command, args),
   };
 });
 vi.mock("@tauri-apps/api/webview", () => ({
@@ -122,6 +124,87 @@ describe("Composer prompt enhancement", () => {
     });
   }
 
+  it("routes /theme to the selected AI without submitting chat or clearing subsequent edits", async () => {
+    const onSubmit = vi.fn();
+    await renderComposer({ onSubmit });
+    const field = container.querySelector("textarea")!;
+    await typeInto(field, "/theme indigo rain");
+    let finish!: (raw: string) => void;
+    textPrompt.mockReturnValue(
+      new Promise<string>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    vi.stubGlobal("isTauri", true);
+    await act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(textPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        harness: "claude",
+        model: "claude-sonnet",
+        cwd: "/repo",
+        ephemeral: true,
+        prompt: expect.stringContaining("indigo rain"),
+      }),
+    );
+    expect(
+      container.querySelector("[data-inline-theme]")?.textContent,
+    ).toContain("Generating");
+    expect(onSubmit).not.toHaveBeenCalled();
+    await typeInto(field, "a new draft");
+    vi.stubGlobal("isTauri", false);
+    const scene = { effect: "rain", speed: 30, density: 25, opacity: 15 };
+    await act(async () =>
+      finish(
+        JSON.stringify({
+          name: "Indigo",
+          base: "#111122",
+          accent: "#5566ff",
+          secondary: "#33ffee",
+          home: scene,
+          chat: scene,
+        }),
+      ),
+    );
+    expect(field.value).toBe("a new draft");
+    expect(
+      container.querySelector("[data-inline-theme]")?.textContent,
+    ).toContain("Indigo");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed theme prompt editable and cancels a retry", async () => {
+    const onSubmit = vi.fn();
+    await renderComposer({ onSubmit });
+    const field = container.querySelector("textarea")!;
+    await typeInto(field, "/theme monsoon");
+    vi.stubGlobal("isTauri", true);
+    textPrompt.mockRejectedValueOnce(Error("Provider unavailable"));
+    await act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    const result = container.querySelector("[data-inline-theme]")!;
+    expect(result.textContent).toContain("Provider unavailable");
+    textPrompt.mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => {
+      result.querySelector<HTMLButtonElement>(".vg-btn")!.click();
+    });
+    const signal = textPrompt.mock.calls[1][0].signal;
+    await act(async () => {
+      result
+        .querySelector<HTMLButtonElement>('[aria-label="Cancel generation"]')!
+        .click();
+    });
+    expect(signal.aborted).toBe(true);
+    expect(field.value).toBe("/theme monsoon");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("disables on an empty draft, then replaces the draft and offers restore", async () => {
     const onDraftChange = vi.fn();
     const onSubmit = vi.fn();
@@ -152,7 +235,7 @@ describe("Composer prompt enhancement", () => {
     };
     expect(call.prompt).toContain("<<<BEGIN DRAFT>>>\nfix login\n<<<END DRAFT>>>");
     expect(call.ephemeral).toBe(true);
-    expect(call.model).toBe("claude-haiku-4-5");
+    expect(call.model).toBe("claude-sonnet");
     expect(call.modelSettings).toEqual({ effort: "low" });
 
     const enhanced =
@@ -246,6 +329,22 @@ describe("Composer prompt enhancement", () => {
     await flush();
     expect(textarea.value).toBe("fix login now");
     expect(container.querySelector("[data-composer-restore-original]")).toBeNull();
+  });
+
+  it("labels a local quota fallback and lets the user restore the draft", async () => {
+    await renderComposer();
+    const textarea = container.querySelector("textarea")!;
+    await typeInto(textarea, "fix login");
+    textPrompt.mockRejectedValue(new Error("Free usage limit reached."));
+    await act(async () => enhanceButton()!.click());
+    await flush();
+    expect(textarea.value).toBe("Fix the login flow.");
+    expect(container.textContent).toContain("Enhanced on device");
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("[data-composer-restore-original]")!.click();
+    });
+    expect(textarea.value).toBe("fix login");
+    expect(container.textContent).not.toContain("Enhanced on device");
   });
 
   it("shows an error and leaves the draft untouched when the provider fails", async () => {

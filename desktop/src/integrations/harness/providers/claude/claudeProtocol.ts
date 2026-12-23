@@ -248,6 +248,7 @@ export function buildClaudeSpawnArgs(input: {
   includePartialMessages?: boolean;
   maxTurns?: number;
   isolated?: boolean;
+  tools?: string;
   additionalFolders?: readonly string[];
 }): string[] {
   const args = [
@@ -287,6 +288,7 @@ export function buildClaudeSpawnArgs(input: {
   if (input.resume) args.push("--resume", input.resume);
   if (input.sessionId) args.push("--session-id", input.sessionId);
   if (input.maxTurns) args.push("--max-turns", String(input.maxTurns));
+  if (input.tools !== undefined) args.push("--tools", input.tools);
   for (const folder of input.additionalFolders ?? []) {
     const trimmed = folder.trim();
     if (trimmed) args.push("--add-dir", trimmed);

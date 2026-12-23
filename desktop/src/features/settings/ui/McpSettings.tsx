@@ -32,6 +32,8 @@ import {
   type McpServerRow,
   type McpSettingsSnapshot,
 } from "../model/mcpSettingsCache";
+import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
+import { Group } from "./settingsPrimitives";
 import { ExternalMcpSettings } from "./ExternalMcpSettings";
 import { projectName } from "../../../shared/lib/paths";
 
@@ -326,7 +328,7 @@ export function McpSettings({
           railCwd={cwd}
           recents={recents}
           className="w-fit max-w-full shrink-0"
-          buttonClassName="h-7.5 max-w-full gap-2 bg-content/5 px-2.5 text-[13px] hover:bg-content/12 active:scale-[0.98]"
+          buttonClassName="h-7.5 max-w-full gap-2 rounded-lg border border-stroke bg-content/[0.04] px-2.5 text-[12px] hover:bg-content/10 active:scale-[0.98]"
           onSelectProject={(path) =>
             setSelection({ initialCwd: cwd, project: path })
           }
@@ -455,197 +457,184 @@ function McpConnections({
   }
 
   return (
-    <div
-      id="setting-mcp-servers"
-      data-setting-id="mcp-servers"
-      className="space-y-6"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-sm font-semibold">MCP connections</h2>
-            {projectPicker}
-          </div>
-          <p className="mt-1 text-xs text-content-muted">
-            Configured servers for the selected project and your provider
-            accounts.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={loading || busy !== null}
-            className="flex items-center gap-1.5 rounded-md border border-stroke px-3 py-1.5 text-xs hover:bg-content/5 disabled:opacity-50"
-          >
-            <RefreshCw className="size-3.5" />
-            Refresh
-          </button>
-          <button
-            type="button"
-            aria-label={
-              showAllProviders
-                ? "Show available providers"
-                : "Show all providers"
-            }
-            aria-pressed={showAllProviders}
-            title={
-              showAllProviders
-                ? "Showing all providers"
-                : "Showing available providers"
-            }
-            onClick={() => setShowAllProviders(!showAllProviders)}
-            className={`grid size-7 place-items-center rounded-md border border-content/10 hover:bg-content/5 ${showAllProviders ? "bg-selection text-content" : "text-content/55"}`}
-          >
-            <ListFilter className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            aria-label="Add MCP server"
-            onClick={() => setAddOpen(true)}
-            className="grid size-7 place-items-center rounded-md border border-stroke hover:bg-content/5"
-          >
-            <Plus className="size-3.5" />
-          </button>
-        </div>
-      </div>
-      <div
-        role="group"
-        className="inline-flex max-w-full flex-wrap gap-0.5 rounded-md border border-content/10 p-0.5 text-[12px]"
-        aria-label="Filter MCP servers by provider"
+    <>
+      <Group
+        id="mcp-servers"
+        title="MCP connections"
+        description="Configured servers for the selected project and your provider accounts."
+        action={projectPicker}
       >
-        {(["all", ...filterProviders] as const).map((provider) => (
-          <button
-            key={provider}
-            type="button"
-            aria-pressed={filter === provider}
-            onClick={() => setFilter(provider)}
-            className={`inline-flex min-w-0 items-center gap-1.5 rounded-[5px] px-2.5 py-1 ${filter === provider ? "bg-selection text-content" : "text-content/50 hover:text-content"}`}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stroke px-3 py-3">
+          <div
+            role="group"
+            className="inline-flex max-w-full flex-wrap gap-0.5 rounded-md border border-stroke p-0.5 text-[12px]"
+            aria-label="Filter MCP servers by provider"
           >
-            {provider === "all" ? (
-              <Globe className="size-3.5" />
-            ) : (
-              <ProviderIcon provider={provider} />
-            )}
-            {provider === "all" ? "All" : MCP_PROVIDER_LABELS[provider]}
-            <span className="opacity-60">
-              {provider === "all"
-                ? servers.length
-                : servers.filter((server) => server.provider === provider)
-                    .length}
-            </span>
-          </button>
-        ))}
-      </div>
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-md border border-state-danger/30 bg-state-danger/10 p-3 text-xs text-state-danger"
-        >
-          {error}
-        </p>
-      ) : null}
-      {claudeError && (filter === "all" || filter === "claude") ? (
-        <p className="text-xs text-content-muted">
-          Claude connection status unavailable: {claudeError}
-        </p>
-      ) : null}
-      {loading ? (
-        <p className="text-sm text-content-muted">Checking servers…</p>
-      ) : visible.length === 0 ? (
-        <p className="text-sm text-content-muted">
-          No MCP servers configured for this provider.
-        </p>
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-content/10 bg-content/3">
-          {visible.map((server) => (
-            <div
-              key={`${server.provider}:${server.scope}:${server.configPath}:${server.name}`}
-              className="flex flex-wrap items-center gap-3 border-b border-content/5 px-4 py-3.5 last:border-b-0"
+            {(["all", ...filterProviders] as const).map((provider) => (
+              <button
+                key={provider}
+                type="button"
+                aria-pressed={filter === provider}
+                onClick={() => setFilter(provider)}
+                className={`inline-flex min-w-0 items-center gap-1.5 rounded-[5px] px-2.5 py-1 ${filter === provider ? "bg-selection text-content" : "text-content-muted hover:text-content"}`}
+              >
+                {provider === "all" ? (
+                  <Globe className="size-3.5" />
+                ) : (
+                  <ProviderIcon provider={provider} />
+                )}
+                {provider === "all" ? "All" : MCP_PROVIDER_LABELS[provider]}
+                <span className="opacity-60">
+                  {provider === "all"
+                    ? servers.length
+                    : servers.filter((server) => server.provider === provider)
+                        .length}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <SecondaryButton
+              onClick={() => void refresh()}
+              disabled={loading || busy !== null}
             >
-              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-content/[0.05] ring-1 ring-inset ring-content/[0.06]">
-                <ProviderIcon provider={server.provider} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-medium text-content">
-                  {server.name}
-                </div>
-                <div className="mt-1 text-[12px] leading-relaxed text-content-muted">
-                  {MCP_PROVIDER_LABELS[server.provider]} · {server.scope} ·{" "}
-                  {server.transport || "MCP"} · {server.status}
-                </div>
-                {server.configPath ? (
-                  <div
-                    className="truncate text-[11px] text-content-muted"
-                    title={server.configPath}
-                  >
-                    {server.configPath}
-                  </div>
-                ) : null}
-              </div>
-              {server.provider !== "claude_desktop" &&
-              server.transport &&
-              !["stdio", "local", "ws"].includes(server.transport) ? (
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => void login(server)}
-                  className="rounded-md border border-stroke px-2 py-1 text-xs hover:bg-content/5 disabled:opacity-50"
-                >
-                  Sign in
-                </button>
-              ) : null}
-              {server.provider === "claude" ? (
-                <>
-                  {!server.configPath ? (
-                    <label className="text-xs text-content-muted">
-                      Scope{" "}
-                      <select
-                        aria-label={`Scope to remove ${server.name} from`}
-                        value={removeScopes[server.name] ?? "local"}
-                        onChange={(event) =>
-                          setRemoveScopes((current) => ({
-                            ...current,
-                            [server.name]: event.target.value as Scope,
-                          }))
-                        }
-                        className="rounded border border-stroke bg-background-base px-1 py-1 text-content"
-                      >
-                        <option value="local">Local</option>
-                        <option value="project">Project</option>
-                        <option value="user">User</option>
-                      </select>
-                    </label>
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={() => void remove(server)}
-                    className="rounded-md border border-stroke px-2 py-1 text-xs hover:bg-content/5 disabled:opacity-50"
-                  >
-                    Remove
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void revealPath(server.configPath).catch((cause) =>
-                      setError(String(cause)),
-                    )
-                  }
-                  className="rounded-md border border-stroke px-2 py-1 text-xs hover:bg-content/5"
-                >
-                  Show config
-                </button>
-              )}
-            </div>
-          ))}
+              <RefreshCw className="size-3.5" strokeWidth={1.75} />
+              Refresh
+            </SecondaryButton>
+            <button
+              type="button"
+              aria-label={
+                showAllProviders
+                  ? "Show available providers"
+                  : "Show all providers"
+              }
+              aria-pressed={showAllProviders}
+              title={
+                showAllProviders
+                  ? "Showing all providers"
+                  : "Showing available providers"
+              }
+              onClick={() => setShowAllProviders(!showAllProviders)}
+              className={`grid size-8 place-items-center rounded-lg border border-stroke hover:bg-content/[.06] ${showAllProviders ? "bg-selection text-content" : "text-content-muted"}`}
+            >
+              <ListFilter className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Add MCP server"
+              onClick={() => setAddOpen(true)}
+              className="grid size-8 place-items-center rounded-lg border border-stroke text-content hover:bg-content/[.06]"
+            >
+              <Plus className="size-3.5" />
+            </button>
+          </div>
         </div>
-      )}
-      <p className="text-xs text-content-muted">
-        Claude Code status comes from its CLI; other providers show configured entries.
-      </p>
+        {error ? (
+          <p
+            role="alert"
+            className="mx-3 mt-3 rounded-md border border-state-danger/30 bg-state-danger/10 p-3 text-xs text-state-danger"
+          >
+            {error}
+          </p>
+        ) : null}
+        {claudeError && (filter === "all" || filter === "claude") ? (
+          <p className="border-b border-stroke px-3 py-3 text-xs text-content-muted">
+            Claude connection status unavailable: {claudeError}
+          </p>
+        ) : null}
+        {loading ? (
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
+            Checking servers…
+          </p>
+        ) : visible.length === 0 ? (
+          <p className="px-3 py-3.5 text-[12px] text-content-muted">
+            No MCP servers configured for this provider.
+          </p>
+        ) : (
+          <div className="divide-y divide-stroke">
+            {visible.map((server) => (
+              <div
+                key={`${server.provider}:${server.scope}:${server.configPath}:${server.name}`}
+                className="settings-row flex flex-wrap items-center gap-3 px-3 py-3.5 transition-colors"
+              >
+                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-content/[0.05] ring-1 ring-inset ring-content/[0.06]">
+                  <ProviderIcon provider={server.provider} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium text-content">
+                    {server.name}
+                  </div>
+                  <div className="mt-1 text-[12px] leading-relaxed text-content-muted">
+                    {MCP_PROVIDER_LABELS[server.provider]} · {server.scope} ·{" "}
+                    {server.transport || "MCP"} · {server.status}
+                  </div>
+                  {server.configPath ? (
+                    <div
+                      className="truncate text-[11px] text-content-muted"
+                      title={server.configPath}
+                    >
+                      {server.configPath}
+                    </div>
+                  ) : null}
+                </div>
+                {server.provider !== "claude_desktop" &&
+                server.transport &&
+                !["stdio", "local", "ws"].includes(server.transport) ? (
+                  <SecondaryButton
+                    disabled={busy !== null}
+                    onClick={() => void login(server)}
+                  >
+                    Sign in
+                  </SecondaryButton>
+                ) : null}
+                {server.provider === "claude" ? (
+                  <>
+                    {!server.configPath ? (
+                      <label className="text-xs text-content-muted">
+                        Scope{" "}
+                        <select
+                          aria-label={`Scope to remove ${server.name} from`}
+                          value={removeScopes[server.name] ?? "local"}
+                          onChange={(event) =>
+                            setRemoveScopes((current) => ({
+                              ...current,
+                              [server.name]: event.target.value as Scope,
+                            }))
+                          }
+                          className="rounded border border-stroke bg-background-base px-1.5 py-1 text-content"
+                        >
+                          <option value="local">Local</option>
+                          <option value="project">Project</option>
+                          <option value="user">User</option>
+                        </select>
+                      </label>
+                    ) : null}
+                    <SecondaryButton
+                      disabled={busy !== null}
+                      onClick={() => void remove(server)}
+                    >
+                      Remove
+                    </SecondaryButton>
+                  </>
+                ) : (
+                  <SecondaryButton
+                    onClick={() =>
+                      void revealPath(server.configPath).catch((cause) =>
+                        setError(String(cause)),
+                      )
+                    }
+                  >
+                    Show config
+                  </SecondaryButton>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="border-t border-stroke px-3 py-3 text-[11px] text-content-muted">
+          Claude Code status comes from its CLI; other providers show configured entries.
+        </p>
+      </Group>
       <ExternalMcpSettings projects={externalProjects} />
       {addOpen ? (
         <AddServerModal
@@ -655,6 +644,6 @@ function McpConnections({
           onAdded={refresh}
         />
       ) : null}
-    </div>
+    </>
   );
 }

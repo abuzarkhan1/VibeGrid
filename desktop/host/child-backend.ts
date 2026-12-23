@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import type { ChildBackend } from "../src/integrations/harness/core/child";
@@ -145,6 +145,19 @@ export class HostChildBackend implements ChildBackend {
       } as T;
     }
     switch (command) {
+      case "harness_probe_dir": {
+        const provider = args.provider;
+        if (!isRemoteProvider(provider))
+          throw new Error(`Unsupported provider: ${String(provider ?? "")}`);
+        const dir = join(homedir(), ".vibegrid-host", "probe", provider);
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        for (const entry of await readdir(dir).catch(() => [] as string[])) {
+          await rm(join(dir, entry), { recursive: true, force: true }).catch(
+            () => undefined,
+          );
+        }
+        return dir as T;
+      }
       case "harness_exec": {
         const provider = args.binaryProvider;
         if (!isRemoteProvider(provider))

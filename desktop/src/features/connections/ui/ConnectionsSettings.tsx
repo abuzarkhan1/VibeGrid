@@ -6,6 +6,8 @@ import {
   loadRemoteAutoReconnect,
   saveRemoteAutoReconnect,
 } from "../../settings/model/displayPrefs";
+import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
+import { Group, Row } from "../../settings/ui/settingsPrimitives";
 import { HostSettingsEditor } from "./HostSettingsEditor";
 import { RemoteDevicesPanel } from "./RemoteDevicesPanel";
 import {
@@ -26,9 +28,9 @@ import {
 } from "../model/protocol";
 
 const input =
-  "w-full rounded-lg border border-content/15 bg-content/3 px-3 py-2 text-[13px] outline-none focus:border-content/35";
+  "w-full rounded-md border border-stroke bg-content/[0.04] px-3 py-2 text-[13px] text-content outline-none placeholder:text-content-muted focus:border-content/30";
 const button =
-  "rounded-lg bg-selection px-3 py-2 text-[13px] font-medium hover:bg-selection-hover disabled:opacity-40";
+  "rounded-lg bg-selection px-3 py-1.5 text-[12px] font-medium text-content hover:bg-selection-hover disabled:opacity-40";
 
 export function ConnectionsSettings() {
   const { machines, loaded } = useRemoteMachines();
@@ -41,6 +43,8 @@ export function ConnectionsSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [manualError, setManualError] = useState("");
+  const [manualNotice, setManualNotice] = useState("");
   const [answer, setAnswer] = useState("");
   const [answering, setAnswering] = useState(false);
   const [status, setStatus] = useState<Record<string, string>>({});
@@ -286,63 +290,69 @@ export function ConnectionsSettings() {
     }
   };
   return (
-    <div data-setting-id="remote-machines" className="flex flex-col gap-5">
-      <div className="flex items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-[13px] font-semibold text-content">
-            Your machines
-          </h2>
-          <p className="mt-1 text-[12px] leading-relaxed text-content-muted">
-            Agents keep running on the host after you close VibeGrid.
-          </p>
-        </div>
-        {!adding && (
-          <button
-            className={`${button} flex shrink-0 items-center gap-2`}
-            disabled={busy}
-            onClick={() => {
-              setAdding(true);
-              setError("");
-              setNotice("");
-            }}
-          >
-            <Plus className="size-4" /> Add machine
-          </button>
-        )}
-      </div>
-      <label className="flex items-center justify-between gap-4 rounded-xl border border-stroke px-4 py-3">
-        <span className="min-w-0">
-          <span className="block text-[13px] font-medium">
-            Reconnect automatically
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          data-setting-id="remote-auto-reconnect"
-          className="size-4 shrink-0 accent-selection"
-          checked={autoReconnect}
-          disabled={reconnectSaving}
-          onChange={(event) => {
-            const on = event.target.checked;
-            setReconnectSaving(true);
-            setError("");
-            void invoke("remote_set_auto_reconnect", { on })
-              .then(() => {
-                saveRemoteAutoReconnect(on);
-                setAutoReconnect(on);
-              })
-              .catch((reason) =>
-                setError(`Could not update reconnect: ${String(reason)}`),
-              )
-              .finally(() => setReconnectSaving(false));
-          }}
-        />
-      </label>
-      {machines.length > 0 ? (
-        <div className="divide-y divide-stroke overflow-hidden rounded-xl border border-stroke">
-          {machines.map((machine) => (
-            <div key={machine.id}>
-              <div className="flex items-center gap-3 px-4 py-4">
+    <>
+      <Group
+        id="remote-machines"
+        title="Your machines"
+        description="Agents keep running on the host after you close VibeGrid."
+        action={
+          !adding ? (
+            <SecondaryButton
+              disabled={busy}
+              onClick={() => {
+                setAdding(true);
+                setError("");
+                setNotice("");
+              }}
+            >
+              <Plus className="size-3.5" strokeWidth={1.75} />
+              Add machine
+            </SecondaryButton>
+          ) : null
+        }
+      >
+        <Row
+          id="remote-auto-reconnect"
+          label="Reconnect automatically"
+          description="Revive dropped links to remote hosts when connectivity returns."
+        >
+          <label className="relative inline-flex cursor-pointer items-center">
+            <input
+              type="checkbox"
+              aria-label="Reconnect automatically"
+              className="peer sr-only"
+              checked={autoReconnect}
+              disabled={reconnectSaving}
+              onChange={(event) => {
+                const on = event.target.checked;
+                setReconnectSaving(true);
+                setError("");
+                void invoke("remote_set_auto_reconnect", { on })
+                  .then(() => {
+                    saveRemoteAutoReconnect(on);
+                    setAutoReconnect(on);
+                  })
+                  .catch((reason) =>
+                    setError(`Could not update reconnect: ${String(reason)}`),
+                  )
+                  .finally(() => setReconnectSaving(false));
+              }}
+            />
+            <span
+              aria-hidden
+              className="setting-switch relative h-5 w-8 shrink-0 rounded-full bg-content/20 motion-safe:transition-colors peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:opacity-40"
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow-sm motion-safe:transition-transform peer-checked:translate-x-3 peer-checked:bg-accent-foreground peer-disabled:opacity-40"
+            />
+          </label>
+        </Row>
+        {machines.length > 0 ? (
+          <div className="divide-y divide-stroke border-b border-stroke last:border-b-0">
+            {machines.map((machine) => (
+              <div key={machine.id}>
+                <div className="flex items-center gap-3 px-3 py-3.5">
                 <Internet className="size-5 shrink-0 text-content/45" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-medium">
@@ -351,7 +361,7 @@ export function ConnectionsSettings() {
                   <div className="mt-1 truncate text-[12px] text-content-muted">
                     {remoteMachineRoute(machine)}
                   </div>
-                  <div className="mt-1 text-[12px] text-content/50">
+                  <div className="mt-1 break-words text-[12px] text-content-muted">
                     {link[machine.id]?.state === "reviving"
                       ? `Reconnecting… (${link[machine.id]?.attempt ?? 1} of 2)`
                       : link[machine.id]?.state === "offline"
@@ -400,13 +410,13 @@ export function ConnectionsSettings() {
                   <Trash2 className="size-4" />
                 </button>
               </div>
-              <div className="flex items-center justify-between gap-3 border-t border-stroke/60 px-4 py-2">
-                <span className="text-[12px] text-content-muted">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stroke px-3 py-3">
+                <span className="min-w-0 flex-[1_1_14rem] break-words text-[12px] text-content-muted">
                   Settings saved on {machine.name} apply to every desktop
                   connected to it.
                 </span>
                 <button
-                  className="rounded-lg px-2 py-1 text-[12px] font-medium text-content/70 hover:bg-content/10 hover:text-content"
+                  className="max-w-full truncate rounded-lg border border-stroke px-2.5 py-1.5 text-[12px] font-medium text-content hover:bg-content/10"
                   data-setting-id={`host-settings-${machine.id}`}
                   onClick={() =>
                     setSettingsFor((current) =>
@@ -418,13 +428,13 @@ export function ConnectionsSettings() {
                   settings
                 </button>
               </div>
-              <div className="flex items-center justify-between gap-3 border-t border-stroke/60 px-4 py-2">
-                <span className="text-[12px] text-content-muted">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stroke px-3 py-3">
+                <span className="min-w-0 flex-[1_1_14rem] text-[12px] text-content-muted">
                   Every device with its own credential is listed here. Revoking
                   one takes effect on {machine.name} immediately.
                 </span>
                 <button
-                  className="rounded-lg px-2 py-1 text-[12px] font-medium text-content/70 hover:bg-content/10 hover:text-content"
+                  className="max-w-full truncate rounded-lg border border-stroke px-2.5 py-1.5 text-[12px] font-medium text-content hover:bg-content/10"
                   data-setting-id={`devices-toggle-${machine.id}`}
                   onClick={() =>
                     setDevicesFor((current) =>
@@ -506,13 +516,13 @@ export function ConnectionsSettings() {
           ))}
         </div>
       ) : loaded && !adding ? (
-        <div className="rounded-xl border border-dashed border-content/15 px-5 py-8 text-center text-[13px] text-content-muted">
+        <div className="px-3 py-6 text-center text-[12px] text-content-muted">
           Add your always-on Windows, Mac, or Linux machine to get started.
         </div>
       ) : null}
       {adding && (
         <form
-          className="flex flex-col gap-4 rounded-xl border border-stroke p-5"
+          className="flex flex-col gap-4 border-b border-stroke px-3 py-4 last:border-b-0"
           onSubmit={(event) => {
             event.preventDefault();
             void begin();
@@ -604,7 +614,7 @@ export function ConnectionsSettings() {
       )}
       {busy && jobId && (
         <div
-          className="flex flex-col gap-3 rounded-xl border border-stroke p-5"
+          className="flex flex-col gap-3 border-b border-stroke px-3 py-4 last:border-b-0"
           role="status"
           ref={progress}
         >
@@ -670,132 +680,156 @@ export function ConnectionsSettings() {
       {error && (
         <p
           role="alert"
-          className="whitespace-pre-wrap break-words rounded-lg bg-state-danger/5 p-3 text-[12px] leading-relaxed text-state-danger"
+          className="mx-3 my-3 whitespace-pre-wrap break-words rounded-lg bg-state-danger/10 p-3 text-[12px] leading-relaxed text-state-danger"
         >
           {error}
         </p>
       )}
       {notice && (
-        <p role="status" className="text-[13px] text-state-done">
+        <p role="status" className="px-3 py-3 text-[12px] text-state-done">
           {notice}
         </p>
       )}
-      <details className="text-[12px] text-content-muted">
-        <summary className="cursor-pointer">
-          Connect through a Cloudflare tunnel
-        </summary>
-        <form
-          className="mt-4 flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (pairing) return;
-            setPairing(true);
-            setError("");
-            setNotice("");
-            void pairTunnel("", hostname, code)
-              .then((machine) => {
-                setHostname("");
-                setCode("");
-                setNotice(`${machine.name} is connected.`);
-              })
-              .catch((reason) => setError(String(reason)))
-              .finally(() => setPairing(false));
-          }}
-        >
-          <label>
-            Tunnel hostname
-            <input
-              required
-              disabled={pairing}
-              className={`${input} mt-1`}
-              value={hostname}
-              onChange={(event) => setHostname(event.target.value)}
-              placeholder="mac-mini.example.com"
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </label>
-          <label>
-            Pairing code
-            <input
-              required
-              disabled={pairing}
-              type="password"
-              aria-label="Pairing code"
-              autoComplete="off"
-              spellCheck={false}
-              className={`${input} mt-1`}
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-            />
-          </label>
-          <button
-            className={`${button} self-start`}
-            disabled={pairing || !hostname.trim() || !code.trim()}
+      </Group>
+
+      <Group
+        title="Manual connection"
+        description="Pair through a Cloudflare tunnel or connect directly to an existing host URL."
+      >
+        <details className="border-b border-stroke px-3 py-3.5 text-[12px] text-content-muted last:border-b-0">
+          <summary className="cursor-pointer text-[13px] font-medium text-content">
+            Connect through a Cloudflare tunnel
+          </summary>
+          <form
+            className="mt-4 flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (pairing) return;
+              setPairing(true);
+              setManualError("");
+              setManualNotice("");
+              void pairTunnel("", hostname, code)
+                .then((machine) => {
+                  setHostname("");
+                  setCode("");
+                  setManualNotice(`${machine.name} is connected.`);
+                })
+                .catch((reason) => setManualError(String(reason)))
+                .finally(() => setPairing(false));
+            }}
           >
-            {pairing ? "Pairing…" : "Connect through tunnel"}
-          </button>
-          <p className="leading-relaxed">
-            On the host, run{" "}
-            <code className="rounded bg-content/10 px-1">
-              vibegrid-host pair-code
-            </code>{" "}
-            and enter the code it prints. Codes are single use and expire after
-            a few minutes.
+            <label>
+              Tunnel hostname
+              <input
+                required
+                disabled={pairing}
+                className={`${input} mt-1`}
+                value={hostname}
+                onChange={(event) => setHostname(event.target.value)}
+                placeholder="mac-mini.example.com"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+            <label>
+              Pairing code
+              <input
+                required
+                disabled={pairing}
+                type="password"
+                aria-label="Pairing code"
+                autoComplete="off"
+                spellCheck={false}
+                className={`${input} mt-1`}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+              />
+            </label>
+            <button
+              className={`${button} self-start`}
+              disabled={pairing || !hostname.trim() || !code.trim()}
+            >
+              {pairing ? "Pairing…" : "Connect through tunnel"}
+            </button>
+            <p className="leading-relaxed">
+              On the host, run{" "}
+              <code className="rounded bg-content/10 px-1">
+                vibegrid-host pair-code
+              </code>{" "}
+              and enter the code it prints. Codes are single use and expire after
+              a few minutes.
+            </p>
+            <p className="leading-relaxed">
+              Cloudflare can see traffic on this connection; this computer’s
+              device credential controls access.
+            </p>
+          </form>
+        </details>
+        <details className="border-b border-stroke px-3 py-3.5 text-[12px] text-content-muted last:border-b-0">
+          <summary className="cursor-pointer text-[13px] font-medium text-content">
+            Connect to an existing host by URL
+          </summary>
+          <form
+            className="mt-4 flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (busy) return;
+              setBusy(true);
+              setManualError("");
+              setManualNotice("");
+              void connectMachine("", url, token)
+                .then((machine) => {
+                  setToken("");
+                  setManualNotice(`${machine.name} is connected.`);
+                })
+                .catch((reason) => setManualError(String(reason)))
+                .finally(() => setBusy(false));
+            }}
+          >
+            <label>
+              Host URL
+              <input
+                required
+                disabled={busy}
+                className={`${input} mt-1`}
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </label>
+            <label>
+              Device token
+              <input
+                required
+                disabled={busy}
+                type="password"
+                autoComplete="off"
+                className={`${input} mt-1`}
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+              />
+            </label>
+            <button className={`${button} self-start`} disabled={busy}>
+              Connect by URL
+            </button>
+          </form>
+        </details>
+        {manualError && (
+          <p
+            role="alert"
+            className="whitespace-pre-wrap break-words border-b border-stroke px-3 py-3 text-[12px] leading-relaxed text-state-danger last:border-b-0"
+          >
+            {manualError}
           </p>
-          <p className="leading-relaxed">
-            Cloudflare can see traffic on this connection; this computer’s
-            device credential controls access.
+        )}
+        {manualNotice && (
+          <p
+            role="status"
+            className="border-b border-stroke px-3 py-3 text-[12px] text-state-done last:border-b-0"
+          >
+            {manualNotice}
           </p>
-        </form>
-      </details>
-      <details className="text-[12px] text-content-muted">
-        <summary className="cursor-pointer">
-          Connect to an existing host by URL
-        </summary>
-        <form
-          className="mt-4 flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (busy) return;
-            setBusy(true);
-            setError("");
-            void connectMachine("", url, token)
-              .then((machine) => {
-                setToken("");
-                setNotice(`${machine.name} is connected.`);
-              })
-              .catch((reason) => setError(String(reason)))
-              .finally(() => setBusy(false));
-          }}
-        >
-          <label>
-            Host URL
-            <input
-              required
-              disabled={busy}
-              className={`${input} mt-1`}
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-            />
-          </label>
-          <label>
-            Device token
-            <input
-              required
-              disabled={busy}
-              type="password"
-              autoComplete="off"
-              className={`${input} mt-1`}
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-            />
-          </label>
-          <button className={`${button} self-start`} disabled={busy}>
-            Connect by URL
-          </button>
-        </form>
-      </details>
-    </div>
+        )}
+      </Group>
+    </>
   );
 }

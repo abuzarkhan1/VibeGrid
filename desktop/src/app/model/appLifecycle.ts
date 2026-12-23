@@ -213,6 +213,10 @@ export async function commitQuit(id: number): Promise<void> {
 
 export function abortQuit(): void {
   quitting = false;
+  if (!quitDialogRequest) return;
+  quitDialogOpen = false;
+  quitDialogRequest = null;
+  for (const listener of quitDialogListeners) listener();
 }
 
 export async function closeBusyWindow(): Promise<void> {

@@ -36,19 +36,19 @@ const RESET_OUTCOME_COPY: Record<CodexRateLimitResetOutcome, string> = {
 };
 
 function remainingToneClass(remainingPercent: number): string {
-  if (remainingPercent <= 10) return "bg-red-500";
-  if (remainingPercent <= 25) return "bg-amber-500";
-  return "bg-emerald-500";
+  if (remainingPercent <= 10) return "bg-state-danger";
+  if (remainingPercent <= 25) return "bg-state-working";
+  return "bg-state-done";
 }
 
 function paceToneClass(pace: UsagePaceSummary): string {
   switch (pace.status) {
     case "behind":
-      return "bg-red-500";
+      return "bg-state-danger";
     case "on-track":
-      return "bg-amber-500";
+      return "bg-state-working";
     case "ahead":
-      return "bg-emerald-500";
+      return "bg-state-done";
   }
 }
 
@@ -379,7 +379,7 @@ export function ProviderUsageCard({
 
   return (
     <article
-      className="overflow-hidden rounded-xl border border-content/7 bg-content/3"
+      className="overflow-hidden rounded-xl border border-stroke bg-content/[0.025]"
       aria-label={ariaLabel}
       data-quota-account={dataQuotaAccount}
     >
@@ -409,13 +409,13 @@ export function ProviderUsageCard({
             </span>
           ) : status === "error" ? (
             <span
-              className={`${PILL_CLASS_NAME} bg-red-500/12 text-red-600 dark:text-red-400`}
+              className={`${PILL_CLASS_NAME} bg-state-danger/10 text-state-danger`}
             >
               Unavailable
             </span>
           ) : status === "unavailable" ? (
             <span
-              className={`${PILL_CLASS_NAME} bg-amber-500/12 text-amber-600 dark:text-amber-400`}
+              className={`${PILL_CLASS_NAME} bg-state-waiting/10 text-state-waiting-fg`}
             >
               Not signed in
             </span>

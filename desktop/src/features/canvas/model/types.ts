@@ -718,6 +718,7 @@ export interface CanvasChangedEvent {
 }
 
 export interface CanvasActivityEvent {
+  frameRevision?: number;
   workId?: string;
   pageId?: string;
   frameIds?: string[];

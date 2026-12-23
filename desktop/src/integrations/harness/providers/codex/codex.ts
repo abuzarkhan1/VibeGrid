@@ -1,3 +1,5 @@
+import { CANVAS_INCLUDED } from "../../../../features/canvas/model/canvasFeature";
+import { publishDraft } from "../../../../features/canvas/model/canvasStream";
 import { TurnNotReadyError } from "../../core/types";
 import {
   hasLiveCatalog,
@@ -1060,6 +1062,16 @@ function handleNotification(
   }
   // EXTERNAL(Codex CLI): Completing an agentMessage item does not finish a Codex turn; more
   // tools and messages can follow until turn/completed or turn/aborted.
+  if (CANVAS_INCLUDED && method === "item/started") {
+    const item = asRecord(rec?.item);
+    if (item?.type === "mcpToolCall" && item.server === "vibegrid_canvas" && item.arguments) {
+      publishDraft({
+        name: stringField(item, "tool") ?? "",
+        id: stringField(item, "id") ?? "",
+        partialJson: typeof item.arguments === "string" ? item.arguments : JSON.stringify(item.arguments),
+      });
+    }
+  }
   const mapped = mapCodexNotification(method, params);
   if (mapped.diagnostic) {
     console.debug(

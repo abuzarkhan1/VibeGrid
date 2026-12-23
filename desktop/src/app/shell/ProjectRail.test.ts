@@ -15,6 +15,7 @@ import { useProjectDiffStats } from "../../features/source-control/hooks/useProj
 import { relocateProject } from "../../features/projects/model/relocateProject";
 import { loadProjectFolders } from "../../features/projects/model/projectFolders";
 import { saveNestAgentCreatedThreads } from "../../features/settings/model/displayPrefs";
+import { PROJECT_RAIL_WIDTH_DEFAULT } from "../../features/settings/model/appearance";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => null),
@@ -121,8 +122,14 @@ function renderRail({
   onRemoveProject,
   onOpenHubs,
   hubsActive,
+  closing,
+  collapseToWidth,
+  onCloseComplete,
 }: {
   visible?: boolean;
+  closing?: boolean;
+  collapseToWidth?: number;
+  onCloseComplete?: () => void;
   cwd?: string;
   recents?: { path: string; openedAt: number }[];
   sessions?: readonly SessionSummary[];
@@ -142,6 +149,9 @@ function renderRail({
     root.render(
       createElement(ProjectRail, {
         visible,
+        closing,
+        collapseToWidth,
+        onCloseComplete,
         cwd,
         recents,
         onSelectProject,
@@ -756,5 +766,98 @@ describe("project rail child-thread nesting", () => {
     expect(root.childrenCollapsed).toBe(true);
     expect(root.childCount).toBe(1);
     expect(nesting.descendantsByRoot.get("personal-1") ?? []).toEqual([]);
+  });
+});
+
+describe("ProjectRail close animation", () => {
+  it("plays one close transition and holds the collapsed frame until hidden", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((cb: FrameRequestCallback) => {
+        frames.push(cb);
+        return frames.length;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const navAnimations: {
+      keyframes: Keyframe[];
+      options?: KeyframeAnimationOptions;
+      pause: ReturnType<typeof vi.fn>;
+      play: ReturnType<typeof vi.fn>;
+      cancel: ReturnType<typeof vi.fn>;
+      animation: Animation;
+    }[] = [];
+    vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (
+      this: HTMLElement,
+      keyframes,
+      options,
+    ) {
+      const pause = vi.fn();
+      const play = vi.fn();
+      const cancel = vi.fn();
+      const animation = {
+        pause,
+        play,
+        cancel,
+        onfinish: null,
+      } as unknown as Animation;
+      if (this.tagName === "NAV") {
+        navAnimations.push({
+          keyframes: keyframes as Keyframe[],
+          options: typeof options === "object" ? options : undefined,
+          pause,
+          play,
+          cancel,
+          animation,
+        });
+      }
+      return animation;
+    });
+
+    const onCloseComplete = vi.fn();
+    renderRail({ visible: true, closing: false, collapseToWidth: 48, onCloseComplete });
+    const nav = container.querySelector<HTMLElement>('nav[aria-label="Projects"]')!;
+    nav.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: 260,
+        bottom: 700,
+        width: 260,
+        height: 700,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    renderRail({ visible: false, closing: true, collapseToWidth: 48, onCloseComplete });
+    expect(navAnimations).toHaveLength(1);
+    expect(navAnimations[0].keyframes).toEqual([
+      { width: `${PROJECT_RAIL_WIDTH_DEFAULT}px` },
+      { width: "48px" },
+    ]);
+    expect(navAnimations[0].options?.fill).toBe("both");
+    expect(navAnimations[0].pause).toHaveBeenCalledTimes(1);
+    expect(nav.hasAttribute("data-rail-animating")).toBe(true);
+
+    act(() => {
+      while (frames.length > 0) frames.shift()?.(16);
+    });
+    expect(navAnimations[0].play).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      navAnimations[0].animation.onfinish?.call(
+        navAnimations[0].animation,
+        new Event("finish") as never,
+      );
+    });
+    expect(onCloseComplete).toHaveBeenCalledTimes(1);
+    expect(navAnimations[0].cancel).not.toHaveBeenCalled();
+
+    renderRail({ visible: false, closing: false, collapseToWidth: 48, onCloseComplete });
+    expect(nav.classList.contains("hidden")).toBe(true);
+    expect(navAnimations[0].cancel).toHaveBeenCalledTimes(1);
   });
 });

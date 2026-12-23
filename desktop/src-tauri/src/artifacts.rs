@@ -210,6 +210,21 @@ pub fn serve_html<R: tauri::Runtime>(
     if validate_id(id, "artifact").is_err() {
         return not_found();
     }
+    #[cfg(canvas_feature)]
+    if id.starts_with("canvaspreview") {
+        if let Some(html) = app
+            .try_state::<crate::canvas_bridge::CanvasBridgeHost>()
+            .and_then(|host| host.take_preview(id))
+        {
+            return tauri::http::Response::builder()
+                .header("Content-Type", "text/html; charset=utf-8")
+                .header("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'")
+                .header("Cache-Control", "no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(html.into_bytes())
+                .unwrap_or_else(|_| not_found());
+        }
+    }
     let Some(store) = app.try_state::<SessionStore>() else {
         return not_found();
     };

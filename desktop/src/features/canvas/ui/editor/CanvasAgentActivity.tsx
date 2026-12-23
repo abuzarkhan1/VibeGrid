@@ -1,3 +1,5 @@
+import { CanvasRenderStatus, type Drawing } from "./CanvasRenderStatus";
+import { prefersReducedMotion } from "../../../../shared/lib/motion";
 import {
   memo,
   useEffect,
@@ -22,7 +24,9 @@ import type { CanvasRenderer } from "./canvasRenderer";
 import type { DesignFrame } from "../../model/types";
 
 export const AGENT_FADE_MS = 400;
-export const REVEAL_DURATIONS: Readonly<Record<CanvasAgentActivityKind, number>> = {
+export const REVEAL_DURATIONS: Readonly<
+  Record<CanvasAgentActivityKind, number>
+> = {
   read: 1500,
   write: 1500,
   edit: 1000,
@@ -30,10 +34,6 @@ export const REVEAL_DURATIONS: Readonly<Record<CanvasAgentActivityKind, number>>
 };
 const RAIN_COLUMNS = 32;
 const RAIN_ROWS = 2;
-
-const reducedMotion = () =>
-  typeof matchMedia === "function" &&
-  matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function useFadePresence(active: boolean, ms = AGENT_FADE_MS) {
   const [mounted, setMounted] = useState(active);
@@ -185,11 +185,7 @@ export function CanvasAgentRain({
   );
 }
 
-export type CanvasAgentIndicatorScope =
-  | "page"
-  | "frame"
-  | "work"
-  | "otherPage";
+export type CanvasAgentIndicatorScope = "page" | "frame" | "work" | "otherPage";
 
 const INDICATOR_LABELS: Readonly<Record<CanvasAgentIndicatorScope, string>> = {
   page: "Agent working on this page",
@@ -276,7 +272,8 @@ const REVEAL_TINT: Readonly<Record<CanvasAgentActivityKind, string>> = {
   read: "color-mix(in oklch, var(--canvas-agent, #f2612d) 12%, transparent)",
   write: "color-mix(in oklch, var(--canvas-agent, #f2612d) 22%, transparent)",
   edit: "color-mix(in oklch, var(--canvas-agent, #f2612d) 22%, transparent)",
-  delete: "color-mix(in oklch, var(--color-state-danger, #ef4444) 22%, transparent)",
+  delete:
+    "color-mix(in oklch, var(--color-state-danger, #ef4444) 22%, transparent)",
 };
 
 type WorldBox = { x: number; y: number; width: number; height: number };
@@ -306,94 +303,183 @@ export function CanvasAgentReveals({
   renderersRef: RefObject<Map<string, CanvasRenderer>>;
   frameElsRef: RefObject<Map<string, HTMLDivElement>>;
 }) {
+  const [drawing, setDrawing] = useState<Drawing | null>(null);
   const latest = useRef({ frames, renderersRef, frameElsRef });
   useLayoutEffect(() => {
     latest.current = { frames, renderersRef, frameElsRef };
   });
+  const refresh = useRef<() => void>(() => {});
   useEffect(() => {
     const seen = new Map<string, number>();
-    const flash = (
-      frameId: string,
-      layerId: string,
-      kind: CanvasAgentActivityKind,
-    ) => {
-      const host = container.current;
-      const frame = latest.current.frames.find((item) => item.id === frameId);
-      if (!host || !frame) return;
-      const frameBox: WorldBox = {
-        x: frame.x,
-        y: frame.y,
-        width: frame.width,
-        height: frame.height,
+    const animations = new Set<Animation>();
+    const track = (animation: Animation, node?: HTMLElement) => {
+      animations.add(animation);
+      const done = () => {
+        animations.delete(animation);
+        node?.remove();
       };
-      let rect: WorldBox | null = null;
-      if (layerId === FRAME_ACTIVITY_KEY) rect = frameBox;
-      else if (kind !== "delete") {
-        const renderer = latest.current.renderersRef.current?.get(frameId);
-        const frameEl = latest.current.frameElsRef.current?.get(frameId);
-        const element = renderer?.elementForLayer(layerId);
-        if (renderer && frameEl && element) {
-          const frameRect = frameEl.getBoundingClientRect();
-          const elementRect = element.getBoundingClientRect();
-          const scale = frameRect.width > 0 ? frameRect.width / frame.width : 1;
-          if (elementRect.width > 0 && elementRect.height > 0) {
-            rect = {
-              x: frame.x + (elementRect.left - frameRect.left) / scale,
-              y: frame.y + (elementRect.top - frameRect.top) / scale,
-              width: elementRect.width / scale,
-              height: elementRect.height / scale,
-            };
-          }
+      animation.onfinish = animation.oncancel = done;
+    };
+    let cursor: Animation | undefined;
+    const key = canvasActivityKey(workId, pageId);
+    const run = () => {
+      const host = container.current;
+      if (!host || typeof host.animate !== "function" || prefersReducedMotion())
+        return;
+      const activity = getCanvasActivitySnapshot().layers[key] ?? {};
+      for (const [frameId, layers] of Object.entries(activity)) {
+        const { frames, frameElsRef, renderersRef } = latest.current;
+        const frame = frames.find((f) => f.id === frameId);
+        const box = frameElsRef.current.get(frameId);
+        const renderer = renderersRef.current.get(frameId);
+        if (!frame || !box || !renderer || frame.hidden) continue;
+        const fresh = Object.entries(layers).filter(
+          ([id, e]) =>
+            (e.frameRevision === undefined ||
+              frame.revision === e.frameRevision) &&
+            e.at > (seen.get(frameId + "/" + id) ?? 0) &&
+            Date.now() - e.at < 2000,
+        );
+        if (!fresh.length) continue;
+        const bounds = box.getBoundingClientRect();
+        if (!bounds.width) continue;
+        const scale = bounds.width / frame.width;
+        const targets = new Map<Element, CanvasAgentActivityKind>();
+        for (const [id, entry] of fresh) {
+          const element =
+            id === FRAME_ACTIVITY_KEY || entry.kind === "delete"
+              ? box
+              : renderer.elementForLayer(id);
+          // Activity can arrive before the updated layer tree. Retry after render.
+          if (!element) continue;
+          seen.set(frameId + "/" + id, entry.at);
+          targets.set(element, entry.kind);
+        }
+        // A write often names both a container and its descendants. Only
+        // animate the outermost nodes so nested clips never hide each other.
+        const regions = [];
+        for (const [element, kind] of targets) {
+          let parent = element.parentElement;
+          while (parent && !targets.has(parent)) parent = parent.parentElement;
+          if (parent || (targets.has(box) && element !== box)) continue;
+          const r = element.getBoundingClientRect();
+          const shown = clip(
+            {
+              x: frame.x + (r.left - bounds.left) / scale,
+              y: frame.y + (r.top - bounds.top) / scale,
+              width: r.width / scale,
+              height: r.height / scale,
+            },
+            frame,
+          );
+          if (shown) regions.push({ element, kind, shown });
+          if (regions.length >= 24) break;
+        }
+        regions.sort((a, b) => a.shown.y - b.shown.y || a.shown.x - b.shown.x);
+        const path: Keyframe[] = [];
+        const steps = regions.filter(
+          (r) => r.kind === "write" || r.kind === "edit",
+        ).length;
+        const duration = Math.min(1900, 850 + steps * 180);
+        let step = 0;
+        for (const { element, shown, kind } of regions) {
+          const { x, y, width, height } = shown;
+          const drawing = kind === "write" || kind === "edit";
+          const overlay = document.createElement("div");
+          overlay.dataset.canvasReveal = kind;
+          overlay.className = "pointer-events-none absolute";
+          Object.assign(overlay.style, {
+            left: x + "px",
+            top: y + "px",
+            width: width + "px",
+            height: height + "px",
+            background: REVEAL_TINT[kind],
+          });
+          host.append(overlay);
+          const timing = {
+            duration: drawing ? duration / steps : REVEAL_DURATIONS[kind],
+            delay: drawing ? (duration * step) / steps : 0,
+            fill: "backwards" as const,
+          };
+          track(
+            overlay.animate(
+              [{ opacity: 0 }, { opacity: 0.65, offset: 0.16 }, { opacity: 0 }],
+              timing,
+            ),
+            overlay,
+          );
+          if (!drawing) continue;
           if (kind === "write") {
-            element.animate(
-              [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }],
-              { duration: REVEAL_DURATIONS.write, easing: "ease-out" },
+            track(
+              element.animate(
+                [
+                  { clipPath: "inset(0 0 100% 0)" },
+                  { clipPath: "inset(0 0 0% 0)" },
+                ],
+                timing,
+              ),
             );
           }
+          const passes = Math.min(
+            6,
+            Math.max(1, Math.ceil((height * scale) / 140)),
+          );
+          for (let i = 0; i <= passes; i++) {
+            const dx = x + width * (i % 2 ? 0.86 : 0.14);
+            const dy = y + (height * i) / passes;
+            path.push({
+              transform: `translate3d(${dx}px,${dy}px,0)`,
+              offset: (step + i / passes) / steps,
+              easing: "ease-in-out",
+            });
+          }
+          step++;
         }
+        if (!path.length) continue;
+        cursor?.cancel();
+        const marker = document.createElement("div");
+        marker.dataset.canvasAgentCursor = frameId;
+        marker.setAttribute("aria-hidden", "true");
+        marker.className = "absolute left-0 top-0 pointer-events-none";
+        const tip = document.createElement("div");
+        Object.assign(tip.style, {
+          width: "19px",
+          height: "23px",
+          transformOrigin: "top left",
+          transform: "scale(calc(1 / var(--canvas-zoom, 1)))",
+          background: AGENT_COLOR,
+          clipPath: "polygon(0 0, 100% 57%, 54% 62%, 32% 100%)",
+        });
+        marker.style.filter =
+          "drop-shadow(0 0 1px white) drop-shadow(0 2px 3px #0005)";
+        marker.append(tip);
+        host.append(marker);
+        cursor = marker.animate(path, { duration });
+        track(cursor, marker);
+        const current = { animation: cursor, frameId, duration, steps };
+        setDrawing(current);
+        const clear = () =>
+          setDrawing((previous) => (previous === current ? null : previous));
+        cursor.addEventListener("finish", clear, { once: true });
+        cursor.addEventListener("cancel", clear, { once: true });
       }
-      if (!rect) rect = kind === "delete" ? frameBox : null;
-      const shown = rect ? clip(rect, frameBox) : null;
-      if (!shown) return;
-      const overlay = host.ownerDocument.createElement("div");
-      overlay.dataset.canvasReveal = kind;
-      overlay.className = "pointer-events-none absolute";
-      Object.assign(overlay.style, {
-        left: `${shown.x}px`,
-        top: `${shown.y}px`,
-        width: `${shown.width}px`,
-        height: `${shown.height}px`,
-        background: REVEAL_TINT[kind],
-      });
-      host.append(overlay);
-      const animation = overlay.animate(
-        [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 0 }],
-        { duration: REVEAL_DURATIONS[kind], easing: "ease-out" },
-      );
-      animation.addEventListener("finish", () => overlay.remove());
-      animation.addEventListener("cancel", () => overlay.remove());
     };
-    const run = () => {
-      if (reducedMotion()) return;
-      const key = canvasActivityKey(workId, pageId);
-      const framesActivity =
-        getCanvasActivitySnapshot().layers[key] ?? {};
-      for (const [frameId, layers] of Object.entries(framesActivity))
-        for (const [layerId, entry] of Object.entries(layers)) {
-          const entryKey = `${frameId}/${layerId}`;
-          if ((seen.get(entryKey) ?? 0) >= entry.at) continue;
-          seen.set(entryKey, entry.at);
-          if (Date.now() - entry.at > 1000) continue;
-          requestAnimationFrame(() => flash(frameId, layerId, entry.kind));
-        }
+    refresh.current = run;
+    run();
+    const unsubscribe = subscribeCanvasActivityStore(run);
+    return () => {
+      unsubscribe();
+      refresh.current = () => {};
+      for (const animation of animations) animation.cancel();
     };
-    const key = canvasActivityKey(workId, pageId);
-    for (const [frameId, layers] of Object.entries(
-      getCanvasActivitySnapshot().layers[key] ?? {},
-    ))
-      for (const [layerId, entry] of Object.entries(layers))
-        seen.set(`${frameId}/${layerId}`, entry.at);
-    return subscribeCanvasActivityStore(run);
   }, [container, pageId, workId]);
-  return null;
+  useEffect(() => refresh.current(), [frames]);
+  return (
+    <CanvasRenderStatus
+      workId={workId}
+      pageId={pageId}
+      frames={frames}
+      drawing={drawing}
+    />
+  );
 }

@@ -39,6 +39,10 @@ import {
 } from "../model/terminalLayout";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import {
+  layoutTransitionActive,
+  onLayoutTransitionEnd,
+} from "../../../shared/lib/layoutTransition";
+import {
   findInTerminal,
   TERMINAL_SEARCH_DEBOUNCE_MS,
 } from "../model/terminalSearch";
@@ -454,7 +458,7 @@ export function TerminalView({
     };
 
     const applySize = () => {
-      if (closed) return;
+      if (closed || layoutTransitionActive()) return;
       const next = fitTerminal(term, host, fitMode());
       if (!next) return;
       const { cols, rows } = next;
@@ -495,6 +499,7 @@ export function TerminalView({
     const bufferSub = term.buffer.onBufferChange(syncAltScreenMode);
     syncAltScreenMode();
     const frame = requestAnimationFrame(applySize);
+    const unsubscribeLayoutTransition = onLayoutTransitionEnd(schedule);
     const observer = new ResizeObserver(schedule);
     observer.observe(host);
 
@@ -504,6 +509,7 @@ export function TerminalView({
       cancelAnimationFrame(frame);
       if (raf) cancelAnimationFrame(raf);
       observer.disconnect();
+      unsubscribeLayoutTransition();
       unsubscribeTypography();
       outer.classList.remove("vibegrid-terminal--alt-screen");
       applySizeRef.current = () => {};

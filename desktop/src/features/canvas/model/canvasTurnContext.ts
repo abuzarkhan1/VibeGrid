@@ -1,5 +1,6 @@
-import { canvasGet, canvasList } from "./canvasApi";
-import type { CanvasChatSelection, CanvasWork } from "./types";
+import { flowRules } from "./canvasFlows";
+import { linkedCanvas, mentionBrief, mentionTarget } from "./canvasMentions";
+import type { CanvasChatSelection } from "./types";
 
 const selections = new Map<string, CanvasChatSelection>();
 
@@ -47,40 +48,39 @@ export function buildCanvasToolsNotice(executable?: string): string {
 
 export async function buildCanvasTurnContext(
   threadId: string,
+  prompt = "",
+  cwd?: string,
 ): Promise<string | null> {
   const id = threadId.trim();
   if (!id) return null;
-  let work: CanvasWork | null = null;
-  try {
-    const listed = await canvasList({ threadId: id, archived: false, limit: 1 });
-    const summary = listed.works[0];
-    if (summary) {
-      const payload = await canvasGet(summary.id);
-      work = payload.work ?? null;
-    }
-  } catch {
-    return null;
-  }
-  if (!work) return null;
+  const target = mentionTarget(prompt);
+  const work = await linkedCanvas(id).catch(() => null);
+  const brief = target ? await mentionBrief(target, work, cwd) : null;
+  if (!work) return brief ? [brief, flowRules].join("\n") : null;
   const selection = canvasSelectionForThread(id);
   const lines: string[] = [
     "<vibegrid_canvas>",
     `This chat is linked to Design Canvas work ${work.id} "${work.title}".`,
     `Pages: ${work.pages.map((page) => `${page.id} (${page.title})`).join(", ")}.`,
     "For design requests use the vibegrid_canvas tools instead of writing HTML files: call canvas_guide once before the first write, read the work and frame with canvas_read / canvas_read_layers before editing, keep existing layer ids, and finish with canvas_screenshot and a verdict.",
+    flowRules,
   ];
   if (isPlaceholderTitle(work.title)) {
     lines.push(
       "The work title is still a placeholder: propose a concrete title with canvas_update once the design intent is clear.",
     );
   }
-  if (selection && selection.workId === work.id) {
+  if (brief) lines.push(brief);
+  if (!brief && selection && selection.workId === work.id) {
     const parts = [`page ${selection.pageId}`];
     if (selection.frameIds.length) {
       parts.push(`frames [${selection.frameIds.join(", ")}]`);
     }
     if (selection.layerIds.length) {
       parts.push(`layers [${selection.layerIds.join(", ")}]`);
+      lines.push(
+        "For an edit to the selection, read its current layer tree first. Use canvas_edit_layers only on the selected layers and their descendants. Keep the original frame, unrelated layers, stable IDs and routes intact. Separate independent changes for review.",
+      );
     }
     lines.push(`Current selection: ${parts.join(", ")}.`);
   }

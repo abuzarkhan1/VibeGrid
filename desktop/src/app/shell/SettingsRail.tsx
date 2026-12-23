@@ -104,7 +104,10 @@ function NavRow({
           : "text-content-muted hover:bg-content/5 hover:text-content"
       }`}
     >
-      <Icon className={`size-4 shrink-0 ${active ? "opacity-90" : "opacity-70"}`} strokeWidth={1.75} />
+      <Icon
+        className={`size-4 shrink-0 transition-opacity ${active ? "opacity-90" : "opacity-70"}`}
+        strokeWidth={1.75}
+      />
       <span className="min-w-0 flex-1 truncate text-ui font-medium leading-tight">
         {label}
       </span>

@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { resolveZoomKeybinding } from "../../features/settings/model/zoomKeybinding";
 import { claimTrackpadMagnify } from "../../platform/tauri/trackpadZoom";
 import { LAYER } from "../lib/layers";
+import {
+  canAnimateLayout,
+  MOTION_DURATION_MODAL_CLOSE,
+  MOTION_EASE_PANEL,
+} from "../lib/motion";
 import { X } from "./icons";
 
 type Props = {
@@ -25,6 +30,41 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
   const imageRef = useRef<HTMLImageElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const closingRef = useRef(false);
+  const unmountedRef = useRef(false);
+  const animationsRef = useRef<Animation[]>([]);
+  useEffect(
+    () => () => {
+      unmountedRef.current = true;
+      for (const animation of animationsRef.current) animation.cancel();
+      animationsRef.current = [];
+    },
+    [],
+  );
+  const requestClose = useCallback(() => {
+    if (closingRef.current || unmountedRef.current) return;
+    const container = containerRef.current;
+    if (!canAnimateLayout(container)) {
+      onCloseRef.current();
+      return;
+    }
+    closingRef.current = true;
+    container.style.pointerEvents = "none";
+    const animation = container.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: MOTION_DURATION_MODAL_CLOSE,
+      easing: MOTION_EASE_PANEL,
+      fill: "forwards",
+    });
+    animationsRef.current.push(animation);
+    let finished = false;
+    const finish = () => {
+      if (finished || unmountedRef.current) return;
+      finished = true;
+      onCloseRef.current();
+    };
+    animation.onfinish = finish;
+    animation.oncancel = finish;
+  }, []);
   const [view, setViewState] = useState<View>(IDENTITY);
   const viewRef = useRef(view);
   const [dragging, setDragging] = useState(false);
@@ -37,7 +77,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      onCloseRef.current();
+      requestClose();
     };
 
     window.addEventListener("keydown", onKeyDown, true);
@@ -45,7 +85,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       window.removeEventListener("keydown", onKeyDown, true);
       if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
     };
-  }, []);
+  }, [requestClose]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -193,7 +233,7 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       style={{ zIndex: LAYER.dialog }}
       onMouseDown={(event) => {
         event.stopPropagation();
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) requestClose();
       }}
       onClick={(event) => event.stopPropagation()}
     >
@@ -220,8 +260,8 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
         type="button"
         aria-label="Close image preview"
         title="Close"
-        onClick={onClose}
-        className="absolute right-4 top-4 grid size-9 place-items-center rounded-full border border-white/15 bg-black/60 text-white/80 shadow-lg hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+        onClick={requestClose}
+        className="absolute right-4 top-4 grid size-9 place-items-center rounded-full border border-white/15 bg-black/60 text-white/80 shadow-lg transition-colors hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
       >
         <X className="size-4" strokeWidth={2} />
       </button>

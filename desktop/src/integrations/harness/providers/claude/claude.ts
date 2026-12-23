@@ -1,3 +1,5 @@
+import { CANVAS_INCLUDED } from "../../../../features/canvas/model/canvasFeature";
+import { publishDraft } from "../../../../features/canvas/model/canvasStream";
 import { TurnNotReadyError } from "../../core/types";
 import { classifyProviderFailure } from "../../core/providerFailure";
 import { nativeModelId } from "../../../../features/sessions/model/models";
@@ -906,6 +908,7 @@ function handleStreamEvent(live: Live, rec: Record<string, unknown>): void {
     const tool = live.toolsByIndex.get(jsonDelta.index);
     if (!tool) return;
     tool.partialJson += jsonDelta.partial;
+    if (CANVAS_INCLUDED) publishDraft(tool);
     const parsed = tryParseJsonRecord(tool.partialJson);
     if (!parsed) return;
     tool.input = parsed;

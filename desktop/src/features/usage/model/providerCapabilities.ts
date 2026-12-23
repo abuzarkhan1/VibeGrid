@@ -13,6 +13,7 @@ export const USAGE_PROVIDERS = [
   "kimi",
   "commandcode",
   "minimax",
+  "alysis",
 ] as const;
 
 export type UsageProviderId = (typeof USAGE_PROVIDERS)[number];
@@ -224,6 +225,13 @@ export const PROVIDER_CAPABILITIES: Record<
   },
   commandcode: {
     id: "commandcode", label: "Command Code",
+    quota: { source: "none", note: "No account quota source is available.", scope: "none" },
+    credits: { source: "none", note: "No credit balance source is available." },
+    tokens: { source: "local-turn-log", note: null },
+    cost: { source: "none", note: "Pricing depends on the configured provider." },
+  },
+  alysis: {
+    id: "alysis", label: "Alysis Code",
     quota: { source: "none", note: "No account quota source is available.", scope: "none" },
     credits: { source: "none", note: "No credit balance source is available." },
     tokens: { source: "local-turn-log", note: null },

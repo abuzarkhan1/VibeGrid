@@ -11,6 +11,7 @@ const child = vi.hoisted(() => ({
   resolveGrokBinary: vi.fn(async () => ({ path: "/bin/grok" })),
   resolveFxBinary: vi.fn(async () => ({ path: "/bin/fx" })),
   resolveMinimaxBinary: vi.fn(async () => ({ path: "/bin/mcode", args: ["acp"] })),
+  resolveAlysisBinary: vi.fn(async () => ({ path: "/bin/alysis", args: ["acp"] })),
 }));
 
 vi.mock("./child", () => child);
@@ -43,6 +44,8 @@ describe("harness login", () => {
     expect(harnessLoginArgs("fx")).toEqual(["login", "vercel"]);
     expect(harnessLoginArgs("minimax")).toEqual(["login"]);
     expect(supportsHarnessLogin("minimax")).toBe(true);
+    expect(harnessLoginArgs("alysis")).toEqual(["login"]);
+    expect(supportsHarnessLogin("alysis")).toBe(true);
     expect(supportsHarnessLogin("opencode")).toBe(false);
     expect(supportsHarnessLogin("pi")).toBe(false);
     expect(supportsHarnessLogin("omp")).toBe(false);
@@ -53,6 +56,7 @@ describe("harness login", () => {
     expect(harnessTerminalLoginArgs("grok")).toEqual(["login", "--oauth"]);
     expect(harnessTerminalLoginArgs("opencode")).toEqual(["auth", "login"]);
     expect(harnessTerminalLoginArgs("minimax")).toEqual(["login"]);
+    expect(harnessTerminalLoginArgs("alysis")).toEqual(["login"]);
     expect(harnessTerminalLoginArgs("kimi")).toEqual([]);
     expect(harnessTerminalLoginUsesTui("kimi")).toBe(true);
     expect(harnessTerminalLoginUsesTui("opencode")).toBe(false);
@@ -115,6 +119,25 @@ describe("harness login", () => {
       "/home/alice",
       undefined,
       "minimax",
+    );
+
+    const onExit = child.watchChild.mock.calls[0]?.[2] as
+      | ((code: number | null) => void)
+      | undefined;
+    onExit?.(0);
+    await expect(login).resolves.toBeUndefined();
+  });
+
+  it("launches Alysis Code's browser sign-in command", async () => {
+    const login = loginHarness("alysis");
+    await vi.waitFor(() => expect(child.watchChild).toHaveBeenCalledOnce());
+    expect(child.spawnChild).toHaveBeenCalledWith(
+      "vibegrid-provider-login-test-window-alysis",
+      "/bin/alysis",
+      ["login"],
+      "/home/alice",
+      undefined,
+      "alysis",
     );
 
     const onExit = child.watchChild.mock.calls[0]?.[2] as

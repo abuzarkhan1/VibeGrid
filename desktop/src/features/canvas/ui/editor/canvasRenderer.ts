@@ -151,6 +151,7 @@ const TAG_ATTRIBUTES: Record<string, readonly string[]> = {
   img: ["alt", "height", "src", "width"],
   input: [
     "checked",
+    "required",
     "disabled",
     "max",
     "min",
@@ -163,10 +164,10 @@ const TAG_ATTRIBUTES: Record<string, readonly string[]> = {
   li: ["value"],
   ol: ["start"],
   option: ["disabled", "selected", "value"],
-  select: ["disabled", "multiple", "name"],
+  select: ["required", "disabled", "multiple", "name"],
   td: ["colspan", "rowspan"],
   th: ["colspan", "rowspan"],
-  textarea: ["cols", "disabled", "name", "placeholder", "rows"],
+  textarea: ["required", "cols", "disabled", "name", "placeholder", "rows"],
   time: ["datetime"],
 };
 
@@ -306,6 +307,7 @@ const UNSAFE_CONTROL_CHARACTERS = /[\u0000-\u0008\u000e-\u001f]/;
 export type CanvasAssetResolver = (assetId: string) => string | null;
 
 export interface CanvasRendererOptions {
+  interactive?: boolean;
   resolveAsset?: CanvasAssetResolver;
 }
 
@@ -612,11 +614,13 @@ export class CanvasRenderer {
   private readonly frameEl: HTMLDivElement;
   private readonly nodes = new Map<string, Node>();
   private readonly nodeIds = new Map<Node, string>();
+  private readonly interactive: boolean;
   private readonly resolveAsset: CanvasAssetResolver;
   private frame: DesignFrame | null = null;
 
   constructor(host: HTMLElement, options: CanvasRendererOptions = {}) {
     this.host = host;
+    this.interactive = options.interactive === true;
     this.resolveAsset = options.resolveAsset ?? (() => null);
     this.shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
     const baseStyleEl = document.createElement("style");
@@ -794,7 +798,10 @@ export class CanvasRenderer {
     for (const [name, value] of desired) {
       if (element.getAttribute(name) !== value) element.setAttribute(name, value);
     }
-    if (resolved.kind === "html" && INERT_FORM_TAGS.has(resolved.tag)) {
+    if (this.interactive && resolved.kind === "html") {
+      if (resolved.tag === "input" && ["file", "password", "image"].includes((element as HTMLInputElement).type)) (element as HTMLInputElement).disabled = true;
+      if (resolved.tag === "a") element.removeAttribute("href");
+    } else if (resolved.kind === "html" && INERT_FORM_TAGS.has(resolved.tag)) {
       element.setAttribute("tabindex", "-1");
       element.setAttribute("inert", "");
       (element as HTMLButtonElement).disabled = true;

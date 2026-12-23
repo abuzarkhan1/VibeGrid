@@ -110,3 +110,21 @@ test("a fast release whose last moves report no button still drops", async ({
   await page.waitForTimeout(400);
   expect(await order(page)).toBe("bcdae");
 });
+
+test("reveals and selects the last tab without covering its close action", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 880, height: 650 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const right = page.getByRole("button", { name: "Scroll tabs right" });
+  await expect(right).toBeVisible();
+  await right.click();
+  const last = page.locator('[data-title-tab-id="e"]');
+  await last.locator("[data-title-tab]").click();
+  await expect(last.locator("[data-title-tab]")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await last.getByRole("button", { name: "Close Tab e" }).click();
+  await expect(last).toHaveCount(0);
+});
