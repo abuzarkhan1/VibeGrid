@@ -1,5 +1,6 @@
 export const HOST_CAPABILITIES = [
   "sessions",
+  "teammates",
   "projects.browse",
   "projects.additionalFolders",
   "sidebar.removeEmptyProject",

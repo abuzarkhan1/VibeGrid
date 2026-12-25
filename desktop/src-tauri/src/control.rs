@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
@@ -17,6 +17,7 @@ use crate::control_cli::{
 use crate::fs::canonical_path;
 
 const APP_TURN_INACTIVE: &str = "VibeGrid app access is inactive. Use /operator once in this thread to enable it, then call the CLI during an active agent turn. Retrying this request now will not enable access.";
+const TEAMMATE_TURN_INACTIVE: &str = "Crew teammate CLI access is active only during an active agent turn in this teammate chat. Retrying this request now will not enable access.";
 const DEFAULT_HEADLESS_TIMEOUT_SECS: u64 = 3600;
 const MAX_HEADLESS_TIMEOUT_SECS: u64 = 86_400;
 const CONTROL_REPLY_TIMEOUT: Duration = Duration::from_secs(35);
@@ -182,6 +183,7 @@ struct ActiveTurn {
 pub(crate) struct Inner {
     grants: HashMap<String, Grant>,
     app_grants: HashMap<String, Grant>,
+    teammate_app_sessions: HashSet<String>,
     headless: HashMap<String, HeadlessGrant>,
     pending: HashMap<String, Pending>,
     workers: HashMap<String, String>,
@@ -332,6 +334,7 @@ impl Inner {
         ids.dedup();
         self.grants.retain(|id, _| !ids.contains(id));
         self.app_grants.retain(|id, _| !ids.contains(id));
+        self.teammate_app_sessions.retain(|id| !ids.contains(id));
         self.workers.retain(|id, _| !ids.contains(id));
         self.worker_roots.retain(|id, _| !ids.contains(id));
         self.scratch.retain(|id, _| !ids.contains(id));
@@ -673,6 +676,40 @@ fn authorize_turn_inner(
     Ok(())
 }
 
+fn authorize_turn_with_teammate(
+    inner: &mut Inner,
+    window: &str,
+    session_id: &str,
+    cwd_path: &Path,
+    app_access: bool,
+    teammate_turn: bool,
+) -> Result<(), String> {
+    authorize_turn_inner(inner, window, session_id, cwd_path, app_access)?;
+    if teammate_turn {
+        if !inner.app_grants.contains_key(session_id)
+            || inner.grants.contains_key(session_id)
+            || inner.workers.contains_key(session_id)
+        {
+            inner.active.remove(session_id);
+            return Err(
+                "This session belongs to an orchestration run and cannot hold a Crew teammate credential."
+                    .into(),
+            );
+        }
+        inner.teammate_app_sessions.insert(session_id.to_string());
+    } else {
+        inner.teammate_app_sessions.remove(session_id);
+    }
+    Ok(())
+}
+
+fn finish_turn_authorization(inner: &mut Inner, session_id: &str) {
+    inner.active.remove(session_id);
+    if inner.teammate_app_sessions.remove(session_id) {
+        inner.app_grants.remove(session_id);
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Request {
@@ -737,15 +774,25 @@ fn request_grant(host: &Inner, namespace: &str, token: &str) -> Result<Grant, St
     }
     .cloned()
     .ok_or("Connection revoked or unauthorized")?;
-    if namespace == "app"
-        && (host.grants.contains_key(&grant.session)
-            || host.workers.contains_key(&grant.session)
-            || !host
+    if namespace == "app" {
+        if host.grants.contains_key(&grant.session) || host.workers.contains_key(&grant.session) {
+            return Err(APP_TURN_INACTIVE.into());
+        }
+        if host.teammate_app_sessions.contains(&grant.session) {
+            let active_ok = host
                 .active
                 .get(&grant.session)
-                .is_some_and(|turn| turn.window == grant.window && turn.app_allowed))
-    {
-        return Err(APP_TURN_INACTIVE.into());
+                .is_some_and(|turn| turn.window == grant.window);
+            if !active_ok {
+                return Err(TEAMMATE_TURN_INACTIVE.into());
+            }
+        } else if !host
+            .active
+            .get(&grant.session)
+            .is_some_and(|turn| turn.window == grant.window && turn.app_allowed)
+        {
+            return Err(APP_TURN_INACTIVE.into());
+        }
     }
     Ok(grant)
 }
@@ -758,7 +805,7 @@ fn find_headless(host: &Inner, token: &str) -> Option<HeadlessGrant> {
 }
 
 fn map_grant_error(error: String) -> ControlError {
-    if error == APP_TURN_INACTIVE {
+    if error == APP_TURN_INACTIVE || error == TEAMMATE_TURN_INACTIVE {
         ControlError::forbidden(error)
     } else if error == "Connection revoked or unauthorized" {
         ControlError::unauthorized(error)
@@ -834,9 +881,29 @@ fn resolve_delivery(host: &Inner, request: &Request, id: &str) -> Result<Deliver
             }
             Err(error) => Err(map_grant_error(error)),
         },
-        "app" => request_grant(host, "app", &request.token)
-            .map(|grant| window_delivery(grant, request, id))
-            .map_err(map_grant_error),
+        "app" => {
+            let grant = request_grant(host, "app", &request.token).map_err(map_grant_error)?;
+            let teammate_session = host.teammate_app_sessions.contains(&grant.session);
+            if crate::control_cli::is_teammate_app_action(&request.action) && !teammate_session {
+                return Err(ControlError::forbidden(
+                    "Crew teammate actions require an active teammate chat turn.",
+                ));
+            }
+            let full_operator = host
+                .active
+                .get(&grant.session)
+                .is_some_and(|turn| turn.app_allowed);
+            if teammate_session
+                && !full_operator
+                && !crate::control_cli::is_teammate_scoped_action_allowed(&request.action)
+            {
+                return Err(ControlError::forbidden(format!(
+                    "Action \"{}\" is outside the Crew teammate credential scope. Run it with the user's explicit /operator session instead.",
+                    request.action
+                )));
+            }
+            Ok(window_delivery(grant, request, id))
+        }
         "headless" => match find_headless(host, &request.token) {
             Some(grant) => headless_delivery(&grant, request, id),
             None => Err(ControlError::unauthorized(
@@ -1603,6 +1670,7 @@ pub fn control_authorize_turn(
     session_id: String,
     cwd: String,
     app_access: bool,
+    teammate_turn: Option<bool>,
 ) -> Result<(), String> {
     let workdir = crate::fs::expand_home(&cwd);
     reject_parent_dir(&workdir, "Working directory")?;
@@ -1618,19 +1686,20 @@ pub fn control_authorize_turn(
         .inner
         .lock()
         .map_err(|_| "Control service unavailable")?;
-    authorize_turn_inner(
+    authorize_turn_with_teammate(
         &mut inner,
         window.label(),
         &session_id,
         &cwd_path,
         app_access,
+        teammate_turn.unwrap_or(false),
     )
 }
 
 #[tauri::command]
 pub fn control_turn_finished(host: State<'_, ControlHost>, session_id: String) {
     if let Ok(mut inner) = host.inner.lock() {
-        inner.active.remove(&session_id);
+        finish_turn_authorization(&mut inner, &session_id);
     }
 }
 
@@ -2028,6 +2097,129 @@ mod tests {
         assert!(request_grant(&inner, "app", &token).is_ok());
         inner.active.remove("ordinary");
         assert!(request_grant(&inner, "app", &token).is_err());
+    }
+
+    fn teammate_test_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "vg-control-{tag}-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        canonical_path(&dir).unwrap()
+    }
+
+    fn app_req(token: &str, action: &str) -> Request {
+        Request {
+            token: token.to_string(),
+            namespace: "app".into(),
+            action: action.to_string(),
+            input: json!({}),
+            request_id: format!("req-{action}"),
+        }
+    }
+
+    #[test]
+    fn teammate_credential_authorizes_only_active_turns_and_scoped_actions() {
+        let dir = teammate_test_dir("scoped");
+        let mut inner = Inner::default();
+        authorize_turn_with_teammate(&mut inner, "main", "mate-sess", &dir, false, true).unwrap();
+        let token = inner.app_grants["mate-sess"].token.clone();
+        assert!(request_grant(&inner, "app", &token).is_ok());
+        let env = child_environment(&inner, "127.0.0.1:9", "mate-sess");
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "VIBEGRID_APP_TOKEN" && v == &token));
+
+        for action in crate::control_cli::TEAMMATE_APP_ACTIONS {
+            assert!(
+                resolve_delivery(&inner, &app_req(&token, action), "id-1").is_ok(),
+                "expected {action} to be accepted during teammate turn"
+            );
+        }
+        for allowed in [
+            "memory.read",
+            "memory.search",
+            "memory.add",
+            "sessions.list",
+            "sessions.read",
+            "sessions.send",
+        ] {
+            assert!(resolve_delivery(&inner, &app_req(&token, allowed), "id-2").is_ok());
+        }
+        for denied in [
+            "sessions.start",
+            "sessions.stop",
+            "memory.remove",
+            "soul.update",
+            "habits.add",
+        ] {
+            let err = resolve_delivery(&inner, &app_req(&token, denied), "id-3").unwrap_err();
+            assert_eq!(err.code, CODE_FORBIDDEN, "{denied} should be forbidden");
+            assert_eq!(err.exit_code(), 4);
+        }
+
+        inner.active.get_mut("mate-sess").unwrap().window = "other-window".into();
+        let wrong_window =
+            resolve_delivery(&inner, &app_req(&token, "teammates.list"), "id-4").unwrap_err();
+        assert_eq!(wrong_window.code, CODE_FORBIDDEN);
+        inner.active.get_mut("mate-sess").unwrap().window = "main".into();
+
+        finish_turn_authorization(&mut inner, "mate-sess");
+        assert!(request_grant(&inner, "app", &token).is_err());
+        assert!(resolve_delivery(&inner, &app_req(&token, "teammates.list"), "id-5").is_err());
+        assert!(!inner.app_grants.contains_key("mate-sess"));
+        assert!(!inner.teammate_app_sessions.contains("mate-sess"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn teammate_actions_require_teammate_turn_and_window_close_cleans_up() {
+        let dir = teammate_test_dir("nonmate");
+        let mut inner = Inner::default();
+        authorize_turn_with_teammate(&mut inner, "main", "operator-sess", &dir, true, false)
+            .unwrap();
+        let op_token = inner.app_grants["operator-sess"].token.clone();
+        assert!(resolve_delivery(&inner, &app_req(&op_token, "memory.read"), "op-1").is_ok());
+        for action in crate::control_cli::TEAMMATE_APP_ACTIONS {
+            let err = resolve_delivery(&inner, &app_req(&op_token, action), "op-2").unwrap_err();
+            assert_eq!(err.code, CODE_FORBIDDEN);
+            assert_eq!(err.exit_code(), 4);
+        }
+
+        authorize_turn_with_teammate(&mut inner, "main", "worker-mate", &dir, true, true).unwrap();
+        let worker_token = inner.app_grants["worker-mate"].token.clone();
+        assert!(resolve_delivery(&inner, &app_req(&worker_token, "teammates.list"), "w-1").is_ok());
+        assert!(resolve_delivery(&inner, &app_req(&worker_token, "sessions.start"), "w-2").is_ok());
+
+        inner.close_window("main");
+        assert!(inner.teammate_app_sessions.is_empty());
+        assert!(!inner.app_grants.contains_key("worker-mate"));
+        assert!(request_grant(&inner, "app", &worker_token).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn orchestration_owned_session_cannot_get_teammate_credential() {
+        let dir = teammate_test_dir("lead");
+        let mut inner = Inner::default();
+        assert!(inner.prepare_app_grant("lead-1", "main", &comparison_path(&dir), &dir, &[]));
+        inner.grants.insert(
+            "lead-1".into(),
+            Grant {
+                window: "main".into(),
+                session: "lead-1".into(),
+                cwd: comparison_path(&dir),
+                root: dir.clone(),
+                extra_roots: Vec::new(),
+                token: "control-token".into(),
+            },
+        );
+        assert!(
+            authorize_turn_with_teammate(&mut inner, "main", "lead-1", &dir, true, true).is_err()
+        );
+        assert!(!inner.teammate_app_sessions.contains("lead-1"));
+        assert!(!inner.active.contains_key("lead-1"));
+        std::fs::remove_dir_all(&dir).ok();
     }
     #[cfg(not(windows))]
     #[test]

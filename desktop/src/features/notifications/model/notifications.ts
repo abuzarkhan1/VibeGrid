@@ -81,6 +81,10 @@ export function setWindowFocused(focused: boolean) {
   windowFocused = focused;
 }
 
+export function isWindowFocused(): boolean {
+  return windowFocused;
+}
+
 export function shouldNotify({
   enabled,
   permission,

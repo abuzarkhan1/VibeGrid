@@ -12,6 +12,7 @@ const SOUL_FILE: &str = "SOUL.md";
 const MEMORY_FILE: &str = "MEMORY.md";
 const MEMORY_DIR: &str = "memory";
 const HABITS_FILE: &str = "habits.json";
+const HEARTBEAT_FILE: &str = "heartbeat.json";
 const FILE_MAX: usize = 256 * 1024;
 pub const CONFLICT: &str = "conflict";
 
@@ -52,7 +53,7 @@ pub struct AgentFiles {
 }
 
 fn resolve_file(dir: &Path, relative: &str) -> Result<PathBuf, String> {
-    if relative == SOUL_FILE || relative == MEMORY_FILE || relative == HABITS_FILE {
+    if [SOUL_FILE, MEMORY_FILE, HABITS_FILE, HEARTBEAT_FILE].contains(&relative) {
         return Ok(dir.join(relative));
     }
     let name = relative
@@ -89,7 +90,7 @@ fn topics(dir: &Path) -> Vec<String> {
     names
 }
 
-fn monos_root(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn monos_root(app: &AppHandle) -> Result<PathBuf, String> {
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let root = data.join(MONOS_DIR);
     let legacy = data.join(LEGACY_DIR);

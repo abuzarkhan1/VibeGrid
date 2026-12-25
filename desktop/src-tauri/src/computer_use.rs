@@ -2841,8 +2841,6 @@ pub async fn computer_use_request_approval(
     state: State<'_, Arc<ComputerUseHost>>,
     request: GrantRequest,
 ) -> Result<String, ComputerUseError> {
-    crate::crash_report::require_policy(window.app_handle(), "computer_use", None)
-        .map_err(|_| ComputerUseError::ObservationFailed)?;
     let caller = window.label().to_string();
     ensure_caller(&caller)?;
     if request.caller != caller {
@@ -2949,8 +2947,6 @@ pub async fn computer_use_observe(
     state: State<'_, Arc<ComputerUseHost>>,
     request: ActionRequest,
 ) -> Result<Observation, ComputerUseError> {
-    crate::crash_report::require_policy(window.app_handle(), "computer_use", None)
-        .map_err(|_| ComputerUseError::ObservationFailed)?;
     let caller = window.label().to_string();
     ensure_caller(&caller)?;
     let session_id = request.session_id.clone();
@@ -2987,8 +2983,6 @@ pub async fn computer_use_action(
     request: ActionRequest,
 ) -> Result<Observation, ComputerUseError> {
     let action = request.kind;
-    crate::crash_report::require_policy(window.app_handle(), "computer_use", None)
-        .map_err(|_| ComputerUseError::ObservationFailed)?;
     let caller = window.label().to_string();
     ensure_caller(&caller)?;
     let session_id = request.session_id.clone();

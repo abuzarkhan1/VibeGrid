@@ -49,6 +49,10 @@ import { loadSessionGoal } from "../../features/sessions/model/sessionGoalStore"
 import { hookRuntime } from "../../features/hooks/model/hookRuntime";
 import { consumeOperatorCommand, operatorEnabledInThread } from "../../features/sessions/model/operatorCommand";
 import { isVibeSession, vibeForSession, vibeLook } from "../../features/vibes/model/vibe";
+import { getTeammatesState } from "../../features/teammates/model/teammatesStore";
+import { buildTeammateContextSectionForTurn } from "../../features/teammates/model/teammateContextBuilder";
+import { renderTeammateToolsGuide } from "../../features/teammates/model/teammatePrompts";
+import { computeTurnAuthority, recordTurnAuthority } from "../../features/teammates/model/turnAuthority";
 import { loadVibeFiles, VIBE_PROMPT_VERSION, planAgentContext, vibeContext, vibeTurn, recordAgentContext } from "../../features/vibes/model/vibeFiles";
 import { useMonoHabits } from "../hooks/useVibeHabits";
 import { dropRelays, habitPostsContext, isHabitRun, relayApproval, unseenHabitPosts } from "../../features/vibes/model/vibeHabits";
@@ -307,9 +311,14 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               (message) => message.id === options.queuedMessageId,
             )
           : undefined;
+      const isTeammateCoordinatorSession = getTeammatesState().profiles.some(
+        (p) => p.sessionId === sessionId,
+      );
+      const isTeammateTurn = isTeammateCoordinatorSession;
       const operatorAccess =
         operatorCommand.matched ||
         mono ||
+        isTeammateCoordinatorSession ||
         operatorEnabledInThread(current.blocks);
       const monoFirstTurn =
         mono &&
@@ -929,6 +938,14 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
       if (!options?.resendEdited) {
         flushSync(commitSubmittedTurn);
       }
+      recordTurnAuthority(
+        computeTurnAuthority({
+          sessionId,
+          prompt: text,
+          session: sessionsRef.current.find((s) => s.id === sessionId) ?? current,
+          delegations: getTeammatesState().delegations,
+        }),
+      );
 
       const launchTitleGeneration = (workCwd: string) => {
         if (
@@ -1318,6 +1335,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                 operatorAccess ||
                 orchestrator.run(sessionId)?.status === "active",
               appAccess: operatorAccess,
+              teammateTurn: isTeammateTurn,
               additionalFolders: isLocalProject(current.cwd)
                 ? loadProjectFolders(current.cwd)
                 : undefined,
@@ -1403,7 +1421,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
             agentPlan &&
             (agentPlan.soul || agentPlan.memory)
           ) {
-            appContext.push(vibeContext(agentLook, agentFiles, agentPlan));
+            appContext.push(vibeContext(agentLook, agentFiles, agentPlan, { identity: getTeammatesState().profiles.some((p) => p.sessionId === sessionId) ? "teammate" : "vibe" }));
           }
           const goalContext = sessionGoalContext(
             await loadSessionGoal(sessionId),
@@ -1434,11 +1452,40 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           ) {
             appContext.push(taskListPrompt());
           }
-          if (operatorCommand.matched || handAgent) {
-            const cli = `${shellPath(await invoke<string>("app_cli_path"))} app`;
-            appContext.push(
-              `<vibegrid_app>\n${handAgent ? "App access is always enabled in this thread." : "The user's Operator command enables app access in this thread, including later turns without the command."} You can start sessions, list and create project worktrees, choose a new session's checkout, read, continue, stop, archive or delete other project sessions, save unsent drafts, organize session folders, and read or write saved notes through its local CLI. Run \`${cli} --help\` when you need the exact commands and JSON fields. When reading another session, start with its latest two or three user/assistant exchanges. Request older exchanges with nextBefore or a larger excerpt only if needed. The CLI uses a session credential already in your environment; never print it. New sessions inherit this session's permission mode unless runtimeMode is set explicitly. For a new session with a draft, call sessions.start with its prompt and draft:true; do not submit a seed prompt. Sessions you start appear in the user's sidebar under this session without opening; the user opens them when they want. Only set placement right or down, or reveal:true, when the user asks to see a session open or side by side. The returned ID can be used as besideSessionId to split its pane again or moved into a folder immediately. A normal sessions.start submits its prompt but returns after acceptance, so do not wait for that agent to finish before organizing it.\n</vibegrid_app>`,
-            );
+          const teammateTurnState = getTeammatesState();
+          const teammateProfile = teammateTurnState.profiles.find(
+            (p) => p.sessionId === sessionId,
+          );
+          const needsCliContext =
+            operatorCommand.matched || handAgent || Boolean(teammateProfile);
+          if (needsCliContext) {
+            const cliPath = await invoke<string>("app_cli_path").catch(() => "vibegrid");
+            const cli = `${shellPath(cliPath)} app`;
+            const scopedTeammateOnly = Boolean(teammateProfile) && !operatorAccess;
+            if (scopedTeammateOnly) {
+              appContext.push(
+                `<vibegrid_app>\nDuring this active teammate turn your local CLI credential is authorized for the Crew teammate tools (teammates.list, teammates.workspace, teammates.delegate, teammates.delegations, teammates.request_pr, teammates.propose, teammates.suggest, teammates.add_project), memory tools (memory.read, memory.search, memory.add), and sessions.list, sessions.read and sessions.send for running tasks. Pass arguments with --json '<JSON>'. Run \`${cli} --help\` for exact JSON fields. The credential is already in your environment; never print it, and do not call outside an active turn. Broader app actions (sessions.start, sessions.stop, worktrees.*, notes.*) require the user's explicit /operator command in a thread or an isolated task worktree.\n</vibegrid_app>`,
+              );
+            } else {
+              appContext.push(
+                `<vibegrid_app>\n${handAgent || teammateProfile ? "App access is always enabled in this thread." : "The user's Operator command enables app access in this thread, including later turns without the command."} You can start sessions, list and create project worktrees, choose a new session's checkout, read, continue, stop, archive or delete other project sessions, save unsent drafts, organize session folders, and read or write saved notes through its local CLI. Run \`${cli} --help\` when you need the exact commands and JSON fields. When reading another session, start with its latest two or three user/assistant exchanges. Request older exchanges with nextBefore or a larger excerpt only if needed. The CLI uses a session credential already in your environment; never print it. New sessions inherit this session's permission mode unless runtimeMode is set explicitly. For a new session with a draft, call sessions.start with its prompt and draft:true; do not submit a seed prompt. Sessions you start appear in the user's sidebar under this session without opening; the user opens them when they want. Only set placement right or down, or reveal:true, when the user asks to see a session open or side by side. The returned ID can be used as besideSessionId to split its pane again or moved into a folder immediately. A normal sessions.start submits its prompt but returns after acceptance, so do not wait for that agent to finish before organizing it.\n</vibegrid_app>`,
+              );
+            }
+            if (teammateProfile) {
+              const section = await buildTeammateContextSectionForTurn({
+                sessionId,
+                profile: teammateProfile,
+                promptText: turnPrompt,
+                workCwd,
+                cli,
+                state: teammateTurnState,
+                sessions: sessionsRef.current,
+              }).catch(() => "");
+              if (section) appContext.push(section);
+              appContext.push(
+                renderTeammateToolsGuide(cli, { teammatesCliAvailable: true }),
+              );
+            }
           }
           if (CANVAS_INCLUDED) {
             if (!mono && loadCanvasEnabled()) {

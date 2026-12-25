@@ -1,4 +1,5 @@
 pub const SESSIONS: &str = "sessions";
+pub const TEAMMATES: &str = "teammates";
 pub const PROJECTS_BROWSE: &str = "projects.browse";
 pub const REMOVE_EMPTY_PROJECT: &str = "sidebar.removeEmptyProject";
 pub const HOST_SETTINGS: &str = "settings.hostOwned";

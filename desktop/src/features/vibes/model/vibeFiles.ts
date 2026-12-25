@@ -279,6 +279,7 @@ export function vibeContext(
   look: VibeLook,
   files: VibeFiles,
   plan: AgentContextPlan,
+  options?: { identity?: "vibe" | "teammate" },
 ): string {
   const parts: string[] = [];
   if (plan.soul) {
@@ -308,5 +309,15 @@ export function vibeContext(
       }\n</memory>`,
     );
   }
-  return parts.join("\n\n");
+  const joined = parts.join("\n\n");
+  if (options?.identity === "teammate") {
+    return joined
+      .replace(
+        `<mono>\nYou are ${look.name}, a Vibe in VibeGrid: an agent of your own rather than one project's.`,
+        `<mono>\nYou are ${look.name}, a teammate in Crew in VibeGrid: an agent of your own rather than one project's.`,
+      )
+      .replace(/your Vibe chat/g, "your Crew chat")
+      .replace(/same Vibe turn/g, "same turn");
+  }
+  return joined;
 }

@@ -3,6 +3,12 @@ import type { Attachment, Session } from "../../sessions/model/session";
 import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import { displayAttachments } from "../../sessions/model/attachments";
 import { listVibes, vibeLook, vibeState, type VibeStatus } from "./vibe";
+import type {
+  TeammateKind,
+  TeammateMascot,
+  TeammateProfile,
+} from "../../teammates/model/types";
+import { deriveListEntry } from "../../teammates/model/unread.logic";
 
 export const FLOATING_VIBE_CHANGED = "vibe_chat_changed";
 export const FLOATING_VIBE_REQUEST = "vibe_chat_request";
@@ -12,6 +18,8 @@ export type FloatingVibeEntry = {
   color: string;
   sessionId: string | null;
   status: VibeStatus;
+  kind?: TeammateKind;
+  mascot?: TeammateMascot;
 };
 export type FloatingVibeView = {
   monos: FloatingVibeEntry[];
@@ -24,6 +32,7 @@ export type FloatingVibeAction =
   | { kind: "submit"; text: string; attachments: Attachment[] }
   | { kind: "stop" }
   | { kind: "create" }
+  | { kind: "newTeammate" }
   | { kind: "approval"; requestId: number; decision: ApprovalDecision }
   | { kind: "question"; requestId: number; reply: UserQuestionReply }
   | { kind: "questionInteraction"; requestId: number }
@@ -52,6 +61,43 @@ export function floatingVibeRoster(
         };
       })
     : [];
+}
+
+const FLOATABLE_TEAMMATE_ID = /^[A-Za-z0-9-]+$/;
+
+export function floatingCrewRoster(
+  enabled: boolean,
+  profiles: readonly TeammateProfile[],
+  context?: {
+    tasks: Parameters<typeof deriveListEntry>[1]["tasks"];
+    delegations: Parameters<typeof deriveListEntry>[1]["delegations"];
+  },
+): FloatingVibeEntry[] {
+  if (!enabled) return [];
+  return profiles
+    .filter((profile) => FLOATABLE_TEAMMATE_ID.test(profile.id))
+    .map((profile) => {
+      const status = context
+        ? deriveListEntry(profile, {
+            tasks: context.tasks,
+            delegations: context.delegations,
+          }).status
+        : profile.status;
+      return {
+        id: profile.id,
+        name: profile.name,
+        color: profile.mascot.color,
+        sessionId: profile.sessionId || null,
+        status:
+          status === "working"
+            ? "working"
+            : status === "waiting"
+              ? "needs-you"
+              : "idle",
+        kind: profile.kind,
+        mascot: profile.mascot,
+      };
+    });
 }
 
 // EXTERNAL(WebView): Blob URLs are scoped to the originating webview document and cannot be
@@ -104,6 +150,7 @@ export type FloatingVibeHost = {
   openArtifact?(monoId: string, id: string): void | Promise<void>;
   resume(sessionId: string): void;
   create?(fromMonoId: string): Promise<void>;
+  newTeammate?(): void | Promise<void>;
 };
 
 export async function deliverFloatingVibeRequest(
@@ -158,6 +205,10 @@ export async function deliverFloatingVibeRequest(
     case "create":
       if (!host.create) throw new Error("New Vibes are unavailable here.");
       await host.create(request.monoId);
+      break;
+    case "newTeammate":
+      if (!host.newTeammate) throw new Error("New teammates are unavailable here.");
+      await host.newTeammate();
       break;
     default:
       throw new Error("Unknown chat action.");

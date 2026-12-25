@@ -1,3 +1,4 @@
+use crate::telemetry::collector_url;
 use tauri::AppHandle;
 use vibegrid_app::feedback::{self, Client, InstallationIdentity, ThreadContext};
 
@@ -6,18 +7,6 @@ fn same_origin(feedback: &str, analytics: &str) -> bool {
         (Ok(a), Ok(b)) => a.origin() == b.origin(),
         _ => false,
     }
-}
-
-fn collector_url(analytics: &str, path: &str) -> Result<String, String> {
-    let mut url = url::Url::parse(analytics)
-        .map_err(|_| "Analytics is unavailable in this build".to_string())?;
-    if url.cannot_be_a_base() || !matches!(url.scheme(), "https" | "http") {
-        return Err("Analytics is unavailable in this build".into());
-    }
-    url.set_path(path);
-    url.set_query(None);
-    url.set_fragment(None);
-    Ok(url.into())
 }
 
 #[tauri::command]

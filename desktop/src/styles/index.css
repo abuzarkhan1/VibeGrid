@@ -613,7 +613,7 @@ html.theme-light {
   pointer-events: none;
 }
 
-.rail-switcher[data-mode="Bot"]::before {
+.rail-switcher:is([data-mode="Crew"], [data-mode="Bot"])::before {
   transform: translateX(100%);
 }
 
@@ -4228,10 +4228,11 @@ html.theme-glass .chat-landing-title .chat-landing-project {
 }
 
 html.theme-glass :is(.popover-backdrop, .modal-surface) {
-  background: color-mix(in srgb, var(--glass-ink) 92%, transparent);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border-color: var(--glass-edge);
+  background-color: #141618;
+  background-color: color-mix(in srgb, var(--glass-ink, #101212) 95%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur, blur(28px) saturate(105%));
+  backdrop-filter: var(--glass-blur, blur(28px) saturate(105%));
+  border-color: var(--glass-edge, rgb(255 255 250 / 16%));
   box-shadow: var(--shadow-float);
 }
 

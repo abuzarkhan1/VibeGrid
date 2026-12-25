@@ -327,6 +327,7 @@ export function sendHarnessTurn(
           sessionId: input.sessionId,
           cwd: input.cwd,
           appAccess: input.appAccess === true,
+          teammateTurn: input.teammateTurn === true,
         });
         authorized = true;
       }

@@ -108,6 +108,13 @@ mod session_notes;
 mod session_store;
 mod skills;
 pub mod ssh_askpass;
+mod teammates;
+mod teammates_budget;
+mod teammates_diff;
+mod teammates_git;
+mod teammates_packs;
+mod teammates_supervisor;
+mod teammates_warroom;
 mod telemetry;
 mod theme_library;
 mod todos;
@@ -354,9 +361,9 @@ pub fn run() {
             telemetry::mark_process_start(app.handle());
             telemetry::install_panic_marker(app.handle());
             crash_report::install_crash_capture(app.handle());
-            crash_report::install_policy_fetcher(app.handle());
             harness::reap_orphaned_harness_processes();
             session_store::init(app.handle())?;
+            teammates_supervisor::init(app.handle());
             control::init(app.handle())?;
             browser::init(app.handle())?;
             computer_use::init(app.handle());
@@ -690,12 +697,10 @@ pub fn run() {
             feedback::feedback_replies,
             observability::consent_record,
             remote_notice::remote_notice_fetch,
-            crash_report::remote_policy_fetch,
-            crash_report::remote_policy_status,
             crash_report::crash_report_enabled,
             crash_report::crash_report_take,
-            observability::heartbeat_send,
             telemetry::telemetry_available,
+            telemetry::consent::telemetry_sync_identity,
             telemetry::consent::analytics_enabled,
             telemetry::consent::analytics_set_enabled,
             telemetry::consent::analytics_identity,
@@ -891,6 +896,71 @@ pub fn run() {
             vibe::vibe_load,
             vibe::vibe_read,
             vibe::vibe_save,
+            teammates::teammates_snapshot,
+            teammates::teammates_ensure_main,
+            teammates::teammates_import_legacy,
+            teammates::teammates_create,
+            teammates::teammates_create_many,
+            teammates::teammates_update,
+            teammates::teammates_remove,
+            teammates::teammates_update_settings,
+            teammates::teammates_react,
+            teammates::teammates_mark_read,
+            teammates::teammates_set_status,
+            teammates::teammates_matching_rule,
+            teammates::teammates_session_owner,
+            teammates::teammates_register_pending_command,
+            teammates::teammates_clear_pending_command,
+            teammates::teammates_add_rule,
+            teammates::teammates_remove_rule,
+            teammates::teammates_upsert_delegation,
+            teammates::teammates_upsert_task,
+            teammates::teammates_upsert_card,
+            teammates::teammates_save_watch,
+            teammates::teammates_delete_watch,
+            teammates::teammates_memory_cursor,
+            teammates::teammates_advance_memory_cursor,
+            teammates::teammates_write_memory,
+            teammates::teammates_read_shared_memory,
+            teammates::teammates_write_shared_memory,
+            teammates::teammates_enqueue_outbox,
+            teammates::teammates_claim_outbox,
+            teammates::teammates_complete_outbox,
+            teammates::teammates_release_outbox,
+            teammates::teammates_stop_all,
+            teammates::teammates_card_action,
+            teammates::teammates_delegation_start,
+            teammates::teammates_create_delegation,
+            teammates::teammates_create_task,
+            teammates::teammates_create_tasks,
+            teammates::teammates_resolve_pending_command,
+            teammates::teammates_project_notes,
+            teammates::teammates_resolve_owner,
+            teammates::teammates_suggest_drafts,
+            teammates::teammates_scan_project,
+            teammates_git::teammates_workspace_git_info,
+            teammates::teammates_apply_memory_capture,
+            teammates::teammates_finish_habit,
+            teammates::teammates_record_heartbeat_outcome,
+            teammates_git::teammates_merge_proof,
+            teammates_git::teammates_merge,
+            teammates_git::teammates_update_branch,
+            teammates_git::teammates_apply_local,
+            teammates_diff::teammates_task_diff_summary,
+            teammates_diff::teammates_task_file_diff,
+            teammates_diff::teammates_clean_task_worktree,
+            teammates_budget::teammates_record_usage,
+            teammates_budget::teammates_usage_summary,
+            teammates_budget::teammates_set_budget,
+            teammates_budget::teammates_get_capabilities,
+            teammates_budget::teammates_set_capabilities,
+            teammates_packs::teammates_export_pack,
+            teammates_packs::teammates_parse_pack,
+            teammates_warroom::teammates_warroom_list,
+            teammates_warroom::teammates_warroom_post,
+            teammates::teammates_record_watch_outcome,
+            teammates_supervisor::teammates_report_session_activity,
+            teammates_supervisor::teammates_test_watch,
             chat_workspace::chat_workspace,
             checkpoint::session_checkpoint_ensure,
             checkpoint::session_checkpoint_begin_turn,
@@ -909,6 +979,8 @@ pub fn run() {
             set_trackpad_zoom_enabled,
             #[cfg(target_os = "macos")]
             menu::keybindings_set_overrides,
+            menu::teammates_popup_context_menu,
+            menu::crew_menu_set_labels,
             #[cfg(target_os = "macos")]
             menu::autosave_set_enabled,
             open_new_window,

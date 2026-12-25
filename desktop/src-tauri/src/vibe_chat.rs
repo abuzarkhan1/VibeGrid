@@ -32,6 +32,10 @@ pub struct MonoEntry {
     session_id: Option<String>,
     #[serde(default)]
     status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mascot: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -901,6 +905,37 @@ pub fn window_closed(app: &AppHandle, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mono_entry_round_trips_optional_crew_mascot_and_kind() {
+        let plain: MonoEntry = serde_json::from_value(json!({
+            "id": "mono-1",
+            "name": "Scout",
+            "color": "#aaf",
+            "sessionId": null,
+            "status": "idle"
+        }))
+        .unwrap();
+        assert!(plain.mascot.is_none());
+        assert!(plain.kind.is_none());
+        assert_eq!(serde_json::to_value(&plain).unwrap().get("mascot"), None);
+
+        let crew: MonoEntry = serde_json::from_value(json!({
+            "id": "5d4b8e1a-1111-4222-8333-444455556666",
+            "name": "Backend",
+            "color": "#1a80fa",
+            "sessionId": "s-back",
+            "status": "needs-you",
+            "kind": "specialist",
+            "mascot": { "shape": "circle", "color": "#1a80fa" }
+        }))
+        .unwrap();
+        assert_eq!(crew.status, "needs-you");
+        assert_eq!(crew.kind.as_deref(), Some("specialist"));
+        let encoded = serde_json::to_value(&crew).unwrap();
+        assert_eq!(encoded["mascot"]["shape"], json!("circle"));
+        assert_eq!(encoded["kind"], json!("specialist"));
+    }
 
     #[test]
     fn menu_bar_mark_is_sixteen_points_inside_the_standard_eighteen_point_image() {

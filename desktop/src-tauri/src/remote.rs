@@ -207,7 +207,10 @@ fn rpc(
         .timeout_connect(std::time::Duration::from_secs(5))
         .timeout(std::time::Duration::from_secs(30))
         .build();
-    let payload = json!({ "version": 1, "environmentId": environment_id, "method": method, "params": params });
+    let mut payload = json!({ "version": 1, "environmentId": environment_id, "method": method, "params": params });
+    if vibegrid_app::remote::retry::policy_for(method, &params).needs_request_id() {
+        payload["requestId"] = json!(vibegrid_app::remote::retry::request_id());
+    }
     let response = agent
         .post(&format!("{endpoint}/rpc"))
         .set("Authorization", &format!("Bearer {token}"))
@@ -579,6 +582,23 @@ fn supported_remote_method(method: &str) -> bool {
             | "git.index"
             | "git.fileDiff"
             | "git.action"
+            | "teammates.card_action"
+            | "teammates.create"
+            | "teammates.create_many"
+            | "teammates.ensure_main"
+            | "teammates.mark_read"
+            | "teammates.react"
+            | "teammates.remove"
+            | "teammates.rule_add"
+            | "teammates.rule_remove"
+            | "teammates.session_ensure"
+            | "teammates.set_status"
+            | "teammates.snapshot"
+            | "teammates.stop_all"
+            | "teammates.update"
+            | "teammates.update_settings"
+            | "teammates.watch_delete"
+            | "teammates.watch_save"
     )
 }
 

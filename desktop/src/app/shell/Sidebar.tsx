@@ -197,7 +197,7 @@ import { useThreadPullRequests } from "../../features/sessions/model/pullRequest
 import { ThreadPullRequestsMenu } from "../../features/sessions/ui/ThreadPullRequestsMenu";
 import { SessionCardPreview } from "../../features/sessions/ui/SessionCardPreview";
 import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview";
-import { ProjectRail } from "./ProjectRail";
+import { ProjectRail, type CrewRailProps } from "./ProjectRail";
 import { InboxNotificationMenu } from "../../features/inbox/ui/InboxNotificationMenu";
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
 import { DevModeSlot, IconButton, TabVisitNav } from "./TitleBar";
@@ -453,6 +453,7 @@ type Props = {
   onDismissUpdate?: () => void;
   monos?: MonoRailProps;
   monoViewActive?: boolean;
+  crew?: CrewRailProps | undefined;
 };
 
 function SidebarComponent({
@@ -583,6 +584,7 @@ function SidebarComponent({
   onDismissUpdate,
   monos,
   monoViewActive = false,
+  crew,
 }: Props) {
   const trafficLightsVisible = useTrafficLightsVisible();
   const remoteProject = isRemoteProjectPath(cwd);
@@ -2970,6 +2972,7 @@ function SidebarComponent({
           onOpenWhatsNew={onOpenWhatsNew}
           onDismissUpdate={onDismissUpdate}
           monos={railMonos}
+          crew={crew}
           projectSessions={railProjectSessions}
           loadedProjects={loadedProjects}
           historyErrors={historyErrors}

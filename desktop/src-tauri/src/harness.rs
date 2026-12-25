@@ -1092,11 +1092,6 @@ pub fn harness_spawn(
     keep_responsive: Option<bool>,
     claude_artifacts: Option<bool>,
 ) -> Result<u32, String> {
-    if !crate::crash_report::policy_allows(&app, "orchestration", binary_provider.as_deref()) {
-        return Err(
-            "This provider is temporarily disabled by the operator's remote policy.".into(),
-        );
-    }
     let workdir = expand_home(&cwd);
     if !workdir.is_dir() {
         let error = format!("Working directory does not exist: {}", workdir.display());
@@ -1873,11 +1868,6 @@ pub async fn harness_exec(
     binary_path: Option<String>,
     account: Option<HarnessAccount>,
 ) -> Result<String, String> {
-    if !crate::crash_report::policy_allows(&app, "orchestration", binary_provider.as_deref()) {
-        return Err(
-            "This provider is temporarily disabled by the operator's remote policy.".into(),
-        );
-    }
     if !exec_args_allowed(binary_provider.as_deref(), &args) {
         return Err("harness_exec: unsupported arguments".into());
     }

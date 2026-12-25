@@ -1346,6 +1346,7 @@ export function mapApprovalRequest(
         kind: "execute",
         callId,
         preview: presentation.preview,
+        command: command.trim(),
       },
     };
   }

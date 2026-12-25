@@ -1233,6 +1233,9 @@ async function handleControlRequest(
     kind: toolKindFromName(toolName),
     callId: control.toolUseId,
     preview: previewFromTool(toolName, input),
+    ...(toolName === "Bash" && typeof input.command === "string" && input.command.trim()
+      ? { command: input.command.trim() }
+      : {}),
   });
   const decision = await pending;
   live.onEvent({ type: "approval.resolved", requestId: uiId, decision });

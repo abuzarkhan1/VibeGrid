@@ -1197,6 +1197,23 @@ fn supported_remote_method(method: &str) -> bool {
             | "git.index"
             | "git.fileDiff"
             | "git.action"
+            | "teammates.card_action"
+            | "teammates.create"
+            | "teammates.create_many"
+            | "teammates.ensure_main"
+            | "teammates.mark_read"
+            | "teammates.react"
+            | "teammates.remove"
+            | "teammates.rule_add"
+            | "teammates.rule_remove"
+            | "teammates.session_ensure"
+            | "teammates.set_status"
+            | "teammates.snapshot"
+            | "teammates.stop_all"
+            | "teammates.update"
+            | "teammates.update_settings"
+            | "teammates.watch_delete"
+            | "teammates.watch_save"
     )
 }
 
@@ -2138,6 +2155,27 @@ mod tests {
             assert!(supported_remote_method(method), "{method}");
         }
         assert!(!supported_remote_method("git.arbitrary"));
+        for method in [
+            "teammates.card_action",
+            "teammates.create",
+            "teammates.create_many",
+            "teammates.ensure_main",
+            "teammates.mark_read",
+            "teammates.react",
+            "teammates.remove",
+            "teammates.rule_add",
+            "teammates.rule_remove",
+            "teammates.session_ensure",
+            "teammates.set_status",
+            "teammates.snapshot",
+            "teammates.stop_all",
+            "teammates.update",
+            "teammates.update_settings",
+            "teammates.watch_delete",
+            "teammates.watch_save",
+        ] {
+            assert!(supported_remote_method(method), "{method}");
+        }
         for method in [
             "projects.list",
             "projects.browse",

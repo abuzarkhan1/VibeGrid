@@ -1,5 +1,8 @@
 use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::Emitter;
+
+pub(crate) const TELEMETRY_ACTION_EVENT: &str = "telemetry:action";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,11 +14,17 @@ pub struct ActionEvent {
     app_version: String,
     pub feature: String,
     pub action: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub kind_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
 }
 
@@ -75,33 +84,19 @@ pub(crate) fn complete_action(
     provider: Option<&str>,
     run_id: Option<&str>,
 ) {
+    if !crate::telemetry::consent::analytics_consent_enabled(app) {
+        return;
+    }
     let mut event = new_event(feature, action, app);
-    event.outcome = Some(outcome.into());
+    if !outcome.is_empty() && !action.ends_with("_started") {
+        event.outcome = Some(outcome.to_owned());
+    }
     event.duration_ms = duration_ms;
     event.schedule_type = schedule_type.map(str::to_owned);
     event.kind_label = kind_label.map(str::to_owned);
     event.provider = provider.map(str::to_owned);
     event.run_id = run_id.map(str::to_owned);
-    let installation = identity(app);
-    tauri::async_runtime::spawn(async move {
-        if let Some(installation) = installation {
-            let body = serde_json::json!({
-                "installationId": installation.installation_id,
-                "installationKey": installation.installation_key,
-                "schemaVersion": 1,
-                "events": [event],
-            });
-            let _ = crate::telemetry::deliver_json(
-                serde_json::to_string(&body).unwrap_or_default(),
-                false,
-            )
-            .await;
-        }
-    });
-}
-
-fn identity(app: &tauri::AppHandle) -> Option<vibegrid_app::feedback::InstallationIdentity> {
-    crate::telemetry::consent::analytics_identity(app.clone())
+    let _ = app.emit(TELEMETRY_ACTION_EVENT, event);
 }
 
 #[tauri::command]
@@ -116,8 +111,8 @@ pub async fn consent_record(
     ) {
         return Err("Invalid consent kind".into());
     }
-    if installation.installation_id.is_empty() || installation.installation_key.is_empty() {
-        return Err("Consent requires an analytics identity".into());
+    if !crate::telemetry::consent::is_valid_identity(&installation) {
+        return Err("Consent requires a valid installation identity".into());
     }
     let body = serde_json::json!({
         "installationId": installation.installation_id,
@@ -127,58 +122,33 @@ pub async fn consent_record(
         "source": "settings",
     });
     let endpoint = crate::telemetry::endpoint().ok_or("Analytics is unavailable in this build")?;
-    let url = format!("{endpoint}/consent");
+    let url = crate::telemetry::collector_url(endpoint, "/api/consent")?;
     let payload =
         serde_json::to_string(&body).map_err(|_| "Consent could not be recorded".to_string())?;
-    let agent = ureq::AgentBuilder::new()
-        .redirects(0)
-        .timeout(std::time::Duration::from_secs(8))
-        .build();
     tauri::async_runtime::spawn_blocking(move || {
+        let agent = ureq::AgentBuilder::new()
+            .redirects(0)
+            .timeout(std::time::Duration::from_secs(8))
+            .build();
         agent
             .post(&url)
             .set("Content-Type", "application/json")
             .send_string(&payload)
             .map(|_| ())
-            .map_err(|_| "Consent could not be recorded".to_string())
+            .map_err(|error| match error {
+                ureq::Error::Status(code, _) => {
+                    format!("Consent could not be recorded ({code})")
+                }
+                ureq::Error::Transport(_) => "Consent could not be recorded".to_string(),
+            })
     })
     .await
     .map_err(|_| "Consent could not be recorded".to_string())?
 }
 
-#[tauri::command]
-pub async fn heartbeat_send(
-    app: tauri::AppHandle,
-    installation: vibegrid_app::feedback::InstallationIdentity,
-    active_turns: u32,
-    queued_turns: u32,
-    provider: Option<String>,
-) -> Result<(), String> {
-    let body = serde_json::json!({
-        "installationId": installation.installation_id,
-        "installationKey": installation.installation_key,
-        "schemaVersion": 1,
-        "events": [{
-            "eventId": uuid::Uuid::new_v4().to_string(),
-            "eventName": "heartbeat",
-            "occurredAt": timestamp(),
-            "platform": platform(),
-            "appVersion": app.package_info().version.to_string(),
-            "provider": provider,
-            "activeTurns": active_turns,
-            "queuedTurns": queued_turns,
-        }],
-    });
-    crate::telemetry::deliver_json(
-        serde_json::to_string(&body).map_err(|_| "Heartbeat delivery failed")?,
-        false,
-    )
-    .await
-}
-
 #[cfg(test)]
 mod tests {
-    use super::timestamp;
+    use super::{timestamp, ActionEvent};
 
     #[test]
     fn timestamps_are_rfc3339() {
@@ -188,5 +158,41 @@ mod tests {
                 .is_ok(),
             "{stamp}"
         );
+    }
+
+    #[test]
+    fn action_event_omits_none_fields_instead_of_serializing_null() {
+        let event = ActionEvent {
+            event_id: uuid::Uuid::new_v4().to_string(),
+            event_name: "feature_action".into(),
+            occurred_at: timestamp(),
+            platform: "macos".into(),
+            app_version: "0.18.0".into(),
+            feature: "debugger".into(),
+            action: "debug_session_started".into(),
+            outcome: None,
+            duration_ms: None,
+            run_id: None,
+            schedule_type: None,
+            kind_label: None,
+            provider: None,
+        };
+        let value = serde_json::to_value(&event).unwrap();
+        let obj = value.as_object().unwrap();
+        for optional in [
+            "outcome",
+            "durationMs",
+            "runId",
+            "scheduleType",
+            "kindLabel",
+            "provider",
+        ] {
+            assert!(
+                !obj.contains_key(optional),
+                "{optional} must be omitted, not null"
+            );
+        }
+        assert_eq!(value["eventName"], "feature_action");
+        assert_eq!(value["feature"], "debugger");
     }
 }

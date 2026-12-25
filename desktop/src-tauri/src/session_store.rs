@@ -1310,6 +1310,14 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     crate::usage::ensure_schema(conn)?;
     ensure_orchestration_history(conn)?;
     crate::vibe_transcript::ensure_tables(conn)?;
+    if current < 26 || !migration_recorded(26)? {
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (26, ?1)
+             ON CONFLICT(version) DO NOTHING",
+            params![now_millis()],
+        )?;
+    }
+    crate::teammates::ensure_tables(conn)?;
     #[cfg(canvas_feature)]
     crate::canvas_store::ensure_canvas_tables(conn)?;
     Ok(())

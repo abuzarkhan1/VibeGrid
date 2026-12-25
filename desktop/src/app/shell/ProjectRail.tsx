@@ -1,4 +1,6 @@
 import { SettingsQuickMenu } from "./SettingsQuickMenu";
+import { TeammatesRail } from "../../features/teammates/ui/TeammatesRail";
+import type { Session } from "../../features/sessions/model/session";
 import {
   AlertCircle,
   Archive,
@@ -149,6 +151,15 @@ const EMPTY_SESSIONS: readonly SessionSummary[] = [];
 const EMPTY_REMINDERS: readonly SessionReminder[] = [];
 const EMPTY_NEEDS_YOU: readonly NeedsYouItem[] = [];
 
+export type CrewRailProps = {
+  mode: "Chat" | "Crew";
+  onModeChange: (mode: "Chat" | "Crew") => void;
+  activeTeammateId?: string | null;
+  sessions?: readonly Session[];
+  onStopSession?: (sessionId: string) => void;
+  onOpenSettingsSection?: (section: SettingsSectionId) => void;
+};
+
 type Props = {
   visible?: boolean;
   closing?: boolean;
@@ -224,6 +235,7 @@ type Props = {
   onOpenWhatsNew?: (version: string) => void;
   onDismissUpdate?: () => void;
   monos?: MonoRailProps;
+  crew?: CrewRailProps | undefined;
   projectSessions?: readonly SessionSummary[];
   loadedProjects?: ReadonlySet<string>;
   historyErrors?: ReadonlySet<string>;
@@ -308,6 +320,7 @@ export function ProjectRail({
   onOpenWhatsNew,
   onDismissUpdate,
   monos,
+  crew,
   projectSessions = EMPTY_SESSIONS,
   loadedProjects,
   historyErrors,
@@ -715,7 +728,12 @@ export function ProjectRail({
     onReorderProjects,
     "y",
   );
-  const [mode, setMode] = useState<"Chat" | "Bot">("Chat");
+  const [localMode, setLocalMode] = useState<"Chat" | "Crew">("Chat");
+  const mode: "Chat" | "Crew" = crew?.mode ?? localMode;
+  const setMode = (next: "Chat" | "Crew") => {
+    if (crew) crew.onModeChange(next);
+    else setLocalMode(next);
+  };
   const [showMoreNavigation, setShowMoreNavigation] = useState(false);
   const generalIds = useMemo(() => new Set(generalSessions.map(s => s.id)), [generalSessions]);
   const [recentView, setRecentView] = useState(false);
@@ -1096,7 +1114,7 @@ export function ProjectRail({
                 data-mode={mode}
                 className="rail-switcher mx-2 my-2 flex shrink-0 rounded-full bg-content/5"
               >
-                {(["Chat", "Bot"] as const).map((name) => {
+                {(["Chat", "Crew"] as const).map((name) => {
                   const Icon = name === "Chat" ? MessageSquare : Bot;
                   return (
                     <button
@@ -1112,15 +1130,14 @@ export function ProjectRail({
                   );
                 })}
               </div>
-              {mode === "Bot" ? (
-                <section
-                  aria-label="Bot teammates"
-                  className="rail-view min-h-0 flex-1 overflow-y-auto px-4 py-5 text-center"
-                >
-                  <Bot aria-hidden className="mx-auto mb-2 size-6 text-content-muted" />
-                  <h2 className="text-ui font-medium">Bot teammates</h2>
-                  <p className="mt-1 text-xs text-content-muted">Coming soon</p>
-                </section>
+              {mode === "Crew" ? (
+                <TeammatesRail
+                  activeTeammateId={crew?.activeTeammateId ?? null}
+                  recents={recents}
+                  sessions={crew?.sessions ?? []}
+                  onOpenSettingsSection={crew?.onOpenSettingsSection ?? onSelectSettingsSection}
+                  onStopSession={crew?.onStopSession}
+                />
               ) : null}
               <div hidden={mode !== "Chat"} className="rail-view flex min-h-0 flex-1 flex-col">
                 {onNewGeneralSession ? (

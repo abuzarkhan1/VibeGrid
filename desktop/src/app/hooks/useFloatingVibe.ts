@@ -8,18 +8,49 @@ import {
   loadMonoMenuBarIcon,
   subscribeMonoMenuBarIcon,
 } from "../../features/settings/model/settings";
+import { useTeammatesState } from "../../features/teammates/model/teammatesStore";
+import type { TeammatesStoreState } from "../../features/teammates/model/teammatesStore";
+import type { TeammateProfile } from "../../features/teammates/model/types";
 import {
   deliverFloatingVibeRequest,
+  floatingCrewRoster,
   floatingVibeRoster,
   floatingVibeSession,
   FLOATING_VIBE_REQUEST,
+  type FloatingVibeEntry,
   type FloatingVibeHost,
   type FloatingVibeRequest,
 } from "../../features/vibes/model/floatingVibe";
 
 type Host = Omit<FloatingVibeHost, "create"> & {
   create(): string;
+  openCrew?(profile: TeammateProfile): Promise<Session | undefined>;
+  revealCrew?(profile: TeammateProfile): Promise<void>;
 };
+
+export function combinedFloatingRoster(
+  enabled: boolean,
+  sessions: Session[],
+  teammates: Pick<TeammatesStoreState, "profiles" | "tasks" | "delegations" | "settings">,
+): FloatingVibeEntry[] {
+  const crewIds = new Set(teammates.profiles.map((p) => p.id));
+  const crewSessionIds = new Set(
+    teammates.profiles.map((p) => p.sessionId).filter(Boolean),
+  );
+  const vibes = floatingVibeRoster(enabled, sessions).filter(
+    (entry) =>
+      !crewIds.has(entry.id) &&
+      (!entry.sessionId || !crewSessionIds.has(entry.sessionId)),
+  );
+  if (!teammates.settings.floatingTrayEnabled) return vibes;
+  return [
+    ...vibes,
+    ...floatingCrewRoster(true, teammates.profiles, {
+      tasks: teammates.tasks,
+      delegations: teammates.delegations,
+    }),
+  ];
+}
 
 export function useFloatingMono(
   sessions: Session[],
@@ -27,8 +58,9 @@ export function useFloatingMono(
   enabled: boolean,
   host: Host,
 ) {
-  const current = useRef({ sessions, enabled, host });
-  current.current = { sessions, enabled, host };
+  const teammates = useTeammatesState();
+  const current = useRef({ sessions, enabled, host, teammates });
+  current.current = { sessions, enabled, host, teammates };
   const active = useRef(new Set<string>());
   const syncing = useRef(Promise.resolve());
   const refresh = useRef<() => void>(() => {});
@@ -41,8 +73,12 @@ export function useFloatingMono(
     let again = false;
     let unlisten: (() => void) | undefined;
     const lastSessions = new Map<string, Session>();
+    const crewProfile = (monoId: string) =>
+      current.current.teammates.profiles.find((profile) => profile.id === monoId);
+    const entrySessionId = (monoId: string) =>
+      findVibe(monoId)?.sessionId ?? crewProfile(monoId)?.sessionId ?? undefined;
     const publishSession = (monoId: string, fallback?: Session) => {
-      const sessionId = findVibe(monoId)?.sessionId;
+      const sessionId = entrySessionId(monoId);
       const session =
         current.current.sessions.find((s) => s.id === sessionId) ?? fallback;
       if (!session) return;
@@ -55,13 +91,18 @@ export function useFloatingMono(
     publish.current = () => {
       for (const monoId of active.current) {
         const mono = findVibe(monoId);
-        if (!mono || !current.current.enabled) {
+        const crew = crewProfile(monoId);
+        const keep =
+          (Boolean(mono) && current.current.enabled) ||
+          (Boolean(crew) && current.current.teammates.settings.floatingTrayEnabled);
+        if (!keep) {
           active.current.delete(monoId);
           lastSessions.delete(monoId);
           continue;
         }
+        const sessionId = mono?.sessionId ?? crew?.sessionId;
         const session = current.current.sessions.find(
-          (s) => s.id === mono.sessionId,
+          (s) => s.id === sessionId,
         );
         if (session && session !== lastSessions.get(monoId)) {
           publishSession(monoId);
@@ -81,9 +122,23 @@ export function useFloatingMono(
             if (disposed) break;
             let error: string | null = null;
             try {
+              const cur = current.current;
               const session = await deliverFloatingVibeRequest(
                 request,
-                { ...current.current.host, create },
+                {
+                  ...cur.host,
+                  create,
+                  open: (monoId) => {
+                    const crew = crewProfile(monoId);
+                    if (crew && cur.host.openCrew) return cur.host.openCrew(crew);
+                    return cur.host.open(monoId);
+                  },
+                  reveal: (monoId) => {
+                    const crew = crewProfile(monoId);
+                    if (crew && cur.host.revealCrew) return cur.host.revealCrew(crew);
+                    return cur.host.reveal(monoId);
+                  },
+                },
                 () =>
                   disposed
                     ? Promise.resolve(false)
@@ -104,12 +159,10 @@ export function useFloatingMono(
       }
     };
     const roster = () => {
-      const monos = floatingVibeRoster(
-        current.current.enabled,
-        current.current.sessions,
-      );
+      const cur = current.current;
+      const monos = combinedFloatingRoster(cur.enabled, cur.sessions, cur.teammates);
       const hosted = monos.flatMap((mono) => {
-        const session = current.current.sessions.find(
+        const session = cur.sessions.find(
           (s) => s.id === mono.sessionId,
         );
         return session ? [{ monoId: mono.id, busy: !!session.busy }] : [];
@@ -155,29 +208,30 @@ export function useFloatingMono(
     };
   }, []);
 
-  const roster = floatingVibeRoster(enabled, sessions);
+  const roster = combinedFloatingRoster(enabled, sessions, teammates);
   const hostedKey = roster
     .map((m) => {
       const session = sessions.find((s) => s.id === m.sessionId);
-      return `${m.sessionId}:${!!session?.busy}:${m.status}`;
+      return `${m.sessionId}:${!!session?.busy}:${m.status}:${m.color}:${m.name}`;
     })
     .join("|");
   useEffect(() => {
     refresh.current();
-  }, [rosterKey, enabled, hostedKey]);
+  }, [rosterKey, enabled, hostedKey, teammates.settings.floatingTrayEnabled]);
 
   const menuBarIcon = useSyncExternalStore(
     subscribeMonoMenuBarIcon,
     loadMonoMenuBarIcon,
   );
+  const floatingTrayEnabled = teammates.settings.floatingTrayEnabled;
   useEffect(() => {
     if (!IS_MAC || !isTauri()) return;
-    void invoke("vibe_menu_bar_set_visible", { visible: menuBarIcon }).catch(
-      console.error,
-    );
-  }, [menuBarIcon]);
+    void invoke("vibe_menu_bar_set_visible", {
+      visible: menuBarIcon && floatingTrayEnabled,
+    }).catch(console.error);
+  }, [menuBarIcon, floatingTrayEnabled]);
 
   useEffect(() => {
     publish.current();
-  }, [sessions]);
+  }, [sessions, teammates.profiles, teammates.settings.floatingTrayEnabled]);
 }

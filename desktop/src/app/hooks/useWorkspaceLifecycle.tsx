@@ -6,6 +6,10 @@ import { readVibeConversation } from "../../features/vibes/model/vibeConversatio
 import { dismissQueuedVibeSessionCompletion, vibeSessionCompletionResult } from "../../features/vibes/model/vibeSessionCompletion";
 import { updateSessionState } from "../model/sessionState";
 import { handleAgentApp, canAccessAgentAppProject, type AppSessionListing } from "../../features/agent-app/model/agentApp";
+import {
+  createCrewAgentBridge,
+  type CrewTurnHostBridge,
+} from "../../features/teammates/model/crewAgentBridge";
 import { submitWithSettlement } from "../model/managedSubmission";
 import type { SubmissionAcceptance } from "../model/submissionAcceptance";
 import { invoke } from "@tauri-apps/api/core";
@@ -200,6 +204,7 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     loadAutoCompactEnabled,
   );
   const autoCompactAttempted = useRef(new Set<string>());
+  const crewTurnBridgeRef = useRef<CrewTurnHostBridge | null>(null);
   const autoCompactKey = autoCompactionKey({
     enabled: autoCompactEnabled,
     sessions,
@@ -1753,6 +1758,10 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
             readAgentFile: (monoId, path) => readAgentFile(monoId, path),
             writeAgentFile: (monoId, path, text, hash) =>
               writeAgentFile(monoId, path, text, hash),
+            crewTurn: (crewTurnBridgeRef.current ??= createCrewAgentBridge({
+              getSession: (sessionId) =>
+                sessionsRef.current.find((s) => s.id === sessionId),
+            })),
           },
         );
         appReceipts.current.set(key, { signature, promise });

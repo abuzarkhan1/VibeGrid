@@ -207,7 +207,35 @@ pub(crate) const ACTIONS: [&str; 12] = [
     "list", "delegate", "get", "steer", "message", "retry", "cancel", "wait", "review", "finish",
     "respond", "answer",
 ];
-const APP_ACTIONS: [&str; 42] = [
+pub(crate) const TEAMMATE_APP_ACTIONS: [&str; 8] = [
+    "teammates.list",
+    "teammates.workspace",
+    "teammates.delegate",
+    "teammates.delegations",
+    "teammates.request_pr",
+    "teammates.propose",
+    "teammates.suggest",
+    "teammates.add_project",
+];
+
+pub(crate) fn is_teammate_app_action(action: &str) -> bool {
+    TEAMMATE_APP_ACTIONS.contains(&action)
+}
+
+pub(crate) fn is_teammate_scoped_action_allowed(action: &str) -> bool {
+    is_teammate_app_action(action)
+        || matches!(
+            action,
+            "memory.read"
+                | "memory.search"
+                | "memory.add"
+                | "sessions.list"
+                | "sessions.read"
+                | "sessions.send"
+        )
+}
+
+const APP_ACTIONS: [&str; 50] = [
     "models.list",
     "sessions.list",
     "sessions.read",
@@ -250,6 +278,14 @@ const APP_ACTIONS: [&str; 42] = [
     "habits.run",
     "habits.remove",
     "chat.card",
+    "teammates.list",
+    "teammates.workspace",
+    "teammates.delegate",
+    "teammates.delegations",
+    "teammates.request_pr",
+    "teammates.propose",
+    "teammates.suggest",
+    "teammates.add_project",
 ];
 const APP_USAGE: &str = r#"VibeGrid app access — use in a thread enabled by /operator.
 
@@ -432,6 +468,29 @@ Actions:
                    "schedule":{"kind":"daily","time":"09:00"}}
                   choices accepts 1–4 options. A habit card is a suggestion;
                   the user must start it before it is scheduled.
+  Crew teammate actions are accepted only during an active teammate chat turn.
+  A teammate-scoped credential may also use memory.read, memory.search,
+  memory.add, sessions.list, sessions.read and sessions.send; broader app
+  actions require the user's /operator command in that thread.
+  teammates.list {}  Crew roster (id, name, role, scope, status, autonomy).
+  teammates.workspace {"projectId":"/abs/project/path"}  Checkout root, branch,
+                  dirty state, upstream, remote and active worker count.
+  teammates.delegate {"brief":"...","mateId":"optional","projectId":"/abs/path"}
+                  Delegate work to a teammate, routing by scope when mateId
+                  is omitted. Requires a human-rooted turn; <=4 per turn and
+                  depth <=3 are enforced by the store.
+  teammates.delegations {}  Sent and received delegation states for your Crew
+                  session.
+  teammates.request_pr {"taskId":"...","workerSessionId":"..."}
+                  Return the task's linked pull request, or post a ship-pr
+                  consent card. Never pushes autonomously.
+  teammates.propose {"name":"...","role":"...","instructions":"..."}
+                  Post a mate-proposal card (Create / Not now). A teammate is
+                  created only if the user clicks Create.
+  teammates.suggest {"projectId":"/abs/path"}  Deterministic folder scan that
+                  posts a mate-suggestions card for the user to review.
+  teammates.add_project {"path":"/abs/folder"}  Add a folder as a project, or
+                  post a git-init consent card if it is not a git repository.
 
 The output is one JSON line: {"ok":true,"result":...} or {"ok":false,"error":"..."}.
 Exit codes: 0 success, 2 usage/validation, 3 timeout, 4 auth/permission,
@@ -1697,7 +1756,7 @@ mod tests {
 
     #[test]
     fn every_app_action_is_documented_and_rejected_by_control_mode() {
-        assert_eq!(APP_ACTIONS.len(), 42);
+        assert_eq!(APP_ACTIONS.len(), 50);
         let help = app_help();
         for action in APP_ACTIONS {
             assert!(help.contains(action), "app help omits {action}");
@@ -1708,6 +1767,47 @@ mod tests {
             assert!(
                 parse_args_for(&args(&[action]), false).is_err(),
                 "control mode accepted app action {action}"
+            );
+        }
+    }
+
+    #[test]
+    fn teammate_app_actions_parse_in_app_mode_and_scoped_allowlist_is_exact() {
+        assert_eq!(TEAMMATE_APP_ACTIONS.len(), 8);
+        for action in TEAMMATE_APP_ACTIONS {
+            assert!(is_teammate_app_action(action));
+            assert!(is_teammate_scoped_action_allowed(action));
+            assert!(matches!(
+                parse_args_for(&args(&[action, "--json", "{}"]), true),
+                Ok(Parsed::Call(call)) if call.action == action
+            ));
+            assert!(parse_args_for(&args(&[action, "--json", "{}"]), false).is_err());
+        }
+        for allowed in [
+            "memory.read",
+            "memory.search",
+            "memory.add",
+            "sessions.list",
+            "sessions.read",
+            "sessions.send",
+        ] {
+            assert!(is_teammate_scoped_action_allowed(allowed));
+            assert!(!is_teammate_app_action(allowed));
+        }
+        for denied in [
+            "memory.replace",
+            "memory.remove",
+            "sessions.start",
+            "sessions.stop",
+            "sessions.delete",
+            "habits.add",
+            "soul.update",
+            "chat.card",
+            "todos.create",
+        ] {
+            assert!(
+                !is_teammate_scoped_action_allowed(denied),
+                "{denied} must not be in teammate-scoped allowlist"
             );
         }
     }

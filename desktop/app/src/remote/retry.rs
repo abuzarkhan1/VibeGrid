@@ -41,6 +41,7 @@ const IDEMPOTENT: &[&str] = &[
     "files.index",
     "files.search",
     "files.searchContent",
+    "teammates.snapshot",
 ];
 
 const DEDUPED: &[&str] = &[
@@ -61,6 +62,22 @@ const DEDUPED: &[&str] = &[
     "files.create",
     "files.write",
     "tasks.stop",
+    "teammates.ensure_main",
+    "teammates.create",
+    "teammates.create_many",
+    "teammates.update",
+    "teammates.update_settings",
+    "teammates.set_status",
+    "teammates.remove",
+    "teammates.mark_read",
+    "teammates.stop_all",
+    "teammates.card_action",
+    "teammates.watch_save",
+    "teammates.watch_delete",
+    "teammates.rule_add",
+    "teammates.rule_remove",
+    "teammates.session_ensure",
+    "teammates.react",
 ];
 
 const WORKSPACE_IDEMPOTENT: &[&str] = &[

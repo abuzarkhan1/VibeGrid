@@ -32,6 +32,7 @@ import {
 } from "./deviceProof";
 import type { DeviceKeyRow, HostStore } from "./store";
 import { HandshakeLimiter } from "./pairing";
+import { HostTeammatesService } from "./teammates";
 import { RequestBudget } from "./budget";
 import { browseHostDirectories } from "./browse";
 import {
@@ -238,6 +239,7 @@ export function createHostServer(
   const handshake = new HandshakeLimiter();
   const proofGuard = new StoredProofGuard(engine.store);
   const budget = new RequestBudget();
+  const teammates = new HostTeammatesService(engine, providers);
   const capabilities = advertisedCapabilities();
   const models = async (projectId?: unknown) => {
     const cwd =
@@ -286,7 +288,7 @@ export function createHostServer(
     }
     return catalog;
   };
-  return createServer(
+  const server = createServer(
     { requestTimeout: 20_000, headersTimeout: 10_000, maxHeaderSize: 8192 },
     async (request, response) => {
       if (request.url === "/lifecycle" && lifecycle) {
@@ -857,6 +859,89 @@ export function createHostServer(
               )) ?? null;
             break;
           }
+          case "teammates.snapshot":
+            result = teammates.snapshot();
+            break;
+          case "teammates.ensure_main":
+            result = teammates.ensureMain();
+            break;
+          case "teammates.create":
+            result = teammates.create(params.input as never);
+            break;
+          case "teammates.create_many":
+            result = teammates.createMany(params.inputs as never);
+            break;
+          case "teammates.update":
+            result = teammates.update(
+              String(params.id ?? ""),
+              (params.patch ?? {}) as never,
+              params.expectedRevision === undefined
+                ? undefined
+                : Number(params.expectedRevision),
+            );
+            break;
+          case "teammates.update_settings":
+            result = teammates.updateSettings((params.patch ?? {}) as never);
+            break;
+          case "teammates.set_status":
+            teammates.setStatus(
+              String(params.id ?? ""),
+              String(params.status ?? "") as never,
+            );
+            result = null;
+            break;
+          case "teammates.remove":
+            teammates.remove(String(params.id ?? ""));
+            result = null;
+            break;
+          case "teammates.mark_read":
+            teammates.markRead(
+              String(params.teammateId ?? params.teammate_id ?? ""),
+              params.readAt === undefined ? undefined : Number(params.readAt),
+              params.markedUnread === true,
+            );
+            result = null;
+            break;
+          case "teammates.stop_all":
+            result = teammates.stopAll();
+            break;
+          case "teammates.card_action":
+            result = await teammates.cardAction(
+              String(params.cardId ?? ""),
+              String(params.optionId ?? ""),
+              (params.payload ?? null) as Record<string, unknown> | null,
+            );
+            break;
+          case "teammates.watch_save":
+            result = teammates.saveWatch((params.watch ?? params) as never);
+            break;
+          case "teammates.watch_delete":
+            teammates.deleteWatch(String(params.watchId ?? params.watch_id ?? ""));
+            result = null;
+            break;
+          case "teammates.rule_add":
+            result = teammates.addRule(params);
+            break;
+          case "teammates.rule_remove":
+            teammates.removeRule(
+              String(params.teammateId ?? ""),
+              String(params.command ?? ""),
+            );
+            result = null;
+            break;
+          case "teammates.session_ensure":
+            result = teammates.ensureSession(
+              String(params.id ?? params.teammateId ?? ""),
+            );
+            break;
+          case "teammates.react":
+            result = teammates.react(
+              String(params.sessionId ?? ""),
+              String(params.messageId ?? ""),
+              String(params.emoji ?? ""),
+              params.actor === "teammate" ? "teammate" : "user",
+            );
+            break;
           default:
             throw new Error("Unsupported host method");
         }
@@ -880,4 +965,6 @@ export function createHostServer(
       }
     },
   );
+  server.on("close", () => teammates.close());
+  return server;
 }

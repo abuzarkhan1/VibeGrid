@@ -16,12 +16,6 @@ import {
   hasAnalyticsIdentity,
   setAnalyticsEnabled,
 } from "../../../telemetry/telemetry";
-import {
-  loadRemotePolicy,
-  refreshRemotePolicy,
-  remotePolicySummary,
-  type RemotePolicy,
-} from "../../model/remotePolicy";
 import { SecondaryButton } from "../../../../shared/ui/SecondaryButton";
 import { Segmented } from "../../../../shared/ui/Segmented";
 import { AppSnapSettings } from "../AppSnapSettings";
@@ -95,18 +89,19 @@ export function GeneralPage({
     void analyticsAvailable()
       .then(setAnalyticsReady)
       .catch(() => setAnalyticsReady(false));
+    const sync = () => {
+      setAnalyticsOn(analyticsEnabled());
+      setCostSharing(costSharingEnabled());
+      setAnalyticsIdentity(hasAnalyticsIdentity());
+    };
+    window.addEventListener("vibegrid:analytics-change", sync);
+    return () =>
+      window.removeEventListener("vibegrid:analytics-change", sync);
   }, []);
   const [crashSharing, setCrashSharing] = useState(false);
   const [crashError, setCrashError] = useState<string | null>(null);
   useEffect(() => {
     void crashReportingEnabled().then(setCrashSharing);
-  }, []);
-  const [policy, setPolicy] = useState<RemotePolicy | null>(null);
-  const [policyBusy, setPolicyBusy] = useState(true);
-  useEffect(() => {
-    void loadRemotePolicy()
-      .then(setPolicy)
-      .finally(() => setPolicyBusy(false));
   }, []);
   const [soundsEnabled, setSoundsEnabled] = useState(loadSoundsEnabled);
   const [notificationsEnabled, setNotificationsEnabled] = useState(
@@ -402,7 +397,7 @@ export function GeneralPage({
           label="Crash reports"
           description={
             crashError ??
-            "Share a normalized crash stack after a native crash. Claims, panic messages, prompts and file paths are never read. Off until you turn it on, and independent of analytics."
+            "If the app panics (a Rust crash), send a normalized backtrace on the next launch. Panic messages, prompts, code and user file paths are stripped. Off until you turn it on, independent of analytics, and never sent after you turn it off."
           }
         >
           <Toggle
@@ -419,23 +414,6 @@ export function GeneralPage({
                 );
             }}
           />
-        </Row>
-        <Row
-          id="operator-policy"
-          label="Operator controls"
-          description={`${remotePolicySummary(policy)} Signed and time-bounded; it can only pause features this build already has.`}
-        >
-          <SecondaryButton
-            disabled={policyBusy}
-            onClick={() => {
-              setPolicyBusy(true);
-              void refreshRemotePolicy()
-                .then(setPolicy)
-                .finally(() => setPolicyBusy(false));
-            }}
-          >
-            {policyBusy ? "Checking…" : "Refresh"}
-          </SecondaryButton>
         </Row>
         {analyticsIdentity && (
           <Row

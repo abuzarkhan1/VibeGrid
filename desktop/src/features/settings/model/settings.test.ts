@@ -598,6 +598,7 @@ describe("settings navigation", () => {
       "usage",
       "mcp",
       "skills",
+      "crew",
       "inbox",
       "archive",
       "worktrees",

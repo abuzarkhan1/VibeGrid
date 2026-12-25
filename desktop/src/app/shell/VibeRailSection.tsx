@@ -34,6 +34,8 @@ import {
   type VibeState,
 } from "../../features/vibes/model/vibe";
 
+import { useTeammatesState } from "../../features/teammates/model/teammatesStore";
+
 export type MonoRailProps = {
   activeId?: string;
   states: ReadonlyMap<string, VibeState>;
@@ -65,9 +67,17 @@ export function MonoRailSection({
   project?: string;
 }) {
   const snapshot = useSyncExternalStore(subscribeVibes, vibesSnapshot);
+  const teammateState = useTeammatesState();
+  const teammateIds = useMemo(
+    () => new Set(teammateState.profiles.map((p) => p.id)),
+    [teammateState.profiles],
+  );
   const monos = useMemo(
-    () => listVibes().filter((mono) => !project || vibeWorksOn(mono, project)),
-    [snapshot, project],
+    () =>
+      listVibes().filter(
+        (mono) => !teammateIds.has(mono.id) && (!project || vibeWorksOn(mono, project)),
+      ),
+    [snapshot, project, teammateIds],
   );
   const ids = monos.map((mono) => mono.id);
   const sortable = useAnimatedReorder(ids, reorderVibes, "y");

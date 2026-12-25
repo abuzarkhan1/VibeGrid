@@ -1,7 +1,8 @@
 use std::path::PathBuf;
-use tauri::Manager;
+use vibegrid_app::feedback::InstallationIdentity;
 
 const CONSENT_FILE: &str = "analytics-consent-v1";
+const IDENTITY_FILE: &str = "analytics-installation-v1.json";
 
 fn path(app: &tauri::AppHandle) -> Option<PathBuf> {
     tauri::Manager::path(app)
@@ -10,8 +11,15 @@ fn path(app: &tauri::AppHandle) -> Option<PathBuf> {
         .map(|dir| dir.join(CONSENT_FILE))
 }
 
+fn identity_path(app: &tauri::AppHandle) -> Option<PathBuf> {
+    tauri::Manager::path(app)
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join(IDENTITY_FILE))
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase", default)]
 struct ConsentState {
     enabled: bool,
     crash: bool,
@@ -36,20 +44,29 @@ fn save(app: &tauri::AppHandle, state: &ConsentState) -> Result<(), String> {
 
 #[tauri::command]
 pub fn analytics_enabled(app: tauri::AppHandle) -> bool {
-    state(&app).enabled
+    analytics_consent_enabled(&app)
+}
+
+pub(crate) fn analytics_consent_enabled(app: &tauri::AppHandle) -> bool {
+    state(app).enabled
+}
+
+fn record_remote_consent(app: &tauri::AppHandle, kind: &'static str, enabled: bool) {
+    if let Some(identity) = identity_raw(app) {
+        tauri::async_runtime::spawn(async move {
+            let _ = crate::observability::consent_record(identity, kind.to_owned(), enabled).await;
+        });
+    }
 }
 
 #[tauri::command]
 pub fn analytics_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     let mut state = state(&app);
+    let changed = state.enabled != enabled;
     state.enabled = enabled;
     save(&app, &state)?;
-    let identity = identity_raw(&app);
-    if let Some(identity) = identity {
-        tauri::async_runtime::spawn(async move {
-            let _ =
-                crate::observability::consent_record(identity, "analytics".into(), enabled).await;
-        });
+    if changed {
+        record_remote_consent(&app, "analytics", enabled);
     }
     Ok(())
 }
@@ -57,13 +74,11 @@ pub fn analytics_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(),
 #[tauri::command]
 pub fn crash_consent_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     let mut state = state(&app);
+    let changed = state.crash != enabled;
     state.crash = enabled;
     save(&app, &state)?;
-    let identity = identity_raw(&app);
-    if let Some(identity) = identity {
-        tauri::async_runtime::spawn(async move {
-            let _ = crate::observability::consent_record(identity, "crash".into(), enabled).await;
-        });
+    if changed {
+        record_remote_consent(&app, "crash", enabled);
     }
     Ok(())
 }
@@ -71,22 +86,17 @@ pub fn crash_consent_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result
 #[tauri::command]
 pub fn diagnostics_consent_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     let mut state = state(&app);
+    let changed = state.diagnostics != enabled;
     state.diagnostics = enabled;
     save(&app, &state)?;
-    let identity = identity_raw(&app);
-    if let Some(identity) = identity {
-        tauri::async_runtime::spawn(async move {
-            let _ =
-                crate::observability::consent_record(identity, "diagnostics".into(), enabled).await;
-        });
+    if changed {
+        record_remote_consent(&app, "diagnostics", enabled);
     }
     Ok(())
 }
 
 #[tauri::command]
-pub fn analytics_identity(
-    app: tauri::AppHandle,
-) -> Option<vibegrid_app::feedback::InstallationIdentity> {
+pub fn analytics_identity(app: tauri::AppHandle) -> Option<InstallationIdentity> {
     identity_raw(&app)
 }
 
@@ -94,30 +104,104 @@ pub(crate) fn crash_enabled(app: &tauri::AppHandle) -> bool {
     state(app).crash
 }
 
-fn identity_raw(app: &tauri::AppHandle) -> Option<vibegrid_app::feedback::InstallationIdentity> {
-    if !analytics_enabled(app.clone()) {
-        return None;
-    }
-    let path = app
-        .path()
-        .app_data_dir()
-        .ok()?
-        .join("analytics-installation-v1.json");
-    let stored = std::fs::read_to_string(&path)
+pub(crate) fn local_identity(app: &tauri::AppHandle) -> Option<InstallationIdentity> {
+    let path = identity_path(app)?;
+    std::fs::read_to_string(path)
         .ok()
-        .and_then(|raw| {
-            serde_json::from_str::<vibegrid_app::feedback::InstallationIdentity>(&raw).ok()
-        })
-        .filter(|identity| {
-            !identity.installation_id.is_empty() && !identity.installation_key.is_empty()
-        });
-    if let Some(identity) = stored {
-        return Some(identity);
-    }
-    let identity = vibegrid_app::feedback::InstallationIdentity {
+        .and_then(|raw| serde_json::from_str::<InstallationIdentity>(&raw).ok())
+        .filter(is_valid_identity)
+}
+
+pub(crate) fn is_valid_identity(identity: &InstallationIdentity) -> bool {
+    uuid::Uuid::parse_str(&identity.installation_id)
+        .map(|id| id.to_string() == identity.installation_id)
+        .unwrap_or(false)
+        && identity.installation_key.len() == 64
+        && identity
+            .installation_key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn generate_identity() -> InstallationIdentity {
+    InstallationIdentity {
         installation_id: uuid::Uuid::new_v4().to_string(),
-        installation_key: uuid::Uuid::new_v4().to_string() + &uuid::Uuid::new_v4().to_string(),
-    };
-    let _ = std::fs::write(path, serde_json::to_string(&identity).unwrap_or_default());
-    Some(identity)
+        installation_key: format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        ),
+    }
+}
+
+pub(crate) fn ensure_identity(
+    app: &tauri::AppHandle,
+    adopt: Option<InstallationIdentity>,
+) -> InstallationIdentity {
+    if let Some(existing) = local_identity(app) {
+        return existing;
+    }
+    let identity = adopt
+        .filter(is_valid_identity)
+        .unwrap_or_else(generate_identity);
+    if let Some(path) = identity_path(app) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, serde_json::to_string(&identity).unwrap_or_default());
+    }
+    identity
+}
+
+#[tauri::command]
+pub fn telemetry_sync_identity(
+    app: tauri::AppHandle,
+    legacy: Option<InstallationIdentity>,
+) -> InstallationIdentity {
+    ensure_identity(&app, legacy)
+}
+
+fn identity_raw(app: &tauri::AppHandle) -> Option<InstallationIdentity> {
+    Some(ensure_identity(app, None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{generate_identity, is_valid_identity};
+    use vibegrid_app::feedback::InstallationIdentity;
+
+    #[test]
+    fn generated_keys_are_64_lowercase_hex_with_canonical_uuid() {
+        for _ in 0..32 {
+            let identity = generate_identity();
+            assert!(is_valid_identity(&identity), "{identity:?}");
+            assert_eq!(identity.installation_key.len(), 64);
+            assert!(identity
+                .installation_key
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        }
+        assert_ne!(
+            generate_identity().installation_key,
+            generate_identity().installation_key
+        );
+    }
+
+    #[test]
+    fn legacy_dashed_key_and_non_canonical_ids_are_rejected() {
+        let dashed = InstallationIdentity {
+            installation_id: uuid::Uuid::new_v4().to_string(),
+            installation_key: format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4()),
+        };
+        assert_eq!(dashed.installation_key.len(), 72);
+        assert!(!is_valid_identity(&dashed));
+        assert!(!is_valid_identity(&InstallationIdentity {
+            installation_id: uuid::Uuid::new_v4().simple().to_string(),
+            installation_key: "a".repeat(64),
+        }));
+        assert!(is_valid_identity(&InstallationIdentity {
+            installation_id: uuid::Uuid::new_v4().to_string(),
+            installation_key: "0123456789abcdef".repeat(4),
+        }));
+    }
 }

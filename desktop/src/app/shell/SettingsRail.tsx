@@ -34,6 +34,7 @@ const SECTION_ICONS: Record<SettingsSectionId, IconComponent> = {
   usage: Gauge,
   mcp: Globe,
   skills: Sparkles,
+  crew: Bot,
   inbox: Inbox,
   worktrees: FolderTree,
   hooks: Code,

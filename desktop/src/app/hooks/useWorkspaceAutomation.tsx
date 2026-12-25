@@ -1,4 +1,3 @@
-import { trackFeatureAction } from "../../features/telemetry/telemetry";
 import { resumeVibeUsageLimit, switchVibeUsageLimitAccount } from "../../features/vibes/model/vibeUsageLimit";
 import { enqueueVibeSessionCompletion, VibeSessionCompletionBatches } from "../../features/vibes/model/vibeSessionCompletion";
 import { acceptQuickLaunch } from "../model/quickLaunchSession";
@@ -172,7 +171,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
         await updateAutomationRun(run.id, "running", {
           sessionId: session.id,
         });
-        trackFeatureAction("automations", "automation_attempt_started");
         releaseAfterSettle = true;
         await submitWithSettlement({
           submit: (onSettled) =>
@@ -194,7 +192,6 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
               sessionId: session.id,
               ...(outcome.error ? { error: outcome.error } : {}),
             })
-              .then(() => trackFeatureAction("automations", status === "succeeded" ? "automation_attempt_succeeded" : status === "cancelled" ? "automation_attempt_cancelled" : "automation_attempt_failed"))
               .catch(() => undefined)
               .finally(releaseReservation);
           },
@@ -202,7 +199,7 @@ export function useWorkspaceAutomation(input: WorkspacePropsInput & useWorkspace
       } catch (reason: unknown) {
         await updateAutomationRun(run.id, "failed", {
           error: reason instanceof Error ? reason.message : String(reason),
-        }).then(() => trackFeatureAction("automations", "automation_attempt_failed")).catch(() => undefined);
+        }).catch(() => undefined);
         throw reason;
       } finally {
         if (!releaseAfterSettle) releaseReservation();

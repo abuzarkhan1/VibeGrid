@@ -26,6 +26,12 @@ import { useSessionChangeTotals } from "../../features/sessions/ui/SessionReview
 import { newDefaultSession, sessionDisplayTitle, sessionWorkCwd } from "../../features/sessions/model/session";
 import { getSession } from "../../features/sessions/data/sessionStore";
 import { NOTIFICATION_CLICK_EVENT } from "../../features/notifications/model/notifications";
+import { routeTeammateNotificationClick } from "../../features/teammates/model/teammateNotifications";
+import {
+  openNewTeammateDialog,
+  openTeammateUi,
+} from "../../features/teammates/model/teammateUiBus";
+import { getTeammatesState } from "../../features/teammates/model/teammatesStore";
 import { shouldHandleListNavigation, tabCommand, tabCommandForKeybinding, tabCommandKeybinding } from "../../features/workspace/model/tabKeys";
 import { createVibe, findVibe, listVibes, vibeForSession, vibeLook, vibeState, type VibeState } from "../../features/vibes/model/vibe";
 import { useFloatingMono } from "../hooks/useFloatingVibe";
@@ -33,8 +39,12 @@ import { ensureVibeSession } from "../../features/vibes/model/vibeWorkspace";
 import { artifactCards } from "../../features/artifacts/artifacts";
 import { SessionPane } from "../../features/sessions/ui/SessionPane";
 import { remoteSessionState } from "../../features/connections/model/remoteSessionState";
-import { remoteProjectFor } from "../../features/connections/model/remoteProjects";
-import type { HostSession } from "../../features/connections/model/protocol";
+import { remotePath, remoteProjectFor, rememberRemoteProject } from "../../features/connections/model/remoteProjects";
+import { asEnvironmentId, type HostSession } from "../../features/connections/model/protocol";
+import {
+  TEAMMATE_REMOTE_SESSION_EVENT,
+  type TeammateRemoteSessionDetail,
+} from "../../features/teammates/model/teammateUiBus";
 import { keybindingPressed, loadCanvasEnabled, matchCustomKeybinding, saveAutosave } from "../../features/settings/model/settings";
 import { handleEditorFindKey, openFindInActiveEditor } from "../../features/files/editor/editorSearch";
 import { selectedChangePath, selectedChangeKind, selectedCommitSha } from "../workspaceHelpers";
@@ -50,7 +60,7 @@ import type { useWorkspaceLifecycleOutput } from "./useWorkspaceLifecycle";
 import type { useWorkspaceActionsOutput } from "./useWorkspaceActions";
 
 export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput & useWorkspaceSessionsOutput & useWorkspaceTurnsOutput & useWorkspaceAutomationOutput & useWorkspaceLifecycleOutput & useWorkspaceActionsOutput) {
-  const { actions, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, filePickerOpenRef, whatsNewVersionRef, run, sessionsRef, projectTerminalsRef, projectCwdRef, monoViewIdRef, onProjectTerminalSize, monoCovers, currentProjectDock, dockVisible, projectCwd, setSessions, openSettings, sessions, monosSnap, monosEnabled, ensureOpenSession, onSubmit, onStop, onApproval, onQuestionReply, onQuestionInteraction, onOpenMono, onOpenMonoArtifact, onOpenFile, onUsageLimitResume, workspaceNavigation, active, composerDraftResetTokens, recents, environmentOpen, onRunProjectAction, onFocusPane, onClosePane, onCwdChange, pickProject, onNewGeneralSession, onBranchChange, onComposerWorktreeChange, onWorkspaceModeChange, onWorktreeBaseChange, onModelChange, onModelSettingsChange, onRuntimeModeChange, onSaveDraft, onRemoveDraft, onCompactContext, onExportHistorySession, onPlaceSessionInFolder, onDeleteQueuedMessage, onEditQueuedMessage, onQueuedMessageEditingChange, onSteerQueuedMessage, onResumeQueue, onMoveQueuedMessage, onResumeTurn, onUsageLimitResumeAtReset, onUsageLimitDismiss, onUsageLimitAccountChange, onInboxCardDismiss, onLinkedWorkItemUpdateCardDismiss, onNoteCardDismiss, onHandoffCardDismiss, onOpenLinkedWorkItem, onArchiveHistorySession, onDeleteHistorySession, onOpenDiff, onOpenPlan, onBuildPlan, onSecondOpinion, onHandoff, onForkFromTurn, onBtwSubmit, onBtwRetry, onBtwDelete, onBtwStop, onBtwModelChange, onNewTerminalInSession, getTerminalInitialInput, onTerminalInputSent, onFleetTerminalExit, monoViewId, monoActivity, monoViewSession, monoOverviewOpen, monoOverviewTab, shownMonoSessionId, monoShownSessionFocused, onOpenMonoDiff, projectTerminalFocused, composerFocused, composerFocusToken, history, monoChangesRequest, setMonoOverviewTab, showMonoLaunchedSession, setMonoShownSession, setMonoShownSessionFocused, onOpenMonoLaunchedSession, setMonoOverviewDocument, monoOverviewDocument, setMonoOverviewOpen, monoSettingsFor, onResetMono, setMonoSettingsFor, monoReplies, promptableSessions, onDeleteMono, onCreateMono, setUpdateNotice, hubsViewOpen, settingsOpen, inboxViewOpen, notesViewOpen, canvasViewOpen, tasksViewOpen, boardViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, collapsedProjectRailMode, projectRailOpen, titleTabs, activeTabId, sidebarCwd, settingsSection, sessionSidebarOpen, sessionSidebarMaximized, onToggleEnvironment, tabVisitNav, onRailBack, onRailForward, onToggleSidebar, onToggleSessionSidebar, onSelectTitleTab, onNewTerminal, onOpenSettings, onOpenInbox, notesEnabled, canvasEnabled, onOpenNotes, onOpenCanvas, onCloseTitleTab, onCloseTabs, onCloseEveryTab, onArchiveTitleTab, onDeleteTitleTab, onKillFleet, onReorderTabs, onPlaceTabOnPane, onPinFile, onSelectProject, activeAppView, onSplit, gitCwd, worktreeTabStats, onSelectWorkspace, explorerRootLabel, sidebarTab, setSidebarTab, filesSearchOpen, setFilesSearchOpen, onFindInProject, searchFocusToken, sidebarHistory, loadedProjects, historyErrors, loadProjectHistory, busySessionIds, approvalSessionIds, needsYou, onOpenNeedsYouItem, activeSessionId, activeSessionRecord, terminalAgentSessions, activeTerminalAgentSessionId, selectTerminalAgentSession, onEndTerminalAgentSession, historyFailed, historyPending, onSelectHistorySession, onSelectRemoteSession, onRemoteSessionDeleted, onPrefetchHistorySession, onSessionNavigationOrder, onPlaceSessionOnPane, onRenameHistorySession, onArchiveHistorySessions, onPinHistorySession, onPinHistorySessions, onSetHistorySessionLinkedWorkItem, sessionReminders, onDeleteHistorySessions, onOpenTerminal, onFileMoved, onFileDeleted, searchViewOpen, onOpenWorkingTreeDiff, onOpenAllChanges, onOpenCommit, activeTab, liveAgents, onSelectLiveAgent, onRemoveProject, onProjectRelocated, onNew, generalSessionRows, recentSessionRows, generalHistoryError, setGeneralHistoryAttempt, openProjectSessions, onOpenHubs, onOpenSearch, onOpenTasks, onOpenBoard, onOpenAutomations, onOpenAgents, onOpenPlugins, onOpenUsage, onGoToFile, sessionPanelHost, onToggleSessionSidebarMaximized, onToggleProjectRail, unseenFinishedIds, inboxUnseen, linkedSessionUpdateIds, onOpenNotificationSettings, onSelectSettingsSection, onCloseSettings, updateNotice, onOpenWhatsNew } = input;
+  const { actions, hubsViewOpenRef, searchViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, settingsOpenRef, filePickerOpenRef, whatsNewVersionRef, run, sessionsRef, projectTerminalsRef, projectCwdRef, monoViewIdRef, onProjectTerminalSize, monoCovers, currentProjectDock, dockVisible, projectCwd, setSessions, openSettings, sessions, monosSnap, monosEnabled, ensureOpenSession, onSubmit, onStop, onApproval, onQuestionReply, onQuestionInteraction, onOpenMono, onOpenMonoArtifact, onOpenFile, onUsageLimitResume, workspaceNavigation, active, composerDraftResetTokens, recents, environmentOpen, onRunProjectAction, onFocusPane, onClosePane, onCwdChange, pickProject, onNewGeneralSession, onBranchChange, onComposerWorktreeChange, onWorkspaceModeChange, onWorktreeBaseChange, onModelChange, onModelSettingsChange, onRuntimeModeChange, onSaveDraft, onRemoveDraft, onCompactContext, onExportHistorySession, onPlaceSessionInFolder, onDeleteQueuedMessage, onEditQueuedMessage, onQueuedMessageEditingChange, onSteerQueuedMessage, onResumeQueue, onMoveQueuedMessage, onResumeTurn, onUsageLimitResumeAtReset, onUsageLimitDismiss, onUsageLimitAccountChange, onInboxCardDismiss, onLinkedWorkItemUpdateCardDismiss, onNoteCardDismiss, onHandoffCardDismiss, onOpenLinkedWorkItem, onArchiveHistorySession, onDeleteHistorySession, onOpenDiff, onOpenPlan, onBuildPlan, onSecondOpinion, onHandoff, onForkFromTurn, onBtwSubmit, onBtwRetry, onBtwDelete, onBtwStop, onBtwModelChange, onNewTerminalInSession, getTerminalInitialInput, onTerminalInputSent, onFleetTerminalExit, monoViewId, monoActivity, monoViewSession, monoOverviewOpen, monoOverviewTab, shownMonoSessionId, monoShownSessionFocused, onOpenMonoDiff, projectTerminalFocused, composerFocused, composerFocusToken, history, monoChangesRequest, setMonoOverviewTab, showMonoLaunchedSession, setMonoShownSession, setMonoShownSessionFocused, onOpenMonoLaunchedSession, setMonoOverviewDocument, monoOverviewDocument, setMonoOverviewOpen, monoSettingsFor, onResetMono, setMonoSettingsFor, monoReplies, promptableSessions, onDeleteMono, onCreateMono, setUpdateNotice, hubsViewOpen, settingsOpen, inboxViewOpen, notesViewOpen, canvasViewOpen, tasksViewOpen, boardViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, collapsedProjectRailMode, projectRailOpen, projectRailMode, setProjectRailMode, teammatesOpen, activeTeammateId, openTeammatesView, closeTeammatesView, titleTabs, activeTabId, sidebarCwd, settingsSection, sessionSidebarOpen, sessionSidebarMaximized, onToggleEnvironment, tabVisitNav, onRailBack, onRailForward, onToggleSidebar, onToggleSessionSidebar, onSelectTitleTab, onNewTerminal, onOpenSettings, onOpenInbox, notesEnabled, canvasEnabled, onOpenNotes, onOpenCanvas, onCloseTitleTab, onCloseTabs, onCloseEveryTab, onArchiveTitleTab, onDeleteTitleTab, onKillFleet, onReorderTabs, onPlaceTabOnPane, onPinFile, onSelectProject, activeAppView, onSplit, gitCwd, worktreeTabStats, onSelectWorkspace, explorerRootLabel, sidebarTab, setSidebarTab, filesSearchOpen, setFilesSearchOpen, onFindInProject, searchFocusToken, sidebarHistory, loadedProjects, historyErrors, loadProjectHistory, busySessionIds, approvalSessionIds, needsYou, onOpenNeedsYouItem, activeSessionId, activeSessionRecord, terminalAgentSessions, activeTerminalAgentSessionId, selectTerminalAgentSession, onEndTerminalAgentSession, historyFailed, historyPending, onSelectHistorySession, onSelectRemoteSession, onRemoteSessionDeleted, onPrefetchHistorySession, onSessionNavigationOrder, onPlaceSessionOnPane, onRenameHistorySession, onArchiveHistorySessions, onPinHistorySession, onPinHistorySessions, onSetHistorySessionLinkedWorkItem, sessionReminders, onDeleteHistorySessions, onOpenTerminal, onFileMoved, onFileDeleted, searchViewOpen, onOpenWorkingTreeDiff, onOpenAllChanges, onOpenCommit, activeTab, liveAgents, onSelectLiveAgent, onRemoveProject, onProjectRelocated, onNew, generalSessionRows, recentSessionRows, generalHistoryError, setGeneralHistoryAttempt, openProjectSessions, onOpenHubs, onOpenSearch, onOpenTasks, onOpenBoard, onOpenAutomations, onOpenAgents, onOpenPlugins, onOpenUsage, onGoToFile, sessionPanelHost, onToggleSessionSidebarMaximized, onToggleProjectRail, unseenFinishedIds, inboxUnseen, linkedSessionUpdateIds, onOpenNotificationSettings, onSelectSettingsSection, onCloseSettings, updateNotice, onOpenWhatsNew } = input;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -310,6 +320,34 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
   }, []);
 
   useEffect(() => {
+    if (typeof onSelectRemoteSession !== "function") return;
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<TeammateRemoteSessionDetail>).detail;
+      if (
+        !detail ||
+        typeof detail.environmentId !== "string" ||
+        !detail.environmentId ||
+        typeof detail.remoteSessionId !== "string" ||
+        !detail.remoteSessionId ||
+        !detail.project ||
+        typeof detail.project.cwd !== "string" ||
+        !detail.project.cwd ||
+        !detail.project.id
+      )
+        return;
+      rememberRemoteProject(asEnvironmentId(detail.environmentId), detail.project);
+      setProjectRailMode("Chat");
+      closeTeammatesView();
+      onSelectRemoteSession(
+        remotePath(detail.environmentId, detail.project.cwd),
+        detail.remoteSessionId,
+      );
+    };
+    window.addEventListener(TEAMMATE_REMOTE_SESSION_EVENT, handler);
+    return () => window.removeEventListener(TEAMMATE_REMOTE_SESSION_EVENT, handler);
+  }, [onSelectRemoteSession, closeTeammatesView, setProjectRailMode]);
+
+  useEffect(() => {
     const unlisten: Array<Promise<() => void>> = [
       listen("new_session", () =>
         run("new-session", actions.current.onNewSession),
@@ -393,14 +431,25 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
         window.dispatchEvent(new Event("open_model_picker"));
       }),
       listen<string>(NOTIFICATION_CLICK_EVENT, ({ payload: sessionId }) => {
+        const focusWindow = () => {
+          const win = getCurrentWindow();
+          // EXTERNAL(Windows): On Windows, focusing a minimized window does not restore it, so
+          // unminimize() must be called explicitly alongside focus.
+          void win
+            .unminimize()
+            .then(() => win.setFocus())
+            .catch(() => {});
+        };
+        if (
+          routeTeammateNotificationClick(sessionId, (teammateId, taskId) => {
+            focusWindow();
+            openTeammateUi(teammateId, taskId ?? null);
+          })
+        ) {
+          return;
+        }
         if (!sessionsRef.current.some((s) => s.id === sessionId)) return;
-        const win = getCurrentWindow();
-        // EXTERNAL(Windows): On Windows, focusing a minimized window does not restore it, so
-        // unminimize() must be called explicitly alongside focus.
-        void win
-          .unminimize()
-          .then(() => win.setFocus())
-          .catch(() => {});
+        focusWindow();
         actions.current.onOpenApprovalSession(sessionId);
       }),
       listen("zoom_in", () => {
@@ -504,6 +553,22 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
           setSessions(sessionsRef.current);
         },
       }),
+    openCrew: async (profile) => {
+      const existing = sessionsRef.current.find((s) => s.id === profile.sessionId);
+      if (existing) return existing;
+      const loaded = await ensureOpenSession(profile.sessionId);
+      if (loaded && !sessionsRef.current.some((s) => s.id === loaded.id)) {
+        sessionsRef.current = [...sessionsRef.current, loaded];
+        setSessions(sessionsRef.current);
+      }
+      return loaded ?? undefined;
+    },
+    revealCrew: async (profile) => {
+      openTeammatesView(profile.id, null);
+    },
+    newTeammate: () => {
+      openNewTeammateDialog();
+    },
     submit: onSubmit,
     stop: onStop,
     approval: onApproval,
@@ -511,6 +576,12 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
     questionInteraction: onQuestionInteraction,
     reveal: onOpenMono,
     openArtifact: async (monoId, id) => {
+      const crew = getTeammatesState().profiles.find((p) => p.id === monoId);
+      if (crew) {
+        openTeammatesView(crew.id, null);
+        onOpenMonoArtifact(crew.sessionId, id);
+        return;
+      }
       await onOpenMono(monoId);
       const sessionId = findVibe(monoId)?.sessionId;
       if (sessionId) onOpenMonoArtifact(sessionId, id);
@@ -860,6 +931,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
 
   const chromeSurfaceOpen =
     hubsViewOpen ||
+    teammatesOpen ||
     settingsOpen ||
     inboxViewOpen ||
     notesViewOpen ||
@@ -1027,6 +1099,20 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
       onRemoveProject={onRemoveProject}
       onProjectRelocated={onProjectRelocated}
       monos={sidebarMonos}
+      crew={{
+        mode: projectRailMode,
+        onModeChange: (next) => {
+          if (next === "Crew") openTeammatesView();
+          else {
+            setProjectRailMode("Chat");
+            closeTeammatesView();
+          }
+        },
+        activeTeammateId,
+        sessions,
+        onStopSession: onStop,
+        onOpenSettingsSection: (section) => openSettings(section),
+      }}
       monoViewActive={monoCovers}
       onNew={onNew}
       onNewGeneralSession={onNewGeneralSession}

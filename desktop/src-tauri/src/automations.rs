@@ -1201,6 +1201,23 @@ pub fn automation_runs_recover(
     Ok(recovered.due)
 }
 
+fn emit_attempt_started(app: &AppHandle, run: &AutomationRun) {
+    if !matches!(run.status.as_str(), "pending" | "running") {
+        return;
+    }
+    crate::observability::complete_action(
+        app,
+        "automations",
+        "automation_attempt_started",
+        "",
+        None,
+        Some(&schedule_label(run)),
+        None,
+        None,
+        Some(&run.id),
+    );
+}
+
 #[tauri::command(async)]
 pub fn automation_run_now(
     app: AppHandle,
@@ -1208,24 +1225,12 @@ pub fn automation_run_now(
     automation_id: String,
     now: i64,
 ) -> Result<AutomationRun, String> {
-    crate::crash_report::require_policy(&app, "automations", None)?;
     validate_id(&automation_id, "automation")?;
     let mut conn = store.lock_conn()?;
     let tx = conn.transaction().map_err(|error| error.to_string())?;
     let mut automation =
         get(&tx, &automation_id)?.ok_or_else(|| "Automation not found.".to_string())?;
     let run = new_run(&automation_id, "manual", now, now, &automation.prompt);
-    crate::observability::complete_action(
-        &app,
-        "automations",
-        "automation_attempt_started",
-        "completed",
-        None,
-        Some("manual"),
-        None,
-        None,
-        Some(&run.id),
-    );
     automation.last_run_at = Some(now);
     automation.last_run_status = Some(run.status.clone());
     automation.last_run_error = None;
@@ -1234,6 +1239,7 @@ pub fn automation_run_now(
     trim_history(&tx, &automation_id)?;
     tx.commit().map_err(|error| error.to_string())?;
     drop(conn);
+    emit_attempt_started(&app, &run);
     let _ = app.emit(CHANGED, ());
     Ok(run)
 }
@@ -1248,7 +1254,6 @@ pub fn automations_claim_due(
     retry: Option<bool>,
     now: i64,
 ) -> Result<Option<DueAutomationRun>, String> {
-    crate::crash_report::require_policy(&app, "automations", None)?;
     validate_id(&automation_id, "automation")?;
     let retry = retry.unwrap_or(false);
     let (expected_next_run_at, next_run_at) = if retry {
@@ -1276,6 +1281,9 @@ pub fn automations_claim_due(
     )?;
     tx.commit().map_err(|error| error.to_string())?;
     drop(conn);
+    if let Some(claimed) = claimed.as_ref() {
+        emit_attempt_started(&app, &claimed.run);
+    }
     let _ = app.emit(CHANGED, ());
     Ok(claimed)
 }
@@ -1288,7 +1296,6 @@ pub fn automations_claim_event(
     claim: AutomationEventClaim,
     now: i64,
 ) -> Result<Option<DueAutomationRun>, String> {
-    crate::crash_report::require_policy(&app, "automations", None)?;
     validate_id(&automation_id, "automation")?;
     validate_event_key(&claim.event_key)?;
     if !matches!(
@@ -1308,6 +1315,9 @@ pub fn automations_claim_event(
     let claimed = claim_event(&tx, &automation_id, claim, now)?;
     tx.commit().map_err(|error| error.to_string())?;
     drop(conn);
+    if let Some(claimed) = claimed.as_ref() {
+        emit_attempt_started(&app, &claimed.run);
+    }
     let _ = app.emit(CHANGED, ());
     Ok(claimed)
 }
@@ -1334,30 +1344,44 @@ pub fn automation_run_update(
     }
     let mut conn = store.lock_conn()?;
     let tx = conn.transaction().map_err(|error| error.to_string())?;
+    let previous_raw: String = tx
+        .query_row(
+            "SELECT run_json FROM automation_runs WHERE id = ?1",
+            params![&run_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    let previous_status = serde_json::from_str::<AutomationRun>(&previous_raw)
+        .map(|run| run.status)
+        .map_err(|error| error.to_string())?;
     let run = update_run(&tx, &run_id, &status, session_id, error, now)?;
-    let action = match status.as_str() {
-        "succeeded" => "automation_attempt_succeeded",
-        "failed" => "automation_attempt_failed",
-        "cancelled" => "automation_attempt_cancelled",
-        _ => "automation_attempt_finished",
-    };
-    crate::observability::complete_action(
-        &app,
-        "automations",
-        action,
-        "completed",
-        run.completed_at.and_then(|end| {
-            run.started_at
-                .map(|start| (end - start).clamp(0, 86_400_000) as u64)
-        }),
-        Some(&schedule_label(&run)),
-        None,
-        None,
-        Some(&run.id),
-    );
     trim_history(&tx, &run.automation_id)?;
     tx.commit().map_err(|error| error.to_string())?;
     drop(conn);
+    if matches!(previous_status.as_str(), "pending" | "running") {
+        let terminal = match run.status.as_str() {
+            "succeeded" => Some(("automation_attempt_succeeded", "completed")),
+            "failed" => Some(("automation_attempt_failed", "failed")),
+            "cancelled" => Some(("automation_attempt_cancelled", "cancelled")),
+            _ => None,
+        };
+        if let Some((action, outcome)) = terminal {
+            crate::observability::complete_action(
+                &app,
+                "automations",
+                action,
+                outcome,
+                run.completed_at.and_then(|end| {
+                    run.started_at
+                        .map(|start| (end - start).clamp(0, 86_400_000) as u64)
+                }),
+                Some(&schedule_label(&run)),
+                None,
+                None,
+                Some(&run.id),
+            );
+        }
+    }
     let _ = app.emit(CHANGED, ());
     Ok(run)
 }

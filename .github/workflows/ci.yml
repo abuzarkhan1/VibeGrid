@@ -261,6 +261,8 @@ jobs:
     env:
       VIBEGRID_TELEMETRY_URL: ${{ vars.VIBEGRID_TELEMETRY_URL || 'https://collector.thevibegrid.com/api/telemetry' }}
       VIBEGRID_FEEDBACK_ENDPOINT: ${{ vars.VIBEGRID_FEEDBACK_ENDPOINT || 'https://collector.thevibegrid.com/api/feedback' }}
+      VIBEGRID_REMOTE_NOTICE_URL: ${{ vars.VIBEGRID_REMOTE_NOTICE_URL || 'https://collector.thevibegrid.com/api/remote-notice/current' }}
+      VIBEGRID_REMOTE_NOTICE_PUBLIC_KEY: ${{ vars.VIBEGRID_REMOTE_NOTICE_PUBLIC_KEY }}
       # Design Canvas ships in release builds. Set the repository variable to 0 to exclude it.
       VIBEGRID_INCLUDE_CANVAS: ${{ vars.VIBEGRID_INCLUDE_CANVAS == '0' && '0' || '1' }}
     steps:
@@ -340,6 +342,8 @@ jobs:
     env:
       VIBEGRID_TELEMETRY_URL: ${{ vars.VIBEGRID_TELEMETRY_URL || 'https://collector.thevibegrid.com/api/telemetry' }}
       VIBEGRID_FEEDBACK_ENDPOINT: ${{ vars.VIBEGRID_FEEDBACK_ENDPOINT || 'https://collector.thevibegrid.com/api/feedback' }}
+      VIBEGRID_REMOTE_NOTICE_URL: ${{ vars.VIBEGRID_REMOTE_NOTICE_URL || 'https://collector.thevibegrid.com/api/remote-notice/current' }}
+      VIBEGRID_REMOTE_NOTICE_PUBLIC_KEY: ${{ vars.VIBEGRID_REMOTE_NOTICE_PUBLIC_KEY }}
       # Design Canvas ships in release builds. Set the repository variable to 0 to exclude it.
       VIBEGRID_INCLUDE_CANVAS: ${{ vars.VIBEGRID_INCLUDE_CANVAS == '0' && '0' || '1' }}
     steps:

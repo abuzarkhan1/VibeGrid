@@ -76,3 +76,5 @@ pub mod mcp;
 
 pub mod worker_health;
 pub mod worktree_management;
+
+pub mod teammates;

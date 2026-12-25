@@ -29,6 +29,7 @@ export type SettingsSectionId =
   | "usage"
   | "mcp"
   | "skills"
+  | "crew"
   | "inbox"
   | "worktrees"
   | "hooks"
@@ -135,6 +136,15 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     description:
       "Discover and manage file skills from project, personal, and harness folders.",
     keywords: "skill instructions prompt",
+  },
+  {
+    id: "crew",
+    group: "agents",
+    label: "Crew",
+    description:
+      "Your teammates, how they recap work and message chats, parallel tasks, and the menu bar floating chat.",
+    keywords:
+      "crew teammates teammate lead mascot recap control merge proof parallel floating menu bar tray",
   },
   {
     id: "inbox",
@@ -789,6 +799,42 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     section: "archive",
     label: "Show archived in the sidebar",
     keywords: "hidden conversations list",
+  },
+  {
+    id: "crew-roster",
+    section: "crew",
+    label: "Teammates",
+    keywords: "crew teammates roster edit new add teammate lead specialist",
+  },
+  {
+    id: "crew-recap",
+    section: "crew",
+    label: "Recap",
+    keywords: "crew teammate summary recap per request one line per task",
+  },
+  {
+    id: "crew-control-without-asking",
+    section: "crew",
+    label: "Control chats without asking",
+    keywords: "crew teammate cross chat send message ask confirm",
+  },
+  {
+    id: "crew-merge-proof",
+    section: "crew",
+    label: "Merge proof",
+    keywords: "crew teammate merge proof verify checks pull request",
+  },
+  {
+    id: "crew-parallel-tasks",
+    section: "crew",
+    label: "Parallel tasks",
+    keywords: "crew teammate parallel concurrency workers max tasks limit",
+  },
+  {
+    id: "crew-floating-tray",
+    section: "crew",
+    label: "Menu bar floating chat",
+    keywords: "crew teammate floating chat menu bar tray icon mac",
   },
 ];
 
@@ -1540,6 +1586,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
     when: "Always",
   },
   { command: "App: Switch Model", keys: `${MOD}.`, when: "Always" },
+  { command: "Crew: Open", keys: `${ALT}${MOD}B`, when: "Always" },
   { command: "App: Toggle Mono", keys: `${MOD}I`, when: "Project with a mono" },
   {
     command: "Composer: Toggle Workspace",

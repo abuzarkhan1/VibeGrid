@@ -1078,6 +1078,13 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         const pending = new Promise<ApprovalDecision>((resolve) => {
           live.approvals.set(id, resolve);
         });
+        const rawInput = (request as { input?: unknown }).input;
+        const command =
+          rawInput && typeof rawInput === "object" && typeof (rawInput as { command?: unknown }).command === "string"
+            ? ((rawInput as { command: string }).command).trim()
+            : request.kind === "shell" || request.kind === "execute"
+              ? (request.preview?.title || request.title).trim()
+              : undefined;
         live.onEvent({
           type: "approval.requested",
           requestId: id,
@@ -1085,6 +1092,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
           kind: request.kind,
           callId: request.callId,
           preview: request.preview,
+          ...(command ? { command } : {}),
         });
         const decision = await pending;
         live.approvals.delete(id);

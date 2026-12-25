@@ -1,5 +1,6 @@
 export const HOST_CAPABILITY = {
   sessions: "sessions",
+  teammates: "teammates",
   projectsBrowse: "projects.browse",
   removeEmptyProject: "sidebar.removeEmptyProject",
   hostSettings: "settings.hostOwned",
@@ -52,6 +53,7 @@ export const HOST_CAPABILITY_LABEL: Partial<Record<HostCapability, string>> = {
   [HOST_CAPABILITY.drafts]: "saved drafts",
   [HOST_CAPABILITY.plan]: "turn plans",
   [HOST_CAPABILITY.uploadAttachment]: "attachments",
+  [HOST_CAPABILITY.teammates]: "Crew on that computer",
 };
 
 type CapabilityHolder = { capabilities?: readonly string[] } | undefined;

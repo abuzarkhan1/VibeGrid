@@ -18,7 +18,6 @@ import {
   MOTION_DURATION_MODAL_CLOSE,
   MOTION_EASE_PANEL,
 } from "../lib/motion";
-import { SurfaceBackdrop } from "../../app/shell/SurfaceBackdrop";
 import { InDialog } from "./Popover";
 
 export type ModalSize = "sm" | "md" | "lg";
@@ -112,15 +111,14 @@ export function ModalPanel({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         onMouseDown={(event) => event.stopPropagation()}
-        className={`modal-panel relative isolate flex flex-col overflow-hidden rounded-3xl border border-border shadow-float ${fitViewport ? "max-h-[calc(100dvh-32px)]" : ""} ${className ?? ""}`}
+        className={`modal-panel modal-surface bg-background-base relative flex flex-col overflow-hidden rounded-3xl border border-border shadow-float ${fitViewport ? "max-h-[calc(100dvh-32px)]" : ""} ${className ?? ""}`}
       >
-        <SurfaceBackdrop className="modal-surface bg-background-base" />
-        <div className="modal-panel-content relative z-[1] flex min-h-0 flex-1 flex-col">
+        <div className="modal-panel-content relative flex min-h-0 flex-1 flex-col">
           <header
             className={
               minimalHeader
                 ? "absolute top-3 right-3 z-[2]"
-                : "flex shrink-0 items-start gap-2 px-4 pt-3"
+                : "flex shrink-0 items-start gap-3 px-5 pb-3.5 pt-4"
             }
           >
             <div
@@ -128,14 +126,14 @@ export function ModalPanel({
             >
               <h2
                 id={titleId}
-                className="text-lg font-semibold leading-tight tracking-tight text-content"
+                className="text-[18px] font-semibold leading-snug tracking-[-0.01em] text-content"
               >
                 {title}
               </h2>
               {description ? (
                 <p
                   id={descriptionId}
-                  className="mt-0.5 truncate text-ui-sm leading-snug text-content-muted"
+                  className="mt-1 text-ui-sm leading-relaxed text-content-muted"
                 >
                   {description}
                 </p>
@@ -147,9 +145,9 @@ export function ModalPanel({
                 type="button"
                 aria-label="Close"
                 onClick={onClose}
-                className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 transition-colors hover:bg-content/6 hover:text-content"
+                className="grid size-8 shrink-0 place-items-center rounded-full text-content-muted transition-all hover:bg-content/8 hover:text-content active:scale-95"
               >
-                <X className="size-3.5" strokeWidth={1.75} />
+                <X className="size-4" strokeWidth={1.75} />
               </button>
             )}
           </header>
@@ -202,7 +200,7 @@ export function Modal(props: Props) {
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
       <div
         ref={backdropRef}
-        className="modal-backdrop dialog-scrim absolute inset-0 z-0 bg-black/40"
+        className="modal-backdrop dialog-scrim absolute inset-0 z-0 bg-black/50"
         onMouseDown={props.onClose}
       />
       <ModalPanel {...props} dialogSurfaceRef={dialogSurfaceRef} />

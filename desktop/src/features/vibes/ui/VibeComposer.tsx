@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { isImeComposition } from "../../../shared/lib/keyboard";
-import { ArrowUp, Plus, SmilePlus } from "../../../shared/ui/icons";
+import { ArrowUp, Plus, SmilePlus, Square } from "../../../shared/ui/icons";
 import { AttachmentChip } from "../../sessions/ui/AttachmentChip";
 import type { Attachment } from "../../sessions/model/session";
 import {
@@ -40,10 +40,10 @@ const DROP_STATE = { current: { attachmentsSupported: true, remote: false } };
 
 const MAX_HEIGHT = 160;
 const TOOL_BUTTON =
-  "grid size-6 shrink-0 place-items-center rounded-md text-content/55 transition-colors hover:bg-content/8 hover:text-content disabled:opacity-50";
+  "grid size-7 shrink-0 place-items-center rounded-lg text-content/55 transition-[background-color,color,transform] duration-150 hover:bg-content/8 hover:text-content active:scale-[0.94] disabled:opacity-50";
 const INPUT_COLUMNS = "grid-cols-[1.625rem_minmax(0,1fr)_1.625rem]";
 const FIELD_CLASSES =
-  "scrollbar-none block min-w-0 w-full resize-none bg-transparent py-1 text-[13px] leading-4.5 text-content outline-none placeholder:text-content-muted";
+  "scrollbar-none block min-w-0 w-full resize-none bg-transparent py-1 text-[13px] leading-4.5 text-content outline-none focus:outline-none focus-visible:outline-none placeholder:text-content-muted";
 
 type Props = {
   sessionId: string;
@@ -53,11 +53,17 @@ type Props = {
   quoteRequest?: QuoteRequest;
   onQuoteRequestConsumed?: (id: number) => void;
   onDraftChange?: (text: string) => void;
+  onDraftStateChange?: (text: string, caret: number) => void;
+  externalDraft?: { readonly id: number; readonly text: string; readonly caret?: number } | undefined;
+  onKeyDownCapture?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => boolean | void;
+  overlay?: ReactNode;
   onSubmit: (
     text: string,
     attachments: Attachment[],
   ) => boolean | void | Promise<boolean | void>;
   onFocus?: () => void;
+  running?: boolean;
+  onStop?: () => void;
   controls?: ReactNode;
   tools?: ReactNode;
 };
@@ -70,8 +76,14 @@ export function VibeComposer({
   quoteRequest,
   onQuoteRequestConsumed,
   onDraftChange,
+  onDraftStateChange,
+  externalDraft,
+  onKeyDownCapture,
+  overlay,
   onSubmit,
   onFocus,
+  running = false,
+  onStop,
   controls,
   tools,
 }: Props) {
@@ -133,12 +145,24 @@ export function VibeComposer({
     if (focusToken != null) field.current?.focus();
   }, [focusToken]);
 
-  const update = (next: string) => {
+  const consumedExternalDraft = useRef<number | null>(null);
+  const update = (next: string, caret?: number) => {
     textRef.current = next;
     setText(next);
     setComposerDraft(sessionId, next);
     onDraftChange?.(next);
+    onDraftStateChange?.(next, caret ?? next.length);
   };
+  useLayoutEffect(() => {
+    if (!externalDraft || consumedExternalDraft.current === externalDraft.id) return;
+    consumedExternalDraft.current = externalDraft.id;
+    update(externalDraft.text, externalDraft.caret ?? externalDraft.text.length);
+    const caret = externalDraft.caret ?? externalDraft.text.length;
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(caret, caret);
+    });
+  }, [externalDraft]);
   const emojiButton = useRef<HTMLButtonElement>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const emojiSelection = useRef<[number, number] | null>(null);
@@ -302,9 +326,23 @@ export function VibeComposer({
       autoCorrect={autocorrect ? "on" : "off"}
       disabled={!enabled || submitting}
       value={text}
-      onFocus={onFocus}
-      onChange={(event) => update(event.target.value)}
+      onFocus={(event) => {
+        onFocus?.();
+        onDraftStateChange?.(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length);
+      }}
+      onClick={(event) => {
+        onDraftStateChange?.(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length);
+      }}
+      onKeyUp={(event) => {
+        onDraftStateChange?.(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length);
+      }}
+      onChange={(event) =>
+        update(event.target.value, event.target.selectionStart ?? event.target.value.length)
+      }
       onKeyDown={(event) => {
+        if (onKeyDownCapture?.(event) === true) {
+          return;
+        }
         if (
           event.key !== "Enter" ||
           event.shiftKey ||
@@ -330,9 +368,24 @@ export function VibeComposer({
       aria-label="Send"
       title={pendingReads ? "Reading attachments…" : "Send"}
       disabled={!ready}
-      className={`primary-action chat-input-action disabled:cursor-default ${className}`}
+      className={`composer-send primary-action grid shrink-0 place-items-center rounded-full transition-[background-color,color,transform,opacity] duration-150 active:scale-[0.94] disabled:cursor-default disabled:active:scale-100 ${className}`}
     >
-      <ArrowUp className="size-3.5" strokeWidth={2} />
+      <ArrowUp className="size-3.5" strokeWidth={2.1} />
+    </button>
+  );
+  const showStop = running && !!onStop;
+  const inputColumns = showStop
+    ? "grid-cols-[1.625rem_minmax(0,1fr)_3.5rem]"
+    : INPUT_COLUMNS;
+  const stopButton = (className: string) => (
+    <button
+      type="button"
+      aria-label={`Stop ${name}`}
+      title={`Stop ${name}`}
+      onClick={() => onStop?.()}
+      className={`composer-stop grid shrink-0 place-items-center rounded-full ${className}`}
+    >
+      <Square className="size-2.5 fill-current rounded-[2px]" strokeWidth={0} />
     </button>
   );
 
@@ -348,8 +401,9 @@ export function VibeComposer({
         ref={box}
         className={`agent-chat-composer chat-input-surface relative ${fileDrag ? "chat-input-drop-target" : ""}`}
       >
+        {overlay}
         {fileDrag ? (
-          <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-lg bg-accent/8 text-[12px] text-content/70">
+          <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[var(--composer-radius)] bg-accent/8 text-[12px] text-content/70">
             Drop files to attach
           </div>
         ) : null}
@@ -380,11 +434,11 @@ export function VibeComposer({
         {inline ? (
           <div
             data-layout={stacked ? "multiline" : "inline"}
-            className={`relative grid min-h-9 ${INPUT_COLUMNS} items-center gap-x-1.5 p-1 ${stacked ? "gap-y-1" : ""}`}
+            className={`relative grid min-h-9 ${inputColumns} items-center gap-x-1.5 p-1 ${stacked ? "gap-y-1" : ""}`}
           >
             <div
               aria-hidden="true"
-              className={`pointer-events-none invisible absolute inset-x-1 top-1 grid ${INPUT_COLUMNS} gap-x-1.5`}
+              className={`pointer-events-none invisible absolute inset-x-1 top-1 grid ${inputColumns} gap-x-1.5`}
             >
               <textarea
                 ref={inlineMeasure}
@@ -396,19 +450,23 @@ export function VibeComposer({
               />
             </div>
             {attachButton(
-              `col-start-1 grid size-6 place-items-center rounded-md bg-content/8 text-content/55 hover:bg-content/12 hover:text-content ${stacked ? "row-start-2" : "row-start-1"}`,
+              `col-start-1 grid size-6.5 place-items-center rounded-full bg-content/8 text-content/55 transition-[background-color,color,transform] duration-150 hover:bg-content/14 hover:text-content active:scale-[0.94] ${stacked ? "row-start-2" : "row-start-1"}`,
             )}
             {input(
-              `row-start-1 ${stacked ? "col-span-3 col-start-1 px-1.5" : "col-start-2"}`,
+              `row-start-1 ${stacked ? "col-span-3 col-start-1 px-2" : "col-start-2 px-1"}`,
             )}
-            {sendButton(
-              `col-start-3 ${stacked ? "row-start-2" : "row-start-1"}`,
-            )}
+            <div
+              className={`col-start-3 flex items-center justify-end gap-1 ${stacked ? "row-start-2" : "row-start-1"}`}
+            >
+              {showStop ? stopButton("size-6.5") : null}
+              {sendButton("size-6.5")}
+            </div>
           </div>
         ) : (
-          <div className="flex items-end gap-1.5 p-1.25">
-            {input("flex-1 self-center px-1.5")}
-            {sendButton("shrink-0")}
+          <div className="flex items-end gap-2 py-1.5 pl-3.5 pr-1.5">
+            {input("flex-1 self-center py-1 px-0.5")}
+            {showStop ? stopButton("size-7.5 self-end") : null}
+            {sendButton("size-7.5 self-end")}
           </div>
         )}
       </div>

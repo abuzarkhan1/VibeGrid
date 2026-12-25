@@ -94,6 +94,10 @@ type AppProps = {
   historyCwd?: string | null;
 };
 
+import { TeammatesPage } from "../features/teammates/ui/TeammatesPage";
+import { TeammateDialogsHost } from "../features/teammates/ui/TeammateDialogsHost";
+import { useTeammateWorkspaceBridge } from "./hooks/useTeammateWorkspaceBridge";
+
 export default function App(props: AppProps) {
   return (
     <Suspense fallback={null}>
@@ -134,6 +138,22 @@ function Workspace({
   const state8 = { ...state7, ...part8 };
   const part9 = useWorkspaceChrome(state8);
   const state9 = { ...state8, ...part9 };
+  useTeammateWorkspaceBridge({
+    sessionsRef: state9.sessionsRef,
+    setSessions: state9.setSessions,
+    projectCwdRef: state9.projectCwdRef,
+    sessions: state9.sessions,
+    ensureOpenSession: state9.ensureOpenSession,
+    onSubmit: state9.onSubmit,
+    onStop: state9.onStop,
+    onApproval: state9.onApproval,
+    onQuestionReply: state9.onQuestionReply,
+    openTeammatesView: state9.openTeammatesView,
+    closeTeammatesView: state9.closeTeammatesView,
+    teammatesOpen: state9.teammatesOpen,
+    activeTeammateId: state9.activeTeammateId,
+    activeSessionId: state9.activeSessionId,
+  });
   const {
     sessionState,
     orchestrationActions,
@@ -143,6 +163,7 @@ function Workspace({
     sessionSidebarMaximized,
     sessionSidebar,
     hubsViewOpen,
+    teammatesOpen,
     settingsOpen,
     inboxViewOpen,
     notesViewOpen,
@@ -389,6 +410,7 @@ function Workspace({
                       className={
                         sessionSidebarMaximized ||
                         hubsViewOpen ||
+                        teammatesOpen ||
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
@@ -405,6 +427,7 @@ function Workspace({
                       aria-hidden={
                         sessionSidebarMaximized ||
                         hubsViewOpen ||
+                        teammatesOpen ||
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
@@ -419,6 +442,7 @@ function Workspace({
                       inert={
                         sessionSidebarMaximized ||
                         hubsViewOpen ||
+                        teammatesOpen ||
                         settingsOpen ||
                         inboxViewOpen ||
                         notesViewOpen ||
@@ -491,6 +515,7 @@ function Workspace({
                                 const show =
                                   dock.open &&
                                   !monoCovers &&
+                                  !teammatesOpen &&
                                   sameProjectPath(dock.projectPath, projectCwd);
                                 return (
                                   <div
@@ -573,7 +598,7 @@ function Workspace({
                                                 // render in an OS layer above the DOM and
                                                 // ignore CSS z-index, so HTML overlays must
                                                 // explicitly hide them.
-                                                !hubsViewOpen &&
+                                                !hubsViewOpen && !teammatesOpen &&
                                                 !inboxViewOpen &&
                                                 !monoCovers &&
                                                 !settingsOpen &&
@@ -611,7 +636,7 @@ function Workspace({
                                               focusedId={
                                                 tab.id === activeTabId &&
                                                 !monoViewId &&
-                                                !hubsViewOpen &&
+                                                !hubsViewOpen && !teammatesOpen &&
                                                 !inboxViewOpen &&
                                                 !tab.diffFocused &&
                                                 !projectTerminalFocused
@@ -627,7 +652,8 @@ function Workspace({
                                                 composerFocused &&
                                                 !projectTerminalFocused &&
                                                 !monoViewId &&
-                                                !hubsViewOpen
+                                                !hubsViewOpen &&
+                                                !teammatesOpen
                                               }
                                               composerFocusToken={
                                                 composerFocusToken
@@ -762,7 +788,7 @@ function Workspace({
                                 cwd={panel.cwd}
                                 recents={recents}
                                 visible={
-                                  !hubsViewOpen &&
+                                  !hubsViewOpen && !teammatesOpen &&
                                   !settingsOpen &&
                                   !inboxViewOpen &&
                                   !notesViewOpen &&
@@ -788,6 +814,36 @@ function Workspace({
                         {monoSettingsDialog}
                       </div>
                     </div>
+                    {teammatesOpen ? (
+                      <AppViewSurface active={teammatesOpen}>
+                        <TeammatesPage
+                          activeTeammateId={state9.activeTeammateId}
+                          activeTaskId={state9.activeTeammateTaskId}
+                          onTaskChange={(taskId) => state9.setActiveTeammateTaskId(taskId)}
+                          sessions={sessions}
+                          sessionPaneProps={{ ...sessionPaneProps, composerFocused }}
+                          onOpenInWorkspace={(sessionId) => {
+                            void state9.ensureOpenSession(sessionId).then((loaded) => {
+                              if (!loaded) return;
+                              state9.closeTeammatesView();
+                              state9.setProjectRailMode("Chat");
+                              onSelectHistorySession(sessionId);
+                            });
+                          }}
+                          onStop={onStop}
+                          onApproval={onApproval}
+                          onQuestionReply={state9.onQuestionReply}
+                          onModelChange={state9.onModelChange}
+                          onModelSettingsChange={state9.onModelSettingsChange}
+                          onSubmit={state9.onSubmit}
+                          onDeleteQueuedMessage={state9.onDeleteQueuedMessage}
+                          onEditQueuedMessage={state9.onEditQueuedMessage}
+                          onResumeQueue={state9.onResumeQueue}
+                          onOpenFile={onOpenFile}
+                          onOpenArtifact={onOpenMonoArtifact}
+                        />
+                      </AppViewSurface>
+                    ) : null}
                     {hubsViewOpen ? (
                       <AppViewSurface active={hubsViewOpen}>
                         <HubView
@@ -1078,6 +1134,7 @@ function Workspace({
                 }}
               />
             )}
+            <TeammateDialogsHost recents={recents} />
             {coldResumePrompt && (
               <ColdResumeDialog
                 idleMs={coldResumePrompt.idleMs}

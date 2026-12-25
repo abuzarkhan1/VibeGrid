@@ -937,13 +937,15 @@ function attachApproval(
             kind: event.kind ?? prev.tool.kind,
             title: label || prev.tool.title,
             ...(preview ? { preview } : {}),
+            ...(event.command ? { detail: event.command } : {}),
           }
-        : event.callId
+        : event.callId || event.command
           ? {
-              callId: event.callId,
+              ...(event.callId ? { callId: event.callId } : {}),
               title: label,
               kind: event.kind,
               ...(preview ? { preview } : {}),
+              ...(event.command ? { detail: event.command } : {}),
             }
           : prev.tool,
       approval: { requestId: event.requestId },

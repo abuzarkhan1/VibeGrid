@@ -36,6 +36,10 @@ export type HookSeamEvent = {
 export type HookRuntimeHandlers = {
   denyApproval?: (sessionId: string, requestId: number, reason: string) => void;
   status?: (sessionId: string, text: string) => void;
+  approvalGatePassed?: (
+    session: HookHarnessSession,
+    event: Extract<HarnessEvent, { type: "approval.requested" }>,
+  ) => void;
 };
 
 export type HookRuntimeDeps = {
@@ -358,21 +362,27 @@ export class HookRuntime {
         { gate: mapped.canVeto },
       )
         .then((outcome) => {
-          if (!outcome.blocked || mapped.approvalRequestId == null) return;
-          const vetoReason = outcome.reason ?? "Denied by workspace hook";
-          this.handlers.denyApproval?.(
-            session.id,
-            mapped.approvalRequestId,
-            vetoReason,
-          );
-          const title =
-            typeof mapped.data.title === "string" && mapped.data.title.trim()
-              ? mapped.data.title
-              : "tool request";
-          this.handlers.status?.(
-            session.id,
-            `Workspace hook vetoed ${title}: ${vetoReason}`,
-          );
+          if (mapped.approvalRequestId == null) return;
+          if (outcome.blocked) {
+            const vetoReason = outcome.reason ?? "Denied by workspace hook";
+            this.handlers.denyApproval?.(
+              session.id,
+              mapped.approvalRequestId,
+              vetoReason,
+            );
+            const title =
+              typeof mapped.data.title === "string" && mapped.data.title.trim()
+                ? mapped.data.title
+                : "tool request";
+            this.handlers.status?.(
+              session.id,
+              `Workspace hook vetoed ${title}: ${vetoReason}`,
+            );
+            return;
+          }
+          if (event.type === "approval.requested") {
+            this.handlers.approvalGatePassed?.(session, event);
+          }
         })
         .catch(() => undefined);
     }

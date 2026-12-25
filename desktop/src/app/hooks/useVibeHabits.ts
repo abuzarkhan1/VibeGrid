@@ -12,6 +12,7 @@ import {
   vibeLook,
 } from "../../features/vibes/model/vibe";
 import { loadVibeFiles } from "../../features/vibes/model/vibeFiles";
+import { getTeammatesState } from "../../features/teammates/model/teammatesStore";
 import {
   artifactCards,
   type ArtifactCard,
@@ -234,9 +235,13 @@ export function useMonoHabits(host: MonoHabitHost, enabled = true) {
       running = true;
       checkAgain = false;
       try {
+        const crew = getTeammatesState();
+        const crewIds = new Set(crew.profiles.map((p) => p.id));
+        const crewSessionIds = new Set(crew.profiles.map((p) => p.sessionId));
         for (const { id, sessionId } of listVibes()) {
           if (stopped) return;
           if (!sessionId) continue;
+          if (crewIds.has(id) || crewSessionIds.has(sessionId)) continue;
           const now = Date.now();
           const { run, skipped } = dueHabits(await loadHabits(id), now);
           if (!run.length && !skipped.length) continue;

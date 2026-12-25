@@ -150,6 +150,7 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "new_terminal_tab" | "toggle_terminal" | "open_model_picker" | "open_settings" => {
             let _ = app.emit(id, ());
         }
+        "crew_open" | "crew_new" | "crew_stop_all" => emit_to_focused(app, id),
         "new_session"
         | "new_tab"
         | "close_tab"
@@ -163,6 +164,13 @@ pub fn dispatch(app: &AppHandle, id: &str) {
         | "close_all_tabs"
         | "check_for_updates"
         | "capture_app_window" => emit_to_focused(app, id),
+        _ if id.starts_with("tm_ctx:") => {
+            let rest = &id["tm_ctx:".len()..];
+            if let Some((action, teammate_id)) = rest.split_once(':') {
+                let payload = serde_json::json!({ "action": action, "teammateId": teammate_id });
+                let _ = app.emit("teammate-menu-action", payload);
+            }
+        }
         _ => {}
     }
 }
@@ -470,6 +478,23 @@ fn build(
         None::<&str>,
     )?;
 
+    let crew_open = menu_item(
+        app,
+        "crew_open",
+        "Open Crew",
+        "Alt+CmdOrCtrl+B",
+        "Crew: Open",
+        overrides,
+    )?;
+    let crew_new = MenuItemBuilder::with_id("crew_new", "New Teammate…").build(app)?;
+    let crew_stop_all = MenuItemBuilder::with_id("crew_stop_all", "Stop All…").build(app)?;
+    let crew_menu = SubmenuBuilder::with_id(app, "crew_menu", "Crew")
+        .item(&crew_open)
+        .item(&crew_new)
+        .separator()
+        .item(&crew_stop_all)
+        .build()?;
+
     let file = SubmenuBuilder::with_id(app, "file", "File")
         .item(&new_window)
         .item(&open_project)
@@ -566,9 +591,140 @@ fn build(
             .item(&report_bug)
             .item(&request_feature)
             .build()?;
-        return Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window_menu, &help]);
+        return Menu::with_items(
+            app,
+            &[
+                &app_menu,
+                &file,
+                &edit,
+                &view,
+                &crew_menu,
+                &window_menu,
+                &help,
+            ],
+        );
     }
 
     #[allow(unreachable_code)]
-    Menu::with_items(app, &[&file, &edit, &view])
+    Menu::with_items(app, &[&file, &edit, &view, &crew_menu])
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextMenuEntry {
+    pub id: String,
+    pub label: String,
+    pub kind: Option<String>,
+    pub enabled: Option<bool>,
+}
+
+#[tauri::command]
+pub fn teammates_popup_context_menu(
+    window: tauri::Window,
+    x: f64,
+    y: f64,
+    items: Vec<ContextMenuEntry>,
+) -> Result<bool, String> {
+    use tauri::menu::{ContextMenu, MenuBuilder, MenuItemBuilder};
+    let mut builder = MenuBuilder::new(&window);
+    for item in items {
+        if item.kind.as_deref() == Some("separator") {
+            builder = builder.separator();
+        } else {
+            let mi = MenuItemBuilder::with_id(format!("tm_ctx:{}", item.id), item.label)
+                .enabled(item.enabled.unwrap_or(true))
+                .build(&window)
+                .map_err(|e| e.to_string())?;
+            builder = builder.item(&mi);
+        }
+    }
+    let menu = builder.build().map_err(|e| e.to_string())?;
+    menu.popup_at(window, tauri::LogicalPosition::new(x, y))
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+fn sanitize_crew_menu_label(value: &str, fallback: &str, max_chars: usize) -> String {
+    let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        return fallback.to_string();
+    }
+    collapsed.chars().take(max_chars).collect()
+}
+
+pub fn crew_menu_labels(open_name: Option<&str>) -> (String, String) {
+    let open = match open_name {
+        Some(name) => sanitize_crew_menu_label(name, "Crew", 48),
+        None => "Crew".to_string(),
+    };
+    (format!("Open {open}"), "New Teammate…".to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn apply_crew_menu_labels(app: &AppHandle, open_label: &str, new_label: &str) -> tauri::Result<()> {
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+    let Some(MenuItemKind::Submenu(submenu)) = menu.get("crew_menu") else {
+        return Ok(());
+    };
+    let (default_open, default_new) = crew_menu_labels(None);
+    if let Some(MenuItemKind::MenuItem(item)) = submenu.get("crew_open") {
+        item.set_text(sanitize_crew_menu_label(open_label, &default_open, 72))?;
+    }
+    if let Some(MenuItemKind::MenuItem(item)) = submenu.get("crew_new") {
+        item.set_text(sanitize_crew_menu_label(new_label, &default_new, 72))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apply_crew_menu_labels(
+    _app: &AppHandle,
+    _open_label: &str,
+    _new_label: &str,
+) -> tauri::Result<()> {
+    Ok(())
+}
+
+#[tauri::command]
+pub fn crew_menu_set_labels(
+    app: AppHandle,
+    open_label: String,
+    new_label: String,
+) -> Result<(), String> {
+    apply_crew_menu_labels(&app, &open_label, &new_label).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{crew_menu_labels, sanitize_crew_menu_label};
+
+    #[test]
+    fn crew_menu_labels_default_and_named_teammate() {
+        assert_eq!(
+            crew_menu_labels(None),
+            ("Open Crew".to_string(), "New Teammate…".to_string())
+        );
+        assert_eq!(
+            crew_menu_labels(Some("  Backend   Owl ")).0,
+            "Open Backend Owl".to_string()
+        );
+        assert_eq!(crew_menu_labels(Some("   ")).0, "Open Crew".to_string());
+    }
+
+    #[test]
+    fn crew_menu_label_sanitizer_bounds_length_and_falls_back() {
+        let long = "A".repeat(100);
+        assert_eq!(
+            sanitize_crew_menu_label(&long, "Open Crew", 20)
+                .chars()
+                .count(),
+            20
+        );
+        assert_eq!(
+            sanitize_crew_menu_label(" \n\t ", "New Teammate…", 20),
+            "New Teammate…".to_string()
+        );
+    }
 }

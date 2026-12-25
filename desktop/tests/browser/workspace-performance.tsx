@@ -602,6 +602,10 @@ Object.assign(window, {
   workspaceLayoutReads: layoutReads,
   workspaceCommands: () => commandCalls,
   workspaceInvoke: fixtureInvoke,
+  workspaceEmitEvent: (event: string, payload: unknown) => {
+    for (const handler of eventListeners.get(event)?.values() ?? [])
+      handler({ event, payload });
+  },
   workspaceControlRequest: (request: {
     requestId: string;
     action: string;

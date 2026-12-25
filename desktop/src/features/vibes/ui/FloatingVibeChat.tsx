@@ -1,4 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Mascot } from "../../teammates/kit/Mascot";
+import { moodForStatus, type MascotMood } from "../../teammates/kit/mood";
+import { ApprovalCard } from "../../teammates/ui/ApprovalCard";
+import { QuestionCard } from "../../teammates/ui/QuestionCard";
+import { Typing } from "../../teammates/ui/Typing";
+import {
+  initTeammates,
+  useTeammatesState,
+} from "../../teammates/model/teammatesStore";
+import { registerTeammateTurnBridge } from "../../teammates/model/teammateTurnBridge";
+import { deriveListEntry } from "../../teammates/model/unread.logic";
+import { buildTeammateRuntimeSignals } from "../../teammates/model/teammateRuntime";
+import type { TeammateProfile } from "../../teammates/model/types";
+import "../../teammates/styles/teammates.css";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -38,19 +52,40 @@ const EMPTY: FloatingVibeView = {
   error: null,
 };
 const BUTTON =
-  "grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content disabled:opacity-30";
+  "grid size-7 shrink-0 place-items-center rounded-md text-content-muted hover:bg-content/8 hover:text-content disabled:opacity-30";
 const SURFACE =
   "sidebar-surface flex h-full min-h-0 overflow-hidden rounded-2xl font-sans text-content";
 const CARD =
   "body-surface relative my-1.5 mr-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg shadow-[0_0_0_100vmax_rgb(0_0_0/0.28)] [html.theme-light_&]:shadow-[0_0_0_100vmax_rgb(0_0_0/0.05)]";
 
 export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
+  const teammates = useTeammatesState();
   const [view, setView] = useState(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [focus, setFocus] = useState(0);
   const [artifactId, setArtifactId] = useState<string | null>(null);
   const selectedId = useRef(view.monoId);
   selectedId.current = view.monoId;
+  const sessionRef = useRef(view.session);
+  sessionRef.current = view.session;
+  const monosRef = useRef(view.monos);
+  monosRef.current = view.monos;
+  const actionRef = useRef<(next: FloatingVibeAction) => Promise<boolean>>(
+    async () => false,
+  );
+  const crewMoods = useMemo(() => {
+    const map = new Map<string, MascotMood>();
+    const signals = buildTeammateRuntimeSignals(view.session ? [view.session] : []);
+    for (const profile of teammates.profiles) {
+      const live = deriveListEntry(profile, {
+        tasks: teammates.tasks,
+        delegations: teammates.delegations,
+        signals,
+      }).status;
+      map.set(profile.id, moodForStatus(live));
+    }
+    return map;
+  }, [teammates.profiles, teammates.tasks, teammates.delegations, view.session]);
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | undefined;
@@ -125,6 +160,47 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
     },
     [view.monoId],
   );
+  actionRef.current = action;
+
+  useEffect(() => {
+    try {
+      void initTeammates().catch(() => undefined);
+    } catch {
+    }
+    return registerTeammateTurnBridge({
+      submit: (_sessionId, text, attachments) =>
+        actionRef.current({
+          kind: "submit",
+          text,
+          attachments: attachments ?? [],
+        }),
+      stop: () => void actionRef.current({ kind: "stop" }),
+      approve: (sessionId, requestId, decision) => {
+        const ownerMono =
+          monosRef.current.find((entry) => entry.sessionId === sessionId)?.id ??
+          selectedId.current;
+        if (!ownerMono) return;
+        if (ownerMono === selectedId.current) {
+          void actionRef.current({ kind: "approval", requestId, decision });
+          return;
+        }
+        void invoke("vibe_chat_action", {
+          monoId: ownerMono,
+          action: { kind: "approval", requestId, decision },
+        }).catch(() => undefined);
+      },
+      answerQuestion: (_sessionId, requestId, reply) =>
+        void actionRef.current({ kind: "question", requestId, reply }),
+      ensureSession: async () => {
+        if (sessionRef.current) return sessionRef.current;
+        throw new Error("Session is not loaded in floating chat.");
+      },
+      ensureWorkerSession: async () => {
+        if (sessionRef.current) return sessionRef.current;
+        throw new Error("Session is not loaded in floating chat.");
+      },
+    });
+  }, []);
   const switchTo = useCallback(
     async (to: string) => {
       if (!view.monoId || to === view.monoId) return;
@@ -142,10 +218,15 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
     : { status: "idle" as const };
   const failure = error ?? view.error;
   const loading = !mono || !view.session;
+  const crewProfile = view.monoId
+    ? teammates.profiles.find((profile) => profile.id === view.monoId)
+    : undefined;
+  const headerCrewMascot = crewProfile?.mascot ?? (crewProfile ? undefined : mono?.mascot);
 
   return (
     <div
       data-floating-mono
+      data-floating-crew={crewProfile ? crewProfile.id : undefined}
       data-floating-mono-loading={loading || undefined}
       aria-busy={loading && !failure}
       className={SURFACE}
@@ -153,14 +234,31 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
       <MonoRail
         monos={view.monos}
         currentId={view.monoId}
+        crewProfiles={teammates.profiles}
+        crewMoods={crewMoods}
         onSwitch={(id) => void switchTo(id)}
-        onCreate={() => action({ kind: "create" })}
+        onCreate={() =>
+          mono && (crewProfile || mono.mascot)
+            ? action({ kind: "newTeammate" })
+            : action({ kind: "create" })
+        }
       />
       <div className={CARD}>
         <header
           data-tauri-drag-region
           className="flex min-h-12 shrink-0 items-center gap-2 border-b border-stroke px-3 py-1.5"
         >
+          {headerCrewMascot && mono ? (
+            <Mascot
+              shape={headerCrewMascot.shape}
+              color={headerCrewMascot.color}
+              size={32}
+              mood={crewMoods.get(mono.id) ?? "idle"}
+              seed={crewProfile?.id ?? mono.id}
+              kind={crewProfile?.kind ?? mono.kind}
+              main={crewProfile?.kind === "main"}
+            />
+          ) : null}
           <div
             data-tauri-drag-region
             className="flex min-h-7 min-w-0 flex-1 flex-col justify-center"
@@ -176,7 +274,7 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
                 <VibeStatus
                   state={state}
                   color={mono.color}
-                  className="pointer-events-none text-[11px] leading-3.5 text-content/45"
+                  className="pointer-events-none text-[11px] leading-3.5 text-content-muted"
                 />
               </>
             ) : null}
@@ -223,7 +321,7 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
               alt=""
               className="size-18 object-contain"
             />
-            <p className="text-[13px] text-content/50">
+            <p className="text-[13px] text-content-muted">
               {failure ?? "Loading conversation…"}
             </p>
           </div>
@@ -241,6 +339,7 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
               key={view.session!.id}
               mono={mono!}
               session={view.session!}
+              crew={crewProfile}
               focus={focus}
               action={action}
               onOpenArtifact={setArtifactId}
@@ -266,15 +365,23 @@ export function FloatingVibeChat({ onShown }: { onShown: () => void }) {
 function MonoRail({
   monos,
   currentId,
+  crewProfiles,
+  crewMoods,
   onSwitch,
   onCreate,
 }: {
   monos: FloatingVibeEntry[];
   currentId: string | null;
+  crewProfiles: readonly TeammateProfile[];
+  crewMoods: ReadonlyMap<string, MascotMood>;
   onSwitch: (monoId: string) => void;
   onCreate: () => Promise<boolean>;
 }) {
   const [creating, setCreating] = useState(false);
+  const currentMono = monos.find((mono) => mono.id === currentId);
+  const currentIsCrew = Boolean(
+    currentMono && (currentMono.mascot || crewMoods.has(currentMono.id)),
+  );
   return (
     <nav
       aria-label="Vibes"
@@ -284,6 +391,20 @@ function MonoRail({
     >
       {monos.map((mono) => {
         const selected = mono.id === currentId;
+        const crewProfileEntry = crewProfiles.find(
+          (profile) => profile.id === mono.id,
+        );
+        const crewMascot = crewProfileEntry?.mascot ?? mono.mascot;
+        const crewKind = crewProfileEntry?.kind ?? mono.kind;
+        const mood: MascotMood =
+          crewMoods.get(mono.id) ??
+          moodForStatus(
+            mono.status === "working"
+              ? "working"
+              : mono.status === "needs-you"
+                ? "waiting"
+                : "idle",
+          );
         return (
           <div
             key={mono.id}
@@ -304,29 +425,41 @@ function MonoRail({
               aria-current={selected ? "true" : undefined}
               onClick={() => onSwitch(mono.id)}
               className={`grid size-8 place-items-center rounded-lg transition-opacity ${
-                selected ? "" : "opacity-40 hover:opacity-100 focus-visible:opacity-100"
+                selected ? "" : "opacity-60 hover:opacity-100 focus-visible:opacity-100"
               }`}
             >
-              <VibeStatusDot
-                status={mono.status}
-                color={mono.color}
-                className="pointer-events-none size-8"
-                dotClassName="size-2.5"
-              />
+              {crewMascot ? (
+                <Mascot
+                  shape={crewMascot.shape}
+                  color={crewMascot.color}
+                  size={30}
+                  mood={mood}
+                  kind={crewKind}
+                  main={crewKind === "main"}
+                  seed={mono.id}
+                />
+              ) : (
+                <VibeStatusDot
+                  status={mono.status}
+                  color={mono.color}
+                  className="pointer-events-none size-8"
+                  dotClassName="size-2.5"
+                />
+              )}
             </button>
           </div>
         );
       })}
       <button
         type="button"
-        title="New Vibe"
-        aria-label="New Vibe"
+        title={currentIsCrew ? "New Teammate" : "New Vibe"}
+        aria-label={currentIsCrew ? "New Teammate" : "New Vibe"}
         disabled={creating || !currentId}
         onClick={() => {
           setCreating(true);
           void onCreate().finally(() => setCreating(false));
         }}
-        className="grid size-8 shrink-0 place-items-center rounded-lg border border-content/10 bg-content/5 text-content/60 hover:bg-content/10 hover:text-content disabled:opacity-40"
+        className="grid size-8 shrink-0 place-items-center rounded-lg border border-content/10 bg-content/5 text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-40"
       >
         <Plus className="size-3.5" strokeWidth={1.75} />
       </button>
@@ -337,17 +470,22 @@ function MonoRail({
 function FloatingConversation({
   mono,
   session,
+  crew,
   focus,
   action,
   onOpenArtifact,
 }: {
   mono: FloatingVibeEntry;
   session: Session;
+  crew?: TeammateProfile;
   focus: number;
   action: (action: FloatingVibeAction) => Promise<boolean>;
   onOpenArtifact: (id: string) => void;
 }) {
   const transcript = useVibeTranscript(session, true);
+  const pendingApprovals = crew
+    ? session.blocks.filter((block) => block.approval && !block.approval.decided)
+    : [];
   return (
     <div
       className="flex min-h-0 flex-1 flex-col"
@@ -410,16 +548,61 @@ function FloatingConversation({
           onOpenSession={() => void action({ kind: "reveal" })}
         />
       </div>
+      {crew && pendingApprovals.length > 0 ? (
+        <div
+          className="tm max-h-[40%] shrink-0 space-y-1 overflow-y-auto px-2"
+          data-floating-crew-approvals
+        >
+          {pendingApprovals.map((block) => (
+            <ApprovalCard
+              key={block.id}
+              sessionId={session.id}
+              block={block}
+              teammateId={crew.id}
+              teammateName={crew.name}
+              elevated={false}
+            />
+          ))}
+        </div>
+      ) : null}
       {session.pendingQuestion ? (
-        <div className="max-h-[45%] shrink-0 overflow-y-auto px-2 pb-2">
-          <QuestionForm
-            prompt={session.pendingQuestion}
-            onReply={(requestId, reply) =>
-              void action({ kind: "question", requestId, reply })
-            }
-            onInteraction={(requestId) =>
-              void action({ kind: "questionInteraction", requestId })
-            }
+        <div
+          className={
+            crew
+              ? "tm max-h-[45%] shrink-0 overflow-y-auto px-2 pb-2"
+              : "max-h-[45%] shrink-0 overflow-y-auto px-2 pb-2"
+          }
+        >
+          {crew ? (
+            <QuestionCard
+              prompt={session.pendingQuestion}
+              onReply={(requestId, reply) =>
+                void action({ kind: "question", requestId, reply })
+              }
+              elevated={false}
+            />
+          ) : (
+            <QuestionForm
+              prompt={session.pendingQuestion}
+              onReply={(requestId, reply) =>
+                void action({ kind: "question", requestId, reply })
+              }
+              onInteraction={(requestId) =>
+                void action({ kind: "questionInteraction", requestId })
+              }
+            />
+          )}
+        </div>
+      ) : null}
+      {crew ? (
+        <div className="tm shrink-0 px-2" data-floating-crew-typing>
+          <Typing
+            running={!!session.busy}
+            blocks={session.blocks}
+            shape={crew.mascot.shape}
+            color={crew.mascot.color}
+            seed={crew.id}
+            main={crew.kind === "main"}
           />
         </div>
       ) : null}

@@ -628,6 +628,12 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
 
   const openProjects = useCallback(
     (paths: readonly string[]) => {
+      const beforeRecents = loadRecents();
+      const newProjectPaths = Array.from(new Set(paths)).filter(
+        (path) =>
+          Boolean(path) &&
+          !beforeRecents.some((entry) => sameProjectPath(entry.path, path)),
+      );
       const steps = planProjectOpenRun({
         memory: readProjectReturnMemory(),
         tabs: tabsRef.current,
@@ -691,6 +697,11 @@ export function useWorkspaceSessions(input: WorkspacePropsInput & useWorkspaceCo
           break;
       }
       for (const step of steps) setRecents(rememberProject(step.path));
+      for (const path of newProjectPaths) {
+        void import("../../features/teammates/model/projectSuggestions")
+          .then((m) => m.onProjectCreated(path))
+          .catch(() => {});
+      }
     },
     [activateTab, insertBeside, onCwdChange, readProjectReturnMemory],
   );

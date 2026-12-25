@@ -94,6 +94,10 @@ const HeadlessOrchestrationSettings = lazySurface(async () => {
   );
   return { default: module.HeadlessOrchestrationSettings };
 });
+const TeammatesSettingsPage = lazySurface(async () => {
+  const module = await import("../../teammates/ui/TeammatesSettingsPage");
+  return { default: module.TeammatesSettingsPage };
+});
 
 import { type RecentProject } from "../../projects/model/recents";
 import { SessionSummary } from "../../sessions/data/sessionStore";
@@ -137,6 +141,7 @@ export function preloadSettingsPages(): Promise<unknown> {
     McpSettings.preload(),
     BrowserVaultPage.preload(),
     ConnectionsSettings.preload(),
+    TeammatesSettingsPage.preload(),
   ]);
 }
 
@@ -368,6 +373,7 @@ export function SettingsView({
     hooks: <HooksPage cwd={cwd} />,
     headless: <HeadlessOrchestrationSettings cwd={cwd} />,
     browser: <BrowserVaultPage />,
+    crew: <TeammatesSettingsPage recents={recents ?? []} cwd={cwd} />,
     archive: (
       <ArchivePage
         cwd={cwd}

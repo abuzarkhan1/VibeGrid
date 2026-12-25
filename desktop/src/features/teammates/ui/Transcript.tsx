@@ -1,0 +1,148 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type UIEvent,
+} from "react";
+import "../styles/teammates.css";
+import { ArrowDownCircle } from "../../../shared/ui/icons";
+import { useReducedMotion } from "../kit/useReducedMotion";
+
+const TAIL_SLACK = 48;
+
+export function Transcript({
+  sessionKey,
+  revisionKey,
+  hasMore = false,
+  onLoadOlder,
+  unreadSinceBottom,
+  children,
+}: {
+  readonly sessionKey: string;
+  readonly revisionKey: string | number;
+  readonly hasMore?: boolean | undefined;
+  readonly onLoadOlder?: (() => void) | undefined;
+  readonly unreadSinceBottom?: number | undefined;
+  readonly children: ReactNode;
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const atBottomRef = useRef(true);
+  const anchorRef = useRef<{ height: number; top: number } | null>(null);
+  const loadingOlderRef = useRef(false);
+  const glideFrameRef = useRef<number | null>(null);
+  const [away, setAway] = useState(false);
+  const reduced = useReducedMotion();
+
+  const syncPaneAttributes = useCallback((el: HTMLDivElement) => {
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const atBottom = distance <= TAIL_SLACK;
+    if (atBottomRef.current !== atBottom) {
+      atBottomRef.current = atBottom;
+      setAway(!atBottom);
+    }
+    const pane = el.closest(".tm-thread-pane");
+    if (pane) {
+      if (el.scrollTop > 4) pane.setAttribute("data-under-top", "true");
+      else pane.removeAttribute("data-under-top");
+      if (!atBottom && distance > 4) pane.setAttribute("data-under-bottom", "true");
+      else pane.removeAttribute("data-under-bottom");
+    }
+  }, []);
+
+  const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    syncPaneAttributes(el);
+    if (
+      el.scrollTop < 64 &&
+      hasMore &&
+      onLoadOlder &&
+      !loadingOlderRef.current &&
+      !anchorRef.current
+    ) {
+      loadingOlderRef.current = true;
+      anchorRef.current = { height: el.scrollHeight, top: el.scrollTop };
+      onLoadOlder();
+    }
+  }, [hasMore, onLoadOlder, syncPaneAttributes]);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (anchorRef.current) {
+      const delta = el.scrollHeight - anchorRef.current.height;
+      el.scrollTop = anchorRef.current.top + delta;
+      anchorRef.current = null;
+      loadingOlderRef.current = false;
+      syncPaneAttributes(el);
+      return;
+    }
+    if (atBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+      syncPaneAttributes(el);
+    }
+  }, [revisionKey, syncPaneAttributes]);
+
+  useEffect(() => {
+    loadingOlderRef.current = false;
+    anchorRef.current = null;
+    atBottomRef.current = true;
+    const id = requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (!el) return;
+      el.scrollTop = el.scrollHeight;
+      syncPaneAttributes(el);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [sessionKey, syncPaneAttributes]);
+
+  useEffect(() => {
+    return () => {
+      if (glideFrameRef.current !== null) cancelAnimationFrame(glideFrameRef.current);
+    };
+  }, []);
+
+  const glideToBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (reduced) {
+      el.scrollTop = el.scrollHeight;
+      syncPaneAttributes(el);
+      return;
+    }
+    if (glideFrameRef.current !== null) cancelAnimationFrame(glideFrameRef.current);
+    const startTop = el.scrollTop;
+    const start = performance.now();
+    const duration = 320;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - (1 - t) ** 3;
+      el.scrollTop = startTop + (el.scrollHeight - el.clientHeight - startTop) * eased;
+      if (t < 1) {
+        glideFrameRef.current = requestAnimationFrame(step);
+      } else {
+        glideFrameRef.current = null;
+        atBottomRef.current = true;
+        setAway(false);
+        syncPaneAttributes(el);
+      }
+    };
+    glideFrameRef.current = requestAnimationFrame(step);
+  }, [reduced, syncPaneAttributes]);
+
+  return (
+    <div className="tm-transcript-wrap">
+      <div className="tm-thread" ref={scrollRef} onScroll={handleScroll} role="log" aria-live="off">
+        <div className="tm-thread__inner">{children}</div>
+      </div>
+      {away ? (
+        <button type="button" className="tm-jump-bottom" onClick={glideToBottom} aria-label="Jump to latest messages">
+          <ArrowDownCircle className="size-3.5" />
+          {unreadSinceBottom && unreadSinceBottom > 0 ? `${unreadSinceBottom} new` : "Latest"}
+        </button>
+      ) : null}
+    </div>
+  );
+}

@@ -94,6 +94,7 @@ export type HarnessEvent =
       kind?: string;
       callId?: string;
       preview?: ToolPreview;
+      command?: string;
     }
   | {
       type: "approval.resolved";
@@ -159,6 +160,7 @@ export type HarnessSessionInput = {
   intent?: TurnIntent;
   controlsAgents?: boolean;
   appAccess?: boolean;
+  teammateTurn?: boolean;
   additionalFolders?: readonly string[];
   onEvent: (event: HarnessEvent) => void;
 };

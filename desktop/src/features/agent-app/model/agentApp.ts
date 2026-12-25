@@ -37,6 +37,13 @@ import {
   type ArtifactUpsert,
 } from "../../artifacts/artifacts";
 import type { QuickLaunch } from "../../quick-composer/model/quickComposer";
+import type { CrewTurnHostBridge } from "../../teammates/model/crewAgentBridge";
+import { crewSessionOwner } from "../../teammates/model/crewAgentBridge";
+import { getTeammatesState } from "../../teammates/model/teammatesStore";
+import {
+  handleTeammateControlAction,
+  isTeammateControlAction,
+} from "../../teammates/model/teammateControlActions";
 import type { Worktree, Worktrees } from "../../source-control/model/worktrees";
 import { pathKey, projectName } from "../../../shared/lib/paths";
 import type { SplitDir } from "../../workspace/model/layout";
@@ -147,6 +154,7 @@ export type AppAutomationRunView = {
 };
 
 export type AgentAppHost = {
+  crewTurn?: CrewTurnHostBridge;
   start(
     launch: QuickLaunch,
     id: string,
@@ -300,6 +308,14 @@ const FIELDS = new Map<string, readonly string[]>([
   ["habits.run", ["id"]],
   ["habits.remove", ["id"]],
   ["chat.card", [...CARD_FIELDS]],
+  ["teammates.list", []],
+  ["teammates.workspace", ["projectId"]],
+  ["teammates.delegate", ["brief", "mateId", "projectId", "paths", "baseRef"]],
+  ["teammates.delegations", []],
+  ["teammates.request_pr", ["taskId", "workerSessionId"]],
+  ["teammates.propose", ["name", "role", "instructions", "projectIds", "paths", "reason"]],
+  ["teammates.suggest", ["projectId"]],
+  ["teammates.add_project", ["path"]],
 ]);
 
 function fields(action: string, input: Record<string, unknown>) {
@@ -751,8 +767,9 @@ async function handleMemory(
   action: string,
   input: Record<string, unknown>,
   host: AgentAppHost,
+  ownerIdOverride?: string,
 ): Promise<unknown> {
-  const monoId = host.monoOf?.(source.id)?.id;
+  const monoId = ownerIdOverride ?? host.monoOf?.(source.id)?.id;
   if (!monoId) throw new Error("Memory belongs to the Vibe's conversation");
   const path = memoryPath(input.topic);
   const date = memoryDate(host.now?.() ?? new Date());
@@ -1362,12 +1379,18 @@ export async function handleAgentApp(
   host: AgentAppHost,
 ): Promise<unknown> {
   fields(action, input);
+  if (isTeammateControlAction(action))
+    return handleTeammateControlAction(source, requestId, action, input, host);
   if (action.startsWith("artifacts."))
     return handleArtifacts(source, requestId, action, input, host);
   if (action.startsWith("soul."))
     return handleSoul(source, action, input, host);
-  if (action.startsWith("memory."))
-    return handleMemory(source, action, input, host);
+  if (action.startsWith("memory.")) {
+    const crewOwner = crewSessionOwner(getTeammatesState(), source.id);
+    const overrideId =
+      crewOwner && !host.monoOf?.(source.id) ? crewOwner.profile.id : undefined;
+    return handleMemory(source, action, input, host, overrideId);
+  }
   if (action.startsWith("habits."))
     return handleHabits(source, action, input, host);
   if (action.startsWith("goals."))
@@ -1437,6 +1460,34 @@ export async function handleAgentApp(
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
         throw new Error("Invalid request ID");
       await projectSession(source, id, input, host);
+      if (host.crewTurn?.isCrewSession(source.id)) {
+        const authority = host.crewTurn.authority(source.id);
+        if (!authority.humanRooted)
+          throw new Error(
+            "Refused: cross-chat messages from an automated, watch, or report turn require a new human request in this chat.",
+          );
+        if (!getTeammatesState().settings.controlWithoutAsking)
+          throw new Error(
+            "Refused: Control chats without asking is turned off in Crew settings. Ask the user to confirm this message or enable Control chats without asking in Settings → Crew.",
+          );
+        const delegated = await host.crewTurn.delegateToSession?.({
+          source,
+          targetSessionId: id,
+          prompt,
+          requestId,
+          authority,
+        });
+        if (delegated) {
+          return {
+            sessionId: id,
+            submitted: delegated.state !== "awaiting-start",
+            delegationId: delegated.delegationId,
+            state: delegated.state,
+            ...(delegated.state === "awaiting-start" ? { awaitingStart: true } : {}),
+            notifyOnComplete: true,
+          };
+        }
+      }
       const result = await host.send(
         id,
         prompt,
@@ -1524,6 +1575,40 @@ export async function handleAgentApp(
           : (optionalString(input.besideSessionId, "besideSessionId", 256) ??
             source.id);
       const id = `app-${source.id}-${requestId}`;
+      if (host.crewTurn?.isCrewSession(source.id)) {
+        const authority = host.crewTurn.authority(source.id);
+        if (!launch.draft) {
+          const started = await host.crewTurn.startWorkerTask?.({
+            source,
+            launch,
+            id,
+            requestId,
+            authority,
+          });
+          if (started) {
+            const folder = host.monoOf?.(source.id)?.folder;
+            if (folder && !launch.sidebarHidden)
+              fileInMonoFolder(launch.cwd, started.workerSessionId, folder);
+            return {
+              id: started.workerSessionId,
+              taskId: started.taskId,
+              cwd: launch.cwd,
+              harness: launch.harness,
+              model: launch.model,
+              submitted: true,
+              draft: false,
+              queued: started.queued,
+              ...(started.queueReason ? { queueReason: started.queueReason } : {}),
+              ...(started.delegationId ? { delegationId: started.delegationId } : {}),
+              notifyOnComplete: true,
+            };
+          }
+        }
+        if (!authority.humanRooted)
+          throw new Error(
+            "Refused: starting non-task sessions from an automated, watch, or report turn requires a new human request in this chat.",
+          );
+      }
       if (besideSessionId)
         await host.start(
           launch,
