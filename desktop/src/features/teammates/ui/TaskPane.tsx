@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import "../styles/teammates.css";
-import { ExternalLink, FileDiff, RotateCcw, Trash2, X } from "../../../shared/ui/icons";
+import { ExternalLink, FileDiff, RotateCcw, X } from "../../../shared/ui/icons";
 import { Modal } from "../../../shared/ui/Modal";
 import { SessionPane, type SessionPaneProps } from "../../sessions/ui/SessionPane";
 import type { Session } from "../../sessions/model/session";
@@ -9,8 +9,11 @@ import type { TeammateProfile, TeammateTask } from "../model/types";
 import { Mascot } from "../kit/Mascot";
 import { taskStateChip } from "./TaskCard";
 import { ApprovalCard } from "./ApprovalCard";
+import { CrewHoldButton } from "./CrewHoldButton";
 import { ProofCard } from "./ProofCard";
 import { TaskDiffModal } from "./TaskDiffModal";
+import { CrewTraceWaterfall } from "./CrewTraceWaterfall";
+import { deriveTraceSpansFromSession } from "../model/crewTrace";
 import { retryTeammateTask } from "../model/teammatesActions";
 import { cleanTaskWorktree } from "../model/worktreeLifecycle";
 import { useTeammatesState } from "../model/teammatesStore";
@@ -134,6 +137,7 @@ export function TaskPane({
   const pr = task.progress?.pr;
   const [ensuring, setEnsuring] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [zoomProof, setZoomProof] = useState<{ label: string; src: string; kind: string } | null>(null);
@@ -185,6 +189,13 @@ export function TaskPane({
             Diff
           </button>
         ) : null}
+        <button
+          type="button"
+          className="tm-btn tm-btn--sm tm-btn--ghost"
+          onClick={() => setTraceOpen(true)}
+        >
+          Trace
+        </button>
         {canRetry ? (
           <button
             type="button"
@@ -200,18 +211,18 @@ export function TaskPane({
           </button>
         ) : null}
         {canCleanWorktree ? (
-          <button
-            type="button"
-            className="tm-btn tm-btn--sm tm-btn--ghost inline-flex items-center gap-1"
+          <CrewHoldButton
+            label={cleaning ? "Cleaning…" : "Hold to clean"}
+            holdingLabel="Cleaning…"
             disabled={cleaning}
-            onClick={() => {
+            className="tm-btn--ghost"
+            onConfirm={() => {
               setCleaning(true);
-              void cleanTaskWorktree(task, task.state === "cancelled").finally(() => setCleaning(false));
+              void cleanTaskWorktree(task, task.state === "cancelled")
+                .catch(() => {})
+                .finally(() => setCleaning(false));
             }}
-          >
-            <Trash2 className="size-3" />
-            {cleaning ? "Cleaning…" : "Clean"}
-          </button>
+          />
         ) : null}
         {pr ? (
           <a href={pr.url} target="_blank" rel="noreferrer" className="tm-btn tm-btn--sm tm-btn--ghost inline-flex items-center gap-1">
@@ -303,6 +314,14 @@ export function TaskPane({
         )}
       </div>
       {diffOpen ? <TaskDiffModal task={task} onClose={() => setDiffOpen(false)} /> : null}
+      {traceOpen ? (
+        <CrewTraceWaterfall
+          title={task.title}
+          rootId={task.taskId}
+          spans={deriveTraceSpansFromSession(task, session)}
+          onClose={() => setTraceOpen(false)}
+        />
+      ) : null}
       {zoomProof ? (
         <Modal
           title={`Visual proof · ${zoomProof.label}`}

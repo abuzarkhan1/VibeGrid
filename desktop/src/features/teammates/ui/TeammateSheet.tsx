@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { HarnessId } from "../../sessions/model/session";
 import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
@@ -41,6 +41,24 @@ import {
   saveTeammateCapabilities,
   type TeammateCapabilities,
 } from "../model/capabilityGuard";
+import {
+  getTeammateNotificationLevel,
+  loadCrewSoundChoice,
+  playCrewSound,
+  saveCrewSoundChoice,
+  setTeammateNotificationLevel,
+  type CrewSoundChoice,
+  type TeammateNotificationLevel,
+} from "../model/teammateNotifyPrefs";
+import {
+  loadTeammateBusyPrefs,
+  saveTeammateBusyPrefs,
+  type CrewBusyMode,
+} from "../model/busyMessageMode";
+import { BackupModelsSection } from "./BackupModelsSection";
+import { BrowserTeachBar } from "./BrowserTeachBar";
+import { SlidingTabs } from "./CrewMotionKit";
+import { loadTeammateVoicePref, saveTeammateVoicePref } from "../model/crewSpeech";
 import type { RecentProject } from "../../projects/model/recents";
 
 type FormState = {
@@ -91,11 +109,15 @@ function fromProfile(p: {
 
 export function TeammateSheet({
   profileId,
+  initialTab,
+  highlightRowId,
   recents,
   cwd,
   onClose,
 }: {
   readonly profileId: string;
+  readonly initialTab?: "profile" | "guardrails" | "watches" | undefined;
+  readonly highlightRowId?: string | undefined;
   readonly recents: readonly RecentProject[];
   readonly cwd?: string | undefined;
   readonly onClose: () => void;
@@ -132,7 +154,48 @@ export function TeammateSheet({
   );
   const [watchTestResult, setWatchTestResult] = useState<string | null>(null);
   const [watchTesting, setWatchTesting] = useState(false);
-  const [sheetTab, setSheetTab] = useState<"profile" | "guardrails" | "watches">("profile");
+  const [sheetTab, setSheetTab] = useState<"profile" | "guardrails" | "watches">(
+    initialTab ?? "profile",
+  );
+  const [notifyLevel, setNotifyLevel] = useState<TeammateNotificationLevel>(() =>
+    getTeammateNotificationLevel(profileId),
+  );
+  const [soundChoice, setSoundChoice] = useState<CrewSoundChoice>(() => loadCrewSoundChoice());
+  const [busyPrefs, setBusyPrefs] = useState(() => loadTeammateBusyPrefs(profileId));
+  const [browserProfiles, setBrowserProfiles] = useState<Array<{ profileId: string; name: string }>>(
+    [],
+  );
+
+  useEffect(() => {
+    if (sheetTab !== "guardrails" || !isTauri()) return;
+    let cancelled = false;
+    void invoke<Array<{ profileId: string; name: string }>>("teammates_browser_profiles_list")
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) setBrowserProfiles(rows);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sheetTab]);
+
+  useEffect(() => {
+    if (initialTab) setSheetTab(initialTab);
+  }, [initialTab, profileId]);
+
+  useEffect(() => {
+    if (!highlightRowId) return;
+    const timer = window.setTimeout(() => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-setting-row="${CSS.escape(highlightRowId)}"]`,
+      );
+      if (!row) return;
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      row.setAttribute("data-setting-highlighted", "true");
+      window.setTimeout(() => row.removeAttribute("data-setting-highlighted"), 1800);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [highlightRowId, sheetTab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -276,35 +339,16 @@ export function TeammateSheet({
       fitViewport
     >
       <div className="tm tm-dialog__scroll">
-        <div className="tm-info-panel__switch" role="tablist" aria-label="Teammate settings sections">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sheetTab === "profile"}
-            aria-pressed={sheetTab === "profile"}
-            onClick={() => setSheetTab("profile")}
-          >
-            Profile
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sheetTab === "guardrails"}
-            aria-pressed={sheetTab === "guardrails"}
-            onClick={() => setSheetTab("guardrails")}
-          >
-            Guardrails & Budget
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={sheetTab === "watches"}
-            aria-pressed={sheetTab === "watches"}
-            onClick={() => setSheetTab("watches")}
-          >
-            Watches & Rules ({ownWatches.length + profile.rules.length})
-          </button>
-        </div>
+        <SlidingTabs
+          value={sheetTab}
+          onChange={setSheetTab}
+          ariaLabel="Teammate settings sections"
+          options={[
+            { value: "profile", label: "Profile" },
+            { value: "guardrails", label: "Guardrails & Budget" },
+            { value: "watches", label: `Watches & Rules (${ownWatches.length + profile.rules.length})` },
+          ]}
+        />
 
         {isMain && sheetTab === "profile" ? (
           <div className="rounded-xl bg-content/5 px-3 py-2.5 text-[12px] text-content-muted">
@@ -630,7 +674,7 @@ export function TeammateSheet({
               />
             </div>
           </div>
-          <div className="tm-field-row">
+          <div className="tm-field-row" data-setting-row="budget-cap">
             <div className="flex flex-col">
               <span className="tm-field-row__label">Daily spend cap (USD)</span>
               <span className="text-[11px] text-content-muted">Leave blank for no daily limit</span>
@@ -664,7 +708,7 @@ export function TeammateSheet({
               />
             </div>
           </div>
-          <div className="tm-field-row">
+          <div className="tm-field-row" data-setting-row="can-write-files">
             <div className="flex flex-col">
               <span className="tm-field-row__label">Allow file edits</span>
               <span className="text-[11px] text-content-muted">Turn off for read-only reviewers & researchers</span>
@@ -682,7 +726,7 @@ export function TeammateSheet({
               />
             </div>
           </div>
-          <div className="tm-field-row">
+          <div className="tm-field-row" data-setting-row="can-run-shell">
             <div className="flex flex-col">
               <span className="tm-field-row__label">Allow shell commands</span>
               <span className="text-[11px] text-content-muted">Disable to block terminal auto-approvals</span>
@@ -700,7 +744,7 @@ export function TeammateSheet({
               />
             </div>
           </div>
-          <div className="tm-field-row">
+          <div className="tm-field-row" data-setting-row="can-use-browser">
             <div className="flex flex-col">
               <span className="tm-field-row__label">Allow browser / visual capture</span>
               <span className="text-[11px] text-content-muted">Let this teammate inspect pages and attach visual proof</span>
@@ -718,7 +762,7 @@ export function TeammateSheet({
               />
             </div>
           </div>
-          <div className="tm-field-row">
+          <div className="tm-field-row" data-setting-row="enforce-path-scope">
             <div className="flex flex-col">
               <span className="tm-field-row__label">Enforce folder scope</span>
               <span className="text-[11px] text-content-muted">Hard-guard writes outside allowed folder patterns</span>
@@ -736,6 +780,159 @@ export function TeammateSheet({
               />
             </div>
           </div>
+          <div className="tm-field-row" data-setting-row="notifications">
+            <div className="flex flex-col">
+              <span className="tm-field-row__label">Notifications</span>
+              <span className="text-[11px] text-content-muted">Choose when this teammate alerts you</span>
+            </div>
+            <div className="tm-field-row__control">
+              <select
+                aria-label="Notification level"
+                className="tm-select"
+                value={notifyLevel}
+                onChange={(e) => {
+                  const next = e.target.value as TeammateNotificationLevel;
+                  setNotifyLevel(next);
+                  setTeammateNotificationLevel(profileId, next);
+                }}
+              >
+                <option value="all">All replies & approvals</option>
+                <option value="needs-me">Needs me only</option>
+                <option value="errors-only">Errors only</option>
+                <option value="muted">Muted</option>
+              </select>
+            </div>
+          </div>
+          <div className="tm-field-row">
+            <div className="flex flex-col">
+              <span className="tm-field-row__label">Crew alert sound</span>
+              <span className="text-[11px] text-content-muted">Audio tone for Crew notifications</span>
+            </div>
+            <div className="tm-field-row__control">
+              <select
+                aria-label="Crew alert sound"
+                className="tm-select"
+                value={soundChoice}
+                onChange={(e) => {
+                  const next = e.target.value as CrewSoundChoice;
+                  setSoundChoice(next);
+                  saveCrewSoundChoice(next);
+                  playCrewSound(next);
+                }}
+              >
+                <option value="chime">Chime</option>
+                <option value="pop">Pop</option>
+                <option value="ping">Ping</option>
+                <option value="subtle">Subtle</option>
+                <option value="none">Silent</option>
+              </select>
+            </div>
+          </div>
+          <div className="tm-field-row" data-setting-row="busy-mode">
+            <div className="flex flex-col">
+              <span className="tm-field-row__label">When busy</span>
+              <span className="text-[11px] text-content-muted">Queue follow-ups or steer the active turn</span>
+            </div>
+            <div className="tm-field-row__control">
+              <Segmented
+                label="Busy message mode"
+                value={busyPrefs.busyMode}
+                options={[
+                  { value: "queue", label: "Queue" },
+                  { value: "steer", label: "Steer" },
+                ]}
+                onChange={(v) => {
+                  const next = { ...busyPrefs, busyMode: v as CrewBusyMode };
+                  setBusyPrefs(next);
+                  saveTeammateBusyPrefs(profileId, next);
+                }}
+                className="tm-segmented w-44"
+              />
+            </div>
+          </div>
+          <div className="tm-field-row">
+            <div className="flex flex-col">
+              <span className="tm-field-row__label">Quick acknowledgement</span>
+              <span className="text-[11px] text-content-muted">Send a short status ping when picking up long tasks</span>
+            </div>
+            <div className="tm-field-row__control">
+              <button
+                type="button"
+                role="switch"
+                aria-label="Quick acknowledgement"
+                aria-checked={busyPrefs.quickAck}
+                className="tm-switch"
+                onClick={() => {
+                  const next = { ...busyPrefs, quickAck: !busyPrefs.quickAck };
+                  setBusyPrefs(next);
+                  saveTeammateBusyPrefs(profileId, next);
+                }}
+              />
+            </div>
+          </div>
+          <div className="tm-field-row" data-setting-row="voice-pref">
+            <div className="flex flex-col">
+              <span className="tm-field-row__label">Read-aloud voice speed</span>
+              <span className="text-[11px] text-content-muted">Playback speed when reading this teammate’s replies</span>
+            </div>
+            <div className="tm-field-row__control">
+              <select
+                aria-label="Voice speed"
+                className="tm-select"
+                defaultValue={String(loadTeammateVoicePref(profileId).rate)}
+                onChange={(e) => saveTeammateVoicePref(profileId, { rate: Number(e.target.value) })}
+              >
+                <option value="1">1.0x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2.0x</option>
+              </select>
+            </div>
+          </div>
+          <div className="tm-field-row" data-setting-row="browser-profile">
+            <div className="flex flex-col">
+              <span className="tm-field-row__label">Isolated browser profile</span>
+              <span className="text-[11px] text-content-muted">Separate cookies & logins under Crew browser profiles</span>
+            </div>
+            <div className="tm-field-row__control">
+              <input
+                aria-label="Isolated browser profile"
+                list={`crew-browser-profiles-${profileId}`}
+                className="tm-input w-36"
+                placeholder="default"
+                defaultValue={(() => {
+                  try {
+                    return localStorage.getItem(`vibegrid:crew-browser-profile:${profileId}`) ?? "";
+                  } catch {
+                    return "";
+                  }
+                })()}
+                onBlur={(e) => {
+                  const val = e.target.value.trim();
+                  if (isTauri()) {
+                    void invoke("teammates_browser_profile_assign", {
+                      teammateId: profileId,
+                      profileName: val,
+                      color: form.mascot.color,
+                    }).catch(() => {});
+                  }
+                }}
+                onChange={(e) => {
+                  try {
+                    localStorage.setItem(`vibegrid:crew-browser-profile:${profileId}`, e.target.value);
+                  } catch {
+                  }
+                }}
+              />
+              <datalist id={`crew-browser-profiles-${profileId}`}>
+                {browserProfiles.map((bp) => (
+                  <option key={bp.profileId} value={bp.name} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+          <BrowserTeachBar teammateId={profileId} />
+          <BackupModelsSection teammateId={profileId} />
         </div>
         ) : null}
 
@@ -938,8 +1135,27 @@ export function TeammateSheet({
                   <option value="ci-failure">CI failure auto-triage</option>
                   <option value="file-pattern">Local file / glob change</option>
                   <option value="daily-digest">Daily repo digest</option>
+                  <option value="check-script">Check script (.vibegrid/watch-scripts)</option>
                 </select>
               </label>
+              {watchForm.gateType === "check-script" ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    className="tm-input"
+                    placeholder="check-ci.sh"
+                    aria-label="Watch check script filename"
+                    value={watchForm.scriptName}
+                    onChange={(e) => setWatchForm({ ...watchForm, scriptName: e.target.value })}
+                  />
+                  <input
+                    className="tm-input"
+                    placeholder="Workspace folder"
+                    aria-label="Watch script workspace folder"
+                    value={watchForm.cwd}
+                    onChange={(e) => setWatchForm({ ...watchForm, cwd: e.target.value })}
+                  />
+                </div>
+              ) : null}
               {watchForm.gateType === "url" ? (
                 <input
                   className="tm-input"

@@ -53,15 +53,27 @@ impl SessionStore {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let conn = Connection::open(&path).map_err(|e| e.to_string())?;
-        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
-            .map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             PRAGMA cache_size = -2000;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA journal_size_limit = 4194304;
+             PRAGMA wal_autocheckpoint = 500;",
+        )
+        .map_err(|e| e.to_string())?;
         migrate(&conn).map_err(|e| e.to_string())?;
         #[cfg(canvas_feature)]
         crate::canvas_store::prune_orphan_blobs(&conn).map_err(|error| error.to_string())?;
         crate::worktrees::reconcile_removals(&conn)?;
         let read_conn = Connection::open(&path).map_err(|e| e.to_string())?;
         read_conn
-            .execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")
+            .execute_batch(
+                "PRAGMA query_only = ON;
+                 PRAGMA busy_timeout = 5000;
+                 PRAGMA cache_size = -1000;
+                 PRAGMA temp_store = MEMORY;",
+            )
             .map_err(|e| e.to_string())?;
         Ok(Self {
             conn: Mutex::new(conn),
@@ -403,14 +415,12 @@ pub fn session_list_by_project(
     if cwd.trim().is_empty() {
         return Err("cwd is required".into());
     }
-    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
-    list_by_project(&conn, &cwd).map_err(|e| e.to_string())
+    store.with_read_conn(|conn| list_by_project(conn, &cwd))
 }
 
 #[tauri::command(async)]
 pub fn session_list_general(store: State<'_, SessionStore>) -> Result<Vec<SessionSummary>, String> {
-    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
-    list_general(&conn).map_err(|e| e.to_string())
+    store.with_read_conn(list_general)
 }
 
 #[tauri::command(async)]
@@ -512,8 +522,7 @@ fn resolve_project_cwd<'a>(conn: &Connection, cwd: &'a str) -> rusqlite::Result<
 
 #[tauri::command(async)]
 pub fn session_list_linked(store: State<'_, SessionStore>) -> Result<Vec<SessionSummary>, String> {
-    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
-    list_linked(&conn).map_err(|e| e.to_string())
+    store.with_read_conn(list_linked)
 }
 
 #[tauri::command(async)]
@@ -522,8 +531,7 @@ pub fn session_get(
     session_id: String,
 ) -> Result<Option<SessionRecord>, String> {
     validate_id(&session_id, "session")?;
-    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
-    let mut record = get_session(&conn, &session_id).map_err(|e| e.to_string())?;
+    let mut record = store.with_read_conn(|conn| get_session(conn, &session_id))?;
     if let Some(record) = record.as_mut() {
         crate::tool_detail::omit_large_details(&mut record.blocks);
     }
@@ -535,16 +543,20 @@ pub fn session_get_many(
     store: State<'_, SessionStore>,
     session_ids: Vec<String>,
 ) -> Result<Vec<SessionRecord>, String> {
-    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
-    let mut records = Vec::with_capacity(session_ids.len());
-    for session_id in session_ids {
-        validate_id(&session_id, "session")?;
-        let mut record = match get_session(&conn, &session_id).map_err(|e| e.to_string())? {
-            Some(record) => record,
-            None => continue,
-        };
+    for session_id in &session_ids {
+        validate_id(session_id, "session")?;
+    }
+    let mut records = store.with_read_conn(|conn| {
+        let mut records = Vec::with_capacity(session_ids.len());
+        for session_id in &session_ids {
+            if let Some(record) = get_session(conn, session_id)? {
+                records.push(record);
+            }
+        }
+        Ok(records)
+    })?;
+    for record in &mut records {
         crate::tool_detail::omit_large_details(&mut record.blocks);
-        records.push(record);
     }
     Ok(records)
 }
@@ -555,8 +567,7 @@ pub fn session_is_deleted(
     session_id: String,
 ) -> Result<bool, String> {
     validate_id(&session_id, "session")?;
-    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
-    is_session_deleted(&conn, &session_id).map_err(|e| e.to_string())
+    store.with_read_conn(|conn| is_session_deleted(conn, &session_id))
 }
 
 #[tauri::command(async)]
@@ -862,8 +873,7 @@ pub fn workspace_set_snapshot(
 
 #[tauri::command(async)]
 pub fn workspace_get_snapshot(store: State<'_, SessionStore>) -> Result<Option<Value>, String> {
-    let conn = store.conn.lock().map_err(|_| "Session store is locked")?;
-    let json = get_workspace_snapshot(&conn).map_err(|e| e.to_string())?;
+    let json = store.with_read_conn(get_workspace_snapshot)?;
     match json {
         None => Ok(None),
         Some(raw) => serde_json::from_str(&raw).map_err(|e| e.to_string()),

@@ -15,38 +15,45 @@ import { TaskDiffModal, type TaskDiffSummary } from "./TaskDiffModal";
 import { retryTeammateTask, upsertTeammateTask } from "../model/teammatesActions";
 import { cleanTaskWorktree } from "../model/worktreeLifecycle";
 import { getTeammateTurnBridge } from "../model/teammateTurnBridge";
+import { translateCrew, useCrewText, type CrewMessageKey } from "../model/crewI18n";
 
 const diffStatCache = new Map<string, { files: number; add: number; del: number }>();
 
-export function taskStateChip(state: TeammateTaskState): { label: string; className: string } {
+export function taskStateChip(
+  state: TeammateTaskState,
+  translate: (key: CrewMessageKey) => string = translateCrew,
+): { label: string; className: string } {
   switch (state) {
     case "queued":
-      return { label: "Queued", className: "tm-chip tm-chip--waiting" };
+      return { label: translate("crew.task.state.queued"), className: "tm-chip tm-chip--waiting" };
     case "starting":
-      return { label: "Starting", className: "tm-chip tm-chip--working" };
+      return { label: translate("crew.task.state.starting"), className: "tm-chip tm-chip--working" };
     case "working":
-      return { label: "Working", className: "tm-chip tm-chip--working" };
+      return { label: translate("crew.task.state.working"), className: "tm-chip tm-chip--working" };
     case "waiting":
-      return { label: "Needs you", className: "tm-chip tm-chip--waiting" };
+      return { label: translate("crew.task.state.waiting"), className: "tm-chip tm-chip--waiting" };
     case "completed":
-      return { label: "Done", className: "tm-chip tm-chip--done" };
+      return { label: translate("crew.task.state.completed"), className: "tm-chip tm-chip--done" };
     case "failed":
-      return { label: "Failed", className: "tm-chip tm-chip--bad" };
+      return { label: translate("crew.task.state.failed"), className: "tm-chip tm-chip--bad" };
     case "idle":
-      return { label: "Idle", className: "tm-chip" };
+      return { label: translate("crew.task.state.idle"), className: "tm-chip" };
     case "cancelled":
-      return { label: "Stopped", className: "tm-chip" };
+      return { label: translate("crew.task.state.cancelled"), className: "tm-chip" };
   }
 }
 
-function queueReasonLabel(reason: string | undefined): string | null {
+function queueReasonLabel(
+  reason: string | undefined,
+  translate: (key: CrewMessageKey) => string = translateCrew,
+): string | null {
   switch (reason) {
     case "waiting-slot":
-      return "Waiting for a free parallel task slot";
+      return translate("crew.task.queue.waitingSlot");
     case "resume-teammate":
-      return "Waiting to resume this teammate";
+      return translate("crew.task.queue.resumeTeammate");
     case "link-project":
-      return "Link a project folder before starting";
+      return translate("crew.task.queue.linkProject");
     default:
       return reason ? reason : null;
   }
@@ -98,6 +105,7 @@ export function TaskCard({
   readonly onRetry?: ((task: TeammateTask, hint?: string) => void | Promise<unknown>) | undefined;
   readonly elevated?: boolean | undefined;
 }) {
+  const { t } = useCrewText();
   const [stopping, setStopping] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [retryAnchor, setRetryAnchor] = useState<HTMLElement | null>(null);
@@ -139,7 +147,7 @@ export function TaskCard({
     task.state === "starting" ||
     task.state === "working" ||
     task.state === "waiting";
-  const chip = taskStateChip(task.state);
+  const chip = taskStateChip(task.state, t);
   const steps = useMemo(
     () => stepsFromTask(task, workerSession),
     [task.progress, workerSession?.blocks, task.state],
@@ -162,9 +170,9 @@ export function TaskCard({
   const currentStep =
     task.progress?.currentStep ||
     steps.find((s) => !s.done)?.text ||
-    (task.state === "queued" ? queueReasonLabel(task.queueReason) : null);
+    (task.state === "queued" ? queueReasonLabel(task.queueReason, t) : null);
   const pr = task.progress?.pr;
-  const queueNote = task.state === "queued" ? queueReasonLabel(task.queueReason) : null;
+  const queueNote = task.state === "queued" ? queueReasonLabel(task.queueReason, t) : null;
   const canRetry = task.state === "failed" || task.state === "cancelled";
   const canInspectDiff = Boolean(task.branch && (task.state === "completed" || task.state === "failed" || task.state === "working"));
   const canCleanWorktree = Boolean(
@@ -221,7 +229,7 @@ export function TaskCard({
         type="button"
         className="tm-card__head w-full text-left"
         onClick={() => onOpen(task.taskId)}
-        aria-label={`Open task ${task.title}`}
+        aria-label={t("crew.task.openTask", { title: task.title })}
       >
         <Mascot
           shape={teammateShape}
@@ -243,7 +251,7 @@ export function TaskCard({
       {active ? (
         <div className="tm-card__live-step">
           <span className={`tm-dot ${task.state === "waiting" ? "tm-dot--waiting" : "tm-dot--working tm-dot--pulse"}`} />
-          <span className="min-w-0 flex-1 truncate">{currentStep || taskStateChip(task.state).label}</span>
+          <span className="min-w-0 flex-1 truncate">{currentStep || chip.label}</span>
           <LiveElapsedTimer startedAt={startedAt} active={task.state !== "queued"} />
           {steps.length > 0 ? <span className="tm-card__meta tabular-nums">{steps.filter((s) => s.done).length}/{steps.length}</span> : null}
         </div>
@@ -265,7 +273,7 @@ export function TaskCard({
           </div>
         ) : (
           <div className="text-[12px] text-[var(--color-state-waiting-fg)]">
-            {task.progress?.attention || "Waiting for your answer in the worker thread."}
+            {task.progress?.attention || t("crew.task.waitingAnswer")}
           </div>
         )
       ) : null}
@@ -273,7 +281,7 @@ export function TaskCard({
       {visibleSteps.length > 0 ? (
         <ul className="tm-card__steps">
           {earlierCount > 0 ? (
-            <li className="tm-card__meta">{earlierCount} earlier steps done</li>
+            <li className="tm-card__meta">{t("crew.task.earlierSteps", { count: earlierCount })}</li>
           ) : null}
           {visibleSteps.map((step) => (
             <li key={step.id} className={`tm-card__step ${step.done ? "opacity-75" : ""}`}>
@@ -291,7 +299,7 @@ export function TaskCard({
       ) : null}
 
       {task.progress?.visualProof && task.progress.visualProof.length > 0 ? (
-        <div className="flex flex-wrap gap-2" aria-label="Visual proof screenshots">
+        <div className="flex flex-wrap gap-2" aria-label={t("crew.task.visualProofAria")}>
           {task.progress.visualProof.map((item) => {
             const src = convertFileSrc(item.path);
             return (
@@ -325,41 +333,41 @@ export function TaskCard({
               disabled={stopping}
               onClick={() => void stopTask()}
             >
-              Stop
+              {t("crew.common.stop")}
             </button>
           ) : null}
           {canRetry ? (
             <>
               <button
                 type="button"
-                aria-label="Retry task"
+                aria-label={t("crew.task.retryAria")}
                 className="tm-btn tm-btn--sm tm-btn--primary"
                 disabled={retrying}
                 onClick={() => void runRetry()}
               >
                 <RotateCcw className="size-3" />
-                {retrying ? "Retrying…" : "Retry"}
+                {retrying ? t("crew.task.retrying") : t("crew.task.retry")}
               </button>
               <button
                 type="button"
-                aria-label="Retry task with guidance"
+                aria-label={t("crew.task.retryWithNoteAria")}
                 className="tm-btn tm-btn--sm tm-btn--ghost"
                 disabled={retrying}
                 onClick={(e) => setRetryAnchor(retryAnchor ? null : e.currentTarget)}
               >
-                With note
+                {t("crew.task.withNote")}
               </button>
             </>
           ) : null}
           {canInspectDiff ? (
             <button
               type="button"
-              aria-label="View task diff"
+              aria-label={t("crew.task.diffAria")}
               className="tm-btn tm-btn--sm tm-btn--ghost"
               onClick={() => setDiffOpen(true)}
             >
               <FileDiff className="size-3" />
-              <span>Diff</span>
+              <span>{t("crew.common.diff")}</span>
               {diffStat && diffStat.files > 0 ? (
                 <span className="ml-0.5 font-mono text-[10.5px] tabular-nums">
                   <span className="text-[var(--color-diff-add-fg)]">+{diffStat.add}</span>{" "}
@@ -372,13 +380,13 @@ export function TaskCard({
           {canCleanWorktree ? (
             <button
               type="button"
-              aria-label="Clean task worktree"
+              aria-label={t("crew.task.cleanWorktreeAria")}
               className="tm-btn tm-btn--sm tm-btn--ghost"
               disabled={cleaning}
               onClick={() => void runCleanWorktree()}
             >
               <Trash2 className="size-3" />
-              {cleaning ? "Cleaning…" : "Clean worktree"}
+              {cleaning ? t("crew.task.cleaning") : t("crew.task.cleanWorktree")}
             </button>
           ) : null}
           {pr ? (
@@ -398,26 +406,26 @@ export function TaskCard({
           className="tm-btn tm-btn--sm tm-btn--ghost"
           onClick={() => onOpen(task.taskId)}
         >
-          Open →
+          {t("crew.task.openArrow")}
         </button>
       </div>
       {retryAnchor ? (
         <Popover anchor={retryAnchor} onDismiss={() => setRetryAnchor(null)} width={280}>
           <div className="tm flex flex-col gap-2.5 p-3">
             <label htmlFor={`tm-retry-hint-${task.taskId}`} className="tm-field-label">
-              Retry guidance
+              {t("crew.task.retryGuidance")}
             </label>
             <textarea
               id={`tm-retry-hint-${task.taskId}`}
               className="tm-textarea min-h-[68px]"
               rows={2}
-              placeholder="Tell the teammate what to try differently…"
+              placeholder={t("crew.task.retryPlaceholder")}
               value={retryHint}
               onChange={(e) => setRetryHint(e.target.value)}
             />
             <div className="flex justify-end gap-2">
               <button type="button" className="tm-btn tm-btn--sm tm-btn--ghost" onClick={() => setRetryAnchor(null)}>
-                Cancel
+                {t("crew.common.cancel")}
               </button>
               <button
                 type="button"
@@ -425,7 +433,7 @@ export function TaskCard({
                 disabled={retrying}
                 onClick={() => void runRetry(retryHint)}
               >
-                Retry now
+                {t("crew.task.retryNow")}
               </button>
             </div>
           </div>
@@ -434,7 +442,7 @@ export function TaskCard({
       {diffOpen ? <TaskDiffModal task={task} onClose={() => setDiffOpen(false)} /> : null}
       {zoomProof ? (
         <Modal
-          title={`Visual proof · ${zoomProof.label}`}
+          title={t("crew.task.visualProofTitle", { label: zoomProof.label })}
           size="lg"
           onClose={() => setZoomProof(null)}
         >

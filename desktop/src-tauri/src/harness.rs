@@ -61,13 +61,15 @@ struct HarnessSseBatch {
 
 const OUTPUT_COALESCE: Duration = Duration::from_millis(16);
 const OUTPUT_BATCH_BYTES: usize = 1 << 20;
+const OUTPUT_CHANNEL_CAPACITY: usize = 2048;
 const OUTPUT_DRAIN_WAIT: Duration = Duration::from_millis(500);
+const SSE_READ_POLL_TIMEOUT: Duration = Duration::from_secs(2);
 
-fn spawn_output_batcher<F>(mut emit: F) -> (mpsc::Sender<String>, mpsc::Receiver<()>)
+fn spawn_output_batcher<F>(mut emit: F) -> (mpsc::SyncSender<String>, mpsc::Receiver<()>)
 where
     F: FnMut(Vec<String>) + Send + 'static,
 {
-    let (tx, rx) = mpsc::channel::<String>();
+    let (tx, rx) = mpsc::sync_channel::<String>(OUTPUT_CHANNEL_CAPACITY);
     let (done_tx, done_rx) = mpsc::channel();
     thread::spawn(move || {
         let mut last_emit: Option<Instant> = None;
@@ -317,6 +319,7 @@ impl HarnessHost {
         let kids: Vec<Arc<LiveChild>> = {
             let mut inner = self.lock_inner();
             self.kill_all_gen.fetch_add(1, Ordering::SeqCst);
+            inner.epochs.clear();
             inner.children.drain().map(|(_, child)| child).collect()
         };
         self.stop_all_sse();
@@ -1131,6 +1134,20 @@ pub fn harness_spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     prepare_child(&mut cmd, &command, keep_responsive);
+    let denied_mcp = crate::teammates_mcp_acl::denied_servers_for_session(&app, &session_id);
+    if !denied_mcp.is_empty() {
+        for server in &denied_mcp {
+            let base = server.split('#').next().unwrap_or(server).trim();
+            if base.is_empty() {
+                continue;
+            }
+            if binary_provider.as_deref() == Some("claude") {
+                cmd.args(["--disallowedTools", &format!("mcp__{base}__*")]);
+            } else if binary_provider.as_deref() == Some("codex") {
+                cmd.args(["-c", &format!("mcp_servers.{base}.enabled=false")]);
+            }
+        }
+    }
     apply_provider_account(&app, &mut cmd, account.as_ref())?;
     apply_claude_artifacts(
         &mut cmd,
@@ -1700,7 +1717,7 @@ pub fn harness_sse_open(
     thread::spawn(move || {
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(10))
-            .timeout_read(Duration::from_secs(60 * 60 * 6))
+            .timeout_read(SSE_READ_POLL_TIMEOUT)
             .timeout_write(Duration::from_secs(30))
             .build();
         let mut request = agent.get(&url).set("Accept", "text/event-stream");
@@ -1762,29 +1779,50 @@ fn read_http_response(response: ureq::Response) -> Result<HarnessHttpResponse, S
     Ok(HarnessHttpResponse { status, body })
 }
 
-fn read_sse<R: BufRead>(reader: R, stop: &AtomicBool, mut send: impl FnMut(String)) {
+fn read_sse<R: BufRead>(mut reader: R, stop: &AtomicBool, mut send: impl FnMut(String)) {
     let mut data = String::new();
-    for line in reader.lines() {
+    let mut raw = String::new();
+    loop {
         if stop.load(Ordering::SeqCst) {
             break;
         }
-        let Ok(line) = line else { break };
-        if line.starts_with(':') {
-            continue;
-        }
-        if line.is_empty() {
-            if data.is_empty() {
+        raw.clear();
+        match reader.read_line(&mut raw) {
+            Ok(0) => break,
+            Ok(_) => {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let line = raw.trim_end_matches(['\r', '\n']);
+                if line.starts_with(':') {
+                    continue;
+                }
+                if line.is_empty() {
+                    if data.is_empty() {
+                        continue;
+                    }
+                    send(std::mem::take(&mut data));
+                    continue;
+                }
+                if let Some(rest) = line.strip_prefix("data:") {
+                    let piece = rest.strip_prefix(' ').unwrap_or(rest);
+                    if !data.is_empty() {
+                        data.push('\n');
+                    }
+                    data.push_str(piece);
+                }
+            }
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::Interrupted
+                ) =>
+            {
                 continue;
             }
-            send(std::mem::take(&mut data));
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("data:") {
-            let piece = rest.strip_prefix(' ').unwrap_or(rest);
-            if !data.is_empty() {
-                data.push('\n');
-            }
-            data.push_str(piece);
+            Err(_) => break,
         }
     }
 }
@@ -4717,7 +4755,7 @@ mod output_batcher_tests {
 
     type Batches = Arc<Mutex<Vec<Vec<String>>>>;
 
-    fn collect() -> (mpsc::Sender<String>, mpsc::Receiver<()>, Batches) {
+    fn collect() -> (mpsc::SyncSender<String>, mpsc::Receiver<()>, Batches) {
         let batches = Arc::new(Mutex::new(Vec::new()));
         let sink = batches.clone();
         let (tx, drained) = spawn_output_batcher(move |batch| sink.lock().unwrap().push(batch));
@@ -5051,5 +5089,49 @@ mod reap_logic_tests {
         assert!(!is_alysis_agent(&fake));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_sse_exits_promptly_on_timeout_after_stop() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct TimeoutReader {
+            reads: Arc<AtomicUsize>,
+            stop: Arc<AtomicBool>,
+        }
+        impl std::io::Read for TimeoutReader {
+            fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.reads.fetch_add(1, Ordering::SeqCst);
+                if n >= 1 {
+                    self.stop.store(true, Ordering::SeqCst);
+                }
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "poll timeout",
+                ))
+            }
+        }
+        let reads = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader = BufReader::new(TimeoutReader {
+            reads: Arc::clone(&reads),
+            stop: Arc::clone(&stop),
+        });
+        let mut received = Vec::new();
+        read_sse(reader, &stop, |data| received.push(data));
+        assert!(received.is_empty());
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn kill_all_clears_accumulated_epochs() {
+        let host = HarnessHost::new();
+        {
+            let mut inner = host.lock_inner();
+            inner.epochs.insert("s1".into(), 1);
+            inner.epochs.insert("s2".into(), 2);
+        }
+        host.kill_all();
+        assert!(host.lock_inner().epochs.is_empty());
     }
 }

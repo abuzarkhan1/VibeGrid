@@ -32,6 +32,7 @@ export function CrewPacksModal({
   const [exportedJson, setExportedJson] = useState("");
   const [importJson, setImportJson] = useState("");
   const [parsedPack, setParsedPack] = useState<CrewPackPayload | null>(null);
+  const [trustPackAutonomy, setTrustPackAutonomy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,8 +85,8 @@ export function CrewPacksModal({
           role: mate.role,
           mascot: mate.mascot,
           instructions: mate.instructions,
-          autonomy: mate.autonomy,
-          scope: { projects: "all", paths: [] },
+          autonomy: trustPackAutonomy ? mate.autonomy : "ask",
+          scope: { projects: [], paths: [] },
           pinned: true,
         });
       }
@@ -190,6 +191,41 @@ export function CrewPacksModal({
                 onChange={(e) => setPackName(e.target.value)}
               />
             </div>
+            {parsedPack ? (
+              <div className="flex flex-col gap-2 rounded-xl border border-[var(--tm-border)] bg-content/[0.03] p-3">
+                <div className="text-[12px] font-semibold text-content">
+                  Review before importing ({parsedPack.teammates.length} teammates)
+                </div>
+                <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
+                  {parsedPack.teammates.map((m, idx) => (
+                    <div
+                      key={`${m.name}-${idx}`}
+                      className="rounded-lg border border-[var(--tm-border)]/70 px-2.5 py-1.5 text-[11.5px]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-content">
+                          {m.name} · {m.role || "Teammate"}
+                        </span>
+                        <span className="tm-chip">
+                          {trustPackAutonomy ? m.autonomy : "ask"}
+                        </span>
+                      </div>
+                      <p className="m-0 mt-1 line-clamp-2 text-[11px] text-content-muted">
+                        {m.instructions || "No custom instructions."}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-content-muted">
+                  <input
+                    type="checkbox"
+                    checked={trustPackAutonomy}
+                    onChange={(e) => setTrustPackAutonomy(e.target.checked)}
+                  />
+                  <span>Keep pack autonomy (unchecked imports safely in Ask mode with no folders scoped)</span>
+                </label>
+              </div>
+            ) : null}
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -204,7 +240,7 @@ export function CrewPacksModal({
                   type="button"
                   className="tm-btn tm-btn--sm"
                   onClick={() => {
-                    void copyText(exportedJson);
+                    void copyText(exportedJson).catch(() => {});
                     setStatus("Copied Crew Pack JSON to clipboard.");
                   }}
                 >
@@ -240,6 +276,41 @@ export function CrewPacksModal({
                 }}
               />
             </div>
+            {parsedPack ? (
+              <div className="flex flex-col gap-2 rounded-xl border border-[var(--tm-border)] bg-content/[0.03] p-3">
+                <div className="text-[12px] font-semibold text-content">
+                  Review before importing ({parsedPack.teammates.length} teammates)
+                </div>
+                <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
+                  {parsedPack.teammates.map((m, idx) => (
+                    <div
+                      key={`${m.name}-${idx}`}
+                      className="rounded-lg border border-[var(--tm-border)]/70 px-2.5 py-1.5 text-[11.5px]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-content">
+                          {m.name} · {m.role || "Teammate"}
+                        </span>
+                        <span className="tm-chip">
+                          {trustPackAutonomy ? m.autonomy : "ask"}
+                        </span>
+                      </div>
+                      <p className="m-0 mt-1 line-clamp-2 text-[11px] text-content-muted">
+                        {m.instructions || "No custom instructions."}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-content-muted">
+                  <input
+                    type="checkbox"
+                    checked={trustPackAutonomy}
+                    onChange={(e) => setTrustPackAutonomy(e.target.checked)}
+                  />
+                  <span>Keep pack autonomy (unchecked imports safely in Ask mode with no folders scoped)</span>
+                </label>
+              </div>
+            ) : null}
             <div className="flex items-center gap-2">
               <button
                 type="button"

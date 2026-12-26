@@ -604,6 +604,19 @@ fn dev_bundle_plist(app_name: &str, version: &str, bundle_version: &str) -> Vec<
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>{version}</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.vibegrid.desktop</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>vibegrid</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>{bundle_version}</string>
 	<key>LSMinimumSystemVersion</key>
@@ -674,5 +687,15 @@ mod tests {
         let plist = String::from_utf8(dev_bundle_plist("VibeGrid Dev", "1.2.3", "1.2.3")).unwrap();
         assert!(plist.contains("<string>VibeGrid Dev</string>"));
         assert!(!plist.contains("<string>VibeGrid</string>"));
+        assert!(plist.contains("<key>CFBundleURLTypes</key>"));
+        assert!(plist.contains("<string>vibegrid</string>"));
+    }
+
+    #[test]
+    fn bundled_info_plist_registers_vibegrid_url_scheme() {
+        let plist = include_str!("../Info.plist");
+        assert!(plist.contains("<key>CFBundleURLTypes</key>"));
+        assert!(plist.contains("<key>CFBundleURLSchemes</key>"));
+        assert!(plist.contains("<string>vibegrid</string>"));
     }
 }

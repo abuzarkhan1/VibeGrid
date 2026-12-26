@@ -278,13 +278,24 @@ mod channel {
                 ProtocolObject::from_ref(&*handler),
                 &NSString::from_str(vibegrid_app::webmcp::HANDLER_NAME),
             );
-            std::mem::forget(handler);
         }
+    }
+
+    pub fn unregister(webview: &tauri::Webview) {
+        let _ = webview.with_webview(|platform| {
+            let view: &WKWebView = unsafe { &*platform.inner().cast::<WKWebView>() };
+            let controller = unsafe { view.configuration().userContentController() };
+            unsafe {
+                controller.removeScriptMessageHandlerForName(&NSString::from_str(
+                    vibegrid_app::webmcp::HANDLER_NAME,
+                ));
+            }
+        });
     }
 }
 
 #[cfg(target_os = "macos")]
-pub use channel::register;
+pub use channel::{register, unregister};
 
 #[cfg(test)]
 mod tests {

@@ -2,12 +2,14 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "../styles/teammates.css";
 import { Popover } from "../../../shared/ui/Popover";
-import { ChevronDown } from "../../../shared/ui/icons";
+import { ChevronDown, Shield } from "../../../shared/ui/icons";
 import type { Block } from "../../sessions/model/session";
+import { CrewBlockCard } from "./CrewBlockCard";
 import { addApprovalRuleForRequest } from "../model/teammatesActions";
 import { getTeammateTurnBridge } from "../model/teammateTurnBridge";
 import { allowCommandForSession } from "../model/approvalRulesRuntime";
 import { isShellToolKind } from "../model/shellCommand";
+import { useCrewText } from "../model/crewI18n";
 
 export function approvalCommandText(block: Block): string {
   const detail = block.tool?.detail?.trim();
@@ -26,7 +28,7 @@ export function ApprovalCard({
   sessionId,
   block,
   teammateId,
-  teammateName = "This teammate",
+  teammateName,
   elevated = true,
 }: {
   readonly sessionId: string;
@@ -36,28 +38,53 @@ export function ApprovalCard({
   readonly harness?: string | undefined;
   readonly elevated?: boolean | undefined;
 }) {
+  const { t } = useCrewText();
   const [alwaysAnchor, setAlwaysAnchor] = useState<HTMLElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const approval = block.approval;
+  const displayName = teammateName ?? t("crew.approval.defaultTeammate");
 
   const command = approvalCommandText(block);
   const isExecute = isShellToolKind(block.tool?.kind);
 
-  if (!approval || approval.decided) return null;
+  if (!approval) return null;
+  if (approval.decided) {
+    const decision = String(approval.decided).toLowerCase();
+    const isAllowed = decision.includes("allow") || decision.includes("accept") || decision === "approved";
+    return (
+      <CrewBlockCard
+        icon={<Shield className="size-3.5" />}
+        title={isAllowed ? t("crew.approval.approved") : t("crew.approval.declined")}
+        resolved={{
+          status: isAllowed ? "approved" : "denied",
+          summary: command ? command.slice(0, 72) : block.tool?.title || t("crew.approval.toolCall"),
+        }}
+        ariaLabel={isAllowed ? t("crew.approval.ariaApproved") : t("crew.approval.ariaDeclined")}
+      >
+        {command ? <pre className="tm-card__cmd">{command}</pre> : null}
+      </CrewBlockCard>
+    );
+  }
   if (collapsed) {
     return (
-      <div className={`tm-approval tm-approval--collapsed ${elevated ? "tm-card--elevated" : ""}`} role="region" aria-label="Approval request collapsed">
+      <div
+        className={`tm-approval tm-approval--collapsed ${elevated ? "tm-card--elevated" : ""}`}
+        role="region"
+        aria-label={t("crew.approval.ariaCollapsed")}
+      >
         <span className="text-[12px] text-content-muted">
-          Approval still waiting{command ? ` — ${command.slice(0, 80)}` : ""}
+          {command
+            ? t("crew.approval.stillWaitingCmd", { command: command.slice(0, 80) })
+            : t("crew.approval.stillWaiting")}
         </span>
         <button
           type="button"
           className="tm-btn tm-btn--ghost tm-btn--sm ml-auto"
           onClick={() => setCollapsed(false)}
         >
-          Review
+          {t("crew.common.review")}
         </button>
       </div>
     );
@@ -100,7 +127,7 @@ export function ApprovalCard({
         requestId: approval.requestId,
       });
       if (!allowCommandForSession(sessionId, resolved)) {
-        throw new Error("No exact command was verified for this approval.");
+        throw new Error(t("crew.approval.noExactCommand"));
       }
       decide("allow");
     } catch (err) {
@@ -111,9 +138,18 @@ export function ApprovalCard({
   };
 
   return (
-    <div className={`tm-approval ${elevated ? "tm-card--elevated" : ""}`} role="region" aria-label="Approval request">
+    <div
+      className={`tm-approval ${elevated ? "tm-card--elevated" : ""}`}
+      role="region"
+      aria-label={t("crew.approval.ariaRequest")}
+    >
       <div className="font-medium">
-        {isExecute ? `${teammateName} wants to run:` : `${teammateName} wants to use ${block.tool?.title || "a tool"}:`}
+        {isExecute
+          ? t("crew.approval.wantsToRun", { name: displayName })
+          : t("crew.approval.wantsToUse", {
+              name: displayName,
+              tool: block.tool?.title || t("crew.approval.aTool"),
+            })}
       </div>
       {command ? <pre className="tm-card__cmd">{command}</pre> : null}
       {error ? <div className="text-[11.5px] text-danger-fg" role="alert">{error}</div> : null}
@@ -124,7 +160,7 @@ export function ApprovalCard({
           disabled={busy}
           onClick={() => decide("allow")}
         >
-          Approve
+          {t("crew.approval.approve")}
         </button>
         <button
           type="button"
@@ -132,7 +168,7 @@ export function ApprovalCard({
           disabled={busy}
           onClick={() => decide("deny")}
         >
-          Decline
+          {t("crew.approval.decline")}
         </button>
         <button
           type="button"
@@ -141,34 +177,34 @@ export function ApprovalCard({
           disabled={busy}
           onClick={(e) => setAlwaysAnchor(alwaysAnchor ? null : e.currentTarget)}
         >
-          Always allow <ChevronDown className="size-3" />
+          {t("crew.approval.alwaysAllow")} <ChevronDown className="size-3" />
         </button>
         <button
           type="button"
           className="tm-btn tm-btn--ghost tm-btn--sm ml-auto"
           disabled={busy}
-          title="Fold this card (the approval stays pending until you approve or decline)"
+          title={t("crew.approval.foldHint")}
           onClick={() => {
             setAlwaysAnchor(null);
             setCollapsed(true);
           }}
         >
-          Cancel
+          {t("crew.common.cancel")}
         </button>
       </div>
       {alwaysAnchor ? (
         <Popover anchor={alwaysAnchor} onDismiss={() => setAlwaysAnchor(null)} width={230}>
           <div className="tm">
-            <div className="tm-menu" role="menu" aria-label="Always allow options">
+            <div className="tm-menu" role="menu" aria-label={t("crew.approval.alwaysAllowOptions")}>
               <button
                 type="button"
                 className="tm-menu__item"
                 role="menuitem"
                 disabled={!teammateId || !isExecute}
-                title={isExecute ? undefined : "Only exact shell command approvals can become teammate rules"}
+                title={isExecute ? undefined : t("crew.approval.shellRulesOnly")}
                 onClick={() => void allowForTeammate()}
               >
-                For {teammateName}
+                {t("crew.approval.forTeammate", { name: displayName })}
               </button>
               <button
                 type="button"
@@ -177,11 +213,11 @@ export function ApprovalCard({
                 disabled={!isExecute || busy}
                 onClick={() => void allowForSession()}
               >
-                For this session
+                {t("crew.approval.forSession")}
               </button>
               <div className="tm-menu__sep" />
               <button type="button" className="tm-menu__item" role="menuitem" onClick={() => setAlwaysAnchor(null)}>
-                Cancel
+                {t("crew.common.cancel")}
               </button>
             </div>
           </div>

@@ -52,7 +52,6 @@ export function extractVisualProofFromSession(
       while ((match = IMAGE_PATH_RE.exec(src)) !== null) {
         const candidate = match[1]!.trim();
         if (!candidate || seen.has(candidate)) continue;
-        // Skip URLs; keep local screenshot paths captured by browser/tooling.
         if (/^https?:\/\//i.test(candidate)) continue;
         seen.add(candidate);
         const basename = candidate.split("/").pop() ?? "Screenshot";

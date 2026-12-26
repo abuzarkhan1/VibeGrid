@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { ACCENT_COLOR_CHANGE_EVENT, SCHEME_CHANGE_EVENT } from "../../settings/model/appearance";
 
 const MAX_DPR = 2;
+const SNOW_MAX_DPR = 1;
+const SNOW_FRAME_MS = 1000 / 24;
 const SNOW_HEIGHT = 148;
 const SNOW_OUTSET_X = 14;
 const RIDGE_HEIGHT = 11;
@@ -577,7 +579,10 @@ export function ComposerWinterCrown({ paused = false }: { paused?: boolean }) {
     let flakes: Snowflake[] = [];
     let frameId = 0;
     let lastTime = 0;
+    let lastPaint = 0;
     let elapsed = 0;
+    let windowFocused =
+      typeof document !== "undefined" ? document.hasFocus() : true;
 
     const motionQuery =
       typeof window.matchMedia === "function"
@@ -593,7 +598,7 @@ export function ComposerWinterCrown({ paused = false }: { paused?: boolean }) {
       paintSnowRidge(ridgeCanvas, ridgeWidth, isLightTheme());
 
       const snowWidth = nextWidth + SNOW_OUTSET_X * 2;
-      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const dpr = Math.min(window.devicePixelRatio || 1, SNOW_MAX_DPR);
       const backingW = Math.round(snowWidth * dpr);
       const backingH = Math.round(SNOW_HEIGHT * dpr);
       if (snowCanvas.width !== backingW || snowCanvas.height !== backingH) {
@@ -637,16 +642,27 @@ export function ComposerWinterCrown({ paused = false }: { paused?: boolean }) {
         frameId = 0;
       }
       lastTime = 0;
+      lastPaint = 0;
     };
 
     const step = (now: number) => {
       frameId = 0;
-      if (paused || document.hidden || (motionQuery?.matches || document.documentElement.dataset.motion === "reduced")) {
+      if (
+        paused ||
+        document.hidden ||
+        !windowFocused ||
+        (motionQuery?.matches || document.documentElement.dataset.motion === "reduced")
+      ) {
         drawSnow();
+        return;
+      }
+      if (lastPaint && now - lastPaint < SNOW_FRAME_MS - 0.5) {
+        frameId = requestAnimationFrame(step);
         return;
       }
       const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0;
       lastTime = now;
+      lastPaint = now;
       elapsed += dt;
 
       for (const flake of flakes) {
@@ -664,14 +680,28 @@ export function ComposerWinterCrown({ paused = false }: { paused?: boolean }) {
       layout();
       drawSnow();
       stopLoop();
-      if (!paused && !document.hidden && !(motionQuery?.matches || document.documentElement.dataset.motion === "reduced") && snowCtx) {
+      if (
+        !paused &&
+        !document.hidden &&
+        windowFocused &&
+        !(motionQuery?.matches || document.documentElement.dataset.motion === "reduced") &&
+        snowCtx
+      ) {
         frameId = requestAnimationFrame(step);
       }
     };
 
     const handleVisibility = () => {
-      if (paused || document.hidden) stopLoop();
+      if (paused || document.hidden || !windowFocused) stopLoop();
       else startOrPaint();
+    };
+    const handleBlur = () => {
+      windowFocused = false;
+      stopLoop();
+    };
+    const handleFocus = () => {
+      windowFocused = true;
+      handleVisibility();
     };
 
     startOrPaint();
@@ -684,12 +714,16 @@ export function ComposerWinterCrown({ paused = false }: { paused?: boolean }) {
         : null;
     observer?.observe(crown);
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("blur", handleBlur);
+    window.addEventListener("focus", handleFocus);
     const unsubTheme = subscribeThemeAndMotion(startOrPaint);
 
     return () => {
       stopLoop();
       observer?.disconnect();
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("blur", handleBlur);
+      window.removeEventListener("focus", handleFocus);
       unsubTheme();
     };
   }, [paused]);
@@ -762,7 +796,10 @@ export function LandingWinterAtmosphere() {
     let flakes: Snowflake[] = [];
     let frameId = 0;
     let lastTime = 0;
+    let lastPaint = 0;
     let elapsed = 0;
+    let windowFocused =
+      typeof document !== "undefined" ? document.hasFocus() : true;
 
     const motionQuery =
       typeof window.matchMedia === "function"
@@ -772,7 +809,7 @@ export function LandingWinterAtmosphere() {
     const layout = () => {
       const rect = container.getBoundingClientRect();
       if (rect.width < 24 || rect.height < 24) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const dpr = Math.min(window.devicePixelRatio || 1, SNOW_MAX_DPR);
       const backingW = Math.round(rect.width * dpr);
       const backingH = Math.round(rect.height * dpr);
       if (canvas.width !== backingW || canvas.height !== backingH) {
@@ -824,16 +861,26 @@ export function LandingWinterAtmosphere() {
         frameId = 0;
       }
       lastTime = 0;
+      lastPaint = 0;
     };
 
     const step = (now: number) => {
       frameId = 0;
-      if (document.hidden || (motionQuery?.matches || document.documentElement.dataset.motion === "reduced")) {
+      if (
+        document.hidden ||
+        !windowFocused ||
+        (motionQuery?.matches || document.documentElement.dataset.motion === "reduced")
+      ) {
         draw();
+        return;
+      }
+      if (lastPaint && now - lastPaint < SNOW_FRAME_MS - 0.5) {
+        frameId = requestAnimationFrame(step);
         return;
       }
       const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0;
       lastTime = now;
+      lastPaint = now;
       elapsed += dt;
 
       const wrapY = height * 0.82;
@@ -850,14 +897,26 @@ export function LandingWinterAtmosphere() {
       layout();
       draw();
       stopLoop();
-      if (!document.hidden && !(motionQuery?.matches || document.documentElement.dataset.motion === "reduced")) {
+      if (
+        !document.hidden &&
+        windowFocused &&
+        !(motionQuery?.matches || document.documentElement.dataset.motion === "reduced")
+      ) {
         frameId = requestAnimationFrame(step);
       }
     };
 
     const handleVisibility = () => {
-      if (document.hidden) stopLoop();
+      if (document.hidden || !windowFocused) stopLoop();
       else startOrPaint();
+    };
+    const handleBlur = () => {
+      windowFocused = false;
+      stopLoop();
+    };
+    const handleFocus = () => {
+      windowFocused = true;
+      handleVisibility();
     };
 
     startOrPaint();
@@ -870,12 +929,16 @@ export function LandingWinterAtmosphere() {
         : null;
     observer?.observe(container);
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("blur", handleBlur);
+    window.addEventListener("focus", handleFocus);
     const unsubTheme = subscribeThemeAndMotion(startOrPaint);
 
     return () => {
       stopLoop();
       observer?.disconnect();
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("blur", handleBlur);
+      window.removeEventListener("focus", handleFocus);
       unsubTheme();
     };
   }, []);

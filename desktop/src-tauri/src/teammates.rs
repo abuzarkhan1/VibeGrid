@@ -3873,7 +3873,10 @@ fn insert_task_row_db(
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            map.insert("baseRef".to_string(), Value::String(base_ref.chars().take(250).collect()));
+            map.insert(
+                "baseRef".to_string(),
+                Value::String(base_ref.chars().take(250).collect()),
+            );
         }
         if map.is_empty() {
             None

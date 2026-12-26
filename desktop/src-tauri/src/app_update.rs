@@ -218,7 +218,14 @@ impl AppUpdate {
         self.pending_install.lock().ok()?.take()
     }
 
-    fn begin_restart(&self) -> Option<Progress> {
+    pub(crate) fn is_restart_pending(&self) -> bool {
+        self.progress.lock().ok().is_some_and(|slot| {
+            slot.as_ref()
+                .is_some_and(|update| update.phase == Phase::Restarting)
+        })
+    }
+
+    pub(crate) fn begin_restart(&self) -> Option<Progress> {
         self.change(|update| {
             if update.phase != Phase::Ready {
                 return false;
@@ -229,7 +236,7 @@ impl AppUpdate {
         })
     }
 
-    fn defer_restart(&self, error: Option<&str>) -> Option<Progress> {
+    pub(crate) fn defer_restart(&self, error: Option<&str>) -> Option<Progress> {
         self.change(|update| {
             if update.phase != Phase::Restarting {
                 return false;
@@ -239,26 +246,31 @@ impl AppUpdate {
             true
         })
     }
+
+    #[cfg(test)]
+    pub(crate) fn seed_ready_for_test(&self) {
+        let _ = self.start("1.0.0".into(), "1.1.0".into());
+        self.change(|update| {
+            update.phase = Phase::Ready;
+            true
+        });
+    }
 }
 
 pub(crate) fn restart_pending(app: &AppHandle) -> bool {
     app.try_state::<AppUpdate>()
-        .and_then(|state| {
-            state.progress.lock().ok().map(|slot| {
-                slot.as_ref()
-                    .is_some_and(|update| update.phase == Phase::Restarting)
-            })
-        })
-        .unwrap_or(false)
+        .is_some_and(|state| state.is_restart_pending())
 }
 
-pub(crate) fn defer_restart(app: &AppHandle, error: Option<&str>) {
+pub(crate) fn defer_restart(app: &AppHandle, error: Option<&str>) -> bool {
     let Some(state) = app.try_state::<AppUpdate>() else {
-        return;
+        return false;
     };
     if let Some(ready) = state.defer_restart(error) {
         emit(app, ready);
+        return true;
     }
+    false
 }
 
 pub(crate) fn install_pending(app: &AppHandle) -> Result<(), String> {

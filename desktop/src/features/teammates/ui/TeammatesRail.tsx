@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "../styles/teammates.css";
 import { Popover } from "../../../shared/ui/Popover";
 import { Modal } from "../../../shared/ui/Modal";
 import {
+  BellOff,
   Bot,
   CheckCheck,
   CircleDot,
+  Copy,
   DashboardSquare,
+  EyeOff,
   MessageMultiple,
   MessageSquare,
   MoreHorizontal,
@@ -18,12 +21,14 @@ import {
   Play,
   Plug,
   Plus,
+  RotateCcw,
   Search,
   Square,
   Star,
   Trash2,
   X,
 } from "../../../shared/ui/icons";
+import { copyText } from "../../../platform/tauri/clipboard";
 import type { Session } from "../../sessions/model/session";
 import type { SettingsSectionId } from "../../settings/model/settings";
 import type { RecentProject } from "../../projects/model/recents";
@@ -36,6 +41,8 @@ import {
   type TeammateListEntry,
 } from "../model/unread.logic";
 import {
+  addApprovalRuleForRequest,
+  createTeammate,
   hasActiveTeammateWork,
   markTeammateRead,
   removeTeammate,
@@ -54,6 +61,7 @@ import { getTeammateTurnBridge } from "../model/teammateTurnBridge";
 import {
   openEditTeammateDialog,
   openNewTeammateDialog,
+  openTeammateSplitPane,
   openTeammateUi,
 } from "../model/teammateUiBus";
 import type { TeammateProfile, TeammatesSnapshot } from "../model/types";
@@ -68,6 +76,46 @@ import {
   savePinnedOrder,
   sortByPinnedOrder,
 } from "../model/railOrder";
+import {
+  getTeammateNotificationLevel,
+  setTeammateNotificationLevel,
+} from "../model/teammateNotifyPrefs";
+import {
+  listCrewChannels,
+  type CrewChannelRecord,
+} from "../model/crewChannels";
+import {
+  loadManualRailOrder,
+  loadRailPrefs,
+  loadSidebarSections,
+  moveManualRailId,
+  saveManualRailOrder,
+  saveRailPrefs,
+  saveSidebarSections,
+  type CrewSidebarSection,
+  type RailFilter,
+  type RailSort,
+} from "../model/sidebarSections";
+import { useCrewText } from "../model/crewI18n";
+import {
+  loadTeammateCapabilities,
+  saveTeammateCapabilities,
+} from "../model/capabilityGuard";
+import {
+  loadTeammateUsageSummaries,
+  saveTeammateBudget,
+} from "../model/teammateSpend";
+import {
+  buildCrewDeepLink,
+  buildDuplicateTeammateDraft,
+  copyTeammateApprovalRules,
+  exportTeammateTemplateJson,
+  loadHiddenTeammateIds,
+  scheduleSoftDeleteTeammate,
+  setTeammateHidden,
+} from "../model/teammatesLifecycle";
+import { ChannelCreateDialog } from "./ChannelCreateDialog";
+import { TeammateUndoToast } from "./TeammateUndoToast";
 import { CREW_HQ_ID, CREW_WARROOM_ID } from "./CrewHqView";
 
 type MenuState =
@@ -102,6 +150,7 @@ export function TeammatesRail({
   readonly onStopSession?: ((sessionId: string) => void) | undefined;
 }) {
   const state = useTeammatesState();
+  const { t } = useCrewText();
   const { machines } = useRemoteMachines(true);
   const [computerFilter, setComputerFilter] = useState<string>("local");
   const [remoteSnapshot, setRemoteSnapshot] = useState<TeammatesSnapshot | null>(null);
@@ -127,7 +176,39 @@ export function TeammatesRail({
   const [pinOrder, setPinOrder] = useState<string[]>(() => loadPinnedOrder());
   const [dragTileId, setDragTileId] = useState<string | null>(null);
   const [dropTileId, setDropTileId] = useState<string | null>(null);
+  const [channels, setChannels] = useState<CrewChannelRecord[]>([]);
+  const [channelDialogOpen, setChannelDialogOpen] = useState(false);
+  const [railPrefs, setRailPrefs] = useState(() => loadRailPrefs());
+  const [sidebarSections, setSidebarSections] = useState<CrewSidebarSection[]>(() =>
+    loadSidebarSections(),
+  );
+  const [manualOrder, setManualOrder] = useState<string[]>(() => loadManualRailOrder());
+  const [folderDraftOpen, setFolderDraftOpen] = useState(false);
+  const [folderDraftName, setFolderDraftName] = useState("");
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => loadHiddenTeammateIds());
+  const [showHidden, setShowHidden] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: string;
+    name: string;
+    cancel: () => void;
+  } | null>(null);
+  const pendingDeleteRef = useRef<typeof pendingDelete>(null);
+  pendingDeleteRef.current = pendingDelete;
+  useEffect(() => {
+    return () => {
+      pendingDeleteRef.current?.cancel();
+    };
+  }, []);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const refreshChannels = () => {
+      void listCrewChannels().then(setChannels);
+    };
+    refreshChannels();
+    window.addEventListener("vibegrid:crew-channels-changed", refreshChannels);
+    return () => window.removeEventListener("vibegrid:crew-channels-changed", refreshChannels);
+  }, []);
 
   const mcpCwd = useMemo(() => {
     const active =
@@ -146,6 +227,7 @@ export function TeammatesRail({
     const unsubscribe = subscribeMcpSettings(mcpCwd, apply);
     void loadMcpSettings(mcpCwd, false, { claudeHealth: true }).then(apply).catch(() => undefined);
     const timer = setInterval(() => {
+      if (document.hidden || !document.hasFocus()) return;
       void loadMcpSettings(mcpCwd, true, { claudeHealth: true }).then(apply).catch(() => undefined);
     }, 60_000);
     return () => {
@@ -155,7 +237,9 @@ export function TeammatesRail({
   }, [mcpCwd]);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    const timer = setInterval(() => {
+      if (!document.hidden && document.hasFocus()) setNow(Date.now());
+    }, 30_000);
     return () => clearInterval(timer);
   }, []);
 
@@ -714,6 +798,112 @@ export function TeammatesRail({
             <MessageMultiple className="size-3.5 shrink-0 text-content-muted" />
             <span className="min-w-0 flex-1 truncate">#crew War Room</span>
           </button>
+          {channels
+            .filter((c) => c.channelId !== "crew" && !c.archivedAt)
+            .map((ch) => (
+              <button
+                key={ch.channelId}
+                type="button"
+                className="tm-rail-nav__btn"
+                data-active={activeTeammateId === `channel:${ch.channelId}` ? "true" : "false"}
+                onClick={() => openTeammateUi(`channel:${ch.channelId}`)}
+              >
+                <MessageMultiple className="size-3.5 shrink-0 text-content-muted" />
+                <span className="min-w-0 flex-1 truncate">#{ch.name}</span>
+              </button>
+            ))}
+          <button
+            type="button"
+            className="tm-rail-nav__btn text-content-muted"
+            onClick={() => setChannelDialogOpen(true)}
+          >
+            <Plus className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{t("crew.rail.newChannel")}</span>
+          </button>
+        </div>
+      ) : null}
+
+      {computerFilter === "local" ? (
+        <div className="flex flex-col gap-1">
+          <div className="tm-rail-filters" role="group" aria-label="Filter teammates">
+            {(["all", "waiting", "working", "unread"] as readonly RailFilter[]).map((f) => (
+              <button
+                key={f}
+                type="button"
+                className="tm-rail-filter-chip"
+                aria-pressed={railPrefs.filter === f}
+                onClick={() => {
+                  const next = { ...railPrefs, filter: f };
+                  setRailPrefs(next);
+                  saveRailPrefs(next);
+                }}
+              >
+                {f === "all"
+                  ? t("crew.filter.all")
+                  : f === "waiting"
+                    ? t("crew.filter.waiting")
+                    : f === "working"
+                      ? t("crew.filter.working")
+                      : t("crew.filter.unread")}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="tm-rail-filter-chip"
+              title={t("crew.rail.newFolder")}
+              onClick={() => setFolderDraftOpen((v) => !v)}
+            >
+              + {t("crew.rail.newFolder")}
+            </button>
+            <select
+              aria-label="Sort teammates"
+              className="ml-auto h-[22px] rounded-full border border-[var(--tm-border)] bg-transparent px-2 text-[10.5px] text-content-muted"
+              value={railPrefs.sort}
+              onChange={(e) => {
+                const next = { ...railPrefs, sort: e.target.value as RailSort };
+                setRailPrefs(next);
+                saveRailPrefs(next);
+              }}
+            >
+              <option value="recent">Recent</option>
+              <option value="name">Name</option>
+              <option value="manual">Manual</option>
+            </select>
+          </div>
+          {folderDraftOpen ? (
+            <form
+              className="flex items-center gap-1 px-2 pb-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = folderDraftName.trim();
+                if (!name) return;
+                const next: CrewSidebarSection[] = [
+                  ...sidebarSections,
+                  {
+                    id: `sec-${Date.now().toString(36)}`,
+                    name,
+                    collapsed: false,
+                    teammateIds: [],
+                  },
+                ];
+                setSidebarSections(next);
+                saveSidebarSections(next);
+                setFolderDraftName("");
+                setFolderDraftOpen(false);
+              }}
+            >
+              <input
+                aria-label="New folder name"
+                className="tm-input h-6 flex-1 text-[11px]"
+                placeholder="Folder name…"
+                value={folderDraftName}
+                onChange={(e) => setFolderDraftName(e.target.value)}
+              />
+              <button type="submit" className="tm-btn tm-btn--sm tm-btn--primary">
+                Add
+              </button>
+            </form>
+          ) : null}
         </div>
       ) : null}
 
@@ -784,7 +974,9 @@ export function TeammatesRail({
         ) : (
           <>
             <div className="tm-tiles" role="group" aria-label="Pinned teammates">
-              {layout.tiles.map((entry) => (
+              {layout.tiles
+                .filter((entry) => !hiddenIds.has(entry.profile.id))
+                .map((entry) => (
                 <div
                   key={entry.profile.id}
                   className={`tm-tile ${dropTileId === entry.profile.id && dragTileId !== entry.profile.id ? "tm-tile--drop-target" : ""}`}
@@ -874,17 +1066,158 @@ export function TeammatesRail({
               ) : null}
             </div>
 
-            {layout.needsYou.length > 0 ? (
-              <div role="group" aria-label="Needs you">
-                <div className="tm-section-label tm-section-label--needs">Needs you</div>
-                {layout.needsYou.map(renderRow)}
+            {layout.needsYou
+              .filter((e) => pendingDelete?.id !== e.profile.id)
+              .filter((e) =>
+                railPrefs.filter === "all"
+                  ? true
+                  : railPrefs.filter === "waiting"
+                    ? e.status === "waiting"
+                    : railPrefs.filter === "working"
+                      ? e.status === "working"
+                      : e.unread,
+              ).length > 0 ? (
+              <div role="group" aria-label={t("crew.hq.needsYou")}>
+                <div className="tm-section-label tm-section-label--needs">{t("crew.hq.needsYou")}</div>
+                {layout.needsYou
+                  .filter((e) => pendingDelete?.id !== e.profile.id)
+                  .filter((e) =>
+                    railPrefs.filter === "all"
+                      ? true
+                      : railPrefs.filter === "waiting"
+                        ? e.status === "waiting"
+                        : railPrefs.filter === "working"
+                          ? e.status === "working"
+                          : e.unread,
+                  )
+                  .map(renderRow)}
               </div>
             ) : null}
 
-            {layout.rest.length > 0 ? (
-              <div role="group" aria-label="My crew">
-                {layout.needsYou.length > 0 ? <div className="tm-section-label">My crew</div> : null}
-                {layout.rest.map(renderRow)}
+            {(() => {
+              const visibleRest = layout.rest
+                .filter((e) => !hiddenIds.has(e.profile.id) && pendingDelete?.id !== e.profile.id)
+                .filter((e) =>
+                  railPrefs.filter === "all"
+                    ? true
+                    : railPrefs.filter === "waiting"
+                      ? e.status === "waiting"
+                      : railPrefs.filter === "working"
+                        ? e.status === "working"
+                        : e.unread,
+                );
+              const manualIndex = new Map(manualOrder.map((id, idx) => [id, idx]));
+              const sortList = (list: TeammateListEntry[]) =>
+                list.slice().sort((a, b) => {
+                  if (railPrefs.sort === "name") {
+                    return a.profile.name.localeCompare(b.profile.name);
+                  }
+                  if (railPrefs.sort === "recent") {
+                    return (b.activityAt ?? 0) - (a.activityAt ?? 0);
+                  }
+                  const ia = manualIndex.get(a.profile.id) ?? Number.MAX_SAFE_INTEGER;
+                  const ib = manualIndex.get(b.profile.id) ?? Number.MAX_SAFE_INTEGER;
+                  if (ia !== ib) return ia - ib;
+                  return a.profile.name.localeCompare(b.profile.name);
+                });
+              const assignedIds = new Set<string>();
+              const folderGroups = sidebarSections.map((section) => {
+                const memberSet = new Set(section.teammateIds);
+                const items = sortList(
+                  visibleRest.filter((e) => {
+                    if (!memberSet.has(e.profile.id)) return false;
+                    assignedIds.add(e.profile.id);
+                    return true;
+                  }),
+                );
+                return { section, items };
+              });
+              const ungrouped = sortList(
+                visibleRest.filter((e) => !assignedIds.has(e.profile.id)),
+              );
+              return (
+                <>
+                  {folderGroups.map(({ section, items }) => (
+                    <div key={section.id} role="group" aria-label={section.name} data-crew-folder={section.id}>
+                      <div className="flex items-center justify-between pr-2">
+                        <button
+                          type="button"
+                          aria-expanded={!section.collapsed}
+                          className="tm-section-label flex flex-1 items-center gap-1 text-left"
+                          onClick={() => {
+                            const next = sidebarSections.map((s) =>
+                              s.id === section.id ? { ...s, collapsed: !s.collapsed } : s,
+                            );
+                            setSidebarSections(next);
+                            saveSidebarSections(next);
+                          }}
+                        >
+                          <span>{section.collapsed ? "▸" : "▾"}</span>
+                          <span>
+                            {section.name} ({items.length})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="text-[10.5px] text-content-muted hover:text-danger-fg"
+                          aria-label={`Remove folder ${section.name}`}
+                          onClick={() => {
+                            const next = sidebarSections.filter((s) => s.id !== section.id);
+                            setSidebarSections(next);
+                            saveSidebarSections(next);
+                          }}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                      {!section.collapsed ? items.map(renderRow) : null}
+                    </div>
+                  ))}
+                  {ungrouped.length > 0 ? (
+                    <div role="group" aria-label="My crew">
+                      {layout.needsYou.length > 0 || folderGroups.length > 0 ? (
+                        <div className="tm-section-label">My crew</div>
+                      ) : null}
+                      {ungrouped.map(renderRow)}
+                    </div>
+                  ) : null}
+                </>
+              );
+            })()}
+
+            {entries.filter((e) => hiddenIds.has(e.profile.id) && e.profile.kind !== "main").length > 0 ? (
+              <div className="px-2 pt-2">
+                <button
+                  type="button"
+                  aria-expanded={showHidden}
+                  className="tm-section-label flex w-full items-center justify-between text-left"
+                  onClick={() => setShowHidden((v) => !v)}
+                >
+                  <span>
+                    {t("crew.rail.hidden", {
+                      count: entries.filter(
+                        (e) => hiddenIds.has(e.profile.id) && e.profile.kind !== "main",
+                      ).length,
+                    })}
+                  </span>
+                </button>
+                {showHidden
+                  ? entries
+                      .filter((e) => hiddenIds.has(e.profile.id) && e.profile.kind !== "main")
+                      .map((entry) => (
+                        <div key={entry.profile.id} className="flex items-center justify-between gap-2 px-2 py-1 text-[12px]">
+                          <span className="truncate text-content-muted">{entry.profile.name}</span>
+                          <button
+                            type="button"
+                            className="tm-btn tm-btn--sm tm-btn--ghost"
+                            onClick={() => setHiddenIds(setTeammateHidden(entry.profile.id, false))}
+                          >
+                            <RotateCcw className="size-3" />
+                            Restore
+                          </button>
+                        </div>
+                      ))
+                  : null}
               </div>
             ) : null}
           </>
@@ -1025,6 +1358,271 @@ export function TeammatesRail({
                 )}
                 {activeLocalMenuEntry.unread ? "Mark read" : "Mark unread"}
               </button>
+              <button
+                type="button"
+                className="tm-menu__item"
+                role="menuitem"
+                onClick={() => {
+                  const id = activeLocalMenuEntry.profile.id;
+                  const currentlyMuted = getTeammateNotificationLevel(id) === "muted";
+                  setTeammateNotificationLevel(id, currentlyMuted ? "all" : "muted");
+                  setMenu(null);
+                }}
+              >
+                <BellOff className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                {getTeammateNotificationLevel(activeLocalMenuEntry.profile.id) === "muted"
+                  ? "Unmute notifications"
+                  : "Mute notifications"}
+              </button>
+              <button
+                type="button"
+                className="tm-menu__item"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeLocalMenuEntry.profile;
+                  setMenu(null);
+                  if (isTauri()) {
+                    void invoke("crew_open_detached_window", {
+                      targetKind: "teammate",
+                      targetId: target.id,
+                    }).catch(() => {});
+                  } else {
+                    openProfile(target.id);
+                  }
+                }}
+              >
+                <MessageSquare className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                Open in new window
+              </button>
+              <button
+                type="button"
+                className="tm-menu__item"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeLocalMenuEntry.profile;
+                  setMenu(null);
+                  openTeammateSplitPane(target.id);
+                }}
+              >
+                <DashboardSquare className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                Open in split pane
+              </button>
+              <button
+                type="button"
+                className="tm-menu__item"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeLocalMenuEntry.profile;
+                  setMenu(null);
+                  void copyText(buildCrewDeepLink(target.id)).catch(() => {});
+                }}
+              >
+                <Copy className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                Copy link
+              </button>
+              <button
+                type="button"
+                className="tm-menu__item"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeLocalMenuEntry.profile;
+                  setMenu(null);
+                  void copyText(target.id).catch(() => {});
+                }}
+              >
+                <Copy className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                Copy ID
+              </button>
+              <button
+                type="button"
+                className="tm-menu__item"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeLocalMenuEntry.profile;
+                  setMenu(null);
+                  void copyText(exportTeammateTemplateJson(target)).catch(() => {});
+                }}
+              >
+                <Copy className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                Export template JSON
+              </button>
+              {railPrefs.sort === "manual" ? (
+                <>
+                  <button
+                    type="button"
+                    className="tm-menu__item"
+                    role="menuitem"
+                    onClick={() => {
+                      const base =
+                        manualOrder.length > 0
+                          ? manualOrder
+                          : state.profiles.map((p) => p.id);
+                      const ensured = base.includes(activeLocalMenuEntry.profile.id)
+                        ? base
+                        : [...base, activeLocalMenuEntry.profile.id];
+                      const next = moveManualRailId(ensured, activeLocalMenuEntry.profile.id, -1);
+                      setManualOrder(next);
+                      saveManualRailOrder(next);
+                      setMenu(null);
+                    }}
+                  >
+                    Move up
+                  </button>
+                  <button
+                    type="button"
+                    className="tm-menu__item"
+                    role="menuitem"
+                    onClick={() => {
+                      const base =
+                        manualOrder.length > 0
+                          ? manualOrder
+                          : state.profiles.map((p) => p.id);
+                      const ensured = base.includes(activeLocalMenuEntry.profile.id)
+                        ? base
+                        : [...base, activeLocalMenuEntry.profile.id];
+                      const next = moveManualRailId(ensured, activeLocalMenuEntry.profile.id, 1);
+                      setManualOrder(next);
+                      saveManualRailOrder(next);
+                      setMenu(null);
+                    }}
+                  >
+                    Move down
+                  </button>
+                </>
+              ) : null}
+              {sidebarSections.map((sec) => {
+                const inFolder = sec.teammateIds.includes(activeLocalMenuEntry.profile.id);
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    className="tm-menu__item"
+                    role="menuitem"
+                    onClick={() => {
+                      const id = activeLocalMenuEntry.profile.id;
+                      const next = sidebarSections.map((s) => {
+                        if (s.id === sec.id) {
+                          return {
+                            ...s,
+                            teammateIds: inFolder
+                              ? s.teammateIds.filter((tid) => tid !== id)
+                              : [...s.teammateIds, id],
+                          };
+                        }
+                        return inFolder
+                          ? s
+                          : { ...s, teammateIds: s.teammateIds.filter((tid) => tid !== id) };
+                      });
+                      setSidebarSections(next);
+                      saveSidebarSections(next);
+                      setMenu(null);
+                    }}
+                  >
+                    {inFolder ? `Remove from ${sec.name}` : `Move to ${sec.name}`}
+                  </button>
+                );
+              })}
+              {activeLocalMenuEntry.profile.kind !== "main" ? (
+                <>
+                  <button
+                    type="button"
+                    className="tm-menu__item"
+                    role="menuitem"
+                    onClick={() => {
+                      const sourceProfile = activeLocalMenuEntry.profile;
+                      const draft = buildDuplicateTeammateDraft(
+                        sourceProfile,
+                        state.profiles.map((p) => p.name),
+                      );
+                      setMenu(null);
+                      void createTeammate({
+                        name: draft.name,
+                        role: draft.role,
+                        mascot: draft.mascot,
+                        instructions: draft.instructions,
+                        autonomy: draft.autonomy,
+                        scope: draft.scope,
+                        chatHarness: draft.chatModelSelection.harness,
+                        chatModel: draft.chatModelSelection.model,
+                        ...(draft.chatModelSelection.modelSettings
+                          ? { chatModelSettings: draft.chatModelSelection.modelSettings }
+                          : {}),
+                        ...(draft.taskModelSelection
+                          ? {
+                              taskHarness: draft.taskModelSelection.harness,
+                              taskModel: draft.taskModelSelection.model,
+                              ...(draft.taskModelSelection.modelSettings
+                                ? { taskModelSettings: draft.taskModelSelection.modelSettings }
+                                : {}),
+                            }
+                          : {}),
+                        pinned: draft.pinned,
+                        pinnedSkills: draft.pinnedSkills,
+                      })
+                        .then(async (created) => {
+                          if (!created?.id) return;
+                          const [caps, usageRows] = await Promise.all([
+                            loadTeammateCapabilities(sourceProfile.id).catch(() => null),
+                            loadTeammateUsageSummaries(sourceProfile.id).catch(() => []),
+                          ]);
+                          if (caps) {
+                            await saveTeammateCapabilities(created.id, caps).catch(() => {});
+                          }
+                          const budgetRow = usageRows[0];
+                          if (budgetRow && budgetRow.dailyLimitUsd != null) {
+                            await saveTeammateBudget({
+                              teammateId: created.id,
+                              dailyLimitUsd: budgetRow.dailyLimitUsd,
+                              autoPause: budgetRow.autoPause,
+                            }).catch(() => {});
+                          }
+                          if (draft.rules.length > 0 && created.sessionId) {
+                            await copyTeammateApprovalRules({
+                              targetTeammateId: created.id,
+                              targetSessionId: created.sessionId,
+                              harness:
+                                created.chatModelSelection?.harness ||
+                                draft.chatModelSelection.harness ||
+                                "claude",
+                              rules: draft.rules,
+                              registerPendingCommand: (sessionId, requestId, command, harness) =>
+                                invoke("teammates_register_pending_command", {
+                                  sessionId,
+                                  requestId,
+                                  command,
+                                  harness,
+                                }),
+                              addRuleForRequest: (teammateId, requestId, sessionId) =>
+                                addApprovalRuleForRequest(teammateId, requestId, sessionId),
+                              clearPendingCommand: (sessionId, requestId) =>
+                                invoke("teammates_clear_pending_command", {
+                                  sessionId,
+                                  requestId,
+                                }),
+                            }).catch(() => {});
+                          }
+                        })
+                        .catch(() => {});
+                    }}
+                  >
+                    <Plus className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                    Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    className="tm-menu__item"
+                    role="menuitem"
+                    onClick={() => {
+                      const id = activeLocalMenuEntry.profile.id;
+                      setMenu(null);
+                      setHiddenIds(setTeammateHidden(id, true));
+                    }}
+                  >
+                    <EyeOff className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                    Hide from rail
+                  </button>
+                </>
+              ) : null}
               {activeLocalMenuEntry.status === "working" || activeLocalMenuEntry.status === "waiting" ? (
                 <button
                   type="button"
@@ -1098,7 +1696,20 @@ export function TeammatesRail({
                       .then(() => setRemoteRefresh((n) => n + 1))
                       .catch((err) => setRemoteError(remoteTeammateErrorMessage(err)));
                   } else {
-                    void removeTeammate(removing.id).catch(() => {});
+                    const target = removing;
+                    if (pendingDelete) {
+                      pendingDelete.cancel();
+                      void removeTeammate(pendingDelete.id).catch(() => {});
+                    }
+                    const scheduled = scheduleSoftDeleteTeammate(() => {
+                      setPendingDelete(null);
+                      void removeTeammate(target.id).catch(() => {});
+                    }, 6000);
+                    setPendingDelete({
+                      id: target.id,
+                      name: target.name,
+                      cancel: scheduled.cancel,
+                    });
                   }
                   setRemoving(null);
                   setRemovingComputerId(null);
@@ -1110,6 +1721,19 @@ export function TeammatesRail({
           </div>
         </Modal>
       ) : null}
+      {channelDialogOpen ? (
+        <ChannelCreateDialog
+          onSaved={(ch) => openTeammateUi(`channel:${ch.channelId}`)}
+          onClose={() => setChannelDialogOpen(false)}
+        />
+      ) : null}
+      <TeammateUndoToast
+        teammateName={pendingDelete?.name ?? null}
+        onUndo={() => {
+          pendingDelete?.cancel();
+          setPendingDelete(null);
+        }}
+      />
     </section>
   );
 }

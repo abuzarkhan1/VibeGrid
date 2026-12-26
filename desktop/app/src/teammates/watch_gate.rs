@@ -418,7 +418,9 @@ mod tests {
             Some(&json!({ "type": "file-pattern", "pattern": "" }))
         )
         .is_some());
-        assert!(watch_gate_config_error("daily", Some(&json!({ "type": "daily-digest" }))).is_none());
+        assert!(
+            watch_gate_config_error("daily", Some(&json!({ "type": "daily-digest" }))).is_none()
+        );
 
         assert_eq!(
             describe_watch_gate(&json!({ "type": "pr-comments", "number": 12 })),
@@ -429,7 +431,9 @@ mod tests {
             "PR #12 CI failure"
         );
         assert_eq!(
-            describe_watch_gate(&json!({ "type": "file-pattern", "pattern": "prisma/schema.prisma" })),
+            describe_watch_gate(
+                &json!({ "type": "file-pattern", "pattern": "prisma/schema.prisma" })
+            ),
             "files matching prisma/schema.prisma"
         );
         assert_eq!(

@@ -171,11 +171,9 @@ describe("Crew 10/10 Evolution UI integration", () => {
       "Watches & Rules (0)",
     ]);
 
-    // Profile tab shows identity input, hides budget input
     expect(document.body.querySelector("#tm-sheet-name")).not.toBeNull();
     expect(document.body.textContent).not.toContain("Daily spend cap (USD)");
 
-    // Switch to Guardrails & Budget
     await act(async () => {
       tabs[1]!.click();
     });
@@ -184,7 +182,6 @@ describe("Crew 10/10 Evolution UI integration", () => {
     expect(document.body.textContent).toContain("Enforce folder scope");
     expect(document.body.querySelector("#tm-sheet-name")).toBeNull();
 
-    // Switch to Watches & Rules
     await act(async () => {
       tabs[2]!.click();
     });
@@ -222,16 +219,13 @@ describe("Crew 10/10 Evolution UI integration", () => {
       );
     });
 
-    // Trigger submit mentioning @QA
     const sendBtn = container.querySelector("[data-mock-warroom-submit]") as HTMLButtonElement;
     await act(async () => {
       sendBtn.click();
     });
 
-    // While no streaming text yet, fallback chip shows "QA is replying…"
     expect(container.textContent).toContain("QA is replying…");
 
-    // Now simulate live streaming block arriving on QA's session
     const streamingSession: Session = {
       ...qaSession,
       blocks: [
@@ -259,7 +253,6 @@ describe("Crew 10/10 Evolution UI integration", () => {
     expect(liveBubble).not.toBeNull();
     expect(liveBubble?.textContent).toContain("Checking checkout edge cases live...");
 
-    // Settle the turn and verify live bubble clears and permanent reply renders
     await act(async () => {
       resolveSettled?.("Checkout audit complete: 0 blockers.");
     });
@@ -286,7 +279,6 @@ describe("Crew 10/10 Evolution UI integration", () => {
       findButton("New custom")?.click();
     });
 
-    // Add a second stage
     await act(async () => {
       findButton("Add stage")?.click();
     });
@@ -296,7 +288,6 @@ describe("Crew 10/10 Evolution UI integration", () => {
     ) as HTMLInputElement | null;
     expect(stage2Input).not.toBeNull();
 
-    // Fill recipe name using React-compatible native setter
     const nameInput = document.body.querySelector("#pb-name") as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     await act(async () => {
@@ -311,7 +302,6 @@ describe("Crew 10/10 Evolution UI integration", () => {
     expect(document.body.textContent).toContain("Release Hardening");
     expect(document.body.textContent).toContain("2 stages");
 
-    // Delete the custom playbook
     const deleteBtn = document.body.querySelector(
       'button[aria-label="Delete playbook Release Hardening"]',
     ) as HTMLButtonElement | null;

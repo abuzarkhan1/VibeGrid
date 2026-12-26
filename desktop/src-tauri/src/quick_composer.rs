@@ -114,11 +114,7 @@ pub async fn quick_composer_prepare(app: AppHandle, window: Window) -> Result<bo
     let handle = app.clone();
     app.run_on_main_thread(move || {
         let result = (|| {
-            if handle.get_webview_window(QUICK_COMPOSER_LABEL).is_some()
-                && handle
-                    .get_webview_window(crate::window::QUICK_COMPOSER_GIT_LABEL)
-                    .is_some()
-            {
+            if handle.get_webview_window(QUICK_COMPOSER_LABEL).is_some() {
                 return Ok(true);
             }
             let Some(mtm) = MainThreadMarker::new() else {
@@ -143,11 +139,9 @@ pub async fn quick_composer_prepare(app: AppHandle, window: Window) -> Result<bo
 }
 
 fn prepare(app: &AppHandle) -> tauri::Result<()> {
-    let panel = match app.get_window(QUICK_COMPOSER_LABEL) {
-        Some(panel) => panel,
-        None => build(app)?,
-    };
-    git_popup::prepare(app, &panel)?;
+    if app.get_window(QUICK_COMPOSER_LABEL).is_none() {
+        let _ = build(app)?;
+    }
     Ok(())
 }
 

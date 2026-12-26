@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use rusqlite::{params, Connection};
@@ -62,6 +62,49 @@ pub struct ReminderService {
     preferences: Mutex<Option<DeliveryPreferences>>,
     pending_open: Mutex<Option<OpenReminder>>,
     window_sessions: Mutex<HashMap<String, Vec<String>>>,
+    wake_seq: Mutex<u64>,
+    wake_cv: Condvar,
+}
+
+impl ReminderService {
+    fn notify(&self) {
+        if let Ok(mut seq) = self.wake_seq.lock() {
+            *seq = seq.wrapping_add(1);
+            self.wake_cv.notify_all();
+        }
+    }
+
+    fn wait_for_change(&self, seen: &mut u64, timeout: Option<Duration>) {
+        let Ok(guard) = self.wake_seq.lock() else {
+            return;
+        };
+        if *guard != *seen {
+            *seen = *guard;
+            return;
+        }
+        let after = match timeout {
+            Some(duration) => match self
+                .wake_cv
+                .wait_timeout_while(guard, duration, |seq| *seq == *seen)
+            {
+                Ok((guard, _)) => guard,
+                Err(_) => return,
+            },
+            None => match self.wake_cv.wait_while(guard, |seq| *seq == *seen) {
+                Ok(guard) => guard,
+                Err(_) => return,
+            },
+        };
+        *seen = *after;
+    }
+}
+
+fn next_pending_due_at(conn: &Connection) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "SELECT MIN(due_at) FROM session_reminders WHERE fired_at IS NULL",
+        [],
+        |row| row.get(0),
+    )
 }
 
 pub(crate) fn ensure_table(conn: &Connection) -> rusqlite::Result<()> {
@@ -173,12 +216,14 @@ pub fn reminder_list(store: State<'_, SessionStore>) -> Result<Vec<Reminder>, St
 pub fn reminder_set(
     app: AppHandle,
     store: State<'_, SessionStore>,
+    service: State<'_, ReminderService>,
     session_ids: Vec<String>,
     due_at: i64,
 ) -> Result<(), String> {
     let mut conn = store.lock_conn()?;
     set(&mut conn, &session_ids, due_at, now_millis())?;
     drop(conn);
+    service.notify();
     let _ = app.emit(CHANGED, ());
     Ok(())
 }
@@ -187,12 +232,14 @@ pub fn reminder_set(
 pub fn reminder_clear(
     app: AppHandle,
     store: State<'_, SessionStore>,
+    service: State<'_, ReminderService>,
     session_ids: Vec<String>,
     expected_due_at: Option<i64>,
 ) -> Result<(), String> {
     let mut conn = store.lock_conn()?;
     clear(&mut conn, &session_ids, expected_due_at)?;
     drop(conn);
+    service.notify();
     let _ = app.emit(CHANGED, ());
     Ok(())
 }
@@ -206,6 +253,7 @@ pub fn reminder_configure(
         .preferences
         .lock()
         .map_err(|error| error.to_string())? = Some(preferences);
+    service.notify();
     Ok(())
 }
 
@@ -318,69 +366,92 @@ fn queue_open(app: &AppHandle, session_id: String, due_at: i64) -> Result<(), St
 pub(crate) fn init(app: &AppHandle) {
     app.manage(ReminderService::default());
     let app = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(5));
-        let preferences = app
-            .state::<ReminderService>()
-            .preferences
-            .lock()
-            .ok()
-            .and_then(|value| value.clone());
-        let Some(preferences) = preferences else {
-            continue;
-        };
-        let store = app.state::<SessionStore>();
-        let due = store.lock_conn().and_then(|mut conn| {
-            take_due(&mut conn, now_millis(), |reminder| {
-                preferences.project_rules.contains_key(&reminder.session_id)
-            })
-            .map_err(|error| error.to_string())
+    let _ = std::thread::Builder::new()
+        .name("reminders-scheduler".into())
+        .spawn(move || {
+            let mut seen = 0u64;
+            loop {
+                let service = app.state::<ReminderService>();
+                let preferences = service
+                    .preferences
+                    .lock()
+                    .ok()
+                    .and_then(|value| value.clone());
+                let Some(preferences) = preferences else {
+                    service.wait_for_change(&mut seen, None);
+                    continue;
+                };
+                let store = app.state::<SessionStore>();
+                let next_due = store.with_read_conn(next_pending_due_at).ok().flatten();
+                let Some(due_at) = next_due else {
+                    service.wait_for_change(&mut seen, None);
+                    continue;
+                };
+                let now = now_millis();
+                if due_at > now {
+                    let wait_ms = (due_at - now).min(60_000) as u64;
+                    service.wait_for_change(&mut seen, Some(Duration::from_millis(wait_ms)));
+                    continue;
+                }
+                let due = store.lock_conn().and_then(|mut conn| {
+                    take_due(&mut conn, now, |reminder| {
+                        preferences.project_rules.contains_key(&reminder.session_id)
+                    })
+                    .map_err(|error| error.to_string())
+                });
+                let due = match due {
+                    Ok(due) => due,
+                    Err(error) => {
+                        eprintln!("Could not check reminders: {error}");
+                        service.wait_for_change(&mut seen, Some(Duration::from_secs(5)));
+                        continue;
+                    }
+                };
+                if due.is_empty() {
+                    service.wait_for_change(&mut seen, Some(Duration::from_secs(5)));
+                    continue;
+                }
+                let _ = app.emit(CHANGED, ());
+                for reminder in due {
+                    let preferences = app
+                        .state::<ReminderService>()
+                        .preferences
+                        .lock()
+                        .ok()
+                        .and_then(|value| value.clone());
+                    let Some(preferences) = preferences else {
+                        continue;
+                    };
+                    if !preferences.allows(&reminder) {
+                        continue;
+                    }
+                    let current = store
+                        .with_read_conn(|conn| {
+                            conn.query_row(
+                                "SELECT EXISTS(SELECT 1 FROM session_reminders WHERE session_id = ?1 AND due_at = ?2 AND fired_at IS NOT NULL)",
+                                params![reminder.session_id, reminder.due_at],
+                                |row| row.get::<_, bool>(0),
+                            )
+                        })
+                        .unwrap_or(false);
+                    if !current {
+                        continue;
+                    }
+                    let identifier = format!(
+                        "{NOTIFICATION_PREFIX}{}:{}",
+                        reminder.session_id, reminder.due_at
+                    );
+                    let _ = tauri::async_runtime::block_on(crate::notifications::show_notification(
+                        app.clone(),
+                        identifier,
+                        "VibeGrid".into(),
+                        reminder.title,
+                        "Reminder: continue this conversation.".into(),
+                        preferences.sound,
+                    ));
+                }
+            }
         });
-        let due = match due {
-            Ok(due) => due,
-            Err(error) => {
-                eprintln!("Could not check reminders: {error}");
-                continue;
-            }
-        };
-        if due.is_empty() {
-            continue;
-        }
-        let _ = app.emit(CHANGED, ());
-        for reminder in due {
-            let preferences = app
-                .state::<ReminderService>()
-                .preferences
-                .lock()
-                .ok()
-                .and_then(|value| value.clone());
-            let Some(preferences) = preferences else {
-                continue;
-            };
-            if !preferences.allows(&reminder) {
-                continue;
-            }
-            let current = store.lock_conn().and_then(|conn| conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM session_reminders WHERE session_id = ?1 AND due_at = ?2 AND fired_at IS NOT NULL)",
-                params![reminder.session_id, reminder.due_at], |row| row.get::<_, bool>(0),
-            ).map_err(|error| error.to_string())).unwrap_or(false);
-            if !current {
-                continue;
-            }
-            let identifier = format!(
-                "{NOTIFICATION_PREFIX}{}:{}",
-                reminder.session_id, reminder.due_at
-            );
-            let _ = tauri::async_runtime::block_on(crate::notifications::show_notification(
-                app.clone(),
-                identifier,
-                "VibeGrid".into(),
-                reminder.title,
-                "Reminder: continue this conversation.".into(),
-                preferences.sound,
-            ));
-        }
-    });
 }
 
 #[cfg(test)]

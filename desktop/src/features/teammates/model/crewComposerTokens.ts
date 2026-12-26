@@ -59,6 +59,13 @@ export const CREW_SLASH_COMMANDS: readonly CrewSlashCommand[] = [
     description: "Launch a multi-agent workflow pipeline",
     action: "playbook",
   },
+  {
+    id: "meet",
+    command: "/meet",
+    label: "Meeting companion",
+    description: "Join a call URL with explicit consent to transcribe & summarize",
+    template: "/meet https://meet.google.com/",
+  },
 ];
 
 export function detectComposerTrigger(
@@ -68,7 +75,6 @@ export function detectComposerTrigger(
   const safeCaret = Math.max(0, Math.min(caret, text.length));
   const before = text.slice(0, safeCaret);
 
-  // Slash command only at the start of a line (optional leading whitespace).
   const slashMatch = /(?:^|\n)([ \t]*)\/([a-zA-Z0-9_-]*)$/.exec(before);
   if (slashMatch) {
     const query = slashMatch[2] ?? "";
@@ -76,7 +82,6 @@ export function detectComposerTrigger(
     return { kind: "/", query, start, end: safeCaret };
   }
 
-  // @ mention at start of string or after whitespace / opening punctuation.
   const atMatch = /(?:^|[\s([{"'])@([^\s@]*)$/.exec(before);
   if (atMatch) {
     const query = atMatch[1] ?? "";

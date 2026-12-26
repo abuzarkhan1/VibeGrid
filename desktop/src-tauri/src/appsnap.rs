@@ -11,7 +11,7 @@ use vibegrid_app::appsnap::{AppSnapError, CaptureMetadata, CaptureQueue, ErrorCo
 
 use crate::quick_composer::screenshots;
 
-const DEFAULT_SHORTCUT: &str = "Command+Option+Digit6";
+pub(crate) const DEFAULT_SHORTCUT: &str = "Command+Option+Digit6";
 
 const CAPTURED: &str = "appsnap:captured";
 const PICKER: &str = "appsnap:picker";

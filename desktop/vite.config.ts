@@ -118,6 +118,9 @@ export default defineConfig(async ({ mode, command }) => {
           main: "index.html",
           quickComposer: "quick-composer.html",
           vibeChat: "vibe-chat.html",
+          dynamicIsland: "dynamic-island.html",
+          agentDock: "agent-dock.html",
+          screenAsk: "screen-ask.html",
           ...(includeCanvas
             ? { canvasRenderWorker: "canvas-render-worker.html" }
             : {}),

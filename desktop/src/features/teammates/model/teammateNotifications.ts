@@ -11,6 +11,12 @@ import {
   shouldNotify,
 } from "../../notifications/model/notifications";
 import { loadSoundsEnabled, playCue } from "../../settings/model/sounds";
+import {
+  getTeammateNotificationLevel,
+  loadCrewSoundChoice,
+  playCrewSound,
+  shouldNotifyTeammateEvent,
+} from "./teammateNotifyPrefs";
 import { isSilentReplyText } from "./coordinatorCheckin.logic";
 import { blockTime, isMessageBubbleText } from "./teammateThread.logic";
 import { buildTeammateRuntimeSignals } from "./teammateRuntime";
@@ -268,6 +274,20 @@ export async function announceTeammateNotification(
   const now = deps?.now ?? (() => Date.now());
   const cue = deps?.cue ?? ((kind, subject) => void playCue(kind, subject));
 
+  const notifyLevel = getTeammateNotificationLevel(item.profile.id);
+  const looksLikeError = /\b(failed|error|crash|cap hit|blocked)\b/i.test(
+    `${item.title} ${item.body}`,
+  );
+  const eventKind =
+    item.category === "agentInput"
+      ? "approval"
+      : looksLikeError
+        ? "error"
+        : "reply";
+  if (!shouldNotifyTeammateEvent(notifyLevel, eventKind)) {
+    return false;
+  }
+
   const scopeCwd = item.profile.scope.projects[0];
   const project = scopeCwd ? knownNotificationProject(scopeCwd) : null;
   const subject: NotificationSubject = {
@@ -298,6 +318,15 @@ export async function announceTeammateNotification(
     } catch {
     }
   }
-  cue(item.category === "agentInput" ? "inputRequested" : "turnFinished", subject);
+  if (deps?.cue) {
+    cue(item.category === "agentInput" ? "inputRequested" : "turnFinished", subject);
+  } else if (loadSoundsEnabled()) {
+    const crewSound = loadCrewSoundChoice();
+    if (crewSound !== "none") {
+      playCrewSound(crewSound);
+    } else {
+      cue(item.category === "agentInput" ? "inputRequested" : "turnFinished", subject);
+    }
+  }
   return false;
 }

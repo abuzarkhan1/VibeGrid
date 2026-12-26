@@ -71,7 +71,10 @@ impl SupervisorWakeSignal {
             *seen = *guard;
             return true;
         }
-        let Ok((after, _)) = self.cv.wait_timeout_while(guard, timeout, |seq| *seq == *seen) else {
+        let Ok((after, _)) = self
+            .cv
+            .wait_timeout_while(guard, timeout, |seq| *seq == *seen)
+        else {
             return false;
         };
         if *after != *seen {
@@ -283,9 +286,8 @@ pub(crate) fn observe_watch_gate_value(
                 .and_then(Value::as_i64)
                 .filter(|n| *n > 0)
                 .ok_or_else(|| "PR watch gate needs a positive PR number".to_string())?;
-            let cwd = cwd.ok_or_else(|| {
-                "Could not resolve a checkout folder for PR watch".to_string()
-            })?;
+            let cwd =
+                cwd.ok_or_else(|| "Could not resolve a checkout folder for PR watch".to_string())?;
             let detail = fetch_pr_detail(&cwd, number)?;
             Ok(pr_checks_gate_value(
                 &detail.state,
@@ -339,8 +341,8 @@ pub(crate) fn observe_watch_gate_value(
             let cwd = cwd.ok_or_else(|| {
                 "Could not resolve a checkout folder for file-pattern watch".to_string()
             })?;
-            let status_out = run_git_raw(&cwd, &["status", "--porcelain", "--", pattern])
-                .unwrap_or_default();
+            let status_out =
+                run_git_raw(&cwd, &["status", "--porcelain", "--", pattern]).unwrap_or_default();
             let count = status_out.lines().filter(|l| !l.trim().is_empty()).count();
             let hash = sha256_hex(status_out.as_bytes());
             Ok(file_pattern_gate_value(count, &hash))
@@ -349,10 +351,35 @@ pub(crate) fn observe_watch_gate_value(
             let day = local_day_key(now_ms());
             let items = cwd
                 .as_deref()
-                .and_then(|dir| run_git_raw(dir, &["log", "--since=24 hours ago", "--oneline"]).ok())
+                .and_then(|dir| {
+                    run_git_raw(dir, &["log", "--since=24 hours ago", "--oneline"]).ok()
+                })
                 .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
                 .unwrap_or(0);
             Ok(daily_digest_gate_value(&day, items))
+        }
+        "check-script" => {
+            let script = gate
+                .get("script")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "check-script watch gate needs a script filename".to_string())?;
+            let dir = cwd.ok_or_else(|| {
+                "Could not resolve a workspace folder for check-script watch".to_string()
+            })?;
+            let outcome = crate::teammates_watch_ext::run_watch_script_bounded(
+                &dir.to_string_lossy(),
+                script,
+                gate.get("watchId").and_then(Value::as_str).unwrap_or(""),
+                gate.get("teammateId").and_then(Value::as_str).unwrap_or(""),
+                std::time::Duration::from_secs(15),
+            )?;
+            if outcome.wake_agent {
+                Ok(Value::String(format!("check-script:wake:{}", now_ms())))
+            } else {
+                Ok(Value::String("check-script:quiet".to_string()))
+            }
         }
         other => Err(format!("Unknown watch gate type: {other}")),
     }
@@ -583,40 +610,83 @@ fn run_one_watch(app: &AppHandle, plan: &WatchProbePlan, now: i64) {
     };
 
     if let Some(gate) = watch.watch_gate.as_ref() {
-        let had_baseline = watch
-            .watch_gate_state
-            .as_ref()
-            .and_then(|s| s.get("value"))
-            .map(|v| !v.is_null())
-            .unwrap_or(false);
-        let observation = observe_watch_gate_value(gate, plan.cwd.clone());
-        let (gate_woke, next_state) =
-            decide_watch_gate(watch.watch_gate_state.as_ref(), observation, now, None);
-        outcome_text = if gate_woke {
-            "Changed · wake sent".to_string()
-        } else if !had_baseline
-            && next_state
-                .get("value")
-                .map(|v| !v.is_null())
-                .unwrap_or(false)
-        {
-            "Baseline recorded".to_string()
-        } else if next_state
-            .get("consecutiveErrors")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            > 0
-        {
-            "Probe failed (silent)".to_string()
+        if gate.get("type").and_then(Value::as_str) == Some("check-script") {
+            let script = gate
+                .get("script")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            match (script, plan.cwd.as_ref()) {
+                (Some(script_name), Some(dir)) => {
+                    match crate::teammates_watch_ext::run_watch_script_bounded(
+                        &dir.to_string_lossy(),
+                        script_name,
+                        &watch.watch_id,
+                        &watch.teammate_id,
+                        std::time::Duration::from_secs(15),
+                    ) {
+                        Ok(outcome) => {
+                            woke = outcome.wake_agent;
+                            outcome_text = outcome.reason.clone();
+                            next_gate_state = Some(json!({
+                                "checkedAt": now,
+                                "wakeAgent": outcome.wake_agent,
+                                "reason": outcome.reason,
+                                "exitCode": outcome.exit_code,
+                            }));
+                        }
+                        Err(err) => {
+                            woke = true;
+                            outcome_text = format!("Check script error (waking): {err}");
+                            next_gate_state = Some(json!({
+                                "checkedAt": now,
+                                "wakeAgent": true,
+                                "error": err,
+                            }));
+                        }
+                    }
+                }
+                _ => {
+                    woke = false;
+                    outcome_text = "Check script missing filename or folder".to_string();
+                }
+            }
         } else {
-            "No change".to_string()
-        };
-        next_gate_state = Some(next_state);
-        woke = gate_woke || plan.is_once;
-        if plan.is_once && gate_woke {
-            outcome_text = "One-time check · changed".to_string();
-        } else if plan.is_once {
-            outcome_text = "One-time check-back fired".to_string();
+            let had_baseline = watch
+                .watch_gate_state
+                .as_ref()
+                .and_then(|s| s.get("value"))
+                .map(|v| !v.is_null())
+                .unwrap_or(false);
+            let observation = observe_watch_gate_value(gate, plan.cwd.clone());
+            let (gate_woke, next_state) =
+                decide_watch_gate(watch.watch_gate_state.as_ref(), observation, now, None);
+            outcome_text = if gate_woke {
+                "Changed · wake sent".to_string()
+            } else if !had_baseline
+                && next_state
+                    .get("value")
+                    .map(|v| !v.is_null())
+                    .unwrap_or(false)
+            {
+                "Baseline recorded".to_string()
+            } else if next_state
+                .get("consecutiveErrors")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                > 0
+            {
+                "Probe failed (silent)".to_string()
+            } else {
+                "No change".to_string()
+            };
+            next_gate_state = Some(next_state);
+            woke = gate_woke || plan.is_once;
+            if plan.is_once && gate_woke {
+                outcome_text = "One-time check · changed".to_string();
+            } else if plan.is_once {
+                outcome_text = "One-time check-back fired".to_string();
+            }
         }
     }
 
@@ -799,6 +869,29 @@ fn memory_attempt_map() -> &'static Mutex<HashMap<String, i64>> {
     MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn session_memory_fingerprint_db(conn: &rusqlite::Connection, session_id: &str) -> (i64, i64) {
+    let mono_seq: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM mono_blocks WHERE session_id = ?1 AND is_draft = 0",
+            params![session_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    let updated_at: i64 = conn
+        .query_row(
+            "SELECT COALESCE(updated_at, 0) FROM sessions WHERE id = ?1",
+            params![session_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(0);
+    (mono_seq, updated_at)
+}
+
+fn memory_fingerprint_map() -> &'static Mutex<HashMap<String, (i64, i64)>> {
+    static MAP: OnceLock<Mutex<HashMap<String, (i64, i64)>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 fn run_memory_fiber(app: &AppHandle, root: &Path) {
     let now = now_ms();
     let profiles: Vec<TeammateProfile> = {
@@ -824,6 +917,12 @@ fn run_memory_fiber(app: &AppHandle, root: &Path) {
             let Ok(conn) = store.lock_conn() else {
                 return;
             };
+            let fp = session_memory_fingerprint_db(&conn, &profile.session_id);
+            if let Ok(seen) = memory_fingerprint_map().lock() {
+                if seen.get(&profile.id) == Some(&fp) {
+                    continue;
+                }
+            }
             let cursor = match load_memory_cursor_db(&conn, &profile.id) {
                 Ok(c) => c,
                 Err(_) => continue,
@@ -831,6 +930,9 @@ fn run_memory_fiber(app: &AppHandle, root: &Path) {
             let messages = read_capture_messages_db(&conn, &profile.session_id);
             let pending = pending_capture_messages(&messages, cursor.as_ref(), now);
             if pending.is_empty() {
+                if let Ok(mut seen) = memory_fingerprint_map().lock() {
+                    seen.insert(profile.id.clone(), fp);
+                }
                 None
             } else {
                 let last_activity = pending.last().map(|m| m.created_at_ms).unwrap_or(0).max(
@@ -919,6 +1021,16 @@ fn run_ship_and_merge_sweep(app: &AppHandle, state: &mut SupervisorState) {
         let Ok(conn) = store.lock_conn() else {
             return;
         };
+        let has_tasks: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM teammate_tasks LIMIT 1)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if !has_tasks {
+            return;
+        }
         (
             load_tasks_db(&conn, 1_000),
             load_profiles_db(&conn, None).unwrap_or_default(),
@@ -1501,8 +1613,21 @@ fn stale_running(h: &habits::Habit, now: u64) -> bool {
         .unwrap_or(false)
 }
 
-fn run_housekeeping_fiber(app: &AppHandle) {
+fn run_housekeeping_fiber(app: &AppHandle, state: &mut SupervisorState) {
     let now = now_ms();
+    state.pr_fetched.retain(|_, at| now - *at < 60 * 60 * 1000);
+    if let Ok(mut attempts) = memory_attempt_map().lock() {
+        attempts.retain(|_, at| now - *at < 24 * 60 * 60 * 1000);
+    }
+    if let Ok(mut activity) = activity_map().lock() {
+        activity
+            .retain(|_, entry| entry.busy || now - entry.last_activity_ms < 24 * 60 * 60 * 1000);
+    }
+    if let Ok(mut seen) = memory_fingerprint_map().lock() {
+        if seen.len() > 256 {
+            seen.clear();
+        }
+    }
     with_conn(app, |conn| {
         let _ = conn.execute(
             "DELETE FROM teammate_pending_commands WHERE created_at < ?1",
@@ -1516,17 +1641,28 @@ fn run_housekeeping_fiber(app: &AppHandle) {
 }
 
 fn run_task_sweep_fiber(app: &AppHandle) {
-    let changed = with_conn(app, |conn| {
-        crate::teammates::run_task_schedule_db(conn, now_ms()).unwrap_or_default()
+    let (changed, has_active) = with_conn(app, |conn| {
+        let changed = crate::teammates::run_task_schedule_db(conn, now_ms()).unwrap_or_default();
+        let has_active: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM teammate_tasks WHERE state IN ('queued','starting','working','waiting') LIMIT 1)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        (changed, has_active)
     })
     .unwrap_or_default();
+    let had_changes = !changed.is_empty();
     for task in changed {
         emit_teammate_event(
             app,
             json!({ "kind": "task-upserted", "task": task, "at": now_ms() }),
         );
     }
-    let _ = app.emit("teammates:sweep", json!({ "at": now_ms() }));
+    if had_changes || has_active {
+        let _ = app.emit("teammates:sweep", json!({ "at": now_ms() }));
+    }
 }
 
 struct SupervisorState {
@@ -1612,11 +1748,10 @@ pub(crate) fn init(app: &AppHandle) {
                 if now - state.last_housekeeping_run >= HOUSEKEEPING_TICK_MS {
                     state.last_housekeeping_run = now;
                     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_housekeeping_fiber(&handle);
+                        run_housekeeping_fiber(&handle, &mut state);
                     }));
                 }
-                if global_wake_signal().wait_timeout(&mut wake_seen, Duration::from_secs(5)) {
-                    // Event-driven wakeup: immediately re-run task sweep & watch checks.
+                if global_wake_signal().wait_timeout(&mut wake_seen, Duration::from_secs(10)) {
                     state.last_sweep_run = 0;
                     state.last_watch_run = 0;
                 }

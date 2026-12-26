@@ -181,6 +181,9 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     if app.tray_by_id(TRAY).is_some() {
         return Ok(());
     }
+    if menu_bar_hidden_marker(app).is_some_and(|marker| marker.exists()) {
+        return Ok(());
+    }
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("Chat with a Vibe")
         .menu(&menu(app, &[])?)
@@ -191,6 +194,13 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = open(app, mono_id.to_owned());
             } else if id == "mono-chat-composer" {
                 crate::quick_composer::open(app);
+            } else if id == "crew-tray-hq" {
+                let _ = crate::window::show_hidden_or_open_new(app);
+                if let Some(target) = crate::window::primary_workspace_window(app) {
+                    let _ = app.emit_to(target.label(), "crew_tray_open_hq", ());
+                }
+            } else if id == "crew-tray-screen-ask" {
+                let _ = crate::screen_ask::screen_ask_open(app.clone());
             } else if id == "mono-chat-quit" {
                 crate::window::request_quit(app);
             }
@@ -198,9 +208,6 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     tray = tray.icon(menu_bar_icon().map_err(std::io::Error::other)?);
     let tray = tray.build(app)?;
     menu_bar::decorate(&tray)?;
-    if menu_bar_hidden_marker(app).is_some_and(|marker| marker.exists()) {
-        tray.set_visible(false)?;
-    }
     Ok(())
 }
 
@@ -229,13 +236,24 @@ pub fn vibe_menu_bar_set_visible(app: AppHandle, visible: bool) -> Result<(), St
     }
     if let Some(tray) = app.tray_by_id(TRAY) {
         tray.set_visible(visible).map_err(|e| e.to_string())?;
+    } else if visible {
+        install_tray(&app).map_err(|e| e.to_string())?;
+        let roster = app.state::<MonoChatState>().0.lock().unwrap().monos.clone();
+        if let Some(tray) = app.tray_by_id(TRAY) {
+            if !roster.is_empty() {
+                tray.set_menu(Some(menu(&app, &roster).map_err(|e| e.to_string())?))
+                    .map_err(|e| e.to_string())?;
+                menu_bar::decorate(&tray).map_err(|e| e.to_string())?;
+            }
+        }
     }
     Ok(())
 }
 
 fn menu_bar_icon() -> Result<tauri::image::Image<'static>, png::DecodingError> {
-    // EXTERNAL(tray-icon / macOS): tray-icon scales macOS status bar icons to 18pt, so padding
-    // is adjusted to leave a 1pt margin around a 16pt mark.
+    // EXTERNAL(tray-icon / macOS): tray-icon scales macOS status bar icons to 18pt (36px @2x),
+    // so downsample the cropped mark to 36px height with 1pt (2px) padding instead of retaining
+    // a 1024x1024 (~4 MB) RGBA buffer.
     let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!(
         "../macos/AppIcon.icon/Assets/icon.png"
     )))
@@ -257,14 +275,39 @@ fn menu_bar_icon() -> Result<tauri::image::Image<'static>, png::DecodingError> {
             bottom = bottom.max(y + 1);
         }
     }
-    let padding = (bottom - top).div_ceil(16);
-    let image_width = right - left + padding * 2;
-    let image_height = bottom - top + padding * 2;
-    let mut rgba = vec![0; image_width * image_height * 4];
-    for y in top..bottom {
-        let start = ((y - top + padding) * image_width + padding) * 4;
-        rgba[start..start + (right - left) * 4]
-            .copy_from_slice(&mask[(y * width + left) * 4..(y * width + right) * 4]);
+    let crop_w = right.saturating_sub(left).max(1);
+    let crop_h = bottom.saturating_sub(top).max(1);
+    const TARGET_MARK: usize = 32;
+    const TARGET_PAD: usize = 2;
+    let (dst_mark_w, dst_mark_h) = if crop_h >= crop_w {
+        ((crop_w * TARGET_MARK).div_ceil(crop_h).max(1), TARGET_MARK)
+    } else {
+        (TARGET_MARK, (crop_h * TARGET_MARK).div_ceil(crop_w).max(1))
+    };
+    let image_width = dst_mark_w + TARGET_PAD * 2;
+    let image_height = dst_mark_h + TARGET_PAD * 2;
+    let mut rgba = vec![0u8; image_width * image_height * 4];
+    for dy in 0..dst_mark_h {
+        let y0 = top + (dy * crop_h) / dst_mark_h;
+        let y1 = (top + ((dy + 1) * crop_h) / dst_mark_h)
+            .max(y0 + 1)
+            .min(bottom);
+        for dx in 0..dst_mark_w {
+            let x0 = left + (dx * crop_w) / dst_mark_w;
+            let x1 = (left + ((dx + 1) * crop_w) / dst_mark_w)
+                .max(x0 + 1)
+                .min(right);
+            let mut sum = 0u64;
+            let mut count = 0u64;
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    sum += u64::from(mask[(sy * width + sx) * 4 + 3]);
+                    count += 1;
+                }
+            }
+            let out = ((dy + TARGET_PAD) * image_width + (dx + TARGET_PAD)) * 4;
+            rgba[out + 3] = (sum / count.max(1)) as u8;
+        }
     }
     Ok(tauri::image::Image::new_owned(
         rgba,
@@ -294,6 +337,10 @@ fn menu(app: &AppHandle, monos: &[MonoEntry]) -> tauri::Result<Menu<tauri::Wry>>
             builder = builder.item(&item);
         }
     }
+    builder = builder
+        .separator()
+        .item(&MenuItemBuilder::with_id("crew-tray-hq", "Open Crew Mission Control").build(app)?)
+        .item(&MenuItemBuilder::with_id("crew-tray-screen-ask", "Ask About Screen").build(app)?);
     for action in &menu_bar::ACTIONS {
         builder = builder
             .separator()
@@ -959,6 +1006,11 @@ mod tests {
             .0
             .iter()
             .any(|pixel| pixel[3] == 0));
+        assert!(
+            icon.rgba().len() <= 64 * 1024,
+            "menu bar icon should be downsampled, got {} bytes",
+            icon.rgba().len()
+        );
     }
 
     #[test]

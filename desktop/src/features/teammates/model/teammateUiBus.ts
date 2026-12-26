@@ -54,11 +54,35 @@ export function openNewTeammateDialog(presetName?: string): void {
   );
 }
 
-export function openEditTeammateDialog(teammateId: string): void {
+export type TeammateSettingTarget = {
+  readonly teammateId: string;
+  readonly tab: "profile" | "guardrails" | "watches";
+  readonly rowId?:
+    | "budget-cap"
+    | "can-write-files"
+    | "can-run-shell"
+    | "can-use-browser"
+    | "enforce-path-scope"
+    | "watches"
+    | "notifications";
+};
+
+export function openEditTeammateDialog(
+  teammateId: string,
+  target?: Omit<TeammateSettingTarget, "teammateId">,
+): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(
-    new CustomEvent<{ teammateId: string }>(TEAMMATE_EDIT_DIALOG_EVENT, {
-      detail: { teammateId },
+    new CustomEvent<{
+      teammateId: string;
+      initialTab?: "profile" | "guardrails" | "watches";
+      highlightRowId?: string;
+    }>(TEAMMATE_EDIT_DIALOG_EVENT, {
+      detail: {
+        teammateId,
+        ...(target?.tab ? { initialTab: target.tab } : {}),
+        ...(target?.rowId ? { highlightRowId: target.rowId } : {}),
+      },
     }),
   );
 }
@@ -84,6 +108,28 @@ export function loadOpenTeammateId(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+import { parseCrewDeepLink } from "./teammatesLifecycle";
+
+export const TEAMMATE_SPLIT_EVENT = "vibegrid:teammate-split";
+
+export function openTeammateSplitPane(teammateId: string | null): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<{ teammateId: string | null }>(TEAMMATE_SPLIT_EVENT, {
+      detail: { teammateId },
+    }),
+  );
+}
+
+export function openCrewDeepLink(
+  rawUrl: string,
+): { readonly teammateId: string; readonly messageId?: string } | null {
+  const parsed = parseCrewDeepLink(rawUrl);
+  if (!parsed) return null;
+  openTeammateUi(parsed.teammateId);
+  return parsed;
 }
 
 export function saveCrewViewOpen(open: boolean): void {

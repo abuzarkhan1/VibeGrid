@@ -49,7 +49,10 @@ pub fn validate_crew_pack(pack: &CrewPack) -> Result<(), String> {
             return Err(format!("Role too long for teammate '{}'", mate.name));
         }
         if mate.instructions.len() > 16_000 {
-            return Err(format!("Instructions too long for teammate '{}'", mate.name));
+            return Err(format!(
+                "Instructions too long for teammate '{}'",
+                mate.name
+            ));
         }
         if !TEAMMATE_MASCOT_SHAPES.contains(&mate.mascot.shape.as_str()) {
             return Err(format!("Invalid mascot shape '{}'", mate.mascot.shape));

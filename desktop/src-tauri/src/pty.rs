@@ -785,7 +785,72 @@ fn process_label(pid: i32) -> Option<String> {
     if let Some(label) = proc_cmdline_label(pid) {
         return Some(label);
     }
+    #[cfg(target_os = "macos")]
+    if let Some(label) = macos_procargs_label(pid) {
+        return Some(label);
+    }
     ps_label(pid)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_procargs_label(pid: i32) -> Option<String> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: usize = 0;
+    if unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0
+        || size < std::mem::size_of::<i32>()
+    {
+        return None;
+    }
+    let mut buf = vec![0u8; size.min(64 * 1024)];
+    let mut actual = buf.len();
+    if unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            buf.as_mut_ptr().cast(),
+            &mut actual,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0
+        || actual < std::mem::size_of::<i32>()
+    {
+        return None;
+    }
+    let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?) as usize;
+    let mut pos = 4;
+    while pos < actual && buf[pos] != 0 {
+        pos += 1;
+    }
+    while pos < actual && buf[pos] == 0 {
+        pos += 1;
+    }
+    let mut args = String::new();
+    let mut count = 0usize;
+    while pos < actual && count < argc.min(16) {
+        let start = pos;
+        while pos < actual && buf[pos] != 0 {
+            pos += 1;
+        }
+        if pos > start {
+            if !args.is_empty() {
+                args.push(' ');
+            }
+            args.push_str(&String::from_utf8_lossy(&buf[start..pos]));
+        }
+        count += 1;
+        pos += 1;
+    }
+    command_label(args.trim())
 }
 
 #[cfg(target_os = "linux")]
@@ -872,6 +937,12 @@ mod label_tests {
     #[test]
     fn proc_cmdline_labels_a_live_process() {
         assert!(proc_cmdline_label(std::process::id() as i32).is_some());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_procargs_labels_the_current_process() {
+        assert!(macos_procargs_label(std::process::id() as i32).is_some());
     }
 
     #[test]

@@ -2,6 +2,12 @@ import type { Session } from "../../sessions/model/session";
 import { createDelegationSettleRuntime } from "./delegationSettle";
 import { createOwnTaskRecapRuntime } from "./ownTaskRecap";
 import { buildWorkerTaskPrompt, workerBranchForTask } from "./teammateWorkerRuntime";
+import { isQuietWatchReply } from "./busyMessageMode";
+import {
+  extractFollowUpsFromText,
+  loadProactivitySettings,
+  upsertFollowUp,
+} from "./crewFollowUps";
 import {
   setTeammateStatus,
   upsertTeammateDelegation,
@@ -240,10 +246,23 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
             outcome: settledState,
           }).catch(() => undefined);
         }
+        if (settledState === "completed" && (outcome.text || summary)) {
+          const proactivity = loadProactivitySettings();
+          const enabledSet = new Set(proactivity.enabledTopics);
+          const spotted = extractFollowUpsFromText(
+            outcome.text || summary || "",
+            profile.id,
+            candidate.taskId,
+          ).filter((f) => enabledSet.has(f.topic));
+          for (const item of spotted.slice(0, 3)) {
+            void upsertFollowUp(item).catch(() => undefined);
+          }
+        }
+        const isQuiet = Boolean(summary && isQuietWatchReply(summary));
         void patchTask(current, (t) => ({
           ...t,
           state: settledState,
-          ...(summary ? { resultSummary: summary } : {}),
+          ...(summary && !isQuiet ? { resultSummary: summary } : {}),
           progress: {
             ...(t.progress ?? {}),
             endedAt,

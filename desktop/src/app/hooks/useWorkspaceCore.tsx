@@ -80,11 +80,8 @@ import { listVibes, vibesSnapshot, saveOpenVibe, subscribeVibes } from "../../fe
 import { detachVibeTabs } from "../../features/vibes/model/vibeWorkspace";
 import { warmNativeSkills } from "../../features/skills/model/skills";
 import { nativeSkillContextForSession } from "../../features/sessions/model/sessionSkills";
-import { loadNotes } from "../../features/notes";
 import { removeArtifactCard, ARTIFACT_DELETED_EVENT } from "../../features/artifacts/artifacts";
 import type { VibeChangesRequest } from "../../features/vibes/ui/VibeChangesView";
-import { listAutomations } from "../../features/automations/model/automations";
-import { preloadNavigationWhenIdle } from "../model/preloadNavigation";
 import type { SettingsAnchor } from "../../features/settings/ui/SettingsView";
 import { REMOTE_HISTORY_UPDATED, remoteTabCwd } from "../../features/connections/model/connections";
 import { remotePath, remoteProjectFor, remoteSessionGitCwd } from "../../features/connections/model/remoteProjects";
@@ -98,7 +95,6 @@ import { reconcileProjectReturn, type ProjectReturnMemory } from "../../features
 import { collectWorkspaceSnapshot, workspaceSnapshotKey } from "../../features/workspace/model/workspaceSnapshot";
 import { bindResumedSessions, closeBusyWindow, closeCurrentWindow, hasInFlightSessions, hideCurrentWindow, isAppQuitting, persistLiveTranscripts, persistQuitState, reapWindowRuntime, setQuitWorkspace } from "../model/appLifecycle";
 import { setsEqual, openSessionIds, lastUserBlockId, providerSignInRequestKey, sameSettings } from "../workspaceHelpers";
-import { InboxView, LinkedWorkItemPanel, NotesView, CanvasView, AutomationsView, AgentsView, TasksView, BoardView, UsageView } from "../workspaceSurfaces";
 
 export function useWorkspaceCore(input: WorkspacePropsInput) {
   const { windowTransfer, resumed, installedUpdate, bootHistory, bootHistoryCwd } = input;
@@ -840,23 +836,6 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       });
     });
   }, [canvasEnabled]);
-
-  useEffect(
-    () =>
-      preloadNavigationWhenIdle([
-        InboxView.preload,
-        LinkedWorkItemPanel.preload,
-        ...(canvasEnabled ? [CanvasView.preload] : []),
-        AutomationsView.preload,
-        AgentsView.preload,
-        TasksView.preload,
-        BoardView.preload,
-        UsageView.preload,
-        listAutomations,
-        ...(notesEnabled ? [NotesView.preload, loadNotes] : []),
-      ], { waitForInput: true }),
-    [notesEnabled, canvasEnabled],
-  );
 
   const projectReturnRef = useRef<ProjectReturnMemory>(
     resumed?.projectReturnMemory ?? new Map(),

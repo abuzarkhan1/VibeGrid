@@ -33,7 +33,7 @@ function mate(id: string, name: string, kind: "main" | "specialist" = "specialis
 
 describe("playbooks", () => {
   it("advances sequential/parallel stages until completion and halts cleanly on failure", () => {
-    const pb = BUILTIN_PLAYBOOKS[0]!; // 3 stages
+    const pb = BUILTIN_PLAYBOOKS[0]!;
     const r0 = createPlaybookRun({ playbook: pb, goal: "Add dark mode", projectCwd: "/repo", now: 100 });
     expect(r0.stageIndex).toBe(0);
     expect(r0.stages[0]!.state).toBe("running");

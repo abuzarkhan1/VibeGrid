@@ -307,7 +307,6 @@ describe("crewSweepRunner", () => {
     expect(taskState.state).toBe("queued");
     expect(taskState.queueReason).toBe("resume-teammate");
 
-    // Now allow budget and verify usage is recorded on settle.
     taskState = startingTask(2);
     const okRunner = createCrewSweepRunner({
       getState: () =>

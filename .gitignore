@@ -76,3 +76,7 @@ Desktop.ini
 
 # Admin remains a separate local project.
 /admin/
+
+# Local social media assets and Cloudflare wrangler cache
+/social/
+.wrangler/

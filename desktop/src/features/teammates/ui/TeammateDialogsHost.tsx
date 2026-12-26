@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
 import type { RecentProject } from "../../projects/model/recents";
 import { stopAllTeammates } from "../model/teammatesActions";
+import { useTeammatesState } from "../model/teammatesStore";
 import {
   TEAMMATE_EDIT_DIALOG_EVENT,
   TEAMMATE_NEW_DIALOG_EVENT,
@@ -10,6 +13,7 @@ import {
   TEAMMATE_STOP_ALL_EVENT,
 } from "../model/teammateUiBus";
 import { NewTeammateDialog } from "./NewTeammateDialog";
+import { QuitGuardDialog } from "./QuitGuardDialog";
 import { TeammateSheet } from "./TeammateSheet";
 
 export function TeammateDialogsHost({
@@ -20,23 +24,69 @@ export function TeammateDialogsHost({
   const [newDialog, setNewDialog] = useState<{ open: boolean; presetName?: string }>({
     open: false,
   });
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{
+    id: string;
+    initialTab?: "profile" | "guardrails" | "watches";
+    highlightRowId?: string;
+  } | null>(null);
+  const state = useTeammatesState();
   const [stopAllOpen, setStopAllOpen] = useState(false);
   const [stoppingAll, setStoppingAll] = useState(false);
+  const [quitGuardPrompt, setQuitGuardPrompt] = useState<{
+    open: boolean;
+    mode: "working" | "always";
+    hasWorking: boolean;
+  }>({ open: false, mode: "working", hasWorking: false });
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<{ mode?: string; hasWorking?: boolean }>("crew_quit_guard_prompt", (ev) => {
+      if (!disposed) {
+        const mode = ev.payload?.mode === "always" ? "always" : "working";
+        setQuitGuardPrompt({
+          open: true,
+          mode,
+          hasWorking: Boolean(ev.payload?.hasWorking),
+        });
+      }
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     const onNew = (event: Event) => {
       const presetName = (event as CustomEvent<{ presetName?: string }>).detail?.presetName;
-      setEditingId(null);
+      setEditing(null);
       setStopAllOpen(false);
       setNewDialog(presetName ? { open: true, presetName } : { open: true });
     };
     const onEdit = (event: Event) => {
-      const id = (event as CustomEvent<{ teammateId?: string }>).detail?.teammateId;
+      const detail = (
+        event as CustomEvent<{
+          teammateId?: string;
+          initialTab?: "profile" | "guardrails" | "watches";
+          highlightRowId?: string;
+        }>
+      ).detail;
+      const id = detail?.teammateId;
       if (!id) return;
       setNewDialog({ open: false });
       setStopAllOpen(false);
-      setEditingId(id);
+      setEditing({
+        id,
+        ...(detail.initialTab ? { initialTab: detail.initialTab } : {}),
+        ...(detail.highlightRowId ? { highlightRowId: detail.highlightRowId } : {}),
+      });
     };
     const onStopAllConfirm = () => {
       setStopAllOpen(true);
@@ -72,12 +122,31 @@ export function TeammateDialogsHost({
           onClose={() => setNewDialog({ open: false })}
         />
       ) : null}
-      {editingId ? (
+      {editing ? (
         <TeammateSheet
-          profileId={editingId}
+          profileId={editing.id}
+          initialTab={editing.initialTab}
+          highlightRowId={editing.highlightRowId}
           recents={recents}
           cwd={recents[0]?.path}
-          onClose={() => setEditingId(null)}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+      {quitGuardPrompt.open ? (
+        <QuitGuardDialog
+          mode={quitGuardPrompt.mode}
+          rustHasWorking={Boolean(quitGuardPrompt.hasWorking)}
+          workingNames={state.profiles
+            .filter((p) => p.status === "working")
+            .map((p) => p.name)}
+          onWait={() => {
+            setQuitGuardPrompt({ open: false, mode: "working", hasWorking: false });
+            if (isTauri()) void invoke("crew_cancel_quit").catch(() => {});
+          }}
+          onQuitAnyway={() => {
+            setQuitGuardPrompt({ open: false, mode: "working", hasWorking: false });
+            if (isTauri()) void invoke("crew_confirm_quit").catch(() => {});
+          }}
         />
       ) : null}
       {stopAllOpen ? (

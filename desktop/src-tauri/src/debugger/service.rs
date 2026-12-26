@@ -369,6 +369,7 @@ pub(crate) struct DebugService(Arc<ServiceInner>);
 pub(crate) struct ServiceInner {
     sessions: Mutex<HashMap<String, Arc<DebugSession>>>,
     starting: Mutex<std::collections::HashSet<PathBuf>>,
+    sweep_running: AtomicBool,
 }
 
 impl DebugService {
@@ -376,9 +377,20 @@ impl DebugService {
         let inner = Arc::new(ServiceInner {
             sessions: Mutex::new(HashMap::new()),
             starting: Mutex::new(std::collections::HashSet::new()),
+            sweep_running: AtomicBool::new(false),
         });
-        spawn_sweep(Arc::downgrade(&inner));
         Self(inner)
+    }
+
+    fn ensure_sweep(&self) {
+        if self
+            .0
+            .sweep_running
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            spawn_sweep(Arc::downgrade(&self.0));
+        }
     }
 
     fn inner(&self) -> &Arc<ServiceInner> {
@@ -543,6 +555,7 @@ impl DebugService {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(session.id.clone(), Arc::clone(&session));
+        self.ensure_sweep();
         spawn_stderr_relay(&session);
         spawn_exit_watcher(&session);
         let configuration = match &program {
@@ -1495,11 +1508,12 @@ fn terminate_child(child: &mut std::process::Child) {
 }
 
 fn spawn_sweep(inner: std::sync::Weak<ServiceInner>) {
-    std::thread::Builder::new()
+    let sweep_inner = inner.clone();
+    let spawned = std::thread::Builder::new()
         .name("debug-sweep".into())
         .spawn(move || loop {
             std::thread::sleep(CONNECTION_LEASE_SWEEP);
-            let Some(service) = inner.upgrade() else {
+            let Some(service) = sweep_inner.upgrade() else {
                 return;
             };
             let stale: Vec<Arc<DebugSession>> = {
@@ -1507,6 +1521,10 @@ fn spawn_sweep(inner: std::sync::Weak<ServiceInner>) {
                     .sessions
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if map.is_empty() {
+                    service.sweep_running.store(false, Ordering::SeqCst);
+                    return;
+                }
                 map.values()
                     .filter(|session| {
                         let touched = *session
@@ -1529,8 +1547,21 @@ fn spawn_sweep(inner: std::sync::Weak<ServiceInner>) {
                     stop_session(&session, false);
                 }
             }
-        })
-        .ok();
+            let empty = service
+                .sessions
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty();
+            if empty {
+                service.sweep_running.store(false, Ordering::SeqCst);
+                return;
+            }
+        });
+    if spawned.is_err() {
+        if let Some(service) = inner.upgrade() {
+            service.sweep_running.store(false, Ordering::SeqCst);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1605,5 +1636,11 @@ mod tests {
         assert_eq!(source_path(&cwd, outside.get("path")), None);
         assert_eq!(source_path(&cwd, None), None);
         std::fs::remove_dir_all(&cwd).ok();
+    }
+
+    #[test]
+    fn debug_service_starts_without_an_idle_sweep_thread() {
+        let service = DebugService::new();
+        assert!(!service.inner().sweep_running.load(Ordering::SeqCst));
     }
 }

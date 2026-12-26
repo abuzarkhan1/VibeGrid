@@ -4,6 +4,7 @@ import type { TeammateProfile } from "./types";
 
 export type WarRoomMessage = {
   readonly id: string;
+  readonly channelId?: string | undefined;
   readonly senderKind: "user" | "teammate" | "system";
   readonly teammateId?: string | null;
   readonly senderName: string;
@@ -34,7 +35,10 @@ export function buildWarRoomPromptForTeammate(input: {
   readonly message: string;
   readonly peers: readonly TeammateProfile[];
   readonly history: readonly WarRoomMessage[];
+  readonly channelName?: string | undefined;
+  readonly channelMemoryMd?: string | undefined;
 }): string {
+  const chLabel = input.channelName?.trim() || "crew";
   const recent = input.history
     .slice(-10)
     .map((m) => `${m.senderName}: ${m.text.slice(0, 320)}`)
@@ -43,10 +47,12 @@ export function buildWarRoomPromptForTeammate(input: {
     .filter((p) => p.id !== input.teammate.id)
     .map((p) => `@${p.name} (${p.role || "teammate"})`)
     .join(", ");
+  const mem = input.channelMemoryMd?.trim();
   return [
-    `[#crew War Room message for ${input.teammate.name}]`,
+    `[#${chLabel} Channel message for ${input.teammate.name}]`,
+    mem ? `Channel ground rules & memory:\n${mem}` : "",
     peerList ? `Other teammates in this channel: ${peerList}` : "",
-    recent ? `Recent #crew channel context:\n${recent}` : "",
+    recent ? `Recent #${chLabel} channel context:\n${recent}` : "",
     "",
     `Latest message from user:\n${input.message}`,
     "",
@@ -56,9 +62,13 @@ export function buildWarRoomPromptForTeammate(input: {
     .join("\n");
 }
 
-export function loadWarRoomMessagesLocal(): WarRoomMessage[] {
+function channelStorageKey(channelId: string): string {
+  return channelId === "crew" ? STORAGE_KEY : `${STORAGE_KEY}:${channelId}`;
+}
+
+export function loadWarRoomMessagesLocal(channelId = "crew"): WarRoomMessage[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(channelStorageKey(channelId));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as WarRoomMessage[]) : [];
@@ -67,33 +77,41 @@ export function loadWarRoomMessagesLocal(): WarRoomMessage[] {
   }
 }
 
-export function saveWarRoomMessagesLocal(messages: readonly WarRoomMessage[]): void {
+export function saveWarRoomMessagesLocal(
+  messages: readonly WarRoomMessage[],
+  channelId = "crew",
+): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-MAX_MESSAGES)));
+    localStorage.setItem(channelStorageKey(channelId), JSON.stringify(messages.slice(-MAX_MESSAGES)));
   } catch {
   }
 }
 
-export async function loadWarRoomMessages(): Promise<WarRoomMessage[]> {
+export async function loadWarRoomMessages(channelId = "crew"): Promise<WarRoomMessage[]> {
   try {
-    const rows = await invoke<WarRoomMessage[]>("teammates_warroom_list", { limit: MAX_MESSAGES });
+    const rows = await invoke<WarRoomMessage[]>("teammates_warroom_list", {
+      limit: MAX_MESSAGES,
+      channelId,
+    });
     if (Array.isArray(rows)) {
-      saveWarRoomMessagesLocal(rows);
+      saveWarRoomMessagesLocal(rows, channelId);
       return rows;
     }
   } catch {
   }
-  return loadWarRoomMessagesLocal();
+  return loadWarRoomMessagesLocal(channelId);
 }
 
 export async function appendWarRoomMessage(msg: WarRoomMessage): Promise<WarRoomMessage> {
-  const local = loadWarRoomMessagesLocal();
-  if (!local.some((m) => m.id === msg.id)) {
-    saveWarRoomMessagesLocal([...local, msg]);
+  const ch = msg.channelId || "crew";
+  const withCh: WarRoomMessage = { ...msg, channelId: ch };
+  const local = loadWarRoomMessagesLocal(ch);
+  if (!local.some((m) => m.id === withCh.id)) {
+    saveWarRoomMessagesLocal([...local, withCh], ch);
   }
   try {
-    return await invoke<WarRoomMessage>("teammates_warroom_post", { message: msg });
+    return await invoke<WarRoomMessage>("teammates_warroom_post", { message: withCh });
   } catch {
-    return msg;
+    return withCh;
   }
 }

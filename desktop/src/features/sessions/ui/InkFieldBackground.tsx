@@ -34,14 +34,13 @@ import {
   sampleField,
 } from "../model/inkField";
 
-const MAX_BACKING_PIXELS = 4_000_000;
+const MAX_BACKING_PIXELS = 1_200_000;
 const CELL = 3;
 const INTERACTIVE_SELECTOR =
   "a,button,input,textarea,select,label,[contenteditable='true'],[role='button'],[role='combobox'],[role='menuitem'],[role='option'],[role='textbox'],[role='dialog'],[role='menu'],[role='listbox'],[data-composer-box]";
 const CLICK_SLOP_PX = 4;
 
-const IDLE_FRAME_MS = 1000 / 60;
-const UNFOCUSED_FRAME_MS = 250;
+const IDLE_FRAME_MS = 1000 / 24;
 const VISIBILITY_CHECK_MS = 120;
 
 function rgbChannels(color: Rgb): string {
@@ -165,7 +164,8 @@ function InteractiveInk({
     let lastFrame = 0;
     let lastPaint = 0;
     let lastVisibilityCheck = 0;
-    let windowFocused = true;
+    let windowFocused =
+      typeof document !== "undefined" ? document.hasFocus() : true;
     let press: { id: number; x: number; y: number } | null = null;
 
     let shader: AsciiShaderRenderer | null = null;
@@ -473,11 +473,11 @@ function InteractiveInk({
           );
         }
         const active = ripples.length > 0;
-        const interval = active
-          ? 0
-          : windowFocused
-            ? IDLE_FRAME_MS
-            : UNFOCUSED_FRAME_MS;
+        if (!windowFocused && !active) {
+          lastFrame = 0;
+          return;
+        }
+        const interval = active ? 0 : IDLE_FRAME_MS;
         const elapsed = now - lastPaint;
         if (elapsed >= interval - 0.5) {
           paintShader();
@@ -590,9 +590,17 @@ function InteractiveInk({
     };
     const onWindowBlur = () => {
       windowFocused = false;
+      if (shader && ripples.length === 0) {
+        if (frameId !== 0) {
+          cancelAnimationFrame(frameId);
+          frameId = 0;
+        }
+        lastFrame = 0;
+      }
     };
     const onWindowFocus = () => {
       windowFocused = true;
+      lastFrame = 0;
       wake();
     };
     window.addEventListener("blur", onWindowBlur);
@@ -711,6 +719,10 @@ function InteractiveInk({
         ink = themeInk();
         if (reduce) {
           shaderTime = 0.6;
+          reveal = 1;
+          layout();
+          paintShader();
+        } else if (!windowFocused) {
           reveal = 1;
           layout();
           paintShader();

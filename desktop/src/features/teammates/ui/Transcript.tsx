@@ -10,6 +10,7 @@ import {
 import "../styles/teammates.css";
 import { ArrowDownCircle } from "../../../shared/ui/icons";
 import { useReducedMotion } from "../kit/useReducedMotion";
+import { CrewScrollRail, type CrewScrollRailAnchor } from "./CrewScrollRail";
 
 const TAIL_SLACK = 48;
 
@@ -19,6 +20,9 @@ export function Transcript({
   hasMore = false,
   onLoadOlder,
   unreadSinceBottom,
+  railAnchors,
+  onRailJump,
+  topOverlay,
   children,
 }: {
   readonly sessionKey: string;
@@ -26,6 +30,9 @@ export function Transcript({
   readonly hasMore?: boolean | undefined;
   readonly onLoadOlder?: (() => void) | undefined;
   readonly unreadSinceBottom?: number | undefined;
+  readonly railAnchors?: readonly CrewScrollRailAnchor[] | undefined;
+  readonly onRailJump?: ((id: string) => void) | undefined;
+  readonly topOverlay?: ReactNode | undefined;
   readonly children: ReactNode;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -134,9 +141,17 @@ export function Transcript({
 
   return (
     <div className="tm-transcript-wrap">
+      {topOverlay}
       <div className="tm-thread" ref={scrollRef} onScroll={handleScroll} role="log" aria-live="off">
         <div className="tm-thread__inner">{children}</div>
       </div>
+      {railAnchors && railAnchors.length >= 2 && onRailJump ? (
+        <CrewScrollRail
+          anchors={railAnchors}
+          scrollContainerRef={scrollRef}
+          onJump={onRailJump}
+        />
+      ) : null}
       {away ? (
         <button type="button" className="tm-jump-bottom" onClick={glideToBottom} aria-label="Jump to latest messages">
           <ArrowDownCircle className="size-3.5" />

@@ -108,8 +108,17 @@ pub fn register_on_controller(controller: &WKUserContentController, sink: Box<dy
             ProtocolObject::from_ref(&*handler),
             &NSString::from_str(HANDLER_NAME),
         );
-        std::mem::forget(handler);
     }
+}
+
+pub fn unregister(webview: &tauri::Webview) {
+    let _ = webview.with_webview(|platform| {
+        let view: &WKWebView = unsafe { &*platform.inner().cast::<WKWebView>() };
+        let controller = unsafe { view.configuration().userContentController() };
+        unsafe {
+            controller.removeScriptMessageHandlerForName(&NSString::from_str(HANDLER_NAME));
+        }
+    });
 }
 
 #[cfg(test)]

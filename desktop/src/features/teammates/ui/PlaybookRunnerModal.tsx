@@ -18,6 +18,7 @@ import {
   type PlaybookRun,
 } from "../model/playbooks";
 import { registerPlaybookRun } from "../model/playbookRuntime";
+import { PlaybookCanvasModal } from "./PlaybookCanvasModal";
 
 export function PlaybookRunnerModal({
   defaultCwd,
@@ -43,6 +44,7 @@ export function PlaybookRunnerModal({
     defaultCwd || recents[0]?.path || "",
   );
   const [creating, setCreating] = useState(false);
+  const [canvasOpen, setCanvasOpen] = useState(false);
   const [customName, setCustomName] = useState("");
   const [draftStages, setDraftStages] = useState<
     Array<{
@@ -158,14 +160,23 @@ export function PlaybookRunnerModal({
       <div className="tm tm-dialog__scroll">
         <div className="flex items-center justify-between gap-2">
           <span className="tm-field-label">Choose a recipe</span>
-          <button
-            type="button"
-            className="tm-btn tm-btn--sm tm-btn--ghost"
-            onClick={() => setCreating((v) => !v)}
-          >
-            <Plus className="size-3.5" />
-            {creating ? "Back to recipes" : "New custom"}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              className="tm-btn tm-btn--sm tm-btn--ghost"
+              onClick={() => setCanvasOpen(true)}
+            >
+              Visual Canvas
+            </button>
+            <button
+              type="button"
+              className="tm-btn tm-btn--sm tm-btn--ghost"
+              onClick={() => setCreating((v) => !v)}
+            >
+              <Plus className="size-3.5" />
+              {creating ? "Back to recipes" : "New custom"}
+            </button>
+          </div>
         </div>
 
         {creating ? (
@@ -505,6 +516,17 @@ export function PlaybookRunnerModal({
           </button>
         </div>
       </div>
+      {canvasOpen ? (
+        <PlaybookCanvasModal
+          playbook={selected}
+          onSavePlaybook={(updated) => {
+            const next = saveCustomPlaybook(updated);
+            setCustomPlaybooks(next);
+            setSelectedId(updated.id);
+          }}
+          onClose={() => setCanvasOpen(false)}
+        />
+      ) : null}
     </Modal>
   );
 }

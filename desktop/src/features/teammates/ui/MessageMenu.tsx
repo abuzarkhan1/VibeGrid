@@ -1,6 +1,6 @@
 import "../styles/teammates.css";
 import { Popover, type PopoverAnchor } from "../../../shared/ui/Popover";
-import { Copy, CornerDownRight, Sparkles, StickyNote } from "../../../shared/ui/icons";
+import { Copy, CornerDownRight, Pin, PinOff, Sparkles, StickyNote } from "../../../shared/ui/icons";
 import { copyText } from "../../../platform/tauri/clipboard";
 
 export const QUICK_REACTIONS = ["👍", "👎", "❤️", "😂", "🎉"] as const;
@@ -11,6 +11,9 @@ export function MessageMenu({
   messageText,
   onReact,
   onReply,
+  onReadAloud,
+  pinned,
+  onTogglePin,
   onRemember,
   onRememberShared,
   onClose,
@@ -20,6 +23,9 @@ export function MessageMenu({
   readonly messageText: string;
   readonly onReact: (emoji: string) => void;
   readonly onReply: () => void;
+  readonly onReadAloud?: ((text: string) => void) | undefined;
+  readonly pinned?: boolean | undefined;
+  readonly onTogglePin?: (() => void) | undefined;
   readonly onRemember?: ((text: string) => void) | undefined;
   readonly onRememberShared?: ((text: string) => void) | undefined;
   readonly onClose: () => void;
@@ -63,12 +69,39 @@ export function MessageMenu({
             className="tm-menu__item"
             role="menuitem"
             onClick={() => {
-              void copyText(snippet);
+              void copyText(snippet).catch(() => {});
               onClose();
             }}
           >
             <Copy className="size-3.5" /> {selectionText.trim() ? "Copy selection" : "Copy"}
           </button>
+          {onReadAloud && snippet ? (
+            <button
+              type="button"
+              className="tm-menu__item"
+              role="menuitem"
+              onClick={() => {
+                onReadAloud(snippet);
+                onClose();
+              }}
+            >
+              🔊 Read aloud
+            </button>
+          ) : null}
+          {onTogglePin ? (
+            <button
+              type="button"
+              className="tm-menu__item"
+              role="menuitem"
+              onClick={() => {
+                onTogglePin();
+                onClose();
+              }}
+            >
+              {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}{" "}
+              {pinned ? "Unpin message" : "Pin message"}
+            </button>
+          ) : null}
           {onRemember && snippet ? (
             <>
               <div className="tm-menu__sep" />

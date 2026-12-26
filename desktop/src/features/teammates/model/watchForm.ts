@@ -16,7 +16,8 @@ export type WatchGateKind =
   | "pr-comments"
   | "ci-failure"
   | "file-pattern"
-  | "daily-digest";
+  | "daily-digest"
+  | "check-script";
 
 export type WatchFormValues = {
   title: string;
@@ -34,6 +35,7 @@ export type WatchFormValues = {
   remote: string;
   prNumber: number | null;
   filePattern: string;
+  scriptName: string;
   cwd: string;
 };
 
@@ -53,6 +55,7 @@ export const DEFAULT_WATCH_FORM: WatchFormValues = {
   remote: "origin",
   prNumber: null,
   filePattern: "",
+  scriptName: "",
   cwd: "",
 };
 
@@ -181,6 +184,13 @@ function gateConfig(values: WatchFormValues): Record<string, unknown> {
   }
   if (values.gateType === "daily-digest") {
     return { type: "daily-digest", ...(cwd ? { cwd } : {}) };
+  }
+  if (values.gateType === "check-script") {
+    const script = values.scriptName.trim();
+    if (!script || script.includes("/") || script.includes("\\") || script.includes("..")) {
+      throw new Error("Enter a plain script filename inside .vibegrid/watch-scripts (e.g. check-ci.sh).");
+    }
+    return { type: "check-script", script, ...(cwd ? { cwd } : {}) };
   }
   throw new Error("Unsupported watch gate.");
 }

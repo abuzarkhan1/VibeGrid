@@ -116,6 +116,17 @@ impl BrowserWebviews {
         url: &str,
         rect: PaneRect,
     ) -> Result<(), String> {
+        self.open_with_session(app, pane, None, url, rect)
+    }
+
+    pub fn open_with_session(
+        &self,
+        app: &AppHandle,
+        pane: &str,
+        session_id: Option<&str>,
+        url: &str,
+        rect: PaneRect,
+    ) -> Result<(), String> {
         let target = policy::initial_document(url)?;
         let parsed = target
             .parse()
@@ -194,10 +205,27 @@ impl BrowserWebviews {
         let builder = builder.initialization_script(vibegrid_app::browser_vault::capture::script(
             "window.webkit.messageHandlers.vaultCapture.postMessage(payload)",
         ));
+        let isolated_profile = session_id.and_then(|sid| {
+            crate::teammates_browser::resolve_browser_profile_for_session(app, sid)
+        });
         #[cfg(target_os = "macos")]
-        let builder = builder.data_store_identifier(DATA_STORE_ID);
+        let builder = builder.data_store_identifier(match isolated_profile.as_deref() {
+            Some(slug) => crate::teammates_browser::data_store_uuid_for_profile(slug),
+            None => DATA_STORE_ID,
+        });
         #[cfg(not(target_os = "macos"))]
-        let builder = builder.data_directory(browser_profile_dir(app));
+        let builder = builder.data_directory(match isolated_profile.as_deref() {
+            Some(slug) => {
+                let base = app
+                    .path()
+                    .app_data_dir()
+                    .unwrap_or_else(|_| std::env::temp_dir());
+                let dir = crate::teammates_browser::profiles_root(&base).join(slug);
+                let _ = std::fs::create_dir_all(&dir);
+                dir
+            }
+            None => browser_profile_dir(app),
+        });
         let webview = window
             .add_child(
                 builder,
@@ -221,6 +249,11 @@ impl BrowserWebviews {
 
         let mut panes = self.panes.lock().map_err(|_| "Browser unavailable")?;
         if let Some(previous) = panes.insert(pane.to_string(), webview) {
+            #[cfg(target_os = "macos")]
+            {
+                super::capture::unregister(&previous);
+                super::webmcp::unregister(&previous);
+            }
             let _ = previous.close();
         }
         Ok(())
@@ -347,6 +380,11 @@ impl BrowserWebviews {
     pub fn close(&self, pane: &str) {
         if let Ok(mut panes) = self.panes.lock() {
             if let Some(webview) = panes.remove(pane) {
+                #[cfg(target_os = "macos")]
+                {
+                    super::capture::unregister(&webview);
+                    super::webmcp::unregister(&webview);
+                }
                 let _ = webview.close();
             }
         }
@@ -357,6 +395,11 @@ impl BrowserWebviews {
     pub fn close_all(&self) {
         if let Ok(mut panes) = self.panes.lock() {
             for (_, webview) in panes.drain() {
+                #[cfg(target_os = "macos")]
+                {
+                    super::capture::unregister(&webview);
+                    super::webmcp::unregister(&webview);
+                }
                 let _ = webview.close();
             }
         }

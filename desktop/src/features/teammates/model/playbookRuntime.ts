@@ -9,6 +9,11 @@ import {
   type PlaybookRun,
 } from "./playbooks";
 import {
+  loadSavedPlaybookGraph,
+  nextRunnableGraphNodes,
+  type PlaybookGraph,
+} from "./playbookGraph";
+import {
   createTeammateTask,
   type CreateTeammateTaskInput,
 } from "./teammatesActions";
@@ -87,6 +92,45 @@ function findPlaybookDefinition(
   return all.find((p) => p.id === playbookId);
 }
 
+const GATE_APPROVALS_KEY = "vibegrid:crew-playbook-gate-approvals";
+
+export function loadApprovedPlaybookGates(runId: string): ReadonlySet<string> {
+  try {
+    const raw = localStorage.getItem(GATE_APPROVALS_KEY);
+    if (!raw) return new Set();
+    const map = JSON.parse(raw) as Record<string, string[]>;
+    return new Set(map[runId] ?? []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function approvePlaybookGate(runId: string, gateNodeId: string): void {
+  try {
+    const raw = localStorage.getItem(GATE_APPROVALS_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+    const cur = new Set(map[runId] ?? []);
+    cur.add(gateNodeId);
+    map[runId] = [...cur];
+    localStorage.setItem(GATE_APPROVALS_KEY, JSON.stringify(map));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("vibegrid:teammates-sweep-now"));
+    }
+  } catch {
+  }
+}
+
+export function evaluateDagStageRun(
+  graph: PlaybookGraph,
+  runId: string,
+  completedOutputs: Readonly<Record<string, string>>,
+) {
+  return nextRunnableGraphNodes(graph, {
+    completedOutputs,
+    approvedGateIds: loadApprovedPlaybookGates(runId),
+  });
+}
+
 const advancingRuns = new Set<string>();
 
 export async function sweepPlaybookRuns(input: {
@@ -124,15 +168,86 @@ export async function sweepPlaybookRuns(input: {
       let nextRun = advancePlaybookRun(run, outcome, now());
 
       if (nextRun.status === "running") {
+        const savedGraph = loadSavedPlaybookGraph(run.playbookId);
+        const prevSummaries = stageTasks
+          .map((t) => (t.resultSummary ? `- ${t.title}: ${t.resultSummary.slice(0, 320)}` : ""))
+          .filter(Boolean)
+          .join("\n");
+
+        if (savedGraph) {
+          const completedOutputs: Record<string, string> = { "trigger-start": run.goal };
+          for (const st of run.stages.slice(0, run.stageIndex + 1)) {
+            for (const tid of st.taskIds) {
+              const t = taskById.get(tid);
+              if (t && t.state === "completed") {
+                completedOutputs[tid] = t.resultSummary ?? "completed";
+                const matchedNode = savedGraph.nodes.find((n) =>
+                  t.title.toLowerCase().includes(n.label.toLowerCase()),
+                );
+                if (matchedNode) {
+                  completedOutputs[matchedNode.id] = t.resultSummary ?? "completed";
+                }
+              }
+            }
+          }
+          for (const node of savedGraph.nodes) {
+            if (node.kind === "condition" && !(node.id in completedOutputs)) {
+              const incoming = savedGraph.edges.filter((e) => e.to === node.id);
+              if (incoming.every((e) => e.from in completedOutputs)) {
+                completedOutputs[node.id] = incoming
+                  .map((e) => completedOutputs[e.from] ?? "")
+                  .join("\n");
+              }
+            }
+          }
+          const resolution = evaluateDagStageRun(savedGraph, run.runId, completedOutputs);
+          if (resolution.waitingApproval.length > 0 && resolution.runnable.length === 0) {
+            continue;
+          }
+          const actionable = resolution.runnable.filter(
+            (n) => n.kind === "agent" || n.kind === "prompt",
+          );
+          if (actionable.length > 0) {
+            const spawnedIds: string[] = [];
+            for (const node of actionable) {
+              const mate = resolveTeammateForStep(node.roleOrTeammate || "Lead", input.profiles);
+              if (!mate) continue;
+              const basePrompt = renderPlaybookPrompt(
+                node.promptTemplate || `Work on ${node.label}: {{goal}}`,
+                run.goal,
+              );
+              const fullPrompt = prevSummaries
+                ? `${basePrompt}\n\nContext from previous stage (${currentStage.label}):\n${prevSummaries}`
+                : basePrompt;
+              const created = await createTask({
+                requestId: `pb-${run.runId}-dag-${node.id}`,
+                teammateId: mate.id,
+                title: `[${run.playbookName}] ${node.label}`,
+                brief: fullPrompt,
+                targetProjectCwd: run.projectCwd,
+              });
+              spawnedIds.push(created.taskId);
+            }
+            nextRun = {
+              ...nextRun,
+              stages: nextRun.stages.map((s, idx) =>
+                idx === nextRun.stageIndex ? { ...s, taskIds: spawnedIds } : s,
+              ),
+            };
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("vibegrid:teammates-sweep-now"));
+            }
+            registerPlaybookRun(nextRun);
+            transitions += 1;
+            continue;
+          }
+        }
+
         const playbook = findPlaybookDefinition(run.playbookId, input.extraPlaybooks);
         const nextStageDef = playbook?.stages[nextRun.stageIndex];
         if (!nextStageDef || nextStageDef.steps.length === 0) {
           nextRun = advancePlaybookRun(nextRun, "completed", now());
         } else {
-          const prevSummaries = stageTasks
-            .map((t) => (t.resultSummary ? `- ${t.title}: ${t.resultSummary.slice(0, 320)}` : ""))
-            .filter(Boolean)
-            .join("\n");
           const spawnedIds: string[] = [];
           for (const step of nextStageDef.steps) {
             const mate = resolveTeammateForStep(step.roleOrTeammate, input.profiles);

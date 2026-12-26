@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -190,6 +190,7 @@ pub(crate) struct Inner {
     worker_roots: HashMap<String, Vec<PathBuf>>,
     scratch: HashMap<String, PathBuf>,
     active: HashMap<String, ActiveTurn>,
+    headless_sweep_running: bool,
 }
 impl Inner {
     fn prune_expired_headless(&mut self, now: Instant) -> Vec<String> {
@@ -354,6 +355,63 @@ impl Inner {
 pub struct ControlHost {
     endpoint: String,
     inner: Arc<Mutex<Inner>>,
+    headless_wake: Arc<Condvar>,
+}
+
+fn ensure_headless_sweep(
+    inner: &mut Inner,
+    app: &AppHandle,
+    shared: &Arc<Mutex<Inner>>,
+    wake: &Arc<Condvar>,
+) {
+    if inner.headless_sweep_running {
+        wake.notify_one();
+        return;
+    }
+    inner.headless_sweep_running = true;
+    let sweep_app = app.clone();
+    let sweep_inner = shared.clone();
+    let sweep_wake = wake.clone();
+    let spawned = std::thread::Builder::new()
+        .name("control-headless-sweep".into())
+        .spawn(move || loop {
+            let (released, next_wait) = {
+                let Ok(mut guard) = sweep_inner.lock() else {
+                    return;
+                };
+                let now = Instant::now();
+                let released = guard.prune_expired_headless(now);
+                if guard.headless.is_empty() {
+                    guard.headless_sweep_running = false;
+                    (released, None)
+                } else {
+                    let wait = guard
+                        .headless
+                        .values()
+                        .map(|grant| grant.expires_at.saturating_duration_since(now))
+                        .min()
+                        .unwrap_or(Duration::from_secs(15))
+                        .min(Duration::from_secs(15));
+                    (released, Some(wait))
+                }
+            };
+            for id in released {
+                let _ = crate::harness::harness_kill(sweep_app.state(), id);
+            }
+            let Some(wait) = next_wait else {
+                return;
+            };
+            let Ok(guard) = sweep_inner.lock() else {
+                return;
+            };
+            if guard.headless.is_empty() {
+                continue;
+            }
+            let _ = sweep_wake.wait_timeout(guard, wait);
+        });
+    if spawned.is_err() {
+        inner.headless_sweep_running = false;
+    }
 }
 
 fn paths_overlap(a: &str, b: &str) -> bool {
@@ -925,9 +983,11 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .to_string();
     let inner = Arc::new(Mutex::new(Inner::default()));
+    let headless_wake = Arc::new(Condvar::new());
     app.manage(ControlHost {
         endpoint,
         inner: inner.clone(),
+        headless_wake,
     });
     let dispatch: DispatchFn = {
         let app = app.clone();
@@ -948,8 +1008,6 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
         })
     };
     let loop_inner = inner.clone();
-    let sweep_app = app.clone();
-    let sweep_inner = inner.clone();
     std::thread::spawn(move || {
         let slots: Arc<(Mutex<usize>, std::sync::Condvar)> =
             Arc::new((Mutex::new(0), std::sync::Condvar::new()));
@@ -986,18 +1044,6 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
                     slots.1.notify_one();
                 }
             }
-        }
-    });
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(15));
-        let released = {
-            let Ok(mut inner) = sweep_inner.lock() else {
-                return;
-            };
-            inner.prune_expired_headless(Instant::now())
-        };
-        for id in released {
-            let _ = crate::harness::harness_kill(sweep_app.state(), id);
         }
     });
     Ok(())
@@ -1391,6 +1437,12 @@ pub fn control_headless_create(
         Some(window.label().to_string()),
         now,
     )?;
+    ensure_headless_sweep(
+        &mut inner,
+        window.app_handle(),
+        &host.inner,
+        &host.headless_wake,
+    );
     Ok(headless_info(&host.endpoint, &grant, now))
 }
 
@@ -1409,6 +1461,12 @@ pub fn control_headless_attach(
         .lock()
         .map_err(|_| "Control service unavailable")?;
     let grant = attach_headless_grant(&mut inner, &lead_id, window.label(), actions, timeout, now)?;
+    ensure_headless_sweep(
+        &mut inner,
+        window.app_handle(),
+        &host.inner,
+        &host.headless_wake,
+    );
     Ok(headless_info(&host.endpoint, &grant, now))
 }
 
@@ -1462,6 +1520,9 @@ pub fn control_headless_revoke(
         }
         let revoked = inner.headless.contains_key(&run_id);
         let released = inner.close_headless(&run_id);
+        if revoked {
+            host.headless_wake.notify_one();
+        }
         (revoked, released)
     };
     for id in &released {
@@ -1714,6 +1775,7 @@ pub fn window_closed(app: &AppHandle, label: &str) {
     }
     if let Ok(mut inner) = host.inner.lock() {
         inner.close_window(label);
+        host.headless_wake.notify_one();
     };
 }
 

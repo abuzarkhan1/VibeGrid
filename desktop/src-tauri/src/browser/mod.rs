@@ -640,7 +640,7 @@ pub fn browser_open_pane(
     app.state::<popup::PopupHost>().close_parent(&pane_id);
     app.state::<download::DownloadHost>()
         .close_pane(&app, &pane_id);
-    webviews.open(&app, &pane_id, &url, rect)?;
+    webviews.open_with_session(&app, &pane_id, session_id.as_deref(), &url, rect)?;
     host.with(|registry| registry.open(&pane_id, session_id.as_deref(), &url))?;
     Ok(())
 }

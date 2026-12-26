@@ -3029,6 +3029,7 @@ pub const RENDER_WORKER_LABEL: &str = "canvas-render-worker";
 const MAX_CONCURRENT_RENDERS: usize = 2;
 const RENDER_WINDOW_PROBE_MS: u64 = 400;
 const RENDER_WORKER_READY_TIMEOUT_MS: u64 = 8_000;
+const RENDER_WORKER_IDLE_RECLAIM: Duration = Duration::from_secs(60);
 
 pub struct RenderHub {
     pending: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
@@ -3036,6 +3037,7 @@ pub struct RenderHub {
     worker_ready: tokio::sync::Notify,
     worker_ready_flag: std::sync::atomic::AtomicBool,
     worker_spawn: tokio::sync::Mutex<()>,
+    worker_activity_gen: std::sync::atomic::AtomicU64,
 }
 
 impl Default for RenderHub {
@@ -3046,6 +3048,7 @@ impl Default for RenderHub {
             worker_ready: tokio::sync::Notify::new(),
             worker_ready_flag: std::sync::atomic::AtomicBool::new(false),
             worker_spawn: tokio::sync::Mutex::new(()),
+            worker_activity_gen: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -3307,8 +3310,44 @@ pub async fn request_render_with_limits(
     request: CanvasRenderRequest,
     limits: RenderLimits,
 ) -> Result<Value, CanvasStoreError> {
+    hub.worker_activity_gen
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let transport = TauriRenderTransport { app, hub };
-    request_render_with(hub, &transport, request, limits).await
+    let result = request_render_with(hub, &transport, request, limits).await;
+    schedule_render_worker_reclaim(app, hub);
+    result
+}
+
+fn schedule_render_worker_reclaim(app: &AppHandle, hub: &RenderHub) {
+    if app.get_webview_window(RENDER_WORKER_LABEL).is_none() {
+        return;
+    }
+    let gen = hub
+        .worker_activity_gen
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        + 1;
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(RENDER_WORKER_IDLE_RECLAIM).await;
+        let Some(hub) = handle.try_state::<RenderHub>() else {
+            return;
+        };
+        let _guard = hub.worker_spawn.lock().await;
+        if hub
+            .worker_activity_gen
+            .load(std::sync::atomic::Ordering::SeqCst)
+            != gen
+        {
+            return;
+        }
+        if hub.pending_count() > 0 {
+            return;
+        }
+        if let Some(worker) = handle.get_webview_window(RENDER_WORKER_LABEL) {
+            hub.reset_worker();
+            let _ = worker.destroy();
+        }
+    });
 }
 
 fn asset_response(

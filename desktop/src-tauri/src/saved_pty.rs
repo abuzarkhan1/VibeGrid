@@ -395,7 +395,7 @@ fn worker(root: &Path, id: &str) -> io::Result<()> {
                     });
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(5));
+                    wait_listener_readable(&listener, Duration::from_millis(100));
                 }
                 Err(error) => return Err(error),
             }
@@ -404,6 +404,27 @@ fn worker(root: &Path, id: &str) -> io::Result<()> {
     })();
     let _ = fs::remove_file(endpoint);
     result
+}
+
+fn wait_listener_readable(listener: &TcpListener, timeout: Duration) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        let mut pfd = libc::pollfd {
+            fd: listener.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+        unsafe {
+            let _ = libc::poll(&mut pfd, 1, ms);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = listener;
+        thread::sleep(timeout.min(Duration::from_millis(50)));
+    }
 }
 
 fn publish(path: &Path, endpoint: &Endpoint) -> io::Result<()> {

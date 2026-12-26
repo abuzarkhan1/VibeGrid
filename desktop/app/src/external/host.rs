@@ -76,6 +76,7 @@ pub struct ExternalHost {
     inner: Mutex<Inner>,
     directory: PathBuf,
     endpoint: String,
+    local_addr: std::net::SocketAddr,
     endpoint_file: PathBuf,
     binary: String,
     events: async_channel::Sender<Event>,
@@ -112,15 +113,10 @@ impl ExternalHost {
         let store = load_store(&directory.join("external.json"));
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .map_err(|_| "The external access endpoint is unavailable.".to_string())?;
-        listener
-            .set_nonblocking(true)
+        let local_addr = listener
+            .local_addr()
             .map_err(|_| "The external access endpoint is unavailable.".to_string())?;
-        let endpoint = format!(
-            "http://{}",
-            listener
-                .local_addr()
-                .map_err(|_| "The external access endpoint is unavailable.".to_string())?
-        );
+        let endpoint = format!("http://{local_addr}");
         let instance_id = uuid::Uuid::new_v4().simple().to_string();
         let endpoint_payload = json!({
             "endpoint": endpoint,
@@ -145,6 +141,7 @@ impl ExternalHost {
             }),
             directory,
             endpoint,
+            local_addr,
             endpoint_file,
             binary,
             events,
@@ -160,6 +157,9 @@ impl ExternalHost {
                 while !serving.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((stream, _)) => {
+                            if serving.load(Ordering::SeqCst) {
+                                break;
+                            }
                             let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
                             let Some(host) = weak.upgrade() else {
                                 break;
@@ -169,9 +169,7 @@ impl ExternalHost {
                                 host.serve(&mut stream);
                             });
                         }
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(Duration::from_millis(5));
-                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                         Err(_) => break,
                     }
                 }
@@ -626,6 +624,7 @@ impl ExternalHost {
 impl Drop for ExternalHost {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect_timeout(&self.local_addr, Duration::from_millis(100));
         if let Ok(mut slot) = self.handle.lock() {
             if let Some(handle) = slot.take() {
                 let _ = handle.join();
@@ -1121,6 +1120,24 @@ mod tests {
         assert_eq!(audit[0]["result"], "denied");
         assert!(events.try_recv().is_err());
         drop(host);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn repeated_open_and_drop_stops_accept_thread_promptly() {
+        let root = scratch("drop-cycle");
+        let start = std::time::Instant::now();
+        for _ in 0..8 {
+            let (host, events) =
+                ExternalHost::open(root.clone(), "vibegrid-external".into()).unwrap();
+            drop(host);
+            drop(events);
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "ExternalHost drop took {:?}",
+            start.elapsed()
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

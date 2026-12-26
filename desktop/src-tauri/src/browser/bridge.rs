@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -73,25 +73,44 @@ impl Bridge {
             connector: None,
         }));
         let serving = inner.clone();
-        std::thread::spawn(move || {
-            let (tx, rx) = mpsc::sync_channel::<TcpStream>(32);
-            let rx = Arc::new(Mutex::new(rx));
-            for _ in 0..SERVERS {
-                let rx = rx.clone();
-                let inner = serving.clone();
-                std::thread::spawn(move || loop {
-                    let stream = match rx.lock() {
-                        Ok(rx) => rx.recv(),
-                        Err(_) => return,
-                    };
-                    let Ok(stream) = stream else { return };
-                    serve(stream, &inner);
-                });
-            }
-            for stream in listener.incoming().flatten() {
-                let _ = tx.try_send(stream);
-            }
-        });
+        std::thread::Builder::new()
+            .name("browser-bridge".into())
+            .spawn(move || {
+                let slots = Arc::new((Mutex::new(0usize), Condvar::new()));
+                for stream in listener.incoming().flatten() {
+                    {
+                        let mut active = match slots.0.lock() {
+                            Ok(active) => active,
+                            Err(_) => return,
+                        };
+                        while *active >= SERVERS {
+                            active = match slots.1.wait(active) {
+                                Ok(active) => active,
+                                Err(_) => return,
+                            };
+                        }
+                        *active += 1;
+                    }
+                    let inner = serving.clone();
+                    let worker_slots = slots.clone();
+                    let spawned = std::thread::Builder::new()
+                        .name("browser-bridge-req".into())
+                        .spawn(move || {
+                            serve(stream, &inner);
+                            if let Ok(mut active) = worker_slots.0.lock() {
+                                *active = active.saturating_sub(1);
+                                worker_slots.1.notify_one();
+                            }
+                        });
+                    if spawned.is_err() {
+                        if let Ok(mut active) = slots.0.lock() {
+                            *active = active.saturating_sub(1);
+                            slots.1.notify_one();
+                        }
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
         Ok(Self {
             endpoint: format!("http://{address}"),
             inner,
@@ -453,6 +472,7 @@ fn respond(stream: &mut TcpStream, status: u16, body: &Value) {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::mpsc;
 
     struct Echo {
         calls: Arc<AtomicUsize>,

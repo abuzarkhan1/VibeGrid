@@ -1291,16 +1291,23 @@ fn merge_task_core(
         let conn = store.lock_conn()?;
         crate::teammates::load_settings_db(&conn).merge_proof_enabled
     };
-    let outcome = merge_pr_with_proof(&cwd, pr_number, expected_head_sha, method, strict_proof, || {
-        let store = app.state::<SessionStore>();
-        let conn = store.lock_conn()?;
-        let task = load_task_by_id_db(&conn, task_id)?
-            .ok_or_else(|| format!("Task not found: {task_id}"))?;
-        let scope = scope_paths_for_task(&conn, &task);
-        drop(conn);
-        let detail = fetch_pr_detail(&cwd, pr_number)?;
-        Ok(build_merge_proof_for(&cwd, &detail, scope))
-    })?;
+    let outcome = merge_pr_with_proof(
+        &cwd,
+        pr_number,
+        expected_head_sha,
+        method,
+        strict_proof,
+        || {
+            let store = app.state::<SessionStore>();
+            let conn = store.lock_conn()?;
+            let task = load_task_by_id_db(&conn, task_id)?
+                .ok_or_else(|| format!("Task not found: {task_id}"))?;
+            let scope = scope_paths_for_task(&conn, &task);
+            drop(conn);
+            let detail = fetch_pr_detail(&cwd, pr_number)?;
+            Ok(build_merge_proof_for(&cwd, &detail, scope))
+        },
+    )?;
 
     if outcome.merged {
         let (task_opt, cards) = {

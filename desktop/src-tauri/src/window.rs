@@ -128,8 +128,13 @@ pub fn destroy_window(window: Window) -> Result<(), String> {
 pub fn is_workspace_window(label: &str) -> bool {
     label != QUICK_COMPOSER_LABEL
         && label != QUICK_COMPOSER_GIT_LABEL
+        && label != "canvas-render-worker"
         && label != "mono-chat"
         && !label.starts_with(MONO_CHAT_PREFIX)
+        && label != "crew-dynamic-island"
+        && label != "crew-agent-dock"
+        && label != "crew-screen-ask"
+        && !label.starts_with("crew-detached-")
 }
 
 pub fn workspace_windows(app: &AppHandle) -> Vec<Window> {
@@ -140,6 +145,32 @@ pub fn workspace_windows(app: &AppHandle) -> Vec<Window> {
         .collect();
     windows.sort_by(|a, b| a.label().cmp(b.label()));
     windows
+}
+
+pub(crate) fn select_primary_window_label(candidates: &[(&str, bool, bool)]) -> Option<String> {
+    if let Some((label, _, _)) = candidates.iter().find(|(_, focused, _)| *focused) {
+        return Some((*label).to_string());
+    }
+    if let Some((label, _, _)) = candidates.iter().find(|(_, _, visible)| *visible) {
+        return Some((*label).to_string());
+    }
+    candidates.first().map(|(label, _, _)| (*label).to_string())
+}
+
+pub fn primary_workspace_window(app: &AppHandle) -> Option<Window> {
+    let windows = workspace_windows(app);
+    let specs: Vec<(&str, bool, bool)> = windows
+        .iter()
+        .map(|w| {
+            (
+                w.label(),
+                w.is_focused().unwrap_or(false),
+                w.is_visible().unwrap_or(false),
+            )
+        })
+        .collect();
+    let chosen = select_primary_window_label(&specs)?;
+    windows.into_iter().find(|w| w.label() == chosen)
 }
 
 fn workspace_labels(app: &AppHandle) -> Vec<String> {
@@ -308,6 +339,9 @@ fn consume_run(app: &AppHandle, id: u32, stage: Stage) -> Option<bool> {
 }
 
 pub fn request_quit(app: &AppHandle) {
+    if crate::crew_reliability::intercept_quit_if_needed(app) {
+        return;
+    }
     let labels = workspace_labels(app);
     if labels.is_empty() {
         let restart = crate::app_update::restart_pending(app);
@@ -552,6 +586,10 @@ fn watch_stage(app: &AppHandle, id: u32, stage: Stage, wait: Duration) {
     });
 }
 
+pub(crate) fn emit_quit_aborted(app: &AppHandle) {
+    let _ = app.emit(QUIT_ABORTED, ());
+}
+
 fn abort_run(app: &AppHandle, id: u32, stage: Stage, error: Option<&str>) {
     let cleared = {
         let mut guard = QUIT_RUN.lock().unwrap();
@@ -562,7 +600,8 @@ fn abort_run(app: &AppHandle, id: u32, stage: Stage, error: Option<&str>) {
         true
     };
     if cleared {
-        let _ = app.emit(QUIT_ABORTED, ());
+        crate::crew_reliability::reset_quit_bypass(app);
+        emit_quit_aborted(app);
     }
 }
 
@@ -654,6 +693,7 @@ mod tests {
         assert!(!is_workspace_window("mono-chat-second"));
         assert!(!is_workspace_window(QUICK_COMPOSER_LABEL));
         assert!(!is_workspace_window(QUICK_COMPOSER_GIT_LABEL));
+        assert!(!is_workspace_window("canvas-render-worker"));
     }
 
     #[test]
@@ -822,5 +862,25 @@ mod tests {
             run.prompt = Some("main".to_string());
         }
         assert_eq!(drop_window(&mut slot, "window-2"), Next::Wait);
+    }
+
+    #[test]
+    fn primary_workspace_window_prefers_focused_then_visible_then_first() {
+        assert_eq!(
+            select_primary_window_label(&[("main", false, true), ("window-2", true, true),])
+                .as_deref(),
+            Some("window-2")
+        );
+        assert_eq!(
+            select_primary_window_label(&[("main", false, false), ("window-2", false, true),])
+                .as_deref(),
+            Some("window-2")
+        );
+        assert_eq!(
+            select_primary_window_label(&[("main", false, false), ("window-2", false, false),])
+                .as_deref(),
+            Some("main")
+        );
+        assert_eq!(select_primary_window_label(&[]), None);
     }
 }

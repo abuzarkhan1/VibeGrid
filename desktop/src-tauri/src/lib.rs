@@ -1,6 +1,7 @@
 use tauri::Manager;
 
 mod account_identity;
+mod agent_dock;
 mod app_icon;
 mod app_update;
 #[cfg(target_os = "macos")]
@@ -44,6 +45,9 @@ mod computer_use_windows;
 mod control;
 pub mod control_cli;
 mod crash_report;
+mod crew_bridges;
+mod crew_local_api;
+mod crew_reliability;
 mod cursor_admin;
 mod cursor_store;
 mod debugger;
@@ -51,6 +55,7 @@ mod devin_config;
 mod devin_usage;
 mod diagnostics;
 mod dictation;
+mod dynamic_island;
 mod external_access;
 mod external_editor;
 mod feedback;
@@ -87,6 +92,7 @@ mod pi_usage;
 mod pinned_messages;
 mod project_logo;
 mod provider_import;
+mod provider_runtime;
 mod provider_session_transfer;
 mod pty;
 #[cfg(target_os = "macos")]
@@ -102,6 +108,7 @@ mod resources;
 pub mod runtime_proof;
 #[cfg(any(unix, windows))]
 pub mod saved_pty;
+mod screen_ask;
 mod search;
 mod session_goal;
 mod session_notes;
@@ -109,14 +116,24 @@ mod session_store;
 mod skills;
 pub mod ssh_askpass;
 mod teammates;
+mod teammates_browser;
 mod teammates_budget;
+mod teammates_channels;
 mod teammates_diff;
+mod teammates_followups;
 mod teammates_git;
+mod teammates_mcp_acl;
 mod teammates_packs;
+mod teammates_pins;
 mod teammates_supervisor;
+mod teammates_tables;
+mod teammates_threads;
+mod teammates_trace;
 mod teammates_warroom;
+mod teammates_watch_ext;
 mod telemetry;
 mod theme_library;
+mod theme_palettes;
 mod todos;
 mod tool_detail;
 #[cfg(target_os = "macos")]
@@ -340,6 +357,9 @@ pub fn run() {
         .manage(remote::RemoteConnections::default())
         .manage(window_transfer::WindowTransferState::new())
         .manage(keep_awake::KeepAwakeState::default())
+        .manage(dynamic_island::DynamicIslandStore::default())
+        .manage(crew_reliability::CrewReliabilityManager::default())
+        .manage(crew_local_api::CrewLocalApiState::default())
         .manage(theme_library::ThemeLibrary::default());
     #[cfg(canvas_feature)]
     let builder = builder
@@ -380,6 +400,7 @@ pub fn run() {
             {
                 quick_composer::init(app.handle())?;
                 appsnap::init(app.handle());
+                screen_ask::init(app.handle());
                 vibe_chat::init(app.handle())?;
                 macos::install_dock_menu(app.handle());
                 if let Some(window) = app.get_window("main") {
@@ -958,6 +979,68 @@ pub fn run() {
             teammates_packs::teammates_parse_pack,
             teammates_warroom::teammates_warroom_list,
             teammates_warroom::teammates_warroom_post,
+            teammates_pins::teammates_pins_list,
+            teammates_pins::teammates_pins_toggle,
+            teammates_pins::teammates_pins_remove,
+            teammates_threads::teammates_threads_list,
+            teammates_threads::teammates_threads_create,
+            teammates_threads::teammates_threads_rename,
+            teammates_threads::teammates_threads_reorder,
+            teammates_threads::teammates_threads_archive,
+            teammates_threads::teammates_threads_set_model,
+            teammates_channels::teammates_channels_list,
+            teammates_channels::teammates_channels_save,
+            teammates_channels::teammates_channels_archive,
+            dynamic_island::dynamic_island_set_enabled,
+            dynamic_island::dynamic_island_push_state,
+            dynamic_island::dynamic_island_get_state,
+            dynamic_island::dynamic_island_set_interactive,
+            dynamic_island::dynamic_island_action,
+            agent_dock::agent_dock_set_config,
+            agent_dock::agent_dock_set_interactive,
+            agent_dock::agent_dock_action,
+            agent_dock::crew_open_detached_window,
+            screen_ask::screen_ask_open,
+            screen_ask::screen_ask_dismiss,
+            screen_ask::screen_ask_snapshot,
+            screen_ask::screen_ask_submit,
+            crew_reliability::crew_set_keep_awake,
+            crew_reliability::crew_set_quit_guard,
+            crew_reliability::crew_set_launch_at_login,
+            crew_reliability::crew_get_reliability_state,
+            crew_reliability::crew_cancel_quit,
+            crew_reliability::crew_confirm_quit,
+            theme_palettes::theme_palettes_list,
+            teammates_trace::teammates_trace_record,
+            teammates_trace::teammates_trace_list,
+            provider_runtime::provider_runtime_probe,
+            provider_runtime::provider_runtime_detect_local_servers,
+            teammates_followups::teammates_followups_list,
+            teammates_followups::teammates_followups_upsert,
+            teammates_followups::teammates_followups_snooze,
+            teammates_followups::teammates_followups_set_status,
+            teammates_browser::teammates_browser_profiles_list,
+            teammates_browser::teammates_browser_profile_assign,
+            teammates_browser::teammates_browser_teach_save,
+            teammates_browser::teammates_browser_teach_list,
+            teammates_browser::teammates_browser_teach_delete,
+            teammates_mcp_acl::teammates_mcp_acl_list,
+            teammates_mcp_acl::teammates_mcp_acl_set,
+            crew_local_api::crew_local_api_status,
+            crew_local_api::crew_local_api_get_token,
+            crew_local_api::crew_local_api_configure,
+            crew_bridges::crew_bridges_list,
+            crew_bridges::crew_bridges_save,
+            teammates_tables::teammates_tables_list,
+            teammates_tables::teammates_tables_upsert,
+            teammates_tables::teammates_tables_rows_list,
+            teammates_tables::teammates_tables_row_upsert,
+            teammates_tables::teammates_tables_row_delete,
+            teammates_tables::teammates_dashboards_list,
+            teammates_tables::teammates_dashboards_save,
+            teammates_tables::teammates_dashboards_delete,
+            teammates_tables::teammates_library_prune_old,
+            teammates_tables::teammates_library_storage_summary,
             teammates::teammates_record_watch_outcome,
             teammates_supervisor::teammates_report_session_activity,
             teammates_supervisor::teammates_test_watch,
@@ -1083,6 +1166,23 @@ pub fn run() {
         .expect("error while building VibeGrid");
 
     app.run(|handle, event| match event {
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            for url in urls {
+                let raw = url.as_str();
+                if raw.starts_with("vibegrid://crew/") {
+                    let _ = window::show_hidden_or_open_new(handle);
+                    if let Some(target) = window::primary_workspace_window(handle) {
+                        let _ = tauri::Emitter::emit_to(
+                            handle,
+                            target.label(),
+                            "crew_deep_link",
+                            serde_json::json!({ "url": raw }),
+                        );
+                    }
+                }
+            }
+        }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => {
             if !window::workspace_windows(handle)

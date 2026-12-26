@@ -5,9 +5,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 use crate::session_store::SessionStore;
-use crate::teammates::{
-    emit_teammate_event, load_task_by_id_db, now_ms, upsert_task_db,
-};
+use crate::teammates::{emit_teammate_event, load_task_by_id_db, now_ms, upsert_task_db};
 use crate::teammates_git::{run_git, run_git_raw, task_cwd};
 
 const MAX_FILE_DIFF_BYTES: usize = 128 * 1024;
@@ -40,7 +38,11 @@ pub struct CleanWorktreeResult {
 
 pub fn is_safe_relative_diff_path(path: &str) -> bool {
     let trimmed = path.trim();
-    if trimmed.is_empty() || trimmed.len() > 1024 || trimmed.starts_with('-') || trimmed.contains('\0') {
+    if trimmed.is_empty()
+        || trimmed.len() > 1024
+        || trimmed.starts_with('-')
+        || trimmed.contains('\0')
+    {
         return false;
     }
     let p = Path::new(trimmed);
@@ -147,7 +149,6 @@ pub fn collect_task_diff_summary(
 
     let mut files = parse_numstat_output(&numstat, &name_status);
 
-    // Include working-tree modifications if the branch has uncommitted edits.
     if files.is_empty() {
         let wt_numstat = run_git_raw(cwd, &["diff", "--numstat", "HEAD"]).unwrap_or_default();
         let wt_status = run_git_raw(cwd, &["diff", "--name-status", "HEAD"]).unwrap_or_default();
@@ -183,7 +184,8 @@ pub fn collect_task_file_diff(
         .or_else(|_| run_git_raw(cwd, &["diff", "--no-color", &base_ref, "--", rel_path]))
         .unwrap_or_default();
     if diff.trim().is_empty() {
-        diff = run_git_raw(cwd, &["diff", "--no-color", "HEAD", "--", rel_path]).unwrap_or_default();
+        diff =
+            run_git_raw(cwd, &["diff", "--no-color", "HEAD", "--", rel_path]).unwrap_or_default();
     }
     if diff.len() > MAX_FILE_DIFF_BYTES {
         let mut cut = MAX_FILE_DIFF_BYTES;
@@ -204,8 +206,7 @@ pub async fn teammates_task_diff_summary(
     let task = {
         let store = app.state::<SessionStore>();
         let conn = store.lock_conn()?;
-        load_task_by_id_db(&conn, &task_id)?
-            .ok_or_else(|| format!("Task not found: {task_id}"))?
+        load_task_by_id_db(&conn, &task_id)?.ok_or_else(|| format!("Task not found: {task_id}"))?
     };
     let cwd = task_cwd(&task);
     tauri::async_runtime::spawn_blocking(move || collect_task_diff_summary(&cwd, &task))
@@ -222,8 +223,7 @@ pub async fn teammates_task_file_diff(
     let task = {
         let store = app.state::<SessionStore>();
         let conn = store.lock_conn()?;
-        load_task_by_id_db(&conn, &task_id)?
-            .ok_or_else(|| format!("Task not found: {task_id}"))?
+        load_task_by_id_db(&conn, &task_id)?.ok_or_else(|| format!("Task not found: {task_id}"))?
     };
     let cwd = task_cwd(&task);
     tauri::async_runtime::spawn_blocking(move || collect_task_file_diff(&cwd, &task, &path))
@@ -241,8 +241,7 @@ pub async fn teammates_clean_task_worktree(
     let mut task = {
         let store = app.state::<SessionStore>();
         let conn = store.lock_conn()?;
-        load_task_by_id_db(&conn, &task_id)?
-            .ok_or_else(|| format!("Task not found: {task_id}"))?
+        load_task_by_id_db(&conn, &task_id)?.ok_or_else(|| format!("Task not found: {task_id}"))?
     };
 
     let Some(worktree_cwd) = task.worktree_cwd.clone().filter(|s| !s.trim().is_empty()) else {
@@ -253,26 +252,27 @@ pub async fn teammates_clean_task_worktree(
     };
     let project_cwd = task.target_project_cwd.clone();
 
-    let removal_message = tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
-        let wt_path = Path::new(&worktree_cwd);
-        let proj_path = Path::new(&project_cwd);
-        if wt_path.is_dir() && proj_path.is_dir() {
-            let args: Vec<&str> = if force_remove {
-                vec!["worktree", "remove", "--force", &worktree_cwd]
-            } else {
-                vec!["worktree", "remove", &worktree_cwd]
-            };
-            if let Err(err) = run_git(proj_path, &args) {
-                return Err(format!("Could not remove worktree: {err}"));
+    let removal_message =
+        tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
+            let wt_path = Path::new(&worktree_cwd);
+            let proj_path = Path::new(&project_cwd);
+            if wt_path.is_dir() && proj_path.is_dir() {
+                let args: Vec<&str> = if force_remove {
+                    vec!["worktree", "remove", "--force", &worktree_cwd]
+                } else {
+                    vec!["worktree", "remove", &worktree_cwd]
+                };
+                if let Err(err) = run_git(proj_path, &args) {
+                    return Err(format!("Could not remove worktree: {err}"));
+                }
             }
-        }
-        if proj_path.is_dir() {
-            let _ = run_git(proj_path, &["worktree", "prune"]);
-        }
-        Ok(Some("Worktree removed and pruned.".to_string()))
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+            if proj_path.is_dir() {
+                let _ = run_git(proj_path, &["worktree", "prune"]);
+            }
+            Ok(Some("Worktree removed and pruned.".to_string()))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
 
     let at = now_ms();
     task.worktree_cwd = None;
@@ -311,7 +311,9 @@ mod tests {
         assert!(!is_safe_relative_diff_path("../etc/passwd"));
         assert!(!is_safe_relative_diff_path("/etc/passwd"));
         assert!(!is_safe_relative_diff_path("-n"));
-        assert!(is_safe_relative_diff_path("src/features/teammates/ui/TaskCard.tsx"));
+        assert!(is_safe_relative_diff_path(
+            "src/features/teammates/ui/TaskCard.tsx"
+        ));
     }
 
     #[test]

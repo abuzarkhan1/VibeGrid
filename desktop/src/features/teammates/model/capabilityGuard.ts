@@ -41,11 +41,9 @@ export function pathMatchesScopePatterns(
     const clean = pattern.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
     if (!clean) return false;
     if (globToRegex(clean).test(normalized)) return true;
-    // Also match directory prefix like "docs" -> "docs/readme.md"
     if (!clean.includes("*") && (normalized === clean || normalized.startsWith(`${clean}/`))) {
       return true;
     }
-    // Also allow basename glob like "*.md" on nested paths
     if (!clean.includes("/") && globToRegex(clean).test(normalized.split("/").pop() ?? "")) {
       return true;
     }

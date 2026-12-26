@@ -36,6 +36,12 @@ import { HandoffLine } from "./HandoffLine";
 import { ApprovalCard } from "./ApprovalCard";
 import { TaskCard } from "./TaskCard";
 import { ChoiceCards } from "./ChoiceCards";
+import { CrewSelectionToolbar, type SelectionQuickAction } from "./CrewSelectionToolbar";
+import { CrewVisualFrame, extractVisualHtmlBlocks } from "./CrewVisualFrame";
+import { CrewDataTable, extractCsvTables } from "./CrewDataTable";
+import { saveCrewAppearance } from "../model/crewAppearance";
+import { parseGuardrailSettingTarget, SettingLinkCard } from "./SettingLinkCard";
+import { speakTeammateMessage } from "../model/crewSpeech";
 import { openEditTeammateDialog } from "../model/teammateUiBus";
 
 function quoteSourceFor(row: TeammateMessageRow, blocks: readonly Block[]): string {
@@ -62,9 +68,14 @@ export function MessageList({
   readAtOnOpen,
   onOpenTask,
   onQuote,
+  onAskSelection,
+  onExplainSelection,
   onOpenArtifact,
   onOpenFile,
   onOpenMergeProof,
+  activeSearchBlockId,
+  pinnedMessageIds,
+  onTogglePin,
   jumpTarget,
   sessions = [],
 }: {
@@ -74,9 +85,14 @@ export function MessageList({
   readonly readAtOnOpen?: number | undefined;
   readonly onOpenTask: (taskId: string) => void;
   readonly onQuote: (text: string) => void;
+  readonly onAskSelection?: ((text: string) => void) | undefined;
+  readonly onExplainSelection?: ((text: string) => void) | undefined;
   readonly onOpenArtifact?: ((sessionId: string, artifactId: string) => void) | undefined;
   readonly onOpenFile?: ((path: string) => void) | undefined;
   readonly onOpenMergeProof?: ((card: TeammateCard) => void) | undefined;
+  readonly activeSearchBlockId?: string | null | undefined;
+  readonly pinnedMessageIds?: ReadonlySet<string> | undefined;
+  readonly onTogglePin?: ((blockId: string, snippet: string, authorName: string) => void) | undefined;
   readonly jumpTarget?: { readonly blockId: string; readonly nonce: number } | null | undefined;
   readonly sessions?: readonly Session[];
 }) {
@@ -178,11 +194,22 @@ export function MessageList({
     const quotedText = quoteSourceFor(row, session.blocks);
     const images = (row.block.attachments ?? []).filter((a) => a.kind === "image");
     const files = (row.block.attachments ?? []).filter((a) => a.kind !== "image");
+    const guardrailLink =
+      !row.userSide && row.text.trim()
+        ? parseGuardrailSettingTarget(profile.id, row.text)
+        : null;
+    const showGuardrailCard =
+      Boolean(guardrailLink) &&
+      (/guardrail held approval|daily spend cap/i.test(row.text) ||
+        /^\[\[setting:/i.test(row.text.trim()));
     return (
       <div
         key={keyOverride ?? row.key}
         className={`tm-row-msg ${row.userSide ? "tm-row-msg--user" : "tm-row-msg--mate"}`}
         data-block-id={row.block.id}
+        data-message-id={row.block.id}
+        data-selection-message-id={row.block.id}
+        data-search-match={activeSearchBlockId === row.block.id ? "active" : undefined}
         {...(row.block.id.startsWith("teammate-greeting-") ? { "data-greeting": "true" } : {})}
         {...(row.groupStart ? { "data-group-start": "true" } : {})}
         {...(!row.groupStart ? { "data-joined-above": "true" } : {})}
@@ -216,7 +243,7 @@ export function MessageList({
                   className="tm-icon-btn"
                   title="Copy"
                   aria-label="Copy message"
-                  onClick={() => void copyText(row.text)}
+                  onClick={() => void copyText(row.text).catch(() => {})}
                 >
                   <Copy className="size-3.5" />
                 </button>
@@ -258,17 +285,37 @@ export function MessageList({
                 cwd={session.cwd}
                 {...(onOpenFile ? { onOpenFile } : {})}
               />
+              {!row.userSide &&
+                extractVisualHtmlBlocks(row.text).map((html, idx) => (
+                  <CrewVisualFrame
+                    key={`vis-${row.block.id}-${idx}`}
+                    html={html}
+                    onInteractiveReply={(reply) => onQuote(reply)}
+                  />
+                ))}
+              {!row.userSide &&
+                extractCsvTables(row.text).map((table, idx) => (
+                  <CrewDataTable key={`tbl-${row.block.id}-${idx}`} data={table} />
+                ))}
               {images.length > 0 ? (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {images.map((att) => {
                     const src = mediaSrc(att);
                     return src ? (
-                      <img
-                        key={att.id}
-                        src={src}
-                        alt={att.name}
-                        className="max-h-56 max-w-full rounded-lg object-contain"
-                      />
+                      <div key={att.id} className="group/img relative inline-flex flex-col gap-1">
+                        <img
+                          src={src}
+                          alt={att.name}
+                          className="max-h-56 max-w-full rounded-lg object-contain"
+                        />
+                        <button
+                          type="button"
+                          className="self-start rounded-md bg-content/10 px-2 py-0.5 text-[10.5px] text-content-muted transition-colors hover:bg-content/16 hover:text-content"
+                          onClick={() => saveCrewAppearance({ backdropImageUrl: src })}
+                        >
+                          Use as chat backdrop
+                        </button>
+                      </div>
                     ) : (
                       <span key={att.id} className="text-[11px] opacity-75">
                         {att.name}
@@ -302,6 +349,17 @@ export function MessageList({
                   ))}
                 </div>
               ) : null}
+              {showGuardrailCard && guardrailLink ? (
+                <div className="mt-2">
+                  <SettingLinkCard
+                    teammateId={profile.id}
+                    title="Adjust teammate guardrail"
+                    detail={row.text.slice(0, 180)}
+                    target={guardrailLink.target}
+                    buttonLabel={guardrailLink.buttonLabel}
+                  />
+                </div>
+              ) : null}
             </div>
             {!row.userSide ? (
               <div className="tm-msg-actions" aria-label="Message actions">
@@ -328,7 +386,7 @@ export function MessageList({
                   className="tm-icon-btn"
                   title="Copy"
                   aria-label="Copy message"
-                  onClick={() => void copyText(row.text)}
+                  onClick={() => void copyText(row.text).catch(() => {})}
                 >
                   <Copy className="size-3.5" />
                 </button>
@@ -453,13 +511,50 @@ export function MessageList({
         seed={profile.id}
         main={profile.kind === "main"}
       />
+      <CrewSelectionToolbar
+        scopeRef={scrollHostRef}
+        onAction={(action: SelectionQuickAction, text: string) => {
+          if (action === "quote") onQuote(text);
+          else if (action === "ask") (onAskSelection ?? onQuote)(text);
+          else if (action === "explain") (onExplainSelection ?? onQuote)(text);
+          else if (action === "copy") void copyText(text).catch(() => {});
+          else if (action === "read-aloud") {
+            speakTeammateMessage({ teammateId: profile.id, label: profile.name, text });
+          } else if (action === "remember") {
+            const next = appendMemoryBullet(profile.memory ?? "", text);
+            if (next !== (profile.memory ?? "")) {
+              void writeTeammateMemory(profile.id, next).catch(() => {});
+            }
+          } else if (action === "remember-shared") {
+            void readSharedCrewMemory()
+              .then((existing) => {
+                const next = appendMemoryBullet(existing, text);
+                if (next !== existing) return writeSharedCrewMemory(next);
+              })
+              .catch(() => {});
+          }
+        }}
+      />
       {menu ? (
         <MessageMenu
           anchor={menu.anchor}
           selectionText={menu.selection}
           messageText={menu.text}
+          pinned={pinnedMessageIds?.has(menu.blockId)}
+          onTogglePin={
+            onTogglePin
+              ? () => {
+                  const block = session.blocks.find((b) => b.id === menu.blockId);
+                  const author = block?.role === "user" ? "You" : profile.name;
+                  onTogglePin(menu.blockId, menu.text, author);
+                }
+              : undefined
+          }
           onReact={(emoji) => void toggleTeammateReaction(session.id, menu.blockId, emoji)}
           onReply={() => onQuote(menu.text)}
+          onReadAloud={(snippet) =>
+            speakTeammateMessage({ teammateId: profile.id, label: profile.name, text: snippet })
+          }
           onRemember={(snippet) => {
             const next = appendMemoryBullet(profile.memory ?? "", snippet);
             if (next !== (profile.memory ?? "")) {

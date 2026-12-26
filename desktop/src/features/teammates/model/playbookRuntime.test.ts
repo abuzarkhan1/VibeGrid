@@ -53,7 +53,7 @@ afterEach(() => {
 
 describe("playbookRuntime", () => {
   it("automatically spawns Stage 2 tasks with Stage 1 context when Stage 1 completes", async () => {
-    const playbook = BUILTIN_PLAYBOOKS[0]!; // Feature Ship: Plan -> Frontend + Backend -> QA
+    const playbook = BUILTIN_PLAYBOOKS[0]!;
     const initial = createPlaybookRun({
       playbook,
       goal: "Add billing settings",
@@ -98,7 +98,7 @@ describe("playbookRuntime", () => {
   });
 
   it("halts the playbook run when a stage task fails", async () => {
-    const playbook = BUILTIN_PLAYBOOKS[1]!; // Bug Triage
+    const playbook = BUILTIN_PLAYBOOKS[1]!;
     const initial = createPlaybookRun({
       playbook,
       goal: "Fix crash",

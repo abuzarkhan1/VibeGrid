@@ -29,7 +29,6 @@ export function sortByPinnedOrder<T extends { readonly profile: TeammateProfile 
   if (order.length === 0) return [...entries];
   const rank = new Map(order.map((id, idx) => [id, idx]));
   return [...entries].sort((a, b) => {
-    // Always keep main Lead first unless explicitly placed.
     const ra = rank.get(a.profile.id);
     const rb = rank.get(b.profile.id);
     if (ra !== undefined && rb !== undefined) return ra - rb;
