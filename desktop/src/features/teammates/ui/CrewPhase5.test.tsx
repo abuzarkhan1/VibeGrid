@@ -2,6 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { CREW_LOCALE_OPTIONS, saveCrewLocale, translateCrew } from "../model/crewI18n";
 import {
   extractFollowUpsFromText,
   filterDueFollowUps,
@@ -20,9 +22,17 @@ import {
 import { VoiceRecordingMorph } from "./VoiceRecordingMorph";
 import { SpeakingBar } from "./SpeakingBar";
 import { CrewIntegrationsModal } from "./CrewIntegrationsModal";
+import { BridgeSendMenu } from "./BridgeSendMenu";
 import { CrewSharedTablesView } from "./CrewSharedTablesView";
 import { CrewLibraryView } from "./CrewLibraryView";
 import { CrewDashboardsView } from "./CrewDashboardsView";
+import type { TeammateProfile } from "../model/types";
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async () => []),
+  isTauri: vi.fn(() => false),
+  convertFileSrc: vi.fn((path: string) => path),
+}));
 
 let roots: Array<{ root: Root; host: HTMLDivElement }> = [];
 
@@ -39,6 +49,10 @@ function mount(el: ReactElement): HTMLDivElement {
 
 afterEach(() => {
   stopSpeaking();
+  saveCrewLocale("en");
+  vi.mocked(isTauri).mockReturnValue(false);
+  vi.mocked(invoke).mockReset();
+  vi.mocked(invoke).mockResolvedValue([]);
   for (const item of roots) {
     act(() => {
       item.root.unmount();
@@ -183,6 +197,217 @@ describe("Phase 5 Crew upgrades (#9, #15, #16, #19, #20)", () => {
     const modal = document.querySelector("[data-crew-integrations-modal]");
     expect(modal).not.toBeNull();
     expect(modal?.querySelectorAll('[role="tab"]').length).toBe(4);
+  });
+
+  it("#19 shows enforcement badges per harness tier and warns only for blocked harnesses", () => {
+    const makeProfile = (id: string, name: string, harness: string): TeammateProfile => ({
+      id,
+      kind: "specialist",
+      name,
+      role: "Engineer",
+      mascot: { shape: "square", color: "#1a80fa" },
+      scope: { projects: "all", paths: [] },
+      chatModelSelection: { harness, model: "" },
+      autonomy: "auto",
+      pinnedSkills: [],
+      pinned: false,
+      sessionId: `sess-${id}`,
+      status: "idle",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      instructions: "",
+      memory: "",
+      rules: [],
+    });
+    const profiles = [
+      makeProfile("tm-claude", "ClaudeBot", "claude"),
+      makeProfile("tm-devin", "DevinBot", "devin"),
+      makeProfile("tm-omp", "OmpBot", "omp"),
+    ];
+    mount(createElement(CrewIntegrationsModal, { profiles, onClose: vi.fn() }));
+    const modal = document.querySelector("[data-crew-integrations-modal]")!;
+    expect(modal.querySelector('[data-mcp-enforcement-badge="native"]')).not.toBeNull();
+    expect(modal.querySelector('[data-mcp-enforcement-badge="isolated-config"]')).not.toBeNull();
+    expect(modal.querySelector('[data-mcp-enforcement-badge="blocked"]')).not.toBeNull();
+
+    const firstServerCard = modal.querySelector('[data-mcp-server-card="github"]')!;
+    const checkboxes = firstServerCard.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    expect(checkboxes.length).toBe(3);
+
+    act(() => {
+      checkboxes[1]!.click();
+    });
+    expect(firstServerCard.querySelector('[role="note"]')).toBeNull();
+
+    act(() => {
+      checkboxes[2]!.click();
+    });
+    const note = firstServerCard.querySelector('[role="note"]');
+    expect(note).not.toBeNull();
+    expect(note?.textContent).toContain("OmpBot");
+    expect(note?.textContent).toContain("omp");
+    expect(note?.textContent).toContain("opencode");
+
+    for (const option of CREW_LOCALE_OPTIONS) {
+      expect(translateCrew("crew.mcp.badge.native", undefined, option.value).length).toBeGreaterThan(0);
+      expect(translateCrew("crew.mcp.badge.isolated", undefined, option.value).length).toBeGreaterThan(0);
+      expect(translateCrew("crew.mcp.badge.blocked", undefined, option.value).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("#19 Bridges tab renders event checkboxes, outbound-only badges, Telegram inputs, and sanitized test errors", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "crew_bridges_list") {
+        return [
+          {
+            bridgeId: "bridge-slack",
+            platform: "slack",
+            label: "Slack Bridge",
+            enabled: true,
+            targetTeammateId: null,
+            webhookRef: "op://Eng/Slack/hook",
+            events: ["needs_approval", "task_failed"],
+            telegramChatId: null,
+            inboundAllowlist: [],
+            lastSentAt: 1_700_000_000_000,
+            lastError: null,
+          },
+          {
+            bridgeId: "bridge-telegram",
+            platform: "telegram",
+            label: "Telegram Bridge",
+            enabled: true,
+            targetTeammateId: null,
+            webhookRef: "op://Eng/Telegram/token",
+            events: ["task_completed", "needs_approval", "task_failed"],
+            telegramChatId: "-10012345",
+            inboundAllowlist: ["424242"],
+            lastSentAt: null,
+            lastError: null,
+          },
+        ];
+      }
+      if (cmd === "crew_bridges_send_test") {
+        throw new Error("Vault locked — unlock 1Password/Bitwarden CLI and retry");
+      }
+      return [];
+    });
+
+    mount(createElement(CrewIntegrationsModal, { profiles: [], onClose: vi.fn() }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const bridgesTab = [...document.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes("Messaging Bridges"),
+    ) as HTMLButtonElement | undefined;
+    expect(bridgesTab).toBeDefined();
+    act(() => {
+      bridgesTab?.click();
+    });
+
+    const slackCard = document.querySelector('[data-bridge-card="bridge-slack"]');
+    const discordCard = document.querySelector('[data-bridge-card="bridge-discord"]');
+    const whatsappCard = document.querySelector('[data-bridge-card="bridge-whatsapp"]');
+    const telegramCard = document.querySelector('[data-bridge-card="bridge-telegram"]');
+
+    expect(slackCard?.textContent).toContain("Outbound only");
+    expect(discordCard?.textContent).toContain("Outbound only");
+    expect(whatsappCard?.textContent).toContain("Outbound only");
+    expect(telegramCard?.textContent).not.toContain("Outbound only");
+
+    expect(slackCard?.querySelector('[data-bridge-event="task_completed"]')).not.toBeNull();
+    expect(slackCard?.querySelector('[data-bridge-event="needs_approval"]')).not.toBeNull();
+    expect(slackCard?.querySelector('[data-bridge-event="task_failed"]')).not.toBeNull();
+
+    const chatInput = telegramCard?.querySelector<HTMLInputElement>(
+      '[data-bridge-telegram-chat="bridge-telegram"]',
+    );
+    const allowInput = telegramCard?.querySelector<HTMLInputElement>(
+      '[data-bridge-inbound-allowlist="bridge-telegram"]',
+    );
+    expect(chatInput?.value).toBe("-10012345");
+    expect(allowInput?.value).toBe("424242");
+
+    const testBtn = slackCard?.querySelector<HTMLButtonElement>(
+      '[data-bridge-send-test="bridge-slack"]',
+    );
+    expect(testBtn).not.toBeNull();
+    await act(async () => {
+      testBtn?.click();
+      await Promise.resolve();
+    });
+
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("crew_bridges_send_test", {
+      bridgeId: "bridge-slack",
+    });
+    expect(document.body.textContent).toContain(
+      "Vault locked — unlock 1Password/Bitwarden CLI and retry",
+    );
+    expect(
+      slackCard?.querySelector('[data-bridge-last-error="bridge-slack"]')?.textContent,
+    ).toContain("Vault locked");
+  });
+
+  it("#19 BridgeSendMenu sends task summary to enabled bridge and localizes bridge UI strings", async () => {
+    saveCrewLocale("es");
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "crew_bridges_list") {
+        return [
+          {
+            bridgeId: "bridge-slack",
+            platform: "slack",
+            label: "#eng-alerts",
+            enabled: true,
+            webhookRef: "op://Eng/Slack/hook",
+            events: ["task_completed"],
+          },
+        ];
+      }
+      if (cmd === "crew_bridges_send_task") {
+        return { bridgeId: "bridge-slack", ok: true, sentAt: 1234, error: null };
+      }
+      return [];
+    });
+
+    const host = mount(
+      createElement(BridgeSendMenu, {
+        task: {
+          taskId: "task-42",
+          teammateId: "tm-qa",
+          targetProjectCwd: "/repo",
+          title: "Fix flaky checkout test",
+          state: "completed",
+          stoppedByUser: false,
+          revision: 1,
+          createdAt: 1,
+          updatedAt: 2,
+          resultSummary: "All 12 tests passing.",
+        },
+      }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const sendBtn = host.querySelector<HTMLButtonElement>('[data-send-task-bridge="task-42"]');
+    expect(sendBtn?.textContent).toContain("Enviar a #eng-alerts");
+
+    await act(async () => {
+      sendBtn?.click();
+      await Promise.resolve();
+    });
+
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("crew_bridges_send_task", {
+      bridgeId: "bridge-slack",
+      taskId: "task-42",
+      summary: expect.stringContaining("All 12 tests passing."),
+    });
+    expect(host.textContent).toContain("Enviado a #eng-alerts");
   });
 
   it("#20 renders CrewSharedTablesView, CrewLibraryView and sandboxed CrewDashboardsView", () => {

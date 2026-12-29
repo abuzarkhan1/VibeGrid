@@ -13,6 +13,8 @@ vi.mock("cuelume", () => ({
 import {
   announceUpdateAvailable,
   loadSoundsEnabled,
+  loadCueVolume,
+  saveCueVolume,
   playCue,
   resetSoundCues,
   saveSoundsEnabled,
@@ -60,6 +62,18 @@ describe("sounds", () => {
   afterEach(() => {
     localStorage.removeItem(KEY);
     resetSoundCues();
+  });
+
+  it("persists bounded volume and respects mute for failures", () => {
+    saveCueVolume(4);
+    expect(loadCueVolume()).toBe(1);
+    saveCueVolume(0.24);
+    const subject = { projectId: "work", category: "agentFinished" } as const;
+    playCue("turnFailed", subject);
+    expect(setVolume).toHaveBeenLastCalledWith(0.24);
+    expect(play).toHaveBeenCalledWith("error");
+    saveSoundsEnabled(false);
+    expect(playCue("turnFailed", subject)).toBe(false);
   });
 
   it("defaults to on", () => {

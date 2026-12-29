@@ -90,6 +90,7 @@ export async function createTeammate(
 }
 
 export async function createCodingTeam(options?: {
+  autonomy?: "auto" | "ask";
   projectPaths?: string[];
   chatHarness?: string;
   chatModel?: string;
@@ -112,7 +113,7 @@ export async function createCodingTeam(options?: {
       },
       chatHarness: options?.chatHarness,
       chatModel: options?.chatModel,
-      autonomy: "auto",
+      autonomy: options?.autonomy ?? "auto",
       pinned: options?.pinned ?? true,
     };
   });
@@ -533,7 +534,13 @@ export type CreateTeammateTaskInput = {
 export async function createTeammateTask(
   input: CreateTeammateTaskInput,
 ): Promise<TeammateTask> {
-  return invoke<TeammateTask>("teammates_create_task", { input });
+  const task=await invoke<TeammateTask>("teammates_create_task", { input });
+  if(!task?.taskId)throw new Error("The task was not acknowledged.");
+  updateTeammatesState(state=>{
+    const previous=state.tasks.find(t=>t.taskId===task.taskId);
+    return previous&&previous.revision>=task.revision?state:applyTeammateEvent(state,{kind:"task-upserted",task,at:task.updatedAt});
+  });
+  return task;
 }
 
 export async function createTeammateTasks(

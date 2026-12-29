@@ -1,3 +1,4 @@
+import {useDictation} from "../../sessions/ui/useDictation";
 import { useEffect, useRef, useState } from "react";
 import "../styles/teammates.css";
 import { CornerDownRight, Pencil, RotateCcw, X } from "../../../shared/ui/icons";
@@ -50,11 +51,12 @@ export function ScreenMarkupCanvas({
   const [tool, setTool] = useState<"crop" | "pen" | "redact">("crop");
   const [crop, setCrop] = useState<ScreenCropRect | null>(null);
   const [marks, setMarks] = useState<ScreenMark[]>([]);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const [teammateId, setTeammateId] = useState(
     defaultTeammateId ?? teammates[0]?.id ?? "",
   );
   const [prompt, setPrompt] = useState("");
+  const voice=useDictation(text=>setPrompt(old=>[old,text].filter(Boolean).join(" ")));
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -84,10 +86,12 @@ export function ScreenMarkupCanvas({
       aria-label="Ask about the screen"
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest("[data-screen-ask-bar]")) return;
-        setDragStart({ x: e.clientX, y: e.clientY });
+        dragStartRef.current = { x: e.clientX, y: e.clientY };
       }}
       onPointerUp={(e) => {
+        const dragStart = dragStartRef.current;
         if (!dragStart) return;
+        dragStartRef.current = null;
         const rect = normalizeCropRect(dragStart.x, dragStart.y, e.clientX, e.clientY);
         if (rect.width >= 8 && rect.height >= 8) {
           if (tool === "crop") setCrop(rect);
@@ -102,7 +106,6 @@ export function ScreenMarkupCanvas({
               },
             ]);
         }
-        setDragStart(null);
       }}
     >
       {backgroundSrc ? (
@@ -214,6 +217,8 @@ export function ScreenMarkupCanvas({
           )}
         </select>
 
+        {voice.capability.supported && <button type="button" className="tm-btn" aria-pressed={voice.status==="listening"} onClick={voice.toggle}>{voice.status==="listening"?"Stop":"Dictate"}</button>}
+        {voice.error && <span role="alert">{voice.error}</span>}
         <input
           ref={inputRef}
           type="text"

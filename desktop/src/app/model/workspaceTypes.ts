@@ -21,6 +21,8 @@ export type LinkedWorkItemPanelState = {
 };
 
 export type SubmitOptions = ComposerTurnOptions & {
+  watchModel?: string;
+  crewAttemptedModels?:string[];
   ciRepair?: CiRepairRequest;
   ciContext?: string;
   secondOpinion?: SecondOpinionMeta;

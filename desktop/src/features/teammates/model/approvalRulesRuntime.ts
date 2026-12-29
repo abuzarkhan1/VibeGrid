@@ -1,3 +1,4 @@
+import {sideThreadOwner} from "./teammateThreads";
 import { invoke } from "@tauri-apps/api/core";
 import type { HarnessEvent } from "../../../integrations/harness/core/types";
 import { getTeammatesState } from "./teammatesStore";
@@ -76,7 +77,7 @@ export function syncTeammateOwnerForSession(
   if (profile) return profile.id;
   const task = state.tasks.find((t) => t.workerSessionId === sessionId);
   if (task) return task.teammateId;
-  return null;
+  return sideThreadOwner(sessionId)??null;
 }
 
 function classifyApprovalAction(

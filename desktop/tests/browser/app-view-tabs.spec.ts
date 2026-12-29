@@ -74,7 +74,7 @@ test("app views open one at a time from the project rail", async ({ page }) => {
     { view: "board", label: "Board" },
     { view: "automations", label: "Automations" },
     { view: "agents", label: "CLI Agent" },
-    { view: "plugins", label: "Plugins" },
+    { view: "plugins", label: "Connectors" },
     { view: "usage", label: "Usage & Analytics" },
   ] as const;
 

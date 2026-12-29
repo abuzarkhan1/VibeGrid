@@ -18,10 +18,12 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
   type ClipboardEvent,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -554,6 +556,7 @@ export function Composer({
     : dictation.capability.provider === "web"
       ? `${dictationActionLabel}. ${dictation.capability.description}`
       : dictationActionLabel;
+  const orbitId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
   const attachmentsRef = useRef<Attachment[]>([]);
@@ -2963,11 +2966,24 @@ export function Composer({
           data-composer-shell={compact || questionPill ? undefined : ""}
           className="relative"
         >
-          {showWinterFrost ? <ComposerPeekPet /> : null}
+          {showWinterFrost && !shell ? <ComposerPeekPet /> : null}
           <div
             ref={boxRef}
             data-composer-box
             data-composer-origin
+            onPointerMove={(event) => {
+              const root = document.documentElement;
+              if (!root.classList.contains("theme-glass") || root.dataset.motion === "reduced" ||
+                  event.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+              const box = event.currentTarget;
+              const rect = box.getBoundingClientRect();
+              box.style.setProperty("--reflection-x", (event.clientX - rect.left) + "px");
+              box.style.setProperty("--reflection-y", (event.clientY - rect.top) + "px");
+            }}
+            onPointerLeave={({ currentTarget }) => {
+              currentTarget.style.removeProperty("--reflection-x");
+              currentTarget.style.removeProperty("--reflection-y");
+            }}
             data-composer-editing={resendEdited ? "" : undefined}
             data-winter-frost={showWinterFrost ? "" : undefined}
             data-accent-loop={showVisual && !design.winter ? "" : undefined}
@@ -2989,7 +3005,14 @@ export function Composer({
                 focusable="false"
                 data-paused={!enabled || undefined}
               >
-                <g>
+                <defs>
+                  <linearGradient id={orbitId}>
+                    <stop stopColor="var(--sky-left)" />
+                    <stop offset="50%" stopColor="var(--sky-center)" />
+                    <stop offset="100%" stopColor="var(--sky-right)" />
+                  </linearGradient>
+                </defs>
+                <g style={{ "--orbit-paint": `url(#${orbitId})` } as CSSProperties}>
                   <rect pathLength="100" strokeDasharray="20 80" opacity=".08" />
                   <rect pathLength="100" strokeDasharray="16 84" opacity=".14" />
                   <rect pathLength="100" strokeDasharray="12 88" opacity=".25" />

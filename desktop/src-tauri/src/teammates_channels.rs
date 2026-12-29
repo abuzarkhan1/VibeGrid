@@ -1,8 +1,13 @@
+use std::path::{Path, PathBuf};
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use crate::browser::registry::PaneInfo;
+use crate::browser::BrowserHost;
 use crate::session_store::SessionStore;
+use crate::worktrees::contains_working_dir;
 
 pub(crate) fn ensure_channel_tables(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
@@ -161,26 +166,166 @@ pub fn teammates_channels_save(
     Ok(rec)
 }
 
-#[tauri::command]
-pub fn teammates_channels_archive(
-    app: AppHandle,
-    channel_id: String,
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserLockHolder {
+    pub pane_id: String,
+    pub session_id: String,
+    pub teammate_id: String,
+    pub profile_slug: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeLockHolder {
+    pub path: String,
+    pub removing: bool,
+    pub teammate_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceLockHolders {
+    pub browser_holders: Vec<BrowserLockHolder>,
+    pub worktree_holders: Vec<WorktreeLockHolder>,
+}
+
+pub(crate) fn set_channel_archived_db(
+    conn: &Connection,
+    channel_id: &str,
     archived: bool,
+    ts: i64,
 ) -> Result<(), String> {
     if channel_id == "crew" {
         return Err("Cannot archive default #crew channel".to_string());
     }
-    let ts = now_ms();
     let val = if archived { Some(ts) } else { None };
-    let store = app.state::<SessionStore>();
-    let conn = store.lock_conn()?;
-    ensure_channel_tables(&conn).map_err(|e| e.to_string())?;
+    ensure_channel_tables(conn).map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE teammate_channels SET archived_at = ?1, updated_at = ?2 WHERE channel_id = ?3",
         params![val, ts, channel_id],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+pub(crate) fn resolve_browser_lock_holders_db(
+    conn: &Connection,
+    panes: &[PaneInfo],
+) -> Vec<BrowserLockHolder> {
+    let mut out = Vec::new();
+    for pane in panes {
+        let Some(session_id) = pane.session_id.as_deref() else {
+            continue;
+        };
+        let Some(teammate_id) =
+            crate::teammates_mcp_acl::resolve_teammate_id_for_session(conn, session_id)
+        else {
+            continue;
+        };
+        let profile_slug = conn
+            .query_row(
+                "SELECT profile_slug FROM teammate_browser_profiles WHERE teammate_id = ?1",
+                params![teammate_id],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .filter(|s| !s.trim().is_empty());
+        out.push(BrowserLockHolder {
+            pane_id: pane.id.clone(),
+            session_id: session_id.to_string(),
+            teammate_id,
+            profile_slug,
+        });
+    }
+    out
+}
+
+pub(crate) fn resolve_worktree_lock_holders_db(
+    conn: &Connection,
+    reservations: &[(PathBuf, bool)],
+) -> Vec<WorktreeLockHolder> {
+    let tasks: Vec<(String, String, Option<String>, String)> = conn
+        .prepare(
+            "SELECT teammate_id, target_project_cwd, worktree_cwd, state
+             FROM teammate_tasks
+             ORDER BY CASE WHEN state IN ('working', 'starting', 'waiting') THEN 0 ELSE 1 END, updated_at DESC",
+        )
+        .ok()
+        .and_then(|mut stmt| {
+            stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+            .ok()
+            .map(|rows| rows.filter_map(Result::ok).collect())
+        })
+        .unwrap_or_default();
+
+    let mut out = Vec::with_capacity(reservations.len());
+    for (reserved_path, removing) in reservations {
+        let holder = tasks
+            .iter()
+            .find_map(|(teammate_id, project_cwd, worktree_cwd, _state)| {
+                if let Some(wt) = worktree_cwd.as_deref().filter(|s| !s.trim().is_empty()) {
+                    let wt_path = Path::new(wt);
+                    if contains_working_dir(reserved_path, wt_path)
+                        || contains_working_dir(wt_path, reserved_path)
+                    {
+                        return Some(teammate_id.clone());
+                    }
+                }
+                if !project_cwd.trim().is_empty() {
+                    let proj_path = Path::new(project_cwd);
+                    if contains_working_dir(reserved_path, proj_path)
+                        || contains_working_dir(proj_path, reserved_path)
+                    {
+                        return Some(teammate_id.clone());
+                    }
+                }
+                None
+            });
+        out.push(WorktreeLockHolder {
+            path: reserved_path.to_string_lossy().into_owned(),
+            removing: *removing,
+            teammate_id: holder,
+        });
+    }
+    out
+}
+
+#[tauri::command]
+pub fn teammates_channels_archive(
+    app: AppHandle,
+    channel_id: String,
+    archived: bool,
+) -> Result<(), String> {
+    let ts = now_ms();
+    let store = app.state::<SessionStore>();
+    let conn = store.lock_conn()?;
+    set_channel_archived_db(&conn, &channel_id, archived, ts)
+}
+
+#[tauri::command]
+pub fn teammates_resource_lock_holders(app: AppHandle) -> Result<ResourceLockHolders, String> {
+    let panes = app
+        .try_state::<BrowserHost>()
+        .and_then(|host| {
+            host.with(|registry| registry.all().cloned().collect::<Vec<_>>())
+                .ok()
+        })
+        .unwrap_or_default();
+    let reservations = crate::worktree_lifecycle::active_reservations();
+    let store = app.state::<SessionStore>();
+    let conn = store.lock_conn()?;
+    Ok(ResourceLockHolders {
+        browser_holders: resolve_browser_lock_holders_db(&conn, &panes),
+        worktree_holders: resolve_worktree_lock_holders_db(&conn, &reservations),
+    })
 }
 
 #[cfg(test)]
@@ -210,5 +355,133 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[1].name, "release");
         assert_eq!(all[1].member_ids.len(), 2);
+    }
+
+    #[test]
+    fn release_channel_isolates_messages_updates_memory_and_archives_restores() {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_channel_tables(&conn).unwrap();
+        crate::teammates_warroom::ensure_warroom_tables(&conn).unwrap();
+
+        let release = CrewChannelRecord {
+            channel_id: "ch-release".to_string(),
+            name: "release".to_string(),
+            icon: "rocket".to_string(),
+            member_ids: vec!["tm-lead".to_string(), "tm-qa".to_string()],
+            project_cwds: vec!["/repo".to_string()],
+            memory_md: "- Cut RC branch first".to_string(),
+            archived_at: None,
+            created_at: 1_000,
+            updated_at: 1_000,
+        };
+        upsert_channel_db(&conn, &release).unwrap();
+
+        crate::teammates_warroom::post_warroom_message_db(
+            &conn,
+            &crate::teammates_warroom::WarRoomMessage {
+                id: "m-crew-1".into(),
+                channel_id: "crew".into(),
+                sender_kind: "user".into(),
+                teammate_id: None,
+                sender_name: "You".into(),
+                text: "General crew update".into(),
+                mentioned_ids: vec![],
+                created_at: 1_100,
+            },
+        )
+        .unwrap();
+        crate::teammates_warroom::post_warroom_message_db(
+            &conn,
+            &crate::teammates_warroom::WarRoomMessage {
+                id: "m-rel-1".into(),
+                channel_id: "ch-release".into(),
+                sender_kind: "teammate".into(),
+                teammate_id: Some("tm-qa".into()),
+                sender_name: "QA".into(),
+                text: "Smoke checks green for RC1".into(),
+                mentioned_ids: vec!["tm-lead".into()],
+                created_at: 1_200,
+            },
+        )
+        .unwrap();
+
+        let crew_msgs =
+            crate::teammates_warroom::list_warroom_messages_db(&conn, "crew", 50).unwrap();
+        let rel_msgs =
+            crate::teammates_warroom::list_warroom_messages_db(&conn, "ch-release", 50).unwrap();
+        assert_eq!(crew_msgs.len(), 1);
+        assert_eq!(crew_msgs[0].id, "m-crew-1");
+        assert_eq!(rel_msgs.len(), 1);
+        assert_eq!(rel_msgs[0].id, "m-rel-1");
+        assert_eq!(rel_msgs[0].channel_id, "ch-release");
+
+        let updated = CrewChannelRecord {
+            memory_md: "- Cut RC branch first\n- Require QA sign-off".to_string(),
+            updated_at: 2_000,
+            ..release
+        };
+        upsert_channel_db(&conn, &updated).unwrap();
+        let after_mem = list_channels_db(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.channel_id == "ch-release")
+            .unwrap();
+        assert!(after_mem.memory_md.contains("Require QA sign-off"));
+
+        assert!(set_channel_archived_db(&conn, "crew", true, 2_500).is_err());
+        set_channel_archived_db(&conn, "ch-release", true, 2_500).unwrap();
+        let archived = list_channels_db(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.channel_id == "ch-release")
+            .unwrap();
+        assert_eq!(archived.archived_at, Some(2_500));
+
+        set_channel_archived_db(&conn, "ch-release", false, 3_000).unwrap();
+        let restored = list_channels_db(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.channel_id == "ch-release")
+            .unwrap();
+        assert_eq!(restored.archived_at, None);
+    }
+
+    #[test]
+    fn resolves_real_browser_and_worktree_lock_holders() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::teammates::ensure_tables(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO teammate_profiles (id, kind, name, role, mascot_shape, mascot_color, scope_json, chat_harness, chat_model, autonomy, pinned_skills_json, pinned, session_id, status, revision, created_at, updated_at)
+             VALUES ('tm-fe', 'specialist', 'Frontend', 'UI', 'circle', '#3b82f6', '{}', 'codex', 'codex:test', 'auto', '[]', 1, 'sess-fe', 'working', 1, 100, 100),
+                    ('tm-be', 'specialist', 'Backend', 'API', 'square', '#10b981', '{}', 'codex', 'codex:test', 'auto', '[]', 1, 'sess-be', 'working', 1, 100, 100)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO teammate_tasks (task_id, teammate_id, target_project_cwd, worker_session_id, title, worktree_cwd, state, stopped_by_user, revision, created_at, updated_at)
+             VALUES ('task-be-1', 'tm-be', '/tmp/repo-main', 'sess-worker-be', 'Migrate schema', '/tmp/repo-wt-be', 'working', 0, 1, 100, 200)",
+            [],
+        )
+        .unwrap();
+
+        let panes = vec![crate::browser::registry::PaneInfo {
+            id: "pane-1".into(),
+            session_id: Some("sess-fe".into()),
+            url: "http://localhost:3000".into(),
+            title: "App".into(),
+            visible: true,
+        }];
+        let browser_holders = resolve_browser_lock_holders_db(&conn, &panes);
+        assert_eq!(browser_holders.len(), 1);
+        assert_eq!(browser_holders[0].teammate_id, "tm-fe");
+        assert_eq!(browser_holders[0].pane_id, "pane-1");
+
+        let worktree_holders = resolve_worktree_lock_holders_db(
+            &conn,
+            &[(std::path::PathBuf::from("/tmp/repo-wt-be"), false)],
+        );
+        assert_eq!(worktree_holders.len(), 1);
+        assert_eq!(worktree_holders[0].teammate_id.as_deref(), Some("tm-be"));
+        assert!(!worktree_holders[0].removing);
     }
 }

@@ -163,6 +163,9 @@ export function notificationText(
   const title = "VibeGrid";
   const subtitle = sessionDisplayTitle(session.title, session.harness);
   const harness = HARNESS_TITLE[session.harness];
+  if (event === "finished" && session.turnState === "failed") {
+    return { title, subtitle, body: `${harness} encountered an error. Open the session for details.` };
+  }
   if (event !== "finished") {
     if (event.kind === "question") {
       const question =
@@ -263,7 +266,10 @@ async function announceSession(
     sessionVisible,
     subject,
   );
-  if (!sent) playCue(finished ? "turnFinished" : "inputRequested", subject);
+  if (!sent) {
+    const cue = session.turnState === "failed" ? "turnFailed" : "turnFinished";
+    playCue(finished ? cue : "inputRequested", subject);
+  }
 }
 
 async function notifyProjectSession(

@@ -27,6 +27,7 @@ type VerifyWindowState = {
 type SeedOptions = {
   scheme?: string;
   onlyLead?: boolean;
+  intro?: boolean;
   leadBlocks?: Array<Record<string, unknown>>;
   frontendBlocks?: Array<Record<string, unknown>>;
   tasks?: Array<Record<string, unknown>>;
@@ -45,7 +46,7 @@ async function seedApp(page: Page, options: SeedOptions = {}): Promise<void> {
     state.__tmCreatedIds = [];
     state.__tmLastCreatedId = "";
     state.__tmPageErrors = [];
-    localStorage.setItem("vibegrid:teammates-intro-seen", "1");
+    localStorage.setItem("vibegrid:teammates-intro-seen", opts.intro?"0":"1");
     if (!localStorage.getItem("__tmSeedCleared")) {
       localStorage.removeItem("vibegrid:open-teammate");
       localStorage.removeItem("vibegrid:teammates-view-open");
@@ -216,6 +217,13 @@ async function seedApp(page: Page, options: SeedOptions = {}): Promise<void> {
           if (command === "teammates_import_legacy") return snapshot();
           if (command === "teammates_snapshot") return snapshot();
           if (command === "teammates_claim_outbox" || command === "teammates_matching_rule") return [];
+          if (command === "teammates_create_task") {
+            const input=args.input as Record<string,unknown>;
+            const saved={...input,taskId:"created-task",state:"queued",revision:1,createdAt:Date.now(),updatedAt:Date.now(),stoppedByUser:false};
+            tasks.push(saved);
+            return saved;
+          }
+          if (command==="teammates_read_shared_memory")return "";
           if (command === "teammates_create") {
             const input = (args.input ?? {}) as Record<string, unknown>;
             state.__tmCreateInputs.push(input);
@@ -992,4 +1000,140 @@ test.describe("Crew dialog layout polish checks", () => {
     });
     expect(new Set(ids).size).toBe(ids.length);
   });
+});
+
+test.describe("Crew daily workflow", () => {
+  test("filters pinned teammates, navigates through search and saves a task draft",async ({page})=>{
+    await seedApp(page);
+    const rail=page.locator(".crew-rail");
+    await rail.getByLabel("Filter and sort teammates").click();
+    await page.getByRole("button",{name:"Working",exact:true}).click();
+    await expect(rail.locator("[data-teammate-row]")).toHaveCount(0);
+    await rail.getByText("Clear filters").click();
+    await rail.getByLabel("Search Crew").click();
+    const search=page.getByRole("combobox",{name:"Search Crew"});
+    await search.fill("Frontend");
+    await search.press("Enter");
+    await expect(page.locator('[data-teammates-page="tm-frontend"]')).toBeVisible();
+    await rail.getByText("Mission Control").click();
+    await page.getByRole("button",{name:"+ New task"}).click();
+    const dialog=page.getByRole("dialog");
+    await dialog.getByLabel("Title",{exact:true}).fill("Check settings");
+    await dialog.getByText("Save draft").click();
+    await expect(page.locator(".crew-work").filter({hasText:"Check settings"})).toBeVisible();
+    await rail.getByText("Tasks",{exact:true}).click();
+    await page.locator(".crew-tasks").getByText("List",{exact:true}).click();
+    await expect(page.locator(".crew-work").filter({hasText:"Check settings"})).toBeVisible();
+  });
+
+  test("keeps the header and narrow HQ clear of other controls",async ({page})=>{
+    await seedApp(page);
+    const header=await page.locator(".tm-thread-pane__top").first().boundingBox();
+    const tabs=await page.locator(".crew-chat-tabs").boundingBox();
+    expect(tabs!.y).toBeGreaterThanOrEqual(header!.y+header!.height-1);
+    await page.locator(".crew-rail").getByText("Mission Control").click();
+    await page.setViewportSize({width:1024,height:700});
+    const hq=page.locator("[data-crew-hq]");
+    await expect(hq).toBeVisible();
+    await expect.poll(async()=>hq.evaluate(el=>{
+      const panel=document.querySelector("#workspace-panel")?.getBoundingClientRect();
+      const rect=el.getBoundingClientRect();
+      return !panel || panel.left>=rect.right-1 || panel.top>=rect.bottom-1;
+    })).toBe(true);
+    await expect(hq.getByText("Spend today",{exact:true})).toBeVisible();
+    await page.locator(".crew-rail").getByText("#crew War Room").click();
+    await expect(page.getByText("To Lead",{exact:true})).toBeVisible();
+    await page.getByText("Run a standup",{exact:true}).click();
+    await expect(page.getByText("To Lead, Frontend",{exact:true})).toBeVisible();
+  });
+});
+
+test("Crew launch reviews settings and opens first task after creation",async({page})=>{
+  await seedApp(page,{onlyLead:true,intro:true});
+  const dialog=page.getByRole("dialog");
+  await dialog.getByText("Continue",{exact:true}).click();
+  await dialog.getByText("Continue",{exact:true}).click();
+  await expect(dialog.getByLabel("Starting assigned work")).toHaveValue("ask");
+  await dialog.getByText("Launch starter crew").click();
+  await expect(dialog.getByLabel("First task description")).toBeVisible();
+  const inputs=await page.evaluate(()=>(window as unknown as VerifyWindowState).__tmCreateInputs);
+  expect(inputs.length).toBeGreaterThan(0);
+  expect(inputs.every(item=>item.autonomy==="ask"&&item.chatHarness==="claude")).toBe(true);
+});
+test("Crew tasks dispatch, pause, resume and show real history",async({page})=>{
+  await seedApp(page);
+  await page.locator(".crew-rail").getByText("Tasks",{exact:true}).click();
+  const view=page.locator(".crew-tasks");
+  await view.getByText("+ New task").click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByLabel("Title",{exact:true}).fill("Audit routes");
+  await dialog.getByLabel("Acceptance criteria").fill("Verify redirects");
+  await dialog.getByText("Start task").click();
+  await expect(view.getByText("Audit routes",{exact:true})).toBeVisible();
+  await view.getByText("Pause",{exact:true}).click();
+  await view.getByText("Resume",{exact:true}).click();
+  await expect(view.getByText("Pause",{exact:true})).toBeVisible();
+  await view.getByText("Timeline",{exact:true}).click();
+  await expect(view.getByText("Created",{exact:true})).toBeVisible();
+});
+test("Crew project memory can be pinned, edited and forgotten",async({page})=>{
+  await seedApp(page);
+  await page.locator(".crew-chat-tabs").getByText("Memory").click();
+  const panel=page.locator(".tm-info-panel");
+  await panel.getByText("Project",{exact:true}).click();
+  await panel.getByLabel("Add memory fact").fill("Use TypeScript");
+  await panel.getByLabel("Save memory fact").click();
+  await panel.locator("summary").filter({hasText:"Manual"}).click();
+  await panel.getByText("Pin",{exact:true}).click();
+  await expect(panel.getByText("Unpin",{exact:true})).toBeVisible();
+  await panel.getByText("Edit",{exact:true}).click();
+  await panel.getByLabel("Add memory fact").fill("Use strict TypeScript");
+  await panel.getByLabel("Save memory fact").click();
+  await expect(panel.getByText("Use strict TypeScript",{exact:true})).toBeVisible();
+  await panel.getByLabel("Delete memory").click();
+  await expect(panel.getByText("Use strict TypeScript",{exact:true})).toHaveCount(0);
+});
+
+test("Crew draft remains visible after saving from a filtered timeline and reopening", async ({ page }) => {
+  await seedApp(page);
+  await page.locator(".crew-rail").getByText("Tasks", { exact: true }).click();
+  const view = page.locator(".crew-tasks");
+  await view.getByText("Timeline", { exact: true }).click();
+  await view.getByLabel("Find a task").fill("unrelated");
+  await view.getByText("+ New task").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title", { exact: true }).fill("Verify sidebar layout");
+  await dialog.getByText("Save draft").click();
+  const draft = view.getByText("Verify sidebar layout", { exact: true });
+  await expect(draft).toBeVisible({ timeout: 3000 });
+  await page.reload();
+  await page.locator(".crew-rail").getByText("Tasks", { exact: true }).click();
+  await expect(draft).toBeVisible();
+  await view.getByLabel("Find a task").fill("unrelated");
+  await expect(view.getByText("No matching tasks.")).toBeVisible();
+  await view.getByRole("button", { name: "Clear filters" }).click();
+  await expect(draft).toBeVisible();
+  await view.getByText("Timeline", { exact: true }).click();
+  await expect(view.getByText("Drag a draft to assign")).toHaveCount(0);
+});
+
+test("Dynamic Island settings persist sources, visibility and privacy across Crew and General", async ({page}) => {
+  await seedApp(page);
+  await page.locator('button[aria-haspopup="menu"][aria-label^="Settings"]:visible').first().click();
+  await page.getByRole("menu", { name: "Settings and shortcuts" }).getByRole("menuitem", { name: /All settings/ }).click();
+  const nav = page.locator(".settings-nav");
+  await nav.getByText("General", {exact:true}).click();
+  const toggle = page.getByRole("switch",{name:"Dynamic Island",exact:true});
+  await toggle.click();
+  const source = page.getByRole("radiogroup",{name:"Activity sources"});
+  await expect(source.getByRole("radio",{name:"Chat & Crew"})).toHaveAttribute("aria-checked","true");
+  await source.getByRole("radio",{name:"Chat",exact:true}).click();
+  await page.getByRole("radio",{name:"Needs input",exact:true}).click();
+  await page.getByRole("switch",{name:"Activity details"}).click();
+  await nav.getByText("Crew", {exact:true}).click();
+  await expect(toggle).toHaveAttribute("aria-checked","true");
+  await nav.getByText("General", {exact:true}).click();
+  await expect(source.getByRole("radio",{name:"Chat",exact:true})).toHaveAttribute("aria-checked","true");
+  await expect(page.getByRole("switch",{name:"Activity details"})).toHaveAttribute("aria-checked","false");
+  await expect(page.getByRole("radio",{name:"Needs input",exact:true})).toHaveAttribute("aria-checked","true");
 });

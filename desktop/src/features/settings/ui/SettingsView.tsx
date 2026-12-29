@@ -373,7 +373,7 @@ export function SettingsView({
     hooks: <HooksPage cwd={cwd} />,
     headless: <HeadlessOrchestrationSettings cwd={cwd} />,
     browser: <BrowserVaultPage />,
-    crew: <TeammatesSettingsPage recents={recents ?? []} cwd={cwd} />,
+    crew: <TeammatesSettingsPage recents={recents ?? []} cwd={cwd} autoLoadThemes />,
     archive: (
       <ArchivePage
         cwd={cwd}

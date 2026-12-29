@@ -85,6 +85,7 @@ export type EditedResendLike = {
 };
 
 export type TurnEventRouterInput = {
+  previewChunk?: (chunk: string | null) => string | undefined;
   sessionId: string;
   generation: number;
   getGeneration(sessionId: string): number | undefined;
@@ -162,6 +163,15 @@ export function createTurnEventRouter(
   };
 
   const apply = (event: HarnessEvent) => {
+    if (event.type === "message.delta") {
+      const text = input.previewChunk?.(event.text);
+      if (text === "") return;
+      if (text !== undefined) event = { ...event, text };
+    }
+    if (event.type === "message.completed" || event.type === "session.error") {
+      const tail = input.previewChunk?.(null);
+      if (tail) input.enqueue(input.sessionId, { type: "message.delta", text: tail });
+    }
     input.orchestration.observe(input.sessionId, event);
     if (input.onSettled && event.type === "message.delta")
       controlText = (controlText + event.text).slice(-20_000);

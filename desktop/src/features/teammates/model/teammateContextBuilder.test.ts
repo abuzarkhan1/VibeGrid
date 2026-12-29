@@ -114,6 +114,15 @@ describe("teammateContextBuilder", () => {
     });
     expect(target).toContain("Pinned skills (read the SKILL.md and follow it whenever it applies):");
     expect(target).toContain("- commit-style: /skills/commit-style/SKILL.md");
+    expect(target).toContain("```crew-dashboard");
+    expect(target).toContain("--foreground");
+    expect(target).toContain("--card");
+    expect(target).toContain("--accent");
+    expect(target).toContain("--border");
+    expect(target).toContain("--chart-1");
+    expect(target).toContain("--chart-4");
+    expect(target).toContain("window.crewReply(text)");
+    expect(target).toContain("no external assets");
     expect(target).toContain("This turn is delegated work (depth 1 of 3): Lead → Backend.");
     expect(target).toContain('"Build the auth flow end to end"');
     expect(target).toContain("1 of 2 steps you may start on your own are left");

@@ -134,23 +134,15 @@ export function useCanvasCamera({
       const moving = next !== cameraRef.current;
       cameraRef.current = next;
       const world = worldRef.current;
-      const zoomStr = String(next.zoom);
       if (world) {
-            if (moving) world.style.willChange = "transform";
+        if (moving && !world.style.willChange) world.style.willChange = "transform";
         world.style.transform = `translate(${next.x}px, ${next.y}px) scale(${next.zoom})`;
-        world.style.setProperty("--canvas-zoom", zoomStr);
-      }
-      const viewport = viewportRef.current;
-      if (viewport) {
-        viewport.style.setProperty("--canvas-zoom", zoomStr);
-        viewport.style.setProperty("--canvas-x", `${next.x}px`);
-        viewport.style.setProperty("--canvas-y", `${next.y}px`);
       }
       for (const listener of frameListenersRef.current) {
         listener(next);
       }
     },
-    [viewportRef, worldRef],
+    [worldRef],
   );
 
   const subscribeFrame = useCallback((listener: CameraFrameListener) => {

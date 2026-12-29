@@ -1,12 +1,21 @@
+import {crewRailEntries} from "../../features/teammates/model/crewRail";
+import {maintainManagedProviders} from "../../features/teammates/model/managedRuntimeUpdates";
+import {checkFollowUps,extractFollowUpsFromText,loadProactivitySettings,upsertFollowUp} from "../../features/teammates/model/crewFollowUps";
+import {enqueueDockMessage} from "../../features/teammates/model/warRoomDelivery";
+import {sideThreadOwner} from "../../features/teammates/model/teammateThreads";
+import {controlChat} from "../../features/teammates/island/islandChat";
+import {routeIslandAction,type IslandAction} from "../../features/teammates/island/islandActions";
+import { useIslandActivity } from "../../features/teammates/island/useIslandActivity";
 import {
   useEffect,
   useMemo,
+  useState,
   useRef,
   type Dispatch,
   type SetStateAction,
 } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import type { ApprovalDecision } from "../../integrations/harness/core/types";
 import { homeDir } from "../../platform/tauri/fs";
 import {
@@ -45,7 +54,6 @@ import {
   selectAutoCleanableTasks,
 } from "../../features/teammates/model/worktreeLifecycle";
 import {
-  estimateTurnCostUsd,
   evaluateBudgetStatus,
   formatUsd,
   loadTeammateUsageSummaries,
@@ -58,8 +66,15 @@ import {
   selectFallbackModel,
 } from "../../features/teammates/model/backupModels";
 import { loadTeammateBusyPrefs } from "../../features/teammates/model/busyMessageMode";
-import { recordTraceSpan } from "../../features/teammates/model/crewTrace";
+import {
+  recordTraceSpan,
+  resolveTurnTraceMetrics,
+  type TraceSpan,
+} from "../../features/teammates/model/crewTrace";
+import { notifyCrewBridgeEvent } from "../../features/teammates/model/crewBridges";
 import { blockTime } from "../../features/teammates/model/teammateThread.logic";
+import {findNextAttentionTeammate,matchCrewShortcut} from "../../features/teammates/model/crewShortcuts";
+import {PLAYBOOK_VIEW as crewPlaybooksView} from "../../features/teammates/model/crewTasks";
 import {
   createCrewSweepRunner,
   CREW_WORKER_SWEEP_INTERVAL_MS,
@@ -96,7 +111,12 @@ import {
   decideCrewMenuToggle,
   isCrewToggleShortcut,
 } from "../../features/teammates/model/teammateMenu";
-import type { Submit } from "../model/workspaceTypes";
+import {
+  CREW_DASHBOARD_REFRESH_EVENT,
+  CREW_DASHBOARDS_CHANGED_EVENT,
+  type CrewDashboardItem,
+} from "../../features/teammates/ui/CrewDashboardsView";
+import type { Submit, SubmitOptions } from "../model/workspaceTypes";
 
 export type TeammateWorkspaceBridgeInput = {
   readonly sessionsRef: { current: Session[] };
@@ -124,6 +144,10 @@ export type TeammateWorkspaceBridgeInput = {
   readonly teammatesOpen?: boolean;
   readonly activeTeammateId?: string | null;
   readonly activeSessionId?: string | null;
+  readonly activeTaskId?: string | null;
+  readonly excludedSessions?: ReadonlySet<string>;
+  readonly chatVisible?: boolean;
+  readonly openChat?: (sessionId: string) => void;
 };
 
 function lastHumanActivityMs(session: Session): number {
@@ -141,6 +165,20 @@ export type ExtractedCrewDashboard = {
   readonly title: string;
   readonly html: string;
 };
+
+export function buildCrewDashboardKey(ownerTeammateId: string, title: string): string {
+  const owner = ownerTeammateId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+  const slug = title
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+  return `${owner || "crew"}:${slug || "dashboard"}`;
+}
 
 export function extractCrewDashboardsFromText(
   text: string,
@@ -164,10 +202,97 @@ export function extractCrewDashboardsFromText(
       if (parsedTitle) title = parsedTitle;
       html = restHtml;
     }
-    if (!html) continue;
+    if (!html || !/<[a-z][^>]*>/i.test(html)) continue;
     results.push({ title, html });
   }
   return results;
+}
+
+export function buildDashboardRefreshPrompt(dashboard: CrewDashboardItem): string {
+  const basePrompt = dashboard.sourcePrompt?.trim()
+    ? dashboard.sourcePrompt.trim()
+    : `Refresh the "${dashboard.title}" dashboard with the latest metrics and status.`;
+  return [
+    basePrompt,
+    "",
+    `Return an updated self-contained \`\`\`crew-dashboard block starting with \`<!-- title: ${dashboard.title} -->\` so it updates in place.`,
+  ].join("\n");
+}
+
+export async function runDashboardRefreshSweep(deps: {
+  readonly dashboards: readonly CrewDashboardItem[];
+  readonly profiles: readonly TeammateProfile[];
+  readonly sessions: readonly Session[];
+  readonly nowMs: number;
+  readonly inFlightKeys: Set<string>;
+  readonly checkBudget: (teammateId: string) => Promise<{ blocked: boolean }>;
+  readonly ensureSession: (profile: TeammateProfile) => Promise<Session>;
+  readonly submit: (
+    sessionId: string,
+    prompt: string,
+    options?: SubmitOptions,
+  ) => unknown;
+}): Promise<number> {
+  const sessionById = new Map(deps.sessions.map((s) => [s.id, s]));
+  const profileById = new Map(deps.profiles.map((p) => [p.id, p]));
+  const budgetCache = new Map<string, boolean>();
+  const busyOwnersThisSweep = new Set<string>();
+  let refreshed = 0;
+
+  for (const dash of deps.dashboards) {
+    const intervalMin = dash.refreshIntervalMin ?? 0;
+    if (!Number.isFinite(intervalMin) || intervalMin <= 0) continue;
+    const intervalMs = intervalMin * 60_000;
+    if (deps.nowMs - dash.updatedAt < intervalMs) continue;
+
+    const owner = profileById.get(dash.ownerTeammateId);
+    if (!owner || owner.status === "paused") continue;
+    if (busyOwnersThisSweep.has(owner.id)) continue;
+
+    const ownerSession = sessionById.get(owner.sessionId);
+    const ownerBusy =
+      owner.status === "working" ||
+      owner.status === "waiting" ||
+      Boolean(ownerSession?.busy) ||
+      Boolean(ownerSession?.blocks.some((b) => b.tool?.status === "running"));
+    if (ownerBusy) continue;
+
+    let blocked = budgetCache.get(owner.id);
+    if (blocked === undefined) {
+      const check = await deps.checkBudget(owner.id).catch(() => ({ blocked: false }));
+      blocked = Boolean(check.blocked);
+      budgetCache.set(owner.id, blocked);
+    }
+    if (blocked) continue;
+
+    const flightKey =
+      dash.dashboardKey?.trim() || buildCrewDashboardKey(dash.ownerTeammateId, dash.title);
+    if (deps.inFlightKeys.has(flightKey)) continue;
+
+    deps.inFlightKeys.add(flightKey);
+    busyOwnersThisSweep.add(owner.id);
+    try {
+      const targetSession = await deps.ensureSession(owner);
+      const prompt = buildDashboardRefreshPrompt(dash);
+      const accepted = await Promise.resolve(
+        deps.submit(targetSession.id, prompt, {
+          coldCacheBypass: true,
+          hiddenPrompt: true,
+          onSettled: () => {
+            deps.inFlightKeys.delete(flightKey);
+          },
+        }),
+      );
+      if (accepted === false) {
+        deps.inFlightKeys.delete(flightKey);
+      } else {
+        refreshed += 1;
+      }
+    } catch {
+      deps.inFlightKeys.delete(flightKey);
+    }
+  }
+  return refreshed;
 }
 
 export type SavedTeachRecipeRecord = {
@@ -418,7 +543,22 @@ export function useTeammateWorkspaceBridge(
   const latest = useRef(input);
   latest.current = input;
   const teammatesState = useTeammatesState();
+  const [selectedIslandRow, selectIslandRow] = useState<string>();
+  useIslandActivity({
+    selected: selectedIslandRow,
+    sessions: input.sessions ?? input.sessionsRef.current,
+    tasks: teammatesState.tasks,
+    profiles: teammatesState.profiles,
+    excluded: input.excludedSessions,
+    visibleSession: input.chatVisible && !input.teammatesOpen ? input.activeSessionId : null,
+    visibleMate: input.teammatesOpen ? input.activeTeammateId : null,
+    visibleTask: input.teammatesOpen ? input.activeTaskId : null,
+  });
   const outboxRef = useRef<TeammateOutboxRuntime | null>(null);
+  const lastContextUsedRef = useRef<Map<string, number>>(new Map());
+  const recordedDmBlocksRef = useRef<Set<string>>(new Set());
+  const openWaitingSpansRef = useRef<Map<string, TraceSpan>>(new Map());
+  const recordedHandoffSigRef = useRef<Map<string, string>>(new Map());
   const notificationObs = useRef<{
     statuses: Map<string, TeammateStatus>;
     busy: Map<string, boolean>;
@@ -460,6 +600,8 @@ export function useTeammateWorkspaceBridge(
       task: TeammateTask,
       profile: TeammateProfile,
     ): Promise<Session> => {
+      const latestTask = () =>
+        getTeammatesState().tasks.find((item) => item.taskId === task.taskId) ?? task;
       if (task.workerSessionId) {
         const existing = await host.load(task.workerSessionId);
         if (existing) return existing;
@@ -492,12 +634,14 @@ export function useTeammateWorkspaceBridge(
               allowMainCheckoutFallback: notGitRepo,
             });
             if (decision.kind === "block") {
+              const current = latestTask();
+              if (current.stoppedByUser || current.state !== task.state) throw new Error(decision.reason);
               await upsertTeammateTask({
-                ...task,
+                ...current,
                 state: "failed",
                 resultSummary: decision.reason,
                 progress: {
-                  ...(task.progress ?? {}),
+                  ...(current.progress ?? {}),
                   attention: decision.reason,
                   worktreeError: errMsg.slice(0, 300),
                   endedAt: Date.now(),
@@ -545,7 +689,7 @@ export function useTeammateWorkspaceBridge(
         (branch !== task.branch && !task.workerSessionId)
       ) {
         await upsertTeammateTask({
-          ...task,
+          ...latestTask(),
           workerSessionId: created.id,
           branch,
           ...(worktreeCwd ? { worktreeCwd } : {}),
@@ -566,16 +710,15 @@ export function useTeammateWorkspaceBridge(
       const state = getTeammatesState();
       const ownerTask = state.tasks.find((t) => t.workerSessionId === sessionId);
       const ownerProfile =
-        state.profiles.find((p) => p.sessionId === sessionId) ??
+        state.profiles.find((p) => p.sessionId === sessionId || p.id===sideThreadOwner(sessionId)) ??
         (ownerTask ? state.profiles.find((p) => p.id === ownerTask.teammateId) : undefined);
 
       if (!ownerProfile) {
         return latest.current.onSubmit(sessionId, text, attachments, options);
       }
 
-      const alreadyRetriedSubmit = Boolean(
-        (options as { __crewFailoverRetried?: boolean } | undefined)?.__crewFailoverRetried,
-      );
+      const attempts=options?.crewAttemptedModels??[];
+      const alreadyRetriedSubmit=attempts.length>0;
       let submittedText = text;
       if (!alreadyRetriedSubmit && parseRecipeSlashCommand(text)) {
         const recipes = await invoke<SavedTeachRecipeRecord[]>(
@@ -618,10 +761,15 @@ export function useTeammateWorkspaceBridge(
       }
 
       const preSess = latest.current.sessionsRef.current.find((s) => s.id === sessionId);
-      const preContextUsed = preSess?.context?.used ?? 0;
+      const preContextUsed =
+        preSess?.context?.used ?? lastContextUsedRef.current.get(sessionId) ?? 0;
+      const preBlockCount = preSess?.blocks.length ?? 0;
+      const preLastUser = preSess
+        ? [...preSess.blocks].reverse().find((b) => b.role === "user" && !b.draft)
+        : undefined;
       let quickAckBlockId: string | null = null;
       if (
-        !alreadyRetriedSubmit &&
+        !alreadyRetriedSubmit && !options?.hiddenPrompt &&
         submittedText.trim().length >= 80 &&
         loadTeammateBusyPrefs(ownerProfile.id).quickAck
       ) {
@@ -667,6 +815,31 @@ export function useTeammateWorkspaceBridge(
             latest.current.setSessions(cleanedSessions);
             liveSess = cleaned;
           }
+          const turnUser = liveSess
+            ? ([...liveSess.blocks.slice(preBlockCount)]
+                .reverse()
+                .find((b) => b.role === "user" && !b.draft) ??
+              [...liveSess.blocks]
+                .reverse()
+                .find(
+                  (b) =>
+                    b.role === "user" &&
+                    !b.draft &&
+                    (b.startedAt ?? b.sentAt ?? 0) >= startedAt - 1_000,
+                ) ??
+              (() => {
+                const lastUser = [...liveSess.blocks]
+                  .reverse()
+                  .find((b) => b.role === "user" && !b.draft);
+                if (
+                  lastUser?.turnMetrics &&
+                  lastUser.turnMetrics !== preLastUser?.turnMetrics
+                ) {
+                  return lastUser;
+                }
+                return undefined;
+              })())
+            : undefined;
           const turnAssistant = liveSess
             ? [...liveSess.blocks]
                 .reverse()
@@ -679,34 +852,21 @@ export function useTeammateWorkspaceBridge(
                     (b.startedAt ?? b.sentAt ?? 0) >= startedAt,
                 )
             : undefined;
-          const hasContextMeta = typeof liveSess?.context?.used === "number";
-          const contextDelta = hasContextMeta
-            ? Math.max(0, (liveSess!.context!.used ?? 0) - preContextUsed)
-            : 0;
-          const inputTokens =
-            contextDelta > 0 || hasContextMeta
-              ? contextDelta
-              : Math.max(0, Math.round(submittedText.trim().length / 4));
-          const rawCached =
+          const contextCacheReadTokens =
             liveSess?.context?.cache?.cacheReadTokens ??
-            (liveSess?.context as { cachedTokens?: number } | undefined)?.cachedTokens ??
-            turnAssistant?.turnMetrics?.cacheReadTokens ??
-            0;
-          const cachedTokens =
-            typeof rawCached === "number" && Number.isFinite(rawCached) && rawCached > 0
-              ? Math.round(rawCached)
-              : 0;
-          const outputTokens = turnAssistant
-            ? Math.max(1, Math.round(turnAssistant.text.length / 4))
-            : 0;
-          const costUsd = liveSess
-            ? estimateTurnCostUsd({
-                model: liveSess.model,
-                inputTokens,
-                outputTokens,
-                cacheReadTokens: cachedTokens,
-              })
-            : 0;
+            (liveSess?.context as { cachedTokens?: number } | undefined)?.cachedTokens;
+          const resolvedMetrics = resolveTurnTraceMetrics({
+            turnMetrics: turnUser?.turnMetrics ?? turnAssistant?.turnMetrics,
+            model: liveSess?.model,
+            contextUsed: liveSess?.context?.used,
+            preContextUsed,
+            contextCacheReadTokens,
+            promptText: submittedText,
+            assistantText: turnAssistant?.text,
+          });
+          if (typeof liveSess?.context?.used === "number") {
+            lastContextUsedRef.current.set(sessionId, liveSess.context.used);
+          }
           const spanId = `sp-${sessionId}-${startedAt}`;
           const rootId = ownerTask?.taskId ?? sessionId;
           void recordTraceSpan({
@@ -718,28 +878,39 @@ export function useTeammateWorkspaceBridge(
             label: submittedText.trim().slice(0, 120),
             startedAt,
             endedAt,
-            inputTokens,
-            outputTokens,
-            cachedTokens,
-            costUsd,
+            inputTokens: resolvedMetrics.inputTokens,
+            outputTokens: resolvedMetrics.outputTokens,
+            cachedTokens: resolvedMetrics.cachedTokens,
+            costUsd: resolvedMetrics.costUsd,
             failed: Boolean(outcome.error),
+            estimated: resolvedMetrics.estimated,
           });
           if (turnAssistant?.text && isTauri()) {
             const dashboards = extractCrewDashboardsFromText(
               turnAssistant.text,
               `${ownerProfile.name} Dashboard`,
             );
+            const cleanSourcePrompt = submittedText.trim().slice(0, 2_000) || null;
             for (let idx = 0; idx < dashboards.length; idx += 1) {
               const parsed = dashboards[idx]!;
+              const dashboardKey = buildCrewDashboardKey(ownerProfile.id, parsed.title);
               void invoke("teammates_dashboards_save", {
                 dashboard: {
                   dashboardId: `dash-${ownerProfile.id}-${turnAssistant.id}-${idx}`,
+                  dashboardKey,
                   title: parsed.title,
                   html: parsed.html,
                   ownerTeammateId: ownerProfile.id,
+                  sourcePrompt: cleanSourcePrompt,
                   updatedAt: endedAt,
                 },
-              }).catch(() => {});
+              })
+                .then(() => {
+                  if (typeof window !== "undefined") {
+                    window.dispatchEvent(new CustomEvent(CREW_DASHBOARDS_CHANGED_EVENT));
+                  }
+                })
+                .catch(() => {});
             }
           }
           if (liveSess) {
@@ -747,7 +918,12 @@ export function useTeammateWorkspaceBridge(
               (b) => b.tool && (b.startedAt ?? b.sentAt ?? 0) >= startedAt,
             );
             for (const tb of turnTools) {
-              const tStart = tb.startedAt ?? startedAt;
+              const tStart = tb.startedAt ?? tb.sentAt;
+              if (tStart == null) continue;
+              const tEnd =
+                typeof tb.durationMs === "number" && Number.isFinite(tb.durationMs)
+                  ? tStart + Math.round(tb.durationMs)
+                  : endedAt;
               void recordTraceSpan({
                 spanId: `sp-tool-${tb.id}`,
                 rootId,
@@ -756,30 +932,25 @@ export function useTeammateWorkspaceBridge(
                 kind: "tool",
                 label: (tb.tool?.title || tb.tool?.kind || tb.text || "Tool call").slice(0, 120),
                 startedAt: tStart,
-                endedAt,
+                endedAt: tEnd,
                 inputTokens: 0,
                 outputTokens: 0,
                 cachedTokens: 0,
                 costUsd: 0,
                 failed: tb.tool?.status === "error",
+                estimated: false,
               });
             }
           }
           if (outcome.error) {
-            const failed = new Set<string>(
-              liveSess
-                ? [backupModelKey({ harness: liveSess.harness, model: liveSess.model })]
-                : [],
-            );
+            const failed=new Set(attempts);
+            if(liveSess)failed.add(backupModelKey({harness:liveSess.harness,model:options?.watchModel||liveSess.model}));
             const fallback = selectFallbackModel(
               loadBackupModels(ownerProfile.id),
               failed,
               outcome.error,
             );
-            const alreadyRetried = Boolean(
-              (options as { __crewFailoverRetried?: boolean } | undefined)?.__crewFailoverRetried,
-            );
-            if (fallback && liveSess && !alreadyRetried) {
+            if (fallback && liveSess && attempts.length<4 && outcome.status!=="cancelled" && !liveSess.blocks.slice(preBlockCount).some(b=>b.tool)) {
               const noticeAt = Date.now();
               const reason = /429|rate.?limit/i.test(outcome.error)
                 ? "rate-limited"
@@ -806,11 +977,43 @@ export function useTeammateWorkspaceBridge(
               );
               latest.current.sessionsRef.current = nextSessions;
               latest.current.setSessions(nextSessions);
-              void submitTurn(sessionId, submittedText, attachments, {
-                ...options,
-                ...({ __crewFailoverRetried: true } as Record<string, unknown>),
-              });
+              const {watchModel: _override,...retryOptions}=options??{};
+              let settled=false;
+              const finish:NonNullable<typeof origSettled>=result=>{if(!settled){settled=true;origSettled?.(result);}};
+              void Promise.resolve(submitTurn(sessionId, submittedText, attachments, {
+                ...retryOptions,
+                onSettled:finish,
+                crewAttemptedModels:[...failed],
+              })).then(ok=>{if(ok===false)finish(outcome);},()=>finish(outcome));
               return;
+            }
+          }
+          if (isTauri() && !ownerTask && liveSess) {
+            const turnKey = `${sessionId}:${turnAssistant?.id ?? turnUser?.id ?? startedAt}`;
+            if (!recordedDmBlocksRef.current.has(turnKey)) {
+              recordedDmBlocksRef.current.add(turnKey);
+              if (turnAssistant) {
+                recordedDmBlocksRef.current.add(`${sessionId}:${turnAssistant.id}`);
+              }
+              if(turnAssistant && !outcome.error && !options?.hiddenPrompt && sessionId===ownerProfile.sessionId){
+                const prefs=loadProactivitySettings();
+                for(const item of extractFollowUpsFromText(turnAssistant.text,ownerProfile.id,"message:"+turnAssistant.id).filter(i=>prefs.enabledTopics.includes(i.topic)).slice(0,3)){
+                  void upsertFollowUp(item).catch(()=>{});
+                }
+              }
+              void recordTeammateUsage({
+                entryId: `dm-${sessionId}-${turnAssistant?.id ?? turnUser?.id ?? startedAt}`,
+                teammateId: ownerProfile.id,
+                sessionId,
+                harness: liveSess.harness,
+                model: liveSess.model,
+                inputTokens: resolvedMetrics.inputTokens,
+                outputTokens: resolvedMetrics.outputTokens,
+                cacheReadTokens: resolvedMetrics.cachedTokens,
+                costUsd: resolvedMetrics.costUsd,
+                durationMs: Math.max(0, endedAt - startedAt),
+                outcome: outcome.error ? "failed" : "completed",
+              });
             }
           }
           origSettled?.(outcome);
@@ -822,10 +1025,32 @@ export function useTeammateWorkspaceBridge(
     return {
       submit: submitTurn,
       stop: (sessionId) => latest.current.onStop(sessionId),
-      approve: (sessionId, requestId, decision) =>
-        latest.current.onApproval(sessionId, requestId, decision),
-      answerQuestion: (sessionId, requestId, reply) =>
-        latest.current.onQuestionReply(sessionId, requestId, reply),
+      approve: (sessionId, requestId, decision) => {
+        const key = `approval:${sessionId}:${requestId}`;
+        const open = openWaitingSpansRef.current.get(key);
+        if (open) {
+          openWaitingSpansRef.current.delete(key);
+          void recordTraceSpan({
+            ...open,
+            endedAt: Date.now(),
+            failed: decision === "deny",
+          });
+        }
+        latest.current.onApproval(sessionId, requestId, decision);
+      },
+      answerQuestion: (sessionId, requestId, reply) => {
+        const key = `question:${sessionId}:${requestId}`;
+        const open = openWaitingSpansRef.current.get(key);
+        if (open) {
+          openWaitingSpansRef.current.delete(key);
+          void recordTraceSpan({
+            ...open,
+            endedAt: Date.now(),
+            failed: reply.kind === "skipped",
+          });
+        }
+        latest.current.onQuestionReply(sessionId, requestId, reply);
+      },
       ensureSession,
       ensureWorkerSession,
     };
@@ -859,6 +1084,24 @@ export function useTeammateWorkspaceBridge(
       latest.current.sessionsRef.current.find((s) => s.id === sessionId) ??
       latest.current.sessions?.find((s) => s.id === sessionId);
 
+    const checkBudgetForTeammate = async (
+      teammateId: string,
+    ): Promise<{ blocked: boolean; reason?: string }> => {
+      const rows = await loadTeammateUsageSummaries(teammateId);
+      const row = rows[0];
+      if (!row || !row.autoPause || !row.dailyLimitUsd) {
+        return { blocked: false };
+      }
+      const status = evaluateBudgetStatus(row.spentTodayUsd, row.dailyLimitUsd);
+      if (status.status === "exceeded") {
+        return {
+          blocked: true,
+          reason: `Daily spend cap reached (${formatUsd(row.spentTodayUsd)} / ${formatUsd(row.dailyLimitUsd)}). Resume manually or raise the cap in Edit.`,
+        };
+      }
+      return { blocked: false };
+    };
+
     const runner = createCrewSweepRunner({
       getState: () => getTeammatesState(),
       getSession: findSession,
@@ -879,21 +1122,7 @@ export function useTeammateWorkspaceBridge(
       },
       submit: (sessionId, prompt, options) =>
         bridge.submit(sessionId, prompt, undefined, options),
-      checkBudget: async (teammateId) => {
-        const rows = await loadTeammateUsageSummaries(teammateId);
-        const row = rows[0];
-        if (!row || !row.autoPause || !row.dailyLimitUsd) {
-          return { blocked: false };
-        }
-        const status = evaluateBudgetStatus(row.spentTodayUsd, row.dailyLimitUsd);
-        if (status.status === "exceeded") {
-          return {
-            blocked: true,
-            reason: `Daily spend cap reached (${formatUsd(row.spentTodayUsd)} / ${formatUsd(row.dailyLimitUsd)}). Resume manually or raise the cap in Edit.`,
-          };
-        }
-        return { blocked: false };
-      },
+      checkBudget: checkBudgetForTeammate,
       recordUsage: (entry) => recordTeammateUsage(entry),
       appendAssistantMessage: async (sessionId, text, blockId) => {
         let session = findSession(sessionId);
@@ -922,11 +1151,31 @@ export function useTeammateWorkspaceBridge(
     });
 
     let lastAutoCleanAt = 0;
+    let lastDashboardSweepAt = 0;
     let didAutoPruneLibrary = false;
+    const dashboardRefreshInFlight = new Set<string>();
+    const onManualDashboardRefresh = (ev: Event) => {
+      const dash = (ev as CustomEvent<CrewDashboardItem>).detail;
+      if (!dash || disposed) return;
+      const snapshot = getTeammatesState();
+      const liveSessions = latest.current.sessions ?? latest.current.sessionsRef.current;
+      void runDashboardRefreshSweep({
+        dashboards: [{ ...dash, refreshIntervalMin: 1, updatedAt: 0 }],
+        profiles: snapshot.profiles,
+        sessions: liveSessions,
+        nowMs: Date.now(),
+        inFlightKeys: dashboardRefreshInFlight,
+        checkBudget: checkBudgetForTeammate,
+        ensureSession: (profile) => bridge.ensureSession(profile),
+        submit: (sessionId, prompt, options) =>
+          bridge.submit(sessionId, prompt, undefined, options),
+      }).catch(() => undefined);
+    };
     const runKickBody = () => {
       if (disposed) return;
       if (!didAutoPruneLibrary) {
         didAutoPruneLibrary = true;
+        void maintainManagedProviders().catch(()=>{});
         let retentionDays = 30;
         try {
           const saved = Number(localStorage.getItem("vibegrid:crew-library-retention-days"));
@@ -942,6 +1191,32 @@ export function useTeammateWorkspaceBridge(
         profiles: snapshot.profiles,
       }).catch(() => undefined);
       const nowMs = Date.now();
+      if (nowMs - lastDashboardSweepAt >= 30_000) {
+        lastDashboardSweepAt = nowMs;
+        void invoke<CrewDashboardItem[]>("teammates_dashboards_list")
+          .then((rows) => {
+            if (disposed || !Array.isArray(rows) || rows.length === 0) return;
+            const liveSessions =
+              latest.current.sessions ?? latest.current.sessionsRef.current;
+            return runDashboardRefreshSweep({
+              dashboards: rows,
+              profiles: getTeammatesState().profiles,
+              sessions: liveSessions,
+              nowMs: Date.now(),
+              inFlightKeys: dashboardRefreshInFlight,
+              checkBudget: checkBudgetForTeammate,
+              ensureSession: (profile) => bridge.ensureSession(profile),
+              submit: (sessionId, prompt, options) =>
+                bridge.submit(sessionId, prompt, undefined, options),
+            });
+          })
+          .catch(() => undefined);
+      }
+      if(loadNotificationsEnabled())void checkFollowUps(nowMs,(item,primary)=>{
+        const profile=snapshot.profiles.find(p=>p.id===primary)??snapshot.profiles.find(p=>p.kind==="main");
+        if(!profile||profile.status==="paused")return;
+        void announceTeammateNotification({profile,title:profile.name+" · Follow-up",body:item.title,category:"agentFinished",windowFocused:isWindowFocused(),target:{teammateId:profile.id},token:"teammate-open:"+profile.id});
+      }).catch(()=>{});
       if (nowMs - lastAutoCleanAt >= 10 * 60_000) {
         lastAutoCleanAt = nowMs;
         const stale = selectAutoCleanableTasks(snapshot.tasks, nowMs).slice(0, 2);
@@ -959,6 +1234,7 @@ export function useTeammateWorkspaceBridge(
     const interval = setInterval(kick, CREW_WORKER_SWEEP_INTERVAL_MS);
     if (typeof window !== "undefined") {
       window.addEventListener(TEAMMATE_SWEEP_NOW_EVENT, kick);
+      window.addEventListener(CREW_DASHBOARD_REFRESH_EVENT, onManualDashboardRefresh);
       window.addEventListener("beforeunload", leader.release);
     }
     void listen("teammates:sweep", () => kick())
@@ -985,6 +1261,7 @@ export function useTeammateWorkspaceBridge(
       clearInterval(interval);
       if (typeof window !== "undefined") {
         window.removeEventListener(TEAMMATE_SWEEP_NOW_EVENT, kick);
+        window.removeEventListener(CREW_DASHBOARD_REFRESH_EVENT, onManualDashboardRefresh);
         window.removeEventListener("beforeunload", leader.release);
       }
       unlistenSweep?.();
@@ -993,8 +1270,9 @@ export function useTeammateWorkspaceBridge(
     };
   }, [bridge]);
 
-  const dmTurnStartRef = useRef<Map<string, number>>(new Map());
-  const recordedDmBlocksRef = useRef<Set<string>>(new Set());
+  const dmTurnStartRef = useRef<
+    Map<string, { readonly startedAt: number; readonly preContextUsed: number }>
+  >(new Map());
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -1009,38 +1287,259 @@ export function useTeammateWorkspaceBridge(
         session.blocks.some((b) => b.tool?.status === "running");
       const started = dmTurnStartRef.current.get(session.id);
       if (busy) {
-        if (started === undefined) dmTurnStartRef.current.set(session.id, now);
+        if (started === undefined) {
+          const preUsed =
+            session.context?.used ?? lastContextUsedRef.current.get(session.id) ?? 0;
+          dmTurnStartRef.current.set(session.id, {
+            startedAt: now,
+            preContextUsed: preUsed,
+          });
+        }
         continue;
       }
-      if (started === undefined) continue;
+      if (started === undefined) {
+        if (typeof session.context?.used === "number") {
+          lastContextUsedRef.current.set(session.id, session.context.used);
+        }
+        continue;
+      }
       dmTurnStartRef.current.delete(session.id);
       const lastAssistant = [...session.blocks]
         .reverse()
         .find((b) => b.role === "assistant" && !b.tool && !b.internal && b.text.trim().length > 0);
+      if (typeof session.context?.used === "number") {
+        lastContextUsedRef.current.set(session.id, session.context.used);
+      }
       if (!lastAssistant) continue;
       const dedupeKey = `${session.id}:${lastAssistant.id}`;
       if (recordedDmBlocksRef.current.has(dedupeKey)) continue;
       recordedDmBlocksRef.current.add(dedupeKey);
       const lastUser = [...session.blocks]
         .reverse()
-        .find((b) => b.role === "user" && !b.internal);
-      const inputTokens =
-        session.context?.used ??
-        Math.max(120, Math.round((lastUser?.text.length ?? 200) / 4));
-      const outputTokens = Math.max(40, Math.round(lastAssistant.text.length / 4));
+        .find((b) => b.role === "user" && !b.internal && !b.draft);
+      const resolved = resolveTurnTraceMetrics({
+        turnMetrics: lastUser?.turnMetrics ?? lastAssistant.turnMetrics,
+        model: session.model,
+        contextUsed: session.context?.used,
+        preContextUsed: started.preContextUsed,
+        contextCacheReadTokens: session.context?.cache?.cacheReadTokens,
+        promptText: lastUser?.text,
+        assistantText: lastAssistant.text,
+      });
       void recordTeammateUsage({
         entryId: `dm-${session.id}-${lastAssistant.id}`,
         teammateId: profile.id,
         sessionId: session.id,
         harness: session.harness,
         model: session.model,
-        inputTokens,
-        outputTokens,
-        durationMs: Math.max(0, now - started),
+        inputTokens: resolved.inputTokens,
+        outputTokens: resolved.outputTokens,
+        cacheReadTokens: resolved.cachedTokens,
+        costUsd: resolved.costUsd,
+        durationMs: Math.max(0, now - started.startedAt),
         outcome: session.turnState === "failed" ? "failed" : "completed",
       });
     }
   }, [input.sessions, teammatesState.profiles]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const live = input.sessions ?? input.sessionsRef.current;
+    const now = Date.now();
+    const profileBySession = new Map(teammatesState.profiles.map((p) => [p.sessionId, p]));
+    const taskByWorkerSession = new Map<string, TeammateTask>();
+    for (const t of teammatesState.tasks) {
+      if (t.workerSessionId) taskByWorkerSession.set(t.workerSessionId, t);
+    }
+    const profileNameById = new Map(teammatesState.profiles.map((p) => [p.id, p.name]));
+
+    const activeWaitKeys = new Set<string>();
+    const openMap = openWaitingSpansRef.current;
+
+    for (const session of live) {
+      const workerTask = taskByWorkerSession.get(session.id);
+      const owner =
+        profileBySession.get(session.id) ??
+        (workerTask
+          ? teammatesState.profiles.find((p) => p.id === workerTask.teammateId)
+          : undefined);
+      if (!owner) continue;
+      const rootId = workerTask?.taskId ?? session.id;
+      const parentSpanId = workerTask ? `root-${workerTask.taskId}` : null;
+
+      for (const block of session.blocks) {
+        if (!block.approval) continue;
+        const key = `approval:${session.id}:${block.approval.requestId}`;
+        if (!block.approval.decided) {
+          activeWaitKeys.add(key);
+          if (!openMap.has(key)) {
+            const startedAt = block.startedAt ?? block.sentAt ?? now;
+            const span: TraceSpan = {
+              spanId: `sp-wait-approval-${session.id}-${block.approval.requestId}`,
+              rootId,
+              parentSpanId,
+              teammateId: owner.id,
+              kind: "waiting",
+              label: `Approval: ${(block.text || `#${block.approval.requestId}`).trim().slice(0, 100)}`,
+              startedAt,
+              endedAt: null,
+              inputTokens: 0,
+              outputTokens: 0,
+              cachedTokens: 0,
+              costUsd: 0,
+              failed: false,
+              estimated: false,
+            };
+            openMap.set(key, span);
+            void recordTraceSpan(span);
+          }
+        } else {
+          const open = openMap.get(key);
+          if (open) {
+            openMap.delete(key);
+            void recordTraceSpan({
+              ...open,
+              endedAt: now,
+              failed:
+                block.approval.decided === "deny" ||
+                block.approval.decided === "cancelled",
+            });
+          }
+        }
+      }
+
+      if (session.pendingQuestion) {
+        const q = session.pendingQuestion;
+        const key = `question:${session.id}:${q.requestId}`;
+        activeWaitKeys.add(key);
+        if (!openMap.has(key)) {
+          const title =
+            q.title ||
+            q.questions[0]?.header ||
+            q.questions[0]?.prompt ||
+            `#${q.requestId}`;
+          const span: TraceSpan = {
+            spanId: `sp-wait-question-${session.id}-${q.requestId}`,
+            rootId,
+            parentSpanId,
+            teammateId: owner.id,
+            kind: "waiting",
+            label: `Question: ${title.slice(0, 100)}`,
+            startedAt: now,
+            endedAt: null,
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedTokens: 0,
+            costUsd: 0,
+            failed: false,
+            estimated: false,
+          };
+          openMap.set(key, span);
+          void recordTraceSpan(span);
+        }
+      }
+    }
+
+    for (const card of teammatesState.cards) {
+      if (card.kind === "created") continue;
+      const key = `choice:${card.cardId}`;
+      const ownerId =
+        card.teammateId ?? profileBySession.get(card.sessionId)?.id ?? "";
+      if (!ownerId) continue;
+      const linkedTask = taskByWorkerSession.get(card.sessionId);
+      const rootId = linkedTask?.taskId ?? card.sessionId;
+      const parentSpanId = linkedTask ? `root-${linkedTask.taskId}` : null;
+      if (!card.resolvedAt) {
+        activeWaitKeys.add(key);
+        if (!openMap.has(key)) {
+          const span: TraceSpan = {
+            spanId: `sp-wait-choice-${card.cardId}`,
+            rootId,
+            parentSpanId,
+            teammateId: ownerId,
+            kind: "waiting",
+            label: `Choice: ${(card.label || card.kind).slice(0, 100)}`,
+            startedAt: card.createdAt,
+            endedAt: null,
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedTokens: 0,
+            costUsd: 0,
+            failed: false,
+            estimated: false,
+          };
+          openMap.set(key, span);
+          void recordTraceSpan(span);
+        }
+      } else {
+        const open = openMap.get(key);
+        if (open) {
+          openMap.delete(key);
+          void recordTraceSpan({
+            ...open,
+            endedAt: card.resolvedAt,
+            failed: card.optionId === "dismiss" || card.optionId === "not-now",
+          });
+        }
+      }
+    }
+
+    for (const [key, span] of [...openMap.entries()]) {
+      if (activeWaitKeys.has(key)) continue;
+      openMap.delete(key);
+      void recordTraceSpan({
+        ...span,
+        endedAt: now,
+      });
+    }
+
+    const terminalStates = new Set(["completed", "failed", "cancelled"]);
+    for (const del of teammatesState.delegations) {
+      const isTerminal = terminalStates.has(del.state) || del.settledAt !== undefined;
+      const endedAt = isTerminal ? (del.settledAt ?? del.updatedAt) : null;
+      const rootId = del.taskIds[0] ?? del.rootId;
+      const sig = `${rootId}:${del.state}:${endedAt ?? "open"}`;
+      if (recordedHandoffSigRef.current.get(del.delegationId) === sig) continue;
+      recordedHandoffSigRef.current.set(del.delegationId, sig);
+      const parentDel =
+        del.depth > 0
+          ? teammatesState.delegations.find(
+              (c) =>
+                c.rootId === del.rootId &&
+                c.depth === del.depth - 1 &&
+                c.toTeammateId === del.fromTeammateId,
+            )
+          : undefined;
+      const fromName = profileNameById.get(del.fromTeammateId) ?? del.fromTeammateId;
+      const toName = profileNameById.get(del.toTeammateId) ?? del.toTeammateId;
+      void recordTraceSpan({
+        spanId: `sp-handoff-${del.delegationId}`,
+        rootId,
+        parentSpanId: parentDel
+          ? `sp-handoff-${parentDel.delegationId}`
+          : del.taskIds[0]
+            ? `root-${del.taskIds[0]}`
+            : null,
+        teammateId: del.toTeammateId,
+        kind: "handoff",
+        label: `Handoff ${fromName} → ${toName}: ${del.brief}`.slice(0, 140),
+        startedAt: del.createdAt,
+        endedAt,
+        inputTokens: 0,
+        outputTokens: 0,
+        cachedTokens: 0,
+        costUsd: 0,
+        failed: del.state === "failed" || del.state === "cancelled",
+        estimated: false,
+      });
+    }
+  }, [
+    input.sessions,
+    teammatesState.profiles,
+    teammatesState.tasks,
+    teammatesState.delegations,
+    teammatesState.cards,
+  ]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -1089,7 +1588,30 @@ export function useTeammateWorkspaceBridge(
       const patch = deriveWorkerTaskPatch(task, workerSession);
       if (!patch) continue;
       busyUpserts.add(task.taskId);
+      const nextState = patch.task.state;
+      const stateChanged = nextState !== task.state;
       void upsertTeammateTask(patch.task)
+        .then(() => {
+          if (!stateChanged) return;
+          if (nextState === "completed") {
+            void notifyCrewBridgeEvent({
+              eventKind: "task_completed",
+              teammateId: task.teammateId,
+              title: patch.task.title,
+              body: patch.task.resultSummary?.trim() || "Task completed.",
+            });
+          } else if (nextState === "failed") {
+            void notifyCrewBridgeEvent({
+              eventKind: "task_failed",
+              teammateId: task.teammateId,
+              title: patch.task.title,
+              body:
+                patch.task.resultSummary?.trim() ||
+                patch.task.progress?.attention?.trim() ||
+                "Task failed.",
+            });
+          }
+        })
         .catch(() => undefined)
         .finally(() => {
           busyUpserts.delete(task.taskId);
@@ -1176,6 +1698,23 @@ export function useTeammateWorkspaceBridge(
       })
       .catch(() => undefined);
     const onKeyDown = (event: KeyboardEvent) => {
+      if(event.defaultPrevented || event.isComposing || event.repeat)return;
+      if(!latest.current.teammatesOpen && !document.querySelector('[aria-modal="true"]')){
+        const action=matchCrewShortcut(event);
+        const view=action==="crew.openHq"?"__hq__":action==="crew.openWarRoom"?"__warroom__":action==="crew.openPlaybooks"?crewPlaybooksView:null;
+        if(view){event.preventDefault();latest.current.openTeammatesView(view,null);return;}
+        if(action){
+          const mates=getTeammatesState().profiles;
+          const index=mates.findIndex(p=>p.id===loadOpenTeammateId());
+          const mate=action==="crew.nextAttention"?findNextAttentionTeammate(crewRailEntries(getTeammatesState(),latest.current.sessionsRef.current))?.profile:action==="crew.toggleInfo"?mates[index]??mates[0]:mates[((index<0 && action==="crew.prevTeammate"?0:index)+(action==="crew.prevTeammate"?-1:1)+mates.length)%mates.length];
+          if(mate){
+            event.preventDefault();
+            if(action==="crew.toggleInfo")sessionStorage.setItem("crew:showInfo",mate.id);
+            latest.current.openTeammatesView(mate.id,null);
+            return;
+          }
+        }
+      }
       if (!isCrewToggleShortcut(event)) return;
       event.preventDefault();
       toggleCrew();
@@ -1225,51 +1764,15 @@ export function useTeammateWorkspaceBridge(
     if (isTauri()) {
       for (const item of plan.notifications) {
         void announceTeammateNotification(item);
-      }
-      let islandPayload: {
-        mode: string;
-        teammateId?: string | null;
-        teammateName?: string | null;
-        summary?: string | null;
-        pendingCount: number;
-        requestId?: number | null;
-        sessionId?: string | null;
-      } = { mode: "idle", pendingCount: 0 };
-
-      for (const profile of teammatesState.profiles) {
-        const s = liveSessions.find((item) => item.id === profile.sessionId);
-        const pending = s?.blocks.find((b) => b.approval && !b.approval.decided);
-        if (pending?.approval && s) {
-          islandPayload = {
-            mode: "approval",
-            teammateId: profile.id,
-            teammateName: profile.name,
-            summary: pending.text?.slice(0, 120) || "Action requires approval",
-            pendingCount: 1,
-            requestId: pending.approval.requestId,
-            sessionId: s.id,
-          };
-          break;
+        if (item.category === "agentInput") {
+          void notifyCrewBridgeEvent({
+            eventKind: "needs_approval",
+            teammateId: item.profile.id,
+            title: item.title,
+            body: item.body,
+          });
         }
       }
-      if (islandPayload.mode === "idle") {
-        const activeTask = teammatesState.tasks.find((t) =>
-          ["working", "starting", "waiting"].includes(t.state),
-        );
-        if (activeTask) {
-          const owner = teammatesState.profiles.find((p) => p.id === activeTask.teammateId);
-          islandPayload = {
-            mode: "working",
-            teammateId: activeTask.teammateId,
-            teammateName: owner?.name ?? "Crew",
-            summary: activeTask.title,
-            pendingCount: teammatesState.tasks.filter((t) =>
-              ["working", "starting", "waiting"].includes(t.state),
-            ).length,
-          };
-        }
-      }
-      void invoke("dynamic_island_push_state", { payload: islandPayload }).catch(() => {});
     }
   }, [
     input.sessions,
@@ -1300,13 +1803,10 @@ export function useTeammateWorkspaceBridge(
     void invoke("crew_get_reliability_state").catch(() => {});
     void invoke("crew_local_api_status").catch(() => {});
     try {
-      if (localStorage.getItem("vibegrid:crew-island-enabled") === "1") {
-        void invoke("dynamic_island_set_enabled", { enabled: true }).catch(() => {});
-      }
       if (localStorage.getItem("vibegrid:crew-dock-enabled") === "1") {
         const edge = localStorage.getItem("vibegrid:crew-dock-edge") === "left" ? "left" : "right";
         void invoke("agent_dock_set_config", {
-          config: { enabled: true, edge, autoHide: true },
+          config: { enabled: true, edge, autoHide: localStorage.getItem("crew:dockAutoHide")!=="0" },
         }).catch(() => {});
       }
     } catch {
@@ -1332,41 +1832,21 @@ export function useTeammateWorkspaceBridge(
       })
       .catch(() => {});
 
-    void listen<{
-      kind?: string;
-      type?: string;
-      decision?: "allow" | "deny";
-      sessionId?: string;
-      requestId?: number;
-      teammateId?: string;
-      text?: string;
-    }>("crew_dynamic_island_action", (ev) => {
-      if (disposed || !ev.payload) return;
-      const act = ev.payload;
-      const actionKind = act.kind ?? act.type;
-      if (
-        actionKind === "approve" &&
-        (act.decision === "allow" || act.decision === "deny") &&
-        act.sessionId &&
-        typeof act.requestId === "number"
-      ) {
-        latest.current.onApproval(act.sessionId, act.requestId, act.decision);
-      } else if (
-        (actionKind === "allow" || actionKind === "deny") &&
-        act.sessionId &&
-        typeof act.requestId === "number"
-      ) {
-        latest.current.onApproval(act.sessionId, act.requestId, actionKind);
-      } else if (actionKind === "open" && act.teammateId) {
-        latest.current.openTeammatesView(act.teammateId, null);
-      } else if (actionKind === "reply" && act.teammateId && act.text?.trim()) {
-        const prof = getTeammatesState().profiles.find((p) => p.id === act.teammateId);
-        if (prof) {
-          void bridge.ensureSession(prof).then((s) => {
-            void bridge.submit(s.id, act.text!.trim());
-          });
-        }
+    void listen<string>("island-selection", (ev) => {
+      if (!disposed) selectIslandRow(ev.payload || undefined);
+    }).then((fn) => disposed ? fn() : unsubs.push(fn)).catch(() => {});
+
+    void listen<IslandAction>("crew_dynamic_island_action", (ev) => {
+      if (disposed || !ev.payload?.row) return;
+      const action = ev.payload;
+      if (action.kind === "send" || action.kind === "stop") {
+        void controlChat(action, latest.current.sessionsRef.current, bridge)
+          .catch(() => false)
+          .then(ok => emitTo("crew-dynamic-island", "island-result", {token: action.token, ok}))
+          .catch(() => {});
+        return;
       }
+      routeIslandAction(action, latest.current.sessionsRef.current, latest.current);
     })
       .then((fn) => {
         if (disposed) fn();
@@ -1385,6 +1865,26 @@ export function useTeammateWorkspaceBridge(
         });
       },
     )
+      .then((fn) => {
+        if (disposed) fn();
+        else unsubs.push(fn);
+      })
+      .catch(() => {});
+
+    void listen<{
+      bridgeId?: string;
+      platform?: string;
+      chatId?: string;
+      teammateId?: string;
+      text?: string;
+    }>("crew_bridge_inbound_message", (ev) => {
+      if (disposed || !ev.payload?.teammateId || !ev.payload.text?.trim()) return;
+      const prof = getTeammatesState().profiles.find((p) => p.id === ev.payload.teammateId);
+      if (!prof) return;
+      void bridge.ensureSession(prof).then((s) => {
+        void bridge.submit(s.id, ev.payload.text!.trim());
+      });
+    })
       .then((fn) => {
         if (disposed) fn();
         else unsubs.push(fn);
@@ -1414,7 +1914,13 @@ export function useTeammateWorkspaceBridge(
     void listen<{ type?: string; kind?: string; id?: string; text?: string }>(
       "crew_agent_dock_action",
       (ev) => {
-        if (disposed || !ev.payload || !ev.payload.id || !ev.payload.text?.trim()) return;
+        if (disposed || !ev.payload?.id) return;
+        if(ev.payload.type==="openTask"){
+          const task=getTeammatesState().tasks.find(t=>t.taskId===ev.payload.id);
+          if(task)latest.current.openTeammatesView(task.teammateId,task.taskId);
+          return;
+        }
+        if(!ev.payload.text?.trim())return;
         const { kind, id, text } = ev.payload;
         if (kind === "teammate") {
           const prof = getTeammatesState().profiles.find((p) => p.id === id);
@@ -1424,6 +1930,7 @@ export function useTeammateWorkspaceBridge(
             });
           }
         }
+        if(kind==="channel")enqueueDockMessage(id,text.trim());
         latest.current.openTeammatesView(kind === "channel" ? `channel:${id}` : id, null);
       },
     )

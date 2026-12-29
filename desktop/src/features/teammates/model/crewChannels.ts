@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { TeammateProfile, TeammateTask } from "./types";
+import { translateCrew, type CrewLocale, type CrewMessageKey } from "./crewI18n";
+import type { QueueReasonCode, TeammateProfile, TeammateTask } from "./types";
 
 export type CrewChannelRecord = {
   readonly channelId: string;
@@ -13,14 +14,44 @@ export type CrewChannelRecord = {
   readonly updatedAt: number;
 };
 
+export type BrowserLockHolderInfo = {
+  readonly paneId: string;
+  readonly sessionId: string;
+  readonly teammateId: string;
+  readonly profileSlug?: string | null;
+};
+
+export type WorktreeLockHolderInfo = {
+  readonly path: string;
+  readonly removing: boolean;
+  readonly teammateId?: string | null;
+};
+
+export type ResourceLockSnapshot = {
+  readonly browserHolders?: readonly BrowserLockHolderInfo[];
+  readonly worktreeHolders?: readonly WorktreeLockHolderInfo[];
+};
+
 export type ChannelWaitItem = {
   readonly teammateId: string;
   readonly teammateName: string;
-  readonly reason: "browser-lock" | "worktree-lock" | "concurrency-cap" | "rate-limit" | "teammate-busy";
+  readonly reason: QueueReasonCode;
+  readonly holderTeammateId?: string | undefined;
+  readonly holderTeammateName?: string | undefined;
+  readonly slotsInUse?: number | undefined;
+  readonly maxSlots?: number | undefined;
+  readonly taskTitle?: string | undefined;
   readonly detail: string;
 };
 
+export type DeriveChannelWaitOptions = {
+  readonly maxParallelTasks?: number | undefined;
+  readonly locks?: ResourceLockSnapshot | undefined;
+  readonly locale?: CrewLocale | undefined;
+};
+
 const STORAGE_KEY = "vibegrid:crew-channels";
+const ACTIVE_SLOT_STATES = new Set(["starting", "working", "waiting"]);
 
 export const DEFAULT_CREW_CHANNEL: CrewChannelRecord = {
   channelId: "crew",
@@ -115,55 +146,202 @@ export async function archiveCrewChannel(channelId: string, archived: boolean): 
   writeLocalChannels(next);
 }
 
+export async function loadResourceLockHolders(): Promise<ResourceLockSnapshot> {
+  if (!isTauri()) return { browserHolders: [], worktreeHolders: [] };
+  try {
+    const res = await invoke<ResourceLockSnapshot>("teammates_resource_lock_holders");
+    if (res && typeof res === "object") {
+      return {
+        browserHolders: Array.isArray(res.browserHolders) ? res.browserHolders : [],
+        worktreeHolders: Array.isArray(res.worktreeHolders) ? res.worktreeHolders : [],
+      };
+    }
+  } catch {
+  }
+  return { browserHolders: [], worktreeHolders: [] };
+}
+
+export function inferQueueReasonCode(
+  queueReason?: string | null,
+  attention?: string | null,
+  taskState?: TeammateTask["state"],
+): QueueReasonCode | undefined {
+  const raw = (queueReason ?? attention ?? "").toLowerCase();
+  if (raw.includes("browser")) return "browser-lock";
+  if (
+    raw.includes("worktree") ||
+    raw.includes("working copy") ||
+    raw.includes("branch") ||
+    raw.includes("folder") ||
+    raw.includes("link-project")
+  ) {
+    return "worktree-lock";
+  }
+  if (
+    raw.includes("rate") ||
+    raw.includes("limit") ||
+    raw.includes("cap") ||
+    raw.includes("quota") ||
+    raw.includes("resume-teammate")
+  ) {
+    return "rate-limit";
+  }
+  if (raw.includes("busy")) return "teammate-busy";
+  if (raw.includes("waiting-slot") || taskState === "queued") return "concurrency-cap";
+  return undefined;
+}
+
+export function waitReasonLabelKey(reason: QueueReasonCode): CrewMessageKey {
+  switch (reason) {
+    case "browser-lock":
+      return "crew.wait.reason.browserLock";
+    case "worktree-lock":
+      return "crew.wait.reason.worktreeLock";
+    case "concurrency-cap":
+      return "crew.wait.reason.concurrencyCap";
+    case "rate-limit":
+      return "crew.wait.reason.rateLimit";
+    case "teammate-busy":
+      return "crew.wait.reason.teammateBusy";
+  }
+}
+
+function normalizePathForMatch(p: string | undefined): string {
+  return (p ?? "").trim().replace(/\/+$/u, "");
+}
+
+function pathsOverlap(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+}
+
+function resolveHolderTeammateId(
+  task: TeammateTask,
+  reason: QueueReasonCode,
+  allTasks: readonly TeammateTask[],
+  locks: ResourceLockSnapshot | undefined,
+): string | undefined {
+  if (reason === "concurrency-cap") return undefined;
+  if (task.holderTeammateId?.trim()) return task.holderTeammateId.trim();
+
+  if (reason === "browser-lock") {
+    const holders = locks?.browserHolders ?? [];
+    const peer = holders.find((h) => h.teammateId && h.teammateId !== task.teammateId);
+    if (peer) return peer.teammateId;
+    return holders[0]?.teammateId;
+  }
+
+  if (reason === "worktree-lock") {
+    const taskPath = normalizePathForMatch(task.worktreeCwd || task.targetProjectCwd);
+    const wtHolders = locks?.worktreeHolders ?? [];
+    const matchedLock = wtHolders.find((h) => {
+      if (!h.teammateId) return false;
+      return !taskPath || pathsOverlap(normalizePathForMatch(h.path), taskPath);
+    });
+    if (matchedLock?.teammateId) return matchedLock.teammateId;
+    if (taskPath) {
+      const peerTask = allTasks.find(
+        (other) =>
+          other.taskId !== task.taskId &&
+          other.teammateId !== task.teammateId &&
+          ACTIVE_SLOT_STATES.has(other.state) &&
+          pathsOverlap(
+            normalizePathForMatch(other.worktreeCwd || other.targetProjectCwd),
+            taskPath,
+          ),
+      );
+      if (peerTask) return peerTask.teammateId;
+    }
+    return undefined;
+  }
+
+  if (reason === "teammate-busy") {
+    return task.teammateId;
+  }
+
+  return undefined;
+}
+
 export function deriveChannelWaitItems(
   tasks: readonly TeammateTask[],
   profiles: readonly TeammateProfile[],
+  options?: DeriveChannelWaitOptions,
 ): ChannelWaitItem[] {
+  const locale = options?.locale;
+  const t = (key: CrewMessageKey, vars?: Record<string, string | number>) =>
+    translateCrew(key, vars, locale);
   const nameById = new Map(profiles.map((p) => [p.id, p.name]));
+  const slotsInUse = tasks.filter((item) => ACTIVE_SLOT_STATES.has(item.state)).length;
+  const maxSlots =
+    typeof options?.maxParallelTasks === "number" &&
+    Number.isFinite(options.maxParallelTasks) &&
+    options.maxParallelTasks > 0
+      ? Math.round(options.maxParallelTasks)
+      : 8;
+
   const out: ChannelWaitItem[] = [];
   for (const task of tasks) {
     if (task.state !== "queued" && task.state !== "waiting") continue;
-    const reasonRaw = (task.queueReason ?? task.progress?.attention ?? "").toLowerCase();
-    const teammateName = nameById.get(task.teammateId) ?? "Teammate";
-    if (reasonRaw.includes("browser")) {
+    const reason =
+      task.queueReasonCode ??
+      inferQueueReasonCode(task.queueReason, task.progress?.attention, task.state);
+    if (!reason) continue;
+
+    const teammateName = nameById.get(task.teammateId) ?? t("crew.common.teammate");
+    const holderTeammateId = resolveHolderTeammateId(task, reason, tasks, options?.locks);
+    const holderTeammateName = holderTeammateId
+      ? (nameById.get(holderTeammateId) ?? holderTeammateId)
+      : undefined;
+
+    if (reason === "concurrency-cap") {
       out.push({
         teammateId: task.teammateId,
         teammateName,
-        reason: "browser-lock",
-        detail: `${teammateName} is waiting for browser access (${task.title})`,
+        reason,
+        slotsInUse,
+        maxSlots,
+        taskTitle: task.title,
+        detail: t("crew.wait.concurrencySlots", {
+          waiter: teammateName,
+          used: slotsInUse,
+          max: maxSlots,
+        }),
       });
-    } else if (
-      reasonRaw.includes("worktree") ||
-      reasonRaw.includes("branch") ||
-      reasonRaw.includes("folder") ||
-      reasonRaw.includes("link-project")
-    ) {
-      out.push({
-        teammateId: task.teammateId,
-        teammateName,
-        reason: "worktree-lock",
-        detail: `${teammateName} needs a linked project/worktree (${task.title})`,
-      });
-    } else if (
-      reasonRaw.includes("rate") ||
-      reasonRaw.includes("limit") ||
-      reasonRaw.includes("cap") ||
-      reasonRaw.includes("resume-teammate")
-    ) {
-      out.push({
-        teammateId: task.teammateId,
-        teammateName,
-        reason: "rate-limit",
-        detail: `${teammateName} is paused or at a quota limit (${task.title})`,
-      });
-    } else if (reasonRaw.includes("waiting-slot") || task.state === "queued") {
-      out.push({
-        teammateId: task.teammateId,
-        teammateName,
-        reason: "concurrency-cap",
-        detail: `${teammateName} is waiting for an open parallel slot (${task.title})`,
-      });
+      continue;
     }
+
+    if (holderTeammateId && holderTeammateName) {
+      out.push({
+        teammateId: task.teammateId,
+        teammateName,
+        reason,
+        holderTeammateId,
+        holderTeammateName,
+        taskTitle: task.title,
+        detail: t("crew.wait.waitingForHolder", {
+          holder: holderTeammateName,
+          reason: t(waitReasonLabelKey(reason)),
+        }),
+      });
+      continue;
+    }
+
+    const fallbackKey: CrewMessageKey =
+      reason === "browser-lock"
+        ? "crew.wait.browserNoHolder"
+        : reason === "worktree-lock"
+          ? "crew.wait.worktreeNoHolder"
+          : reason === "rate-limit"
+            ? "crew.wait.rateLimit"
+            : "crew.wait.teammateBusyNoHolder";
+
+    out.push({
+      teammateId: task.teammateId,
+      teammateName,
+      reason,
+      taskTitle: task.title,
+      detail: t(fallbackKey, { waiter: teammateName, task: task.title }),
+    });
   }
   return out;
 }

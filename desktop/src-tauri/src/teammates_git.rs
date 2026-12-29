@@ -1818,6 +1818,8 @@ mod tests {
             worktree_cwd: None,
             state: "completed".into(),
             queue_reason: None,
+            queue_reason_code: None,
+            holder_teammate_id: None,
             progress: None,
             result_summary: None,
             stopped_by_user: false,

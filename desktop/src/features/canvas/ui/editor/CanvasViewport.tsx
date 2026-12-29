@@ -1,11 +1,18 @@
 import {
   useEffect,
+  useLayoutEffect,
+  useState,
   useRef,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
-import { Monitor, SmartPhone, Sparkles, Square } from "../../../../shared/ui/icons";
+import {
+  Monitor,
+  SmartPhone,
+  Sparkles,
+  Square,
+} from "../../../../shared/ui/icons";
 import type { CanvasSelection } from "../../model/canvasSelection";
 import type { CanvasCamera } from "../../model/canvasCamera";
 import {
@@ -18,8 +25,15 @@ import type { CanvasTool } from "../../model/canvasShortcuts";
 import { CanvasAgentOutlines } from "./CanvasAgentActivity";
 import type { CanvasRenderer } from "./canvasRenderer";
 import { CanvasFrameView } from "./CanvasFrameView";
-import { CanvasOverlay, type OverlayLayerRect, type OverlaySpacingHandle } from "./CanvasOverlay";
-import { CANVAS_FRAME_PRESETS, type CanvasFramePreset } from "./canvasFramePresets";
+import {
+  CanvasOverlay,
+  type OverlayLayerRect,
+  type OverlaySpacingHandle,
+} from "./CanvasOverlay";
+import {
+  CANVAS_FRAME_PRESETS,
+  type CanvasFramePreset,
+} from "./canvasFramePresets";
 import type { CanvasTextEditState } from "./canvasTextEdit";
 import type { CanvasGestureHandlers } from "./useCanvasGestures";
 
@@ -42,6 +56,7 @@ interface CanvasViewportProps {
   tool?: CanvasTool;
   showEmptyHint?: boolean;
   readOnly?: boolean;
+  subscribeCamera?: (fn: (camera: CanvasCamera) => void) => () => void;
   viewportRef: RefObject<HTMLDivElement | null>;
   worldRef: RefObject<HTMLDivElement | null>;
   gestureLayerRef: RefObject<HTMLDivElement | null>;
@@ -51,12 +66,18 @@ interface CanvasViewportProps {
   registerElement(frameId: string, element: HTMLDivElement | null): void;
   onFrameRendered(frameId: string): void;
   editing: CanvasTextEditState | null;
-  onTextChange(text: string, selectionStart?: number, selectionEnd?: number): void;
+  onTextChange(
+    text: string,
+    selectionStart?: number,
+    selectionEnd?: number,
+  ): void;
   onTextSelect(start: number, end: number): void;
   onTextToggleFormat(format: RichTextFormatKey): void;
   onTextCommit(): void;
   onTextCancel(): void;
-  onCreatePresetFrame?(preset: Pick<CanvasFramePreset, "label" | "width" | "height">): void;
+  onCreatePresetFrame?(
+    preset: Pick<CanvasFramePreset, "label" | "width" | "height">,
+  ): void;
   onOpenChat?(): void;
   wires?: ReactNode;
   pins?: ReactNode;
@@ -86,13 +107,39 @@ const FORMAT_BUTTONS: ReadonlyArray<{
   glyph: string;
   glyphClass: string;
 }> = [
-  { key: "bold", label: "Bold", title: "Bold (Mod+B)", glyph: "B", glyphClass: "font-bold" },
-  { key: "italic", label: "Italic", title: "Italic (Mod+I)", glyph: "I", glyphClass: "italic" },
-  { key: "underline", label: "Underline", title: "Underline (Mod+U)", glyph: "U", glyphClass: "underline" },
-  { key: "strike", label: "Strikethrough", title: "Strikethrough (Mod+Shift+X)", glyph: "S", glyphClass: "line-through" },
+  {
+    key: "bold",
+    label: "Bold",
+    title: "Bold (Mod+B)",
+    glyph: "B",
+    glyphClass: "font-bold",
+  },
+  {
+    key: "italic",
+    label: "Italic",
+    title: "Italic (Mod+I)",
+    glyph: "I",
+    glyphClass: "italic",
+  },
+  {
+    key: "underline",
+    label: "Underline",
+    title: "Underline (Mod+U)",
+    glyph: "U",
+    glyphClass: "underline",
+  },
+  {
+    key: "strike",
+    label: "Strikethrough",
+    title: "Strikethrough (Mod+Shift+X)",
+    glyph: "S",
+    glyphClass: "line-through",
+  },
 ];
 
-function formatShortcut(event: React.KeyboardEvent<HTMLTextAreaElement>): RichTextFormatKey | null {
+function formatShortcut(
+  event: React.KeyboardEvent<HTMLTextAreaElement>,
+): RichTextFormatKey | null {
   if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
   const lower = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (!event.shiftKey && lower === "b") return "bold";
@@ -122,6 +169,7 @@ export function CanvasViewport({
   showEmptyHint = false,
   readOnly = false,
   viewportRef,
+  subscribeCamera,
   worldRef,
   gestureLayerRef,
   handlers,
@@ -141,6 +189,66 @@ export function CanvasViewport({
   wires,
   agentRevealsRef,
 }: CanvasViewportProps) {
+  const overlayHost = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    let previous = 0;
+    return subscribeCamera?.(({ zoom }) => {
+      if (overlayHost.current && zoom !== previous) {
+        overlayHost.current.style.setProperty("--canvas-zoom", String(zoom));
+        previous = zoom;
+      }
+    });
+  }, [subscribeCamera]);
+  const large = frames.length > 48 && !!subscribeCamera;
+  const [bounds, setBounds] = useState({
+    left: 0,
+    top: 0,
+    right: 1400,
+    bottom: 900,
+  });
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!large || !el || !subscribeCamera) return;
+    let width = el.clientWidth,
+      height = el.clientHeight;
+    let previous = "",
+      latest: CanvasCamera;
+    const update = (c: CanvasCamera) => {
+      latest = c;
+      const cell = 240;
+      const left = Math.floor(-c.x / c.zoom / cell) * cell - cell;
+      const top = Math.floor(-c.y / c.zoom / cell) * cell - cell;
+      const right = Math.ceil((width - c.x) / c.zoom / cell) * cell + cell;
+      const bottom = Math.ceil((height - c.y) / c.zoom / cell) * cell + cell;
+      const key = [left, top, right, bottom].join();
+      if (key === previous) return;
+      previous = key;
+      setBounds({ left, top, right, bottom });
+    };
+    const off = subscribeCamera(update);
+    const resize = new ResizeObserver(() => {
+      width = el.clientWidth;
+      height = el.clientHeight;
+      if (latest) update(latest);
+    });
+    resize.observe(el);
+    return () => {
+      off();
+      resize.disconnect();
+    };
+  }, [large, subscribeCamera, viewportRef]);
+  const nearby = large
+    ? frames.filter(
+        (f) =>
+          f.id === selection.activeFrameId ||
+          selection.frameIds.includes(f.id) ||
+          f.id === renamingFrameId ||
+          (f.x + f.width >= bounds.left &&
+            f.y + f.height >= bounds.top &&
+            f.x <= bounds.right &&
+            f.y <= bounds.bottom),
+      )
+    : frames;
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -154,7 +262,11 @@ export function CanvasViewport({
 
   const rangeState =
     editing && editing.selectionEnd > editing.selectionStart
-      ? richTextRangeState(editing.runs, editing.selectionStart, editing.selectionEnd)
+      ? richTextRangeState(
+          editing.runs,
+          editing.selectionStart,
+          editing.selectionEnd,
+        )
       : null;
 
   const formatPressed = (key: RichTextFormatKey): boolean => {
@@ -185,7 +297,11 @@ export function CanvasViewport({
       onPointerDownCapture={(event) => {
         if (!editing) return;
         const target = event.target as Element | null;
-        if (target?.closest?.("[data-canvas-text-editor], [data-canvas-text-toolbar]")) {
+        if (
+          target?.closest?.(
+            "[data-canvas-text-editor], [data-canvas-text-toolbar]",
+          )
+        ) {
           return;
         }
         onTextCommit();
@@ -204,37 +320,45 @@ export function CanvasViewport({
         className="absolute left-0 top-0"
         style={{ transformOrigin: "0 0", width: 0, height: 0 }}
       >
-        {frames.map((frame) => (
+        {nearby.map((frame) => (
           <CanvasFrameView
+            virtual={!large && frames.length > 12}
             key={frame.id}
             frame={frame}
             pageId={page.id}
             workId={workId}
             selected={
               selection.frameIds.includes(frame.id) ||
-              (selection.activeFrameId === frame.id && selection.layerIds.length > 0)
+              (selection.activeFrameId === frame.id &&
+                selection.layerIds.length > 0)
             }
             registerRenderer={registerRenderer}
             registerElement={registerElement}
             onRendered={onFrameRendered}
           />
         ))}
-        <CanvasOverlay
-          frames={frames}
-          selection={selection}
-          layerRects={overlayRects}
-          zoom={camera.zoom}
-          hoveredLayerId={hoveredLayerId}
-          spacingHandles={spacingHandles}
-          altHeld={altHeld}
-          coverFrameId={coverFrameId}
-          renamingFrameId={renamingFrameId}
-          onSelectFrame={onSelectFrame}
-          onStartFrameRename={onStartFrameRename}
-          onEndFrameRename={onEndFrameRename}
-          onRenameFrame={onRenameFrame}
-        />
-        <CanvasAgentOutlines workId={workId} pageId={page.id} frames={frames} />
+        <div ref={overlayHost} style={{ display: "contents" }}>
+          <CanvasOverlay
+            frames={nearby}
+            selection={selection}
+            layerRects={overlayRects}
+            zoom={camera.zoom}
+            hoveredLayerId={hoveredLayerId}
+            spacingHandles={spacingHandles}
+            altHeld={altHeld}
+            coverFrameId={coverFrameId}
+            renamingFrameId={renamingFrameId}
+            onSelectFrame={onSelectFrame}
+            onStartFrameRename={onStartFrameRename}
+            onEndFrameRename={onEndFrameRename}
+            onRenameFrame={onRenameFrame}
+          />
+          <CanvasAgentOutlines
+            workId={workId}
+            pageId={page.id}
+            frames={frames}
+          />
+        </div>
         {wires}
         {pins}
         <div
@@ -250,7 +374,11 @@ export function CanvasViewport({
         className="pointer-events-none absolute inset-0 overflow-hidden"
       />
 
-      {showEmptyHint && tool === "select" && !readOnly && frames.length === 0 && !editing ? (
+      {showEmptyHint &&
+      tool === "select" &&
+      !readOnly &&
+      frames.length === 0 &&
+      !editing ? (
         <div
           data-canvas-empty-hint
           className="pointer-events-none absolute inset-x-3 top-14 bottom-28 flex items-center justify-center @min-[510px]/stage:bottom-16"
@@ -262,8 +390,14 @@ export function CanvasViewport({
             {onCreatePresetFrame && (
               <div className="grid grid-cols-3 gap-1">
                 {CANVAS_FRAME_PRESETS.map((preset) => {
-                  const Icon = preset.id === "desktop" ? Monitor
-                    : preset.id === "mobile" ? SmartPhone : preset.id === "card" ? Square : null;
+                  const Icon =
+                    preset.id === "desktop"
+                      ? Monitor
+                      : preset.id === "mobile"
+                        ? SmartPhone
+                        : preset.id === "card"
+                          ? Square
+                          : null;
                   if (!Icon) return null;
                   return (
                     <button
@@ -378,7 +512,10 @@ export function CanvasViewport({
               if (event.key === "Escape") {
                 event.preventDefault();
                 onTextCancel();
-              } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              } else if (
+                event.key === "Enter" &&
+                (event.metaKey || event.ctrlKey)
+              ) {
                 event.preventDefault();
                 onTextCommit();
               }

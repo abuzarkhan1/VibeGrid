@@ -36,7 +36,9 @@ export function VoiceRecordingMorph({
       onClick={onStop}
       data-voice-morph={phase}
       className="tm inline-flex items-center gap-2 rounded-full border border-[var(--tm-accent-text)] bg-[var(--tm-accent-soft)] px-3 py-1 text-[11.5px] font-medium text-content"
-      aria-label={phase === "recording" ? "Stop recording" : "Transcribing audio"}
+      aria-label={
+        phase === "recording" ? "Stop recording" : "Transcribing audio"
+      }
     >
       <span className="flex items-end gap-0.5" aria-hidden>
         {bars.map((mult, idx) => (
@@ -50,7 +52,9 @@ export function VoiceRecordingMorph({
         ))}
       </span>
       <span className="tabular-nums">
-        {phase === "recording" ? `Listening ${elapsedSec}s · Stop` : "Transcribing…"}
+        {phase === "recording"
+          ? `Listening ${elapsedSec}s · Stop`
+          : "Transcribing…"}
       </span>
     </button>
   );

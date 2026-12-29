@@ -433,7 +433,7 @@ describe("settings pages", () => {
       "frost",
       "mono",
     ]);
-    expect(tiles[0].getAttribute("aria-pressed")).toBe("true");
+    expect(tiles[2].getAttribute("aria-pressed")).toBe("true");
     expect(tiles[1].querySelector("img")?.getAttribute("src")).toBe(
       "/app-icons/frost.png",
     );
@@ -441,7 +441,7 @@ describe("settings pages", () => {
     await act(async () => tiles[1].click());
     expect(localStorage.getItem("vibegrid.appIcon")).toBe("frost");
     expect(tiles[1].getAttribute("aria-pressed")).toBe("true");
-    expect(tiles[0].getAttribute("aria-pressed")).toBe("false");
+    expect(tiles[2].getAttribute("aria-pressed")).toBe("false");
     expect(invoke).toHaveBeenCalledWith("app_icon_set", { icon: "frost" });
 
     await render("appearance");
@@ -483,30 +483,31 @@ describe("settings pages", () => {
     const find = (label: string) =>
       container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
     const click = (label: string) => act(async () => find(label).click());
-    const key = "vibegrid.chatBackgroundPath";
-    await click("Alpine mist");
-    expect(find("Alpine mist").getAttribute("aria-pressed")).toBe("true");
+    const key = "vibegrid.darkBackgroundPath";
+    await click("Blue hour");
+    expect(find("Blue hour").getAttribute("aria-pressed")).toBe("true");
     await click("None");
-    expect(document.documentElement.style.getPropertyValue("--home-landscape")).toBe("0");
+    expect(document.documentElement.style.getPropertyValue("--gradient-intensity")).toBe("0");
     expect(find("None").getAttribute("aria-pressed")).toBe("true");
-    await click("Alpine mist");
-    expect(document.documentElement.style.getPropertyValue("--home-landscape")).toBe("0.8");
-    await click("Alpine moon");
-    expect(localStorage.getItem(key)).toBe("builtin:summit");
-    expect(document.documentElement.style.getPropertyValue("--chat-background-image")).toContain("summit.png");
-    await click("Keep the background in chats");
-    expect(localStorage.getItem("vibegrid.chatBackgroundScope")).toBe("empty");
+    await click("Blue hour");
+    expect(document.documentElement.style.getPropertyValue("--gradient-intensity")).toBe("0.8");
+    expect(find("Alpine moon")).toBeNull();
+    await click("Aurora");
+    expect(document.documentElement.style.getPropertyValue("--dark-home")).toBe("var(--sky-aurora)");
+    expect(find("Keep the background in chats")).toBeNull();
     vi.mocked(open).mockResolvedValueOnce(null);
     await click("Import wallpaper");
-    expect(find("Alpine moon").getAttribute("aria-pressed")).toBe("true");
+    expect(find("Aurora").getAttribute("aria-pressed")).toBe("true");
     vi.mocked(open).mockResolvedValueOnce("/example.png");
     vi.mocked(invoke).mockResolvedValueOnce("/background.png");
     await click("Import wallpaper");
     expect(invoke).toHaveBeenCalledWith("save_chat_background", { sourcePath: "/example.png" });
     expect(localStorage.getItem(key)).toBe("/background.png");
-    await click("Morning tide");
+    await click("Keep the background in chats");
+    expect(localStorage.getItem("vibegrid.chatBackgroundScope")).toBe("empty");
+    await click("Afterglow");
     await click("None");
-    expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(key)).toBe("");
     expect(invoke).not.toHaveBeenCalledWith("remove_chat_background");
     await render("providers");
     await render("appearance");
@@ -1777,6 +1778,62 @@ describe("settings search", () => {
         .click(),
     );
     expect(localStorage.getItem("vibegrid.keybindingOverrides")).toBeNull();
+  });
+
+  it("rebinds, disables, and resets App: Ask About Screen via screen_ask_set_shortcut", async () => {
+    await render("keybindings");
+    const input = container.querySelector<HTMLInputElement>(
+      '[aria-label="Change ask about screen shortcut"]',
+    )!;
+    expect(input).not.toBeNull();
+
+    await act(async () => input.click());
+    await act(async () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          code: "KeyS",
+          key: "s",
+          altKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    expect(invoke).toHaveBeenCalledWith("screen_ask_set_shortcut", {
+      shortcut: "Option+Shift+KeyS",
+    });
+    expect(localStorage.getItem("vibegrid.screenAskShortcut")).toBe(
+      "Option+Shift+KeyS",
+    );
+
+    await act(async () => input.click());
+    await act(async () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          code: "Backspace",
+          key: "Backspace",
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    expect(invoke).toHaveBeenCalledWith("screen_ask_set_shortcut", {
+      shortcut: null,
+    });
+    expect(input.value).toBe("Disabled");
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Reset ask about screen shortcut"]',
+        )!
+        .click(),
+    );
+    expect(invoke).toHaveBeenCalledWith("screen_ask_set_shortcut", {
+      shortcut: "Option+Shift+Space",
+    });
+    expect(localStorage.getItem("vibegrid.screenAskEnabled")).toBe("1");
   });
 
   it("reveals a setting on the current page", async () => {

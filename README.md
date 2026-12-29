@@ -1,7 +1,5 @@
 <div align="center">
-  <img src="desktop/public/logo.png" alt="VibeGrid logo" width="112" />
-  <h1>VibeGrid</h1>
-  <p><strong>A workspace for your coding agents.</strong></p>
+  <img src="docs/assets/vibegrid-x-header.png" alt="VibeGrid — A workspace for your coding agents." width="100%" />
   <p>Bring sessions, terminals, project files, and Git work into one desktop app.</p>
   <p>
     <a href="https://thevibegrid.com">Website</a> &nbsp;·&nbsp;

@@ -1,12 +1,7 @@
 import type { PlaybookDefinition, PlaybookStage } from "./playbooks";
 
 export type PlaybookNodeKind =
-  | "trigger"
-  | "prompt"
-  | "agent"
-  | "condition"
-  | "approval"
-  | "output";
+  "trigger" | "prompt" | "agent" | "condition" | "approval" | "output";
 
 export type PlaybookGraphNode = {
   readonly id: string;
@@ -37,10 +32,28 @@ export type PlaybookGraph = {
 
 export type GraphValidationResult =
   | { readonly valid: true; readonly order: readonly string[] }
-  | { readonly valid: false; readonly error: string; readonly cycleNodeIds?: readonly string[] };
+  | {
+      readonly valid: false;
+      readonly error: string;
+      readonly cycleNodeIds?: readonly string[];
+    };
 
-export function validatePlaybookGraph(graph: PlaybookGraph): GraphValidationResult {
+export function validatePlaybookGraph(
+  graph: PlaybookGraph,
+): GraphValidationResult {
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
+  if (
+    nodeIds.size !== graph.nodes.length ||
+    [...nodeIds].some(
+      (id) =>
+        !id.trim() || ["__proto__", "constructor", "prototype"].includes(id),
+    )
+  ) {
+    return {
+      valid: false,
+      error: "Every workflow node must have a unique, valid ID.",
+    };
+  }
   const inDegree = new Map<string, number>();
   const adj = new Map<string, string[]>();
   for (const id of nodeIds) {
@@ -84,14 +97,18 @@ export function validatePlaybookGraph(graph: PlaybookGraph): GraphValidationResu
     const cycleNodeIds = [...nodeIds].filter((id) => !order.includes(id));
     return {
       valid: false,
-      error: "Playbook workflow contains a cycle. Remove cyclic edges before running.",
+      error:
+        "Playbook workflow contains a cycle. Remove cyclic edges before running.",
       cycleNodeIds,
     };
   }
   return { valid: true, order };
 }
 
-export function evaluateConditionPattern(pattern: string | undefined, upstreamText: string): boolean {
+export function evaluateConditionPattern(
+  pattern: string | undefined,
+  upstreamText: string,
+): boolean {
   const clean = (pattern ?? "").trim();
   if (!clean) return upstreamText.trim().length > 0;
   const containsMatch = clean.match(/^contains\((["'])(.+)\1\)$/i);
@@ -154,9 +171,15 @@ export function nextRunnableGraphNodes(
       }
       const parent = nodeById.get(edge.from);
       if (parent?.kind === "condition") {
-        const passed = evaluateConditionPattern(parent.conditionPattern, completed[edge.from] ?? "");
+        const passed = evaluateConditionPattern(
+          parent.conditionPattern,
+          completed[edge.from] ?? "",
+        );
         const expected = edge.branch ?? "true";
-        if ((expected === "true" && passed) || (expected === "false" && !passed)) {
+        if (
+          (expected === "true" && passed) ||
+          (expected === "false" && !passed)
+        ) {
           activeBranchCount += 1;
         } else {
           blockedByCondition = true;
@@ -181,7 +204,9 @@ export function nextRunnableGraphNodes(
   return { runnable, waitingApproval, skippedIds };
 }
 
-export function convertPlaybookToGraph(playbook: PlaybookDefinition): PlaybookGraph {
+export function convertPlaybookToGraph(
+  playbook: PlaybookDefinition,
+): PlaybookGraph {
   const nodes: PlaybookGraphNode[] = [
     {
       id: "trigger-start",
@@ -212,7 +237,11 @@ export function convertPlaybookToGraph(playbook: PlaybookDefinition): PlaybookGr
       currentStageNodeIds.push(nodeId);
       if (stage.mode === "sequential" && stepIdx > 0) {
         const prevStepId = currentStageNodeIds[stepIdx - 1]!;
-        edges.push({ id: `e-${prevStepId}-${nodeId}`, from: prevStepId, to: nodeId });
+        edges.push({
+          id: `e-${prevStepId}-${nodeId}`,
+          from: prevStepId,
+          to: nodeId,
+        });
       } else {
         for (const pId of prevIds) {
           edges.push({ id: `e-${pId}-${nodeId}`, from: pId, to: nodeId });
@@ -235,7 +264,11 @@ export function convertPlaybookToGraph(playbook: PlaybookDefinition): PlaybookGr
     outputTarget: "#crew",
   });
   for (const pId of prevIds) {
-    edges.push({ id: `e-${pId}-output-summary`, from: pId, to: "output-summary" });
+    edges.push({
+      id: `e-${pId}-output-summary`,
+      from: pId,
+      to: "output-summary",
+    });
   }
 
   return {
@@ -247,14 +280,20 @@ export function convertPlaybookToGraph(playbook: PlaybookDefinition): PlaybookGr
   };
 }
 
-export function convertGraphToPlaybook(graph: PlaybookGraph): PlaybookDefinition {
+export function convertGraphToPlaybook(
+  graph: PlaybookGraph,
+): PlaybookDefinition {
   const validation = validatePlaybookGraph(graph);
-  const orderedIds = validation.valid ? validation.order : graph.nodes.map((n) => n.id);
+  const orderedIds = validation.valid
+    ? validation.order
+    : graph.nodes.map((n) => n.id);
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   const depth = new Map<string, number>();
 
   for (const id of orderedIds) {
-    const parents = graph.edges.filter((e) => e.to === id).map((e) => depth.get(e.from) ?? 0);
+    const parents = graph.edges
+      .filter((e) => e.to === id)
+      .map((e) => depth.get(e.from) ?? 0);
     depth.set(id, parents.length === 0 ? 0 : Math.max(...parents) + 1);
   }
 
@@ -289,7 +328,9 @@ export function convertGraphToPlaybook(graph: PlaybookGraph): PlaybookDefinition
     }));
 
   return {
-    id: graph.id.startsWith("custom-") ? graph.id : `custom-${Date.now().toString(36)}`,
+    id: graph.id.startsWith("custom-")
+      ? graph.id
+      : `custom-${Date.now().toString(36)}`,
     name: graph.name.trim() || "Visual Workflow",
     description: graph.description || `${stages.length}-stage visual workflow`,
     builtIn: false,
@@ -299,7 +340,9 @@ export function convertGraphToPlaybook(graph: PlaybookGraph): PlaybookDefinition
 
 const GRAPH_STORE_KEY = "vibegrid:crew-playbook-graphs:v1";
 
-export function loadSavedPlaybookGraph(playbookId: string): PlaybookGraph | null {
+export function loadSavedPlaybookGraph(
+  playbookId: string,
+): PlaybookGraph | null {
   try {
     const raw = localStorage.getItem(GRAPH_STORE_KEY);
     if (!raw) return null;
@@ -316,6 +359,5 @@ export function savePlaybookGraph(graph: PlaybookGraph): void {
     const map = raw ? (JSON.parse(raw) as Record<string, PlaybookGraph>) : {};
     map[graph.id] = graph;
     localStorage.setItem(GRAPH_STORE_KEY, JSON.stringify(map));
-  } catch {
-  }
+  } catch {}
 }

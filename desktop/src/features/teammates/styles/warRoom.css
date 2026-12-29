@@ -1,0 +1,74 @@
+[data-crew-warroom] {
+  container-type: inline-size;
+}
+.wr-meta,
+.wr-receipts,
+.wr-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--tm-muted);
+  padding: 5px 0;
+}
+.wr-meta button,
+.wr-action {
+  font-size: 12px;
+  color: var(--tm-accent-text);
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+.wr-meta button:hover,
+.wr-action:hover {
+  background: var(--tm-card-hover);
+}
+.wr-meta[data-delivery="completed"] {
+  color: var(--tm-good);
+}
+.wr-warning {
+  color: var(--tm-bad, #e57878);
+}
+.wr-parent {
+  display: block;
+  white-space: nowrap;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.wr-latest {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+}
+.wr-comparison > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 10px;
+}
+.wr-comparison article {
+  background: var(--tm-card);
+  border: 1px solid var(--tm-border);
+  border-radius: 12px;
+  padding: 12px;
+  overflow: auto;
+}
+.wr-comparison summary {
+  font-size: 12px;
+  cursor: pointer;
+}
+@container (width < 690px) {
+  [data-crew-warroom] .tm-thread-strip .text-content-muted,
+  [data-crew-warroom] .tm-thread-controls .-space-x-1 {
+    display: none;
+  }
+}
+@container (width < 380px) {
+  [data-crew-warroom] .tm-thread-strip {
+    height: auto;
+    flex-wrap: wrap;
+  }
+}

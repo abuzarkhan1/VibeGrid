@@ -1,7 +1,7 @@
 export const CANVAS_DOCUMENT_VERSION = 1;
 
 export const CANVAS_LIMITS = {
-  framesPerPage: 48,
+  framesPerPage: 320,
   pagesPerWork: 32,
   layersPerFrame: 3000,
   svgLayers: 1000,

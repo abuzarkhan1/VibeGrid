@@ -2,7 +2,7 @@
 @import "./chat.css";
 @import "./workspace.css";
 @import "./settings.css";
-@import "./settingsGlass.css";
+@import "./liquidGlass.css";
 @import "./solidThemes.css";
 @source not "../../orca";
 @source "../../node_modules/streamdown/dist/*.js";
@@ -924,11 +924,11 @@ header:has([data-title-tab-strip]) {
   mask-image: none;
 }
 
-html.has-landscape .chat-pane-background[data-project-chat-background="false"] {
+html.has-landscape:not(.theme-glass) .chat-pane-background[data-project-chat-background="false"] {
   --chat-background-image-session-fade-mask: linear-gradient(#000a, #0004 40%, #0008);
 }
 
-html.has-landscape .chat-pane-background[data-project-chat-background="false"]::before {
+html.has-landscape:not(.theme-glass) .chat-pane-background[data-project-chat-background="false"]::before {
   image-rendering: pixelated;
 }
 
@@ -1048,7 +1048,7 @@ html.chat-background-gradient-blur
   display: block;
 }
 
-html.has-chat-background.chat-background-effect-ready.chat-background-gradient-blur
+html.has-chat-background:not(.theme-glass).chat-background-effect-ready.chat-background-gradient-blur
   .chat-pane-background[data-project-chat-background="false"]
   > .gradient-blur-background,
 .chat-pane-background[data-project-background-effect="gradient-blur"]
@@ -1056,7 +1056,7 @@ html.has-chat-background.chat-background-effect-ready.chat-background-gradient-b
   opacity: var(--chat-background-empty-opacity);
 }
 
-html.has-chat-background.chat-background-effect-ready.chat-background-gradient-blur
+html.has-chat-background:not(.theme-glass).chat-background-effect-ready.chat-background-gradient-blur
   .chat-pane-background[data-project-chat-background="false"][data-session-empty="false"]
   > .gradient-blur-background,
 .chat-pane-background[data-project-background-effect="gradient-blur"][data-session-empty="false"]
@@ -1064,7 +1064,7 @@ html.has-chat-background.chat-background-effect-ready.chat-background-gradient-b
   opacity: var(--chat-background-session-opacity);
 }
 
-html.has-chat-background.chat-background-effect-ready:not(
+html.has-chat-background:not(.theme-glass).chat-background-effect-ready:not(
     .chat-background-gradient-blur
   )
   .chat-pane-background[data-project-chat-background="false"]::before,
@@ -1074,7 +1074,7 @@ html.has-chat-background.chat-background-effect-ready:not(
   opacity: var(--chat-background-empty-opacity);
 }
 
-html.has-chat-background.chat-background-effect-ready:not(
+html.has-chat-background:not(.theme-glass).chat-background-effect-ready:not(
     .chat-background-gradient-blur
   )
   .chat-pane-background[data-project-chat-background="false"][data-session-empty="false"]::before,
@@ -1095,7 +1095,7 @@ html.has-chat-background.chat-background-effect-ready:not(
   }
 }
 
-html.has-chat-background.chat-background-effect-ready:not(
+html.has-chat-background:not(.theme-glass).chat-background-effect-ready:not(
     .chat-background-gradient-blur
   ).chat-background-empty-only
   .chat-pane-background[data-project-chat-background="false"][data-session-empty="false"]::before,
@@ -1103,7 +1103,7 @@ html.has-chat-background.chat-background-effect-ready:not(
   opacity: 0;
 }
 
-html.has-chat-background.chat-background-effect-ready.chat-background-gradient-blur.chat-background-empty-only
+html.has-chat-background:not(.theme-glass).chat-background-effect-ready.chat-background-gradient-blur.chat-background-empty-only
   .chat-pane-background[data-project-chat-background="false"][data-session-empty="false"]
   > .gradient-blur-background,
 .chat-pane-background[data-project-background-scope="empty"][data-session-empty="false"]
@@ -4045,46 +4045,11 @@ html.theme-light .btw-burst {
   }
 }
 
-html.theme-glass {
-  color-scheme: dark;
-  --content-lightness: 99%;
-  --glass-ink: hsl(var(--theme-hue) calc(var(--theme-saturation) * .45) 9%);
-  --glass-panel: color-mix(in srgb, var(--glass-ink) var(--rail-opacity, 76%), transparent);
-  --glass-edge: rgb(255 255 250 / 16%);
-  --glass-blur: blur(28px) saturate(105%);
-  --color-background-base: #101212;
-  --color-chrome: #171919;
-  --color-rail: #1a1c1b;
-  --color-rail-hover: rgb(255 255 255 / 8%);
-  --color-editor: #141616;
-  --color-surface: #202222;
-  --color-surface-hi: #292c2b;
-  --color-content-muted: rgb(246 248 245 / var(--secondary-ink, 76%));
-  --color-stroke: rgb(255 255 255 / var(--separator-ink, 11%));
-  --color-border: var(--glass-edge);
-  --selection-strength: 13%;
-  --composer-glass-filter: var(--glass-blur);
-  --composer-radius: 1.125rem;
-  --shadow-raised: inset 0 1px rgb(255 255 255 / 9%), 0 4px 12px rgb(0 0 0 / 14%);
-  --shadow-float: 0 18px 48px -12px rgb(0 0 0 / 55%), inset 0 1px rgb(255 255 255 / 12%);
-}
-
-html.theme-glass,
-html.theme-glass body,
-html.theme-glass #root,
-html.theme-glass .workspace-background {
-  background: #101212;
-}
-
-html.has-chat-background {
+html.has-chat-background:not(.theme-glass) {
   & .chat-pane-background[data-project-chat-background="false"]::before,
   & .chat-pane-background[data-project-chat-background="false"] > .gradient-blur-background,
   & .chat-pane-background[data-project-chat-background="false"] > .gradient-blur-background > span {
     background-attachment: fixed;
-  }
-
-  &.has-landscape .liquid-glass-wallpaper-img {
-    image-rendering: pixelated;
   }
 
   @media (forced-colors: none) {
@@ -4127,22 +4092,6 @@ html.has-chat-background {
       }
     }
 
-    &.theme-glass :is(
-      .sidebar-surface,
-      header.body-surface,
-      header:has([data-title-tab-strip]),
-      .usage-filter-bar
-    ) {
-      --chat-scrim-color: var(--glass-ink);
-      --chat-scrim-strength: var(--rail-opacity, 76%);
-      --chat-surface-blur: var(--glass-blur);
-    }
-
-    &.theme-glass:not([data-custom-theme]) header:has([data-title-tab-strip]) {
-      background: var(--chat-background-image) center / cover fixed no-repeat;
-      --chat-surface-blur: none;
-    }
-
     &.has-landscape:not([data-custom-theme]) :is(.sidebar-surface, header:has([data-title-tab-strip]), header.body-surface, .usage-filter-bar) {
       image-rendering: pixelated;
 
@@ -4151,94 +4100,6 @@ html.has-chat-background {
       }
     }
   }
-
-  &.theme-glass .chat-pane-background[data-session-empty="false"][data-project-chat-background="false"] {
-    background-color: var(--color-background-base);
-  }
-}
-
-.liquid-glass-wallpaper-veil {
-  background: linear-gradient(180deg, rgb(6 9 9 / 38%), rgb(6 9 9 / 6%) 35%, rgb(6 9 9 / 54%) 85%);
-}
-
-html.theme-glass [data-workspace-surface].body-surface {
-  background: linear-gradient(180deg, rgb(8 11 11 / 5%) 32%, rgb(6 10 10 / 36%) 78%, rgb(6 10 10 / 52%));
-}
-
-html.theme-glass [data-session-empty="false"][data-project-chat-background="false"] {
-  background-color: rgb(10 13 13 / 88%);
-}
-
-html.theme-glass :is(.sidebar-surface, #workspace-panel, header.body-surface, .usage-filter-bar) {
-  background: linear-gradient(145deg, rgb(246 252 250 / 4%), transparent 40%), var(--glass-panel);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-}
-
-html.theme-glass :is(.sidebar-surface, #workspace-panel) {
-  box-shadow: inset 0 1px rgb(255 255 255 / 8%), 0 8px 22px rgb(0 0 0 / 12%);
-}
-
-html.theme-glass header.body-surface {
-  position: relative;
-  z-index: 2;
-  background: rgb(10 12 12 / 68%);
-}
-
-html.theme-glass [data-composer-shell] {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-
-html.theme-glass [data-composer-box] {
-  background: linear-gradient(165deg, rgb(49 55 55 / 75%), rgb(21 25 26 / 86%));
-  border-color: rgb(246 252 250 / 24%);
-  box-shadow: var(--shadow-float);
-}
-
-html.theme-glass [data-composer-box]:focus-within {
-  border-color: rgb(221 238 247 / 44%);
-  box-shadow: var(--shadow-float), 0 0 0 3px rgb(200 225 242 / 7%);
-}
-
-html.theme-glass .composer-send:enabled {
-  background: #f4f6f1;
-  color: #111514;
-}
-
-html.theme-glass [data-composer-box] textarea::placeholder {
-  color: rgb(245 248 246 / 68%);
-  -webkit-text-fill-color: currentColor;
-}
-
-html.theme-glass .chat-landing-project {
-  color: rgb(245 248 246 / 82%);
-}
-
-html.theme-glass .chat-landing-project:is(:hover, [aria-expanded="true"]) {
-  background: rgb(255 255 255 / 10%);
-  color: white;
-}
-
-html.theme-glass .chat-landing-title,
-html.theme-glass .chat-landing-title .chat-landing-project {
-  color: #fafbf8;
-  text-shadow: 0 2px 12px rgb(0 0 0 / 55%);
-}
-
-html.theme-glass :is(.popover-backdrop, .modal-surface) {
-  background-color: #141618;
-  background-color: color-mix(in srgb, var(--glass-ink, #101212) 95%, transparent);
-  -webkit-backdrop-filter: var(--glass-blur, blur(28px) saturate(105%));
-  backdrop-filter: var(--glass-blur, blur(28px) saturate(105%));
-  border-color: var(--glass-edge, rgb(255 255 250 / 16%));
-  box-shadow: var(--shadow-float);
-}
-
-html.theme-glass :is(.user-message-bubble, .agent-chat-user-bubble) {
-  background: rgb(255 255 255 / 10%);
-  box-shadow: inset 0 1px rgb(255 255 255 / 10%);
 }
 
 .theme-light .git-history-item {
@@ -4316,13 +4177,13 @@ html.theme-glass :is(.user-message-bubble, .agent-chat-user-bubble) {
   --canvas-comment-cursor: crosshair;
 }
 @media (forced-colors: none) {
-  html.theme-glass:not(.has-chat-background, [data-custom-theme])
+  html.theme-glass:not([data-custom-theme])
     :is([data-app-canvas], [data-canvas-pane]:not([data-app-canvas] *)) {
     position: relative;
     isolation: isolate;
   }
 
-  html.theme-glass:not(.has-chat-background, [data-custom-theme])
+  html.theme-glass:not([data-custom-theme])
     :is([data-app-canvas], [data-canvas-pane]:not([data-app-canvas] *))::before {
     content: "";
     position: absolute;
@@ -4431,5 +4292,23 @@ html.theme-glass :is(.user-message-bubble, .agent-chat-user-bubble) {
   100% {
     opacity: 0;
     transform: translateY(1px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"])::view-transition-group(root) {
+    animation-duration: 220ms;
+    animation-timing-function: ease-out;
+  }
+  html:not([data-motion="reduced"]) .modal-panel {
+    animation-duration: 255ms;
+    animation-timing-function: cubic-bezier(.22, 1.2, .36, 1);
+  }
+  html:not([data-motion="reduced"]) .modal-backdrop {
+    backdrop-filter: blur(4px);
+  }
+  html:not([data-motion="reduced"]) :is(.modal-panel, [data-session-composer], .stitch-actions) button:enabled:active {
+    scale: .975;
+    transition: scale 85ms ease-out;
   }
 }

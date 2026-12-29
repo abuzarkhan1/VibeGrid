@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::menu::{IconMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
+use tauri::menu::{CheckMenuItemBuilder, IconMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
     AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder,
@@ -79,9 +80,17 @@ struct Inner {
     ready: HashSet<String>,
     pending: VecDeque<Pending>,
     counter: u32,
+    last_crew_tray: Option<crate::crew_reliability::CrewTrayMenuState>,
 }
 
 impl Inner {
+    fn record_crew_tray_state(&mut self, next: crate::crew_reliability::CrewTrayMenuState) -> bool {
+        if self.last_crew_tray.as_ref() == Some(&next) {
+            return false;
+        }
+        self.last_crew_tray = Some(next);
+        true
+    }
     fn shown<'a>(&'a self, label: &'a str) -> Option<&'a str> {
         self.shown.get(label).map(String::as_str).or_else(|| {
             label
@@ -163,7 +172,48 @@ impl Inner {
 }
 
 #[derive(Default)]
-struct MonoChatState(Mutex<Inner>);
+struct MonoChatState(Mutex<Inner>, AtomicU64);
+
+const TRAY_REFRESH_DEBOUNCE_MS: u64 = 180;
+
+pub fn schedule_tray_refresh(app: &AppHandle) {
+    let Some(state) = app.try_state::<MonoChatState>() else {
+        return;
+    };
+    let generation = state.1.fetch_add(1, Ordering::AcqRel) + 1;
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(TRAY_REFRESH_DEBOUNCE_MS)).await;
+        let Some(state) = handle.try_state::<MonoChatState>() else {
+            return;
+        };
+        if state.1.load(Ordering::Acquire) != generation {
+            return;
+        }
+        let main_handle = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            let _ = refresh_tray_menu(&main_handle);
+        });
+    });
+}
+
+fn refresh_tray_menu(app: &AppHandle) -> tauri::Result<()> {
+    let Some(tray) = app.tray_by_id(TRAY) else {
+        return Ok(());
+    };
+    let crew_state = crate::crew_reliability::current_tray_menu_state(app);
+    let roster = {
+        let state = app.state::<MonoChatState>();
+        let mut inner = state.0.lock().unwrap();
+        if !inner.record_crew_tray_state(crew_state.clone()) {
+            return Ok(());
+        }
+        inner.monos.clone()
+    };
+    tray.set_menu(Some(menu(app, &roster, &crew_state)?))?;
+    menu_bar::decorate(&tray)?;
+    Ok(())
+}
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     app.manage(MonoChatState::default());
@@ -184,9 +234,14 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     if menu_bar_hidden_marker(app).is_some_and(|marker| marker.exists()) {
         return Ok(());
     }
+    let crew_state = crate::crew_reliability::current_tray_menu_state(app);
+    if let Some(state) = app.try_state::<MonoChatState>() {
+        let mut inner = state.0.lock().unwrap();
+        inner.record_crew_tray_state(crew_state.clone());
+    }
     let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("Chat with a Vibe")
-        .menu(&menu(app, &[])?)
+        .menu(&menu(app, &[], &crew_state)?)
         .icon_as_template(true)
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
@@ -201,6 +256,10 @@ pub fn install_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
             } else if id == "crew-tray-screen-ask" {
                 let _ = crate::screen_ask::screen_ask_open(app.clone());
+            } else if id == "crew-tray-pause-watches" {
+                crate::crew_reliability::toggle_watches_paused_from_tray(app.clone());
+            } else if id == "crew-tray-keep-awake" {
+                crate::crew_reliability::toggle_keep_awake_from_tray(app.clone());
             } else if id == "mono-chat-quit" {
                 crate::window::request_quit(app);
             }
@@ -238,11 +297,19 @@ pub fn vibe_menu_bar_set_visible(app: AppHandle, visible: bool) -> Result<(), St
         tray.set_visible(visible).map_err(|e| e.to_string())?;
     } else if visible {
         install_tray(&app).map_err(|e| e.to_string())?;
-        let roster = app.state::<MonoChatState>().0.lock().unwrap().monos.clone();
+        let crew_state = crate::crew_reliability::current_tray_menu_state(&app);
+        let roster = {
+            let state = app.state::<MonoChatState>();
+            let mut inner = state.0.lock().unwrap();
+            inner.record_crew_tray_state(crew_state.clone());
+            inner.monos.clone()
+        };
         if let Some(tray) = app.tray_by_id(TRAY) {
             if !roster.is_empty() {
-                tray.set_menu(Some(menu(&app, &roster).map_err(|e| e.to_string())?))
-                    .map_err(|e| e.to_string())?;
+                tray.set_menu(Some(
+                    menu(&app, &roster, &crew_state).map_err(|e| e.to_string())?,
+                ))
+                .map_err(|e| e.to_string())?;
                 menu_bar::decorate(&tray).map_err(|e| e.to_string())?;
             }
         }
@@ -316,7 +383,11 @@ fn menu_bar_icon() -> Result<tauri::image::Image<'static>, png::DecodingError> {
     ))
 }
 
-fn menu(app: &AppHandle, monos: &[MonoEntry]) -> tauri::Result<Menu<tauri::Wry>> {
+fn menu(
+    app: &AppHandle,
+    monos: &[MonoEntry],
+    crew_state: &crate::crew_reliability::CrewTrayMenuState,
+) -> tauri::Result<Menu<tauri::Wry>> {
     let header = MenuItemBuilder::with_id("mono-chat-header", "Vibes")
         .enabled(false)
         .build(app)?;
@@ -337,10 +408,22 @@ fn menu(app: &AppHandle, monos: &[MonoEntry]) -> tauri::Result<Menu<tauri::Wry>>
             builder = builder.item(&item);
         }
     }
+    let crew_status = MenuItemBuilder::with_id("crew-tray-status", &crew_state.status_label)
+        .enabled(false)
+        .build(app)?;
+    let watches_toggle =
+        MenuItemBuilder::with_id("crew-tray-pause-watches", crew_state.watches_action_label)
+            .build(app)?;
+    let keep_awake = CheckMenuItemBuilder::with_id("crew-tray-keep-awake", "Keep awake")
+        .checked(crew_state.keep_awake_checked)
+        .build(app)?;
     builder = builder
         .separator()
+        .item(&crew_status)
         .item(&MenuItemBuilder::with_id("crew-tray-hq", "Open Crew Mission Control").build(app)?)
-        .item(&MenuItemBuilder::with_id("crew-tray-screen-ask", "Ask About Screen").build(app)?);
+        .item(&MenuItemBuilder::with_id("crew-tray-screen-ask", "Ask About Screen").build(app)?)
+        .item(&watches_toggle)
+        .item(&keep_awake);
     for action in &menu_bar::ACTIONS {
         builder = builder
             .separator()
@@ -450,8 +533,16 @@ pub fn vibe_chat_sync(
             inner.monos.clone()
         };
         if let Some(tray) = app.tray_by_id(TRAY).filter(|_| menu_changed) {
-            tray.set_menu(Some(menu(&app, &roster).map_err(|e| e.to_string())?))
-                .map_err(|e| e.to_string())?;
+            let crew_state = crate::crew_reliability::current_tray_menu_state(&app);
+            {
+                let state = app.state::<MonoChatState>();
+                let mut inner = state.0.lock().unwrap();
+                inner.record_crew_tray_state(crew_state.clone());
+            }
+            tray.set_menu(Some(
+                menu(&app, &roster, &crew_state).map_err(|e| e.to_string())?,
+            ))
+            .map_err(|e| e.to_string())?;
             menu_bar::decorate(&tray).map_err(|e| e.to_string())?;
         }
         let ids: Vec<_> = app
@@ -1078,5 +1169,32 @@ mod tests {
         );
         inner.pending.retain(|p| p.request.id != id);
         assert!(!inner.accept(id, "main"));
+    }
+
+    #[test]
+    fn crew_tray_state_dedupes_identical_rebuilds_and_detects_changes() {
+        let mut inner = Inner::default();
+        let idle = crate::crew_reliability::build_crew_tray_menu_state(
+            crate::crew_reliability::CrewTrayCounts::default(),
+            &crate::crew_reliability::CrewReliabilityState::default(),
+            false,
+        );
+        assert!(inner.record_crew_tray_state(idle.clone()));
+        assert!(!inner.record_crew_tray_state(idle));
+
+        let working = crate::crew_reliability::build_crew_tray_menu_state(
+            crate::crew_reliability::CrewTrayCounts {
+                working: 2,
+                waiting: 1,
+            },
+            &crate::crew_reliability::CrewReliabilityState {
+                keep_awake: true,
+                watches_paused: true,
+                ..crate::crew_reliability::CrewReliabilityState::default()
+            },
+            false,
+        );
+        assert!(inner.record_crew_tray_state(working.clone()));
+        assert!(!inner.record_crew_tray_state(working));
     }
 }

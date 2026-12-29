@@ -29,7 +29,7 @@ export function CrewHoldButton({
   }, []);
 
   const start = useCallback(() => {
-    if (disabled) return;
+    if (disabled || timerRef.current !== null) return;
     confirmedRef.current = false;
     setHolding(true);
     timerRef.current = window.setTimeout(() => {
@@ -41,6 +41,9 @@ export function CrewHoldButton({
   }, [disabled, holdMs, onConfirm]);
 
   useEffect(() => cancel, [cancel]);
+  useEffect(() => {
+    if (disabled) cancel();
+  }, [disabled, cancel]);
 
   return (
     <button
@@ -56,6 +59,7 @@ export function CrewHoldButton({
       onPointerUp={cancel}
       onPointerLeave={cancel}
       onPointerCancel={cancel}
+      onBlur={cancel}
       onKeyDown={(e) => {
         if ((e.key === " " || e.key === "Enter") && !e.repeat) {
           e.preventDefault();
@@ -67,7 +71,9 @@ export function CrewHoldButton({
       }}
     >
       <span className="tm-hold-btn__fill" aria-hidden="true" />
-      <span className="tm-hold-btn__label">{holding ? holdingLabel : label}</span>
+      <span className="tm-hold-btn__label">
+        {holding ? holdingLabel : label}
+      </span>
     </button>
   );
 }

@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { trackFrameImages } from "../../model/canvasRenderProgress";
 import { canvasAssetUrl } from "../../model/canvasApi";
 import type { DesignFrame } from "../../model/types";
@@ -9,6 +9,7 @@ export interface CanvasFrameViewProps {
   workId: string;
   pageId: string;
   selected: boolean;
+  virtual?: boolean;
   registerRenderer(frameId: string, renderer: CanvasRenderer | null): void;
   registerElement(frameId: string, element: HTMLDivElement | null): void;
   onRendered(frameId: string): void;
@@ -19,6 +20,7 @@ export const CanvasFrameView = memo(function CanvasFrameView({
   workId,
   pageId,
   selected,
+  virtual,
   registerRenderer,
   registerElement,
   onRendered,
@@ -27,8 +29,21 @@ export const CanvasFrameView = memo(function CanvasFrameView({
   const wrapRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<CanvasRenderer | null>(null);
-  const frameRef = useRef(frame);
-  frameRef.current = frame;
+  const [near, setNear] = useState(!virtual);
+  const mounted = selected || !virtual || near;
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!virtual || !el || typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), {
+      root: el.closest("[data-canvas-viewport]"),
+      rootMargin: "640px",
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [virtual]);
   const onRenderedRef = useRef(onRendered);
   onRenderedRef.current = onRendered;
 
@@ -39,20 +54,18 @@ export const CanvasFrameView = memo(function CanvasFrameView({
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host) return;
+    if (!host || !mounted) return;
     const renderer = createCanvasRenderer(host, {
       resolveAsset: (assetId) => canvasAssetUrl(assetId),
     });
     rendererRef.current = renderer;
-    renderer.render(frameRef.current);
     registerRenderer(frame.id, renderer);
-    onRenderedRef.current(frame.id);
     return () => {
       registerRenderer(frame.id, null);
       renderer.dispose();
       if (rendererRef.current === renderer) rendererRef.current = null;
     };
-  }, [frame.id, workId, registerRenderer]);
+  }, [frame.id, workId, registerRenderer, mounted]);
 
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -62,7 +75,7 @@ export const CanvasFrameView = memo(function CanvasFrameView({
     if (hostRef.current && !frame.hidden) {
       return trackFrameImages(hostRef.current, { workId, pageId, frameId: frame.id, requestId });
     }
-  }, [frame, onRendered, workId, pageId, requestId]);
+  }, [frame, onRendered, workId, pageId, requestId, mounted, registerRenderer]);
 
   return (
     <div

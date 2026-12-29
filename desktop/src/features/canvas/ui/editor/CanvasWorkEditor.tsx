@@ -1,3 +1,6 @@
+import { useCanvasSync } from "./useCanvasSync";
+import { chord } from "./CanvasWorkbench";
+import { CanvasInlineAI } from "./CanvasInlineAI";
 import { CanvasProposal } from "./CanvasProposal";
 import { CanvasLiveDraft } from "./CanvasLiveDraft";
 import { CanvasStudio } from "./CanvasStudio";
@@ -6,6 +9,7 @@ import { CanvasMap, CanvasWires } from "./CanvasMap";
 import { linkedEdits, linksFor, type Wire } from "../../model/canvasStudio";
 import {
   useStudio,
+  pageLinks,
   checkpoint,
   loadHistory,
   saveHistory,
@@ -486,6 +490,7 @@ export function CanvasWorkEditor({
   onOpenLibrary,
 }: CanvasWorkEditorProps) {
   const studioKey = work.id + "/" + page.id;
+  const [inlineFocus, focusInline] = useState(0);
   const [studio, setStudio] = useState(false);
   const [playing, setPlaying] = useState<string>();
   const [paused, setPaused] = useState(false);
@@ -498,6 +503,24 @@ export function CanvasWorkEditor({
     () => linksFor(visibleFrames, data.links),
     [visibleFrames, data.links],
   );
+  const [otherWires, setOtherWires] = useState<Wire[]>([]);
+  const allScreens = useMemo(() => [
+    ...visibleFrames,
+    ...work.pages.filter(p => p.id !== page.id).flatMap(p => p.frames.filter(f => !f.hidden)),
+  ], [page.id, work.pages, visibleFrames]);
+  const useAllPages = Boolean(playing || studio) && work.pages.length > 1;
+  useEffect(() => {
+    if (!useAllPages) return;
+    let active = true;
+    const others = work.pages.filter(p => p.id !== page.id);
+    void Promise.all(others.map(p => pageLinks(work.id + "/" + p.id).catch(() => [])))
+      .then(groups => { if (active) setOtherWires(groups.flat()); });
+    return () => { active = false; };
+  }, [useAllPages, work.pages, work.id, page.id]);
+  const allWires = useMemo(
+    () => useAllPages ? linksFor(allScreens, [...data.links, ...otherWires]) : wires,
+    [allScreens, wires, data.links, otherWires, useAllPages],
+  );
   const connect = (wire: Wire) =>
     patch({
       flow: true,
@@ -507,6 +530,7 @@ export function CanvasWorkEditor({
             l.from !== wire.from ||
             l.layer !== wire.layer ||
             l.trigger !== wire.trigger ||
+            l.when !== wire.when ||
             (l.condition ?? "Always") !== (wire.condition ?? "Always"),
         ),
         wire,
@@ -1192,11 +1216,11 @@ export function CanvasWorkEditor({
       if (readOnly) return;
       const before = selectionRef.current;
       const current = pageRef.current;
-      if (data.autoSync && Object.keys(data.bindings).length) {
+      if (data.autoSync && (Object.keys(data.bindings).length || data.instances?.length)) {
         let sources: DesignFrame[] = [];
         if (redo.kind === "layer_edits") {
           const { frameId, operations } = redo;
-          if (Object.values(data.bindings).some((b) => b.source === frameId)) {
+          if (Object.values(data.bindings).some((b) => b.source === frameId)||data.instances?.some(i=>i.source===frameId)) {
             const result = applyLayerEditsOptimistic(
               workRef.current,
               current.id,
@@ -1221,6 +1245,7 @@ export function CanvasWorkEditor({
             current.frames,
             sources,
             data.bindings,
+            data.instances,
           ).slice(sources.length);
           if (linked.length) {
             const updates = [
@@ -1260,6 +1285,7 @@ export function CanvasWorkEditor({
       readOnly,
       setSelection,
       data.autoSync,
+      data.instances,
       data.bindings,
     ],
   );
@@ -2977,10 +3003,12 @@ export function CanvasWorkEditor({
         return;
       }
       if (isEditableShortcutTarget(target)) return;
-      const match = matchCanvasShortcut(event, {
-        singleLayer: selectionRef.current.layerIds.length === 1,
-      });
-      if (!match) {
+      const key = chord(event);
+      const custom = Object.entries(data.shortcuts ?? {}).find(([, binding]) => binding === key);
+      const match = custom
+        ? { action: custom[0] as CanvasCommandId, step: undefined, opacity: undefined }
+        : matchCanvasShortcut(event, { singleLayer: selectionRef.current.layerIds.length === 1 });
+      if (!match || (!custom && data.shortcuts?.[match.action])) {
         opacityDigitRef.current = null;
         return;
       }
@@ -3026,7 +3054,7 @@ export function CanvasWorkEditor({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [runCommand, toggleGridVisible]);
+  }, [runCommand, toggleGridVisible, data.shortcuts]);
 
   const commandState = useMemo(
     () =>
@@ -3343,6 +3371,17 @@ export function CanvasWorkEditor({
               },
             };
           }),
+        });
+      }
+      if (writable && !menuFrame?.locked && menu.layerId && !paused) {
+        entries.unshift({
+          id: "ai-edit",
+          label: "Edit with AI",
+          onSelect: () => {
+            closeMenu();
+            setToolState("select");
+            focusInline(n => n + 1);
+          },
         });
       }
       if (writable && selectedLayerIds.length === 1) {
@@ -3706,7 +3745,7 @@ export function CanvasWorkEditor({
     );
     cameraController.fit([frame]);
   };
-  const studioChange = async (label: string, next: DesignFrame[]) => {
+  const studioChange = async (label: string, next: DesignFrame[], background = false) => {
     if (readOnly || !next.length) return;
     const prior = page.frames.filter((f) => next.some((n) => n.id === f.id));
     const added = next
@@ -3725,14 +3764,15 @@ export function CanvasWorkEditor({
         frames: next.map((f) => ({ ...f, lastLayerEdit: undefined })),
       },
       undo: { kind: "frames", frames: prior, removeFrameIds: added },
-      selectionAfter: {
+      selectionAfter: background ? selectionRef.current : {
         frameIds: next.map((f) => f.id),
         layerIds: [],
         activeFrameId: next[0].id,
       },
     });
-    cameraController.fit(next);
+    if (!background) cameraController.fit(next);
   };
+  const sourceSync = useCanvasSync({ scope: studioKey, frames: page.frames, disabled: readOnly || paused, apply: (label, frames) => studioChange(label, frames, true) });
   const studioCommand = (action: CanvasCommandId) => {
     setStudio(false);
     if (action === "studio") return setStudio(true);
@@ -3792,7 +3832,12 @@ export function CanvasWorkEditor({
     cameraController.fit(frames);
   };
 
-  const shortcutGroups = useMemo(() => canvasShortcutGroups(), []);
+  const shortcutGroups = useMemo(() => canvasShortcutGroups().map(group => ({
+    ...group,
+    shortcuts: group.shortcuts.map(entry => ({
+      ...entry, keys: data.shortcuts?.[entry.action] ?? entry.keys,
+    })),
+  })), [data.shortcuts]);
 
   useEffect(() => {
     if (!shortcutsOpen) return;
@@ -3944,6 +3989,7 @@ export function CanvasWorkEditor({
             </button>
           )}
           <CanvasViewport
+            subscribeCamera={cameraController.subscribeFrame}
             wires={
               data.flow && (
                 <CanvasWires
@@ -4004,6 +4050,25 @@ export function CanvasWorkEditor({
             pins={commentPins}
             agentRevealsRef={agentRevealsRef}
           />
+          {tool === "select" && !uiHidden && !readOnly && !paused && !studio && !menu &&
+            !textEditing.editing && activeFrame && !activeFrame.locked && selection.layerIds.length > 0 && (
+              <CanvasInlineAI
+                key={JSON.stringify([page.id, activeFrame.id, selection.layerIds])}
+                frame={activeFrame}
+                workId={work.id}
+                pageId={page.id}
+                ids={selection.layerIds}
+                focus={inlineFocus}
+                focusHandled={focusInline}
+                renderers={renderersRef}
+                viewport={viewportRef}
+                ask={onSendChat}
+                changeSelection={layerIds => {
+                  setSelection({ frameIds: [], activeFrameId: activeFrame.id, layerIds });
+                  focusInline(n => n + 1);
+                }}
+              />
+            )}
           {!readOnly && (
             <CanvasProposal
               key={"review" + studioKey}
@@ -4182,6 +4247,7 @@ export function CanvasWorkEditor({
 
       {studio && (
         <CanvasStudio
+          sync={sourceSync}
           key={studioKey}
           work={work}
           page={page}
@@ -4196,7 +4262,7 @@ export function CanvasWorkEditor({
           }}
           show={showStudioFrame}
           change={studioChange}
-          links={wires}
+          links={allWires}
           connect={connect}
           command={studioCommand}
           ask={onSendChat}
@@ -4222,9 +4288,9 @@ export function CanvasWorkEditor({
       )}
       {start && (
         <CanvasPrototype
-          frames={visibleFrames}
+          frames={allScreens}
           start={start}
-          links={wires}
+          links={allWires}
           close={() => setPlaying(undefined)}
         />
       )}

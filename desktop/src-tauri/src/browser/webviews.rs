@@ -13,6 +13,8 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUr
 use super::policy;
 
 pub const STATE_EVENT: &str = "vibegrid://browser-pane-state";
+pub const CREW_BROWSER_NEEDS_HUMAN_EVENT: &str = "crew-browser-needs-human";
+pub const CREW_BROWSER_LOGIN_CLEARED_EVENT: &str = "crew-browser-login-cleared";
 pub const MAIN_WINDOW: &str = "main";
 const HARDENING_SCRIPT: &str = include_str!("page_hardening.js");
 
@@ -68,6 +70,221 @@ struct PaneState {
     title: Option<String>,
     loading: Option<bool>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrewBrowserNeedsHumanPayload {
+    pub session_id: String,
+    pub pane_id: String,
+    pub url: String,
+    pub host: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrewBrowserLoginClearedPayload {
+    pub session_id: String,
+    pub pane_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoginTransition {
+    NeedsHuman { host: String, reason: &'static str },
+    Cleared,
+    Unchanged,
+}
+
+fn strip_segment_ext(segment: &str) -> &str {
+    for ext in [".php", ".html", ".htm", ".aspx", ".jsp"] {
+        if let Some(stem) = segment.strip_suffix(ext) {
+            return stem;
+        }
+    }
+    segment
+}
+
+fn query_has_key(query: &str, keys: &[&str]) -> bool {
+    query.split('&').any(|pair| {
+        let key = pair.split('=').next().unwrap_or("");
+        keys.contains(&key)
+    })
+}
+
+pub fn detect_login_or_2fa_url(raw: &str) -> Option<(String, &'static str)> {
+    let parsed = url::Url::parse(raw).ok()?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        _ => return None,
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    let path = parsed.path().to_ascii_lowercase();
+    let query = parsed.query().unwrap_or("").to_ascii_lowercase();
+    let segments: Vec<&str> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(strip_segment_ext)
+        .collect();
+
+    let is_sso_host = matches!(
+        host.as_str(),
+        "accounts.google.com"
+            | "login.microsoftonline.com"
+            | "login.live.com"
+            | "appleid.apple.com"
+            | "idmsa.apple.com"
+    ) || host.ends_with(".okta.com")
+        || host.ends_with(".oktapreview.com")
+        || host.ends_with(".auth0.com")
+        || host.ends_with(".onelogin.com")
+        || host.ends_with(".duosecurity.com")
+        || host.ends_with(".pingidentity.com")
+        || host.ends_with(".jumpcloud.com")
+        || host.ends_with(".b2clogin.com")
+        || host.ends_with(".amazoncognito.com")
+        || host.starts_with("sso.")
+        || host.starts_with("idp.")
+        || host.starts_with("identity.");
+
+    let is_login_host = host.starts_with("login.")
+        || host.starts_with("signin.")
+        || host.starts_with("sign-in.")
+        || host.starts_with("auth.")
+        || host.starts_with("accounts.");
+
+    let is_doc_section = segments.first().is_some_and(|first| {
+        matches!(
+            *first,
+            "docs"
+                | "doc"
+                | "blog"
+                | "help"
+                | "support"
+                | "wiki"
+                | "articles"
+                | "guide"
+                | "guides"
+                | "learn"
+                | "changelog"
+                | "pricing"
+        )
+    });
+
+    let is_callback = segments
+        .last()
+        .is_some_and(|last| matches!(*last, "callback" | "cb"));
+
+    let has_2fa_segment = segments.iter().any(|segment| {
+        matches!(
+            *segment,
+            "2fa"
+                | "two-factor"
+                | "two_factor"
+                | "twofactor"
+                | "mfa"
+                | "totp"
+                | "otp"
+                | "webauthn"
+                | "passkey"
+                | "step-up"
+                | "stepup"
+                | "second-factor"
+                | "verify-device"
+                | "device-verification"
+                | "authenticator"
+        )
+    });
+
+    let has_auth_challenge = segments.contains(&"challenge")
+        && (is_sso_host
+            || is_login_host
+            || segments.iter().any(|segment| {
+                matches!(
+                    *segment,
+                    "login" | "signin" | "sign-in" | "auth" | "sessions" | "v3"
+                )
+            }));
+
+    if (has_2fa_segment
+        || has_auth_challenge
+        || query_has_key(&query, &["2fa", "mfa", "totp", "otp"]))
+        && !(is_doc_section && !is_sso_host && !is_login_host)
+    {
+        return Some((host, "2fa"));
+    }
+
+    if is_callback && !is_sso_host {
+        return None;
+    }
+
+    if is_sso_host {
+        return Some((host, "sso"));
+    }
+
+    if is_doc_section && !is_login_host {
+        return None;
+    }
+
+    let has_sso_segment = segments.iter().any(|segment| {
+        matches!(
+            *segment,
+            "sso" | "saml" | "saml2" | "oauth" | "oauth2" | "oidc" | "adfs"
+        )
+    });
+    let has_oauth_authorize = segments.contains(&"authorize")
+        && query_has_key(&query, &["client_id", "response_type", "redirect_uri"]);
+    if has_sso_segment || has_oauth_authorize {
+        return Some((host, "sso"));
+    }
+
+    if is_login_host {
+        return Some((host, "login"));
+    }
+
+    let has_login_segment = segments.iter().any(|segment| {
+        matches!(
+            *segment,
+            "login"
+                | "log-in"
+                | "log_in"
+                | "signin"
+                | "sign-in"
+                | "sign_in"
+                | "signon"
+                | "sign-on"
+                | "wp-login"
+                | "authenticate"
+        )
+    });
+    let is_session_login = segments.as_slice() == ["session"]
+        || segments.as_slice() == ["sessions", "new"]
+        || (segments.first() == Some(&"auth") && !is_callback);
+    if has_login_segment || is_session_login {
+        return Some((host, "login"));
+    }
+
+    None
+}
+
+pub fn evaluate_login_transition(
+    active_login_panes: &mut HashMap<String, String>,
+    pane_id: &str,
+    url: &str,
+) -> LoginTransition {
+    if let Some((host, reason)) = detect_login_or_2fa_url(url) {
+        active_login_panes.insert(pane_id.to_string(), host.clone());
+        return LoginTransition::NeedsHuman { host, reason };
+    }
+    if active_login_panes.remove(pane_id).is_some() {
+        LoginTransition::Cleared
+    } else {
+        LoginTransition::Unchanged
+    }
+}
+
 fn committed_url(started: bool, raw: &str) -> Option<String> {
     if started {
         return None;
@@ -78,6 +295,7 @@ fn committed_url(started: bool, raw: &str) -> Option<String> {
 #[derive(Default)]
 pub struct BrowserWebviews {
     panes: Mutex<HashMap<String, Webview>>,
+    login_panes: std::sync::Arc<Mutex<HashMap<String, String>>>,
     #[cfg(target_os = "macos")]
     pointers: std::sync::Arc<Mutex<HashMap<usize, String>>>,
 }
@@ -138,6 +356,8 @@ impl BrowserWebviews {
         let label = Self::label(pane);
         let loaded = app.clone();
         let loaded_pane = pane.to_string();
+        let loaded_session = session_id.map(str::to_string);
+        let login_panes = self.login_panes.clone();
         let titled = app.clone();
         let titled_pane = pane.to_string();
         let popup = app.clone();
@@ -168,8 +388,53 @@ impl BrowserWebviews {
                 }
                 let committed = committed_url(started, payload.url().as_str());
                 if let Some(url) = committed.as_deref() {
-                    let host = loaded.state::<crate::browser::BrowserHost>();
-                    let _ = host.with(|registry| registry.set_url(&loaded_pane, url));
+                    let owner_session = {
+                        let host = loaded.state::<crate::browser::BrowserHost>();
+                        host.with(|registry| {
+                            registry.set_url(&loaded_pane, url);
+                            registry
+                                .pane(&loaded_pane)
+                                .and_then(|pane| pane.session_id.clone())
+                        })
+                        .ok()
+                        .flatten()
+                        .or_else(|| loaded_session.clone())
+                    };
+                    if let Some(sid) = owner_session {
+                        if crate::teammates_browser::is_teammate_owned_session(&loaded, &sid) {
+                            let transition = if let Ok(mut active) = login_panes.lock() {
+                                evaluate_login_transition(&mut active, &loaded_pane, url)
+                            } else {
+                                LoginTransition::Unchanged
+                            };
+                            if let Some(target) = crate::window::primary_workspace_window(&loaded) {
+                                match transition {
+                                    LoginTransition::NeedsHuman { host, reason } => {
+                                        let _ = target.emit(
+                                            CREW_BROWSER_NEEDS_HUMAN_EVENT,
+                                            CrewBrowserNeedsHumanPayload {
+                                                session_id: sid,
+                                                pane_id: loaded_pane.clone(),
+                                                url: url.to_string(),
+                                                host,
+                                                reason: reason.to_string(),
+                                            },
+                                        );
+                                    }
+                                    LoginTransition::Cleared => {
+                                        let _ = target.emit(
+                                            CREW_BROWSER_LOGIN_CLEARED_EVENT,
+                                            CrewBrowserLoginClearedPayload {
+                                                session_id: sid,
+                                                pane_id: loaded_pane.clone(),
+                                            },
+                                        );
+                                    }
+                                    LoginTransition::Unchanged => {}
+                                }
+                            }
+                        }
+                    }
                 }
                 let _ = loaded.emit(
                     STATE_EVENT,
@@ -205,6 +470,11 @@ impl BrowserWebviews {
         let builder = builder.initialization_script(vibegrid_app::browser_vault::capture::script(
             "window.webkit.messageHandlers.vaultCapture.postMessage(payload)",
         ));
+        let builder = if pane.starts_with("crew-teach-") {
+            builder.initialization_script(include_str!("teach.js"))
+        } else {
+            builder
+        };
         let isolated_profile = session_id.and_then(|sid| {
             crate::teammates_browser::resolve_browser_profile_for_session(app, sid)
         });
@@ -388,6 +658,9 @@ impl BrowserWebviews {
                 let _ = webview.close();
             }
         }
+        if let Ok(mut active) = self.login_panes.lock() {
+            active.remove(pane);
+        }
         #[cfg(target_os = "macos")]
         self.forget_pointer(pane);
     }
@@ -402,6 +675,9 @@ impl BrowserWebviews {
                 }
                 let _ = webview.close();
             }
+        }
+        if let Ok(mut active) = self.login_panes.lock() {
+            active.clear();
         }
         #[cfg(target_os = "macos")]
         if let Ok(mut pointers) = self.pointers.lock() {
@@ -518,6 +794,83 @@ mod tests {
                 width: 1.0,
                 height: 1.0,
             }
+        );
+    }
+
+    #[test]
+    fn detects_login_2fa_and_sso_urls_and_ignores_normal_pages() {
+        assert_eq!(
+            detect_login_or_2fa_url("https://github.com/login"),
+            Some(("github.com".to_string(), "login"))
+        );
+        assert_eq!(
+            detect_login_or_2fa_url("https://github.com/sessions/two-factor/app"),
+            Some(("github.com".to_string(), "2fa"))
+        );
+        assert_eq!(
+            detect_login_or_2fa_url("https://accounts.google.com/v3/signin/challenge/totp"),
+            Some(("accounts.google.com".to_string(), "2fa"))
+        );
+        assert_eq!(
+            detect_login_or_2fa_url("https://acme.okta.com/app/UserHome"),
+            Some(("acme.okta.com".to_string(), "sso"))
+        );
+        assert_eq!(
+            detect_login_or_2fa_url("https://app.example.com/oauth2/authorize?client_id=abc"),
+            Some(("app.example.com".to_string(), "sso"))
+        );
+        assert_eq!(
+            detect_login_or_2fa_url("https://login.example.com/"),
+            Some(("login.example.com".to_string(), "login"))
+        );
+        assert_eq!(
+            detect_login_or_2fa_url("https://github.com/org/repo/pull/42"),
+            None
+        );
+        assert_eq!(
+            detect_login_or_2fa_url("https://docs.example.com/guide/authentication"),
+            None
+        );
+        assert_eq!(
+            detect_login_or_2fa_url("https://app.example.com/auth/callback?code=xyz"),
+            None
+        );
+        assert_eq!(detect_login_or_2fa_url("about:blank"), None);
+        assert_eq!(detect_login_or_2fa_url("file:///etc/passwd"), None);
+    }
+
+    #[test]
+    fn login_transition_emits_needs_human_and_clears_only_after_leaving_login_flow() {
+        let mut active = HashMap::new();
+        assert_eq!(
+            evaluate_login_transition(&mut active, "pane-1", "https://example.com/dashboard"),
+            LoginTransition::Unchanged
+        );
+        assert_eq!(
+            evaluate_login_transition(&mut active, "pane-1", "https://github.com/login"),
+            LoginTransition::NeedsHuman {
+                host: "github.com".to_string(),
+                reason: "login",
+            }
+        );
+        assert_eq!(
+            evaluate_login_transition(
+                &mut active,
+                "pane-1",
+                "https://github.com/sessions/two-factor/app"
+            ),
+            LoginTransition::NeedsHuman {
+                host: "github.com".to_string(),
+                reason: "2fa",
+            }
+        );
+        assert_eq!(
+            evaluate_login_transition(&mut active, "pane-1", "https://github.com/org/repo"),
+            LoginTransition::Cleared
+        );
+        assert_eq!(
+            evaluate_login_transition(&mut active, "pane-1", "https://github.com/org/repo/issues"),
+            LoginTransition::Unchanged
         );
     }
 }

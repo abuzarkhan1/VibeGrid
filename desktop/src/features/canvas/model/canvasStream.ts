@@ -80,8 +80,66 @@ export function draftOperations(raw: string) {
       const op = JSON.parse(raw.slice(start) + '"}');
       if (["set_text", "insert_html", "replace_html"].includes(op.op))
         ops.push(op);
-    } catch {
-    }
+    } catch {}
   }
   return ops;
+}
+
+export function canvasMessageStream(turnId: string, emit = publishDraft) {
+  const marker = "<<<canvas-preview>>>";
+  const end = "<<<end-preview>>>";
+  let buffer = "",
+    inside = false,
+    index = 0,
+    oversize = false;
+  function pendingPrefix(token: string) {
+    for (let n = Math.min(buffer.length, token.length - 1); n > 0; n--)
+      if (buffer.endsWith(token.slice(0, n))) return n;
+    return 0;
+  }
+  return (chunk: string | null): string => {
+    if (chunk === null) {
+      const remainder = inside ? "" : buffer;
+      buffer = "";
+      inside = false;
+      return remainder;
+    }
+    buffer += chunk;
+    let visible = "";
+    while (buffer) {
+      if (!inside) {
+        const at = buffer.indexOf(marker);
+        if (at < 0) {
+          const cut = buffer.length - pendingPrefix(marker);
+          visible += buffer.slice(0, cut);
+          buffer = buffer.slice(cut);
+          break;
+        }
+        visible += buffer.slice(0, at);
+        buffer = buffer.slice(at + marker.length);
+        inside = true;
+        oversize = false;
+        index++;
+      }
+      const stop = buffer.indexOf(end);
+      const raw = buffer.slice(
+        0,
+        stop < 0 ? buffer.length - pendingPrefix(end) : stop,
+      );
+      if (raw.length > 256 * 1024) oversize = true;
+      if (!oversize && raw.trimStart().startsWith("{"))
+        emit({
+          id: turnId + "-" + index,
+          name: "canvas_put_view",
+          partialJson: raw,
+        });
+      if (stop < 0) {
+        if (oversize) buffer = buffer.slice(raw.length);
+        break;
+      }
+      buffer = buffer.slice(stop + end.length);
+      inside = false;
+    }
+    return visible;
+  };
 }

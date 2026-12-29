@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS teammate_tasks (
   worktree_cwd TEXT,
   state TEXT NOT NULL,
   queue_reason TEXT,
+  queue_reason_code TEXT,
+  holder_teammate_id TEXT,
   progress_json TEXT,
   result_summary TEXT,
   stopped_by_user INTEGER NOT NULL DEFAULT 0,
@@ -222,7 +224,25 @@ CREATE TABLE IF NOT EXISTS teammate_pending_commands (
   PRIMARY KEY (session_id, request_id)
 );
 "#,
-    )
+    )?;
+    let mut stmt = conn.prepare("PRAGMA table_info(teammate_tasks)")?;
+    let cols: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .collect();
+    if !cols.iter().any(|c| c == "queue_reason_code") {
+        conn.execute(
+            "ALTER TABLE teammate_tasks ADD COLUMN queue_reason_code TEXT",
+            [],
+        )?;
+    }
+    if !cols.iter().any(|c| c == "holder_teammate_id") {
+        conn.execute(
+            "ALTER TABLE teammate_tasks ADD COLUMN holder_teammate_id TEXT",
+            [],
+        )?;
+    }
+    Ok(())
 }
 
 fn parse_json<T: serde::de::DeserializeOwned>(text: &str, fallback: T) -> T {
@@ -582,6 +602,13 @@ pub(crate) fn teammate_id_for_session_db(conn: &Connection, session_id: &str) ->
     .optional()
     .ok()
     .flatten()
+    .or_else(|| {
+        conn.query_row(
+            "SELECT teammate_id FROM teammate_side_threads WHERE session_id = ?1 LIMIT 1",
+            params![session_id],
+            |r| r.get(0),
+        ).ok()
+    })
 }
 
 pub(crate) fn load_settings_db(conn: &Connection) -> TeammateSettings {
@@ -724,7 +751,7 @@ pub(crate) fn load_delegations_db(conn: &Connection) -> Vec<TeammateDelegation> 
 pub(crate) fn load_tasks_db(conn: &Connection, limit: i64) -> Vec<TeammateTask> {
     let mut out = Vec::new();
     if let Ok(mut stmt) = conn.prepare(
-        "SELECT task_id, teammate_id, source_message_id, delegation_turn_id, target_project_cwd, worker_session_id, title, task_key, branch, worktree_cwd, state, queue_reason, progress_json, result_summary, stopped_by_user, revision, created_at, updated_at
+        "SELECT task_id, teammate_id, source_message_id, delegation_turn_id, target_project_cwd, worker_session_id, title, task_key, branch, worktree_cwd, state, queue_reason, queue_reason_code, holder_teammate_id, progress_json, result_summary, stopped_by_user, revision, created_at, updated_at
          FROM teammate_tasks ORDER BY created_at DESC LIMIT ?1",
     ) {
         if let Ok(rows) = stmt.query_map(params![limit], |r| {
@@ -741,12 +768,14 @@ pub(crate) fn load_tasks_db(conn: &Connection, limit: i64) -> Vec<TeammateTask> 
                 worktree_cwd: r.get(9)?,
                 state: r.get(10)?,
                 queue_reason: r.get(11)?,
-                progress: r.get::<_, Option<String>>(12)?.and_then(|t| serde_json::from_str(&t).ok()),
-                result_summary: r.get(13)?,
-                stopped_by_user: r.get::<_, i64>(14)? != 0,
-                revision: r.get(15)?,
-                created_at: r.get(16)?,
-                updated_at: r.get(17)?,
+                queue_reason_code: r.get(12)?,
+                holder_teammate_id: r.get(13)?,
+                progress: r.get::<_, Option<String>>(14)?.and_then(|t| serde_json::from_str(&t).ok()),
+                result_summary: r.get(15)?,
+                stopped_by_user: r.get::<_, i64>(16)? != 0,
+                revision: r.get(17)?,
+                created_at: r.get(18)?,
+                updated_at: r.get(19)?,
             })
         }) {
             out = rows.flatten().collect();
@@ -863,7 +892,23 @@ fn snapshot_from_db(conn: &Connection, root: Option<&Path>) -> Result<TeammatesS
 }
 
 fn emit(app: &AppHandle, payload: Value) {
+    let should_refresh_tray = matches!(
+        payload.get("kind").and_then(Value::as_str),
+        Some(
+            "task-upserted"
+                | "profile-upserted"
+                | "profile-removed"
+                | "status-changed"
+                | "stopped-all"
+        )
+    );
     let _ = app.emit(TEAMMATE_EVENT, payload);
+    #[cfg(target_os = "macos")]
+    if should_refresh_tray {
+        crate::vibe_chat::schedule_tray_refresh(app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = should_refresh_tray;
 }
 
 fn conflict_error(current_revision: i64, profile: Option<&TeammateProfile>) -> String {
@@ -1748,6 +1793,60 @@ pub(crate) fn transition_delegation_db(
     load_delegation_by_id_db(conn, delegation_id)
 }
 
+fn transfer_task(
+    conn: &Connection,
+    id: &str,
+    revision: i64,
+    target: &str,
+) -> Result<TeammateTask, String> {
+    let transaction = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let task = load_task_by_id_db(&transaction, id)?.ok_or("Task not found")?;
+    let mate = load_profile_by_id_db(&transaction, None, target)?.ok_or("Teammate not found")?;
+    if task.teammate_id == target
+        || mate.status == TeammateStatus::Paused
+        || !mate.scope.projects.includes(&task.target_project_cwd)
+    {
+        return Err("Choose another available teammate with access to this project.".into());
+    }
+    let mut progress = task.progress.unwrap_or_else(|| json!({}));
+    if let Some(fields) = progress.as_object_mut() {
+        for k in ["startedAt", "pausedAt", "endedAt", "attention"] {
+            fields.remove(k);
+        }
+        fields.insert("previousOwner".into(), json!(task.teammate_id));
+    }
+    let changed=transaction.execute(
+        "UPDATE teammate_tasks SET teammate_id=?1, worker_session_id=NULL, state='queued', stopped_by_user=0,
+         queue_reason=NULL, queue_reason_code=NULL, holder_teammate_id=NULL, progress_json=?2, revision=revision+1, updated_at=?3
+         WHERE task_id=?4 AND revision=?5 AND state IN ('working','waiting','queued','starting')",
+        params![target,progress.to_string(),now_ms(),id,revision]).map_err(|e|e.to_string())?;
+    if changed != 1 {
+        return Err("Task changed. Refresh before reassigning.".into());
+    }
+    let updated = load_task_by_id_db(&transaction, id)?.ok_or("Task not found")?;
+    transaction.commit().map_err(|e| e.to_string())?;
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn teammates_transfer_task(
+    app: AppHandle,
+    store: State<'_, SessionStore>,
+    task_id: String,
+    revision: i64,
+    target: String,
+) -> Result<TeammateTask, String> {
+    let saved = {
+        let conn = store.lock_conn()?;
+        transfer_task(&conn, &task_id, revision, &target)?
+    };
+    emit(
+        &app,
+        json!({"kind":"task-upserted","task":saved,"at":now_ms()}),
+    );
+    Ok(saved)
+}
+
 pub(crate) fn upsert_task_db(
     conn: &Connection,
     task: &TeammateTask,
@@ -1773,8 +1872,27 @@ pub(crate) fn upsert_task_db(
             return Err(format!("Invalid task queue reason: {reason}"));
         }
     }
+    if let Some(code) = task.queue_reason_code.as_deref() {
+        if !matches!(
+            code,
+            "browser-lock" | "worktree-lock" | "concurrency-cap" | "rate-limit" | "teammate-busy"
+        ) {
+            return Err(format!("Invalid task queue reason code: {code}"));
+        }
+    }
     let queue_reason = if task.state == "queued" {
         task.queue_reason.clone()
+    } else {
+        None
+    };
+    let keeps_wait_meta = task.state == "queued" || task.state == "waiting";
+    let queue_reason_code = if keeps_wait_meta {
+        task.queue_reason_code.clone()
+    } else {
+        None
+    };
+    let holder_teammate_id = if keeps_wait_meta {
+        task.holder_teammate_id.clone()
     } else {
         None
     };
@@ -1792,8 +1910,8 @@ pub(crate) fn upsert_task_db(
         None => 0,
     };
     conn.execute(
-        "INSERT INTO teammate_tasks (task_id, teammate_id, source_message_id, delegation_turn_id, target_project_cwd, worker_session_id, title, task_key, branch, worktree_cwd, state, queue_reason, progress_json, result_summary, stopped_by_user, revision, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+        "INSERT INTO teammate_tasks (task_id, teammate_id, source_message_id, delegation_turn_id, target_project_cwd, worker_session_id, title, task_key, branch, worktree_cwd, state, queue_reason, queue_reason_code, holder_teammate_id, progress_json, result_summary, stopped_by_user, revision, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
          ON CONFLICT(task_id) DO UPDATE SET
            source_message_id = COALESCE(excluded.source_message_id, teammate_tasks.source_message_id),
            delegation_turn_id = COALESCE(excluded.delegation_turn_id, teammate_tasks.delegation_turn_id),
@@ -1802,11 +1920,13 @@ pub(crate) fn upsert_task_db(
            worktree_cwd = COALESCE(excluded.worktree_cwd, teammate_tasks.worktree_cwd),
            state = excluded.state,
            queue_reason = excluded.queue_reason,
+           queue_reason_code = excluded.queue_reason_code,
+           holder_teammate_id = excluded.holder_teammate_id,
            progress_json = COALESCE(excluded.progress_json, teammate_tasks.progress_json),
            result_summary = COALESCE(excluded.result_summary, teammate_tasks.result_summary),
            stopped_by_user = excluded.stopped_by_user,
            revision = excluded.revision,
-           updated_at = excluded.updated_at",
+           updated_at = excluded.updated_at WHERE teammate_tasks.teammate_id=excluded.teammate_id",
         params![
             task.task_id,
             task.teammate_id,
@@ -1820,6 +1940,8 @@ pub(crate) fn upsert_task_db(
             task.worktree_cwd,
             task.state,
             queue_reason,
+            queue_reason_code,
+            holder_teammate_id,
             task.progress.as_ref().map(|v| v.to_string()),
             task.result_summary,
             if task.stopped_by_user { 1 } else { 0 },
@@ -3925,6 +4047,8 @@ fn insert_task_row_db(
             .map(str::to_string),
         state: "queued".to_string(),
         queue_reason: Some(QUEUE_REASON_WAITING_SLOT.to_string()),
+        queue_reason_code: Some("concurrency-cap".to_string()),
+        holder_teammate_id: None,
         progress: progress_value,
         result_summary: None,
         stopped_by_user: false,
@@ -3997,7 +4121,7 @@ pub(crate) fn run_task_schedule_db(
         if decision.state == "starting" {
             let affected = conn
                 .execute(
-                    "UPDATE teammate_tasks SET state = 'starting', queue_reason = NULL, progress_json = json_remove(COALESCE(progress_json, '{}'), '$.startedAt'), revision = revision + 1, updated_at = ?1 WHERE task_id = ?2 AND state = 'queued'",
+                    "UPDATE teammate_tasks SET state = 'starting', queue_reason = NULL, queue_reason_code = NULL, holder_teammate_id = NULL, progress_json = json_remove(COALESCE(progress_json, '{}'), '$.startedAt'), revision = revision + 1, updated_at = ?1 WHERE task_id = ?2 AND state = 'queued'",
                     params![now, decision.task_id],
                 )
                 .map_err(|e| e.to_string())?;
@@ -4005,10 +4129,16 @@ pub(crate) fn run_task_schedule_db(
                 changed_ids.push(decision.task_id);
             }
         } else {
+            let code = match decision.queue_reason.as_deref() {
+                Some("resume-teammate") => Some("rate-limit"),
+                Some("link-project") => Some("worktree-lock"),
+                Some("waiting-slot") => Some("concurrency-cap"),
+                _ => None,
+            };
             let affected = conn
                 .execute(
-                    "UPDATE teammate_tasks SET queue_reason = ?1, revision = revision + 1, updated_at = ?2 WHERE task_id = ?3 AND state = 'queued'",
-                    params![decision.queue_reason, now, decision.task_id],
+                    "UPDATE teammate_tasks SET queue_reason = ?1, queue_reason_code = COALESCE(queue_reason_code, ?2), revision = revision + 1, updated_at = ?3 WHERE task_id = ?4 AND state = 'queued'",
+                    params![decision.queue_reason, code, now, decision.task_id],
                 )
                 .map_err(|e| e.to_string())?;
             if affected > 0 {
@@ -4941,14 +5071,23 @@ pub fn teammates_record_watch_outcome(
     let clipped: String = outcome.trim().chars().take(300).collect();
     let saved = {
         let conn = store.lock_conn()?;
+        let mut gate = load_watches_db(&conn, None)
+            .into_iter()
+            .find(|w| w.watch_id == watch_id)
+            .and_then(|w| w.watch_gate_state)
+            .unwrap_or_else(|| json!({}));
+        let count = if clipped.starts_with("Run failed:") {
+            gate["runErrors"].as_u64().unwrap_or(0).saturating_add(1)
+        } else {
+            0
+        };
+        if gate.is_object() {
+            gate["runErrors"] = json!(count);
+        }
         crate::teammates_supervisor::update_watch_runtime_db(
             &conn,
             &watch_id,
-            load_watches_db(&conn, None)
-                .into_iter()
-                .find(|w| w.watch_id == watch_id)
-                .as_ref()
-                .and_then(|w| w.watch_gate_state.as_ref()),
+            Some(&gate),
             load_watches_db(&conn, None)
                 .into_iter()
                 .find(|w| w.watch_id == watch_id)
@@ -5185,6 +5324,8 @@ mod tests {
                 worktree_cwd: None,
                 state: "working".into(),
                 queue_reason: None,
+                queue_reason_code: None,
+                holder_teammate_id: None,
                 progress: None,
                 result_summary: None,
                 stopped_by_user: false,
@@ -5356,6 +5497,8 @@ mod tests {
                 worktree_cwd: None,
                 state: "working".into(),
                 queue_reason: None,
+                queue_reason_code: None,
+                holder_teammate_id: None,
                 progress: None,
                 result_summary: None,
                 stopped_by_user: false,
@@ -5545,6 +5688,8 @@ mod tests {
             worktree_cwd: None,
             state: "working".into(),
             queue_reason: None,
+            queue_reason_code: None,
+            holder_teammate_id: None,
             progress: None,
             result_summary: None,
             stopped_by_user: false,
@@ -6023,6 +6168,26 @@ mod tests {
             worktree_cwd: None,
             self_step: None,
         }
+    }
+
+    #[test]
+    fn transfer_keeps_identity_and_rejects_stale_writes() {
+        let (store, root) = test_store_with_root();
+        let conn = store.lock_conn().unwrap();
+        let a = create_mate(&conn, &root, "First", "req-first", TeammateAutonomy::Auto);
+        let b = create_mate(&conn, &root, "Second", "req-second", TeammateAutonomy::Auto);
+        let inp = task_input(&a.id, &root.to_string_lossy(), "Example", "req-example");
+        let mut task = create_tasks_core_db(&conn, Some(&root), &[inp])
+            .unwrap()
+            .0
+            .remove(0);
+        assert!(transfer_task(&conn, &task.task_id, task.revision, "missing").is_err());
+        let moved = transfer_task(&conn, &task.task_id, task.revision, &b.id).unwrap();
+        assert_eq!(moved.teammate_id, b.id);
+        assert_eq!(moved.task_id, task.task_id);
+        assert!(transfer_task(&conn, &task.task_id, task.revision, &a.id).is_err());
+        task.state = "cancelled".into();
+        assert_eq!(upsert_task_db(&conn, &task).unwrap().0.state, "queued");
     }
 
     #[test]

@@ -98,9 +98,14 @@ describe("CompanionPet", () => {
     expect(container.querySelector('[data-companion-pet="hero"]')).toBeNull();
   });
 
-  it("peeks and climbs onto the composer initially and every 10s on both home and chat composers", async () => {
-    vi.useFakeTimers();
+  it("keeps the home composer free of animated mascots", async () => {
     await renderComposer({ shell: true });
+    expect(container.querySelector("[data-companion-pet]")).toBeNull();
+  });
+
+  it("peeks and climbs onto the chat composer initially and every 10s", async () => {
+    vi.useFakeTimers();
+    await renderComposer({ shell: false });
 
     const pet = () => container.querySelector('[data-companion-pet="composer"]');
     expect(pet()?.getAttribute("data-companion-state")).toBe("hidden");

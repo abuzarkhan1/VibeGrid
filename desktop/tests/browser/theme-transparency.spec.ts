@@ -41,7 +41,7 @@ test("keeps the workspace opaque when the color scheme changes", async ({
   await scheme.getByRole("radio", { name: "Light", exact: true }).click();
   await expect(root).toHaveClass(/theme-light/);
   await expect(root).not.toHaveClass(/has-native-glass/);
-  await expect.poll(background).toEqual([249, 250, 251, 255]);
+  await expect.poll(background).toEqual([255, 255, 255, 255]);
 
   await scheme.getByRole("radio", { name: "Dark", exact: true }).click();
   await expect(root).not.toHaveClass(/theme-light/);
@@ -60,8 +60,8 @@ test("Default Glass chrome follows the selected wallpaper and restores its defau
     appearance.initAppearance();
   });
   const chrome = page.locator(".liquid-glass-wallpaper-img");
-  await expect(chrome).toHaveCSS("background-image", /liquid-glass\.jpg/);
-  for (const id of ["tide", "summit", null]) {
+  await expect(chrome).toHaveCSS("background-image", /glacier\.jpg/);
+  for (const id of ["kyoto", "midnight", null]) {
     await page.evaluate(async (id) => {
       const path = "/src/features/settings/model/appearance.ts";
       const appearance = await import(path);
@@ -71,15 +71,12 @@ test("Default Glass chrome follows the selected wallpaper and restores its defau
     }, id);
     await expect(chrome).toHaveCSS(
       "background-image",
-      id ? new RegExp(id + "\\.png") : /liquid-glass\.jpg/,
+      id ? new RegExp(id + "\\.jpg") : /glacier\.jpg/,
     );
     if (id) {
       const header = page.locator("header:has([data-title-tab-strip])").first();
-      await expect(header).toHaveCSS(
-        "background-image",
-        await chrome.evaluate((el) => getComputedStyle(el).backgroundImage),
-      );
-      await expect(header).toHaveCSS("background-attachment", "fixed");
+      await expect(header).toHaveCSS("background-image", "none");
+      await expect(chrome).toHaveCSS("filter", /blur/);
       await expect(header).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(header).toHaveCSS("box-shadow", "none");
       const rail = page.locator('nav[data-tour="rail"]');
@@ -87,22 +84,12 @@ test("Default Glass chrome follows the selected wallpaper and restores its defau
       const body = rail.locator(".project-rail-surface");
       await expect(body.locator(".project-rail-header")).toBeVisible();
       await expect(body).toBeVisible();
-      expect(
-        await body.evaluate(
-          (element) => getComputedStyle(element, "::before").filter,
-        ),
-      ).toContain("blur(");
       const dock = page.locator("#workspace-panel");
       const glass = (element: Element) => {
-        const layer = getComputedStyle(element, "::before");
-        return {
-          tint: getComputedStyle(element).backgroundColor,
-          image: layer.backgroundImage,
-          filter: layer.filter,
-          opacity: layer.opacity,
-          attachment: layer.backgroundAttachment,
-        };
+        const style = getComputedStyle(element);
+        return { tint: style.backgroundColor, blur: style.backdropFilter };
       };
+      expect((await rail.evaluate(glass)).blur).toContain("blur(");
       await expect(dock).toBeVisible();
       await expect(dock.locator("[data-workspace-launcher]")).toHaveCSS(
         "background-color",
@@ -114,7 +101,9 @@ test("Default Glass chrome follows the selected wallpaper and restores its defau
           (element) => getComputedStyle(element).height,
         ),
       );
-      expect(await dock.evaluate(glass)).toEqual(await body.evaluate(glass));
+      await expect(async () => {
+        expect(await rail.evaluate(glass)).toEqual(await dock.evaluate(glass));
+      }).toPass({ timeout: 5000 });
       const browse = body.getByRole("group", { name: "Browse sessions" });
       await browse.getByRole("button", { name: "Recent" }).click();
       await expect(
@@ -127,4 +116,28 @@ test("Default Glass chrome follows the selected wallpaper and restores its defau
       );
     }
   }
+});
+
+test("Light keeps the gradient and ASCII without the saved wallpaper", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("vibegrid:onboarding:v1", '{"completed":true}');
+    localStorage.setItem("vibegrid.chatBackgroundPath", "builtin:tide");
+  });
+  await page.goto("/tests/browser/workspace-performance.html?empty");
+  await page.getByRole("button", { name: /^Settings/ }).first().click();
+  await page.getByRole("menuitem", { name: /All settings/ }).click();
+  await page.locator(".settings-nav").getByText("Appearance").click();
+  await page.getByRole("radio", { name: "Light", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Wallpapers" })).toHaveCount(0);
+  await expect(page.getByText("Wallpaper intensity")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  const home = page.locator("[data-home-visible]").first();
+  await expect(home).toBeVisible();
+  await expect(home.locator('[data-ink-field="ascii"] canvas')).toBeVisible();
+  const sky = await home.evaluate((el) => getComputedStyle(el, "::before").backgroundImage);
+  expect(sky).toContain("radial-gradient");
+  expect(sky).not.toContain("url(");
+  await expect(page.locator(".sidebar-surface").first()).toHaveCSS("background-color", "rgb(246, 246, 246)");
+  await expect(home.locator("[data-composer-box]")).toHaveCSS("background-color", "rgb(244, 244, 244)");
+  expect(await page.evaluate(() => localStorage.getItem("vibegrid.chatBackgroundPath"))).toBe("builtin:tide");
 });

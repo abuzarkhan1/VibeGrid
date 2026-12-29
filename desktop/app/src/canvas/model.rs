@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub const DOCUMENT_VERSION: u32 = 1;
 
-pub const MAX_FRAMES_PER_PAGE: usize = 48;
+pub const MAX_FRAMES_PER_PAGE: usize = 320;
 pub const MAX_PAGES: usize = 32;
 pub const MAX_PAGE_DIVIDERS: usize = 32;
 pub const MAX_SOURCE_BYTES: usize = 192 * 1024;

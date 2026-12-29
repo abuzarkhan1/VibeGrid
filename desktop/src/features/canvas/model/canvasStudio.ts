@@ -1,3 +1,4 @@
+import { refreshInstance, type Instance } from "./canvasInstances";
 import { splitState } from "./canvasFlows";
 import type { DesignFrame, DesignLayer } from "./types";
 import { parseInlineStyle } from "./canvasGestures";
@@ -9,13 +10,35 @@ export const triggers = [
   "Enter",
   "Drag",
   "After delay",
+  "Scroll end",
+  "Swipe left",
+  "Swipe right",
 ] as const;
+export type Pose = {
+  offset: number;
+  x: number;
+  y: number;
+  rotate: number;
+  scale: number;
+  opacity: number;
+};
+export type MotionTrack = {
+  layer: string;
+  start: number;
+  duration: number;
+  easing: "ease-in" | "ease-out" | "linear" | "ease-in-out";
+  keys: Pose[];
+};
 export type Wire = {
+  tracks?: MotionTrack[];
   from: string;
   layer: string;
   to: string;
   trigger: (typeof triggers)[number];
-  motion: "Fade" | "Slide" | "Instant" | "Overlay" | "Drawer";
+  motion: "Fade" | "Slide" | "Instant" | "Overlay" | "Drawer" | "Smart";
+  when?: string;
+  assign?: string;
+  stagger?: number;
   delay?: number;
   duration?: number;
   easing?: "ease-out" | "ease-in-out" | "linear";
@@ -28,6 +51,10 @@ export type Binding = {
 };
 export type StudioData = {
   autoSync?: boolean;
+  instances?: Instance[];
+  shortcuts?: Record<string, string>;
+  breakpoints?: number[];
+
   styles?: Partial<typeof palettes>;
   links: Wire[];
   bindings: Record<string, Binding>;
@@ -48,11 +75,11 @@ export const emptyStudio: StudioData = {
 };
 export function linksFor(frames: DesignFrame[], links: Wire[]) {
   const byId = new Map(frames.map((f) => [f.id, f]));
-  const byTitle = new Map<string, DesignFrame>();
+  const byTitle = new Map<string, DesignFrame | undefined>();
   for (const frame of frames) {
     const { name, state } = splitState(frame.title);
     const key = JSON.stringify([name, state]);
-    if (!byTitle.has(key)) byTitle.set(key, frame);
+    byTitle.set(key, byTitle.has(key) ? undefined : frame);
   }
   const result = links.filter(
     (l) =>
@@ -324,23 +351,40 @@ export function linkedEdits(
   frames: DesignFrame[],
   sources: DesignFrame[],
   bindings: StudioData["bindings"],
+  instances: Instance[] = [],
 ) {
-  const changes = [...sources];
-  const seen = new Set(sources.map((f) => f.id));
-  const children = new Map<string, DesignFrame[]>();
-  for (const f of frames) {
-    const link = bindings[f.id];
-    if (!link || f.locked) continue;
-    const group = children.get(link.source) ?? [];
-    group.push(f);
-    children.set(link.source, group);
-  }
-  for (const source of changes) {
-    for (const target of children.get(source.id) ?? []) {
-      if (seen.has(target.id)) continue;
-      seen.add(target.id);
-      changes.push(syncFrame(source, target, bindings[target.id]));
+  const updated = new Map(sources.map((f) => [f.id, f]));
+  const byId = new Map(frames.map((f) => [f.id, f]));
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  function visit(id: string) {
+    const frame = byId.get(id);
+    if (
+      !frame ||
+      frame.locked ||
+      done.has(id) ||
+      visiting.has(id) ||
+      updated.has(id)
+    )
+      return;
+    visiting.add(id);
+    let next = frame;
+    const binding = bindings[id];
+    if (binding) {
+      visit(binding.source);
+      const source = updated.get(binding.source);
+      if (source) next = syncFrame(source, frame, binding);
     }
+    for (const link of instances) {
+      if (link.target !== id) continue;
+      visit(link.source);
+      const source = updated.get(link.source);
+      if (source) next = refreshInstance(next, source, link);
+    }
+    if (next !== frame) updated.set(id, next);
+    visiting.delete(id);
+    done.add(id);
   }
-  return changes;
+  for (const frame of frames) visit(frame.id);
+  return [...updated.values()];
 }

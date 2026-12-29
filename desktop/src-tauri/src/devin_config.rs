@@ -40,7 +40,7 @@ fn user_config_path() -> Option<PathBuf> {
     Some(dir.join("devin").join("config.json"))
 }
 
-fn read_user_config() -> Result<Option<String>, String> {
+pub(crate) fn read_user_config() -> Result<Option<String>, String> {
     let Some(path) = user_config_path() else {
         return Ok(None);
     };

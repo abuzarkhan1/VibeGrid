@@ -48,6 +48,7 @@ mod crash_report;
 mod crew_bridges;
 mod crew_local_api;
 mod crew_reliability;
+mod crew_vault;
 mod cursor_admin;
 mod cursor_store;
 mod debugger;
@@ -123,6 +124,7 @@ mod teammates_diff;
 mod teammates_followups;
 mod teammates_git;
 mod teammates_mcp_acl;
+mod teammates_mcp_enforce;
 mod teammates_packs;
 mod teammates_pins;
 mod teammates_supervisor;
@@ -360,6 +362,7 @@ pub fn run() {
         .manage(dynamic_island::DynamicIslandStore::default())
         .manage(crew_reliability::CrewReliabilityManager::default())
         .manage(crew_local_api::CrewLocalApiState::default())
+        .manage(crew_bridges::CrewBridgesState::default())
         .manage(theme_library::ThemeLibrary::default());
     #[cfg(canvas_feature)]
     let builder = builder
@@ -384,6 +387,7 @@ pub fn run() {
             harness::reap_orphaned_harness_processes();
             session_store::init(app.handle())?;
             teammates_supervisor::init(app.handle());
+            crew_bridges::init(app.handle());
             control::init(app.handle())?;
             browser::init(app.handle())?;
             computer_use::init(app.handle());
@@ -396,11 +400,11 @@ pub fn run() {
             menu::install(app.handle())?;
             #[cfg(target_os = "windows")]
             tray::install(app.handle())?;
+            screen_ask::init(app.handle());
             #[cfg(target_os = "macos")]
             {
                 quick_composer::init(app.handle())?;
                 appsnap::init(app.handle());
-                screen_ask::init(app.handle());
                 vibe_chat::init(app.handle())?;
                 macos::install_dock_menu(app.handle());
                 if let Some(window) = app.get_window("main") {
@@ -432,6 +436,7 @@ pub fn run() {
             computer_use::computer_use_request_rearm,
             computer_use::computer_use_observe,
             computer_use::computer_use_action,
+            browser::browser_teach_drain,
             browser::browser_open_pane,
             browser::browser_close_pane,
             browser::browser_snapshot_url,
@@ -881,6 +886,8 @@ pub fn run() {
             #[cfg(canvas_feature)]
             canvas_bridge::canvas_decide,
             #[cfg(canvas_feature)]
+            canvas_bridge::canvas_capture_local,
+            #[cfg(canvas_feature)]
             canvas_bridge::canvas_preview_markup,
             #[cfg(canvas_feature)]
             canvas_bridge::canvas_preview_edits,
@@ -952,6 +959,7 @@ pub fn run() {
             teammates::teammates_card_action,
             teammates::teammates_delegation_start,
             teammates::teammates_create_delegation,
+            teammates::teammates_transfer_task,
             teammates::teammates_create_task,
             teammates::teammates_create_tasks,
             teammates::teammates_resolve_pending_command,
@@ -991,9 +999,10 @@ pub fn run() {
             teammates_channels::teammates_channels_list,
             teammates_channels::teammates_channels_save,
             teammates_channels::teammates_channels_archive,
-            dynamic_island::dynamic_island_set_enabled,
+            teammates_channels::teammates_resource_lock_holders,
             dynamic_island::dynamic_island_push_state,
             dynamic_island::dynamic_island_get_state,
+            dynamic_island::dynamic_island_notch,
             dynamic_island::dynamic_island_set_interactive,
             dynamic_island::dynamic_island_action,
             agent_dock::agent_dock_set_config,
@@ -1004,33 +1013,51 @@ pub fn run() {
             screen_ask::screen_ask_dismiss,
             screen_ask::screen_ask_snapshot,
             screen_ask::screen_ask_submit,
+            screen_ask::screen_ask_get_shortcut,
+            screen_ask::screen_ask_set_shortcut,
             crew_reliability::crew_set_keep_awake,
+            crew_reliability::crew_set_watches_paused,
             crew_reliability::crew_set_quit_guard,
             crew_reliability::crew_set_launch_at_login,
             crew_reliability::crew_get_reliability_state,
             crew_reliability::crew_cancel_quit,
             crew_reliability::crew_confirm_quit,
             theme_palettes::theme_palettes_list,
+            theme_palettes::theme_palettes_dir_path,
+            theme_palettes::theme_palettes_open_dir,
+            theme_palettes::theme_palettes_create_example,
+            theme_palettes::theme_palettes_watch_start,
+            theme_palettes::theme_palettes_watch_stop,
             teammates_trace::teammates_trace_record,
             teammates_trace::teammates_trace_list,
             provider_runtime::provider_runtime_probe,
+            provider_runtime::provider_runtime_check_updates,
+            provider_runtime::provider_runtime_install,
             provider_runtime::provider_runtime_detect_local_servers,
             teammates_followups::teammates_followups_list,
             teammates_followups::teammates_followups_upsert,
             teammates_followups::teammates_followups_snooze,
             teammates_followups::teammates_followups_set_status,
             teammates_browser::teammates_browser_profiles_list,
+            teammates_browser::teammates_browser_profile_create,
+            teammates_browser::teammates_browser_profile_delete,
             teammates_browser::teammates_browser_profile_assign,
             teammates_browser::teammates_browser_teach_save,
             teammates_browser::teammates_browser_teach_list,
             teammates_browser::teammates_browser_teach_delete,
+            teammates_browser::crew_browser_pip_capture,
+            teammates_browser::crew_browser_pip_cleanup,
             teammates_mcp_acl::teammates_mcp_acl_list,
             teammates_mcp_acl::teammates_mcp_acl_set,
+            teammates_mcp_enforce::teammates_mcp_enforcement_info,
             crew_local_api::crew_local_api_status,
             crew_local_api::crew_local_api_get_token,
             crew_local_api::crew_local_api_configure,
             crew_bridges::crew_bridges_list,
             crew_bridges::crew_bridges_save,
+            crew_bridges::crew_bridges_send_test,
+            crew_bridges::crew_bridges_notify_event,
+            crew_bridges::crew_bridges_send_task,
             teammates_tables::teammates_tables_list,
             teammates_tables::teammates_tables_upsert,
             teammates_tables::teammates_tables_rows_list,
@@ -1204,6 +1231,14 @@ pub fn run() {
         }
         tauri::RunEvent::WindowEvent {
             label,
+            event:
+                tauri::WindowEvent::Moved(_)
+                | tauri::WindowEvent::ScaleFactorChanged { .. }
+                | tauri::WindowEvent::Focused(true),
+            ..
+        } if window::is_workspace_window(&label) => dynamic_island::workspace_moved(handle, &label),
+        tauri::RunEvent::WindowEvent {
+            label,
             event: tauri::WindowEvent::Destroyed,
             ..
         } => {
@@ -1211,6 +1246,7 @@ pub fn run() {
                 .state::<keep_awake::KeepAwakeState>()
                 .apply(&label, false);
             window::forget_quit_window(handle, &label);
+            dynamic_island::window_closed(handle, &label);
             let other_window = window::workspace_windows(handle)
                 .iter()
                 .any(|window| window.label() != label);
@@ -1233,6 +1269,9 @@ pub fn run() {
         }
         tauri::RunEvent::Exit => {
             handle.state::<remote::RemoteConnections>().shutdown();
+            if let Some(bridges) = handle.try_state::<crew_bridges::CrewBridgesState>() {
+                bridges.shutdown();
+            }
             if let Some(downloads) = handle.try_state::<browser::download::DownloadHost>() {
                 downloads.close_all(handle);
             }

@@ -9,8 +9,15 @@ import { AgentDockApp, type AgentDockSeat } from "./AgentDockApp";
 
 function AgentDockBootstrap() {
   const [seats, setSeats] = useState<AgentDockSeat[]>([]);
-  const [edge, setEdge] = useState<"left" | "right">("right");
-  const [autoHide, setAutoHide] = useState(true);
+  const [edge, setEdge] = useState<"left" | "right">(() =>
+    localStorage.getItem("vibegrid:crew-dock-edge") === "left"
+      ? "left"
+      : "right",
+  );
+  const [autoHide, setAutoHide] = useState(
+    () => localStorage.getItem("crew:dockAutoHide") !== "0",
+  );
+  const [shelf, setShelf] = useState<{ taskId: string; title: string }[]>([]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -18,11 +25,17 @@ function AgentDockBootstrap() {
     const loadRoster = async () => {
       try {
         const [snapshot, channels] = await Promise.all([
-          invoke<{ profiles?: TeammateProfile[] }>("teammates_snapshot").catch(() => null),
-          invoke<CrewChannelRecord[]>("teammates_channels_list").catch(() => [] as CrewChannelRecord[]),
+          invoke<{ profiles?: TeammateProfile[] }>("teammates_snapshot").catch(
+            () => null,
+          ),
+          invoke<CrewChannelRecord[]>("teammates_channels_list").catch(
+            () => [] as CrewChannelRecord[],
+          ),
         ]);
         if (disposed) return;
-        const profiles = Array.isArray(snapshot?.profiles) ? snapshot.profiles : [];
+        const profiles = Array.isArray(snapshot?.profiles)
+          ? snapshot.profiles
+          : [];
         const nextSeats: AgentDockSeat[] = [
           ...profiles.map((p) => ({
             kind: "teammate" as const,
@@ -31,31 +44,52 @@ function AgentDockBootstrap() {
             mascot: p.mascot,
             status: p.status,
           })),
-          ...(Array.isArray(channels) ? channels : []).map((c) => ({
-            kind: "channel" as const,
-            id: c.channelId,
-            name: c.name,
-          })),
+          ...(Array.isArray(channels) ? channels : [])
+            .filter((c) => !c.archivedAt)
+            .map((c) => ({
+              kind: "channel" as const,
+              id: c.channelId,
+              name: c.name,
+            })),
         ];
         setSeats(nextSeats);
-      } catch {
-      }
+      } catch {}
     };
     void loadRoster();
     let unlistenCfg: (() => void) | undefined;
     let unlistenChanged: (() => void) | undefined;
-    void listen<{ edge?: "left" | "right"; autoHide?: boolean }>("crew_agent_dock_config", (ev) => {
-      if (disposed || !ev.payload) return;
-      if (ev.payload.edge === "left" || ev.payload.edge === "right") setEdge(ev.payload.edge);
-      if (typeof ev.payload.autoHide === "boolean") setAutoHide(ev.payload.autoHide);
-    })
+    void listen<{ edge?: "left" | "right"; autoHide?: boolean }>(
+      "crew_agent_dock_config",
+      (ev) => {
+        if (disposed || !ev.payload) return;
+        if (ev.payload.edge === "left" || ev.payload.edge === "right")
+          setEdge(ev.payload.edge);
+        if (typeof ev.payload.autoHide === "boolean")
+          setAutoHide(ev.payload.autoHide);
+      },
+    )
       .then((fn) => {
         if (disposed) fn();
         else unlistenCfg = fn;
       })
       .catch(() => {});
-    void listen("teammates_changed", () => {
-      void loadRoster();
+    let refresh: number | undefined;
+    const completed = new Set<string>();
+    void listen<{
+      kind: string;
+      task?: { taskId: string; state: string; title: string };
+    }>("teammates:event", ({ payload }) => {
+      if (disposed) return;
+      const task = payload.task;
+      if (task?.state === "completed" && !completed.has(task.taskId)) {
+        if (completed.size >= 100) completed.clear();
+        completed.add(task.taskId);
+        setShelf((old) =>
+          [task, ...old.filter((t) => t.taskId !== task.taskId)].slice(0, 4),
+        );
+      }
+      clearTimeout(refresh);
+      refresh = window.setTimeout(loadRoster, 250);
     })
       .then((fn) => {
         if (disposed) fn();
@@ -64,6 +98,7 @@ function AgentDockBootstrap() {
       .catch(() => {});
     return () => {
       disposed = true;
+      clearTimeout(refresh);
       unlistenCfg?.();
       unlistenChanged?.();
     };
@@ -72,6 +107,15 @@ function AgentDockBootstrap() {
   return (
     <AgentDockApp
       seats={seats}
+      shelf={shelf}
+      onOpenTask={(id) =>
+        void invoke("agent_dock_action", {
+          action: { type: "openTask", id },
+        }).catch(() => {})
+      }
+      onDismissTask={(id) =>
+        setShelf((old) => old.filter((t) => t.taskId !== id))
+      }
       edge={edge}
       autoHide={autoHide}
       onSend={(seat, text) => {

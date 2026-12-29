@@ -1,3 +1,4 @@
+import {CrewShortcutEditor} from "../../../teammates/ui/CrewShortcutEditor";
 import { invoke } from "@tauri-apps/api/core";
 import { ShortcutEditor } from "../ShortcutEditor";
 import { withShortcutTransaction } from "../../model/shortcutTransaction";
@@ -12,9 +13,16 @@ import {
   loadKeybindingOverrides,
   loadQuickComposerEnabled,
   loadQuickComposerShortcut,
+  loadScreenAskEnabled,
+  loadScreenAskShortcut,
+  normalizeScreenAskShortcut,
   validateKeybindingShortcut,
   saveQuickComposerEnabled,
   saveQuickComposerShortcut,
+  saveScreenAskEnabled,
+  saveScreenAskShortcut,
+  SCREEN_ASK_COMMAND,
+  SCREEN_ASK_DEFAULT_SHORTCUT,
   subscribeCanvasEnabled,
   subscribeKeybindings,
   type KeybindingOverride,
@@ -77,6 +85,84 @@ function QuickComposerShortcutEditor() {
         withShortcutTransaction(async () => {
           await setQuickComposerShortcut(false);
           saveQuickComposerEnabled(false);
+          setEnabled(false);
+        })
+      }
+      onReset={reset}
+    />
+  );
+}
+
+function ScreenAskShortcutEditor() {
+  const [shortcut, setShortcut] = useState(loadScreenAskShortcut);
+  const [enabled, setEnabled] = useState(loadScreenAskEnabled);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    let cancelled = false;
+    void invoke<string | null>("screen_ask_get_shortcut")
+      .then((raw) => {
+        if (cancelled || raw === undefined) return;
+        if (raw === null) {
+          saveScreenAskEnabled(false);
+          setEnabled(false);
+          return;
+        }
+        const normalized = normalizeScreenAskShortcut(raw);
+        if (normalized) {
+          saveScreenAskEnabled(true);
+          try {
+            saveScreenAskShortcut(normalized);
+          } catch {
+          }
+          setEnabled(true);
+          setShortcut(normalized);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const apply = (next: string) =>
+    withShortcutTransaction(async () => {
+      const canonical = validateKeybindingShortcut(SCREEN_ASK_COMMAND, next);
+      await invoke("screen_ask_set_shortcut", { shortcut: canonical });
+      saveScreenAskEnabled(true);
+      saveScreenAskShortcut(canonical);
+      setEnabled(true);
+      setShortcut(canonical);
+    });
+
+  const reset = () =>
+    withShortcutTransaction(async () => {
+      validateKeybindingShortcut(
+        SCREEN_ASK_COMMAND,
+        SCREEN_ASK_DEFAULT_SHORTCUT,
+      );
+      await invoke("screen_ask_set_shortcut", {
+        shortcut: SCREEN_ASK_DEFAULT_SHORTCUT,
+      });
+      saveScreenAskEnabled(true);
+      saveScreenAskShortcut(SCREEN_ASK_DEFAULT_SHORTCUT);
+      setShortcut(SCREEN_ASK_DEFAULT_SHORTCUT);
+      setEnabled(true);
+    });
+
+  return (
+    <ShortcutEditor
+      compact
+      name="ask about screen"
+      display={enabled ? quickComposerShortcutLabel(shortcut) : null}
+      resetVisible={enabled !== true || shortcut !== SCREEN_ASK_DEFAULT_SHORTCUT}
+      onApply={apply}
+      onDisable={() =>
+        withShortcutTransaction(async () => {
+          await invoke("screen_ask_set_shortcut", { shortcut: null });
+          saveScreenAskEnabled(false);
           setEnabled(false);
         })
       }
@@ -228,6 +314,8 @@ export function KeybindingsPage() {
                           </span>
                         ) : row.command === "App: Quick Composer" ? (
                           <QuickComposerShortcutEditor />
+                        ) : row.command === SCREEN_ASK_COMMAND ? (
+                          <ScreenAskShortcutEditor />
                         ) : (
                           <KeybindingShortcutEditor
                             command={row.command}
@@ -260,6 +348,7 @@ export function KeybindingsPage() {
           ) : null}
         </>
       )}
+    <CrewShortcutEditor query={query}/>
     </section>
   );
 }

@@ -1,23 +1,39 @@
+import {connectorPresets,connectorList,connectConnector,onConnectorEvent} from "../../../platform/tauri/mcpConnectors";
+import {connectErrorCopy,type ConnectorPreset,type ConnectorView} from "../../settings/model/connectors";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
 import { copyText } from "../../../platform/tauri/clipboard";
+import {
+  enforcementBadgeClassName,
+  FALLBACK_MCP_ENFORCEMENT_INFO,
+  formatEnforceableHarnesses,
+  getMcpEnforcementForHarness,
+  isHarnessMcpEnforceable,
+  loadMcpEnforcementInfo,
+  type McpEnforcementInfo,
+  type McpEnforcementMode,
+} from "../model/mcpEnforcement";
 import type { TeammateProfile } from "../model/types";
+import {
+  BRIDGE_EVENT_KINDS,
+  DEFAULT_BRIDGE_EVENTS,
+  defaultBridgeConfigs,
+  formatErrorMessage,
+  mergeBridgeConfigs,
+  parseAllowlistText,
+  saveCrewBridge,
+  sendCrewBridgeTest,
+  type BridgeEventKind,
+  type CrewBridgeConfig,
+} from "../model/crewBridges";
+import { useCrewText, type CrewMessageKey } from "../model/crewI18n";
 
 type McpAclEntry = {
   readonly serverKey: string;
   readonly accountId?: string | null;
   readonly allowedTeammateIds: string[] | null;
-};
-
-type BridgeConfig = {
-  readonly bridgeId: string;
-  readonly platform: "slack" | "discord" | "telegram" | "whatsapp";
-  readonly label: string;
-  readonly enabled: boolean;
-  readonly targetTeammateId?: string | null;
-  readonly webhookRef?: string | null;
 };
 
 type LocalApiConfig = {
@@ -28,8 +44,6 @@ type LocalApiConfig = {
   readonly tokenPreview: string;
 };
 
-const ENFORCED_MCP_HARNESSES = new Set(["claude", "codex"]);
-
 const CURATED_MCP_SERVERS = [
   { key: "github", label: "GitHub", detail: "PRs, issues, CI checks & code search" },
   { key: "linear", label: "Linear", detail: "Issues, projects & cycles" },
@@ -37,12 +51,11 @@ const CURATED_MCP_SERVERS = [
   { key: "postgres", label: "Postgres", detail: "Read-only schema & query inspection" },
 ] as const;
 
-const BRIDGE_PLATFORMS: readonly BridgeConfig["platform"][] = [
-  "slack",
-  "discord",
-  "telegram",
-  "whatsapp",
-];
+const EVENT_LABEL_KEY: Record<BridgeEventKind, CrewMessageKey> = {
+  task_completed: "crew.bridges.event.task_completed",
+  needs_approval: "crew.bridges.event.needs_approval",
+  task_failed: "crew.bridges.event.task_failed",
+};
 
 export function CrewIntegrationsModal({
   profiles,
@@ -51,10 +64,27 @@ export function CrewIntegrationsModal({
   readonly profiles: readonly TeammateProfile[];
   readonly onClose: () => void;
 }) {
+  const { t } = useCrewText();
   const [tab, setTab] = useState<"mcp" | "bridges" | "vault" | "api">("mcp");
+  const [enforcementInfo, setEnforcementInfo] = useState<readonly McpEnforcementInfo[]>(
+    () => FALLBACK_MCP_ENFORCEMENT_INFO,
+  );
   const [serverList, setServerList] = useState<Array<{ key: string; label: string; detail: string }>>(
     () => CURATED_MCP_SERVERS.map((s) => ({ ...s })),
   );
+  const [presets,setPresets]=useState<ConnectorPreset[]>([]);
+  const [accounts,setAccounts]=useState<ConnectorView[]>([]);
+  const [connecting,setConnecting]=useState("");
+  const [loginError,setLoginError]=useState("");
+  useEffect(()=>{
+    if(!isTauri())return;
+    let active=true;
+    const sync=()=>void connectorList().then(list=>{if(active && Array.isArray(list))setAccounts(list);}).catch(()=>{});
+    void connectorPresets().then(list=>{if(active && Array.isArray(list))setPresets(list.filter(p=>!p.requiresOwnApp));}).catch(()=>{});
+    sync();
+    const stop=onConnectorEvent(sync);
+    return ()=>{active=false;stop();};
+  },[]);
   const [customServerKey, setCustomServerKey] = useState("");
   const [acl, setAcl] = useState<McpAclEntry[]>(() =>
     CURATED_MCP_SERVERS.map((s) => ({
@@ -63,16 +93,12 @@ export function CrewIntegrationsModal({
       allowedTeammateIds: null,
     })),
   );
-  const [bridges, setBridges] = useState<BridgeConfig[]>(() =>
-    BRIDGE_PLATFORMS.map((p) => ({
-      bridgeId: `bridge-${p}`,
-      platform: p,
-      label: `${p[0]!.toUpperCase()}${p.slice(1)} Bridge`,
-      enabled: false,
-      targetTeammateId: profiles[0]?.id ?? null,
-      webhookRef: "",
-    })),
+  const [bridges, setBridges] = useState<CrewBridgeConfig[]>(() =>
+    defaultBridgeConfigs(profiles[0]?.id ?? null),
   );
+  const [allowlistDrafts, setAllowlistDrafts] = useState<Record<string, string>>({});
+  const [testingBridgeId, setTestingBridgeId] = useState<string | null>(null);
+  const [bridgeNotice, setBridgeNotice] = useState<string | null>(null);
   const [localApi, setLocalApi] = useState<LocalApiConfig>({
     enabled: false,
     bindAddr: "Stopped",
@@ -85,11 +111,20 @@ export function CrewIntegrationsModal({
   const [vaultHandle, setVaultHandle] = useState("op://Engineering/VibeGrid/api_key");
 
   useEffect(() => {
-    if (!isTauri()) return;
+    let cancelled = false;
+    void loadMcpEnforcementInfo().then((rows) => {
+      if (!cancelled) setEnforcementInfo(rows);
+    });
+    if (!isTauri()) {
+      return () => {
+        cancelled = true;
+      };
+    }
     void invoke<Array<{ name?: string; id?: string; provider?: string }>>("mcp_discover", {
       cwd: "",
     })
       .then((res) => {
+        if (cancelled) return;
         const discovered = Array.isArray(res) ? res : [];
         if (discovered.length === 0) return;
         setServerList((prev) => {
@@ -104,6 +139,7 @@ export function CrewIntegrationsModal({
       .catch(() => {});
     void invoke<McpAclEntry[]>("teammates_mcp_acl_list")
       .then((rows) => {
+        if (cancelled) return;
         if (Array.isArray(rows) && rows.length > 0) {
           setAcl(rows);
           setServerList((prev) => {
@@ -116,17 +152,36 @@ export function CrewIntegrationsModal({
         }
       })
       .catch(() => {});
-    void invoke<BridgeConfig[]>("crew_bridges_list")
+    void invoke<CrewBridgeConfig[]>("crew_bridges_list")
       .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) setBridges(rows);
+        if (!cancelled && Array.isArray(rows) && rows.length > 0) {
+          const merged = mergeBridgeConfigs(rows, profiles[0]?.id ?? null);
+          setBridges(merged);
+          setAllowlistDrafts(() => {
+            const next: Record<string, string> = {};
+            for (const item of merged) {
+              next[item.bridgeId] = (item.inboundAllowlist ?? []).join(", ");
+            }
+            return next;
+          });
+        }
       })
       .catch(() => {});
     void invoke<LocalApiConfig>("crew_local_api_status")
       .then((cfg) => {
-        if (cfg && typeof cfg.enabled === "boolean") setLocalApi(cfg);
+        if (!cancelled && cfg && typeof cfg.enabled === "boolean") setLocalApi(cfg);
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const modeLabel = (mode: McpEnforcementMode): string => {
+    if (mode === "native") return t("crew.mcp.badge.native");
+    if (mode === "isolated-config") return t("crew.mcp.badge.isolated");
+    return t("crew.mcp.badge.blocked");
+  };
 
   const toggleMcpTeammate = (serverKey: string, teammateId: string) => {
     setAcl((prev) => {
@@ -149,32 +204,99 @@ export function CrewIntegrationsModal({
     });
   };
 
-  const editBridgeDraft = (bridgeId: string, patch: Partial<BridgeConfig>) => {
+  const withDraftAllowlist = (config: CrewBridgeConfig): CrewBridgeConfig => {
+    const rawDraft = allowlistDrafts[config.bridgeId];
+    if (rawDraft === undefined) return config;
+    return {
+      ...config,
+      inboundAllowlist: parseAllowlistText(rawDraft),
+    };
+  };
+
+  const editBridgeDraft = (bridgeId: string, patch: Partial<CrewBridgeConfig>) => {
     setBridgeError(null);
+    setBridgeNotice(null);
     setBridges((prev) =>
       prev.map((b) => (b.bridgeId === bridgeId ? { ...b, ...patch } : b)),
     );
   };
 
-  const persistBridge = (config: BridgeConfig) => {
+  const persistBridge = async (config: CrewBridgeConfig): Promise<boolean> => {
+    const normalized = withDraftAllowlist(config);
     setBridgeError(null);
-    if (isTauri()) {
-      void invoke("crew_bridges_save", { config }).catch((err) => {
-        setBridgeError(String(err));
-      });
+    setBridgeNotice(null);
+    setBridges((prev) =>
+      prev.map((b) => (b.bridgeId === normalized.bridgeId ? normalized : b)),
+    );
+    if (!isTauri()) return true;
+    try {
+      await saveCrewBridge(normalized);
+      return true;
+    } catch (err) {
+      setBridgeError(formatErrorMessage(err));
+      return false;
     }
   };
 
-  const updateBridge = (bridgeId: string, patch: Partial<BridgeConfig>) => {
+  const updateBridge = (bridgeId: string, patch: Partial<CrewBridgeConfig>) => {
     setBridgeError(null);
+    setBridgeNotice(null);
     setBridges((prev) =>
       prev.map((b) => {
         if (b.bridgeId !== bridgeId) return b;
-        const updated = { ...b, ...patch };
-        persistBridge(updated);
+        const updated = withDraftAllowlist({ ...b, ...patch });
+        void persistBridge(updated);
         return updated;
       }),
     );
+  };
+
+  const toggleBridgeEvent = (bridge: CrewBridgeConfig, eventKind: BridgeEventKind) => {
+    const current = bridge.events ?? [...DEFAULT_BRIDGE_EVENTS];
+    const nextEvents = current.includes(eventKind)
+      ? current.filter((ev) => ev !== eventKind)
+      : [...current, eventKind];
+    updateBridge(bridge.bridgeId, { events: nextEvents });
+  };
+
+  const sendBridgeTest = async (bridge: CrewBridgeConfig) => {
+    if (testingBridgeId) return;
+    setBridgeError(null);
+    setBridgeNotice(null);
+    setTestingBridgeId(bridge.bridgeId);
+    try {
+      const saved = await persistBridge(bridge);
+      if (!saved) return;
+      if (!isTauri()) return;
+      const outcome = await sendCrewBridgeTest(bridge.bridgeId);
+      setBridges((prev) =>
+        prev.map((item) =>
+          item.bridgeId === bridge.bridgeId
+            ? {
+                ...item,
+                lastSentAt: outcome.sentAt ?? Date.now(),
+                lastError: null,
+              }
+            : item,
+        ),
+      );
+      setBridgeNotice(t("crew.bridges.testSent"));
+    } catch (err) {
+      const safeErr = formatErrorMessage(err);
+      setBridgeError(safeErr);
+      setBridges((prev) =>
+        prev.map((item) =>
+          item.bridgeId === bridge.bridgeId
+            ? {
+                ...item,
+                lastError: safeErr,
+              }
+            : item,
+        ),
+      );
+    } finally {
+      setTestingBridgeId(null);
+    }
   };
 
   const toggleLocalApi = (
@@ -214,22 +336,37 @@ export function CrewIntegrationsModal({
               { id: "vault", label: "Password Vaults" },
               { id: "api", label: "Local Scripts API" },
             ] as const
-          ).map((t) => (
+          ).map((tItem) => (
             <button
-              key={t.id}
+              key={tItem.id}
               type="button"
               role="tab"
-              aria-selected={tab === t.id}
-              className={`tm-btn tm-btn--sm ${tab === t.id ? "tm-btn--primary" : "tm-btn--ghost"}`}
-              onClick={() => setTab(t.id)}
+              aria-selected={tab === tItem.id}
+              className={`tm-btn tm-btn--sm ${tab === tItem.id ? "tm-btn--primary" : "tm-btn--ghost"}`}
+              onClick={() => setTab(tItem.id)}
             >
-              {t.label}
+              {tItem.label}
             </button>
           ))}
         </div>
 
         {tab === "mcp" ? (
           <div className="flex flex-col gap-2">
+            {presets.length>0 && <section aria-label="OAuth connectors" className="flex flex-wrap gap-2">
+              {presets.map(p=>{
+                const linked=accounts.some(a=>a.preset===p.id && a.status==="connected");
+                return <button type="button" key={p.id} title={p.description} disabled={linked || !!connecting} className="tm-btn tm-btn--sm"
+                  onClick={async()=>{
+                    setLoginError("");setConnecting(p.id);
+                    try{
+                      const view=await connectConnector({preset:p.id});
+                      setAccounts(old=>[view,...old.filter(a=>a.id!==view.id)]);
+                      if(view.status==="connected")setServerList(old=>old.some(s=>s.key===p.id)?old:[...old,{key:p.id,label:p.label,detail:p.description}]);
+                    }catch(e){setLoginError(connectErrorCopy(e));}finally{setConnecting("");}
+                  }}>{linked?"✓":connecting===p.id?"Connecting…":"Connect"} {p.label}</button>;
+              })}
+              {loginError && <div role="alert">{loginError}</div>}
+            </section>}
             <div className="flex items-center gap-1.5">
               <input
                 aria-label="Add custom MCP server key"
@@ -255,7 +392,7 @@ export function CrewIntegrationsModal({
             </div>
             {serverList.map((srv) => {
               const entry = acl.find((a) => a.serverKey === srv.key);
-              const unsupportedRestricted = profiles.filter((p) => {
+              const blockedRestricted = profiles.filter((p) => {
                 const allowed =
                   !entry?.allowedTeammateIds || entry.allowedTeammateIds.includes(p.id);
                 if (allowed) return false;
@@ -264,11 +401,24 @@ export function CrewIntegrationsModal({
                   p.chatModelSelection.harness ||
                   ""
                 ).toLowerCase();
-                return !ENFORCED_MCP_HARNESSES.has(harness);
+                const info = getMcpEnforcementForHarness(enforcementInfo, harness);
+                return !isHarnessMcpEnforceable(info.mode);
               });
+              const blockedHarnesses = Array.from(
+                new Set(
+                  blockedRestricted.map((p) =>
+                    (
+                      p.taskModelSelection?.harness ||
+                      p.chatModelSelection.harness ||
+                      "unknown"
+                    ).toLowerCase(),
+                  ),
+                ),
+              ).join(", ");
               return (
                 <div
                   key={srv.key}
+                  data-mcp-server-card={srv.key}
                   className="rounded-xl border border-[var(--tm-border)] bg-content/[0.025] p-3"
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -292,7 +442,7 @@ export function CrewIntegrationsModal({
                         p.chatModelSelection.harness ||
                         ""
                       ).toLowerCase();
-                      const enforced = ENFORCED_MCP_HARNESSES.has(harness);
+                      const info = getMcpEnforcementForHarness(enforcementInfo, harness);
                       return (
                         <label
                           key={p.id}
@@ -304,21 +454,32 @@ export function CrewIntegrationsModal({
                             onChange={() => toggleMcpTeammate(srv.key, p.id)}
                           />
                           <span>{p.name}</span>
-                          {!enforced && harness ? (
-                            <span className="text-[10px] text-content-muted">({harness})</span>
+                          {harness ? (
+                            <span
+                              data-mcp-enforcement-badge={info.mode}
+                              title={info.mechanism}
+                              className={enforcementBadgeClassName(info.mode)}
+                            >
+                              {t("crew.mcp.harnessBadge", {
+                                harness,
+                                mode: modeLabel(info.mode),
+                              })}
+                            </span>
                           ) : null}
                         </label>
                       );
                     })}
                   </div>
-                  {unsupportedRestricted.length > 0 ? (
+                  {blockedRestricted.length > 0 ? (
                     <div
                       role="note"
                       className="mt-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
                     >
-                      CLI-level MCP blocking is enforced on Claude and Codex only.{" "}
-                      {unsupportedRestricted.map((p) => p.name).join(", ")}{" "}
-                      {unsupportedRestricted.length === 1 ? "uses" : "use"} an unsupported harness — switch to Claude or Codex for hard enforcement.
+                      {t("crew.mcp.blockedNotice", {
+                        names: blockedRestricted.map((p) => p.name).join(", "),
+                        harnesses: blockedHarnesses,
+                        enforceable: formatEnforceableHarnesses(enforcementInfo),
+                      })}
                     </div>
                   ) : null}
                 </div>
@@ -334,40 +495,188 @@ export function CrewIntegrationsModal({
                 {bridgeError}
               </div>
             ) : null}
-            {bridges.map((b) => (
-              <div
-                key={b.bridgeId}
-                className="flex flex-col gap-2 rounded-xl border border-[var(--tm-border)] bg-content/[0.025] p-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[12.5px] font-semibold text-content">{b.label}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label={`Enable ${b.label}`}
-                    aria-checked={b.enabled}
-                    className="tm-switch"
-                    onClick={() => updateBridge(b.bridgeId, { enabled: !b.enabled })}
-                  />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    className="tm-input flex-1 font-mono text-[11.5px]"
-                    placeholder="Vault ref (e.g. op://Team/SlackBot/webhook)"
-                    value={b.webhookRef ?? ""}
-                    onChange={(e) => editBridgeDraft(b.bridgeId, { webhookRef: e.target.value })}
-                    onBlur={() => persistBridge(b)}
-                  />
-                  <button
-                    type="button"
-                    className="tm-btn tm-btn--sm tm-btn--ghost"
-                    onClick={() => persistBridge(b)}
-                  >
-                    Save
-                  </button>
-                </div>
+            {bridgeNotice ? (
+              <div className="tm-banner text-[12px]" role="status">
+                {bridgeNotice}
               </div>
-            ))}
+            ) : null}
+            {bridges.map((b) => {
+              const subscribed = b.events ?? [...DEFAULT_BRIDGE_EVENTS];
+              const allowlistValue =
+                allowlistDrafts[b.bridgeId] ?? (b.inboundAllowlist ?? []).join(", ");
+              const isTesting = testingBridgeId === b.bridgeId;
+              return (
+                <div
+                  key={b.bridgeId}
+                  data-bridge-card={b.bridgeId}
+                  className="flex flex-col gap-2 rounded-xl border border-[var(--tm-border)] bg-content/[0.025] p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[12.5px] font-semibold text-content">{b.label}</span>
+                      <span className="tm-chip">
+                        {b.platform === "telegram"
+                          ? t("crew.bridges.outboundInbound")
+                          : t("crew.bridges.outboundOnly")}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label={`Enable ${b.label}`}
+                      aria-checked={b.enabled}
+                      className="tm-switch"
+                      onClick={() => updateBridge(b.bridgeId, { enabled: !b.enabled })}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      className="tm-input min-w-[200px] flex-1 font-mono text-[11.5px]"
+                      placeholder={t("crew.bridges.vaultRefPlaceholder")}
+                      value={b.webhookRef ?? ""}
+                      onChange={(e) => editBridgeDraft(b.bridgeId, { webhookRef: e.target.value })}
+                      onBlur={() => void persistBridge(b)}
+                    />
+                    <button
+                      type="button"
+                      className="tm-btn tm-btn--sm tm-btn--ghost"
+                      onClick={() => void persistBridge(b)}
+                    >
+                      {t("crew.bridges.save")}
+                    </button>
+                    <button
+                      type="button"
+                      data-bridge-send-test={b.bridgeId}
+                      className="tm-btn tm-btn--sm tm-btn--primary"
+                      disabled={isTesting}
+                      onClick={() => void sendBridgeTest(b)}
+                    >
+                      {isTesting ? t("crew.bridges.sendingTest") : t("crew.bridges.sendTest")}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] text-content-muted">
+                        {t("crew.bridges.eventsLabel")}:
+                      </span>
+                      {BRIDGE_EVENT_KINDS.map((evt) => (
+                        <label
+                          key={evt}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--tm-border)] px-2 py-0.5 text-[11px]"
+                        >
+                          <input
+                            type="checkbox"
+                            data-bridge-event={evt}
+                            checked={subscribed.includes(evt)}
+                            onChange={() => toggleBridgeEvent(b, evt)}
+                          />
+                          <span>{t(EVENT_LABEL_KEY[evt])}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-content-muted">
+                      <span>{t("crew.bridges.targetTeammate")}</span>
+                      <select
+                        aria-label={`${b.label} ${t("crew.bridges.targetTeammate")}`}
+                        className="tm-input py-0.5 text-[11.5px]"
+                        value={b.targetTeammateId ?? ""}
+                        onChange={(e) =>
+                          updateBridge(b.bridgeId, {
+                            targetTeammateId: e.target.value || null,
+                          })
+                        }
+                      >
+                        <option value="">{t("crew.bridges.allTeammates")}</option>
+                        {profiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  {b.platform === "telegram" ? (
+                    <div className="flex flex-col gap-1.5 rounded-lg border border-[var(--tm-border)] bg-content/[0.02] p-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <label className="flex flex-col gap-1 text-[11px] text-content-muted">
+                          <span>{t("crew.bridges.telegramChatIdLabel")}</span>
+                          <input
+                            data-bridge-telegram-chat={b.bridgeId}
+                            className="tm-input font-mono text-[11.5px]"
+                            placeholder={t("crew.bridges.telegramChatIdPlaceholder")}
+                            value={b.telegramChatId ?? ""}
+                            onChange={(e) =>
+                              editBridgeDraft(b.bridgeId, { telegramChatId: e.target.value })
+                            }
+                            onBlur={() => void persistBridge(b)}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-[11px] text-content-muted">
+                          <span>{t("crew.bridges.inboundAllowlistLabel")}</span>
+                          <input
+                            data-bridge-inbound-allowlist={b.bridgeId}
+                            className="tm-input font-mono text-[11.5px]"
+                            placeholder={t("crew.bridges.inboundAllowlistPlaceholder")}
+                            value={allowlistValue}
+                            onChange={(e) => {
+                              const nextRaw = e.target.value;
+                              setAllowlistDrafts((prev) => ({
+                                ...prev,
+                                [b.bridgeId]: nextRaw,
+                              }));
+                              editBridgeDraft(b.bridgeId, {
+                                inboundAllowlist: parseAllowlistText(nextRaw),
+                              });
+                            }}
+                            onBlur={() => void persistBridge(b)}
+                          />
+                        </label>
+                      </div>
+                      <p className="m-0 text-[10.5px] text-content-muted">
+                        {t("crew.bridges.telegramInboundHint")}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {b.platform === "whatsapp" ? (
+                    <label className="flex flex-col gap-1 text-[11px] text-content-muted">
+                      <span>{t("crew.bridges.whatsappPhoneIdLabel")}</span>
+                      <input
+                        data-bridge-whatsapp-phone={b.bridgeId}
+                        className="tm-input font-mono text-[11.5px]"
+                        placeholder={t("crew.bridges.whatsappPhoneIdPlaceholder")}
+                        value={b.telegramChatId ?? ""}
+                        onChange={(e) =>
+                          editBridgeDraft(b.bridgeId, { telegramChatId: e.target.value })
+                        }
+                        onBlur={() => void persistBridge(b)}
+                      />
+                    </label>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-content-muted">
+                    <span data-bridge-last-sent={b.bridgeId}>
+                      {b.lastSentAt
+                        ? t("crew.bridges.lastSent", {
+                            time: new Date(b.lastSentAt).toLocaleString(),
+                          })
+                        : t("crew.bridges.neverSent")}
+                    </span>
+                    {b.lastError ? (
+                      <span
+                        data-bridge-last-error={b.bridgeId}
+                        className="text-[var(--color-state-error-fg)]"
+                      >
+                        {t("crew.bridges.lastError", { error: b.lastError })}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : null}
 

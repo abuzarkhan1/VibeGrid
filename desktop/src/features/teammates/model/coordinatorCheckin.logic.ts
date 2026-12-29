@@ -4,10 +4,12 @@ import { QUIET_MARKER } from "../../vibes/model/vibeHabits";
 export const SILENT_SENTINEL = "SILENT";
 export const TEAMMATE_CHECKIN_PREFIX = "teammates:checkin:";
 
+import {isQuietWatchReply} from "./busyMessageMode";
 export function isSilentReplyText(text: string): boolean {
   const normalized = text.trim().replace(/[\s.!…]+$/u, "").toUpperCase();
   return (
     normalized.length === 0 ||
+    isQuietWatchReply(text) ||
     normalized === SILENT_SENTINEL ||
     normalized === QUIET_MARKER
   );

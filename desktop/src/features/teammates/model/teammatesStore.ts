@@ -23,6 +23,7 @@ export type TeammatesStoreState = {
   cards: TeammatesSnapshot["cards"];
   reactions: TeammatesSnapshot["reactions"];
   watches: TeammatesSnapshot["watches"];
+  watchesPaused: boolean;
   legacyImported: boolean;
   fetchedAt: number;
   lastEventAt: number;
@@ -48,6 +49,7 @@ export function createInitialTeammatesState(): TeammatesStoreState {
     cards: [],
     reactions: [],
     watches: [],
+    watchesPaused: false,
     legacyImported: false,
     fetchedAt: 0,
     lastEventAt: 0,

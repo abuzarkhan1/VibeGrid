@@ -131,3 +131,22 @@ describe("VibeGrid CLI disclosure", () => {
     expect(container.textContent).toContain("Connection refused");
   });
 });
+
+it("keeps successful output on demand and highlights only the running step", () => {
+  const blocks: Block[] = [
+    { id: "user", role: "user", text: "Check the project" },
+    { id: "build", role: "tool", text: "Run npm run build",
+      tool: { kind: "shell", status: "completed", detail: "Built 42 files" } },
+    { id: "test", role: "tool", text: "Run npm test",
+      tool: { kind: "shell", status: "running" } },
+  ];
+  act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
+  expect(container.querySelectorAll('.execution-row[data-step-state="running"]')).toHaveLength(1);
+  expect(container.textContent).not.toContain("Built 42 files");
+  const toggle = container.querySelector<HTMLButtonElement>('button[aria-label^="Show output for"]')!;
+  act(() => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(container.textContent).toContain("Built 42 files");
+  act(() => toggle.click());
+  expect(container.textContent).not.toContain("Built 42 files");
+});

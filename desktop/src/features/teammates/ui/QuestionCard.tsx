@@ -1,3 +1,4 @@
+import {CrewBlockCard} from "./CrewBlockCard";
 import { useEffect, useState } from "react";
 import "../styles/teammates.css";
 import type { UserQuestionPrompt, UserQuestionReply } from "../../sessions/model/userQuestion";
@@ -134,13 +135,8 @@ export function QuestionCard({
   };
 
   return (
-    <div
-      className={`tm-question ${elevated ? "tm-card--elevated" : ""}`}
-      role="region"
-      aria-label="Question from teammate"
-    >
+    <CrewBlockCard title={prompt.title || current.header || "Question"} icon="?" tone="accent" elevated={!!elevated} ariaLabel="Question from teammate">
       <div className="tm-card__head">
-        <span className="font-semibold">{prompt.title || current.header || "Question"}</span>
         <div className="flex items-center gap-2">
           {questions.length > 1 ? (
             <span className="tm-card__meta">Question {page + 1} of {questions.length}</span>
@@ -224,6 +220,6 @@ export function QuestionCard({
           </button>
         </div>
       </div>
-    </div>
+    </CrewBlockCard>
   );
 }

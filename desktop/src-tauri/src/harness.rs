@@ -1109,14 +1109,37 @@ pub fn harness_spawn(
         return Err("harness_spawn: not a resolved harness CLI".to_string());
     }
 
+    if devin_ask_edits == Some(true)
+        && !(binary_provider.as_deref() == Some("devin") && args == ["acp"])
+    {
+        return Err("Edit approvals are only supported for `devin acp`".into());
+    }
+
+    let account_profile_dir = resolve_provider_account_dir(&app, account.as_ref())?;
+    let mcp_plan = match crate::teammates_mcp_enforce::prepare_spawn_enforcement(
+        &app,
+        &session_id,
+        binary_provider.as_deref(),
+        &args,
+        &workdir,
+        account_profile_dir.as_deref(),
+        devin_ask_edits == Some(true),
+    ) {
+        Ok(plan) => plan,
+        Err(error) => {
+            crate::diagnostics::record_error("provider-spawn", &error);
+            return Err(error);
+        }
+    };
+
     // EXTERNAL(Devin CLI): `--config` is a global option on `devin` and must precede the `acp`
     // subcommand.
-    let devin_config = match devin_ask_edits {
-        None | Some(false) => Vec::new(),
-        Some(true) if binary_provider.as_deref() == Some("devin") && args == ["acp"] => {
-            crate::devin_config::supervised_args(&app)?
-        }
-        Some(true) => return Err("Edit approvals are only supported for `devin acp`".into()),
+    let leading_args = if !mcp_plan.prepend_args.is_empty() {
+        mcp_plan.prepend_args.clone()
+    } else if devin_ask_edits == Some(true) {
+        crate::devin_config::supervised_args(&app)?
+    } else {
+        Vec::new()
     };
 
     let _reservation = crate::worktree_lifecycle::reserve_spawn(&workdir)?;
@@ -1127,28 +1150,15 @@ pub fn harness_spawn(
     let keep_responsive = keep_responsive.unwrap_or(true);
 
     let mut cmd = Command::new(&command);
-    cmd.args(&devin_config)
+    cmd.args(&leading_args)
         .args(&args)
         .current_dir(&workdir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     prepare_child(&mut cmd, &command, keep_responsive);
-    let denied_mcp = crate::teammates_mcp_acl::denied_servers_for_session(&app, &session_id);
-    if !denied_mcp.is_empty() {
-        for server in &denied_mcp {
-            let base = server.split('#').next().unwrap_or(server).trim();
-            if base.is_empty() {
-                continue;
-            }
-            if binary_provider.as_deref() == Some("claude") {
-                cmd.args(["--disallowedTools", &format!("mcp__{base}__*")]);
-            } else if binary_provider.as_deref() == Some("codex") {
-                cmd.args(["-c", &format!("mcp_servers.{base}.enabled=false")]);
-            }
-        }
-    }
     apply_provider_account(&app, &mut cmd, account.as_ref())?;
+    crate::teammates_mcp_enforce::apply_enforcement_to_command(&mut cmd, &mcp_plan);
     apply_claude_artifacts(
         &mut cmd,
         binary_provider.as_deref(),
@@ -1567,6 +1577,26 @@ pub fn provider_account_remove(
     })
 }
 
+fn resolve_provider_account_dir(
+    app: &AppHandle,
+    account: Option<&HarnessAccount>,
+) -> Result<Option<PathBuf>, String> {
+    let Some(account) = account else {
+        return Ok(None);
+    };
+    if account.id == DEFAULT_PROVIDER_ACCOUNT_ID {
+        return Ok(None);
+    }
+    let kind = vibegrid_app::provider::Kind::parse(&account.provider)
+        .filter(|kind| vibegrid_app::accounts::supports_profiles(*kind))
+        .ok_or("Provider account profiles are not supported for this provider")?;
+    let root = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    vibegrid_app::accounts::Profile::new(&account.id, &root).directory(kind)
+}
+
 fn apply_provider_account(
     app: &AppHandle,
     cmd: &mut Command,
@@ -1705,6 +1735,9 @@ pub fn harness_sse_open(
     headers: Option<HashMap<String, String>>,
 ) -> Result<(), String> {
     assert_loopback(&url)?;
+    if host.get(&session_id).is_none() {
+        crate::teammates_mcp_enforce::validate_shared_daemon_session(&app, &session_id)?;
+    }
     host.stop_sse(&session_id);
     let stop = Arc::new(AtomicBool::new(false));
     host.insert_sse(
@@ -1859,17 +1892,10 @@ const EXEC_ALLOWED_ARGS: &[&[&str]] = &[
     &["agent", "list"],
 ];
 
-const OPENCODE_EXEC_ALLOWED_ARGS: &[&[&str]] = &[
-    &["service", "status"],
-    &["service", "start"],
-    &["service", "get", "password"],
-    &["reload"],
-];
-
 fn exec_args_allowed(binary_provider: Option<&str>, args: &[String]) -> bool {
     let matches = |a: &&[&str]| a.len() == args.len() && a.iter().zip(args).all(|(x, y)| x == y);
     EXEC_ALLOWED_ARGS.iter().any(matches)
-        || (binary_provider == Some("opencode") && OPENCODE_EXEC_ALLOWED_ARGS.iter().any(matches))
+        || crate::teammates_mcp_enforce::exec_invokes_shared_daemon(binary_provider, args)
         || (binary_provider == Some("devin") && matches(&&["auth", "status"][..]))
         || (binary_provider == Some("grok")
             && args.len() == 4
@@ -5133,5 +5159,29 @@ mod reap_logic_tests {
         }
         host.kill_all();
         assert!(host.lock_inner().epochs.is_empty());
+    }
+
+    #[test]
+    fn harness_exec_allowlist_never_admits_agent_turns_or_mcp_tool_execution() {
+        for kind in vibegrid_app::provider::Kind::ALL {
+            let id = Some(kind.id());
+            for forbidden in [
+                vec!["acp".to_string()],
+                vec!["app-server".to_string()],
+                vec!["serve".to_string()],
+                vec!["run".to_string(), "hello".to_string()],
+                vec!["exec".to_string(), "hello".to_string()],
+                vec!["-p".to_string(), "hello".to_string()],
+                vec!["mcp".to_string(), "list".to_string()],
+                vec!["--mode".to_string(), "rpc".to_string()],
+            ] {
+                assert!(
+                    !exec_args_allowed(id, &forbidden),
+                    "harness_exec must reject {:?} for {}",
+                    forbidden,
+                    kind.id()
+                );
+            }
+        }
     }
 }

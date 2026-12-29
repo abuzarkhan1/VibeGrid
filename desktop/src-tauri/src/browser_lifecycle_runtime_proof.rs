@@ -11,7 +11,7 @@ use crate::browser::{popup, webmcp};
 use crate::browser::{webviews::BrowserWebviews, BrowserHost};
 
 const SESSION: &str = "lifecycle-runtime-proof-session";
-const ACTIVE: &str = "lifecycle-active";
+const ACTIVE: &str = "canvas-preview-lifecycle-active";
 const RESIDENT_A: &str = "lifecycle-resident-a";
 const RESIDENT_B: &str = "lifecycle-resident-b";
 const EVICTABLE: &str = "lifecycle-evictable";
@@ -25,6 +25,8 @@ const STORAGE_VALUE: &str = "shared-profile-preserved";
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Report {
+    #[cfg(canvas_feature)]
+    canvas_capture_layers: usize,
     active_tab_visible: bool,
     background_tabs_hidden: bool,
     hidden_tabs_still_resident: bool,
@@ -210,6 +212,25 @@ async fn exercise(app: AppHandle, server: Server) -> Report {
             open_pane(&app, pane, &url)?;
             wait_for_page(&app, pane, &url).await?;
             set_visible(&app, pane, pane == ACTIVE)?;
+        }
+        #[cfg(canvas_feature)]
+        {
+            let capture = crate::canvas_bridge::canvas_capture_local(
+                app.clone(), ACTIVE.into(), server.origin.clone(), true,
+            )?;
+            let markup = capture["html"].as_str().ok_or("No local app markup")?;
+            if !markup.contains("/page") || capture["origin"] != server.origin {
+                return Err("Canvas captured the wrong local page".to_string());
+            }
+            let preview = crate::canvas_bridge::canvas_preview_markup(markup.into(), None)?;
+            report.canvas_capture_layers = preview["layers"]["nodes"].as_array().map_or(0, Vec::len);
+            if report.canvas_capture_layers < 2 {
+                return Err("Expected editable local app layers".to_string());
+            }
+            #[cfg(target_os = "macos")]
+            if !capture["screenshot"].as_str().is_some_and(|png| png.starts_with("iVBOR")) {
+                return Err("Native local preview screenshot missing".to_string());
+            }
         }
         report.active_tab_visible = app.state::<BrowserWebviews>().is_visible(ACTIVE)?;
         report.background_tabs_hidden = [RESIDENT_A, RESIDENT_B, EVICTABLE, PINNED, TOOL]

@@ -12,6 +12,14 @@ export type TeammateSideThread = {
   readonly updatedAt: number;
 };
 
+const threadOwners=new Map<string,string>();
+export function sideThreadOwner(sessionId:string):string|undefined{
+  return threadOwners.get(sessionId);
+}
+function rememberThread(thread:TeammateSideThread){
+  threadOwners.set(thread.sessionId,thread.teammateId);
+  return thread;
+}
 const STORAGE_KEY = "vibegrid:crew-side-threads";
 
 function readLocal(): Record<string, TeammateSideThread[]> {
@@ -40,11 +48,11 @@ export async function listTeammateSideThreads(
   if (isTauri()) {
     try {
       const rows = await invoke<unknown>("teammates_threads_list", { teammateId });
-      if (Array.isArray(rows)) return rows as TeammateSideThread[];
+      if (Array.isArray(rows)) return (rows as TeammateSideThread[]).map(rememberThread);
     } catch {
     }
   }
-  return [...(readLocal()[teammateId] ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+  return [...(readLocal()[teammateId] ?? [])].map(rememberThread).sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
 export async function createTeammateSideThread(
@@ -57,7 +65,7 @@ export async function createTeammateSideThread(
         teammateId,
         title,
       });
-      if (created?.threadId) return created;
+      if (created?.threadId) return rememberThread(created);
     } catch {
     }
   }
@@ -78,7 +86,7 @@ export async function createTeammateSideThread(
   };
   all[teammateId] = [...list, next];
   writeLocal(all);
-  return next;
+  return rememberThread(next);
 }
 
 export async function renameTeammateSideThread(

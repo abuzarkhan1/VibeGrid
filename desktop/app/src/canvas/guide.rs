@@ -390,7 +390,7 @@ fix, not a redo.
   set_frame_styles, set_attributes, insert_html, insert_layers, move, delete,
   duplicate, replace_html); read the tree first and keep existing ids.
 - `canvas_read_styles` measures 1–20 layers; `canvas_screenshot` renders the
-  frame or a layer crop to PNG. Limits: 48 frames per page, 32 pages per work,
+  frame or a layer crop to PNG. Limits: 320 frames per page, 32 pages per work,
   3000 layers per frame, 64 levels deep, 192 KiB HTML/CSS per frame, 192
   assets per work.
 

@@ -2,10 +2,10 @@ export type AppIcon = "midnight" | "frost" | "mono";
 
 const APP_ICON_KEY = "vibegrid.appIcon";
 
-export const APP_ICON_DEFAULT: AppIcon = "midnight";
+export const APP_ICON_DEFAULT: AppIcon = "mono";
 
 export const APP_ICONS: { id: AppIcon; label: string; src: string }[] = [
-  { id: "midnight", label: "Midnight", src: "/app-icons/midnight.png" },
+  { id: "midnight", label: "Cobalt", src: "/app-icons/midnight.png" },
   { id: "frost", label: "Frost", src: "/app-icons/frost.png" },
   { id: "mono", label: "Monochrome", src: "/app-icons/mono.png" },
 ];

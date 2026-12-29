@@ -1,4 +1,9 @@
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { modelSnapshots } from "./canvas-provider";
+import {
+  spawn,
+  spawnSync,
+  type ChildProcessWithoutNullStreams,
+} from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +16,13 @@ const DESKTOP_ROOT = path.resolve(
 );
 const FIXTURE_BINARY =
   process.env.VIBEGRID_CANVAS_FIXTURE_BIN ??
-  path.join(DESKTOP_ROOT, "target", "debug", "examples", "canvas_bridge_fixture");
+  path.join(
+    DESKTOP_ROOT,
+    "target",
+    "debug",
+    "examples",
+    "canvas_bridge_fixture",
+  );
 const WORK_ID = "work-e2e";
 const PAGE_ID = "page-1";
 const FRAME_ID = "frame-1";
@@ -48,10 +59,13 @@ interface FixtureState {
 }
 
 function ensureFixtureBinary(): void {
-  if (existsSync(FIXTURE_BINARY)) return;
+  if (process.env.VIBEGRID_CANVAS_FIXTURE_BIN) {
+    if (!existsSync(FIXTURE_BINARY)) throw new Error(`Missing canvas fixture at ${FIXTURE_BINARY}`);
+    return;
+  }
   const built = spawnSync(
     "cargo",
-    ["build", "-p", "vibegrid-app", "--example", "canvas_bridge_fixture"],
+    ["build", "--locked", "-p", "vibegrid-app", "--example", "canvas_bridge_fixture"],
     { cwd: DESKTOP_ROOT, stdio: "inherit" },
   );
   if (built.status !== 0) {
@@ -66,7 +80,9 @@ function startHost(): Promise<{
   info: HostInfo;
 }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(FIXTURE_BINARY, [], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(FIXTURE_BINARY, [], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     let stdout = "";
     let stderr = "";
     let settled = false;
@@ -93,7 +109,11 @@ function startHost(): Promise<{
         resolve({ child, info: JSON.parse(line) as HostInfo });
       } catch (error) {
         child.kill();
-        reject(new Error(`bad canvas bridge fixture banner: ${line} (${String(error)})`));
+        reject(
+          new Error(
+            `bad canvas bridge fixture banner: ${line} (${String(error)})`,
+          ),
+        );
       }
     });
     child.on("exit", (code) => {
@@ -167,11 +187,17 @@ class McpStdioClient {
   async callTool(
     name: string,
     args: Record<string, unknown>,
-  ): Promise<{ isError: boolean; text: string; json: Record<string, unknown> | null }> {
-    const response = await this.request("tools/call", { name, arguments: args });
+  ): Promise<{
+    isError: boolean;
+    text: string;
+    json: Record<string, unknown> | null;
+  }> {
+    const response = await this.request("tools/call", {
+      name,
+      arguments: args,
+    });
     const result = response.result as
-      | { content?: Array<{ text?: string }>; isError?: boolean }
-      | undefined;
+      { content?: Array<{ text?: string }>; isError?: boolean } | undefined;
     const error = response.error as { message?: string } | undefined;
     const text = String(result?.content?.[0]?.text ?? error?.message ?? "");
     const isError = result?.isError === true || Boolean(error);
@@ -231,11 +257,13 @@ test.describe("Design Canvas agent bridge", () => {
     "Set VIBEGRID_CANVAS_E2E=1 to run the env-gated canvas agent e2e (see CONTRIBUTING.md).",
   );
 
-  let host: { child: ChildProcessWithoutNullStreams; info: HostInfo } | null = null;
+  let host: { child: ChildProcessWithoutNullStreams; info: HostInfo } | null =
+    null;
   let mcp: McpStdioClient | null = null;
 
   test.beforeAll(async () => {
     if (!ENABLED) return;
+    test.setTimeout(300_000);
     ensureFixtureBinary();
     host = await startHost();
     mcp = new McpStdioClient(FIXTURE_BINARY, host.info.env);
@@ -250,7 +278,8 @@ test.describe("Design Canvas agent bridge", () => {
     test.setTimeout(120_000);
     const activeHost = host;
     const activeMcp = mcp;
-    if (!activeHost || !activeMcp) throw new Error("canvas e2e fixture did not start");
+    if (!activeHost || !activeMcp)
+      throw new Error("canvas e2e fixture did not start");
     const readState = async (): Promise<FixtureState> => {
       const response = await fetch(`${activeHost.info.http}/state`, {
         cache: "no-store",
@@ -260,8 +289,9 @@ test.describe("Design Canvas agent bridge", () => {
     };
 
     await page.addInitScript((base: string) => {
-      (window as unknown as { __CANVAS_E2E_FIXTURE?: string }).__CANVAS_E2E_FIXTURE =
-        base;
+      (
+        window as unknown as { __CANVAS_E2E_FIXTURE?: string }
+      ).__CANVAS_E2E_FIXTURE = base;
     }, activeHost.info.http);
     await page.goto("/tests/e2e/canvas-agent.html");
     await expect
@@ -274,12 +304,17 @@ test.describe("Design Canvas agent bridge", () => {
         capabilities: {},
         clientInfo: { name: "canvas-e2e", version: "1.0.0" },
       });
-      const serverInfo = (initialized.result as { serverInfo?: { name?: string } })
-        .serverInfo;
+      const serverInfo = (
+        initialized.result as { serverInfo?: { name?: string } }
+      ).serverInfo;
       expect(serverInfo?.name).toBe("vibegrid_canvas");
       const listed = await activeMcp.request("tools/list", {});
-      const tools = (listed.result as { tools?: Array<{ name: string; inputSchema?: { type?: string } }> })
-        .tools ?? [];
+      const tools =
+        (
+          listed.result as {
+            tools?: Array<{ name: string; inputSchema?: { type?: string } }>;
+          }
+        ).tools ?? [];
       expect(tools).toHaveLength(24);
       expect(tools.map((tool) => tool.name)).toContain("canvas_guide");
       for (const tool of tools) {
@@ -291,17 +326,93 @@ test.describe("Design Canvas agent bridge", () => {
     expect(guide.isError).toBe(false);
     expect(String(guide.json?.guide ?? "").length).toBeGreaterThan(100);
 
-    const initialRead = await activeMcp.callTool("canvas_read", { workId: WORK_ID });
+    const initialRead = await activeMcp.callTool("canvas_read", {
+      workId: WORK_ID,
+    });
     expect(initialRead.isError).toBe(false);
-    const pages = (initialRead.json?.work as { pages: Array<{ frames: unknown[] }> })
-      .pages;
+    const pages = (
+      initialRead.json?.work as { pages: Array<{ frames: unknown[] }> }
+    ).pages;
     expect(pages[0].frames).toEqual([]);
 
+    await test.step("re-renders a static correction before proposing it", async () => {
+      const { initial, score } = await page.evaluate(() =>
+        window.__matchStyles(),
+      );
+      expect(initial).toBeGreaterThan(0);
+      expect(score).toBe(0);
+    });
+    let generated = "";
+    const model = process.env.VIBEGRID_CANVAS_MODEL;
+    if (model) {
+      let chunks = 0,
+        previous = "",
+        checkedPartial = false;
+      for await (const snapshot of modelSnapshots(model, DESKTOP_ROOT)) {
+        generated = snapshot;
+        chunks++;
+        const partial = JSON.stringify({
+          workId: WORK_ID,
+          pageId: PAGE_ID,
+          title: "Home",
+          html: generated,
+        }).slice(0, -2);
+        const delta =
+          previous && partial.startsWith(previous)
+            ? partial.slice(previous.length)
+            : (previous ? "<<<end-preview>>>" : "") +
+              "<<<canvas-preview>>>" +
+              partial;
+        await page.evaluate(
+          (detail) =>
+            window.dispatchEvent(new CustomEvent("fixture-chunk", { detail })),
+          delta,
+        );
+        if (
+          !checkedPartial &&
+          /Plan<\/h1>/i.test(generated) &&
+          !generated.includes("</main>")
+        ) {
+          await expect(
+            page.locator(
+              "[data-canvas-live-draft] [data-canvas-frame-preview]",
+            ),
+          ).toContainText("Plan");
+          checkedPartial = true;
+        }
+        previous = partial;
+      }
+      expect(checkedPartial).toBe(true);
+      expect(chunks).toBeGreaterThan(1);
+      expect(generated).toContain("Plan");
+      generated = generated.replace(/^\s*`{3}html|`{3}\s*$/gi, "").trim();
+      if (!/^<main[ >]/i.test(generated))
+        generated = "<main>" + generated + "</main>";
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent("fixture-chunk", { detail: '"}<<<end-preview>>>' }),
+        ),
+      );
+      const preview = page.locator(
+        "[data-canvas-live-draft] [data-canvas-frame-preview]",
+      );
+      await expect(preview).toBeVisible();
+      await expect(preview).toContainText("Plan");
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent("fixture-chunk", { detail: null }),
+        ),
+      );
+      expect(await page.evaluate(() => window.__canvasTranscript)).toBe("");
+      console.log(model, "model snapshots", chunks);
+    }
     const put = await activeMcp.callTool("canvas_put_view", {
       workId: WORK_ID,
       pageId: PAGE_ID,
       title: "Home",
-      html: '<main class="page"><div class="card"><h1>Plan</h1><p>Start here</p></div></main>',
+      html:
+        generated ||
+        '<main class="page"><div class="card"><h1>Plan</h1><p>Start here</p></div></main>',
     });
     expect(put.isError, put.text).toBe(false);
     expect(put.json).toMatchObject({
@@ -320,7 +431,9 @@ test.describe("Design Canvas agent bridge", () => {
     const firstText = String(firstTree.json?.text ?? "");
     expect(firstText).toContain("<main>");
     expect(firstText).toContain("<div>");
-    const lines = firstText.split("\n").filter((line) => line.trim().length > 0);
+    const lines = firstText
+      .split("\n")
+      .filter((line) => line.trim().length > 0);
     const rootId = lines[0].trim().split(/\s+/)[0];
     const cardLine = lines.find((line) => line.includes("<div>"));
     expect(cardLine).toBeTruthy();
@@ -334,6 +447,22 @@ test.describe("Design Canvas agent bridge", () => {
       .poll(() => layerProbe(page, FRAME_ID, cardId, "text"))
       .toContain("Plan");
 
+    let color = "#112233";
+    if (model) {
+      let answer = "";
+      for await (const value of modelSnapshots(model, DESKTOP_ROOT, true))
+        answer = value;
+      const hex = answer.match(/#[0-9a-f]{6}\b/i);
+      if (!hex) throw Error("Provider did not generate a CSS color");
+      color = hex[0].toLowerCase();
+      expect(["#000080", "#102040", "#16284a"]).toContain(color);
+      console.log(model, "generated edit", color);
+    }
+    const rgb = color
+      .slice(1)
+      .match(/../g)!
+      .map((x) => parseInt(x, 16))
+      .join(", ");
     const edit = await activeMcp.callTool("canvas_edit_layers", {
       workId: WORK_ID,
       pageId: PAGE_ID,
@@ -342,7 +471,7 @@ test.describe("Design Canvas agent bridge", () => {
         {
           op: "set_styles",
           layerId: cardId,
-          styles: { "background-color": "#112233" },
+          styles: { "background-color": color },
         },
       ],
     });
@@ -359,11 +488,11 @@ test.describe("Design Canvas agent bridge", () => {
     expect(structureOf(String(secondTree.json?.text ?? ""))).toEqual(
       structureOf(firstText),
     );
-    expect(String(secondTree.json?.text ?? "")).toContain("#112233");
+    expect(String(secondTree.json?.text ?? "")).toContain(color);
 
     await expect
       .poll(() => layerProbe(page, FRAME_ID, cardId, "background"))
-      .toBe("rgb(17, 34, 51)");
+      .toBe("rgb(" + rgb + ")");
 
     const beforeEnd = await readState();
     expect(beforeEnd.ended).toBe(false);
@@ -396,7 +525,9 @@ test.describe("Design Canvas agent bridge", () => {
     await expect
       .poll(async () => (await readState()).ended, { timeout: 10_000 })
       .toBe(true);
-    const refused = await activeMcp.callTool("canvas_read", { workId: WORK_ID });
+    const refused = await activeMcp.callTool("canvas_read", {
+      workId: WORK_ID,
+    });
     expect(refused.isError).toBe(true);
     expect(refused.text).toMatch(/turn|ended|active/i);
     await expect

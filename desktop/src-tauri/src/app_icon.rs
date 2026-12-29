@@ -1,12 +1,15 @@
-pub(crate) const MIDNIGHT: &str = "midnight";
+const BUNDLE_ICON: &str = "mono";
 
 pub(crate) const VARIANTS: [(&str, &[u8]); 3] = [
     (
-        MIDNIGHT,
+        "midnight",
         include_bytes!("../../public/app-icons/midnight.png"),
     ),
     ("frost", include_bytes!("../../public/app-icons/frost.png")),
-    ("mono", include_bytes!("../../public/app-icons/mono.png")),
+    (
+        BUNDLE_ICON,
+        include_bytes!("../../public/app-icons/mono.png"),
+    ),
 ];
 
 fn artwork(icon: &str) -> Option<&'static [u8]> {
@@ -48,7 +51,7 @@ fn apply_macos(icon: &str, bytes: &'static [u8]) {
         return;
     };
     let app = NSApplication::sharedApplication(mtm);
-    if icon == MIDNIGHT {
+    if icon == BUNDLE_ICON {
         // EXTERNAL(macOS): macOS Icon Services composes the bundle icon with its plate and
         // padding only when no custom bitmap override is active, so
         // setApplicationIconImage(None) is needed to restore native bundle icon rendering.
@@ -108,6 +111,6 @@ mod tests {
     #[test]
     fn unknown_artwork_is_refused() {
         assert!(artwork("beta").is_none());
-        assert_eq!(artwork(MIDNIGHT), Some(VARIANTS[0].1));
+        assert_eq!(artwork(BUNDLE_ICON), artwork("mono"));
     }
 }

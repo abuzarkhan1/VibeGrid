@@ -3,6 +3,7 @@ import { createDelegationSettleRuntime } from "./delegationSettle";
 import { createOwnTaskRecapRuntime } from "./ownTaskRecap";
 import { buildWorkerTaskPrompt, workerBranchForTask } from "./teammateWorkerRuntime";
 import { isQuietWatchReply } from "./busyMessageMode";
+import { resolveTurnTraceMetrics } from "./crewTrace";
 import {
   extractFollowUpsFromText,
   loadProactivitySettings,
@@ -15,6 +16,7 @@ import {
 } from "./teammatesActions";
 import { getTeammatesState } from "./teammatesStore";
 import type {
+  QueueReasonCode,
   TeammateDelegation,
   TeammateProfile,
   TeammateTask,
@@ -78,6 +80,8 @@ export interface CrewSweepRunnerDeps {
     readonly model: string;
     readonly inputTokens: number;
     readonly outputTokens: number;
+    readonly cacheReadTokens?: number;
+    readonly costUsd?: number;
     readonly durationMs: number;
     readonly outcome: string;
   }) => Promise<void>;
@@ -118,7 +122,7 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
     ((d: TeammateDelegation) => upsertTeammateDelegation(d));
   const now = deps.now ?? (() => Date.now());
 
-  const submitting = new Set<string>();
+  const attempts = new Map<string, TeammateTask>();
 
   const settleRuntime = createDelegationSettleRuntime({
     getState,
@@ -148,20 +152,18 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
   const patchTask = async (
     base: TeammateTask,
     patch: (fresh: TeammateTask) => TeammateTask,
-  ): Promise<TeammateTask> => {
-    const fresh =
-      getState().tasks.find((t) => t.taskId === base.taskId) ?? base;
+  ): Promise<void> => {
+    const fresh = getState().tasks.find((t) => t.taskId === base.taskId);
+    if (!fresh || fresh.teammateId!==base.teammateId || fresh.stoppedByUser || fresh.state !== base.state) return;
     const next = patch(fresh);
-    await upsertTask(next);
-    return next;
+    if (next !== fresh) await upsertTask(next);
   };
 
   const dispatchOne = async (
     candidate: TeammateTask,
     profile: TeammateProfile,
   ): Promise<void> => {
-    if (submitting.has(candidate.taskId)) return;
-    submitting.add(candidate.taskId);
+    attempts.delete(candidate.taskId);
     try {
       const budgetCheck: { blocked: boolean; reason?: string } | undefined = deps.checkBudget
         ? await deps.checkBudget(profile.id).catch(() => ({ blocked: false }))
@@ -178,18 +180,19 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
           ...t,
           state: "queued",
           queueReason: "resume-teammate",
+          queueReasonCode: "rate-limit",
+          holderTeammateId: undefined,
           progress: { ...(t.progress ?? {}), attention: pauseReason },
           updatedAt: now(),
         })).catch(() => undefined);
-        submitting.delete(candidate.taskId);
         return;
       }
 
       const session = await deps.ensureWorkerSession(candidate, profile);
-      const afterLoad = getState().tasks.find((t) => t.taskId === candidate.taskId) ?? candidate;
+      const afterLoad = getState().tasks.find((t) => t.taskId === candidate.taskId);
       if (
+        !afterLoad || afterLoad.state !== "starting" ||
         afterLoad.stoppedByUser ||
-        afterLoad.state === "cancelled" ||
         afterLoad.progress?.startedAt !== undefined
       ) {
         return;
@@ -201,17 +204,28 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
         branch: afterLoad.branch ?? workerBranchForTask(afterLoad),
         state: "working",
         queueReason: undefined,
+        queueReasonCode: undefined,
+        holderTeammateId: undefined,
         progress: { ...(afterLoad.progress ?? {}), startedAt: now() },
         updatedAt: now(),
       };
       await upsertTask(taskForPrompt);
 
+      const preContextUsed = session.context?.used ?? 0;
+      const preBlockCount = session.blocks.length;
       const prompt = buildWorkerTaskPrompt(taskForPrompt, profile);
+      const isCurrent = () => {
+        const task = getState().tasks.find((t) => t.taskId === candidate.taskId);
+        return task && task.teammateId===candidate.teammateId && RUNNING_TASK_STATES.has(task.state) && !task.stoppedByUser &&
+          task.progress?.startedAt === taskForPrompt.progress?.startedAt ? task : undefined;
+      };
+      if (!isCurrent()) return;
+      attempts.set(candidate.taskId, taskForPrompt);
       const handleSettled = (outcome: CrewRunnerSubmitOutcome) => {
-        submitting.delete(candidate.taskId);
-        const current =
-          getState().tasks.find((t) => t.taskId === candidate.taskId) ?? taskForPrompt;
-        if (current.stoppedByUser || current.state === "cancelled") return;
+        if (attempts.get(candidate.taskId) !== taskForPrompt) return;
+        attempts.delete(candidate.taskId);
+        const current = isCurrent();
+        if (!current) return;
         const endedAt = now();
         const settledState =
           outcome.status === "completed"
@@ -225,12 +239,21 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
           current.resultSummary;
         const liveSession = deps.getSession(session.id) ?? session;
         const durationMs = Math.max(0, endedAt - (taskForPrompt.progress?.startedAt ?? endedAt));
-        const inputTokens =
-          liveSession.context?.used ?? Math.max(100, Math.round(prompt.length / 4));
-        const outputTokens = Math.max(
-          50,
-          Math.round((outcome.text ?? summary ?? "").length / 4),
-        );
+        const turnUser = [...liveSession.blocks.slice(preBlockCount)]
+          .reverse()
+          .find((b) => b.role === "user" && !b.draft) ??
+          [...liveSession.blocks]
+            .reverse()
+            .find((b) => b.role === "user" && !b.draft && b.turnMetrics != null);
+        const resolvedUsage = resolveTurnTraceMetrics({
+          turnMetrics: turnUser?.turnMetrics,
+          model: liveSession.model,
+          contextUsed: liveSession.context?.used,
+          preContextUsed,
+          contextCacheReadTokens: liveSession.context?.cache?.cacheReadTokens,
+          promptText: prompt,
+          assistantText: outcome.text ?? summary ?? "",
+        });
         const recordFn = deps.recordUsage;
         if (recordFn) {
           void recordFn({
@@ -240,8 +263,10 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
             sessionId: session.id,
             harness: liveSession.harness,
             model: liveSession.model,
-            inputTokens,
-            outputTokens,
+            inputTokens: resolvedUsage.inputTokens,
+            outputTokens: resolvedUsage.outputTokens,
+            cacheReadTokens: resolvedUsage.cachedTokens,
+            costUsd: resolvedUsage.costUsd,
             durationMs,
             outcome: settledState,
           }).catch(() => undefined);
@@ -274,26 +299,33 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
 
       let accepted: unknown;
       try {
-        accepted = deps.submit(session.id, prompt, {
+        accepted = await deps.submit(session.id, prompt, {
           coldCacheBypass: true,
           onSettled: handleSettled,
         });
       } catch {
         accepted = false;
       }
-      const resolved = accepted instanceof Promise ? await accepted : accepted;
-      if (resolved === false) {
-        submitting.delete(candidate.taskId);
+      if (accepted === false && attempts.delete(candidate.taskId) && isCurrent()) {
         await patchTask(taskForPrompt, (t) => ({
           ...t,
           state: "queued",
           queueReason: "waiting-slot",
+          queueReasonCode: "teammate-busy",
+          holderTeammateId: profile.id,
           progress: { ...(t.progress ?? {}), startedAt: undefined },
           updatedAt: now(),
         })).catch(() => undefined);
       }
-    } catch {
-      submitting.delete(candidate.taskId);
+    } catch (error) {
+      const errMsg = error instanceof Error ? error.message : String(error ?? "");
+      const reasonCode: QueueReasonCode = /worktree|working copy|branch/i.test(errMsg)
+        ? "worktree-lock"
+        : /browser/i.test(errMsg)
+          ? "browser-lock"
+          : /429|rate.?limit|quota|budget/i.test(errMsg)
+            ? "rate-limit"
+            : "concurrency-cap";
       await patchTask(candidate, (t) =>
         t.progress?.startedAt !== undefined
           ? t
@@ -301,6 +333,8 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
               ...t,
               state: "queued",
               queueReason: "waiting-slot",
+              queueReasonCode: reasonCode,
+              holderTeammateId: undefined,
               updatedAt: now(),
             },
       ).catch(() => undefined);
@@ -340,6 +374,8 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
               ...t,
               state: "queued",
               queueReason: "waiting-slot",
+              queueReasonCode: "concurrency-cap",
+              holderTeammateId: undefined,
               updatedAt: now(),
             }
           : t,

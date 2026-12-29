@@ -301,12 +301,24 @@ describe("diff palette classes", () => {
 });
 
 describe("chat background setting", () => {
-  beforeEach(mockLocalStorage);
+  beforeEach(() => {
+    mockLocalStorage();
+    document.documentElement.className = "";
+  });
   afterEach(() => {
     localStorage.removeItem(CHAT_BACKGROUND_PATH_KEY);
     localStorage.removeItem(CHAT_BACKGROUND_OPACITY_KEY);
     localStorage.removeItem(CHAT_BACKGROUND_SCOPE_KEY);
     localStorage.removeItem(NEW_THREAD_BACKGROUND_EFFECT_KEY);
+  });
+
+  it("hides imported wallpapers in Light without clearing the saved image", () => {
+    const path = "/app-data/backgrounds/chat-background.webp";
+    localStorage.setItem(CHAT_BACKGROUND_PATH_KEY, path);
+    document.documentElement.className = "theme-light";
+    expect(loadChatBackgroundPath()).toBeNull();
+    document.documentElement.className = "theme-glass";
+    expect(loadChatBackgroundPath()).toBe(path);
   });
 
   it("stores and clears the app-owned background path", () => {

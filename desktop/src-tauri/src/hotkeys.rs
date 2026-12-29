@@ -18,18 +18,14 @@ fn route(app: &AppHandle, shortcut: Shortcut) {
     if crate::computer_use::hotkey_pressed(app, shortcut) {
         return;
     }
+    if crate::screen_ask::shortcut_pressed(app, shortcut) {
+        return;
+    }
     #[cfg(target_os = "macos")]
     {
         if crate::appsnap::shortcut_pressed(app, shortcut) {
             return;
         }
-        if crate::screen_ask::shortcut_pressed(app, shortcut) {
-            return;
-        }
         crate::quick_composer::toggle(app);
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = shortcut;
     }
 }

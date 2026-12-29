@@ -1,3 +1,5 @@
+import {openUrl} from "@tauri-apps/plugin-opener";
+import {CrewBriefing} from "./CrewBriefing";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../styles/teammates.css";
 import { Clock, Laptop, Lock, Mic, Settings, Square, WandSparkles, X } from "../../../shared/ui/icons";
@@ -17,8 +19,10 @@ import {
   TeammateRevisionConflict,
   setTeammateStatus,
   updateTeammate,
-  upsertTeammateTask,
+
 } from "../model/teammatesActions";
+import { controlTask } from "../model/crewTaskControl";
+import {TaskDiffModal} from "./TaskDiffModal";
 import { getTeammatesState, refreshTeammates, useTeammatesState } from "../model/teammatesStore";
 import { countUnreadSince } from "../model/unread.logic";
 import { openEditTeammateDialog } from "../model/teammateUiBus";
@@ -55,7 +59,9 @@ import { CrewContextPopover } from "./CrewContextPopover";
 import { ComposerStackCard } from "./ComposerStackCard";
 import { VoiceRecordingMorph } from "./VoiceRecordingMorph";
 import type { CrewScrollRailAnchor } from "./CrewScrollRail";
-import { loadTeammateBusyPrefs, resolveBusySubmission } from "../model/busyMessageMode";
+import {getTeammateTurnBridge} from "../model/teammateTurnBridge";
+import { loadTeammateBusyPrefs } from "../model/busyMessageMode";
+import { useCrewText } from "../model/crewI18n";
 import { parseMeetSlashCommand } from "../model/crewSpeech";
 import { Modal } from "../../../shared/ui/Modal";
 
@@ -73,6 +79,7 @@ export function ThreadPane({
   composerFocusToken,
   infoOpen,
   onToggleInfo,
+  onSection,
   onOpenTask,
   onOpenInWorkspace,
   onStop,
@@ -80,6 +87,7 @@ export function ThreadPane({
   onModelChange,
   onModelSettingsChange,
   onSubmit,
+  onSteerQueuedMessage,
   onDeleteQueuedMessage,
   onEditQueuedMessage,
   onResumeQueue,
@@ -99,6 +107,7 @@ export function ThreadPane({
   readonly composerFocused: boolean;
   readonly composerFocusToken?: number | undefined;
   readonly infoOpen: boolean;
+  readonly onSection?: (tab:"memory"|"activity")=>void;
   readonly onToggleInfo: () => void;
   readonly onOpenTask: (taskId: string) => void;
   readonly onOpenInWorkspace: (sessionId: string) => void;
@@ -107,6 +116,7 @@ export function ThreadPane({
   readonly onModelChange: (sessionId: string, harness: HarnessId, model: string) => void;
   readonly onModelSettingsChange: (sessionId: string, settings: Record<string, string>) => void;
   readonly onSubmit: (sessionId: string, text: string, attachments: Attachment[]) => boolean | void | Promise<boolean | void>;
+  readonly onSteerQueuedMessage?: (sessionId:string,messageId:string)=>void;
   readonly onDeleteQueuedMessage: (sessionId: string, messageId: string) => void;
   readonly onEditQueuedMessage: (sessionId: string, messageId: string, text: string) => void;
   readonly onResumeQueue: (sessionId: string) => void;
@@ -119,6 +129,7 @@ export function ThreadPane({
   readonly jumpRequest?: { readonly blockId: string; readonly nonce: number } | null | undefined;
 }) {
   const crewState = useTeammatesState();
+  const { t } = useCrewText();
   const [quoteRequest, setQuoteRequest] = useState<QuoteRequest | undefined>(undefined);
   const [readAtOnOpen] = useState<number | undefined>(() => profile.readAt ?? Date.now());
   const [jumpTarget, setJumpTarget] = useState<{ blockId: string; nonce: number } | null>(null);
@@ -133,6 +144,7 @@ export function ThreadPane({
   const [dailyLimitUsd, setDailyLimitUsd] = useState<number | null>(null);
   const [pendingNextModel, setPendingNextModel] = useState<string | null>(null);
   const [meetConsentUrl, setMeetConsentUrl] = useState<string | null>(null);
+  const [meetingError,setMeetingError]=useState("");
   const [activeMeetUrl, setActiveMeetUrl] = useState<string | null>(null);
   const externalDraftSeq = useRef(0);
   const { blocks: transcriptBlocks, hasEarlier, loadEarlier, reveal } = useVibeTranscript(
@@ -180,6 +192,8 @@ export function ThreadPane({
     return out;
   }, [transcriptBlocks]);
 
+  const [showDiff,setShowDiff]=useState(false);
+  const latestChange=crewState.tasks.filter(t=>t.teammateId===profile.id && t.branch).sort((a,b)=>b.updatedAt-a.updatedAt)[0];
   const ownActiveTasks = useMemo(
     () =>
       crewState.tasks.filter(
@@ -346,13 +360,68 @@ export function ThreadPane({
   const handleModelChange = (harness: HarnessId, model: string) => {
     if (running) setPendingNextModel(model);
     onModelChange(session.id, harness, model);
-    void persistModelField({ chatHarness: harness, chatModel: model });
+    if(session.id===profile.sessionId)void persistModelField({ chatHarness: harness, chatModel: model });
   };
 
   const handleSettingsChange = (settings: Record<string, string>) => {
     onModelSettingsChange(session.id, settings);
-    void persistModelField({ chatModelSettings: settings });
+    if(session.id===profile.sessionId)void persistModelField({ chatModelSettings: settings });
   };
+
+
+  const holdTimer=useRef<number|undefined>(undefined);
+  const holdActive=useRef(false);
+  const ignoreClick=useRef(false);
+  const [seconds,setSeconds]=useState(0);
+  useEffect(()=>{
+    if(dictation.status!=="listening")return;
+    setSeconds(0);
+    const timer=window.setInterval(()=>setSeconds(n=>n+1),1000);
+    return ()=>clearInterval(timer);
+  },[dictation.status]);
+  useEffect(()=>{
+    const release=()=>{
+      clearTimeout(holdTimer.current);
+      if(holdActive.current){
+        holdActive.current=false;
+        dictation.stop();
+      }
+    };
+    const keyRelease=(e:KeyboardEvent)=>{if(e.code==="Space"&&holdActive.current){e.preventDefault();release();}};
+    window.addEventListener("keyup",keyRelease);
+    window.addEventListener("pointerup",release);
+    window.addEventListener("pointercancel",release);
+    window.addEventListener("blur",release);
+    return ()=>{clearTimeout(holdTimer.current);window.removeEventListener("keyup",keyRelease);window.removeEventListener("pointerup",release);window.removeEventListener("pointercancel",release);window.removeEventListener("blur",release);};
+  },[dictation.stop]);
+  const meetingSession=useRef("");
+  const [transcribing,setTranscribing]=useState(false);
+  const meetingVoice=useDictation(text=>{
+    if(!activeMeetUrl || meetingSession.current!==session.id)return;
+    pushExternalDraft([draftState.text,text.trim()].filter(Boolean).join("\n"));
+  });
+  useEffect(()=>{
+    if(!transcribing || !activeMeetUrl || meetingSession.current!==session.id)return;
+    if(meetingVoice.error){setTranscribing(false);return;}
+    if(meetingVoice.status!=="idle" || dictation.status!=="idle")return;
+    const timer=window.setTimeout(meetingVoice.toggle,250);
+    return ()=>clearTimeout(timer);
+  },[transcribing,activeMeetUrl,session.id,meetingVoice.status,meetingVoice.toggle,meetingVoice.error,dictation.status]);
+  const leaveMeeting=()=>{
+    setTranscribing(false);
+    meetingSession.current="";
+    meetingVoice.abort();
+    setActiveMeetUrl(null);
+    setMeetConsentUrl(null);
+  };
+  useEffect(()=>{
+    setActiveMeetUrl(null);
+    setTranscribing(false);
+    setMeetConsentUrl(null);
+    return ()=>{meetingSession.current="";meetingVoice.abort();};
+  },[session.id,meetingVoice.abort]);
+  const canSendNowSteer = running && !!onSteerQueuedMessage;
+  const handleSendQueuedNow = (messageId:string) => onSteerQueuedMessage?.(session.id,messageId);
 
   return (
     <section
@@ -395,14 +464,12 @@ export function ThreadPane({
               </button>
             ) : null}
             {pendingNextModel ? (
-              <span
-                className="tm-header-pill"
-                role="status"
-                title={`Switched to ${pendingNextModel} — applies on next turn`}
-              >
-                <Clock className="size-3" />
-                <span className="hidden md:inline">Next turn</span>
-              </span>
+              <details className="relative">
+                <summary className="tm-header-pill cursor-pointer"><Clock className="size-3" />Next turn</summary>
+                <div className="absolute right-0 z-30 mt-2 w-52 rounded-lg border border-[var(--tm-border)] bg-surface p-3 text-xs shadow-lg">
+                  The current turn will finish first. The next message will use <strong>{pendingNextModel}</strong>.
+                </div>
+              </details>
             ) : null}
             <PinnedMessagesPopover
               pins={pins}
@@ -455,6 +522,14 @@ export function ThreadPane({
         </div>
       </div>
 
+      {onSection&&<div className="crew-tools crew-chat-tabs">
+        <span className="truncate mr-auto" title={session.cwd}>{running?"Working":profile.status} · {session.cwd?.split("/").pop()} · {session.harness}</span>
+        <button className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>onSection("activity")}>Tasks {ownActiveTasks.length||""}</button>
+        {latestChange&&<button className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>setShowDiff(true)}>Changes</button>}
+        <button className="tm-btn tm-btn--sm tm-btn--ghost" onClick={()=>onSection("memory")}>Memory</button>
+      </div>}
+      {profile.kind==="main"&&onSection&&<CrewBriefing/>}
+      {showDiff&&latestChange&&<TaskDiffModal task={latestChange} onClose={()=>setShowDiff(false)}/>}
       <div className="tm-thread-body relative">
         <TranscriptFind
           blocks={transcriptBlocks}
@@ -470,6 +545,7 @@ export function ThreadPane({
           onLoadOlder={() => void loadEarlier()}
           railAnchors={railAnchors}
           onRailJump={(id) => void jumpToBlock(id)}
+          activeWork={[...ownActiveTasks.map(t=>t.taskId),...ownActiveDelegations.map(d=>d.delegationId)]}
           topOverlay={
             <CrewRunDock
               activeTasks={ownActiveTasks}
@@ -478,12 +554,7 @@ export function ThreadPane({
               onStopTask={(taskId) => {
                 const target = ownActiveTasks.find((t) => t.taskId === taskId);
                 if (!target) return;
-                void upsertTeammateTask({
-                  ...target,
-                  state: "cancelled",
-                  stoppedByUser: true,
-                  updatedAt: Date.now(),
-                }).catch(() => {});
+                void controlTask(target,"stop").catch(e=>setModelError(String(e)));
               }}
             />
           }
@@ -527,14 +598,27 @@ export function ThreadPane({
       <div className="tm-composer-zone">
         <div className="flex flex-col gap-1.5">
           <ApprovalTray teammateId={profile.id} sessions={sessions} onReview={onOpenTask} />
+          <ComposerStackCard open={/^> /m.test(draftState.text)}>
+            <div className="tm-quote-preview flex items-center gap-2 px-3 py-1 text-xs">
+              <span className="truncate flex-1">{draftState.text.match(/^> (.*)/m)?.[1]}</span>
+              <button type="button" aria-label="Remove quoted passage" onClick={()=>pushExternalDraft(draftState.text.replace(/^(?:> [^\n]*(?:\n|$))+/m,"").trimStart())}>×</button>
+            </div>
+          </ComposerStackCard>
           <ComposerStackCard open={(session.queuedMessages?.length ?? 0) > 0}>
             <MessageQueue
               messages={session.queuedMessages ?? []}
               status={session.queueStatus}
               sendingId={session.sendingQueuedMessageId}
+              busy={running}
               onDelete={(messageId) => onDeleteQueuedMessage(session.id, messageId)}
               onEdit={(messageId, text) => onEditQueuedMessage(session.id, messageId, text)}
               onResume={() => onResumeQueue(session.id)}
+              {...(canSendNowSteer
+                ? {
+                    onSendNow: handleSendQueuedNow,
+                    sendNowLabel: t("crew.queue.sendNowSteer"),
+                  }
+                : {})}
               variant="messages"
             />
           </ComposerStackCard>
@@ -615,21 +699,16 @@ export function ThreadPane({
               const meetCmd = parseMeetSlashCommand(text);
               if (meetCmd) {
                 if (meetCmd.action === "leave") {
-                  setActiveMeetUrl(null);
-                  setMeetConsentUrl(null);
+                  leaveMeeting();
                   return true;
                 }
-                setMeetConsentUrl(meetCmd.url);
+                setMeetingError("");setMeetConsentUrl(meetCmd.url);
                 return true;
               }
               if (profile.status === "paused") {
                 await setTeammateStatus(profile.id, "idle").catch(() => undefined);
               }
               const busyPref = loadTeammateBusyPrefs(profile.id);
-              const busyDecision = resolveBusySubmission(busyPref.busyMode, running);
-              if (busyDecision === "steer-running") {
-                onStop(session.id);
-              }
               const mentioned = extractMentionedTeammates(text, crewState.profiles).filter(
                 (m) => m.id !== profile.id,
               );
@@ -637,25 +716,39 @@ export function ThreadPane({
                 mentioned.length > 0
                   ? `${text}\n\n[Mentioned teammates: ${mentioned.map((m) => `${m.name} (${m.role || "teammate"})`).join(", ")}]`
                   : text;
-              return onSubmit(session.id, payloadText, attachments);
+              const bridge = getTeammateTurnBridge();
+              if (!bridge) return onSubmit(session.id, payloadText, attachments);
+              return (await bridge.submit(session.id,payloadText,attachments,{followUpBehavior:busyPref.busyMode})) !== false;
             }}
             tools={
               <>
                 {dictation.capability.supported ? (
-                  dictation.status === "listening" ? (
+                  dictation.status === "listening" || dictation.status==="finishing" ? (
                     <VoiceRecordingMorph
-                      phase="recording"
-                      level={0.75}
+                      phase={dictation.status==="listening"?"recording":"transcribing"} elapsedSec={seconds}
+                      level={dictation.capability.provider==="web"?0.5:dictation.level??0}
                       onStart={dictation.toggle}
                       onStop={dictation.toggle}
                     />
                   ) : (
                     <button
                       type="button"
-                      title="Dictate message"
+                      title="Click to dictate or hold Space here to talk"
+                      onKeyDown={e=>{
+                        if(e.code!=="Space")return;
+                        e.preventDefault();
+                        if(!e.repeat&&!holdActive.current){holdActive.current=true;dictation.toggle();}
+                      }}
+                      disabled={transcribing || meetingVoice.status!=="idle" || dictation.status==="starting"}
+                      onPointerDown={e=>{
+                        if(e.button!==0)return;
+                        clearTimeout(holdTimer.current);
+                        ignoreClick.current=false;
+                        holdTimer.current=window.setTimeout(()=>{ignoreClick.current=true;holdActive.current=true;dictation.toggle();},300);
+                      }}
                       aria-label="Dictate message"
                       aria-pressed={false}
-                      onClick={dictation.toggle}
+                      onClick={e=>{if(!ignoreClick.current || e.detail===0)dictation.toggle();}}
                       className="grid size-7 shrink-0 place-items-center rounded-lg text-content/55 transition-[background-color,color,transform] duration-150 hover:bg-content/8 hover:text-content active:scale-[0.94]"
                     >
                       <Mic className="size-3.5" strokeWidth={1.9} />
@@ -726,26 +819,33 @@ export function ThreadPane({
       </div>
       {activeMeetUrl ? (
         <div className="tm-banner mx-4 mb-2 flex items-center justify-between gap-2 text-[12px]">
-          <span className="truncate">Meeting companion active: {activeMeetUrl}</span>
+          <span className="truncate">Meeting notes · {new URL(activeMeetUrl).hostname}</span>
+          {meetingVoice.capability.supported && <button type="button" className="tm-btn" onClick={()=>{
+            if(transcribing){setTranscribing(false);meetingVoice.stop();}
+            else{meetingVoice.clearError();setTranscribing(true);}
+          }} disabled={dictation.status!=="idle"||meetingVoice.status==="finishing"}>{transcribing?"Pause transcription":"Transcribe microphone"}</button>}
+          {transcribing && <span role="status" className="max-w-60 truncate">{meetingVoice.partial || (meetingVoice.status==="listening"?"Listening…":"Starting…")}</span>}
+          {meetingVoice.error && <span role="alert">{meetingVoice.error}</span>}
           <button
             type="button"
             className="tm-btn tm-btn--sm tm-btn--ghost"
-            onClick={() => setActiveMeetUrl(null)}
+            onClick={leaveMeeting}
           >
-            Leave meeting
+            End notes
           </button>
         </div>
       ) : null}
       {meetConsentUrl ? (
         <Modal
           title="Confirm meeting companion consent"
-          description="Only join and transcribe calls when all participants have consented."
+          description="Opens the meeting in your browser. Start microphone transcription to capture speech near you until paused. Remote audio through headphones is excluded. Review notes in the composer before sending. End the call separately in your browser."
           size="sm"
           onClose={() => setMeetConsentUrl(null)}
         >
           <div className="tm flex flex-col gap-3 px-5 pb-5 pt-1 text-[12.5px]">
             <p className="m-0 text-content-muted">
-              Confirm all participants in <code>{meetConsentUrl}</code> consent to meeting notes/transcription by {profile.name}?
+              Confirm everyone in <code>{meetConsentUrl}</code> consents to taking notes with {profile.name}.
+              {meetingError && <span role="alert">{meetingError}</span>}
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -758,18 +858,19 @@ export function ThreadPane({
               <button
                 type="button"
                 className="tm-btn tm-btn--sm tm-btn--primary"
-                onClick={() => {
-                  const url = meetConsentUrl;
-                  setMeetConsentUrl(null);
-                  setActiveMeetUrl(url);
-                  void onSubmit(
-                    session.id,
-                    `Meeting companion session consented for ${url}. Prepare an agenda and action-item tracker.`,
-                    [],
-                  );
+                onClick={async()=>{
+                  try{
+                    const url=new URL(meetConsentUrl);
+                    if(url.protocol!=="https:"||url.username||url.password)throw new Error();
+                    meetingSession.current=session.id;
+                    await openUrl(url.href);
+                    if(meetingSession.current!==session.id)return;
+                    setMeetConsentUrl(null);
+                    setActiveMeetUrl(url.href);
+                  }catch{setMeetingError("Could not open the meeting. Check the HTTPS link.");}
                 }}
               >
-                Confirm & join
+                Confirm & open meeting
               </button>
             </div>
           </div>

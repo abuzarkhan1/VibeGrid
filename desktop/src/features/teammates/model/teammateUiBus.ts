@@ -58,13 +58,15 @@ export type TeammateSettingTarget = {
   readonly teammateId: string;
   readonly tab: "profile" | "guardrails" | "watches";
   readonly rowId?:
+    | `watch-${string}`
+    | "mcp-access"
     | "budget-cap"
     | "can-write-files"
     | "can-run-shell"
     | "can-use-browser"
     | "enforce-path-scope"
     | "watches"
-    | "notifications";
+    | "busy-mode" | "voice-pref" | "browser-profile" | "notifications";
 };
 
 export function openEditTeammateDialog(

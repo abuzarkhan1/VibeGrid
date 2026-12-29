@@ -1,3 +1,5 @@
+import { CANVAS_INCLUDED } from "../../../../features/canvas/model/canvasFeature";
+import { publishDraft } from "../../../../features/canvas/model/canvasStream";
 import { TurnNotReadyError } from "../../core/types";
 import {
   modelContextWindow,
@@ -1206,6 +1208,18 @@ function emitTool(live: Live, part: OpenCodePart): void {
   const tool = part.tool ?? "tool";
   const state = part.state ?? {};
   const status = typeof state.status === "string" ? state.status : "pending";
+  if (
+    CANVAS_INCLUDED &&
+    (status === "pending" || status === "running") &&
+    /^(?:vibegrid_canvas_+|mcp__vibegrid_canvas__)?canvas_(put_view|edit_layers)$/.test(tool) &&
+    state.input
+  ) {
+    publishDraft({
+      id: callId,
+      name: tool.endsWith("put_view") ? "canvas_put_view" : "canvas_edit_layers",
+      partialJson: typeof state.input === "string" ? state.input : JSON.stringify(state.input),
+    });
+  }
   const kind = toolKindFromName(tool);
   const preview = previewFromToolPart(part);
   const title =

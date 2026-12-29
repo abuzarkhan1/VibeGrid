@@ -3,6 +3,25 @@ import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
 import { copyText } from "../../../platform/tauri/clipboard";
 
+import { saveCrewAppearance } from "../model/crewAppearance";
+
+export function visualAssets(html: string) {
+  const json = html.match(
+    /<script\s+type=["']application\/json["']\s*>([\s\S]*?)<\/script>/i,
+  )?.[1];
+  const image = html.match(
+    /<img\s[^>]*?src=["'](data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+)["']/i,
+  )?.[1];
+  let data = "";
+  if (json && json.length <= 500000) {
+    try {
+      data = JSON.stringify(JSON.parse(json), null, 2);
+    } catch {
+    }
+  }
+  return { data, image: image && image.length <= 1000000 ? image : null };
+}
+
 const STRICT_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;";
 
@@ -10,7 +29,9 @@ export type CrewVisualMessage =
   | { readonly type: "crew-visual:reply"; readonly text: string }
   | { readonly type: "crew-visual:height"; readonly height: number };
 
-export function parseCrewVisualMessage(data: unknown): CrewVisualMessage | null {
+export function parseCrewVisualMessage(
+  data: unknown,
+): CrewVisualMessage | null {
   if (!data || typeof data !== "object") return null;
   const obj = data as Record<string, unknown>;
   if (obj.type === "crew-visual:reply" && typeof obj.text === "string") {
@@ -33,12 +54,18 @@ export function parseCrewVisualMessage(data: unknown): CrewVisualMessage | null 
 
 function readHostThemeVars(): { fg: string; border: string; accent: string } {
   if (typeof window === "undefined" || typeof getComputedStyle !== "function") {
-    return { fg: "#e8e8ed", border: "rgba(255,255,255,0.12)", accent: "#7c6cf6" };
+    return {
+      fg: "#e8e8ed",
+      border: "rgba(255,255,255,0.12)",
+      accent: "#7c6cf6",
+    };
   }
   const style = getComputedStyle(document.documentElement);
   return {
     fg: style.getPropertyValue("--color-content").trim() || "#e8e8ed",
-    border: style.getPropertyValue("--color-stroke").trim() || "rgba(255,255,255,0.12)",
+    border:
+      style.getPropertyValue("--color-stroke").trim() ||
+      "rgba(255,255,255,0.12)",
     accent: style.getPropertyValue("--color-accent").trim() || "#7c6cf6",
   };
 }
@@ -76,6 +103,30 @@ ${html}
   window.crewReply = function(text) {
     parent.postMessage({ type: "crew-visual:reply", text: String(text || "") }, "*");
   };
+  // Snapshot inside the sandbox so charts drawn after load are included.
+  window.addEventListener("message", function(event) {
+    if (event.source !== parent || event.data !== "crew-visual:snapshot") return;
+    try {
+      const copy = document.body.cloneNode(true);
+      const canvases = document.querySelectorAll("canvas");
+      copy.querySelectorAll("canvas").forEach((item,i)=>{
+        const image=document.createElement("img");
+        image.src=canvases[i].toDataURL("image/png");
+        item.replaceWith(image);
+      });
+      document.head.querySelectorAll("style").forEach(s=>copy.prepend(s.cloneNode(true)));
+      copy.querySelectorAll("script,iframe,object,embed,link,meta,base,video,audio,form,animate,set").forEach(el=>el.remove());
+      [copy,...copy.querySelectorAll("*")].forEach(el=>{
+        for(const a of [...el.attributes]){
+          if(/^on/i.test(a.name)||/href|srcset|action/i.test(a.name)||(a.name==="src"&&!a.value.startsWith("data:image/")))el.removeAttribute(a.name);
+        }
+      });
+      const w=Math.max(1,document.documentElement.clientWidth),h=Math.max(1,document.body.scrollHeight);
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><foreignObject width="100%" height="100%">'+new XMLSerializer().serializeToString(copy)+'</foreignObject></svg>';
+      const image="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg);
+      parent.postMessage({type:"crew-visual:snapshot",image:image.length<=1000000?image:null},"*");
+    } catch {parent.postMessage({type:"crew-visual:snapshot",image:null},"*");}
+  });
   function reportHeight() {
     parent.postMessage({ type: "crew-visual:height", height: document.body.scrollHeight + 16 }, "*");
   }
@@ -111,14 +162,39 @@ export function CrewVisualFrame({
   const [height, setHeight] = useState(240);
   const [expanded, setExpanded] = useState(false);
 
+  const snapshotTimer = useRef<number | undefined>(undefined);
+  const [backdropStatus, setBackdropStatus] = useState("");
+  const assets = useMemo(() => visualAssets(html), [html]);
   const srcDoc = useMemo(() => buildSandboxedVisualDocument(html), [html]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      const fromInline = iframeRef.current && event.source === iframeRef.current.contentWindow;
+      const fromInline =
+        iframeRef.current && event.source === iframeRef.current.contentWindow;
       const fromExpanded =
-        expandedIframeRef.current && event.source === expandedIframeRef.current.contentWindow;
+        expandedIframeRef.current &&
+        event.source === expandedIframeRef.current.contentWindow;
       if (!fromInline && !fromExpanded) return;
+      if (
+        fromInline &&
+        snapshotTimer.current !== undefined &&
+        event.data?.type === "crew-visual:snapshot"
+      ) {
+        clearTimeout(snapshotTimer.current);
+        snapshotTimer.current = undefined;
+        const image = event.data.image;
+        if (
+          typeof image === "string" &&
+          image.length <= 1000000 &&
+          /^data:image\/svg\+xml;charset=utf-8,%3Csvg%20[a-z0-9%_.!~*'()-]+$/i.test(
+            image,
+          )
+        ) {
+          saveCrewAppearance({ backdropImageUrl: image });
+          setBackdropStatus("Backdrop applied");
+        } else setBackdropStatus("Snapshot unavailable or too large");
+        return;
+      }
       const parsed = parseCrewVisualMessage(event.data);
       if (!parsed) return;
       if (parsed.type === "crew-visual:height" && fromInline) {
@@ -131,6 +207,13 @@ export function CrewVisualFrame({
     return () => window.removeEventListener("message", onMessage);
   }, [onInteractiveReply]);
 
+  useEffect(
+    () => () => {
+      clearTimeout(snapshotTimer.current);
+      snapshotTimer.current = undefined;
+    },
+    [html],
+  );
   const frame = (
     <iframe
       ref={iframeRef}
@@ -157,6 +240,44 @@ export function CrewVisualFrame({
           >
             Copy HTML
           </button>
+          {assets.data && (
+            <button
+              type="button"
+              onClick={() => void copyText(assets.data).catch(() => {})}
+            >
+              Copy data
+            </button>
+          )}
+          {!assets.image && (
+            <button
+              type="button"
+              onClick={() => {
+                clearTimeout(snapshotTimer.current);
+                setBackdropStatus("Capturing…");
+                snapshotTimer.current = window.setTimeout(() => {
+                  snapshotTimer.current = undefined;
+                  setBackdropStatus("Snapshot unavailable");
+                }, 3000);
+                iframeRef.current?.contentWindow?.postMessage(
+                  "crew-visual:snapshot",
+                  "*",
+                );
+              }}
+            >
+              Use visual as backdrop
+            </button>
+          )}
+          {backdropStatus && <small role="status">{backdropStatus}</small>}
+          {assets.image && (
+            <button
+              type="button"
+              onClick={() =>
+                saveCrewAppearance({ backdropImageUrl: assets.image })
+              }
+            >
+              Use image as backdrop
+            </button>
+          )}
           <button
             type="button"
             className="rounded px-1.5 py-0.5 hover:bg-content/10 hover:text-content"

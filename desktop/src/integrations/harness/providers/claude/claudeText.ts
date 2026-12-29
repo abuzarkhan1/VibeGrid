@@ -1,3 +1,5 @@
+import { CANVAS_INCLUDED } from "../../../../features/canvas/model/canvasFeature";
+import { publishDraft } from "../../../../features/canvas/model/canvasStream";
 import { defaultTextModelId } from "../../../../features/sessions/model/textModelRequest";
 import {
   killChild,
@@ -421,6 +423,7 @@ function handleStreamEvent(
   const tool = session.toolsByIndex.get(jsonDelta.index);
   if (!tool) return;
   tool.partialJson += jsonDelta.partial;
+  if (CANVAS_INCLUDED) publishDraft(tool);
   const parsed = tryParseJsonRecord(tool.partialJson);
   if (!parsed) return;
   tool.input = parsed;

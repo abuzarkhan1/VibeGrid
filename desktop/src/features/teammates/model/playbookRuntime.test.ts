@@ -9,7 +9,11 @@ import {
 } from "./playbookRuntime";
 import type { TeammateProfile, TeammateTask } from "./types";
 
-function mate(id: string, name: string, kind: "main" | "specialist" = "specialist"): TeammateProfile {
+function mate(
+  id: string,
+  name: string,
+  kind: "main" | "specialist" = "specialist",
+): TeammateProfile {
   return {
     id,
     kind,
@@ -32,7 +36,12 @@ function mate(id: string, name: string, kind: "main" | "specialist" = "specialis
   };
 }
 
-function task(id: string, teammateId: string, state: TeammateTask["state"], resultSummary?: string): TeammateTask {
+function task(
+  id: string,
+  teammateId: string,
+  state: TeammateTask["state"],
+  resultSummary?: string,
+): TeammateTask {
   return {
     taskId: id,
     teammateId,
@@ -81,7 +90,9 @@ describe("playbookRuntime", () => {
     });
 
     const moved = await sweepPlaybookRuns({
-      tasks: [task("t-plan", "lead", "completed", "Use Stripe webhook + modal")],
+      tasks: [
+        task("t-plan", "lead", "completed", "Use Stripe webhook + modal"),
+      ],
       profiles,
       createTaskFn,
       now: () => 500,
@@ -89,7 +100,9 @@ describe("playbookRuntime", () => {
 
     expect(moved).toBe(1);
     expect(createTaskFn).toHaveBeenCalledTimes(2);
-    expect(createTaskFn.mock.calls[0]![0].brief).toContain("Use Stripe webhook + modal");
+    expect(createTaskFn.mock.calls[0]![0].brief).toContain(
+      "Use Stripe webhook + modal",
+    );
     const updated = getPlaybookRuns()[0]!;
     expect(updated.stageIndex).toBe(1);
     expect(updated.stages[0]!.state).toBe("completed");
@@ -123,4 +136,47 @@ describe("playbookRuntime", () => {
     expect(createTaskFn).not.toHaveBeenCalled();
     expect(getPlaybookRuns()[0]!.status).toBe("failed");
   });
+});
+
+it("runs a saved graph once per node, respecting a manual gate across sweeps", async () => {
+  const { startGraphRun } = await import("./playbookGraphRun");
+  const { approvePlaybookGate } = await import("./playbookRuntime");
+  const playbook = BUILTIN_PLAYBOOKS[0]!;
+  const run = startGraphRun(
+    createPlaybookRun({ playbook, goal: "Review", projectCwd: "/repo" }),
+    {
+      id: playbook.id,
+      name: "Review",
+      description: "",
+      nodes: [
+        { id: "gate", kind: "approval", x: 0, y: 0, label: "Approve" },
+        {
+          id: "work",
+          kind: "agent",
+          roleOrTeammate: "Lead",
+          label: "Work",
+          x: 100,
+          y: 0,
+        },
+      ],
+      edges: [{ id: "edge", from: "gate", to: "work" }],
+    },
+  );
+  registerPlaybookRun(run);
+  const createTaskFn = vi.fn(async () => task("work-id", "lead", "starting"));
+  const sweep = (tasks: TeammateTask[] = []) =>
+    sweepPlaybookRuns({
+      tasks,
+      profiles: [mate("lead", "Lead", "main")],
+      createTaskFn,
+    });
+  await sweep();
+  expect(getPlaybookRuns()[0]?.nodeStates?.gate).toBe("waiting");
+  expect(createTaskFn).not.toHaveBeenCalled();
+  approvePlaybookGate(run.runId, "gate");
+  await Promise.all([sweep(), sweep()]);
+  await sweep();
+  expect(createTaskFn).toHaveBeenCalledTimes(1);
+  await sweep([task("work-id", "lead", "completed")]);
+  expect(getPlaybookRuns()[0]?.status).toBe("completed");
 });

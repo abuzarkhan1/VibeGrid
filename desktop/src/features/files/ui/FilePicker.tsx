@@ -3,6 +3,12 @@ import {
   Code,
   CornerDownRight,
   FoldVertical,
+  FolderOpen,
+  Keyboard,
+  Palette,
+  PenLine,
+  Plug,
+  Terminal,
   RefreshCw,
   Replace,
   Search,
@@ -48,7 +54,10 @@ import {
   type PaletteWorkspaceSymbol,
 } from "../model/editorPalette";
 
+const workspaceIcons = { newSession: PenLine, project: FolderOpen, terminal: Terminal, appearance: Palette, providers: Plug, shortcuts: Keyboard };
+
 type RowIcon =
+  | keyof typeof workspaceIcons
   | "command"
   | "reload"
   | "line"
@@ -114,7 +123,23 @@ const LIST_LABELS: Record<PaletteMode, string> = {
   problems: "Problems",
 };
 
+type WorkspaceCommand = { label: string; description: string; run: () => void };
+
+const commandDescriptions: Record<string, string> = {
+  reload: "Reload the current window and restart the interface.",
+  "editor.save": "Write the active file to disk.",
+  "editor.gotoLine": "Enter a line number and an optional column.",
+  "editor.symbols": "Jump to a definition in this file.",
+  "editor.workspaceSymbols": "Search definitions across the project.",
+  "editor.problems": "Jump to a diagnostic in the active file.",
+  "editor.find": "Search inside the active file.",
+  "editor.replace": "Find and replace text in the active file.",
+  "editor.foldAll": "Collapse every foldable region in this file.",
+  "editor.unfoldAll": "Expand all collapsed regions in this file.",
+};
+
 type Props = {
+  commands?: Record<string, WorkspaceCommand>;
   open: boolean;
   cwd: string;
   openPaths?: string[];
@@ -129,6 +154,7 @@ const noProblems = () => NO_PROBLEMS;
 const noProblemsSubscribe = () => () => {};
 
 export function FilePicker({
+  commands,
   open,
   cwd,
   openPaths = [],
@@ -255,6 +281,9 @@ export function FilePicker({
             },
           }))
         : [];
+      for (const [id, command] of Object.entries(commands ?? {})) {
+        catalog.push({ id, label: command.label, icon: Object.prototype.hasOwnProperty.call(workspaceIcons, id) ? id as keyof typeof workspaceIcons : "command", run: command.run });
+      }
       catalog.push({
         id: "reload",
         label: "Reload VibeGrid",
@@ -354,6 +383,7 @@ export function FilePicker({
     modeQuery,
     onOpenFile,
     onRunAction,
+    commands,
     problems,
     symbols.rows,
     workspaceSymbols.rows,
@@ -435,6 +465,12 @@ export function FilePicker({
   };
 
   const onSearchKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "PageUp" || e.key === "PageDown") {
+      e.preventDefault();
+      if (optionCount) setActive((i) => Math.max(0, Math.min(optionCount - 1, i + (e.key === "PageUp" ? -8 : 8))));
+      return;
+    }
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (optionCount === 0) return;
@@ -478,10 +514,11 @@ export function FilePicker({
 
   return createPortal(
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
-      <div className="absolute inset-0" onMouseDown={onClose} />
+      <div className={mode === "commands" ? "absolute inset-0 bg-black/15 backdrop-blur-[3px]" : "absolute inset-0"} onMouseDown={onClose} />
       <div
         role="dialog"
         aria-label={DIALOG_LABELS[mode]}
+        data-palette-mode={mode}
         data-file-picker
         onMouseDown={(e) => e.stopPropagation()}
         className="absolute left-1/2 top-[12%] flex w-[min(560px,calc(100vw-24px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-content/10 bg-surface"
@@ -527,6 +564,15 @@ export function FilePicker({
             onActive={setActive}
             onRun={runRow}
           />
+        )}
+        {mode === "commands" && rows[active] && (
+          <div className="palette-preview">
+            <div aria-live="polite" className="min-w-0">
+              <strong className="block truncate text-content">{rows[active].label}</strong>
+              {commands?.[rows[active].id]?.description ?? commandDescriptions[rows[active].id]}
+            </div>
+            <span className="shrink-0"><kbd>↑</kbd> <kbd>↓</kbd> Navigate　<kbd>↵</kbd> Run</span>
+          </div>
         )}
       </div>
     </div>,
@@ -666,6 +712,10 @@ function emptyLabel({
 
 function RowGlyph({ icon }: { icon: RowIcon }) {
   const className = "size-3.5 shrink-0 text-content/50";
+  if (icon in workspaceIcons) {
+    const Glyph = workspaceIcons[icon as keyof typeof workspaceIcons];
+    return <Glyph className={className} strokeWidth={1.75} />;
+  }
   switch (icon) {
     case "reload":
       return <RefreshCw className={className} strokeWidth={1.75} />;

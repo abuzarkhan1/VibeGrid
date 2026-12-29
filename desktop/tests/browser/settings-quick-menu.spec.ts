@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("appearance flyout changes the theme and opens appearance settings", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("vibegrid.colorScheme", "dark"));
   await page.goto("/tests/browser/workspace-performance.html");
   await expect(page.locator("[data-workspace-surface]")).toBeVisible({ timeout: 15_000 });
   const trigger = page.getByRole("button", { name: /^Settings / }).first();

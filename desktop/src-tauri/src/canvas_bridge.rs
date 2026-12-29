@@ -1760,6 +1760,12 @@ fn run_invocation(
             }));
         }
     };
+    if write && (input["html"].is_string() || input["operations"].is_array()) {
+        let _ = app.emit(
+            "vibegrid:canvas-draft",
+            json!({"id":job,"raw":input.to_string(),"complete":true}),
+        );
+    }
     publish("Preparing");
     let outcome = (|| {
         if vibegrid_app::canvas::tools::is_write_tool(&invocation.tool) {
@@ -2128,6 +2134,53 @@ pub fn shutdown(app: &AppHandle) {
     }
 }
 
+#[tauri::command(async)]
+pub fn canvas_capture_local(
+    app: AppHandle,
+    pane: String,
+    origin: String,
+    screenshot: bool,
+) -> Result<Value, String> {
+    let views = app.state::<crate::browser::BrowserWebviews>();
+    let url = tauri::Url::parse(&views.current_url(&pane)?).map_err(|e| e.to_string())?;
+    if !pane.starts_with("canvas-preview-")
+        || !matches!(url.scheme(), "http" | "https")
+        || !matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        || url.origin().ascii_serialization() != origin
+    {
+        return Err("Open the local app in Canvas first".into());
+    }
+    let mut result = views.eval_json(
+        &pane,
+        include_str!("canvas_capture.js"),
+        Duration::from_secs(5),
+    )?;
+    if result["origin"].as_str() != Some(origin.as_str()) {
+        return Err("Waiting for the local page".into());
+    }
+    if result["html"].as_str().is_none_or(|s| s.len() > 192 * 1024) {
+        return Err("Capture exceeds 192 KB. Try a smaller viewport.".into());
+    }
+    if screenshot {
+        #[cfg(target_os = "macos")]
+        {
+            let file = std::env::temp_dir().join(format!("{}.png", fresh_id("canvas")));
+            let captured = views
+                .capture(&pane, &file)
+                .and_then(|()| std::fs::read(&file).map_err(|e| e.to_string()));
+            let _ = std::fs::remove_file(file);
+            if let Ok(bytes) = captured {
+                result["screenshot"] =
+                    json!(base64::engine::general_purpose::STANDARD.encode(bytes));
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            result["screenshot"] = Value::Null;
+        }
+    }
+    Ok(result)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

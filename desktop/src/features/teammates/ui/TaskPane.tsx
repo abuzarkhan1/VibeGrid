@@ -1,3 +1,4 @@
+import {CrewTaskHistory} from "./CrewTaskHistory";
 import { useEffect, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import "../styles/teammates.css";
@@ -9,6 +10,7 @@ import type { TeammateProfile, TeammateTask } from "../model/types";
 import { Mascot } from "../kit/Mascot";
 import { taskStateChip } from "./TaskCard";
 import { ApprovalCard } from "./ApprovalCard";
+import { BridgeSendMenu } from "./BridgeSendMenu";
 import { CrewHoldButton } from "./CrewHoldButton";
 import { ProofCard } from "./ProofCard";
 import { TaskDiffModal } from "./TaskDiffModal";
@@ -135,7 +137,8 @@ export function TaskPane({
   const chip = taskStateChip(task.state);
   const pendingApproval = session?.blocks.find((b) => b.approval && !b.approval.decided);
   const pr = task.progress?.pr;
-  const [ensuring, setEnsuring] = useState(false);
+  const [workerError,setWorkerError]=useState("");
+  const [attempt,reconnect]=useState(0);
   const [diffOpen, setDiffOpen] = useState(false);
   const [traceOpen, setTraceOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -149,18 +152,14 @@ export function TaskPane({
   );
 
   useEffect(() => {
-    const shouldEnsure =
-      !session &&
-      !ensuring &&
-      (task.workerSessionId || task.state === "starting" || task.state === "working");
-    if (shouldEnsure) {
-      setEnsuring(true);
-      void getTeammateTurnBridge()
-        ?.ensureWorkerSession(task, profile)
-        .catch(() => {})
-        .finally(() => setEnsuring(false));
-    }
-  }, [task.taskId, task.workerSessionId, task.state, session?.id, ensuring, task, profile]);
+    if(session || !(task.workerSessionId || task.state==="starting" || task.state==="working"))return;
+    let disposed=false;
+    const bridge=getTeammateTurnBridge();
+    setWorkerError("");
+    if(!bridge)setWorkerError("Worker disconnected.");
+    else void bridge.ensureWorkerSession(task,profile).catch(err=>{if(!disposed)setWorkerError(String(err))});
+    return ()=>{disposed=true};
+  },[task.taskId,task.workerSessionId,task.state,session?.id,attempt]);
 
   return (
     <aside className="tm-task-pane flex h-full flex-col" data-task-pane={task.taskId} aria-label={`Task ${task.title}`}>
@@ -203,7 +202,7 @@ export function TaskPane({
             disabled={retrying}
             onClick={() => {
               setRetrying(true);
-              void retryTeammateTask(task).finally(() => setRetrying(false));
+              void retryTeammateTask(task).catch(err=>setWorkerError(String(err))).finally(() => setRetrying(false));
             }}
           >
             <RotateCcw className="size-3" />
@@ -230,6 +229,7 @@ export function TaskPane({
             <ExternalLink className="size-3" />
           </a>
         ) : null}
+        <BridgeSendMenu task={task} />
         {task.workerSessionId ? (
           <button
             type="button"
@@ -244,6 +244,8 @@ export function TaskPane({
         </button>
       </div>
 
+      {workerError && <div className="tm-task-pane__banner" role="alert">{workerError} <button className="tm-btn" onClick={()=>{setWorkerError("");reconnect(n=>n+1)}}>Reconnect</button></div>}
+      <CrewTaskHistory key={task.taskId} task={task}/>
       {task.queueReason && task.state === "queued" ? (
         <div className="tm-task-pane__banner">Queued: {task.queueReason}</div>
       ) : null}
@@ -305,7 +307,7 @@ export function TaskPane({
           />
         ) : (
           <div className="grid h-full place-items-center p-6 text-center text-[12.5px] text-content-muted">
-            {task.workerSessionId
+            {workerError ? "Worker thread unavailable." : task.workerSessionId
               ? "Loading worker thread…"
               : task.state === "queued"
                 ? "This task is waiting in the parallel task queue."

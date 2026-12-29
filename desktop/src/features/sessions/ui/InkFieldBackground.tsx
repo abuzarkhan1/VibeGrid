@@ -55,7 +55,7 @@ function subscribeScheme(change: () => void) {
   return () => window.removeEventListener(SCHEME_CHANGE_EVENT, change);
 }
 
-const darkWorkspace = () => !isLightScheme() && !isGlassTheme();
+const inkScheme = () => isGlassTheme() ? "glass" : isLightScheme() ? "light" : "dark";
 
 function probeColor(variable: string, fallback: Rgb): Rgb {
   const probe = document.createElement("span");
@@ -79,7 +79,8 @@ function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
   ];
 }
 
-function themeInk(): {
+function themeInk(ascii: boolean): {
+  gradient: boolean;
   faint: Rgb;
   bright: Rgb;
   accent: Rgb;
@@ -88,14 +89,17 @@ function themeInk(): {
 } {
   const content = probeColor("--color-content", [0.94, 0.94, 0.94]);
   const background = probeColor("--color-background-base", [0.09, 0.1, 0.11]);
-  const accent = probeColor("--color-accent", content);
+  const paper = ascii && isLightScheme();
+  const gradient = ascii && !paper && document.documentElement.hasAttribute("data-home-gradient");
+  const accent: Rgb = paper ? [20 / 255, 56 / 255, 156 / 255] : probeColor(gradient ? "--sky-center" : "--color-accent", content);
   const tone = (amount: number) =>
     rgbChannels(mixRgb(background, accent, amount));
   return {
-    faint: mixRgb(background, accent, 0.28),
-    bright: mixRgb(background, accent, 0.68),
+    gradient,
+    faint: paper ? accent : gradient ? probeColor("--sky-left", accent) : mixRgb(background, accent, 0.28),
+    bright: paper ? accent : gradient ? probeColor("--sky-right", accent) : mixRgb(background, accent, 0.68),
     accent,
-    highlight: mixRgb(accent, [1, 1, 1], ASCII_RIPPLE_HIGHLIGHT_MIX),
+    highlight: paper ? [0.08, 0.14, 0.40] : mixRgb(accent, [1, 1, 1], ASCII_RIPPLE_HIGHLIGHT_MIX),
     halftone: [
       { rgb: tone(0.34), ink: 0.14, lit: 0.18 },
       { rgb: tone(0.6), ink: 0.18, lit: 0.24 },
@@ -109,17 +113,15 @@ function rgbCss(color: Rgb): string {
 }
 
 export function InkFieldBackground() {
-  const { texture, motion, fieldDensity } = useWorkspaceStyle();
+  const { texture, motion, fieldDensity, lightGradientIntensity } = useWorkspaceStyle();
   const frost = useSyncExternalStore(
     subscribeComposerFrost,
     loadComposerFrost,
     () => COMPOSER_FROST_DEFAULT,
   );
-  const ascii = useSyncExternalStore(
-    subscribeScheme,
-    darkWorkspace,
-    () => false,
-  );
+  const scheme = useSyncExternalStore(subscribeScheme, inkScheme, () => "glass");
+  const ascii = scheme !== "glass";
+  if (scheme === "light" && !lightGradientIntensity) return null;
   if (motion === "reduced" || texture || (frost && !ascii)) return null;
   return <InteractiveInk ascii={ascii} density={fieldDensity / 100} />;
 }
@@ -131,6 +133,12 @@ function InteractiveInk({
   ascii: boolean;
   density: number;
 }) {
+  const { darkGradient, gradientIntensity } = useWorkspaceStyle();
+  const paletteChanged = useRef<() => void>(() => {});
+  const gradientEnabled = gradientIntensity > 0;
+  useEffect(() => {
+    if (ascii) paletteChanged.current();
+  }, [darkGradient, gradientEnabled, ascii]);
   const containerRef = useRef<HTMLDivElement>(null);
   const densityRef = useRef(density);
   densityRef.current = density;
@@ -172,7 +180,7 @@ function InteractiveInk({
     let ctx: CanvasRenderingContext2D | null = null;
     let contextLost = false;
     const stage = container.parentElement?.querySelector(".landing-stage");
-    let ink = themeInk();
+    let ink = themeInk(ascii);
     const createField = () =>
       ascii ? new AsciiField(rgbCss(ink.accent)) : new InkFieldSim();
     let sim: AsciiField | InkFieldSim | null = null;
@@ -210,6 +218,7 @@ function InteractiveInk({
         density: Number.isFinite(rawDensity)
           ? Math.min(1, Math.max(0, rawDensity))
           : 0.5,
+        gradient: ink.gradient,
         faint: ink.faint,
         bright: ink.bright,
         accent: ink.accent,
@@ -474,7 +483,11 @@ function InteractiveInk({
         }
         const active = ripples.length > 0;
         if (!windowFocused && !active) {
-          lastFrame = 0;
+          paintShader();
+          retryId = window.setTimeout(() => {
+            retryId = 0;
+            tick(performance.now());
+          }, 250);
           return;
         }
         const interval = active ? 0 : IDLE_FRAME_MS;
@@ -590,13 +603,6 @@ function InteractiveInk({
     };
     const onWindowBlur = () => {
       windowFocused = false;
-      if (shader && ripples.length === 0) {
-        if (frameId !== 0) {
-          cancelAnimationFrame(frameId);
-          frameId = 0;
-        }
-        lastFrame = 0;
-      }
     };
     const onWindowFocus = () => {
       windowFocused = true;
@@ -631,7 +637,7 @@ function InteractiveInk({
     document.addEventListener("visibilitychange", onVisibility);
 
     const onSchemeChange = () => {
-      ink = themeInk();
+      ink = themeInk(ascii);
       if (shader) {
         if (reduce) paintShader();
         else wake();
@@ -640,6 +646,7 @@ function InteractiveInk({
       if (sim instanceof AsciiField) sim.setAccent(rgbCss(ink.accent));
       if (!reduce) wake();
     };
+    paletteChanged.current = onSchemeChange;
     window.addEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
     window.addEventListener(ACCENT_COLOR_CHANGE_EVENT, onSchemeChange);
 
@@ -659,7 +666,7 @@ function InteractiveInk({
       shader = AsciiShaderRenderer.create(canvas);
       ctx = shader ? null : canvas.getContext("2d");
       if (!shader) return;
-      ink = themeInk();
+      ink = themeInk(ascii);
       if (reduce) {
         shaderTime = 0.6;
         reveal = 1;
@@ -716,17 +723,14 @@ function InteractiveInk({
       if (!shader && !ctx) return;
       sim = shader ? null : createField();
       if (shader) {
-        ink = themeInk();
+        ink = themeInk(ascii);
         if (reduce) {
           shaderTime = 0.6;
           reveal = 1;
           layout();
           paintShader();
-        } else if (!windowFocused) {
-          reveal = 1;
-          layout();
-          paintShader();
         } else {
+          if (!windowFocused) reveal = 1;
           layout();
           wake();
         }
@@ -741,6 +745,7 @@ function InteractiveInk({
 
     return () => {
       disposed = true;
+      paletteChanged.current = () => {};
       repaintRef.current = () => {};
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("focus", onWindowFocus);

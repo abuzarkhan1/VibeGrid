@@ -6,6 +6,7 @@ import type { CanvasHistory } from "./canvasHistory";
 import { pushCanvasToast } from "../ui/editor/canvasToasts";
 
 type Step = {
+  threadId?: string;
   workId: string;
   pageId?: string;
   frameId?: string;
@@ -193,4 +194,30 @@ export function saveHistory(
       future: limit(bounded.future),
     },
   }));
+}
+
+export function designMemory(workId: string, value?: string) {
+  return stored<string>(
+    "studio:" + workId + "/@design-memory",
+    value === undefined ? undefined : () => value,
+  );
+}
+
+export async function pageLinks(key: string) {
+  if (!isTauri())
+    return (
+      (
+        JSON.parse(
+          localStorage.getItem("canvas-tools:" + key) ?? "{}",
+        ) as StudioData
+      ).links ?? []
+    );
+  return (await stored<StudioData>("studio:" + key))?.links ?? [];
+}
+
+export function lastDraft(key: string, frame?: DesignFrame | null) {
+  return stored<DesignFrame | null>(
+    "studio:" + key + "/@last-draft",
+    frame === undefined ? undefined : () => frame,
+  );
 }

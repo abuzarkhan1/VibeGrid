@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { lastDraft } from "../../model/canvasStudioStore";
 import { invoke } from "@tauri-apps/api/core";
 import {
   draftInput,
@@ -34,6 +35,16 @@ export function CanvasLiveDraft({
       set(undefined);
       return;
     }
+    let latest: DesignFrame | undefined,
+      savedAt = 0;
+    const preview = (value: NonNullable<typeof draft>) => {
+      set(value);
+      latest = value.frame;
+      if (latest && Date.now() - savedAt > 1500) {
+        savedAt = Date.now();
+        void lastDraft(workId + "/" + pageId, latest).catch(() => {});
+      }
+    };
     let timer: number | undefined,
       expiry: number | undefined,
       pending = "",
@@ -41,6 +52,7 @@ export function CanvasLiveDraft({
       generation = 0;
     const clear = () => {
       generation++;
+      latest = undefined;
       window.clearTimeout(timer);
       timer = undefined;
       window.clearTimeout(expiry);
@@ -73,7 +85,7 @@ export function CanvasLiveDraft({
               layerId?: string;
               parentId?: string;
             } | null;
-            set({
+            preview({
               title,
               frame,
               editing,
@@ -85,8 +97,7 @@ export function CanvasLiveDraft({
                 frame.layers.roots[0],
             });
           }
-        } catch {
-        }
+        } catch {}
         return;
       }
       if (!input.html) return;
@@ -108,7 +119,7 @@ export function CanvasLiveDraft({
               ) || fallback,
             ),
           );
-        set({
+        preview({
           title,
           activeLayer: layers.nodes[layers.nodes.length - 1]?.id,
           count: layers.nodes.filter((n) => n.type === "element").length,
@@ -123,8 +134,7 @@ export function CanvasLiveDraft({
             layers,
           },
         });
-      } catch {
-      }
+      } catch {}
     };
     const receive = (event: Event) => {
       const { id, raw } = (event as CustomEvent<{ id: string; raw: string }>)
@@ -136,6 +146,11 @@ export function CanvasLiveDraft({
         call = id;
       }
       pending = raw;
+      if ((event as CustomEvent).detail.complete) {
+        window.clearTimeout(timer);
+        void update();
+        return;
+      }
       if (timer === undefined)
         timer = window.setTimeout(() => void update(), 100);
     };
@@ -149,6 +164,7 @@ export function CanvasLiveDraft({
     window.addEventListener(streamEvent, receive);
     return () => {
       generation++;
+      if (latest) void lastDraft(workId + "/" + pageId, latest).catch(() => {});
       off();
       window.removeEventListener(streamEvent, receive);
       window.clearTimeout(timer);

@@ -57,6 +57,7 @@ export function CrewSharedTablesView({
   ]);
   const [activeTableId, setActiveTableId] = useState(DEFAULT_TABLE_ID);
   const [tableName, setTableName] = useState("Shared Checklist");
+  const [sort,setSort]=useState<{key:string;dir:number}|null>(null);
   const [filter, setFilter] = useState("");
   const [rows, setRows] = useState<SharedTableRow[]>(() => {
     if (initialRows) return [...initialRows];
@@ -226,6 +227,7 @@ export function CrewSharedTablesView({
       : Object.values(r.data).some((v) => v.toLowerCase().includes(filter.trim().toLowerCase())),
   );
 
+  if(sort)visible.sort((a,b)=>sort.dir*(a.data[sort.key]??"").localeCompare(b.data[sort.key]??"",undefined,{numeric:true}));
   const exportCsv = () => {
     const header = DEFAULT_COLUMNS.map((c) => c.label).join(",");
     const body = visible
@@ -294,6 +296,7 @@ export function CrewSharedTablesView({
           <button type="button" className="tm-btn tm-btn--sm tm-btn--ghost" onClick={exportCsv}>
             Copy CSV
           </button>
+          <button className="tm-btn tm-btn--sm tm-btn--ghost" type="button" onClick={()=>void copyText(JSON.stringify(visible.map(r=>r.data),null,2)).catch(()=>{})}>Copy JSON</button>
           <button type="button" className="tm-btn tm-btn--sm tm-btn--primary" onClick={addRow}>
             + Add row
           </button>
@@ -311,7 +314,7 @@ export function CrewSharedTablesView({
               <tr className="border-b border-[var(--tm-border)] bg-content/[0.03]">
                 {DEFAULT_COLUMNS.map((c) => (
                   <th key={c.key} className="px-2.5 py-2 font-semibold text-content">
-                    {c.label}
+                    <button type="button" onClick={()=>setSort({key:c.key,dir:sort?.key===c.key?-sort.dir:1})}>{c.label}{sort?.key===c.key?(sort.dir===1?" ↑":" ↓"):""}</button>
                   </th>
                 ))}
                 <th className="w-16 px-2 py-2" />

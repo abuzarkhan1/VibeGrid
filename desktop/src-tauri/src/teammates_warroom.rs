@@ -53,17 +53,12 @@ fn default_channel_id() -> String {
     "crew".to_string()
 }
 
-#[tauri::command]
-pub fn teammates_warroom_list(
-    app: AppHandle,
-    limit: Option<i64>,
-    channel_id: Option<String>,
+pub(crate) fn list_warroom_messages_db(
+    conn: &Connection,
+    channel_id: &str,
+    cap: i64,
 ) -> Result<Vec<WarRoomMessage>, String> {
-    let cap = limit.unwrap_or(200).clamp(1, 500);
-    let ch = channel_id.unwrap_or_else(default_channel_id);
-    let store = app.state::<SessionStore>();
-    let conn = store.lock_conn()?;
-    ensure_warroom_tables(&conn).map_err(|e| e.to_string())?;
+    ensure_warroom_tables(conn).map_err(|e| e.to_string())?;
     let mut stmt = conn
         .prepare(
             "SELECT id, channel_id, sender_kind, teammate_id, sender_name, text, mentioned_ids_json, created_at
@@ -74,7 +69,7 @@ pub fn teammates_warroom_list(
         )
         .map_err(|e| e.to_string())?;
     let mut rows: Vec<WarRoomMessage> = stmt
-        .query_map(params![ch, cap], |r| {
+        .query_map(params![channel_id, cap], |r| {
             let mentioned_raw: String = r.get(6)?;
             let mentioned_ids: Vec<String> =
                 serde_json::from_str(&mentioned_raw).unwrap_or_default();
@@ -96,10 +91,9 @@ pub fn teammates_warroom_list(
     Ok(rows)
 }
 
-#[tauri::command]
-pub fn teammates_warroom_post(
-    app: AppHandle,
-    message: WarRoomMessage,
+pub(crate) fn post_warroom_message_db(
+    conn: &Connection,
+    message: &WarRoomMessage,
 ) -> Result<WarRoomMessage, String> {
     if message.text.trim().is_empty() {
         return Err("War Room message cannot be empty.".to_string());
@@ -109,9 +103,7 @@ pub fn teammates_warroom_post(
     } else {
         message.channel_id.trim().to_string()
     };
-    let store = app.state::<SessionStore>();
-    let conn = store.lock_conn()?;
-    ensure_warroom_tables(&conn).map_err(|e| e.to_string())?;
+    ensure_warroom_tables(conn).map_err(|e| e.to_string())?;
     let mentioned_json =
         serde_json::to_string(&message.mentioned_ids).unwrap_or_else(|_| "[]".to_string());
     conn.execute(
@@ -132,8 +124,31 @@ pub fn teammates_warroom_post(
     .map_err(|e| e.to_string())?;
     Ok(WarRoomMessage {
         channel_id: ch,
-        ..message
+        ..message.clone()
     })
+}
+
+#[tauri::command]
+pub fn teammates_warroom_list(
+    app: AppHandle,
+    limit: Option<i64>,
+    channel_id: Option<String>,
+) -> Result<Vec<WarRoomMessage>, String> {
+    let cap = limit.unwrap_or(200).clamp(1, 500);
+    let ch = channel_id.unwrap_or_else(default_channel_id);
+    let store = app.state::<SessionStore>();
+    let conn = store.lock_conn()?;
+    list_warroom_messages_db(&conn, &ch, cap)
+}
+
+#[tauri::command]
+pub fn teammates_warroom_post(
+    app: AppHandle,
+    message: WarRoomMessage,
+) -> Result<WarRoomMessage, String> {
+    let store = app.state::<SessionStore>();
+    let conn = store.lock_conn()?;
+    post_warroom_message_db(&conn, &message)
 }
 
 #[cfg(test)]

@@ -1,3 +1,8 @@
+import { CanvasTimeline } from "./CanvasTimeline";
+import { CanvasChecks } from "./CanvasChecks";
+import { BatchLayout, SystemLibrary, ShortcutEditor } from "./CanvasWorkbench";
+import { journey, versionChanges } from "../../model/canvasIntelligence";
+import { CanvasProject } from "./CanvasProject";
 import {
   editInstruction,
   missingStates,
@@ -48,6 +53,7 @@ import {
   type Binding,
 } from "../../model/canvasStudio";
 import {
+  lastDraft,
   checkpoint,
   versions,
   useSteps,
@@ -64,14 +70,17 @@ const tabs = [
   "Layout",
   "Components",
   "Styles",
+  "Library",
   "AI design",
   "History",
   "Review",
   "Code",
+  "Project",
 ] as const;
 type Tab = (typeof tabs)[number];
 type Issue = { layerId?: string; message: string; rule: string };
 type Props = {
+  sync: import("./useCanvasSync").CanvasSync;
   work: CanvasWork;
   page: CanvasPage;
   selection: CanvasSelection;
@@ -115,6 +124,7 @@ function buttonLabel(label: string) {
 }
 
 export function CanvasStudio({
+  sync,
   work,
   page,
   selection,
@@ -136,6 +146,9 @@ export function CanvasStudio({
   readOnly,
 }: Props) {
   const key = work.id + "/" + page.id;
+  const projectFrames = work.pages.flatMap((p) =>
+    p.frames.filter((f) => !f.hidden),
+  );
   const frames = page.frames.filter((f) => !f.hidden);
   const [tab, setTab] = useState<Tab>("Find");
   const [frameId, select] = useState(
@@ -151,6 +164,9 @@ export function CanvasStudio({
   const palette = data.styles?.[mode] ?? palettes[mode];
   const [query, search] = useState("");
   const [dest, target] = useState("");
+  const [when, guard] = useState(""),
+    [assign, write] = useState(""),
+    [stagger, offset] = useState(0);
   const [trigger, setTrigger] = useState<Wire["trigger"]>("Click");
   const [motion, animate] = useState<Wire["motion"]>("Fade");
   const [review, setReview] = useState(false);
@@ -183,6 +199,22 @@ export function CanvasStudio({
   const [message, tell] = useState("");
   const [error, fail] = useState("");
   const steps = useSteps(work.id, page.id);
+  const running = steps.find(
+    (s) => s.threadId && (s.phase === "Preparing" || s.phase === "Building"),
+  );
+  const [recovery, recover] = useState<DesignFrame | null>();
+  useEffect(() => {
+    let active = true;
+    if (tab === "History")
+      void lastDraft(key)
+        .then((f) => {
+          if (active) recover(f);
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [key, tab]);
   const selected = frames.filter(
     (f) => selection.frameIds.includes(f.id) && !f.locked,
   );
@@ -486,6 +518,9 @@ export function CanvasStudio({
                 "Prototype",
                 "Components",
                 "AI design",
+                "Layout",
+                "Library",
+                "Project",
                 "Code",
                 "History",
               ].includes(tab) && (
@@ -526,6 +561,7 @@ export function CanvasStudio({
           {busy && <p role="status">Working…</p>}
           {tab === "Find" ? (
             <>
+              <ShortcutEditor data={data} patch={patch} />
               <input
                 type="search"
                 className="w-full"
@@ -593,9 +629,24 @@ export function CanvasStudio({
                 </div>
               </div>
             </>
-          ) : !frame && tab !== "AI design" ? (
+          ) : !frame && tab !== "Project" && tab !== "AI design" ? (
             <p>Add a screen to start.</p>
           ) : null}
+          {tab === "Project" && (
+            <CanvasProject
+              sync={sync}
+              layerId={layer?.id}
+              workId={work.id}
+              frame={frame}
+              frames={frames}
+              change={change}
+              ask={(text) => {
+                ask(text);
+                close();
+              }}
+              disabled={readOnly}
+            />
+          )}
           {frame && tab === "Prototype" && (
             <>
               <Row>
@@ -609,6 +660,24 @@ export function CanvasStudio({
                   Flow connections
                 </button>
               </Row>
+              <details>
+                <summary>Journey from {frame.title}</summary>
+                {journey(projectFrames, links, frame.id).map((s) => (
+                  <button
+                    key={s.id}
+                    className="item"
+                    disabled={!frames.some((f) => f.id === s.id)}
+                    onClick={() => {
+                      select(s.id);
+                      selectLayer("");
+                      target("");
+                    }}
+                  >
+                    {s.title}
+                    <small>{s.status}</small>
+                  </button>
+                ))}
+              </details>
               <Preview frame={frame} workId={work.id} />
               <Row>
                 <select
@@ -637,6 +706,19 @@ export function CanvasStudio({
                   onChange={(e) => target(e.target.value)}
                 >
                   <option value="">Destination</option>
+                  {work.pages
+                    .filter((p) => p.id !== page.id)
+                    .map((p) => (
+                      <optgroup key={p.id} label={p.title}>
+                        {p.frames
+                          .filter((f) => !f.hidden)
+                          .map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {p.title} / {f.title}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ))}
                   {frames
                     .filter((f) => f.id !== frame.id)
                     .map((f) => (
@@ -650,19 +732,34 @@ export function CanvasStudio({
                   value={motion}
                   onChange={(e) => animate(e.target.value as Wire["motion"])}
                 >
-                  {["Fade", "Slide", "Instant", "Overlay", "Drawer"].map(
-                    (m) => (
-                      <option key={m}>{m}</option>
-                    ),
-                  )}
+                  {[
+                    "Fade",
+                    "Slide",
+                    "Instant",
+                    "Overlay",
+                    "Drawer",
+                    "Smart",
+                  ].map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
                 </select>
                 <button
-                  disabled={!editable || !dest || !frame.layers.roots.length}
+                  disabled={
+                    !editable ||
+                    !dest ||
+                    !frame.layers.roots.length ||
+                    [when, assign].some(
+                      (s) => s.trim() && !/^[a-z][\w-]*=[^=]+$/i.test(s.trim()),
+                    )
+                  }
                   onClick={() =>
                     connect({
                       from: frame.id,
                       layer: layer?.id ?? frame.layers.roots[0],
                       to: dest,
+                      when: when.trim() || undefined,
+                      assign: assign.trim() || undefined,
+                      stagger,
                       trigger,
                       motion,
                       delay,
@@ -724,6 +821,64 @@ export function CanvasStudio({
                   </select>
                 )}
               </Row>
+              <details>
+                <summary>Variables & timing</summary>
+                <div className="vg-inspector">
+                  <label>
+                    Only when
+                    <input
+                      value={when}
+                      placeholder="cart=full"
+                      onChange={(e) => guard(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Set on arrival
+                    <input
+                      value={assign}
+                      placeholder="cart=full"
+                      onChange={(e) => write(e.target.value)}
+                    />
+                  </label>
+                  {motion === "Smart" && (
+                    <label>
+                      Layer stagger · {stagger} ms
+                      <input
+                        type="range"
+                        min="0"
+                        max="120"
+                        value={stagger}
+                        onChange={(e) => offset(+e.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
+              </details>
+              {data.links
+                .filter((l) => l.from === frame.id)
+                .map((link, i) => {
+                  const screen = projectFrames.find((f) => f.id === link.to);
+                  if (!screen || !editable) return null;
+                  return (
+                    <details key={link.to + ":" + link.layer + ":" + i}>
+                      <summary className="cursor-pointer">
+                        Timeline · {link.trigger} → {screen.title}
+                      </summary>
+                      <CanvasTimeline
+                        workId={work.id}
+                        frame={screen}
+                        tracks={link.tracks ?? []}
+                        save={(tracks) =>
+                          patch({
+                            links: data.links.map((l) =>
+                              l === link ? { ...l, tracks } : l,
+                            ),
+                          })
+                        }
+                      />
+                    </details>
+                  );
+                })}
               {links
                 .filter((l) => l.from === frame.id)
                 .map((l, i) => (
@@ -732,8 +887,15 @@ export function CanvasStudio({
                       {elements.some((n) => n.id === l.layer)
                         ? layerLabel(elements.find((n) => n.id === l.layer)!)
                         : frame.title}{" "}
-                      · {l.trigger} → {frames.find((f) => f.id === l.to)?.title}{" "}
-                      · {l.motion}{" "}
+                      · {l.trigger} →{" "}
+                      {
+                        work.pages
+                          .flatMap((p) => p.frames)
+                          .find((f) => f.id === l.to)?.title
+                      }{" "}
+                      · {l.motion} {l.duration ?? 210}ms{" "}
+                      {l.when && " if " + l.when}{" "}
+                      {l.assign && " set " + l.assign}{" "}
                       {l.condition && l.condition !== "Always"
                         ? " · " + l.condition
                         : ""}
@@ -752,8 +914,79 @@ export function CanvasStudio({
                 ))}
             </>
           )}
+          {frame && tab === "Library" && (
+            <SystemLibrary
+              data={data}
+              patch={patch}
+              pageFrames={frames}
+              work={work}
+              frame={frame}
+              layerId={layer?.id}
+              disabled={!editable}
+              apply={change}
+            />
+          )}
           {frame && tab === "Layout" && (
             <>
+              <BatchLayout
+                key={frame.id}
+                frame={frame}
+                ids={
+                  layer &&
+                  selection.activeFrameId === frame.id &&
+                  selection.layerIds.includes(layer.id)
+                    ? selection.layerIds
+                    : layer
+                      ? [layer.id]
+                      : frame.layers.roots
+                }
+                apply={save}
+                disabled={!editable}
+              />
+              <Row>
+                <button
+                  disabled={readOnly || data.breakpoints?.includes(width)}
+                  onClick={() =>
+                    patch({
+                      breakpoints: [
+                        ...new Set([...(data.breakpoints ?? []), width]),
+                      ].sort((a, b) => a - b),
+                    })
+                  }
+                >
+                  Save breakpoint
+                </button>
+                {data.breakpoints?.map((w) => (
+                  <span key={w}>
+                    <button aria-pressed={width === w} onClick={() => size(w)}>
+                      {w}px
+                    </button>
+                    <button
+                      disabled={readOnly}
+                      aria-label={"Remove breakpoint " + w}
+                      onClick={() =>
+                        patch({
+                          breakpoints: data.breakpoints?.filter((x) => x !== w),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <button
+                  disabled={!editable}
+                  onClick={() =>
+                    request(
+                      "Adapt this layout at " +
+                        [...(data.breakpoints ?? []), width].join(", ") +
+                        "px. Create separate, responsive alternatives. Check clipping and preserve all actions.",
+                    )
+                  }
+                >
+                  Adapt with AI
+                </button>
+              </Row>
               <Row>
                 {[
                   [390, 844, "Phone"],
@@ -1215,10 +1448,18 @@ export function CanvasStudio({
               )}
               <Row>
                 {[
+                  [
+                    "Trace screenshot",
+                    "Use canvas_screenshot on the reference image first. Rebuild the screenshot in a new frame with editable text, semantic controls and nested responsive layout. Compare the two screenshots, correct mismatches and keep the original intact.",
+                  ],
+                  [
+                    "Critique & refine",
+                    "Read the layers and screenshot. Identify concrete spacing, hierarchy, accessibility and interaction defects. Apply targeted corrections and verify via screenshot, up to two passes. Respect declined changes.",
+                  ],
                   ["Redesign", "Redesign just the selection."],
                   [
                     "3 alternatives",
-                    "Create three alternatives as separate frames beside the source without changing the original.",
+                    "Create three editable alternatives beside the original: a typography-first editorial direction, a dense task-first workspace, and a progressive, guided flow. Vary hierarchy and layout, preserve the project palette, contrast, content and functionality. Keep the source intact.",
                   ],
                   [
                     "Complete flow",
@@ -1238,13 +1479,31 @@ export function CanvasStudio({
                 ].map(([label, instruction]) => (
                   <button
                     key={label}
-                    disabled={!editable || paused}
+                    disabled={
+                      paused ||
+                      (label === "Trace screenshot"
+                        ? readOnly || !reference
+                        : !editable)
+                    }
                     onClick={() => request(instruction)}
                   >
                     {label}
                   </button>
                 ))}
               </Row>
+              {running && !readOnly && (
+                <button
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent("vibegrid:cancel-canvas-turn", {
+                        detail: running.threadId,
+                      }),
+                    )
+                  }
+                >
+                  Cancel generation
+                </button>
+              )}
               <h3>Generation steps</h3>
               {!steps.length && <p>No design writes in this session.</p>}
               {steps.map((step) => (
@@ -1269,6 +1528,49 @@ export function CanvasStudio({
                   )}
                 </Row>
               ))}
+            </>
+          )}
+          {tab === "History" && recovery && (
+            <>
+              <h3>Last AI draft · {recovery.title}</h3>
+              <CanvasFramePreview
+                workId={work.id}
+                frame={recovery}
+                fitHeight={168}
+              />
+              <Row>
+                <button
+                  disabled={readOnly || busy}
+                  onClick={() =>
+                    run(async () => {
+                      await change("Recover draft", [
+                        {
+                          ...recovery,
+                          id: newCanvasId("frame"),
+                          revision: 0,
+                          x:
+                            Math.max(0, ...frames.map((f) => f.x + f.width)) +
+                            96,
+                          y: 0,
+                        },
+                      ]);
+                    })
+                  }
+                >
+                  Recover as copy
+                </button>
+                <button
+                  disabled={busy || readOnly}
+                  onClick={() =>
+                    run(async () => {
+                      await lastDraft(key, null);
+                      recover(null);
+                    })
+                  }
+                >
+                  Discard draft
+                </button>
+              </Row>
             </>
           )}
           {frame && tab === "History" && (
@@ -1312,6 +1614,17 @@ export function CanvasStudio({
                       </option>
                     ))}
                   </select>
+                  <details>
+                    <summary>
+                      Layer changes ·{" "}
+                      {versionChanges(prior.frame, frame).length}
+                    </summary>
+                    {versionChanges(prior.frame, frame).map((c) => (
+                      <div key={c.id}>
+                        {c.change} · {c.id}
+                      </div>
+                    ))}
+                  </details>
                   <div className="studio-columns">
                     <div>
                       <h3>{prior.name}</h3>
@@ -1393,6 +1706,17 @@ export function CanvasStudio({
           )}
           {frame && tab === "Review" && (
             <>
+              <CanvasChecks
+                key={frame.id + ":" + frame.revision}
+                frame={frame}
+                sizes={
+                  data.breakpoints?.length ? data.breakpoints : [390, 834, 1440]
+                }
+                show={show}
+                apply={save}
+                ask={request}
+                disabled={!editable || paused}
+              />
               <Row>
                 <button
                   className="primary"
@@ -1470,7 +1794,7 @@ export function CanvasStudio({
                     run(async () => {
                       const html = await buildCanvasApp(
                         work.id,
-                        frames,
+                        projectFrames,
                         links,
                         frame.id,
                         false,
@@ -1495,7 +1819,7 @@ export function CanvasStudio({
                       saveCanvasApp(
                         await buildCanvasApp(
                           work.id,
-                          frames,
+                          projectFrames,
                           links,
                           frame.id,
                           false,
@@ -1510,8 +1834,12 @@ export function CanvasStudio({
                 </button>
                 <small>
                   {
-                    reachableScreens(frames, links, frame.id, data.bindings)
-                      .length
+                    reachableScreens(
+                      projectFrames,
+                      links,
+                      frame.id,
+                      data.bindings,
+                    ).length
                   }{" "}
                   of {frames.length} screens · Offline · Starts at {frame.title}
                 </small>
@@ -1524,7 +1852,7 @@ export function CanvasStudio({
                       saveCanvasApp(
                         await buildCanvasApp(
                           work.id,
-                          frames,
+                          projectFrames,
                           links,
                           frame.id,
                           true,

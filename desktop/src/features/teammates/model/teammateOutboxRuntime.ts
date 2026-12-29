@@ -144,6 +144,7 @@ export function createTeammateOutboxRuntime(
   const runPromptTurn = async (input: {
     sessionId: string;
     prompt: string;
+    watchModel?: string;
     hiddenPrompt?: boolean;
     onAccepted?: () => Promise<void>;
   }): Promise<{ started: true; outcome: ControlOutcome } | { started: false; error: string }> => {
@@ -160,6 +161,7 @@ export function createTeammateOutboxRuntime(
     try {
       accepted = await bridge.submit(input.sessionId, input.prompt, undefined, {
         coldCacheBypass: true,
+        ...(input.watchModel?{watchModel:input.watchModel}:{}),
         ...(input.hiddenPrompt ? { hiddenPrompt: true } : {}),
         onSettled: (outcome) => {
           settledSeen = true;
@@ -321,7 +323,8 @@ export function createTeammateOutboxRuntime(
     const targetSessionId = item.sessionId || session?.id || profile.sessionId;
     const result = await runPromptTurn({
       sessionId: targetSessionId,
-      prompt: item.prompt,
+      prompt: item.kind==="watch" && payload.quiet===false ? item.prompt+"\nFor this check, report a brief status even if nothing changed. Do not reply SILENT." : item.prompt,
+      ...(item.kind==="watch"?{watchModel:asString(payload.modelOverride),hiddenPrompt:true}:{}),
     });
     if (!result.started) {
       await releaseLater(item, OUTBOX_DISPATCH_RETRY_MS);

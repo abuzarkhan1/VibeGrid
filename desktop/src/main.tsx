@@ -6,6 +6,7 @@ if (import.meta.env.DEV) void import("./debugVibeScroll");
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { initAppearance } from "./features/settings/model/appearance";
+import { applyCachedCustomThemePaletteSync } from "./features/teammates/model/crewAppearance";
 import { loadAppIcon } from "./features/settings/model/appIcon";
 import { applyAppIcon } from "./platform/tauri/appIcon";
 import { initSounds } from "./features/settings/model/sounds";
@@ -168,6 +169,7 @@ async function boot() {
   const appLoaded = import("./app/App");
 
   initAppearance();
+  applyCachedCustomThemePaletteSync();
   initTypography();
   initSounds();
   installNativeContextMenuGuard();

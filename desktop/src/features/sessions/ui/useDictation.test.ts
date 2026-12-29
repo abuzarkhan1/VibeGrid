@@ -137,8 +137,10 @@ it("starts, relays partial text, and hands the final transcript over", async () 
   expect(state.status).toBe("listening");
 
   await act(async () => {
+    emit({ kind: "level", level: 0.42 });
     emit({ kind: "partial", text: "hello" });
   });
+  expect(state.level).toBe(0.42);
   expect(state.partial).toBe("hello");
 
   await act(async () => {

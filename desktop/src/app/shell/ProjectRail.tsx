@@ -979,13 +979,14 @@ export function ProjectRail({
 
       <div className="project-rail-body flex min-h-0 flex-1">
         <div
+          role="group"
           aria-label="Main navigation"
           {...railTooltip.handlers}
-          className="flex w-12 shrink-0 flex-col items-center border-r border-stroke"
+          className="project-tool-rail flex w-12 shrink-0 flex-col items-center"
         >
           <UpdateRailProgress className="mt-2 shrink-0" />
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className="flex flex-col items-center gap-1.5 px-1.5 py-2">
+          <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="flex flex-col items-center gap-1 px-1.5 py-1.5">
               <RailAction
                 compact
                 label="Cockpit"
@@ -1140,24 +1141,22 @@ export function ProjectRail({
                 />
               ) : null}
               <div hidden={mode !== "Chat"} className="rail-view flex min-h-0 flex-1 flex-col">
-                {onNewGeneralSession ? (
-                  <div className="shrink-0 px-2 pb-2 pt-1">
+                <div className="rail-shortcuts">
+                  {onNewGeneralSession ? (
                     <RailAction
                       label="New session"
                       icon={PenLine}
                       onClick={onNewGeneralSession}
                     />
-                  </div>
-                ) : null}
-                {onSearch ? (
-                  <div className="shrink-0 px-2 pb-2">
+                  ) : null}
+                  {onSearch ? (
                     <RailAction
                       label="Search sessions"
                       icon={Search}
                       onClick={(event) => onSearch(event.currentTarget)}
                     />
-                  </div>
-                ) : null}
+                  ) : null}
+                </div>
                 {onSelectGeneralSession ? (
                   <div role="group" aria-label="Browse sessions" className="rail-browse mx-4 mb-2 flex gap-4 border-b border-stroke">
                     {["By project", "Recent"].map((label, i) => (

@@ -404,6 +404,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
       "screen recording permission approval grant revoke kill switch re-arm safety",
   },
   {
+    id: "dynamic-island",
+    section: "general",
+    label: "Dynamic Island",
+    keywords: "notch chat crew sessions background approvals live activity",
+  },
+  {
     id: "working-agents",
     section: "general",
     label: "Working agents",
@@ -435,7 +441,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "app-icon",
     section: "appearance",
     label: "App icon",
-    keywords: "dock taskbar logo artwork midnight frost mono",
+    keywords: "dock taskbar logo artwork cobalt midnight frost mono",
   },
   {
     id: "theme",
@@ -839,7 +845,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   {
     id: "crew-dynamic-island",
     section: "crew",
-    label: "Dynamic Island pill",
+    label: "Dynamic Island",
     keywords: "crew ambient dynamic island notch status pill approvals",
   },
   {
@@ -1411,6 +1417,83 @@ export function saveQuickComposerShortcut(value: string) {
   }
 }
 
+const SCREEN_ASK_ENABLED_KEY = "vibegrid.screenAskEnabled";
+const SCREEN_ASK_SHORTCUT_KEY = "vibegrid.screenAskShortcut";
+const SCREEN_ASK_CHANGE_EVENT = "vibegrid:screen-ask-shortcut-change";
+
+export const SCREEN_ASK_COMMAND = "App: Ask About Screen";
+export const SCREEN_ASK_ENABLED_DEFAULT = true;
+export const SCREEN_ASK_DEFAULT_SHORTCUT = "Option+Shift+Space";
+
+export function normalizeScreenAskShortcut(value: string): string | null {
+  const normalized = value
+    .trim()
+    .split("+")
+    .map((part) => {
+      const token = part.trim();
+      if (token === "Alt") return "Option";
+      if (token === "Super" || token === "Meta") return "Command";
+      if (token === "Ctrl") return "Control";
+      return token;
+    })
+    .join("+");
+  return canonicalShortcut(normalized);
+}
+
+export function loadScreenAskEnabled(): boolean {
+  return readFlag(SCREEN_ASK_ENABLED_KEY) ?? SCREEN_ASK_ENABLED_DEFAULT;
+}
+
+export function saveScreenAskEnabled(value: boolean) {
+  writeFlag(SCREEN_ASK_ENABLED_KEY, value);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(SCREEN_ASK_CHANGE_EVENT));
+  }
+}
+
+export function loadScreenAskShortcut(): string {
+  try {
+    const value = localStorage.getItem(SCREEN_ASK_SHORTCUT_KEY);
+    const normalized = value ? normalizeScreenAskShortcut(value) : null;
+    return normalized ?? SCREEN_ASK_DEFAULT_SHORTCUT;
+  } catch {
+    return SCREEN_ASK_DEFAULT_SHORTCUT;
+  }
+}
+
+export function saveScreenAskShortcut(value: string): string {
+  const normalized = normalizeScreenAskShortcut(value);
+  if (!normalized) throw new Error("That combination is not a valid shortcut");
+  const shortcut = validateKeybindingShortcut(SCREEN_ASK_COMMAND, normalized);
+  try {
+    localStorage.setItem(SCREEN_ASK_SHORTCUT_KEY, shortcut);
+  } catch {
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(SCREEN_ASK_CHANGE_EVENT));
+  }
+  return shortcut;
+}
+
+export function subscribeScreenAskShortcut(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (
+      event.key === null ||
+      event.key === SCREEN_ASK_ENABLED_KEY ||
+      event.key === SCREEN_ASK_SHORTCUT_KEY
+    ) {
+      onStoreChange();
+    }
+  };
+  window.addEventListener(SCREEN_ASK_CHANGE_EVENT, onStoreChange);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(SCREEN_ASK_CHANGE_EVENT, onStoreChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 const APPSNAP_ENABLED_KEY = "vibegrid.appsnapEnabled";
 const APPSNAP_SHORTCUT_KEY = "vibegrid.appsnapShortcut";
 const APPSNAP_AUDIO_LEVELS_KEY = "vibegrid.appsnapAudioLevels";
@@ -1681,6 +1764,11 @@ export const KEYBINDINGS: KeybindingRow[] = [
         },
       ]
     : []),
+  {
+    command: SCREEN_ASK_COMMAND,
+    keys: `${ALT}${SHIFT}Space`,
+    when: "Anywhere",
+  },
   { command: "App: Toggle Sidebar", keys: `${MOD}B`, when: "Always" },
   {
     command: "App: Toggle Session Sidebar",
@@ -1874,7 +1962,11 @@ function shortcutOwners(): Map<string, string> {
     const chords =
       row.command === QUICK_COMPOSER_COMMAND
         ? [loadQuickComposerShortcut()]
-        : defaultShortcutsFor(row.command);
+        : row.command === SCREEN_ASK_COMMAND
+          ? loadScreenAskEnabled()
+            ? [loadScreenAskShortcut()]
+            : []
+          : defaultShortcutsFor(row.command);
     for (const chord of chords) owners.set(chord, row.command);
   }
   owners.set(loadAppSnapShortcut(), APPSNAP_COMMAND);
@@ -2052,6 +2144,14 @@ export function currentKeybindings(): KeybindingRow[] {
         ...row,
         keys: loadQuickComposerEnabled()
           ? quickComposerShortcutLabel(loadQuickComposerShortcut())
+          : "Disabled",
+      };
+    }
+    if (row.command === SCREEN_ASK_COMMAND) {
+      return {
+        ...row,
+        keys: loadScreenAskEnabled()
+          ? quickComposerShortcutLabel(loadScreenAskShortcut())
           : "Disabled",
       };
     }

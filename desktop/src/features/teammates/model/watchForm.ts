@@ -22,6 +22,8 @@ export type WatchGateKind =
 export type WatchFormValues = {
   title: string;
   prompt: string;
+  modelOverride?: string;
+  quiet?: boolean;
   scheduleType: WatchScheduleKind;
   minutes: number;
   immediate: boolean;
@@ -127,7 +129,7 @@ export function buildWatchFromForm(
     title,
     prompt,
     enabled: true,
-    schedule,
+    schedule: {...schedule,...(values.modelOverride?.trim()?{modelOverride:values.modelOverride.trim()}:{}),...(values.quiet===false?{quiet:false}:{})},
     ...(watchGate ? { watchGate } : {}),
     createdAt: nowMs,
     updatedAt: nowMs,

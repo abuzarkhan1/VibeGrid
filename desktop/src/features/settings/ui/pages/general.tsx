@@ -1,3 +1,4 @@
+import { IslandSettings } from "../../../teammates/island/IslandSettings";
 import { updateProgressLabel } from "../../../../app/model/updateProgress";
 import {
   ArrowDownCircle,
@@ -48,7 +49,7 @@ import {
   type FileTabMode,
 } from "../../model/settings";
 import { CANVAS_INCLUDED } from "../../../canvas/model/canvasFeature";
-import { loadSoundsEnabled, saveSoundsEnabled } from "../../model/sounds";
+import { loadCueVolume, saveCueVolume, loadSoundsEnabled, saveSoundsEnabled } from "../../model/sounds";
 import { Group, Row, Toggle } from "../settingsPrimitives";
 import { setQuickComposerShortcut } from "../../../quick-composer/model/quickComposer";
 import { quickComposerShortcutLabel } from "../../../quick-composer/model/quickComposerShortcut";
@@ -103,6 +104,7 @@ export function GeneralPage({
   useEffect(() => {
     void crashReportingEnabled().then(setCrashSharing);
   }, []);
+  const [cueVolume, setCueVolume] = useState(loadCueVolume);
   const [soundsEnabled, setSoundsEnabled] = useState(loadSoundsEnabled);
   const [notificationsEnabled, setNotificationsEnabled] = useState(
     loadNotificationsEnabled,
@@ -231,7 +233,7 @@ export function GeneralPage({
         <Row
           id="sounds"
           label="Sounds"
-          description="Cues for activity, completed turns, updates, and controls."
+          description="Cues for activity, completed turns, errors, updates and controls."
         >
           <Toggle
             label="Sounds"
@@ -239,6 +241,21 @@ export function GeneralPage({
             onChange={onSoundsEnabled}
           />
         </Row>
+        {soundsEnabled && (
+          <Row label="In-app volume" description="System notification volume is managed separately.">
+            <label className="flex items-center gap-3 text-xs tabular-nums">
+              <input type="range" aria-label="In-app volume" min={0} max={100}
+                value={Math.round(cueVolume * 100)}
+                className="w-28 accent-accent"
+                onChange={(event) => {
+                  const volume = event.currentTarget.valueAsNumber / 100;
+                  saveCueVolume(volume);
+                  setCueVolume(volume);
+                }} />
+              <span className="w-9 text-right">{Math.round(cueVolume * 100)}%</span>
+            </label>
+          </Row>
+        )}
         <Row
           id="notifications"
           label="Notifications"
@@ -260,6 +277,7 @@ export function GeneralPage({
         </Row>
       </Group>
 
+      <IslandSettings />
       <Group title="Workspace">
         <Row id="file-tabs" label="File tabs">
           <Segmented

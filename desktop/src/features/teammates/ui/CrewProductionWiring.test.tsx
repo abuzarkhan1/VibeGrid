@@ -98,7 +98,7 @@ describe("Crew production wiring verification", () => {
     expect(host.textContent).toContain("Centro de Control");
     expect(host.querySelector("[data-crew-followups]")).not.toBeNull();
     const tabs = [...host.querySelectorAll('[role="tablist"][aria-label="Crew workspace apps"] [role="tab"]')];
-    expect(tabs).toHaveLength(4);
+    expect(tabs.map(tab=>tab.textContent)).toEqual(["Resumen","Actividad del equipo","Tablas","Biblioteca","Paneles"]);
   });
 
   it("accepts interactive replies from expanded CrewVisualFrame modal too", () => {

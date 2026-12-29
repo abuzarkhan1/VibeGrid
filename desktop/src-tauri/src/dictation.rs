@@ -4,8 +4,9 @@
 #[cfg(target_os = "macos")]
 mod macos {
     use std::ptr::NonNull;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{Arc, Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
     use block2::RcBlock;
@@ -32,6 +33,7 @@ mod macos {
     #[serde(tag = "kind", rename_all = "camelCase")]
     enum DictationEvent {
         Status { status: &'static str },
+        Level { level: f32 },
         Partial { text: String },
         Final { text: String },
         Error { message: String },
@@ -260,9 +262,21 @@ mod macos {
         let input = unsafe { engine.inputNode() };
         let format = unsafe { input.outputFormatForBus(0) };
         let tap_request = request.clone();
+        let meter = Arc::new(AtomicU32::new(0));
+        let tap_meter = meter.clone();
         let tap: RcBlock<dyn Fn(NonNull<AVAudioPCMBuffer>, NonNull<AVAudioTime>)> = RcBlock::new(
             move |buffer: NonNull<AVAudioPCMBuffer>, _when: NonNull<AVAudioTime>| {
-                unsafe { tap_request.appendAudioPCMBuffer(buffer.as_ref()) };
+                // EXTERNAL(AVAudioPCMBuffer): The PCM storage belongs to this tap. Only pass a scalar to the UI thread.
+                unsafe {
+                    let pcm = buffer.as_ref();
+                    let frames = pcm.frameLength() as usize;
+                    if let Some(channel) = pcm.floatChannelData().as_ref().filter(|_| frames > 0) {
+                        let samples = std::slice::from_raw_parts(channel.as_ptr(), frames);
+                        let power = samples.iter().map(|x| x * x).sum::<f32>() / frames as f32;
+                        tap_meter.store((power.sqrt() * 7.).min(1.).to_bits(), Ordering::Relaxed);
+                    }
+                    tap_request.appendAudioPCMBuffer(pcm);
+                }
             },
         );
         unsafe {
@@ -292,6 +306,7 @@ mod macos {
             app,
             stop_rx,
             &result_rx,
+            &meter,
             Capture {
                 input,
                 engine,
@@ -306,10 +321,21 @@ mod macos {
         app: &AppHandle,
         stop_rx: &Receiver<()>,
         results: &Receiver<Recognition>,
+        meter: &AtomicU32,
         mut capture: Capture,
     ) -> Outcome {
         let mut last = String::new();
+        let mut last_level = Instant::now();
         loop {
+            if last_level.elapsed() >= POLL {
+                emit(
+                    app,
+                    DictationEvent::Level {
+                        level: f32::from_bits(meter.load(Ordering::Relaxed)),
+                    },
+                );
+                last_level = Instant::now();
+            }
             match results.recv_timeout(POLL) {
                 Ok(Recognition::Partial(text)) => {
                     last = text.clone();

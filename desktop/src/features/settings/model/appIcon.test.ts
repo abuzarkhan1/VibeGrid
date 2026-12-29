@@ -23,12 +23,12 @@ afterEach(() => {
 });
 
 describe("app icon", () => {
-  it("starts on the existing icon", () => {
-    expect(APP_ICON_DEFAULT).toBe("midnight");
-    expect(loadAppIcon()).toBe("midnight");
+  it("defaults to the Monochrome mark", () => {
+    expect(APP_ICON_DEFAULT).toBe("mono");
+    expect(loadAppIcon()).toBe("mono");
   });
 
-  it("offers the original artwork plus two variants", () => {
+  it("offers three professional colorways", () => {
     expect(APP_ICONS.map((icon) => icon.id)).toEqual([
       "midnight",
       "frost",
@@ -42,9 +42,11 @@ describe("app icon", () => {
   });
 
   it("remembers the chosen variant and ignores unknown values", () => {
+    data.set("vibegrid.appIcon", "stitch");
+    expect(loadAppIcon()).toBe(APP_ICON_DEFAULT);
     saveAppIcon("frost");
     expect(loadAppIcon()).toBe("frost");
     data.set("vibegrid.appIcon", "beta");
-    expect(loadAppIcon()).toBe("midnight");
+    expect(loadAppIcon()).toBe("mono");
   });
 });

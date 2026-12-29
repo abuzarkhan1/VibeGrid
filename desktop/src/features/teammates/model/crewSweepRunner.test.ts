@@ -201,6 +201,7 @@ describe("crewSweepRunner", () => {
     expect(requeued.map((t) => t.taskId)).toEqual(["task-09", "task-10"]);
     for (const t of requeued) {
       expect(t.queueReason).toBe("waiting-slot");
+      expect(t.queueReasonCode).toBe("concurrency-cap");
       expect(t.progress?.startedAt).toBeUndefined();
     }
 
@@ -242,7 +243,7 @@ describe("crewSweepRunner", () => {
 
   it("rolls a task back to queued when submit returns false or provisioning fails", async () => {
     const h = harness([startingTask(1), startingTask(2)], { submitResult: false });
-    h.ensureWorkerSession.mockImplementationOnce(async (t: TeammateTask) => {
+    h.ensureWorkerSession.mockImplementation(async (t: TeammateTask) => {
       if (t.taskId === "task-02") throw new Error("worktree failed");
       return {
         ...newSession("codex", "/wt/task-01"),
@@ -253,6 +254,47 @@ describe("crewSweepRunner", () => {
     const tasks = h.getTasks();
     expect(tasks.every((t) => t.state === "queued")).toBe(true);
     expect(tasks.every((t) => t.progress?.startedAt === undefined)).toBe(true);
+    expect(tasks.find((t) => t.taskId === "task-01")?.queueReasonCode).toBe("teammate-busy");
+    expect(tasks.find((t) => t.taskId === "task-02")?.queueReasonCode).toBe("worktree-lock");
+  });
+
+  it("allows a fresh start after pausing during worker setup", async () => {
+    const task = startingTask(1);
+    const h = harness([task]);
+    h.ensureWorkerSession.mockImplementationOnce(async () => {
+      h.setTasks([{ ...task, state: "idle", stoppedByUser: true }]);
+      return newSession("claude", "/repo");
+    });
+    await h.runner.tick();
+    expect(h.submit).not.toHaveBeenCalled();
+    h.setTasks([task]);
+    await h.runner.tick();
+    expect(h.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores late cancellation from a previous attempt after resume", async () => {
+    const task = startingTask(1);
+    const h = harness([task]);
+    await h.runner.tick();
+    h.setTasks([task]);
+    h.settledHandlers[0]!({ status: "cancelled" });
+    expect(h.getTasks()[0]?.state).toBe("starting");
+    await h.runner.tick();
+    h.settledHandlers[0]!({ status: "cancelled" });
+    expect(h.getTasks()[0]?.state).toBe("working");
+    h.settledHandlers[1]!({ status: "completed", text: "Done" });
+    expect(h.getTasks()[0]?.state).toBe("completed");
+  });
+
+  it("keeps a stop made while worker setup fails", async () => {
+    const task = startingTask(1);
+    const h = harness([task]);
+    h.ensureWorkerSession.mockImplementationOnce(async () => {
+      h.setTasks([{ ...task, state: "cancelled", stoppedByUser: true }]);
+      throw new Error("Interrupted");
+    });
+    await h.runner.tick();
+    expect(h.getTasks()[0]?.state).toBe("cancelled");
   });
 
   it("auto-pauses and holds dispatch when daily budget cap is exceeded, and records usage when settled", async () => {
@@ -306,6 +348,7 @@ describe("crewSweepRunner", () => {
     expect(pausedIds).toEqual(["tm-1"]);
     expect(taskState.state).toBe("queued");
     expect(taskState.queueReason).toBe("resume-teammate");
+    expect(taskState.queueReasonCode).toBe("rate-limit");
 
     taskState = startingTask(2);
     const okRunner = createCrewSweepRunner({

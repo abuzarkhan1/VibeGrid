@@ -66,6 +66,11 @@ export function removeMemoryBullet(markdown: string, id: string): string {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
+export async function readSharedCrewMemoryStrict():Promise<string>{
+ const raw=await invoke<unknown>("teammates_read_shared_memory");
+ if(typeof raw!=="string")throw new Error("Team memory is unavailable. Retry before saving.");
+ return raw;
+}
 export async function readSharedCrewMemory(): Promise<string> {
   try {
     const raw = await invoke<unknown>("teammates_read_shared_memory");

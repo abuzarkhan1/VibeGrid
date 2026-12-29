@@ -1,4 +1,5 @@
-import { useState } from "react";
+import {IslandSettings} from "../island/IslandSettings";
+import { useCallback, useEffect, useState } from "react";
 import { SecondaryButton } from "../../../shared/ui/SecondaryButton";
 import { Segmented } from "../../../shared/ui/Segmented";
 import type { RecentProject } from "../../projects/model/recents";
@@ -7,6 +8,12 @@ import {
   Row,
   Toggle,
 } from "../../settings/ui/settingsPrimitives";
+import {
+  loadScreenAskEnabled,
+  loadScreenAskShortcut,
+  subscribeScreenAskShortcut,
+} from "../../settings/model/settings";
+import { quickComposerShortcutLabel } from "../../quick-composer/model/quickComposerShortcut";
 import { Mascot } from "../kit/Mascot";
 import { moodForStatus } from "../kit/mood";
 import { updateTeammateSettings } from "../model/teammatesActions";
@@ -24,26 +31,24 @@ import { CrewPacksModal } from "./CrewPacksModal";
 import { CrewIntegrationsModal } from "./CrewIntegrationsModal";
 import { ProviderRuntimeDrawer } from "./ProviderRuntimeDrawer";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   applyCustomThemePalette,
   loadCrewAppearance,
+  reconcileCoreThemeForPalette,
   saveCrewAppearance,
+  subscribeCustomThemePaletteHotReload,
   type CrewBackdropKind,
   type CrewBubbleStyle,
   type CustomThemePaletteRecord,
 } from "../model/crewAppearance";
+import { loadThemePreference } from "../../settings/model/appearance";
 import {
   CREW_LOCALE_OPTIONS,
   useCrewText,
   type CrewLocale,
 } from "../model/crewI18n";
-import {
-  CREW_SHORTCUT_SPECS,
-  formatKeyEventToBinding,
-  loadCrewShortcuts,
-  saveCrewShortcut,
-  type CrewShortcutAction,
-} from "../model/crewShortcuts";
+import {CrewShortcutEditor} from "./CrewShortcutEditor";
 
 const PARALLEL_OPTIONS = Array.from({ length: 12 }, (_, index) => index + 1);
 
@@ -55,9 +60,11 @@ export function clampParallelTasks(value: number): number {
 export function TeammatesSettingsPage({
   recents,
   cwd,
+  autoLoadThemes = false,
 }: {
   recents: readonly RecentProject[];
   cwd?: string | undefined;
+  autoLoadThemes?: boolean | undefined;
 }) {
   const state = useTeammatesState();
   const settings = state.settings;
@@ -67,19 +74,52 @@ export function TeammatesSettingsPage({
   const [creating, setCreating] = useState(false);
   const [packsOpen, setPacksOpen] = useState(false);
   const [integrationsOpen, setIntegrationsOpen] = useState(false);
-  const { locale, setLocale } = useCrewText();
-  const [shortcuts, setShortcuts] = useState(() => loadCrewShortcuts());
-  const [recordingAction, setRecordingAction] = useState<CrewShortcutAction | null>(null);
+  const { locale, setLocale, t } = useCrewText();
+  const [screenAskEnabled, setScreenAskEnabled] = useState(loadScreenAskEnabled);
+  const [screenAskShortcut, setScreenAskShortcut] = useState(loadScreenAskShortcut);
+  useEffect(
+    () =>
+      subscribeScreenAskShortcut(() => {
+        setScreenAskEnabled(loadScreenAskEnabled());
+        setScreenAskShortcut(loadScreenAskShortcut());
+      }),
+    [],
+  );
+
   const [appearance, setAppearance] = useState(() => loadCrewAppearance());
   const [palettes, setPalettes] = useState<CustomThemePaletteRecord[]>([]);
   const [palettesLoaded, setPalettesLoaded] = useState(false);
-  const [islandEnabled, setIslandEnabled] = useState(() => {
-    try {
-      return localStorage.getItem("vibegrid:crew-island-enabled") === "1";
-    } catch {
-      return false;
-    }
+  const [themesDirPath, setThemesDirPath] = useState<string | null>(null);
+  const [paletteNotice, setPaletteNotice] = useState<string | null>(null);
+  const [paletteError, setPaletteError] = useState<string | null>(null);
+  const [glassHint, setGlassHint] = useState<string | null>(() => {
+    if (!loadCrewAppearance().customPaletteId) return null;
+    return reconcileCoreThemeForPalette("dark", loadThemePreference(), null).hint;
   });
+
+  const refreshPalettesAndDir = useCallback(async () => {
+    setPalettesLoaded(true);
+    if (!isTauri()) return;
+    try {
+      const [rows, dirPath] = await Promise.all([
+        invoke<CustomThemePaletteRecord[]>("theme_palettes_list"),
+        invoke<string>("theme_palettes_dir_path").catch(() => null),
+      ]);
+      if (Array.isArray(rows)) setPalettes(rows);
+      if (typeof dirPath === "string" && dirPath.trim()) setThemesDirPath(dirPath);
+    } catch {
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!autoLoadThemes || !isTauri()) return;
+    void refreshPalettesAndDir();
+    return subscribeCustomThemePaletteHotReload((rows) => {
+      setPalettes(rows);
+      setPalettesLoaded(true);
+    });
+  }, [autoLoadThemes, refreshPalettesAndDir]);
+  const [dockAutoHide,setDockAutoHide]=useState(()=>{try{return localStorage.getItem("crew:dockAutoHide")!=="0";}catch{return true;}});
   const [dockEnabled, setDockEnabled] = useState(() => {
     try {
       return localStorage.getItem("vibegrid:crew-dock-enabled") === "1";
@@ -126,6 +166,65 @@ export function TeammatesSettingsPage({
       return "working";
     }
   });
+
+  useEffect(() => {
+    if (!isTauri() || typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void listen("crew_reliability_changed", (event) => {
+      if (cancelled || !event.payload || typeof event.payload !== "object") return;
+      const payload = event.payload as {
+        keepAwake?: unknown;
+        keepAwakeOnBattery?: unknown;
+        quitGuard?: unknown;
+        launchAtLogin?: unknown;
+      };
+      if (typeof payload.keepAwake === "boolean") {
+        setKeepAwake(payload.keepAwake);
+        try {
+          localStorage.setItem("vibegrid:crew-keep-awake", payload.keepAwake ? "1" : "0");
+        } catch {
+        }
+      }
+      if (typeof payload.keepAwakeOnBattery === "boolean") {
+        setKeepAwakeOnBattery(payload.keepAwakeOnBattery);
+        try {
+          localStorage.setItem(
+            "vibegrid:crew-keep-awake-battery",
+            payload.keepAwakeOnBattery ? "1" : "0",
+          );
+        } catch {
+        }
+      }
+      if (typeof payload.launchAtLogin === "boolean") {
+        setLaunchAtLogin(payload.launchAtLogin);
+        try {
+          localStorage.setItem("vibegrid:crew-launch-at-login", payload.launchAtLogin ? "1" : "0");
+        } catch {
+        }
+      }
+      if (
+        payload.quitGuard === "working" ||
+        payload.quitGuard === "always" ||
+        payload.quitGuard === "never"
+      ) {
+        setQuitGuard(payload.quitGuard);
+        try {
+          localStorage.setItem("vibegrid:crew-quit-guard", payload.quitGuard);
+        } catch {
+        }
+      }
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
 
   const applyPatch = (patch: UpdateTeammateSettingsInput) => {
     if (busy) return;
@@ -326,24 +425,7 @@ export function TeammatesSettingsPage({
       </Group>
 
       <Group title="Ambient presence & background reliability">
-        <Row
-          id="crew-dynamic-island"
-          label="Dynamic Island pill"
-          description="Show an always-on-top status pill near the top notch with 1-click approvals and quick replies."
-        >
-          <Toggle
-            label="Dynamic Island pill"
-            on={islandEnabled}
-            onChange={(on) => {
-              setIslandEnabled(on);
-              try {
-                localStorage.setItem("vibegrid:crew-island-enabled", on ? "1" : "0");
-              } catch {
-              }
-              if (isTauri()) void invoke("dynamic_island_set_enabled", { enabled: on }).catch(() => {});
-            }}
-          />
-        </Row>
+        <IslandSettings shortcut />
         <Row
           id="crew-agent-dock"
           label="Screen-edge Agent Dock"
@@ -362,7 +444,7 @@ export function TeammatesSettingsPage({
                 }
                 if (isTauri() && dockEnabled) {
                   void invoke("agent_dock_set_config", {
-                    config: { enabled: true, edge, autoHide: true },
+                    config: { enabled: true, edge, autoHide: dockAutoHide },
                   }).catch(() => {});
                 }
               }}
@@ -371,6 +453,12 @@ export function TeammatesSettingsPage({
               <option value="right">Right edge</option>
               <option value="left">Left edge</option>
             </select>
+            {dockEnabled && <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={dockAutoHide} onChange={e=>{
+              const autoHide=e.target.checked;
+              setDockAutoHide(autoHide);
+              localStorage.setItem("crew:dockAutoHide",autoHide?"1":"0");
+              if(isTauri())void invoke("agent_dock_set_config",{config:{enabled:true,edge:dockEdge,autoHide}}).catch(()=>{});
+            }}/>Auto-hide</label>}
             <Toggle
               label="Screen-edge Agent Dock"
               on={dockEnabled}
@@ -382,7 +470,7 @@ export function TeammatesSettingsPage({
                 }
                 if (isTauri()) {
                   void invoke("agent_dock_set_config", {
-                    config: { enabled: on, edge: dockEdge, autoHide: true },
+                    config: { enabled: on, edge: dockEdge, autoHide: dockAutoHide },
                   }).catch(() => {});
                 }
               }}
@@ -392,21 +480,22 @@ export function TeammatesSettingsPage({
         <Row
           id="crew-screen-ask"
           label="Ask about the screen"
-          description={
-            isNonMacDesktop
-              ? "Screen capture overlay is currently available on macOS only."
-              : "Capture any screen region, annotate or redact details, and send directly to a teammate."
-          }
+          description={`${t("crew.screenAsk.description")} ${
+            screenAskEnabled
+              ? t("crew.screenAsk.shortcutHint", {
+                  shortcut: quickComposerShortcutLabel(screenAskShortcut),
+                })
+              : t("crew.screenAsk.shortcutDisabled")
+          }`}
         >
           <button
             type="button"
-            disabled={isNonMacDesktop}
             className="h-8 rounded-lg border border-stroke bg-surface px-3 text-ui text-content hover:border-content/25 disabled:cursor-not-allowed disabled:opacity-40"
             onClick={() => {
               if (isTauri()) void invoke("screen_ask_open").catch(() => {});
             }}
           >
-            {isNonMacDesktop ? "macOS only" : "Launch Screen Ask"}
+            {t("crew.screenAsk.launch")}
           </button>
         </Row>
         <Row
@@ -559,91 +648,128 @@ export function TeammatesSettingsPage({
           label="Custom JSON theme palettes"
           description="Load validated palette JSON files from your app data themes folder and apply with a sweep transition."
         >
-          <div className="flex items-center gap-2">
-            {palettesLoaded ? (
-              <select
-                aria-label="Custom JSON theme palette"
-                value={appearance.customPaletteId ?? ""}
-                onChange={(e) => {
-                  const id = e.target.value || null;
-                  setAppearance(saveCrewAppearance({ customPaletteId: id }));
-                  const found = palettes.find((p) => p.id === id) ?? null;
-                  applyCustomThemePalette(found);
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {palettesLoaded ? (
+                <select
+                  aria-label="Custom JSON theme palette"
+                  value={appearance.customPaletteId ?? ""}
+                  onChange={(e) => {
+                    const id = e.target.value || null;
+                    setAppearance(saveCrewAppearance({ customPaletteId: id }));
+                    const found = palettes.find((p) => p.id === id) ?? null;
+                    const decision = applyCustomThemePalette(found, {
+                      origin: e.currentTarget,
+                      reconcileCoreTheme: true,
+                    });
+                    setGlassHint(decision.hint);
+                    setPaletteNotice(null);
+                    setPaletteError(null);
+                  }}
+                  className="h-8 cursor-pointer rounded-lg border border-stroke bg-surface px-2.5 text-ui text-content"
+                >
+                  <option value="">{t("crew.appearance.defaultTheme")}</option>
+                  {palettes.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.appearance})
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              <button
+                type="button"
+                className="h-8 rounded-lg border border-stroke bg-surface px-2.5 text-ui text-content hover:border-content/25"
+                onClick={() => {
+                  setPaletteNotice(null);
+                  setPaletteError(null);
+                  void refreshPalettesAndDir();
                 }}
-                className="h-8 cursor-pointer rounded-lg border border-stroke bg-surface px-2.5 text-ui text-content"
               >
-                <option value="">Default theme</option>
-                {palettes.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.appearance})
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            <button
-              type="button"
-              className="h-8 rounded-lg border border-stroke bg-surface px-2.5 text-ui text-content hover:border-content/25"
-              onClick={() => {
-                setPalettesLoaded(true);
-                if (isTauri()) {
-                  void invoke<CustomThemePaletteRecord[]>("theme_palettes_list")
-                    .then((rows) => {
-                      if (Array.isArray(rows)) setPalettes(rows);
+                {palettesLoaded
+                  ? t("crew.appearance.reloadThemes")
+                  : t("crew.appearance.loadThemes")}
+              </button>
+              <button
+                type="button"
+                className="h-8 rounded-lg border border-stroke bg-surface px-2.5 text-ui text-content hover:border-content/25"
+                onClick={() => {
+                  setPaletteNotice(null);
+                  setPaletteError(null);
+                  if (!isTauri()) return;
+                  void invoke<string>("theme_palettes_open_dir")
+                    .then((openedPath) => {
+                      if (typeof openedPath === "string" && openedPath.trim()) {
+                        setThemesDirPath(openedPath);
+                      }
                     })
-                    .catch(() => {});
-                }
-              }}
-            >
-              {palettesLoaded ? "Reload" : "Load themes"}
-            </button>
+                    .catch((err) => {
+                      const msg = err instanceof Error ? err.message : String(err);
+                      setPaletteError(t("crew.appearance.openFolderFailed", { error: msg }));
+                    });
+                }}
+              >
+                {t("crew.appearance.openThemesFolder")}
+              </button>
+              <button
+                type="button"
+                className="h-8 rounded-lg border border-stroke bg-surface px-2.5 text-ui text-content hover:border-content/25"
+                onClick={() => {
+                  setPaletteNotice(null);
+                  setPaletteError(null);
+                  if (!isTauri()) return;
+                  void invoke<CustomThemePaletteRecord | null>("theme_palettes_create_example")
+                    .then(async (created) => {
+                      await refreshPalettesAndDir();
+                      if (created?.name) {
+                        setPaletteNotice(
+                          t("crew.appearance.exampleCreated", { name: created.name }),
+                        );
+                      } else {
+                        setPaletteNotice(t("crew.appearance.exampleAlreadyExists"));
+                      }
+                    })
+                    .catch((err) => {
+                      const msg = err instanceof Error ? err.message : String(err);
+                      setPaletteError(t("crew.appearance.createExampleFailed", { error: msg }));
+                    });
+                }}
+              >
+                {t("crew.appearance.createExamplePalette")}
+              </button>
+            </div>
+            {themesDirPath ? (
+              <div
+                data-themes-dir-path={themesDirPath}
+                title={themesDirPath}
+                className="max-w-md truncate font-mono text-[11px] text-content-muted"
+              >
+                {t("crew.appearance.themesFolderLabel")}: {themesDirPath}
+              </div>
+            ) : null}
+            {glassHint ? (
+              <div
+                role="status"
+                data-crew-glass-palette-hint="true"
+                className="max-w-md text-right text-[11.5px] text-content-muted"
+              >
+                {glassHint}
+              </div>
+            ) : null}
+            {paletteNotice ? (
+              <div role="status" className="text-[11.5px] text-content-muted">
+                {paletteNotice}
+              </div>
+            ) : null}
+            {paletteError ? (
+              <div role="status" className="text-[11.5px] text-danger-fg">
+                {paletteError}
+              </div>
+            ) : null}
           </div>
         </Row>
       </Group>
 
-      <Group title="Crew keyboard shortcuts">
-        {CREW_SHORTCUT_SPECS.map((spec) => {
-          const isRecording = recordingAction === spec.action;
-          return (
-            <Row key={spec.action} id={spec.action} label={spec.label} description="">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="h-8 rounded-lg border border-stroke bg-surface px-2.5 font-mono text-[12px] text-content hover:border-content/25"
-                  onClick={() => setRecordingAction(isRecording ? null : spec.action)}
-                  onKeyDown={(e) => {
-                    if (!isRecording) return;
-                    e.preventDefault();
-                    if (e.key === "Escape") {
-                      setRecordingAction(null);
-                      return;
-                    }
-                    const combo = formatKeyEventToBinding(e.nativeEvent);
-                    if (combo && combo.includes("+")) {
-                      saveCrewShortcut(spec.action, combo);
-                      setShortcuts(loadCrewShortcuts());
-                      setRecordingAction(null);
-                    }
-                  }}
-                >
-                  {isRecording ? "Press keys… (Esc)" : shortcuts[spec.action]}
-                </button>
-                {shortcuts[spec.action] !== spec.defaultBinding ? (
-                  <button
-                    type="button"
-                    className="text-[11.5px] text-content-muted hover:text-content"
-                    onClick={() => {
-                      saveCrewShortcut(spec.action, null);
-                      setShortcuts(loadCrewShortcuts());
-                    }}
-                  >
-                    Reset
-                  </button>
-                ) : null}
-              </div>
-            </Row>
-          );
-        })}
-      </Group>
+      <CrewShortcutEditor/>
 
       {editingId ? (
         <TeammateSheet

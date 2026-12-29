@@ -322,6 +322,11 @@ export function useCanvasGestures({
       if (renderer) {
         renderer.host.style.width = `${drag.startRect.width}px`;
         renderer.host.style.height = `${drag.startRect.height}px`;
+        const content = renderer.shadow.querySelector<HTMLElement>("[data-vc-frame]");
+        if (content) {
+          content.style.width = renderer.host.style.width;
+          content.style.height = renderer.host.style.height;
+        }
       }
     } else if (drag.kind === "layer-resize") {
       const renderer = cb.rendererFor(drag.frameId);
@@ -821,6 +826,11 @@ export function useCanvasGestures({
         if (renderer) {
           renderer.host.style.width = `${drag.rect.width}px`;
           renderer.host.style.height = `${drag.rect.height}px`;
+          const content = renderer.shadow.querySelector<HTMLElement>("[data-vc-frame]");
+          if (content) {
+            content.style.width = renderer.host.style.width;
+            content.style.height = renderer.host.style.height;
+          }
         }
         layer?.setChip(
           `${Math.round(drag.rect.width)} × ${Math.round(drag.rect.height)}`,

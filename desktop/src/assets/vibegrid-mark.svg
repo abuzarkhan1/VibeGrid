@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="plate" x2=".32" y2="1">
+      <stop stop-color="#303238"/>
+      <stop offset=".49" stop-color="#17181b"/>
+      <stop offset="1" stop-color="#08090b"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".58"/>
+      <stop offset=".6" stop-color="#ffffff" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#080b58" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".25" y1=".1" x2=".76" y2=".94">
+      <stop stop-color="#d1d2d6"/>
+      <stop offset=".48" stop-color="#9a9da5"/>
+      <stop offset="1" stop-color="#5b5e68"/>
+    </linearGradient>
+    <linearGradient id="front" x2=".2" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e5e5e5"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="1018" height="1018" rx="230" fill="url(#plate)" stroke="url(#rim)" stroke-width="6"/>
+  <g stroke-linejoin="round" stroke-width="22">
+    <path d="M147 250H338L551 677L492 760L461 784Q416 784 395 741Z" fill="url(#fold)" stroke="url(#fold)"/>
+    <path d="M395 741L557 417H750L590 738Q567 784 517 784H464Q415 784 395 741Z" fill="url(#front)" stroke="url(#front)"/>
+    <path d="M594 342L653 224H846L787 342Z" fill="white" stroke="white"/>
+  </g>
+</svg>

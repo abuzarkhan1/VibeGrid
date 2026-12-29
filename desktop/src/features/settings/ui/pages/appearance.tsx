@@ -12,8 +12,8 @@ import {
   ColorSwatchRow,
 } from "../../../../shared/ui/ColorPickerPopover";
 import { Popover } from "../../../../shared/ui/Popover";
-import alpine from "../../../../assets/wallpapers/liquid-glass.jpg";
-import { wallpapers } from "../../model/wallpapers";
+import { gradientBackground, homeGradients } from "../../model/homeGradients";
+import { presetWallpaper, wallpapers } from "../../model/wallpapers";
 import { Segmented } from "../../../../shared/ui/Segmented";
 import { GradientBlurBackground } from "../GradientBlurBackground";
 import { useColorScheme } from "../../../../shared/hooks/useColorScheme";
@@ -70,7 +70,8 @@ export function AppearancePage({
   const saveError = useWorkspaceSaveError();
   const lightScheme = useColorScheme() === "light";
   const glassTheme = appearance.themePreference === "glass";
-  const intensity = glassTheme ? "wallpaper" : "homeLandscape";
+  const intensity = glassTheme ? "wallpaper" : lightScheme ? "lightGradientIntensity" : "gradientIntensity";
+  const intensityLabel = glassTheme ? "Wallpaper intensity" : "Gradient intensity";
   const nestAgentCreatedThreads = useNestAgentCreatedThreads();
 
   return (
@@ -111,9 +112,9 @@ export function AppearancePage({
           />
         </Row>
         {(glassTheme || (!customTheme && !appearance.chatBackgroundPath)) && (
-          <Row label="Wallpaper intensity">
+          <Row label={intensityLabel}>
             <Slider
-              label="Wallpaper intensity"
+              label={intensityLabel}
               min={0}
               max={100}
               value={style[intensity]}
@@ -139,8 +140,9 @@ export function AppearancePage({
           </Row>
         )}
         {!customTheme && (
-          <Row id="accent-color" label="Accent color">
+          <Row id="accent-color" label="Accent color" description={glassTheme ? "Choose Auto to match the wallpaper, or pick a color." : undefined}>
             <AccentColorPicker
+              adaptive={glassTheme}
               value={appearance.accentColor}
               onChange={appearance.onAccentColor}
             />
@@ -160,7 +162,7 @@ export function AppearancePage({
         </Row>
       </Group>
 
-      <ChatBackgroundCard appearance={appearance} />
+      {(!lightScheme || customTheme) && <ChatBackgroundCard appearance={appearance} />}
 
       <MyThemes />
 
@@ -290,7 +292,7 @@ export function AppearancePage({
             label="Dark-mode lightness"
             description={
               glassTheme
-                ? "Liquid Glass uses an alpine wallpaper. This slider only affects Dark mode."
+                ? "Use Wallpaper intensity to adjust Liquid Glass. This slider only affects Dark mode."
                 : lightScheme
                   ? "This only affects dark mode. Your dark-mode value is preserved."
                   : "Base brightness of the dark theme. Lower values are darker; zero is true black."
@@ -575,18 +577,19 @@ function ChatBackgroundCard({
   );
   const busy = appearance.chatBackgroundBusy;
   const imported = appearance.importedWallpaper;
-  const { homeLandscape } = useWorkspaceStyle();
+  const { darkGradient, gradientIntensity } = useWorkspaceStyle();
   const custom = useActiveTheme();
-  const showLandscape = !custom && appearance.themePreference !== "glass";
-  const selected =
-    appearance.chatBackgroundPath ??
-    (showLandscape && homeLandscape ? "alpine" : null);
+  const solid = !custom && appearance.themePreference !== "glass";
+  const dark = useColorScheme() === "dark" && solid;
+  const activeGradient = homeGradients.find(({ id }) => id === darkGradient)!;
+  const glass = !custom && appearance.themePreference === "glass";
+  const selected = appearance.chatBackgroundPath ?? (glass ? wallpapers[0].path : dark && gradientIntensity ? darkGradient : null);
   const choices = [
-    { path: null, name: "None", src: null },
-    ...(showLandscape
-      ? [{ path: "alpine", name: "Alpine mist", src: alpine }]
+    ...(glass ? [] : [{ path: null, name: "None", src: null }]),
+    ...(dark
+      ? homeGradients.map(({ id, name }) => ({ path: id, name, src: null }))
       : []),
-    ...wallpapers,
+    ...(dark ? [presetWallpaper(appearance.chatBackgroundPath)].filter((item) => item !== undefined) : wallpapers),
     ...(imported
       ? [
           {
@@ -603,49 +606,54 @@ function ChatBackgroundCard({
   return (
     <Group
       id="chat-background"
-      title="Chat background"
-      description="Images stay on this device."
+      title={glass ? "Glass wallpaper" : "Chat background"}
+      description={glass ? "Text and Auto accent adapt to the image." : solid && !hasImage
+        ? selected ? `${activeGradient.name} · Home only` : "No home background"
+        : "Images stay on this device."}
     >
       <div className="border-b border-stroke p-4">
         <div
           role="group"
           aria-label="Wallpapers"
-          className={`grid grid-cols-3 gap-2.5 @min-[290px]/setting:grid-cols-4 ${choices.length === 8 ? "@min-[590px]/setting:grid-cols-9" : choices.length === 7 ? "@min-[540px]/setting:grid-cols-8" : "@min-[480px]/setting:grid-cols-7"}`}
+          className={glass ? "glass-wallpaper-picker" : `grid grid-cols-3 gap-2.5 @min-[290px]/setting:grid-cols-4 ${choices.length === 8 ? "@min-[590px]/setting:grid-cols-9" : choices.length === 7 ? "@min-[540px]/setting:grid-cols-8" : "@min-[480px]/setting:grid-cols-7"}`}
         >
-          {choices.map(({ name, src, path }) => (
-            <button
-              key={path ?? "none"}
-              type="button"
-              aria-label={name}
-              title={name}
-              aria-pressed={selected === path}
-              disabled={busy}
-              onClick={() => {
-                if (showLandscape && (path === null || path === "alpine")) {
-                  updateWorkspaceStyle({
-                    homeLandscape: path
-                      ? homeLandscape || defaultStyle.homeLandscape
-                      : 0,
-                  });
-                }
-                appearance.onSelectChatBackground(
-                  path === "alpine" ? null : path,
-                );
-              }}
-              className={`${tile} group bg-background-base border-stroke hover:border-content/50 aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-background-base`}
-            >
-              {src ? (
-                <img
-                  alt=""
-                  draggable={false}
-                  src={src}
-                  className="size-full object-cover motion-safe:transition-transform motion-safe:group-hover:scale-105"
-                />
-              ) : (
-                name
-              )}
-            </button>
-          ))}
+          {choices.map(({ name, src, path }) => {
+            const gradient = dark && homeGradients.find(({ id }) => id === path);
+            return (
+              <button
+                key={path ?? "none"}
+                type="button"
+                aria-label={name}
+                title={name}
+                aria-pressed={selected === path}
+                disabled={busy}
+                onClick={() => {
+                  if (dark && (gradient || path === null)) {
+                    updateWorkspaceStyle({
+                      darkGradient: gradient ? gradient.id : darkGradient,
+                      gradientIntensity: gradient ? gradientIntensity || defaultStyle.gradientIntensity : 0,
+                    });
+                  }
+                  appearance.onSelectChatBackground(gradient || (glass && path === wallpapers[0].path) ? null : path);
+                }}
+                className={`${tile} group bg-background-base border-stroke hover:border-content/50 aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 aria-pressed:ring-offset-background-base`}
+              >
+                {glass && <span className="glass-wallpaper-name">{name}</span>}
+                {gradient ? (
+                  <span aria-hidden className="absolute inset-0" style={{ background: gradientBackground(gradient.id) }} />
+                ) : src ? (
+                  <img
+                    alt=""
+                    draggable={false}
+                    src={src}
+                    className="size-full object-cover motion-safe:transition-transform motion-safe:group-hover:scale-105"
+                  />
+                ) : (
+                  name
+                )}
+              </button>
+            );
+          })}
           <button
             type="button"
             aria-label="Import wallpaper"
@@ -655,6 +663,7 @@ function ChatBackgroundCard({
             aria-busy={busy}
             className={`${tile} border-dashed border-content/45 bg-transparent hover:border-accent hover:text-accent`}
           >
+            {glass && <span>Import</span>}
             {busy ? (
               <Loader className="size-4 animate-spin" aria-hidden />
             ) : (
@@ -678,15 +687,17 @@ function ChatBackgroundCard({
           </p>
         )}
       </div>
-      <Row label="Keep the background in chats">
-        <Toggle
-          label="Keep the background in chats"
-          on={appearance.chatBackgroundScope === "all"}
-          onChange={(on) =>
-            appearance.onChatBackgroundScope(on ? "all" : "empty")
-          }
-        />
-      </Row>
+      {(!solid || hasImage) && (
+        <Row label="Keep the background in chats">
+          <Toggle
+            label="Keep the background in chats"
+            on={appearance.chatBackgroundScope === "all"}
+            onChange={(on) =>
+              appearance.onChatBackgroundScope(on ? "all" : "empty")
+            }
+          />
+        </Row>
+      )}
       {hasImage ? (
         <details className="border-t border-stroke">
           <summary className="cursor-pointer px-3 py-3 text-ui-sm text-content-muted hover:text-content">
@@ -725,7 +736,7 @@ function ChatBackgroundCard({
             <Segmented
               label="Background effect"
               value={appearance.newThreadBackgroundEffect}
-              options={NEW_THREAD_BACKGROUND_EFFECTS.map((effect) => ({
+              options={NEW_THREAD_BACKGROUND_EFFECTS.filter((effect) => !glass || effect !== "ascii").map((effect) => ({
                 value: effect,
                 label: NEW_THREAD_BACKGROUND_EFFECT_LABELS[effect],
               }))}
@@ -860,7 +871,9 @@ function AppIconPicker({
 function AccentColorPicker({
   value,
   onChange,
+  adaptive,
 }: {
+  adaptive: boolean;
   value: string | null;
   onChange: (value: string | null) => void;
 }) {
@@ -876,8 +889,8 @@ function AccentColorPicker({
   return (
     <div ref={root} className="w-48">
       <ColorSwatchRow
-        colors={["var(--color-content)", ...ACCENT_COLOR_PRESETS]}
-        labels={["Default", "Blue", "Violet", "Pink", "Red", "Orange", "Green"]}
+        colors={[adaptive ? "var(--glass-auto)" : "var(--color-content)", ...ACCENT_COLOR_PRESETS]}
+        labels={[adaptive ? "Auto" : "Default", "Blue", "Violet", "Pink", "Red", "Orange", "Green"]}
         colorIndex={presetIndex >= 0 ? presetIndex : undefined}
         customColor={presetIndex < 0 ? (value ?? undefined) : undefined}
         customPickerOpen={open}

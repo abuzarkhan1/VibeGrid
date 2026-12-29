@@ -1,3 +1,4 @@
+import { focusMode } from "./crewPreferences";
 import { invoke } from "@tauri-apps/api/core";
 import { type Block, type Session } from "../../sessions/model/session";
 import {
@@ -12,10 +13,10 @@ import {
 } from "../../notifications/model/notifications";
 import { loadSoundsEnabled, playCue } from "../../settings/model/sounds";
 import {
-  getTeammateNotificationLevel,
+  notificationChoices,
   loadCrewSoundChoice,
   playCrewSound,
-  shouldNotifyTeammateEvent,
+
 } from "./teammateNotifyPrefs";
 import { isSilentReplyText } from "./coordinatorCheckin.logic";
 import { blockTime, isMessageBubbleText } from "./teammateThread.logic";
@@ -97,6 +98,7 @@ export type PlannedTeammateNotification = {
   readonly title: string;
   readonly body: string;
   readonly token: string;
+  readonly isQuestion?:boolean;
   readonly category: "agentInput" | "agentFinished";
   readonly windowFocused: boolean;
   readonly target: { readonly teammateId: string; readonly taskId?: string };
@@ -209,6 +211,7 @@ export function planTeammateNotifications(
         title: statusDecision.title,
         body: statusDecision.body,
         token: buildTeammateNotificationToken(statusDecision.target),
+        isQuestion:questionIds.has(profile.sessionId),
         category: "agentInput",
         windowFocused: input.windowFocused,
         target: statusDecision.target,
@@ -274,21 +277,21 @@ export async function announceTeammateNotification(
   const now = deps?.now ?? (() => Date.now());
   const cue = deps?.cue ?? ((kind, subject) => void playCue(kind, subject));
 
-  const notifyLevel = getTeammateNotificationLevel(item.profile.id);
+
   const looksLikeError = /\b(failed|error|crash|cap hit|blocked)\b/i.test(
     `${item.title} ${item.body}`,
   );
   const eventKind =
     item.category === "agentInput"
-      ? "approval"
+      ? item.isQuestion?"question":"approval"
       : looksLikeError
         ? "error"
         : "reply";
-  if (!shouldNotifyTeammateEvent(notifyLevel, eventKind)) {
+  if ((focusMode() && eventKind==="reply") || !notificationChoices(item.profile.id).includes(eventKind)) {
     return false;
   }
 
-  const scopeCwd = item.profile.scope.projects[0];
+  const scopeCwd = item.profile.scope.projects==="all"?undefined:item.profile.scope.projects[0];
   const project = scopeCwd ? knownNotificationProject(scopeCwd) : null;
   const subject: NotificationSubject = {
     projectId: project?.id ?? scopeCwd ?? "crew",
@@ -312,8 +315,9 @@ export async function announceTeammateNotification(
         title: item.title,
         subtitle: "Crew",
         body: item.body,
-        sound: loadSoundsEnabled(),
+        sound: false,
       });
+      if(loadSoundsEnabled())playCrewSound(loadCrewSoundChoice());
       return true;
     } catch {
     }
@@ -324,8 +328,6 @@ export async function announceTeammateNotification(
     const crewSound = loadCrewSoundChoice();
     if (crewSound !== "none") {
       playCrewSound(crewSound);
-    } else {
-      cue(item.category === "agentInput" ? "inputRequested" : "turnFinished", subject);
     }
   }
   return false;

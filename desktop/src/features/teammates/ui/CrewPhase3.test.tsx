@@ -5,10 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DynamicIslandApp } from "../island/DynamicIslandApp";
 import { SpringSolver } from "../dock/liquidPhysics";
 import { AgentDockApp } from "../dock/AgentDockApp";
-import { normalizeCropRect, ScreenMarkupCanvas } from "../screen-ask/ScreenMarkupCanvas";
+import {
+  normalizeCropRect,
+  ScreenMarkupCanvas,
+} from "../screen-ask/ScreenMarkupCanvas";
 import { QuitGuardDialog } from "./QuitGuardDialog";
-import { CrewStartupShell, loadCrewLayoutSnapshot, saveCrewLayoutSnapshot } from "./CrewStartupShell";
-import { loadCrewAppearance, runThemeSweepTransition, saveCrewAppearance } from "../model/crewAppearance";
+import {
+  CrewStartupShell,
+  loadCrewLayoutSnapshot,
+  saveCrewLayoutSnapshot,
+} from "./CrewStartupShell";
+import {
+  loadCrewAppearance,
+  runThemeSweepTransition,
+  saveCrewAppearance,
+} from "../model/crewAppearance";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
@@ -40,15 +51,18 @@ describe("Phase 3 (P2) Dynamic Island, Agent Dock, Screen Ask, Reliability & App
     await act(async () => {
       root.render(
         createElement(DynamicIslandApp, {
-          initialState: {
-            mode: "approval",
-            teammateId: "tm-qa",
-            teammateName: "QA",
-            summary: "Run npm test",
-            pendingCount: 1,
-            requestId: 7,
-            sessionId: "s-qa",
-          },
+          initialRows: [
+            {
+              id: "s:s-qa",
+              quick: true,
+              mode: "approval",
+              teammateId: "tm-qa",
+              title: "QA",
+              summary: "Run npm test",
+              requestId: 7,
+              sessionId: "s-qa",
+            },
+          ],
         }),
       );
     });
@@ -56,6 +70,7 @@ describe("Phase 3 (P2) Dynamic Island, Agent Dock, Screen Ask, Reliability & App
     const wrapper = container.firstElementChild as HTMLElement;
     await act(async () => {
       wrapper.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 170));
     });
     expect(container.textContent).toContain("Approve");
     expect(container.textContent).toContain("Deny");
@@ -86,15 +101,24 @@ describe("Phase 3 (P2) Dynamic Island, Agent Dock, Screen Ask, Reliability & App
         }),
       );
     });
-    const seatBtn = container.querySelector('button[aria-label="Open #crew"]') as HTMLButtonElement;
+    const seatBtn = container.querySelector(
+      'button[aria-label="Open #crew"]',
+    ) as HTMLButtonElement;
     await act(async () => {
       seatBtn.click();
     });
-    expect(container.querySelector('input[placeholder*="Message crew"]')).not.toBeNull();
+    expect(
+      container.querySelector('input[placeholder*="Message crew"]'),
+    ).not.toBeNull();
   });
 
   it("normalizes Screen Ask crop rects and submits prompt from ScreenMarkupCanvas", async () => {
-    expect(normalizeCropRect(200, 150, 50, 30)).toEqual({ x: 50, y: 30, width: 150, height: 120 });
+    expect(normalizeCropRect(200, 150, 50, 30)).toEqual({
+      x: 50,
+      y: 30,
+      width: 150,
+      height: 120,
+    });
     const onSubmit = vi.fn();
     await act(async () => {
       root.render(
@@ -105,8 +129,13 @@ describe("Phase 3 (P2) Dynamic Island, Agent Dock, Screen Ask, Reliability & App
         }),
       );
     });
-    const input = container.querySelector('input[placeholder*="Ask about"]') as HTMLInputElement;
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const input = container.querySelector(
+      'input[placeholder*="Ask about"]',
+    ) as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set;
     await act(async () => {
       setter?.call(input, "Why is this button clipped?");
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -118,7 +147,10 @@ describe("Phase 3 (P2) Dynamic Island, Agent Dock, Screen Ask, Reliability & App
       askBtn.click();
     });
     expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ teammateId: "tm-qa", prompt: "Why is this button clipped?" }),
+      expect.objectContaining({
+        teammateId: "tm-qa",
+        prompt: "Why is this button clipped?",
+      }),
     );
   });
 
@@ -126,7 +158,10 @@ describe("Phase 3 (P2) Dynamic Island, Agent Dock, Screen Ask, Reliability & App
     saveCrewLayoutSnapshot({ railWidth: 300, activeId: "tm-qa" });
     expect(loadCrewLayoutSnapshot().railWidth).toBe(300);
 
-    const saved = saveCrewAppearance({ bubbleStyle: "flat", backdrop: "ambient-mesh" });
+    const saved = saveCrewAppearance({
+      bubbleStyle: "flat",
+      backdrop: "ambient-mesh",
+    });
     expect(saved.bubbleStyle).toBe("flat");
     expect(loadCrewAppearance().backdrop).toBe("ambient-mesh");
 
@@ -151,4 +186,14 @@ describe("Phase 3 (P2) Dynamic Island, Agent Dock, Screen Ask, Reliability & App
     expect(container.querySelector("[data-crew-startup-shell]")).not.toBeNull();
     expect(document.body.textContent).toContain("QA, Backend");
   });
+});
+
+it("delivers dock text to the intended channel exactly once even before mount", async () => {
+  const { enqueueDockMessage, takeDockMessages } =
+    await import("../model/warRoomDelivery");
+  enqueueDockMessage("release", "hello");
+  enqueueDockMessage("release", "again");
+  expect(takeDockMessages("crew")).toEqual([]);
+  expect(takeDockMessages("release")).toEqual(["hello", "again"]);
+  expect(takeDockMessages("release")).toEqual([]);
 });

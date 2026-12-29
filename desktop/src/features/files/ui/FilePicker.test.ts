@@ -109,7 +109,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPicker(initialQuery = "") {
+function renderPicker(initialQuery = "", commands?: Parameters<typeof FilePicker>[0]["commands"]) {
   const onOpenFile = vi.fn();
   const onRunAction = vi.fn();
   const onClose = vi.fn();
@@ -119,6 +119,7 @@ function renderPicker(initialQuery = "") {
         open: true,
         cwd: "/repo",
         initialQuery,
+        commands,
         onOpenFile,
         onRunAction,
         onClose,
@@ -148,6 +149,22 @@ function press(input: HTMLInputElement, key: string) {
 }
 
 describe("file picker command mode", () => {
+  it("previews the selected command before running it", () => {
+    const run = vi.fn();
+    const { onClose } = renderPicker(">", {
+      project: { label: "Open Project", description: "Choose a folder.", run },
+    });
+    const input = document.querySelector("input")!;
+    expect(document.querySelector(".palette-preview")?.textContent).toContain("Choose a folder.");
+    press(input, "PageDown");
+    expect(document.querySelector(".palette-preview")?.textContent).toContain("Reload");
+    expect(run).not.toHaveBeenCalled();
+    press(input, "PageUp");
+    press(input, "Enter");
+    expect(run).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("formats reload shortcut hints for macOS and non-macOS", () => {
     expect(reloadActionHint("⌘", "⇧")).toBe("⌘⇧R");
     expect(reloadActionHint("Ctrl+", "Shift+")).toBe("Ctrl+Shift+R");

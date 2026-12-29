@@ -129,7 +129,7 @@ export function ToolDiffPreview({
           tabIndex={-1}
           width={460}
           maxHeight={280}
-          className="chat-picker-panel overflow-auto overscroll-contain"
+          className="tool-diff-surface chat-picker-panel overflow-auto overscroll-contain"
           onDismiss={(reason) => dismiss(reason === "escape")}
           onPointerEnter={() => {
             hovered.current = true;

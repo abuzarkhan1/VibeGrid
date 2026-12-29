@@ -73,7 +73,7 @@ export function Mascot({
     const el = rootRef.current;
     if (!el || !alive || reduced) return;
     return registerMascotTracking(el);
-  }, [alive, reduced]);
+  }, [alive, reduced, mood]);
 
   const style = {
     ...box.style,

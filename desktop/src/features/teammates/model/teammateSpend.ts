@@ -101,9 +101,11 @@ export async function loadTeammateUsageSummaries(
   teammateId?: string,
 ): Promise<TeammateUsageSummary[]> {
   try {
-    return await invoke<TeammateUsageSummary[]>("teammates_usage_summary", {
+    const rows = await invoke<TeammateUsageSummary[]>("teammates_usage_summary", {
       teammateId: teammateId ?? null,
     });
+    return Array.isArray(rows) ? rows.filter(row => row && typeof row.teammateId === "string" &&
+      [row.spentTodayUsd, row.runsTotal, row.runsSucceeded, row.avgDurationMs].every(Number.isFinite)) : [];
   } catch {
     return [];
   }
@@ -131,15 +133,19 @@ export async function recordTeammateUsage(input: {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheReadTokens?: number;
+  readonly costUsd?: number;
   readonly durationMs?: number;
   readonly outcome?: string;
 }): Promise<void> {
-  const costUsd = estimateTurnCostUsd({
-    model: input.model,
-    inputTokens: input.inputTokens,
-    outputTokens: input.outputTokens,
-    ...(input.cacheReadTokens !== undefined ? { cacheReadTokens: input.cacheReadTokens } : {}),
-  });
+  const costUsd =
+    typeof input.costUsd === "number" && Number.isFinite(input.costUsd) && input.costUsd >= 0
+      ? Number(input.costUsd.toFixed(6))
+      : estimateTurnCostUsd({
+          model: input.model,
+          inputTokens: input.inputTokens,
+          outputTokens: input.outputTokens,
+          ...(input.cacheReadTokens !== undefined ? { cacheReadTokens: input.cacheReadTokens } : {}),
+        });
   await invoke("teammates_record_usage", {
     input: {
       entryId: input.entryId ?? null,

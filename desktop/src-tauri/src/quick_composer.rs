@@ -103,6 +103,11 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+pub(crate) fn active_shortcut(app: &AppHandle) -> Option<Shortcut> {
+    app.try_state::<QuickComposerState>()
+        .and_then(|state| state.shortcut.lock().ok().and_then(|slot| *slot))
+}
+
 // EXTERNAL(wry): wry activates the application when creating a webview, so native focus must be
 // rechecked at execution time to avoid stealing focus.
 #[tauri::command]

@@ -139,20 +139,21 @@ pub(crate) fn resolve_teammate_id_for_session(
     .ok()
 }
 
-pub(crate) fn denied_servers_for_session(app: &AppHandle, session_id: &str) -> Vec<String> {
+pub(crate) fn resolve_denied_servers_for_session(
+    app: &AppHandle,
+    session_id: &str,
+) -> Result<Option<(String, Vec<String>)>, String> {
     let Some(store) = app.try_state::<SessionStore>() else {
-        return Vec::new();
+        return Ok(None);
     };
-    let Ok(conn) = store.lock_conn() else {
-        return Vec::new();
-    };
+    let conn = store.lock_conn()?;
     let Some(teammate_id) = resolve_teammate_id_for_session(&conn, session_id) else {
-        return Vec::new();
+        return Ok(None);
     };
-    let Ok(entries) = list_mcp_acl_db(&conn) else {
-        return Vec::new();
-    };
-    filter_disallowed_mcp_servers(&entries, &teammate_id)
+    let entries = list_mcp_acl_db(&conn)
+        .map_err(|e| format!("Could not load MCP ACL rules for teammate '{teammate_id}': {e}"))?;
+    let denied = filter_disallowed_mcp_servers(&entries, &teammate_id);
+    Ok(Some((teammate_id, denied)))
 }
 
 #[cfg(test)]

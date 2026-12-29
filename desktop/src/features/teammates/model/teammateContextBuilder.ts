@@ -1,3 +1,4 @@
+import {prepareMemory,readProjectMemory,projectKey} from "./crewMemory";
 import { invoke } from "@tauri-apps/api/core";
 import { loadRecents } from "../../projects/model/recents";
 import type { Session } from "../../sessions/model/session";
@@ -222,7 +223,7 @@ export async function buildTeammateContextSectionForTurn(input: {
     role: p.role,
     scopeLabel: describeTeammateScope(p.scope, namesForScope(p.scope)),
     busy: p.status === "working" || busySessionIds.has(p.sessionId),
-    memoryIndex: p.memory,
+    memoryIndex: prepareMemory(p.id,p.memory??""),
     ...(scopeOwns(p.scope) ? { owns: scopeOwns(p.scope)! } : {}),
     sessionId: p.sessionId,
   }));
@@ -278,7 +279,9 @@ export async function buildTeammateContextSectionForTurn(input: {
     );
   }
 
-  const sharedCrewMemory = (await readSharedCrewMemory().catch(() => "")).trim().slice(0, 4_000);
+  const sharedCrewMemory = prepareMemory("shared", await readSharedCrewMemory().catch(()=>"")).slice(0,4000);
+  const projectMemory = prepareMemory(projectKey(workCwd),readProjectMemory(workCwd)).slice(0,2000);
+  const ownMemory = prepareMemory(profile.id, profile.memory??"").slice(0,2000);
   const caps = await loadTeammateCapabilities(profile.id).catch(
     () => DEFAULT_TEAMMATE_CAPABILITIES,
   );
@@ -293,10 +296,20 @@ export async function buildTeammateContextSectionForTurn(input: {
     );
   }
 
+  const dashboardContract = [
+    "Agent Dashboards (Mission Control -> Dashboards):",
+    "- Emit a fenced ```crew-dashboard block to publish or update a pinned sandboxed dashboard.",
+    "- Place `<!-- title: Dashboard Name -->` on the first line inside the block so repeated runs replace the same dashboard in place (keyed by owner + normalized title).",
+    "- Sandbox contract: self-contained inline HTML/CSS/JS only, no external assets (strict CSP blocks remote scripts, stylesheets, images, and network fetches).",
+    "- Theme CSS variables provided: `--foreground`, `--card`, `--accent`, `--border`, `--chart-1`, `--chart-2`, `--chart-3`, `--chart-4`.",
+    "- Call `window.crewReply(text)` from interactive buttons to send a follow-up prompt back to the chat.",
+  ].join("\n");
+
   const combinedGlobalMemory = [
-    profile.kind !== "main" && main?.memory ? main.memory.trim() : "",
+    profile.kind !== "main" && main?.memory ? prepareMemory(main.id,main.memory) : "",
     sharedCrewMemory ? `Shared Crew Brain:\n${sharedCrewMemory}` : "",
     guardLines.length > 0 ? `Active Capability Guardrails:\n${guardLines.join("\n")}` : "",
+    dashboardContract,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -307,7 +320,9 @@ export async function buildTeammateContextSectionForTurn(input: {
       kind: profile.kind,
       name: profile.name,
       role: profile.role,
-      instructions: profile.instructions,
+      instructions: [profile.instructions, ownMemory && "Current teammate notes:\n"+ownMemory,
+        projectMemory && "Current project notes:\n"+projectMemory,
+        profile.kind==="main" && sharedCrewMemory && "Shared Crew Brain:\n"+sharedCrewMemory].filter(Boolean).join("\n\n"),
       scope: profile.scope,
       scopeProjectNames: scopeNames,
       workspace: {

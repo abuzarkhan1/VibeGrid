@@ -162,6 +162,13 @@ export type TeammateTaskProgress = {
   [key: string]: unknown;
 };
 
+export type QueueReasonCode =
+  | "browser-lock"
+  | "worktree-lock"
+  | "concurrency-cap"
+  | "rate-limit"
+  | "teammate-busy";
+
 export type TeammateTask = {
   taskId: string;
   teammateId: string;
@@ -175,6 +182,8 @@ export type TeammateTask = {
   worktreeCwd?: string;
   state: TeammateTaskState;
   queueReason?: string;
+  queueReasonCode?: QueueReasonCode;
+  holderTeammateId?: string;
   progress?: TeammateTaskProgress;
   resultSummary?: string;
   stoppedByUser: boolean;

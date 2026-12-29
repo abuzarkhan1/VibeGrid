@@ -5,6 +5,14 @@
   const stage = document.querySelector("main");
   const back = document.querySelector("#back");
   const trail = [];
+  const enabled = (l) => {
+    if (!l.when) return true;
+    const [key, val] = l.when.split("=");
+    const match = [...trail]
+      .reverse()
+      .find((step) => step.assign?.split("=")[0] === key);
+    return match?.assign.split("=")[1] === val;
+  };
   const views = new Map();
   const motions = matchMedia("(prefers-reduced-motion: reduce)");
   let active, timer;
@@ -40,8 +48,11 @@
         const options = routes.filter(
           (l) =>
             l.layer === el.getAttribute("data-vc-layer") &&
-            l.trigger === trigger,
+            l.trigger === trigger &&
+            enabled(l),
         );
+        if (!options.length) continue;
+        options.sort((a, b) => Number(!!b.when) - Number(!!a.when));
         const condition = root.querySelector(":invalid") ? "Invalid" : "Valid";
         const route =
           options.find((l) => l.condition === condition) ||
@@ -66,6 +77,17 @@
       )
         fire(e, "Click");
     });
+    root.addEventListener(
+      "scroll",
+      (e) => {
+        if (
+          e.target.scrollTop + e.target.clientHeight >=
+          e.target.scrollHeight - 2
+        )
+          fire(e, "Scroll end");
+      },
+      true,
+    );
     let point;
     root.addEventListener("pointerdown", (e) => {
       point = e;
@@ -74,8 +96,17 @@
       if (
         point &&
         Math.hypot(e.clientX - point.clientX, e.clientY - point.clientY) > 12
-      )
-        fire(e, "Drag");
+      ) {
+        const dx = e.clientX - point.clientX;
+        const trigger = dx < 0 ? "Swipe left" : "Swipe right";
+        if (
+          Math.abs(dx) > 40 &&
+          Math.abs(dx) > Math.abs(e.clientY - point.clientY) &&
+          routes.some((l) => l.trigger === trigger && enabled(l))
+        )
+          fire(e, trigger);
+        else fire(e, "Drag");
+      }
       point = null;
     });
     views.set(screen.id, host);
@@ -111,6 +142,16 @@
   function show() {
     clearTimeout(timer);
     const link = trail.at(-1);
+    const previous = new Map();
+    if (link?.motion === "Smart" && !motions.matches && active) {
+      for (const n of view(active).shadowRoot.querySelectorAll(
+        "[data-vc-layer]",
+      ))
+        previous.set(
+          n.dataset.name || n.dataset.vcLayer,
+          n.getBoundingClientRect(),
+        );
+    }
     active = sizeFor(link?.to || start);
     document.title = active.title;
     back.disabled = !link;
@@ -123,7 +164,36 @@
       stage.replaceChildren(base, host);
     } else stage.replaceChildren(host);
     layout();
-    if (link && link.motion !== "Instant" && !motions.matches)
+    if (previous.size) {
+      let i = 0;
+      const scale = host.getBoundingClientRect().width / active.width || 1;
+      for (const node of host.shadowRoot.querySelectorAll("[data-vc-layer]")) {
+        const old = previous.get(node.dataset.name || node.dataset.vcLayer);
+        if (!old) continue;
+        const r = node.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        node.animate(
+          [
+            {
+              translate:
+                (old.left - r.left) / scale +
+                "px " +
+                (old.top - r.top) / scale +
+                "px",
+              scale: old.width / r.width + " " + old.height / r.height,
+              transformOrigin: "0 0",
+            },
+            { translate: "0 0", scale: "1", transformOrigin: "0 0" },
+          ],
+          {
+            duration: link.duration ?? 210,
+            easing: link.easing ?? "ease-out",
+            delay: Math.min(i++, 10) * (link.stagger || 0),
+            fill: "backwards",
+          },
+        );
+      }
+    } else if (link && link.motion !== "Instant" && !motions.matches)
       host.animate(
         [
           {
@@ -139,10 +209,34 @@
         ],
         { duration: link.duration ?? 210, easing: link.easing ?? "ease-out" },
       );
+    for (const node of host.shadowRoot.querySelectorAll("[data-vc-layer]")) {
+      for (const a of node.getAnimations())
+        if (a.id === "canvas-track") a.cancel();
+      if (motions.matches) continue;
+      const t = link?.tracks?.find((t) => t.layer === node.dataset.vcLayer);
+      if (t)
+        node.animate(
+          t.keys.map((k) => ({
+            offset: k.offset,
+            opacity: k.opacity,
+            translate: k.x + "px " + k.y + "px",
+            scale: String(k.scale),
+            rotate: k.rotate + "deg",
+          })),
+          {
+            id: "canvas-track",
+            duration: t.duration,
+            delay: t.start,
+            easing: t.easing,
+            fill: "both",
+          },
+        );
+    }
     const next = links.find(
       (l) =>
         (l.from === active.id || l.from === active.source) &&
-        l.trigger === "After delay",
+        l.trigger === "After delay" &&
+        enabled(l),
     );
     if (next)
       timer = setTimeout(() => go(next), Math.max(250, next.delay ?? 1200));

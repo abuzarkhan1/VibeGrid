@@ -3,6 +3,9 @@ import "../styles/teammates.css";
 const LAYOUT_KEY = "vibegrid:crew-last-layout";
 
 export type SavedCrewLayout = {
+  readonly infoOpen?: boolean;
+  readonly sideThreadId?: string;
+  readonly splitTargetId?: string;
   readonly railWidth: number;
   readonly activeId?: string;
 };
@@ -10,8 +13,7 @@ export type SavedCrewLayout = {
 export function saveCrewLayoutSnapshot(layout: SavedCrewLayout): void {
   try {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
-  } catch {
-  }
+  } catch {}
 }
 
 export function loadCrewLayoutSnapshot(): SavedCrewLayout {
@@ -20,7 +22,14 @@ export function loadCrewLayoutSnapshot(): SavedCrewLayout {
     if (!raw) return { railWidth: 260 };
     const parsed = JSON.parse(raw) as Partial<SavedCrewLayout>;
     return {
+      ...(typeof parsed.sideThreadId === "string"
+        ? { sideThreadId: parsed.sideThreadId }
+        : {}),
+      ...(typeof parsed.splitTargetId === "string"
+        ? { splitTargetId: parsed.splitTargetId }
+        : {}),
       railWidth: typeof parsed.railWidth === "number" ? parsed.railWidth : 260,
+      ...(parsed.infoOpen === true ? { infoOpen: true } : {}),
       ...(parsed.activeId ? { activeId: parsed.activeId } : {}),
     };
   } catch {
@@ -39,7 +48,9 @@ export function CrewStartupShell() {
     >
       <div
         className="flex shrink-0 flex-col gap-2.5 rounded-2xl border border-[var(--tm-border)] bg-content/[0.03] p-3"
-        style={{ width: `${Math.min(340, Math.max(200, snapshot.railWidth))}px` }}
+        style={{
+          width: `${Math.min(340, Math.max(200, snapshot.railWidth))}px`,
+        }}
       >
         <div className="h-5 w-24 animate-pulse rounded-md bg-content/10" />
         <div className="grid grid-cols-3 gap-2">

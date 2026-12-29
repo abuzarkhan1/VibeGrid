@@ -1,6 +1,11 @@
-import { useSyncExternalStore } from "react";
+import { wallpapers } from "../../features/settings/model/wallpapers";
+import { sampleGlassImage } from "../../features/settings/model/glassPalette";
+import { useEffect, useSyncExternalStore } from "react";
 import {
   isGlassTheme,
+  chatBackgroundSrc,
+  loadChatBackgroundPath,
+  subscribeChatBackgroundPath,
   SCHEME_CHANGE_EVENT,
   THEME_PREFERENCE_CHANGE_EVENT,
 } from "../../features/settings/model/appearance";
@@ -27,6 +32,30 @@ export function LiquidGlassWallpaper() {
     getGlassSnapshot,
     () => false,
   );
+  const path = useSyncExternalStore(subscribeChatBackgroundPath, loadChatBackgroundPath, () => null);
+  const src = active ? chatBackgroundSrc(path) ?? wallpapers[0].src : null;
+  useEffect(() => {
+    if (!src) return;
+    const root = document.documentElement;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      try {
+        const palette = sampleGlassImage(image);
+        if (!palette) return;
+        root.dataset.glassTone = palette.bright ? "light" : "dark";
+        root.style.setProperty("--glass-hue", String(palette.hue));
+      } catch {
+        // EXTERNAL(WebView): Local image permissions can prevent canvas sampling. Keep neutral glass.
+      }
+    };
+    image.src = src;
+    return () => {
+      image.onload = null;
+      delete root.dataset.glassTone;
+      root.style.removeProperty("--glass-hue");
+    };
+  }, [src]);
   if (!active) return null;
 
   return (

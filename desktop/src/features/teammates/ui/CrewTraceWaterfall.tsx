@@ -1,7 +1,9 @@
+import {ScrollEdges} from "./CrewMotionKit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
 import { Play, Square } from "../../../shared/ui/icons";
+import { useCrewText } from "../model/crewI18n";
 import {
   computeTraceRollup,
   loadTraceSpans,
@@ -30,6 +32,7 @@ export function CrewTraceWaterfall({
   readonly rootId?: string | undefined;
   readonly onClose: () => void;
 }) {
+  const { t } = useCrewText();
   const [persistedSpans, setPersistedSpans] = useState<TraceSpan[]>([]);
   useEffect(() => {
     if (!rootId) return;
@@ -91,11 +94,35 @@ export function CrewTraceWaterfall({
   const selected = effectiveSpans.find((s) => s.spanId === selectedSpanId) ?? null;
   const totalSpan = Math.max(1, rollup.totalDurationMs);
 
+  const rollupCostText =
+    rollup.totalCostUsd > 0
+      ? rollup.hasEstimated
+        ? t("crew.trace.estimatedValue", { value: `$${rollup.totalCostUsd.toFixed(4)}` })
+        : `$${rollup.totalCostUsd.toFixed(4)}`
+      : null;
+  const description = rollupCostText
+    ? t("crew.trace.summaryWithCost", {
+        count: effectiveSpans.length,
+        seconds: (rollup.totalDurationMs / 1000).toFixed(2),
+        cost: rollupCostText,
+      })
+    : t("crew.trace.summary", {
+        count: effectiveSpans.length,
+        seconds: (rollup.totalDurationMs / 1000).toFixed(2),
+      });
+
+  const selectedTokensText =
+    selected && (selected.inputTokens > 0 || selected.outputTokens > 0)
+      ? `${selected.inputTokens.toLocaleString()} / ${selected.outputTokens.toLocaleString()}`
+      : null;
+  const selectedCostText =
+    selected && selected.costUsd > 0 ? `$${selected.costUsd.toFixed(4)}` : null;
+
   return (
     <Modal
       onClose={onClose}
-      title={`Execution Trace · ${title}`}
-      description={`${effectiveSpans.length} spans · ${(rollup.totalDurationMs / 1000).toFixed(2)}s${rollup.totalCostUsd > 0 ? ` · \$${rollup.totalCostUsd.toFixed(4)}` : ""}`}
+      title={t("crew.trace.title", { title })}
+      description={description}
       size="lg"
       className="tm tm-dialog"
       fitViewport
@@ -104,9 +131,9 @@ export function CrewTraceWaterfall({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <input
             ref={searchRef}
-            aria-label="Filter trace spans"
+            aria-label={t("crew.trace.filterAria")}
             className="tm-input w-56"
-            placeholder="Filter spans… (⌘F)"
+            placeholder={t("crew.trace.filterPlaceholder")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -124,7 +151,7 @@ export function CrewTraceWaterfall({
               }}
             >
               {playing ? <Square className="size-3" /> : <Play className="size-3" />}
-              {playing ? "Pause" : "Replay"}
+              {playing ? t("crew.trace.pause") : t("crew.trace.replay")}
             </button>
             {SPEEDS.map((s) => (
               <button
@@ -141,7 +168,7 @@ export function CrewTraceWaterfall({
 
         <input
           type="range"
-          aria-label="Trace replay scrubber"
+          aria-label={t("crew.trace.scrubberAria")}
           min={rollup.startMs}
           max={Math.max(rollup.startMs + 1, rollup.endMs)}
           value={replayAt}
@@ -152,17 +179,19 @@ export function CrewTraceWaterfall({
           className="w-full accent-[var(--tm-accent-text)]"
         />
 
-        <div className="max-h-[300px] overflow-y-auto rounded-xl border border-[var(--tm-border)] bg-content/[0.02] p-2">
+        <ScrollEdges className="max-h-[300px] overflow-y-auto rounded-xl border border-[var(--tm-border)] bg-content/[0.02] p-2">
           {filtered.length === 0 ? (
             <div className="py-6 text-center text-[12px] text-content-muted">
-              No spans match the current filter or replay timestamp.
+              {t("crew.trace.empty")}
             </div>
           ) : (
             <div className="flex flex-col gap-1">
               {filtered.map((sp) => {
                 const startPct = ((sp.startedAt - rollup.startMs) / totalSpan) * 100;
-                const durMs = Math.max(20, (sp.endedAt ?? sp.startedAt) - sp.startedAt);
-                const widthPct = Math.max(2, (durMs / totalSpan) * 100);
+                const rawDurMs =
+                  sp.endedAt != null ? Math.max(0, sp.endedAt - sp.startedAt) : null;
+                const widthPct =
+                  rawDurMs != null ? Math.max(2, (rawDurMs / totalSpan) * 100) : 2;
                 const isChild = Boolean(sp.parentSpanId);
                 return (
                   <button
@@ -170,15 +199,27 @@ export function CrewTraceWaterfall({
                     type="button"
                     data-trace-span={sp.spanId}
                     onClick={() => setSelectedSpanId(sp.spanId)}
-                    className={`grid grid-cols-[200px_1fr_72px] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
+                    className={`grid grid-cols-[200px_1fr_92px] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
                       selectedSpanId === sp.spanId
                         ? "bg-content/10 text-content"
                         : "hover:bg-content/5 text-content-muted"
                     }`}
                   >
-                    <span className={`truncate ${isChild ? "pl-3" : "font-semibold text-content"}`}>
-                      {isChild ? "└ " : ""}
-                      {sp.label}
+                    <span
+                      className={`inline-flex min-w-0 items-center gap-1.5 ${isChild ? "pl-3" : "font-semibold text-content"}`}
+                    >
+                      <span className="truncate">
+                        {isChild ? "└ " : ""}
+                        {sp.label}
+                      </span>
+                      {sp.estimated ? (
+                        <span
+                          data-trace-estimated
+                          className="shrink-0 rounded border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-1 py-0.5 text-[9.5px] font-medium text-[#f59e0b]"
+                        >
+                          {t("crew.trace.estimatedBadge")}
+                        </span>
+                      ) : null}
                     </span>
                     <div className="relative h-3.5 rounded bg-content/5">
                       <div
@@ -191,41 +232,58 @@ export function CrewTraceWaterfall({
                       />
                     </div>
                     <span className="text-right tabular-nums text-[11px]">
-                      {durMs >= 1000 ? `${(durMs / 1000).toFixed(1)}s` : `${durMs}ms`}
+                      {rawDurMs == null
+                        ? t("crew.trace.inProgress")
+                        : rawDurMs >= 1000
+                          ? `${(rawDurMs / 1000).toFixed(1)}s`
+                          : `${rawDurMs}ms`}
                     </span>
                   </button>
                 );
               })}
             </div>
           )}
-        </div>
+        </ScrollEdges>
 
         {selected ? (
-          <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--tm-border)] bg-content/[0.03] px-3 py-2.5 text-[11.5px] sm:grid-cols-4">
-            <div>
-              <div className="text-content-muted">Kind</div>
-              <div className="font-semibold capitalize text-content">{selected.kind}</div>
-            </div>
-            <div>
-              <div className="text-content-muted">Tokens (in / out)</div>
-              <div className="font-semibold tabular-nums text-content">
-                {selected.inputTokens > 0 || selected.outputTokens > 0
-                  ? `${selected.inputTokens.toLocaleString()} / ${selected.outputTokens.toLocaleString()}`
-                  : "—"}
+          <div className="flex flex-col gap-2 rounded-xl border border-[var(--tm-border)] bg-content/[0.03] px-3 py-2.5 text-[11.5px]">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div>
+                <div className="text-content-muted">{t("crew.trace.kind")}</div>
+                <div className="font-semibold capitalize text-content">{selected.kind}</div>
+              </div>
+              <div>
+                <div className="text-content-muted">{t("crew.trace.tokens")}</div>
+                <div className="font-semibold tabular-nums text-content">
+                  {selectedTokensText
+                    ? selected.estimated
+                      ? t("crew.trace.estimatedValue", { value: selectedTokensText })
+                      : selectedTokensText
+                    : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-content-muted">{t("crew.trace.cached")}</div>
+                <div className="font-semibold tabular-nums text-content">
+                  {selected.cachedTokens > 0 ? selected.cachedTokens.toLocaleString() : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-content-muted">{t("crew.trace.recordedCost")}</div>
+                <div className="font-semibold tabular-nums text-content">
+                  {selectedCostText
+                    ? selected.estimated
+                      ? t("crew.trace.estimatedValue", { value: selectedCostText })
+                      : selectedCostText
+                    : "—"}
+                </div>
               </div>
             </div>
-            <div>
-              <div className="text-content-muted">Cached</div>
-              <div className="font-semibold tabular-nums text-content">
-                {selected.cachedTokens > 0 ? selected.cachedTokens.toLocaleString() : "—"}
+            {selected.estimated ? (
+              <div className="text-[11px] text-[#f59e0b]" data-trace-estimated-notice>
+                {t("crew.trace.estimatedNotice")}
               </div>
-            </div>
-            <div>
-              <div className="text-content-muted">Recorded cost</div>
-              <div className="font-semibold tabular-nums text-content">
-                {selected.costUsd > 0 ? `$${selected.costUsd.toFixed(4)}` : "—"}
-              </div>
-            </div>
+            ) : null}
           </div>
         ) : null}
       </div>

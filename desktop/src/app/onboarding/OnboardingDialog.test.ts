@@ -57,7 +57,8 @@ describe("OnboardingDialog", () => {
     render();
     expect(step()).toBe("welcome");
     expect(document.body.textContent).toContain("Welcome to VibeGrid");
-    expect(button("Back").disabled).toBe(true);
+    expect(document.querySelector('img[src="/stitch.webp"]')).not.toBeNull();
+    expect(document.body.textContent).not.toContain("Back");
 
     act(() => button("Get started").click());
     expect(step()).toBe("providers");

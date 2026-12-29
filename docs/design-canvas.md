@@ -3,7 +3,7 @@
 Design Canvas is VibeGrid Desktop's in-app design surface. Coding agents create
 and revise static designs as structured, editable layer trees, and you refine
 them beside the chat in a real editor. Designs are stored locally in the
-existing SQLite session store; no design content is fetched from the network.
+existing SQLite session store. The optional local preview loads your development app, which can make its own network requests.
 
 Implementation plan and phase history: [`docs/plans/design-canvas.md`](plans/design-canvas.md).
 
@@ -159,6 +159,44 @@ Open **Canvas tools** on the page you want to edit.
    uses **Leave feedback** to save a JSON file and returns it to you. Use
    **Load feedback** and confirm each comment before adding it to the canvas.
 
+### Redesign a local app
+
+Start your dev server and send `@canvas http://localhost:3000/dashboard` followed by the redesign request. Canvas opens a temporary preview, captures visible layout and text in editable layers, and passes the frame reference to the agent. Use **Project → Open local app** when the page needs time to load or you want to navigate first. Only loopback HTTP and HTTPS origins are supported.
+
+- The importer samples the visible DOM at a single size. Images use their alt text. Embedded documents, private elements and input values are skipped. Canvas drawings, video and dynamic behavior need reconstruction. Use demo data. A macOS screenshot can still contain any visible information, including private content.
+- **Project → Choose source file** reads JSX, TSX, HTML, Vue or Svelte markup. Select just the markup, then preview the editable layers. Enable automatic refresh to stage changes to recognized regions while the panel is open. Review the preview before replacing a screen. For interactive components, select a complete static inline style attribute in the source and use **Review styles only** to preserve handlers and children. Use **Review source change** to inspect the exact region and its replacement. Only approve static markup you can safely replace. Bindings, handlers and component calls inside it will be removed. Undo is available in the same panel and checks the file contents first.
+- **Compare pixels** shows a scaled comparison when a macOS capture is available. Compare matching viewport sizes. Differences can include fonts and rasterization. **Propose visual fixes** asks the connected agent to inspect both views and propose changes.
+- Use the Select tool and choose a layer to edit it with the floating composer. The region tool selects layers by their centers. **Library** can copy a subtree from another screen and remember a snapshot of the design system for future requests in this work. Refresh it after style changes.
+- Use **Review → Check breakpoints** for a responsive audit. In **Prototype**, connect screens across pages, match layers by name or ID with Smart motion, or set a value such as `cart=full` on arrival and use it as a condition on a later link.
+- **History → Recover as copy** adds the last locally cached AI draft as a separate frame. This may be an incomplete or unapproved proposal. Discard it to clear the cache. Pause holds incoming writes temporarily. Cancel stops the active turn.
+
+### Live previews, linked designs and source updates
+
+- **Live drawing** uses partial tool arguments when the provider exposes them. Canvas turns can also stream marked assistant text into a temporary preview. The draft shows the current element or edit count. Only a Canvas tool call can commit the change. A provider that buffers all output can only show the preview once it releases the data.
+- **Library → Insert linked** places a component from another screen on the same page. Edits propagate through nested sources when auto-sync is enabled. Select an instance layer and choose **Keep local properties** to preserve its text or attributes. Structural changes come from the source. Detach before changing the structure locally.
+- **Prototype → Timeline** animates layers on the destination screen. Add a track, move the playhead between two keyframes, then add a keyframe. Set translation, rotation, scale, opacity, delay and easing. Playback and the exported interactive app respect reduced motion.
+- **Project → Review source change** offers optional two-way sync for a single approved static region. After approval, the editor checks for layer and file changes every 1.2 seconds while this Canvas page remains open, including when the tools modal is closed. Undoing an edit on Canvas can write the previous version back to the file. Choose **Disconnect** to stop. Both-side edits, changed boundaries or unsupported imports stop sync for manual review. Avoid dynamic components.
+- To synchronize an interactive component, select its complete literal `style` attribute in **Source markup**, then choose **Review styles only**. Enable **Auto-write future edits** to link just that style to the selected layer. Handlers, children, bindings and surrounding source remain intact. Dynamic values inside the selected attribute require manual review.
+- **Project → Auto-match styles** rasterizes the selected static markup and the target frame, matches elements by structure, and tries up to four style passes. Only a lower pixel difference qualifies for review. Check the proposed replacement before approving. A perfect static match does not account for application state, external styles or runtime data.
+
+- To verify a proposed replacement on a local app, start a hot-reloading development server, set **Local app URL**, review the patch, then choose **Check in running app**. Navigate to a stable screen and choose **Approve and verify live**. The editor compares scaled screenshots against the selected design. It requires two stable baseline measurements before writing, then two consecutive improved scores within ten samples. Otherwise it attempts to restore the original file. A concurrent disk change blocks restoration. This requires macOS screenshot support. Use a disposable development session because a temporary write can trigger build or reload hooks. Verify behavior and responsive layouts separately.
+
+### Reproducing the Canvas checks
+
+Run these commands from `desktop/`. The benchmark uses 300 screens in both simple and dense configurations, with 64 additional nodes per dense screen. It measures camera updates over 180 animation frames under scripted wheel events. Run it in isolation. GPU presentation time and frame rates on other devices can vary.
+
+The model test uses Apple Foundation Models on a supported Mac with an available on-device model and Swift, or an OpenAI-compatible streaming chat endpoint. The fixture adapts real synthetic card output to preview messages, routes them through the turn event router, checks the visible draft during generation, then commits via the Rust MCP bridge. A second model request chooses a color from a palette. The test checks that edit through both layer readback and browser rendering. The fixture supplies tool orchestration and file dialogs. Provider login and autonomous tool selection are outside this check.
+
+```sh
+VIBEGRID_CANVAS_BENCH=1 node_modules/.bin/playwright test canvas-benchmark --workers=1
+VIBEGRID_INCLUDE_CANVAS=1 cargo build -p vibegrid-app --example canvas_bridge_fixture
+VIBEGRID_CANVAS_E2E=1 VIBEGRID_CANVAS_MODEL=apple npm run test:e2e -- canvas-agent
+# With a local llama-server serving the qwen-coder alias on port 18967
+VIBEGRID_CANVAS_E2E=1 VIBEGRID_CANVAS_MODEL=qwen-coder npm run test:e2e -- canvas-agent
+```
+
+Set `VIBEGRID_CANVAS_CHAT_URL` to the full chat completions endpoint for another provider. Supply `VIBEGRID_CANVAS_TEST_KEY` through the test environment only when the endpoint requires it. The test sends synthetic prompts only.
+
 ### Design tokens
 
 The inspector's **Design tokens** section edits work-level color, font and
@@ -281,7 +319,7 @@ desktop/canvas-render-worker.html  worker entry
 
 ### Data model and limits
 
-A `CanvasWork` holds up to 32 pages; each page holds up to 48 frames with
+A `CanvasWork` holds up to 32 pages; each page holds up to 320 frames with
 comment threads, export settings, an optional background color and icon. A
 `DesignFrame` holds a `DesignLayerTree` (element and text nodes, ≤3000 layers,
 depth ≤64). Work documents are capped at 8 MiB; assets ≤192 per work, each

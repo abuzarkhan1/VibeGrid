@@ -69,3 +69,20 @@ describe("warRoom", () => {
     expect(prompt).toContain("Ship checkout modal");
   });
 });
+
+describe("War Room routing safeguards", () => {
+  const lead = mate("lead", "Lead", "main");
+  const qa = mate("qa", "QA", "specialist", "paused");
+  it("does not route a paused or missing explicit recipient to Lead", () => {
+    for (const text of ["@QA please check", "@Missing please check", "@QA, @Missing"]) {
+      expect(routeWarRoomTargets(text, [lead, qa])).toEqual([]);
+    }
+  });
+  it("prefers the longest recipient name, ignoring quotes, email and file paths", () => {
+    const ops = mate("ops", "Dev Ops");
+    const dev = mate("dev", "Dev");
+    const profiles = [lead, dev, ops];
+    expect(routeWarRoomTargets("@Dev Ops please check", profiles)).toEqual([ops]);
+    expect(routeWarRoomTargets("> @Dev check\nme@Dev.org @src/main.ts", profiles)).toEqual([lead]);
+  });
+});

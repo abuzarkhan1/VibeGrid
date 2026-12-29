@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { MOD } from "../../platform/tauri/platform";
 import type { SettingsSectionId } from "../../features/settings/model/settings";
-import { applyThemePreference, loadThemePreference, saveThemePreference, THEME_PREFERENCE_CHANGE_EVENT, type ThemePreference } from "../../features/settings/model/appearance";
+import { selectTheme } from "../../features/settings/model/selectTheme";
+import { loadThemePreference, THEME_PREFERENCE_CHANGE_EVENT, type ThemePreference } from "../../features/settings/model/appearance";
 import { Bot, Check, ChevronRight, Internet, Keyboard, Palette, Settings, type IconComponent } from "../../shared/ui/icons";
 import { LAYER } from "../../shared/lib/layers";
 import { Popover } from "../../shared/ui/Popover";
@@ -52,8 +53,7 @@ export function SettingsQuickMenu({ compact = false, onOpenSettings, onSelectSec
     onOpenSettings?.();
   };
   const chooseTheme = (value: ThemePreference) => {
-    saveThemePreference(value);
-    applyThemePreference(value);
+    selectTheme(value);
     setTheme(value);
     closeAll();
     trigger.current?.focus();

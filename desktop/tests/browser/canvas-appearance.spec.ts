@@ -25,7 +25,7 @@ test("canvas follows the workspace wallpaper and accent without recoloring layer
     });
   for (const [theme, wall] of [
     ["glass", "lilac"],
-    ["light", "tide"],
+    ["light", ""],
     ["dark", "summit"],
   ]) {
     await page.evaluate(
@@ -34,18 +34,45 @@ test("canvas follows the workspace wallpaper and accent without recoloring layer
         const a = await import(path);
         a.applyThemePreference(theme);
         a.applyAccentColor("#8952ce");
-        a.applyChatBackground("builtin:" + wall);
+        a.applyChatBackground(wall ? "builtin:" + wall : null);
         document.documentElement.style.setProperty("--rail-opacity", "72%");
       },
       [theme, wall],
     );
-    await expect.poll(material).toMatchObject({
-      image: expect.stringContaining(wall + ".png"),
-      filter: expect.stringContaining("blur("),
-      opacity: theme === "glass" ? "0.28" : "0.24",
-      attachment: "fixed",
-    });
-    await expect(editor).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const shared = page.locator(".liquid-glass-wallpaper-img");
+    if (theme === "glass") {
+      await expect(shared).toHaveCount(1);
+      await expect(shared).toHaveCSS("background-image", /lilac[.]png/);
+      await expect.poll(material).toMatchObject({ image: "none" });
+      await expect
+        .poll(() =>
+          pane.evaluate(
+            (el) => getComputedStyle(el, "::before").backdropFilter,
+          ),
+        )
+        .toContain("blur(");
+    } else {
+      await expect(shared).toHaveCount(0);
+      if (theme === "dark") {
+        await expect
+          .poll(material)
+          .toMatchObject({
+            image: expect.stringContaining(wall + ".png"),
+            filter: expect.stringContaining("blur("),
+            opacity: "0.24",
+            attachment: "fixed",
+          });
+      } else {
+        await expect.poll(material).toMatchObject({ image: "none" });
+      }
+    }
+    if (wall)
+      await expect(editor).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    else
+      await expect(editor).not.toHaveCSS(
+        "background-color",
+        "rgba(0, 0, 0, 0)",
+      );
     await expect(editor).toHaveCSS("--canvas-accent", "#8952ce");
     await expect(card).toHaveCSS("background-color", color);
   }
@@ -71,7 +98,9 @@ test("library and opened canvas share one wallpaper layer", async ({
   });
   const wallpaper = (el: Element) =>
     getComputedStyle(el, "::before").backgroundImage;
-  await expect.poll(() => library.evaluate(wallpaper)).toContain("lilac.png");
+  const shared = page.locator(".liquid-glass-wallpaper-img");
+  await expect(shared).toHaveCSS("background-image", /lilac[.]png/);
+  expect(await library.evaluate(wallpaper)).toBe("none");
   await page
     .locator(
       '[data-canvas-work-card="work-active"] button[aria-label^="Open "]',
@@ -80,7 +109,9 @@ test("library and opened canvas share one wallpaper layer", async ({
   const pane = library.locator("[data-canvas-pane]");
   await expect(pane).toBeVisible();
   expect(await pane.evaluate(wallpaper)).toBe("none");
-  expect(await library.evaluate(wallpaper)).toContain("lilac.png");
+  expect(await library.evaluate(wallpaper)).toBe("none");
+  await expect(shared).toHaveCount(1);
+  await expect(shared).toHaveCSS("background-image", /lilac[.]png/);
   await expect(page.locator("[data-canvas-editor]")).toHaveCSS(
     "background-color",
     "rgba(0, 0, 0, 0)",

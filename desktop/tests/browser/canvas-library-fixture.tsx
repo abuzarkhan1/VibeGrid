@@ -1,3 +1,4 @@
+import { LiquidGlassWallpaper } from "../../src/app/shell/LiquidGlassWallpaper";
 import { createRoot } from "react-dom/client";
 import "../../src/styles/index.css";
 import { CanvasView } from "../../src/features/canvas/ui/CanvasLibraryView";
@@ -81,7 +82,10 @@ const state: LibraryState = {
 };
 
 function summarize(work: CanvasWork): CanvasWorkSummary {
-  const frameCount = work.pages.reduce((total, page) => total + page.frames.length, 0);
+  const frameCount = work.pages.reduce(
+    (total, page) => total + page.frames.length,
+    0,
+  );
   return {
     id: work.id,
     title: work.title,
@@ -118,13 +122,19 @@ const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
       const works = state.works
         .filter((work) => (work.archivedAt != null) === archived)
         .filter((work) => !filter.folderId || work.folderId === filter.folderId)
-        .filter((work) => !filter.projectId || work.projectId === filter.projectId)
+        .filter(
+          (work) => !filter.projectId || work.projectId === filter.projectId,
+        )
         .filter((work) => !search || work.title.toLowerCase().includes(search))
         .map(summarize);
       const folders = state.folders
         .filter((folder) => folder.archived === archived)
-        .filter((folder) => !filter.folderId || folder.folderId === filter.folderId)
-        .filter((folder) => !search || folder.title.toLowerCase().includes(search));
+        .filter(
+          (folder) => !filter.folderId || folder.folderId === filter.folderId,
+        )
+        .filter(
+          (folder) => !search || folder.title.toLowerCase().includes(search),
+        );
       const result: CanvasListResult = {
         works,
         folders,
@@ -138,7 +148,8 @@ const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
       const work = state.works.find((entry) => entry.id === id);
       if (work) return workPayload(work);
       const folder = state.folders.find((entry) => entry.id === id);
-      if (folder) return { kind: "folder", folder, readOnly: false, revision: 1 };
+      if (folder)
+        return { kind: "folder", folder, readOnly: false, revision: 1 };
       throw new Error("Canvas not found");
     }
     case "canvas_create": {
@@ -225,7 +236,9 @@ const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
       throw new Error("Canvas not found");
     }
     case "canvas_put_frame": {
-      const work = state.works.find((entry) => entry.id === String(input.workId));
+      const work = state.works.find(
+        (entry) => entry.id === String(input.workId),
+      );
       if (!work) throw new Error("Canvas not found");
       const frame: DesignFrame = {
         id: "frame-imported",
@@ -237,7 +250,9 @@ const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
         revision: 1,
         layers: simpleTree(),
       };
-      const page = work.pages.find((entry) => entry.id === String(input.pageId)) ?? work.pages[0];
+      const page =
+        work.pages.find((entry) => entry.id === String(input.pageId)) ??
+        work.pages[0];
       page.frames.push(frame);
       work.updatedAt += 1;
       return {
@@ -261,7 +276,8 @@ const invoke = async (cmd: string, args: Record<string, unknown> = {}) => {
   }
 };
 
-(window as unknown as { __canvasCalls: typeof state.calls }).__canvasCalls = state.calls;
+(window as unknown as { __canvasCalls: typeof state.calls }).__canvasCalls =
+  state.calls;
 (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
   invoke,
   convertFileSrc: (path: string, protocol = "asset") => `${protocol}://${path}`,
@@ -273,5 +289,8 @@ const host = document.getElementById("root");
 if (!host) throw new Error("missing #root");
 
 createRoot(host).render(
-  <CanvasView cwd="/work/alpha" onClose={() => undefined} />,
+  <>
+    <LiquidGlassWallpaper />
+    <CanvasView cwd="/work/alpha" onClose={() => undefined} />
+  </>,
 );

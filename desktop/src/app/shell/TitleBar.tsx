@@ -1231,6 +1231,7 @@ function TitleBarComponent({
   // like buttons, links, and inputs.
   return (
     <header
+      data-workspace-titlebar
       className={`flex h-9 shrink-0 select-none items-stretch border-b border-stroke${
         compactRail && !mono ? " body-surface" : ""
       }`}

@@ -44,7 +44,7 @@ export function CrewDataTable({ data }: { readonly data: CrewTableData }) {
       ? data.rows.filter((row) => row.some((cell) => cell.toLowerCase().includes(q)))
       : [...data.rows];
     if (sortCol === null) return filtered;
-    return filtered.sort((a, b) => {
+    return [...filtered].sort((a, b) => {
       const av = a[sortCol] ?? "";
       const bv = b[sortCol] ?? "";
       const an = Number(av);

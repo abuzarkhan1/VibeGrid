@@ -133,19 +133,15 @@ export function EmptySession({
         >
           <div className="landing-stage">
             <div className="empty-session-enter landing-welcome">
-              <img
-                className="landing-mark"
-                src="/splash.png"
-                alt=""
-                draggable={false}
-              />
               <h1
                 data-testid="empty-landing-heading"
                 className="chat-landing-title"
               >
-                {project
-                  ? "What should we work on?"
-                  : "What would you like to build?"}
+                {project ? (
+                  <>What should we <em>work on?</em></>
+                ) : (
+                  <>What would you like to <em>build?</em></>
+                )}
               </h1>
               {onSelectProject && (projects.length > 0 || onOpenProject) ? (
                 <button
@@ -187,6 +183,7 @@ export function EmptySession({
             <div className="landing-suggestions pointer-events-auto">
               <button
                 ref={suggestionsRef}
+                aria-label="Suggestions"
                 className="chat-landing-project"
                 type="button"
                 aria-haspopup="menu"
@@ -194,8 +191,6 @@ export function EmptySession({
                 onClick={() => setSuggestionsOpen((open) => !open)}
               >
                 <Sparkles aria-hidden className="size-3.5" />
-                Suggestions
-                <ChevronDown aria-hidden className="size-3" />
               </button>
               {suggestionsOpen ? (
                 <Popover

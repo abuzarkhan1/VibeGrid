@@ -105,7 +105,7 @@ describe("createTeammateOutboxRuntime", () => {
   it("dispatches a watch item, records outcome and completes the outbox row", async () => {
     const bridge = makeBridge();
     const invokeFn = vi.fn(async (cmd: string) =>
-      cmd === "teammates_claim_outbox" ? [item()] : undefined,
+      cmd === "teammates_claim_outbox" ? [{...item(),payload:{watchId:"w-1",modelOverride:"watch-model"}}] : undefined,
     );
     const rt = createTeammateOutboxRuntime({
       invokeFn,
@@ -117,6 +117,7 @@ describe("createTeammateOutboxRuntime", () => {
       await rt.pump();
       await rt.idle();
       expect(bridge.submit).toHaveBeenCalledTimes(1);
+      expect(bridge.submit.mock.calls[0]![3]).toMatchObject({watchModel:"watch-model",hiddenPrompt:true});
       expect(bridge.submit.mock.calls[0]![0]).toBe("sess-1");
       expect(invokeFn).toHaveBeenCalledWith(
         "teammates_record_watch_outcome",

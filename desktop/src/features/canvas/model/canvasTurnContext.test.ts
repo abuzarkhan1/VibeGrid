@@ -232,3 +232,15 @@ it("extracts project route and styling signals without sending file contents", a
   expect(hints.states).toContain("isLoading");
   expect(JSON.stringify(hints)).not.toContain("private");
 });
+
+it("extracts reusable style signals from a project stylesheet", async () => {
+  const { sourceSignals } = await import("./canvasSource");
+  const hints = sourceSignals(
+    ".card { font-size: 20px; padding: 8px 16px; border-radius: 1rem; box-shadow: 0 1px 3px #000; transition: opacity 200ms; }",
+  );
+  expect(hints.spacing).toContain("padding: 8px 16px");
+  expect(hints.typography).toContain("font-size: 20px");
+  expect(hints.radii).toContain("border-radius: 1rem");
+  expect(hints.shadows).toContain("box-shadow: 0 1px 3px #000");
+  expect(hints.motion).toContain("transition: opacity 200ms");
+});

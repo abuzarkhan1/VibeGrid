@@ -36,6 +36,11 @@ pub fn init(app: &AppHandle) {
     app.manage(AppSnapState::default());
 }
 
+pub(crate) fn active_shortcut(app: &AppHandle) -> Option<Shortcut> {
+    app.try_state::<AppSnapState>()
+        .and_then(|state| state.shortcut.lock().ok().and_then(|slot| *slot))
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapStatus {

@@ -148,7 +148,10 @@ test("Settings studio supports mood board, pin, custom wallpaper and edit", asyn
   await page.goto(url);
   await appearance(page);
   await page.getByRole("button", { name: "Create theme" }).click();
-  await studio(page).locator("select").selectOption("local");
+  await studio(page)
+    .getByRole("button", { name: /^Generator:/ })
+    .click();
+  await page.getByRole("option", { name: "Local · offline" }).click();
   const images = await page.evaluate(() =>
     ["#ff1199", "#02cc88"].map((color) => {
       const canvas = document.createElement("canvas");
@@ -174,13 +177,16 @@ test("Settings studio supports mood board, pin, custom wallpaper and edit", asyn
   );
   await studio(page).getByLabel("Theme name").fill("Orchard");
   await button(page, "chat").click();
-  await studio(page).locator("select").selectOption("ascii");
+  await studio(page)
+    .getByRole("button", { name: /^Chat wallpaper:/ })
+    .click();
+  await page.getByRole("option", { name: "ASCII", exact: true }).click();
   await button(page, "Save & apply").click();
   await expect(studio(page)).toContainText("Theme applied");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Orchard", exact: true }).click();
   await button(page, "chat").click();
-  await expect(studio(page).locator("select")).toHaveValue("ascii");
+  await expect(button(page, "Chat wallpaper: ASCII")).toBeVisible();
 
   const wallpaper = studio(page).locator("canvas");
   await expect(wallpaper).toBeVisible();

@@ -12,6 +12,7 @@ import { ArrowDownCircle } from "../../../shared/ui/icons";
 import { useReducedMotion } from "../kit/useReducedMotion";
 import { CrewScrollRail, type CrewScrollRailAnchor } from "./CrewScrollRail";
 
+const offsets = new Map<string,number>();
 const TAIL_SLACK = 48;
 
 export function Transcript({
@@ -22,7 +23,7 @@ export function Transcript({
   unreadSinceBottom,
   railAnchors,
   onRailJump,
-  topOverlay,
+  topOverlay,activeWork,
   children,
 }: {
   readonly sessionKey: string;
@@ -32,6 +33,7 @@ export function Transcript({
   readonly unreadSinceBottom?: number | undefined;
   readonly railAnchors?: readonly CrewScrollRailAnchor[] | undefined;
   readonly onRailJump?: ((id: string) => void) | undefined;
+  readonly activeWork?:string[];
   readonly topOverlay?: ReactNode | undefined;
   readonly children: ReactNode;
 }) {
@@ -41,6 +43,25 @@ export function Transcript({
   const loadingOlderRef = useRef(false);
   const glideFrameRef = useRef<number | null>(null);
   const [away, setAway] = useState(false);
+  const [workAway,setWorkAway]=useState<boolean|null>(null);
+  const workKey=JSON.stringify(activeWork??[]);
+  useLayoutEffect(()=>{
+    const el=scrollRef.current;
+    if(!el||!activeWork?.length){setWorkAway(null);return;}
+    const check=()=>{
+      const bounds=el.getBoundingClientRect();
+      const visible=new Set(Array.from(el.querySelectorAll<HTMLElement>("[data-task-card],[data-delegation]")).filter(n=>{
+        const r=n.getBoundingClientRect();
+        return r.height>0 && r.bottom>bounds.top && r.top<bounds.bottom;
+      }).map(n=>n.dataset.taskCard??n.dataset.delegation));
+      setWorkAway(activeWork.some(id=>!visible.has(id)));
+    };
+    check();
+    el.addEventListener("scroll",check,{passive:true});
+    const ro=typeof ResizeObserver==="undefined"?null:new ResizeObserver(check);
+    ro?.observe(el);if(el.firstElementChild)ro?.observe(el.firstElementChild);
+    return ()=>{ro?.disconnect();el.removeEventListener("scroll",check);};
+  },[sessionKey,revisionKey,workKey]);
   const reduced = useReducedMotion();
 
   const syncPaneAttributes = useCallback((el: HTMLDivElement) => {
@@ -62,6 +83,9 @@ export function Transcript({
   const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const el = event.currentTarget;
     syncPaneAttributes(el);
+    offsets.delete(sessionKey);
+    if(!atBottomRef.current)offsets.set(sessionKey,el.scrollTop);
+    if(offsets.size>100)offsets.delete(offsets.keys().next().value!);
     if (
       el.scrollTop < 64 &&
       hasMore &&
@@ -73,7 +97,7 @@ export function Transcript({
       anchorRef.current = { height: el.scrollHeight, top: el.scrollTop };
       onLoadOlder();
     }
-  }, [hasMore, onLoadOlder, syncPaneAttributes]);
+  }, [hasMore, onLoadOlder, syncPaneAttributes, sessionKey]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -92,14 +116,16 @@ export function Transcript({
     }
   }, [revisionKey, syncPaneAttributes]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const saved = offsets.get(sessionKey);
     loadingOlderRef.current = false;
     anchorRef.current = null;
-    atBottomRef.current = true;
+    atBottomRef.current = saved===undefined;
+    setAway(saved!==undefined);
     const id = requestAnimationFrame(() => {
       const el = scrollRef.current;
       if (!el) return;
-      el.scrollTop = el.scrollHeight;
+      el.scrollTop = saved ?? el.scrollHeight;
       syncPaneAttributes(el);
     });
     return () => cancelAnimationFrame(id);
@@ -141,7 +167,7 @@ export function Transcript({
 
   return (
     <div className="tm-transcript-wrap">
-      {topOverlay}
+      {(workAway??away) ? topOverlay : null}
       <div className="tm-thread" ref={scrollRef} onScroll={handleScroll} role="log" aria-live="off">
         <div className="tm-thread__inner">{children}</div>
       </div>

@@ -1,3 +1,4 @@
+import { selectTheme } from "./selectTheme";
 import { presetWallpaper } from "./wallpapers";
 import { clearActiveSelection } from "../../themes/library";
 import { defaultStyle, updateWorkspaceStyle } from "./workspaceStyle";
@@ -9,13 +10,14 @@ import {
 } from "react";
 import {
   applyChatBackground,
+  clearBackgroundReferences,
+  subscribeChatBackgroundPath,
   applyChatBackgroundEmptyOpacity,
   applyChatBackgroundSessionOpacity,
   applyChatBackgroundScope,
   applyDiffPalette,
   applyAccentColor,
   applyThemeDarkLightness,
-  applyThemePreference,
   applyThemeTint,
   ACCENT_COLOR_DEFAULT,
   CHAT_BACKGROUND_EMPTY_OPACITY_DEFAULT,
@@ -42,7 +44,6 @@ import {
   saveDiffPalette,
   setNewThreadBackgroundEffect,
   saveThemeDarkLightness,
-  saveThemePreference,
   saveThemeHue,
   saveThemeSaturation,
   loadShowExcludedFiles,
@@ -128,7 +129,9 @@ export function useAppearanceSettings(
     loadComposerFrost,
     () => COMPOSER_FROST_DEFAULT,
   );
-  const [chatBackgroundPath, setChatBackgroundPath] = useState(
+  const chatBackgroundPath = useSyncExternalStore(
+    subscribeChatBackgroundPath,
+    loadChatBackgroundPath,
     loadChatBackgroundPath,
   );
   const [importedWallpaper, setImportedWallpaper] = useState(() => {
@@ -178,8 +181,7 @@ export function useAppearanceSettings(
   }, []);
 
   const onThemePreference = useCallback((next: ThemePreference) => {
-    applyThemePreference(next);
-    saveThemePreference(next);
+    selectTheme(next);
     setThemePreference(next);
   }, []);
 
@@ -227,7 +229,6 @@ export function useAppearanceSettings(
     setChatBackgroundError(null);
     saveChatBackgroundPath(path);
     applyChatBackground(path);
-    setChatBackgroundPath(path);
   }, []);
 
   useEffect(() => {
@@ -262,7 +263,7 @@ export function useAppearanceSettings(
     try {
       if (importedWallpaper) await removeChatBackground();
       setImportedWallpaper(null);
-      if (chatBackgroundPath === importedWallpaper) onSelectChatBackground(null);
+      if (importedWallpaper) clearBackgroundReferences(importedWallpaper);
     } catch (error) {
       setChatBackgroundError(
         error instanceof Error ? error.message : String(error),
@@ -270,7 +271,7 @@ export function useAppearanceSettings(
     } finally {
       setChatBackgroundBusy(false);
     }
-  }, [onSelectChatBackground, importedWallpaper, chatBackgroundPath]);
+  }, [importedWallpaper]);
 
   const onChatBackgroundEmptyOpacity = useCallback((percent: number) => {
     const next = applyChatBackgroundEmptyOpacity(percent / 100);
@@ -358,7 +359,7 @@ export function useAppearanceSettings(
     onDiffPalette(DIFF_PALETTE_DEFAULT);
     onNewThreadBackgroundEffect(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
     onAppIcon(APP_ICON_DEFAULT);
-    onSelectChatBackground(null);
+    clearBackgroundReferences();
     onUiScale(Math.round(UI_SCALE_DEFAULT * 100));
     onChatWidth(CHAT_WIDTH_DEFAULT);
     onBaseFontSize(BASE_FONT_SIZE_DEFAULT);
@@ -367,7 +368,6 @@ export function useAppearanceSettings(
     onTerminalFontFamily("");
     onCollapsedProjectRailMode(COLLAPSED_PROJECT_RAIL_MODE_DEFAULT);
   }, [
-    onSelectChatBackground,
     onChatBackgroundEmptyOpacity,
     onChatBackgroundSessionOpacity,
     onChatBackgroundScope,

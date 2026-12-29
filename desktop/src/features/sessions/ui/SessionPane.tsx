@@ -1,4 +1,4 @@
-import { animateExitSnapshot } from "../../../shared/lib/motion";
+import { canAnimateElement, animateExitSnapshot } from "../../../shared/lib/motion";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useSessionSnapshot } from "../model/sessionStateStore";
 import { lazySurface } from "../../../shared/ui/lazySurface";
@@ -520,7 +520,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   useSyncExternalStore(subscribeVibes, vibesSnapshot);
   const mono = vibeForSession(session.id);
   const agent = mono ? vibeLook(mono) : undefined;
-  const projectBackground = mono
+  const projectBackground = scheme === "light" && !theme ? null : mono
     ? vibeChatBackground(mono.id)
     : loadProjectChatBackgroundSettings(projectKey(session.cwd));
   const projectBackgroundUrl = useProjectBackgroundEffect(
@@ -572,6 +572,16 @@ const LocalSessionPane = memo(function LocalSessionPane({
     touchSessionInteraction(session.id, "composer");
     onFocus(session.id);
   }, [onFocus, session.id]);
+  const pane = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!visible || !canAnimateElement(pane.current)) return;
+    const entrance = pane.current.animate([{ opacity: 0.55 }, { opacity: 1 }], {
+      duration: 165, easing: "ease-out",
+    });
+    void entrance.finished?.catch(() => {});
+    return () => entrance.cancel();
+  }, [visible, session.id, session.cwd]);
+
   const quoteRequestId = useRef(0);
   const jumpVisibility = useTranscriptJumpVisibility();
   const [editingLastTurn, setEditingLastTurn] = useState(false);
@@ -1022,10 +1032,16 @@ const LocalSessionPane = memo(function LocalSessionPane({
     />
   );
 
+  const showHomeArtwork =
+    !theme && isEmpty && visible && !agent && !session.inboxAsk &&
+    !remoteSessionLoading && !projectBackground && !globalBackgroundPath;
+
   return (
     <div
+      ref={pane}
       data-session-drop={session.id}
       data-session-empty={isEmpty}
+      data-home-visible={showHomeArtwork || undefined}
       data-global-chat-background={!!globalBackgroundPath}
       data-project-chat-background={!!projectBackground}
       data-project-background-effect={projectBackground?.effect}
@@ -1039,15 +1055,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       {theme && visible && !projectBackground && !agent && !session.inboxAsk && !remoteSessionLoading ? (
         <Wallpaper theme={theme} mode={scheme} view={isEmpty ? "home" : "chat"} />
       ) : null}
-      {!theme && isEmpty &&
-      visible &&
-      !agent &&
-      !session.inboxAsk &&
-      !remoteSessionLoading &&
-      !projectBackground &&
-      !globalBackgroundPath ? (
-        <InkFieldBackground />
-      ) : null}
+      {showHomeArtwork ? <InkFieldBackground /> : null}
       {projectBackground?.effect === "gradient-blur" ||
       (!agent &&
         !theme &&

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import {crewRailEntries} from "../model/crewRail";
+import {useCrewText} from "../model/crewI18n";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
 import type { Attachment, HarnessId, Session } from "../../sessions/model/session";
@@ -8,7 +10,6 @@ import type { SessionPaneProps } from "../../sessions/ui/SessionPane";
 import type { TeammateCard, TeammateProfile } from "../model/types";
 import { selectMainTeammate, useTeammatesState } from "../model/teammatesStore";
 import { createTeammate, markTeammateRead } from "../model/teammatesActions";
-import { TEAMMATE_TEMPLATES } from "../model/templates";
 import { getTeammateTurnBridge } from "../model/teammateTurnBridge";
 import {
   TEAMMATE_SPLIT_EVENT,
@@ -20,11 +21,14 @@ import {
   saveTeammateIntroSeen,
 } from "../model/teammateUiBus";
 import { CREW_HQ_ID, CREW_WARROOM_ID, CrewHqView } from "./CrewHqView";
+import { TASK_VIEW, PLAYBOOK_VIEW } from "../model/crewTasks";
+import { CrewTasksView } from "./CrewTasksView";
 import { CrewWarRoom } from "./CrewWarRoom";
 import { PlaybookRunnerModal } from "./PlaybookRunnerModal";
 import { ThreadPane } from "./ThreadPane";
 import { TaskPane } from "./TaskPane";
 import { TeammateInfoPanel } from "./TeammateInfoPanel";
+import { launchStarters } from "../model/starterCrew";
 import { TeammatesIntro } from "./TeammatesIntro";
 import { ProofCard } from "./ProofCard";
 import { TeammateThreadTabs } from "./TeammateThreadTabs";
@@ -32,6 +36,7 @@ import {
   archiveTeammateSideThread,
   createTeammateSideThread,
   listTeammateSideThreads,
+  reorderTeammateSideThreads,
   renameTeammateSideThread,
   setTeammateSideThreadModel,
   type TeammateSideThread,
@@ -40,13 +45,40 @@ import {
   listCrewChannels,
   type CrewChannelRecord,
 } from "../model/crewChannels";
-import { matchCrewShortcut } from "../model/crewShortcuts";
-import { hydrateCustomThemePalette, loadCrewAppearance } from "../model/crewAppearance";
-import { CrewStartupShell, saveCrewLayoutSnapshot } from "./CrewStartupShell";
+import { findNextAttentionTeammate, matchCrewShortcut } from "../model/crewShortcuts";
+import {
+  applyCachedCustomThemePaletteSync,
+  hydrateCustomThemePalette,
+  loadCrewAppearance,
+  subscribeCustomThemePaletteHotReload,
+} from "../model/crewAppearance";
+import { CrewBackdropLayer } from "./CrewBackdropLayer";
+import { CrewStartupShell, loadCrewLayoutSnapshot, saveCrewLayoutSnapshot } from "./CrewStartupShell";
 import { SpeakingBar } from "./SpeakingBar";
 import { BrowserPipPreview } from "./BrowserPipPreview";
 import { BrowserSecretCard } from "./BrowserSecretCard";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+type BrowserNeedsHumanSignal = {
+  readonly sessionId: string;
+  readonly paneId: string;
+  readonly url: string;
+  readonly host: string;
+  readonly reason: string;
+};
+
+type BrowserLoginClearedSignal = {
+  readonly sessionId: string;
+  readonly paneId: string;
+};
+
+const PIP_POLL_INTERVAL_MS = 1_500;
+
+function extractHostFromText(text: string): string | null {
+  const match = text.match(/https?:\/\/([a-z0-9.-]+)/i);
+  return match?.[1]?.toLowerCase() ?? null;
+}
 
 export function TeammatesPage({
   activeTeammateId,
@@ -84,9 +116,16 @@ export function TeammatesPage({
   readonly onOpenFile: (path: string) => void;
   readonly onOpenArtifact?: ((sessionId: string, artifactId: string) => void) | undefined;
 }) {
-  const state = useTeammatesState();
+  const state = useTeammatesState(); const {t}=useCrewText();
   const main = selectMainTeammate(state.profiles);
-  const isHqView = activeTeammateId === CREW_HQ_ID;
+  const playbookRoute = activeTeammateId === PLAYBOOK_VIEW;
+  const isHqView = activeTeammateId === CREW_HQ_ID || playbookRoute;
+  const [draft, setDraft] = useState<{text:string; teammateId?:string} | null>(null);
+  useEffect(()=>{
+    const receive = (event:Event)=>setDraft((event as CustomEvent).detail);
+    window.addEventListener("crew:draft",receive);
+    return ()=>window.removeEventListener("crew:draft",receive);
+  },[]);
   const isChannelRoute = Boolean(activeTeammateId?.startsWith("channel:"));
   const activeChannelId = isChannelRoute
     ? activeTeammateId!.slice("channel:".length)
@@ -95,11 +134,12 @@ export function TeammatesPage({
       : null;
   const isWarRoomView = activeChannelId !== null;
   const profile: TeammateProfile | undefined =
-    isHqView || isWarRoomView
+    isHqView || isWarRoomView || activeTeammateId === TASK_VIEW
       ? undefined
       : state.profiles.find((p) => p.id === activeTeammateId) ?? main;
 
-  const [infoOpen, setInfoOpen] = useState(false);
+  const [section,setSection]=useState<"activity"|"memory">("activity");
+  const [infoOpen, setInfoOpen] = useState(()=>window.innerWidth>=760 && !!loadCrewLayoutSnapshot().infoOpen);
   const [introOpen, setIntroOpen] = useState(() => !loadTeammateIntroSeen());
   const [jumpRequest, setJumpRequest] = useState<{ blockId: string; nonce: number } | null>(null);
   const [mergeCard, setMergeCard] = useState<TeammateCard | null>(null);
@@ -112,8 +152,16 @@ export function TeammatesPage({
     typeof window !== "undefined" ? window.innerWidth < 760 : false,
   );
   const [pipDismissed, setPipDismissed] = useState(false);
+  const [pipScreenshotSrc, setPipScreenshotSrc] = useState<string | undefined>(undefined);
   const [browserTakenOver, setBrowserTakenOver] = useState(false);
-  const [splitTargetId, setSplitTargetId] = useState<string | null>(null);
+  const [browserLoginSignals, setBrowserLoginSignals] = useState<
+    Record<string, BrowserNeedsHumanSignal>
+  >({});
+  const [dismissedFallbackBlockId, setDismissedFallbackBlockId] = useState<string | null>(null);
+  const [startupLayout] = useState(loadCrewLayoutSnapshot);
+  const [splitTargetId, setSplitTargetId] = useState<string | null>(()=>
+    window.innerWidth>=960 && startupLayout.activeId===activeTeammateId ? startupLayout.splitTargetId??null:null);
+  const [loadedThreadsFor,setLoadedThreadsFor]=useState<string>();
 
   useEffect(() => {
     const onSplit = (event: Event) => {
@@ -143,12 +191,15 @@ export function TeammatesPage({
         void hydrateCustomThemePalette().catch(() => {});
       }
     };
+    applyCachedCustomThemePaletteSync();
     void hydrateCustomThemePalette().catch(() => {});
+    const stopPaletteWatch = subscribeCustomThemePaletteHotReload();
     window.addEventListener(TEAMMATE_SPLIT_EVENT, onSplit);
     window.addEventListener("hashchange", onHash);
     window.addEventListener("vibegrid:crew-appearance-changed", onAppearance);
     window.addEventListener("storage", onStorage);
     return () => {
+      stopPaletteWatch();
       window.removeEventListener(TEAMMATE_SPLIT_EVENT, onSplit);
       window.removeEventListener("hashchange", onHash);
       window.removeEventListener("vibegrid:crew-appearance-changed", onAppearance);
@@ -164,11 +215,15 @@ export function TeammatesPage({
   }, []);
 
   useEffect(() => {
+    if (!activeTeammateId || (profile && loadedThreadsFor!==profile.id)) return;
     saveCrewLayoutSnapshot({
-      railWidth: 260,
+      ...(activeSideThreadId ? {sideThreadId:activeSideThreadId}:{}),
+      ...(splitTargetId ? {splitTargetId}:{}),
+      infoOpen,
+      railWidth: document.querySelector(".crew-rail")?.getBoundingClientRect().width || loadCrewLayoutSnapshot().railWidth,
       ...(activeTeammateId ? { activeId: activeTeammateId } : {}),
     });
-  }, [infoOpen, activeTeammateId]);
+  }, [infoOpen, activeTeammateId, activeSideThreadId, splitTargetId, loadedThreadsFor, profile?.id]);
 
   useEffect(() => {
     const refreshChannels = () => {
@@ -179,11 +234,18 @@ export function TeammatesPage({
     return () => window.removeEventListener("vibegrid:crew-channels-changed", refreshChannels);
   }, []);
 
+  const previousProfile=useRef(profile?.id);
   useEffect(() => {
-    setInfoOpen(false);
+    if(previousProfile.current && previousProfile.current!==profile?.id)setInfoOpen(false);
+    if(profile && sessionStorage.getItem("crew:showInfo")===profile.id){setInfoOpen(true);sessionStorage.removeItem("crew:showInfo");}
+    previousProfile.current=profile?.id;
+    setLoadedThreadsFor(undefined);
+    setSideThreads([]);
     setActiveSideThreadId(null);
     setPipDismissed(false);
+    setPipScreenshotSrc(undefined);
     setBrowserTakenOver(false);
+    setDismissedFallbackBlockId(null);
     if (splitTargetId === profile?.id) {
       setSplitTargetId(null);
     }
@@ -192,8 +254,13 @@ export function TeammatesPage({
       return;
     }
     let cancelled = false;
+    const saved=loadCrewLayoutSnapshot();
     void listTeammateSideThreads(profile.id).then((rows) => {
-      if (!cancelled) setSideThreads(rows);
+      if (cancelled) return;
+      setSideThreads(rows);
+      if(saved.activeId===profile.id && saved.sideThreadId && rows.some(t=>t.threadId===saved.sideThreadId && t.teammateId===profile.id))
+        setActiveSideThreadId(current=>current??saved.sideThreadId??null);
+      setLoadedThreadsFor(profile.id);
     });
     return () => {
       cancelled = true;
@@ -202,6 +269,7 @@ export function TeammatesPage({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if(event.defaultPrevented || event.isComposing || event.repeat) return;
       const action = matchCrewShortcut(event);
       if (!action) return;
       event.preventDefault();
@@ -216,28 +284,42 @@ export function TeammatesPage({
         const next = state.profiles[(idx + step + state.profiles.length) % state.profiles.length];
         if (next) openTeammateUi(next.id);
       } else if (action === "crew.nextAttention") {
-        const waiting = state.profiles.find((p) => p.status === "waiting" && p.id !== profile?.id);
+        const waiting = findNextAttentionTeammate(crewRailEntries(state,sessions),profile?.id)?.profile;
         if (waiting) openTeammateUi(waiting.id);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state.profiles, profile?.id]);
+  }, [state.profiles, state.tasks, state.delegations, sessions, profile?.id]);
 
   const activeSideThread = useMemo(
-    () => (activeSideThreadId ? sideThreads.find((t) => t.threadId === activeSideThreadId) : undefined),
-    [activeSideThreadId, sideThreads],
+    () => (activeSideThreadId ? sideThreads.find((t) => t.threadId === activeSideThreadId && t.teammateId===profile?.id) : undefined),
+    [activeSideThreadId, sideThreads,profile?.id],
   );
+  const [readThreads,setReadThreads]=useState<Record<string,string>>(()=>{try{return JSON.parse(localStorage.getItem("crew:readThreads")||"{}")??{};}catch{return {};}});
   const effectiveSessionId = activeSideThread?.sessionId ?? profile?.sessionId;
 
+  const lastReply=(id:string)=>sessions.find(s=>s.id===id)?.blocks.filter(b=>b.role==="assistant"&&!b.internal).pop()?.id;
+  const replyId=activeSideThread && lastReply(activeSideThread.sessionId);
+  useEffect(()=>{
+    if(!replyId||!effectiveSessionId||readThreads[effectiveSessionId]===replyId)return;
+    const next={...readThreads,[effectiveSessionId]:replyId};
+    setReadThreads(next);
+    try{localStorage.setItem("crew:readThreads",JSON.stringify(next));}catch{}
+  },[replyId,effectiveSessionId,readThreads]);
   useEffect(() => {
     if (!profile || !effectiveSessionId) return;
     saveOpenTeammateId(profile.id);
     void markTeammateRead(profile.id).catch(() => {});
     const hasSession = sessions.some((s) => s.id === effectiveSessionId);
     if (!hasSession) {
+      let selection=profile.chatModelSelection;
+      try{
+        const saved=JSON.parse(activeSideThread?.modelOverrideJson??"null");
+        if(typeof saved?.model==="string" && saved.model.trim())selection={...selection,model:saved.model};
+      }catch{}
       void getTeammateTurnBridge()
-        ?.ensureSession({ ...profile, sessionId: effectiveSessionId })
+        ?.ensureSession({ ...profile, chatModelSelection:selection, sessionId: effectiveSessionId })
         .catch(() => {});
     }
   }, [profile?.id, sessions, effectiveSessionId]);
@@ -284,6 +366,47 @@ export function TeammatesPage({
     return session.busy || session.blocks.some((b) => b.tool?.status === "running");
   }, [session]);
 
+  useEffect(() => {
+    if (!isTauri()) return;
+    let alive = true;
+    const unlisteners: Array<() => void> = [];
+    void listen<BrowserNeedsHumanSignal>("crew-browser-needs-human", (event) => {
+      if (!alive) return;
+      const payload = event.payload;
+      if (!payload || !payload.sessionId || !payload.host) return;
+      setBrowserLoginSignals((prev) => ({
+        ...prev,
+        [payload.sessionId]: payload,
+      }));
+    }).then((unlisten) => {
+      if (alive) unlisteners.push(unlisten);
+      else unlisten();
+    });
+    void listen<BrowserLoginClearedSignal>("crew-browser-login-cleared", (event) => {
+      if (!alive) return;
+      const payload = event.payload;
+      if (!payload || !payload.sessionId) return;
+      setBrowserLoginSignals((prev) => {
+        const existing = prev[payload.sessionId];
+        if (!existing) return prev;
+        if (payload.paneId && existing.paneId && existing.paneId !== payload.paneId) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[payload.sessionId];
+        return next;
+      });
+      setBrowserTakenOver(false);
+    }).then((unlisten) => {
+      if (alive) unlisteners.push(unlisten);
+      else unlisten();
+    });
+    return () => {
+      alive = false;
+      for (const unlisten of unlisteners) unlisten();
+    };
+  }, []);
+
   const activeBrowserBlock = useMemo(() => {
     const blocks = session?.blocks ?? [];
     return [...blocks]
@@ -296,13 +419,59 @@ export function TeammatesPage({
       );
   }, [session?.blocks]);
 
-  const needsBrowserLogin = useMemo(() => {
+  const pipActive = Boolean(activeBrowserBlock && !pipDismissed && session);
+
+  useEffect(() => {
+    if (!pipActive || !session) {
+      setPipScreenshotSrc(undefined);
+      return;
+    }
+    if (!isTauri()) return;
+    let cancelled = false;
+    const sessionId = session.id;
+    const poll = () => {
+      void invoke<string | null>("crew_browser_pip_capture", { sessionId })
+        .then((path) => {
+          if (cancelled) return;
+          if (typeof path === "string" && path.trim().length > 0) {
+            setPipScreenshotSrc(`${convertFileSrc(path)}?t=${Date.now()}`);
+          } else {
+            setPipScreenshotSrc(undefined);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setPipScreenshotSrc(undefined);
+        });
+    };
+    poll();
+    const timer = window.setInterval(poll, PIP_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [pipActive, session?.id]);
+
+  const activeBrowserLoginSignal = session ? browserLoginSignals[session.id] ?? null : null;
+
+  const fallbackBrowserLoginBlock = useMemo(() => {
     const blocks = session?.blocks ?? [];
     const last = [...blocks].reverse().find((b) => b.role === "assistant" && b.text.trim());
-    return Boolean(
-      last && /sign in privately|2fa|two-factor|login required|authenticate in browser/i.test(last.text),
-    );
+    if (
+      last &&
+      /sign in privately|2fa|two-factor|login required|authenticate in browser/i.test(last.text)
+    ) {
+      return last;
+    }
+    return null;
   }, [session?.blocks]);
+
+  const browserLoginHost = useMemo(() => {
+    if (activeBrowserLoginSignal) return activeBrowserLoginSignal.host;
+    if (fallbackBrowserLoginBlock && fallbackBrowserLoginBlock.id !== dismissedFallbackBlockId) {
+      return extractHostFromText(fallbackBrowserLoginBlock.text) ?? t("crew.browser.fallbackHost");
+    }
+    return null;
+  }, [activeBrowserLoginSignal, fallbackBrowserLoginBlock, dismissedFallbackBlockId, t]);
 
   const mergeTask = mergeCard
     ? state.tasks.find(
@@ -312,20 +481,28 @@ export function TeammatesPage({
       )
     : undefined;
 
+  if (activeTeammateId === TASK_VIEW) {
+    return <div className="tm tm-shell" data-teammates-page={TASK_VIEW}>
+      <CrewTasksView sessions={sessions} draft={draft} clearDraft={()=>setDraft(null)} />
+      {playbooksOpen && <PlaybookRunnerModal onClose={()=>setPlaybooksOpen(false)} />}
+    </div>;
+  }
   if (isHqView) {
     return (
       <div className="tm tm-shell" data-teammates-page={CREW_HQ_ID}>
-        <CrewHqView
+        <CrewHqView onSourceMessage={(mate,blockId)=>{setJumpRequest({blockId,nonce:Date.now()});openTeammateUi(mate);}}
           sessions={sessions}
           onOpenTeammate={(id) => openTeammateUi(id)}
           onOpenTask={(teammateId, taskId) => openTeammateUi(teammateId, taskId)}
           onOpenWarRoom={() => openTeammateUi(CREW_WARROOM_ID)}
           onOpenPlaybooks={() => setPlaybooksOpen(true)}
         />
-        {playbooksOpen ? (
+        {playbooksOpen || playbookRoute ? (
           <PlaybookRunnerModal
+            key={activeTaskId ?? ""}
+            initialId={playbookRoute ? activeTaskId : null}
             defaultCwd={sessions[0]?.cwd}
-            onClose={() => setPlaybooksOpen(false)}
+            onClose={() => {setPlaybooksOpen(false); if(playbookRoute) openTeammateUi(CREW_HQ_ID)}}
           />
         ) : null}
       </div>
@@ -338,6 +515,7 @@ export function TeammatesPage({
       <div className="tm tm-shell" data-teammates-page={activeTeammateId ?? CREW_WARROOM_ID}>
         <CrewWarRoom
           key={activeChannelId ?? "crew"}
+          requestedChannelId={activeChannelId ?? "crew"}
           channel={activeChannel}
           sessions={sessions}
           onOpenTeammate={(id) => openTeammateUi(id)}
@@ -382,19 +560,16 @@ export function TeammatesPage({
       data-bubble-style={appearance.bubbleStyle}
       data-backdrop={appearance.backdrop}
     >
-      {appearance.backdropImageUrl ? (
-        <div
-          aria-hidden
-          data-crew-custom-backdrop="true"
-          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-15"
-          style={{ backgroundImage: `url("${appearance.backdropImageUrl.replace(/"/g, "%22")}")` }}
-        />
-      ) : null}
+      <CrewBackdropLayer
+        backdrop={appearance.backdrop}
+        backdropImageUrl={appearance.backdropImageUrl}
+      />
       <SpeakingBar />
       {activeBrowserBlock && !pipDismissed ? (
         <BrowserPipPreview
           teammateName={profile.name}
           url={activeBrowserBlock.tool?.detail || activeBrowserBlock.tool?.title || "Active browser tab"}
+          screenshotSrc={pipScreenshotSrc}
           onExpand={() => {
             if (!session) return;
             const rawDetail = activeBrowserBlock.tool?.detail ?? "";
@@ -410,14 +585,20 @@ export function TeammatesPage({
               onOpenInWorkspace(session.id);
             }
           }}
-          onClose={() => setPipDismissed(true)}
+          onClose={() => {
+            setPipDismissed(true);
+            setPipScreenshotSrc(undefined);
+            if (isTauri() && session) {
+              void invoke("crew_browser_pip_cleanup", { sessionId: session.id }).catch(() => {});
+            }
+          }}
         />
       ) : null}
-      {needsBrowserLogin && session ? (
+      {browserLoginHost && session ? (
         <div className="fixed bottom-16 right-4 z-40 max-w-md">
           <BrowserSecretCard
             teammateName={profile.name}
-            siteLabel="Isolated Browser Profile"
+            siteLabel={browserLoginHost}
             takenOver={browserTakenOver}
             onTakeOver={() => {
               setBrowserTakenOver(true);
@@ -427,8 +608,29 @@ export function TeammatesPage({
             }}
             onResumeTeammate={() => {
               setBrowserTakenOver(false);
+              setBrowserLoginSignals((prev) => {
+                if (!prev[session.id]) return prev;
+                const next = { ...prev };
+                delete next[session.id];
+                return next;
+              });
+              if (fallbackBrowserLoginBlock) {
+                setDismissedFallbackBlockId(fallbackBrowserLoginBlock.id);
+              }
               if (isTauri()) {
                 void invoke("browser_hand_back", { sessionId: session.id }).catch(() => {});
+              }
+            }}
+            onDismiss={() => {
+              setBrowserTakenOver(false);
+              setBrowserLoginSignals((prev) => {
+                if (!prev[session.id]) return prev;
+                const next = { ...prev };
+                delete next[session.id];
+                return next;
+              });
+              if (fallbackBrowserLoginBlock) {
+                setDismissedFallbackBlockId(fallbackBrowserLoginBlock.id);
               }
             }}
           />
@@ -452,6 +654,11 @@ export function TeammatesPage({
         <div className="flex min-w-0 flex-1 flex-col">
           <TeammateThreadTabs
             threads={sideThreads}
+            activity={id=>sessions.find(s=>s.id===id)?.busy?"Working":id!==effectiveSessionId && lastReply(id) && readThreads[id]!==lastReply(id)?"Unread":undefined}
+            onReorder={ids=>{
+              setSideThreads(prev=>[...prev].sort((a,b)=>ids.indexOf(a.threadId)-ids.indexOf(b.threadId)));
+              void reorderTeammateSideThreads(profile.id,ids);
+            }}
             activeThreadId={activeSideThreadId}
             onSelectMain={() => setActiveSideThreadId(null)}
             onSelectThread={(tid) => setActiveSideThreadId(tid)}
@@ -488,7 +695,10 @@ export function TeammatesPage({
                 prev.map((t) => (t.threadId === tid ? { ...t, modelOverrideJson } : t)),
               );
               void setTeammateSideThreadModel(profile.id, tid, modelOverrideJson);
-              if (modelOverrideJson && session) {
+              if(!modelOverrideJson && session && tid===activeSideThreadId && profile.chatModelSelection.model){
+                onModelChange(session.id,session.harness,profile.chatModelSelection.model);
+              }
+              if (modelOverrideJson && session && tid===activeSideThreadId) {
                 try {
                   const parsed = JSON.parse(modelOverrideJson) as { model?: string };
                   if (parsed.model) onModelChange(session.id, session.harness, parsed.model);
@@ -506,7 +716,8 @@ export function TeammatesPage({
             visible
             composerFocused
             infoOpen={infoOpen}
-            onToggleInfo={() => setInfoOpen((open) => !open)}
+            onToggleInfo={() => {setSection("activity");setInfoOpen((open) => !open)}}
+            onSection={tab=>{setSection(tab);setInfoOpen(true)}}
             onOpenTask={(taskId) => onTaskChange(taskId)}
             onOpenInWorkspace={onOpenInWorkspace}
             onStop={onStop}
@@ -514,7 +725,7 @@ export function TeammatesPage({
             onModelChange={onModelChange}
             onModelSettingsChange={onModelSettingsChange}
             onSubmit={onSubmit}
-            onDeleteQueuedMessage={onDeleteQueuedMessage}
+            onSteerQueuedMessage={sessionPaneProps.onSteerQueuedMessage} onDeleteQueuedMessage={onDeleteQueuedMessage}
             onEditQueuedMessage={onEditQueuedMessage}
             onResumeQueue={onResumeQueue}
             onOpenFile={onOpenFile}
@@ -575,7 +786,7 @@ export function TeammatesPage({
                 onModelChange={onModelChange}
                 onModelSettingsChange={onModelSettingsChange}
                 onSubmit={onSubmit}
-                onDeleteQueuedMessage={onDeleteQueuedMessage}
+                onSteerQueuedMessage={sessionPaneProps.onSteerQueuedMessage} onDeleteQueuedMessage={onDeleteQueuedMessage}
                 onEditQueuedMessage={onEditQueuedMessage}
                 onResumeQueue={onResumeQueue}
                 onOpenFile={onOpenFile}
@@ -603,7 +814,7 @@ export function TeammatesPage({
       ) : null}
 
       {infoOpen ? (
-        <TeammateInfoPanel
+        <TeammateInfoPanel key={profile.id+section} initialTab={section}
           profile={profile}
           session={session ?? ({ id: profile.sessionId, blocks: [] } as unknown as Session)}
           onClose={() => setInfoOpen(false)}
@@ -627,41 +838,7 @@ export function TeammatesPage({
             saveTeammateIntroSeen();
             setIntroOpen(false);
           }}
-          onCreate={(payload) => {
-            saveTeammateIntroSeen();
-            setIntroOpen(false);
-            const names = payload?.recommendation.teammates.filter((n) => n !== "Lead") ?? [];
-            const existing = new Set(state.profiles.map((p) => p.name.toLowerCase()));
-            const toCreate = names.filter((n) => !existing.has(n.toLowerCase()));
-            if (toCreate.length === 0) {
-              openNewTeammateDialog();
-              return;
-            }
-            const harness =
-              payload?.preferredProvider === "claude"
-                ? "claude"
-                : payload?.preferredProvider === "codex"
-                  ? "codex"
-                  : undefined;
-            void Promise.all(
-              toCreate.map((name) => {
-                const tpl = TEAMMATE_TEMPLATES.find(
-                  (t) => t.name.toLowerCase() === name.toLowerCase(),
-                );
-                return createTeammate({
-                  requestId: crypto.randomUUID(),
-                  name,
-                  role: tpl?.role ?? `${name} specialist`,
-                  mascot: tpl?.mascot ?? { shape: "clover", color: "#2fb36b" },
-                  instructions: tpl?.instructions ?? `You are the ${name} teammate.`,
-                  scope: { projects: "all", paths: [] },
-                  ...(harness ? { chatHarness: harness } : {}),
-                  autonomy: "auto",
-                  pinned: true,
-                }).catch(() => undefined);
-              }),
-            );
-          }}
+          onCreate={(inputs) => launchStarters(inputs, createTeammate)}
         />
       ) : null}
 

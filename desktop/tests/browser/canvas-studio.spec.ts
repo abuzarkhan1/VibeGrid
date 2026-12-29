@@ -539,3 +539,414 @@ test("scopes a natural language request to the selected text layer", async ({
     "Shorten this headline",
   );
 });
+
+async function prepareSource(page: Page, component?: string) {
+  await open(page, "Project");
+  await page.evaluate(() => {
+    const w = window as any;
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.sourceText =
+      "export default function Card(){ return (<main>Before</main>); }";
+    w.writes = 0;
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, p: any) => {
+      if (cmd === "plugin:dialog|open") return ["/tmp/Card.tsx"];
+      if (cmd === "read_text_file") return w.sourceText;
+      if (cmd === "canvas_preview_markup") {
+        const layers = structuredClone(
+          w.__canvasWork.pages[0].frames[0].layers,
+        );
+        layers.nodes.find((n: { id: string }) => n.id === "title-text").text =
+          p.html.includes("Updated") ? "Updated" : "Fixture title";
+        return { layers, dropped: [] };
+      }
+      if (cmd === "stat_files") return [{ mtimeMs: w.writes }];
+      if (cmd === "write_text_file") {
+        if (p.expectedContent !== w.sourceText) throw Error("Stale");
+        w.sourceText = p.content;
+        w.writes++;
+        return;
+      }
+      return invoke(cmd, p);
+    };
+  });
+  if (component)
+    await page.evaluate((value) => {
+      (window as any).sourceText = value;
+    }, component);
+  await btn(page, "Choose source file").click();
+  if (component) return;
+  await expect(studio(page).getByLabel("Source markup")).toHaveValue(/Before/);
+  await btn(page, "Review source change").click();
+  await expect(studio(page)).toContainText("Fixture title");
+  expect(await page.evaluate(() => (window as any).writes)).toBe(0);
+}
+test("syncs an approved region both ways, then stops on an external boundary change", async ({
+  page,
+}) => {
+  await prepareSource(page);
+  await studio(page)
+    .getByLabel(/Auto-write future/)
+    .check();
+  await btn(page, "Approve replacement").click();
+  await expect(studio(page)).toContainText("Watching both sides");
+  await page.evaluate(() => {
+    const w = window as any;
+    w.sourceText = w.sourceText.replace("Fixture title", "Updated");
+  });
+  await expect(studio(page)).toContainText("Source → Canvas");
+  await expect(
+    page.locator('[data-canvas-frame-view="frame-1"]'),
+  ).toContainText("Updated");
+  await page.keyboard.press("Escape");
+  await page.locator("[data-canvas-undo]").click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).sourceText))
+    .toContain("Fixture title");
+  await page.evaluate(() => {
+    const w = window as any;
+    w.sourceText = "// changed\n" + w.sourceText;
+  });
+  await open(page, "Project");
+  await expect(studio(page)).toContainText("Source boundaries changed");
+  expect(await page.evaluate(() => (window as any).writes)).toBe(2);
+});
+test("reviews a source patch before writing and restores the original", async ({
+  page,
+}) => {
+  await prepareSource(page);
+  await btn(page, "Approve replacement").click();
+  await expect(studio(page).getByLabel("Source markup")).toHaveValue(
+    /return \(<div[\s\S]+Fixture title[\s\S]+<\/div>\); }/,
+  );
+  await btn(page, "Undo source change").click();
+  await expect(studio(page).getByLabel("Source markup")).toHaveValue(
+    "export default function Card(){ return (<main>Before</main>); }",
+  );
+});
+test("reopens an interrupted draft as an independent screen", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const w = window as any;
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, p: any) =>
+      cmd === "canvas_preview_markup"
+        ? { layers: w.__canvasWork.pages[0].frames[0].layers }
+        : invoke(cmd, p);
+    window.dispatchEvent(
+      new CustomEvent("vibegrid:canvas-draft", {
+        detail: {
+          id: "a",
+          raw: '{"workId":"work-fixture","pageId":"page-1","title":"Cart","html":"<div>test',
+        },
+      }),
+    );
+  });
+  await expect(page.locator("[data-canvas-live-draft]")).toContainText("Cart");
+  await page.reload();
+  await open(page, "History");
+  await btn(page, "Recover as copy").click();
+  await expect(page.locator("[data-canvas-frame-view]")).toHaveCount(3);
+});
+test("checks responsive widths without resizing the design", async ({
+  page,
+}) => {
+  await open(page, "Review");
+  await btn(page, "Check breakpoints").click();
+  await expect(studio(page)).toContainText("240, 390, 834, 1440 px");
+  await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toHaveCSS(
+    "width",
+    "240px",
+  );
+});
+test("captures visible local markup without private fields or scripts", async ({
+  page,
+}) => {
+  const js = (await import("node:fs")).readFileSync(
+    "src-tauri/src/canvas_capture.js",
+    "utf8",
+  );
+  await page.setContent(
+    '<main><button style="background-color:blue">Continue</button><input type="password" value="secret"><section data-private>private message</section><input value="personal" placeholder="Email"></main>',
+  );
+  const result = JSON.parse((await page.evaluate(js)) as string);
+  expect(result.html).toContain("Continue");
+  expect(result.html).toContain("Email");
+  expect(result.html).not.toMatch(/secret|personal|private message|<script/);
+});
+test("virtualizes distant screens and mounts them when selected", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const w = window as any;
+    const work = structuredClone(w.__canvasWork);
+    const frames = work.pages[0].frames;
+    for (let n = 0; n < 20; n++)
+      frames.push({
+        ...frames[0],
+        id: "extra-" + n,
+        title: "Extra " + n,
+        x: 10000 + n * 400,
+      });
+    sessionStorage.setItem("canvas-test-reopen", JSON.stringify(work));
+  });
+  await page.reload();
+  const last = page.locator(
+    '[data-canvas-frame-view="extra-19"] [data-vc-frame]',
+  );
+  await expect(page.locator("[data-canvas-frame-view]")).toHaveCount(22);
+  await expect(last).toHaveCount(0);
+  await open(page, "Layout");
+  await studio(page)
+    .getByLabel("Screen", { exact: true })
+    .selectOption("extra-19");
+  await btn(page, "Locate").click();
+  await expect(last).toHaveCount(1);
+});
+test("routes a Smart transition to another page and checks the journey", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const w = window as any;
+    const work = structuredClone(w.__canvasWork);
+    const first = work.pages[0];
+    work.pages.push({
+      ...first,
+      id: "extra-page",
+      title: "Checkout",
+      frames: [{ ...first.frames[0], id: "receipt", title: "Receipt" }],
+    });
+    sessionStorage.setItem("canvas-test-reopen", JSON.stringify(work));
+  });
+  await page.reload();
+  await open(page, "Prototype");
+  await studio(page).getByLabel("Destination").selectOption("receipt");
+  await studio(page)
+    .getByLabel("Transition", { exact: true })
+    .selectOption("Smart");
+  await btn(page, "Connect").click();
+  await studio(page).getByText("Journey from Landing").click();
+  await expect(
+    studio(page)
+      .getByRole("button", { name: /Receipt/ })
+      .first(),
+  ).toContainText("End");
+  await btn(page, "Play prototype").click();
+  await page
+    .locator('[data-canvas-scene="frame-1"] [data-vc-layer="card"]')
+    .click();
+  await expect(page.locator('[data-canvas-scene="receipt"]')).toBeVisible();
+});
+test("sends the selected layer from the floating AI composer", async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (s: string) => {
+          (window as any).__prompt = s;
+        },
+      },
+    }),
+  );
+  await page.locator('[data-canvas-frame-row="frame-1"]').click();
+  await page
+    .locator('[data-canvas-layer-row="card"]')
+    .first()
+    .click({ timeout: 3500 });
+  const input = page.getByLabel("Edit selection with AI");
+  await input.fill("Reduce padding");
+  await input.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__prompt))
+    .toContain('"layerIds":["card"]');
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
+});
+
+test("uses a local app mention to capture an original and retains hash routing", async ({
+  page,
+}) => {
+  const proof = await page.evaluate(async () => {
+    const path = "/src/features/canvas/model/canvasTurnContext.ts";
+    const { buildCanvasTurnContext } = await import(path);
+    const w = window as any;
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    let url = "",
+      closed = false;
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
+      if (cmd === "canvas_list") return { works: [{ id: "work-fixture" }] };
+      if (cmd === "browser_open_pane") {
+        url = args.url;
+        return;
+      }
+      if (cmd === "canvas_capture_local")
+        return {
+          html: "<h1>Checkout</h1>",
+          width: 900,
+          height: 580,
+          title: "Checkout",
+          omitted: 0,
+        };
+      if (cmd === "browser_close_pane") {
+        closed = true;
+        return;
+      }
+      return invoke(cmd, args);
+    };
+    const context = await buildCanvasTurnContext(
+      "fixture-session",
+      "@canvas http://localhost:3000/#/checkout\nRedesign this page",
+    );
+    return { context, url, closed };
+  });
+  expect(proof.url).toBe("http://localhost:3000/#/checkout");
+  expect(proof.closed).toBe(true);
+  expect(proof.context).toContain('"frameId":"frame-new"');
+  await expect(page.locator("[data-canvas-frame-view]")).toHaveCount(3);
+});
+
+test("compares the running app alongside a design and imports into a new frame", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const w = window as any;
+    const invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
+      if (
+        cmd === "browser_open_pane" ||
+        cmd === "browser_set_bounds" ||
+        cmd === "browser_close_pane"
+      )
+        return;
+      if (cmd === "canvas_capture_local")
+        return {
+          html: "<main>Receipt</main>",
+          width: 390,
+          height: 640,
+          title: "Receipt",
+          omitted: 0,
+        };
+      if (cmd === "canvas_preview_markup")
+        return {
+          layers: w.__canvasWork.pages[0].frames[0].layers,
+          dropped: [],
+        };
+      return invoke(cmd, args);
+    };
+  });
+  await open(page, "Project");
+  await btn(page, "Open local app").click();
+  await expect(studio(page).getByText("Running app")).toBeVisible();
+  await expect(studio(page).locator("[data-canvas-frame-preview]")).toHaveCount(
+    1,
+  );
+  await btn(page, "Capture visible page").click();
+  await expect(studio(page).locator("[data-canvas-frame-preview]")).toHaveCount(
+    2,
+  );
+  await btn(page, "Add editable screen").click();
+  await expect(page.locator("[data-canvas-frame-view]")).toHaveCount(3);
+});
+
+test("scrubs layer keyframes on the prototype timeline", async ({ page }) => {
+  await open(page, "Prototype");
+  await studio(page).getByLabel("Destination").selectOption("frame-2");
+  await btn(page, "Connect").click();
+  await studio(page).locator("summary").filter({ hasText: "Timeline" }).click();
+  await btn(page, "Add track").click();
+  await studio(page).getByLabel("Timeline position").press("Home");
+  await studio(page).getByLabel("Timeline position").press("PageUp");
+  await btn(page, "Add keyframe").click();
+  await expect(
+    studio(page).getByRole("button", { name: /Keyframe / }),
+  ).toHaveCount(3);
+  await expect
+    .poll(() =>
+      studio(page)
+        .locator(".vg-timeline [data-canvas-frame-host]")
+        .evaluate((el) => el.shadowRoot?.getAnimations()[0]?.currentTime),
+    )
+    .toBeGreaterThan(0);
+  await btn(page, "Remove keyframe").click();
+  await expect(
+    studio(page).getByRole("button", { name: /Keyframe / }),
+  ).toHaveCount(2);
+});
+
+test("syncs a style inside a dynamic React component and keeps handlers and expressions", async ({
+  page,
+}) => {
+  const prefix =
+    "export default function Card({pay,total}){return (<Button onClick={pay} ";
+  const suffix = ">{total}</Button>); }";
+  const attr = "style={{ padding: 8 }}";
+  await prepareSource(page, prefix + attr + suffix);
+  const area = studio(page).getByLabel("Source markup");
+  await expect(area).toHaveValue(prefix + attr + suffix);
+  await area.evaluate(
+    (el: HTMLTextAreaElement, [a, b]) => el.setSelectionRange(a, b),
+    [prefix.length, prefix.length + attr.length],
+  );
+  await btn(page, "Review styles only").click();
+  await studio(page)
+    .getByLabel(/Auto-write future/)
+    .check();
+  await btn(page, "Approve replacement").click();
+  await expect(studio(page)).toContainText("Watching both sides");
+  const read = () => page.evaluate(() => (window as any).sourceText);
+  const approved = await read();
+  expect(approved.startsWith(prefix) && approved.endsWith(suffix)).toBe(true);
+  await page.evaluate(
+    (value) => {
+      (window as any).sourceText = value;
+    },
+    prefix + 'style={{ color: "red" }}' + suffix,
+  );
+  await expect(studio(page)).toContainText("Source → Canvas");
+  await page.keyboard.press("Escape");
+  await page.locator("[data-canvas-undo]").click();
+  await expect.poll(read).toEqual(approved);
+});
+
+test("keeps a reviewed change only after measuring improvement on a running page", async ({
+  page,
+}) => {
+  const app = await page.context().newPage();
+  await app.setViewportSize({ width: 240, height: 180 });
+  await app.goto("/tests/browser/canvas-editor-keys.html");
+  await app.setContent(
+    '<main style="position:absolute;left:20px;top:20px;width:160px;height:80px;background:red"></main>',
+  );
+  await page.exposeFunction("captureApp", async (changed: boolean) => {
+    if (changed)
+      await app
+        .locator("main")
+        .evaluate((el) => (el.style.background = "#102030"));
+    return (await app.screenshot({ type: "png" })).toString("base64");
+  });
+  await page.bringToFront();
+  await prepareSource(page);
+  await page.evaluate(() => {
+    const w = window as any,
+      invoke = w.__TAURI_INTERNALS__.invoke;
+    w.__TAURI_INTERNALS__.invoke = async (cmd: string, args: unknown) => {
+      if (cmd === "browser_open_pane") return;
+      if (cmd === "canvas_capture_local")
+        return {
+          width: 240,
+          height: 180,
+          screenshot: await w.captureApp(w.writes > 0),
+        };
+      return invoke(cmd, args);
+    };
+  });
+  await btn(page, "Check in running app").click();
+  await btn(page, "Approve and verify live").click();
+  await expect(studio(page)).toContainText("Live difference", {
+    timeout: 10000,
+  });
+  expect(await page.evaluate(() => (window as any).writes)).toBe(1);
+  await app.close();
+});

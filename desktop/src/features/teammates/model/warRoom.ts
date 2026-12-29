@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { extractMentionedTeammates } from "./crewComposerTokens";
 import type { TeammateProfile } from "./types";
 
 export type WarRoomMessage = {
@@ -16,18 +15,72 @@ export type WarRoomMessage = {
 const STORAGE_KEY = "vibegrid:crew-warroom-messages";
 const MAX_MESSAGES = 200;
 
+export function resolveWarRoomRecipients(
+  text: string,
+  profiles: readonly TeammateProfile[],
+  allProfiles: readonly TeammateProfile[] = profiles,
+) {
+  const targets = new Map<string, TeammateProfile>();
+  const blocked = new Map<string, string>();
+  const paused = new Map<string, TeammateProfile>();
+  const members = new Set(profiles.map((p) => p.id));
+  const names = [...allProfiles].sort((a, b) => b.name.length - a.name.length);
+  const body = text
+    .replace(/^[ \t]*>.*$/gm, "")
+    .replace(/```[\s\S]*?```|`[^`\n]*`/g, "");
+  const tokens = /(?:^|[\s([{"',])@([^\s@]+)/gu;
+  for (let token; (token = tokens.exec(body));) {
+    const raw = token[1]!;
+    const start = tokens.lastIndex - raw.length;
+    const tail = body.slice(start).toLowerCase();
+    const match = names.find(
+      (p) =>
+        p.name &&
+        tail.startsWith(p.name.toLowerCase()) &&
+        /^[\s.,!?;:)\]}"']/.test(tail[p.name.length] ?? " "),
+    );
+    if (!match) {
+      if (raw.includes("/") || /\.\w+$/.test(raw)) continue;
+      const name = raw.replace(/[.,!?;:)\]}"']+$/, "");
+      blocked.set(name, `@${name} is unavailable in this channel`);
+      continue;
+    }
+    tokens.lastIndex = start + match.name.length;
+    if (
+      names.some(
+        (p) =>
+          p.id !== match.id &&
+          p.name.toLowerCase() === match.name.toLowerCase(),
+      )
+    ) {
+      blocked.set(match.name, `More than one teammate is named @${match.name}`);
+    } else if (!members.has(match.id)) {
+      blocked.set(match.id, `@${match.name} is outside this channel`);
+    } else if (match.status === "paused") {
+      paused.set(match.id, match);
+      blocked.set(match.id, `@${match.name} is paused`);
+    } else {
+      targets.set(match.id, match);
+    }
+  }
+  if (!targets.size && !blocked.size) {
+    const active = profiles.filter((p) => p.status !== "paused");
+    const fallback = active.find((p) => p.kind === "main") ?? active[0];
+    if (fallback) targets.set(fallback.id, fallback);
+    else blocked.set("empty", "No available teammates in this channel");
+  }
+  return {
+    targets: [...targets.values()],
+    issues: [...blocked.values()],
+    paused: [...paused.values()],
+  };
+}
+
 export function routeWarRoomTargets(
   text: string,
   profiles: readonly TeammateProfile[],
 ): TeammateProfile[] {
-  const mentioned = extractMentionedTeammates(text, profiles).filter(
-    (p) => p.status !== "paused",
-  );
-  if (mentioned.length > 0) return mentioned;
-  const lead = profiles.find((p) => p.kind === "main" && p.status !== "paused");
-  if (lead) return [lead];
-  const firstActive = profiles.find((p) => p.status !== "paused");
-  return firstActive ? [firstActive] : [];
+  return resolveWarRoomRecipients(text, profiles).targets;
 }
 
 export function buildWarRoomPromptForTeammate(input: {
@@ -82,12 +135,16 @@ export function saveWarRoomMessagesLocal(
   channelId = "crew",
 ): void {
   try {
-    localStorage.setItem(channelStorageKey(channelId), JSON.stringify(messages.slice(-MAX_MESSAGES)));
-  } catch {
-  }
+    localStorage.setItem(
+      channelStorageKey(channelId),
+      JSON.stringify(messages.slice(-MAX_MESSAGES)),
+    );
+  } catch {}
 }
 
-export async function loadWarRoomMessages(channelId = "crew"): Promise<WarRoomMessage[]> {
+export async function loadWarRoomMessages(
+  channelId = "crew",
+): Promise<WarRoomMessage[]> {
   try {
     const rows = await invoke<WarRoomMessage[]>("teammates_warroom_list", {
       limit: MAX_MESSAGES,
@@ -97,12 +154,13 @@ export async function loadWarRoomMessages(channelId = "crew"): Promise<WarRoomMe
       saveWarRoomMessagesLocal(rows, channelId);
       return rows;
     }
-  } catch {
-  }
+  } catch {}
   return loadWarRoomMessagesLocal(channelId);
 }
 
-export async function appendWarRoomMessage(msg: WarRoomMessage): Promise<WarRoomMessage> {
+export async function appendWarRoomMessage(
+  msg: WarRoomMessage,
+): Promise<WarRoomMessage> {
   const ch = msg.channelId || "crew";
   const withCh: WarRoomMessage = { ...msg, channelId: ch };
   const local = loadWarRoomMessagesLocal(ch);
@@ -110,7 +168,9 @@ export async function appendWarRoomMessage(msg: WarRoomMessage): Promise<WarRoom
     saveWarRoomMessagesLocal([...local, withCh], ch);
   }
   try {
-    return await invoke<WarRoomMessage>("teammates_warroom_post", { message: withCh });
+    return await invoke<WarRoomMessage>("teammates_warroom_post", {
+      message: withCh,
+    });
   } catch {
     return withCh;
   }

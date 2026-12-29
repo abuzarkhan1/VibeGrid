@@ -25,24 +25,51 @@ pub struct TeachRecipeRecord {
 }
 
 pub fn sanitize_profile_slug(raw: &str) -> String {
-    let clean: String = raw
-        .trim()
-        .to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let trimmed = clean.trim_matches('-').to_string();
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for ch in raw.trim().to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            slug.push(ch);
+            prev_dash = false;
+        } else if !prev_dash {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    let trimmed = slug.trim_matches(|c| c == '-' || c == '_').to_string();
     if trimmed.is_empty() {
         "default-profile".to_string()
     } else {
         trimmed.chars().take(48).collect()
     }
+}
+
+fn reject_path_traversal(raw: &str, field_name: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{field_name} cannot be empty"));
+    }
+    if trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed.starts_with('.')
+    {
+        return Err(format!("{field_name} contains disallowed path characters"));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_strict_profile_id(profile_id: &str) -> Result<String, String> {
+    let trimmed = reject_path_traversal(profile_id, "Browser profile ID")?;
+    if trimmed.len() > 48
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    {
+        return Err("Browser profile ID contains invalid characters".to_string());
+    }
+    Ok(trimmed)
 }
 
 pub fn data_store_uuid_for_profile(slug: &str) -> [u8; 16] {
@@ -115,6 +142,34 @@ pub(crate) fn resolve_browser_profile_for_session(
     .filter(|s| !s.trim().is_empty())
 }
 
+pub(crate) fn is_teammate_owned_session(app: &AppHandle, session_id: &str) -> bool {
+    let Some(store) = app.try_state::<SessionStore>() else {
+        return false;
+    };
+    let Ok(conn) = store.lock_conn() else {
+        return false;
+    };
+    crate::teammates_mcp_acl::resolve_teammate_id_for_session(&conn, session_id).is_some()
+}
+
+pub(crate) fn pip_cache_dir() -> PathBuf {
+    std::env::temp_dir().join("crew-pip-cache")
+}
+
+pub(crate) fn pip_thumbnail_path(cache_dir: &Path, session_id: &str) -> PathBuf {
+    let slug = sanitize_profile_slug(session_id);
+    cache_dir.join(format!("pip-{slug}.png"))
+}
+
+pub(crate) fn cleanup_pip_cache_in_dir(cache_dir: &Path, session_id: &str) -> Result<bool, String> {
+    let path = pip_thumbnail_path(cache_dir, session_id);
+    if !path.exists() {
+        return Ok(false);
+    }
+    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 pub(crate) fn profiles_root(base_dir: &Path) -> PathBuf {
     base_dir.join("crew-browser-profiles")
 }
@@ -124,19 +179,68 @@ pub(crate) fn create_profile_in_dir(
     name: &str,
     color: &str,
 ) -> Result<CrewBrowserProfile, String> {
-    let slug = sanitize_profile_slug(name);
+    let clean_name = reject_path_traversal(name, "Browser profile name")?;
+    let slug = sanitize_profile_slug(&clean_name);
+    validate_strict_profile_id(&slug)?;
     let root = profiles_root(base_dir);
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let dir = root.join(&slug);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let canon_root = root.canonicalize().map_err(|e| e.to_string())?;
+    let canon_dir = dir.canonicalize().map_err(|e| e.to_string())?;
+    if !canon_dir.starts_with(&canon_root) || canon_dir == canon_root {
+        return Err("Browser profile directory escaped profile root".to_string());
+    }
     let profile = CrewBrowserProfile {
         profile_id: slug,
-        name: name.trim().to_string(),
+        name: clean_name,
         color: color.trim().to_string(),
         dir_path: dir.to_string_lossy().into_owned(),
     };
     let meta = serde_json::to_string_pretty(&profile).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("profile.json"), meta).map_err(|e| e.to_string())?;
     Ok(profile)
+}
+
+pub(crate) fn delete_profile_in_dir(
+    conn: &Connection,
+    base_dir: &Path,
+    profile_id: &str,
+) -> Result<bool, String> {
+    let slug = validate_strict_profile_id(profile_id)?;
+    ensure_browser_profile_table(conn).map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT teammate_id FROM teammate_browser_profiles WHERE profile_slug = ?1 ORDER BY teammate_id ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let assigned: Vec<String> = stmt
+        .query_map(params![&slug], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    if !assigned.is_empty() {
+        return Err(format!(
+            "Cannot delete browser profile '{slug}' while assigned to teammate(s): {}",
+            assigned.join(", ")
+        ));
+    }
+    let root = profiles_root(base_dir);
+    let dir = root.join(&slug);
+    if !dir.exists() {
+        return Ok(false);
+    }
+    let meta = std::fs::symlink_metadata(&dir).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err("Refusing to delete non-directory browser profile path".to_string());
+    }
+    let canon_root = root.canonicalize().map_err(|e| e.to_string())?;
+    let canon_dir = dir.canonicalize().map_err(|e| e.to_string())?;
+    if !canon_dir.starts_with(&canon_root) || canon_dir == canon_root {
+        return Err("Refusing to delete browser profile outside profile root".to_string());
+    }
+    std::fs::remove_dir_all(&canon_dir).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 pub(crate) fn list_profiles_in_dir(base_dir: &Path) -> Result<Vec<CrewBrowserProfile>, String> {
@@ -237,6 +341,74 @@ pub fn teammates_browser_profiles_list(app: AppHandle) -> Result<Vec<CrewBrowser
 }
 
 #[tauri::command]
+pub fn teammates_browser_profile_create(
+    app: AppHandle,
+    name: String,
+    color: String,
+) -> Result<CrewBrowserProfile, String> {
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    create_profile_in_dir(&base, &name, &color)
+}
+
+#[tauri::command]
+pub fn teammates_browser_profile_delete(
+    app: AppHandle,
+    profile_id: String,
+) -> Result<bool, String> {
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let store = app.state::<SessionStore>();
+    let conn = store.lock_conn()?;
+    delete_profile_in_dir(&conn, &base, &profile_id)
+}
+
+#[tauri::command]
+pub async fn crew_browser_pip_capture(
+    app: AppHandle,
+    session_id: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let pane_id = {
+            let host = app.state::<crate::browser::BrowserHost>();
+            host.with(|registry| {
+                let panes = registry.panes_for(&session_id);
+                panes
+                    .iter()
+                    .find(|pane| pane.visible)
+                    .or_else(|| panes.first())
+                    .map(|pane| pane.id.clone())
+            })?
+        };
+        let Some(pane_id) = pane_id else {
+            return Ok(None);
+        };
+        #[cfg(target_os = "macos")]
+        {
+            let cache_dir = pip_cache_dir();
+            std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+            let dest = pip_thumbnail_path(&cache_dir, &session_id);
+            app.state::<crate::browser::BrowserWebviews>()
+                .capture(&pane_id, &dest)?;
+            app.asset_protocol_scope()
+                .allow_file(&dest)
+                .map_err(|e| e.to_string())?;
+            Ok(Some(dest.to_string_lossy().into_owned()))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (&app, &pane_id);
+            Ok(None)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn crew_browser_pip_cleanup(session_id: String) -> Result<bool, String> {
+    cleanup_pip_cache_in_dir(&pip_cache_dir(), &session_id)
+}
+
+#[tauri::command]
 pub fn teammates_browser_profile_assign(
     app: AppHandle,
     teammate_id: String,
@@ -295,13 +467,24 @@ pub fn teammates_browser_teach_delete(
 mod tests {
     use super::*;
 
+    fn test_temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "vg-browser-{label}-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
     #[test]
     fn creates_isolated_profiles_and_manages_teach_recipes_crud() {
-        let tmp = std::env::temp_dir().join(format!("vg-browser-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
-        let prof = create_profile_in_dir(&tmp, "QA Staging ../bad", "#10b981").unwrap();
+        let tmp = test_temp_dir("crud");
+        let prof = create_profile_in_dir(&tmp, "QA Staging (EU)!", "#10b981").unwrap();
+        assert_eq!(prof.profile_id, "qa-staging-eu");
         assert!(!prof.profile_id.contains(".."));
         assert!(!prof.profile_id.contains('/'));
+        assert!(Path::new(&prof.dir_path).starts_with(profiles_root(&tmp)));
         assert_ne!(
             data_store_uuid_for_profile(&prof.profile_id),
             data_store_uuid_for_profile("other-profile")
@@ -309,7 +492,7 @@ mod tests {
 
         let list = list_profiles_in_dir(&tmp).unwrap();
         assert_eq!(list.len(), 1);
-        assert_eq!(list[0].name, "QA Staging ../bad");
+        assert_eq!(list[0].name, "QA Staging (EU)!");
 
         let recipe = save_teach_recipe_in_dir(
             &tmp,
@@ -334,6 +517,79 @@ mod tests {
             )
             .unwrap();
         assert_eq!(saved, prof.profile_id);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn rejects_path_traversal_on_profile_create_and_delete() {
+        let tmp = test_temp_dir("traversal");
+        let conn = Connection::open_in_memory().unwrap();
+        for bad in [
+            "../escape",
+            "QA Staging ../bad",
+            "nested/path",
+            "nested\\path",
+            "..",
+            ".",
+            ".hidden",
+            "",
+            "   ",
+        ] {
+            assert!(
+                create_profile_in_dir(&tmp, bad, "#10b981").is_err(),
+                "create_profile_in_dir must reject {bad:?}"
+            );
+            assert!(
+                delete_profile_in_dir(&conn, &tmp, bad).is_err(),
+                "delete_profile_in_dir must reject {bad:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn refuses_deleting_profile_assigned_to_teammate_until_unassigned() {
+        let tmp = test_temp_dir("delete-guard");
+        let conn = Connection::open_in_memory().unwrap();
+        let prof = create_profile_in_dir(&tmp, "Staging QA", "#3b82f6").unwrap();
+        let prof_dir = PathBuf::from(&prof.dir_path);
+        assert!(prof_dir.is_dir());
+
+        assign_profile_db(&conn, "tm-qa", Some(&prof.profile_id), 1000).unwrap();
+        let err = delete_profile_in_dir(&conn, &tmp, &prof.profile_id).unwrap_err();
+        assert!(
+            err.contains("tm-qa"),
+            "error should identify assigned teammate: {err}"
+        );
+        assert!(
+            prof_dir.is_dir(),
+            "assigned profile directory must remain intact"
+        );
+
+        assign_profile_db(&conn, "tm-qa", None, 2000).unwrap();
+        assert!(delete_profile_in_dir(&conn, &tmp, &prof.profile_id).unwrap());
+        assert!(!prof_dir.exists());
+        assert!(list_profiles_in_dir(&tmp).unwrap().is_empty());
+        assert!(!delete_profile_in_dir(&conn, &tmp, &prof.profile_id).unwrap());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn pip_cache_lives_under_temp_dir_and_cleanup_deletes_thumbnail() {
+        let default_cache = pip_cache_dir();
+        assert_eq!(default_cache, std::env::temp_dir().join("crew-pip-cache"));
+
+        let tmp = test_temp_dir("pip-cache");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let thumb = pip_thumbnail_path(&tmp, "sess-123/../evil");
+        assert_eq!(thumb.parent(), Some(tmp.as_path()));
+        std::fs::write(&thumb, b"png-bytes").unwrap();
+        assert!(thumb.is_file());
+
+        assert!(cleanup_pip_cache_in_dir(&tmp, "sess-123/../evil").unwrap());
+        assert!(!thumb.exists());
+        assert!(!cleanup_pip_cache_in_dir(&tmp, "sess-123/../evil").unwrap());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

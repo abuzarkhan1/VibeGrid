@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { Session } from "../../sessions/model/session";
+import type { Block, Session, TurnMetrics } from "../../sessions/model/session";
+import { estimateTurnCostUsd } from "./teammateSpend";
 import type { TeammateTask } from "./types";
 
 export type TraceSpanKind = "model" | "tool" | "waiting" | "handoff";
@@ -18,6 +19,7 @@ export type TraceSpan = {
   readonly cachedTokens: number;
   readonly costUsd: number;
   readonly failed: boolean;
+  readonly estimated?: boolean | undefined;
 };
 
 export type TraceRollup = {
@@ -27,8 +29,79 @@ export type TraceRollup = {
   readonly totalCostUsd: number;
   readonly totalInputTokens: number;
   readonly totalOutputTokens: number;
+  readonly totalCachedTokens: number;
   readonly failedCount: number;
+  readonly hasEstimated: boolean;
 };
+
+export type ResolvedTurnTraceMetrics = {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedTokens: number;
+  readonly costUsd: number;
+  readonly estimated: boolean;
+};
+
+function isFiniteNonNeg(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+export function resolveTurnTraceMetrics(input: {
+  readonly turnMetrics?: TurnMetrics | undefined;
+  readonly model?: string | undefined;
+  readonly contextUsed?: number | undefined;
+  readonly preContextUsed?: number | undefined;
+  readonly contextCacheReadTokens?: number | undefined;
+  readonly promptText?: string | undefined;
+  readonly assistantText?: string | undefined;
+}): ResolvedTurnTraceMetrics {
+  const tm = input.turnMetrics;
+  const hasRealInput = isFiniteNonNeg(tm?.inputTokens);
+  const hasRealOutput = isFiniteNonNeg(tm?.outputTokens);
+  const hasRealCost = isFiniteNonNeg(tm?.reportedCostUsd);
+  const hasContextUsed = isFiniteNonNeg(input.contextUsed);
+  const preUsed = isFiniteNonNeg(input.preContextUsed) ? input.preContextUsed : 0;
+
+  const inputTokens = hasRealInput
+    ? Math.round(tm!.inputTokens!)
+    : hasContextUsed
+      ? Math.max(0, Math.round(input.contextUsed! - preUsed))
+      : Math.max(0, Math.round((input.promptText ?? "").trim().length / 4));
+
+  const trimmedReply = (input.assistantText ?? "").trim();
+  const outputTokens = hasRealOutput
+    ? Math.round(tm!.outputTokens!)
+    : trimmedReply.length > 0
+      ? Math.max(1, Math.round(input.assistantText!.length / 4))
+      : 0;
+
+  const cachedTokens = isFiniteNonNeg(tm?.cacheReadTokens)
+    ? Math.round(tm!.cacheReadTokens!)
+    : isFiniteNonNeg(input.contextCacheReadTokens)
+      ? Math.round(input.contextCacheReadTokens!)
+      : 0;
+
+  const costUsd = hasRealCost
+    ? Number(tm!.reportedCostUsd!.toFixed(6))
+    : input.model
+      ? estimateTurnCostUsd({
+          model: input.model,
+          inputTokens,
+          outputTokens,
+          cacheReadTokens: cachedTokens,
+        })
+      : 0;
+
+  const estimated = !(hasRealInput && hasRealOutput);
+
+  return {
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+    costUsd,
+    estimated,
+  };
+}
 
 export function computeTraceRollup(spans: readonly TraceSpan[]): TraceRollup {
   if (spans.length === 0) {
@@ -39,7 +112,9 @@ export function computeTraceRollup(spans: readonly TraceSpan[]): TraceRollup {
       totalCostUsd: 0,
       totalInputTokens: 0,
       totalOutputTokens: 0,
+      totalCachedTokens: 0,
       failedCount: 0,
+      hasEstimated: false,
     };
   }
   let startMs = Infinity;
@@ -47,7 +122,9 @@ export function computeTraceRollup(spans: readonly TraceSpan[]): TraceRollup {
   let totalCostUsd = 0;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
+  let totalCachedTokens = 0;
   let failedCount = 0;
+  let hasEstimated = false;
   for (const sp of spans) {
     if (sp.startedAt < startMs) startMs = sp.startedAt;
     const ended = sp.endedAt ?? sp.startedAt;
@@ -55,7 +132,9 @@ export function computeTraceRollup(spans: readonly TraceSpan[]): TraceRollup {
     totalCostUsd += sp.costUsd;
     totalInputTokens += sp.inputTokens;
     totalOutputTokens += sp.outputTokens;
+    totalCachedTokens += sp.cachedTokens;
     if (sp.failed) failedCount += 1;
+    if (sp.estimated) hasEstimated = true;
   }
   return {
     startMs,
@@ -64,7 +143,9 @@ export function computeTraceRollup(spans: readonly TraceSpan[]): TraceRollup {
     totalCostUsd,
     totalInputTokens,
     totalOutputTokens,
+    totalCachedTokens,
     failedCount,
+    hasEstimated,
   };
 }
 
@@ -79,12 +160,34 @@ export function stepReplayTime(
   return Math.min(endMs, Math.max(startMs, currentMs + deltaMs * speed));
 }
 
+function realBlockStart(block: Block): number | null {
+  if (isFiniteNonNeg(block.startedAt) && block.startedAt > 0) return block.startedAt;
+  if (isFiniteNonNeg(block.sentAt) && block.sentAt > 0) return block.sentAt;
+  return null;
+}
+
+function realBlockEnd(block: Block, start: number): number | null {
+  if (isFiniteNonNeg(block.durationMs)) {
+    return start + Math.round(block.durationMs);
+  }
+  if (
+    isFiniteNonNeg(block.startedAt) &&
+    isFiniteNonNeg(block.sentAt) &&
+    block.sentAt >= block.startedAt
+  ) {
+    return block.sentAt;
+  }
+  return null;
+}
+
 export function deriveTraceSpansFromSession(
   task: TeammateTask,
   session: Session | undefined,
 ): TraceSpan[] {
   const baseStart = task.progress?.startedAt ?? task.createdAt;
-  const baseEnd = task.progress?.endedAt ?? task.updatedAt;
+  const terminal =
+    task.state === "completed" || task.state === "failed" || task.state === "cancelled";
+  const baseEnd = task.progress?.endedAt ?? (terminal ? task.updatedAt : null);
   const spans: TraceSpan[] = [
     {
       spanId: `root-${task.taskId}`,
@@ -100,14 +203,23 @@ export function deriveTraceSpansFromSession(
       cachedTokens: 0,
       costUsd: 0,
       failed: task.state === "failed",
+      estimated: false,
     },
   ];
   if (!session) return spans;
-  let cursor = baseStart;
+  let activeUserBlock: Block | undefined;
+  let consumedTurnMetrics = false;
+
   for (const block of session.blocks) {
-    const start = block.startedAt ?? block.sentAt ?? cursor;
-    const end = Math.max(start + 150, block.sentAt ?? start + 400);
-    cursor = end;
+    if (block.role === "user" && !block.draft && !block.internal) {
+      activeUserBlock = block;
+      consumedTurnMetrics = false;
+      continue;
+    }
+    const start = realBlockStart(block);
+    if (start === null) continue;
+    const end = realBlockEnd(block, start);
+
     if (block.tool) {
       spans.push({
         spanId: `sp-${block.id}`,
@@ -117,12 +229,13 @@ export function deriveTraceSpansFromSession(
         kind: "tool",
         label: block.tool.title || block.tool.kind || "Tool call",
         startedAt: start,
-        endedAt: end,
+        endedAt: block.tool.status === "running" ? null : end,
         inputTokens: 0,
         outputTokens: 0,
         cachedTokens: 0,
         costUsd: 0,
         failed: block.tool.status === "error",
+        estimated: false,
       });
     } else if (block.approval) {
       spans.push({
@@ -133,14 +246,38 @@ export function deriveTraceSpansFromSession(
         kind: "waiting",
         label: `Approval #${block.approval.requestId}`,
         startedAt: start,
-        endedAt: end,
+        endedAt: block.approval.decided ? end : null,
         inputTokens: 0,
         outputTokens: 0,
         cachedTokens: 0,
         costUsd: 0,
-        failed: false,
+        failed:
+          block.approval.decided === "deny" || block.approval.decided === "cancelled",
+        estimated: false,
       });
-    } else if (block.role === "assistant" && block.text.trim()) {
+    } else if (block.role === "assistant" && !block.internal && block.text.trim()) {
+      const tm = (!consumedTurnMetrics ? activeUserBlock?.turnMetrics : undefined) ?? block.turnMetrics;
+      const hasAnyTurnMetrics =
+        tm != null &&
+        (isFiniteNonNeg(tm.inputTokens) ||
+          isFiniteNonNeg(tm.outputTokens) ||
+          isFiniteNonNeg(tm.cacheReadTokens) ||
+          isFiniteNonNeg(tm.reportedCostUsd));
+      const metrics = hasAnyTurnMetrics
+        ? resolveTurnTraceMetrics({
+            turnMetrics: tm,
+            model: session.model,
+            promptText: activeUserBlock?.text,
+            assistantText: block.text,
+          })
+        : {
+            inputTokens: 0,
+            outputTokens: 0,
+            cachedTokens: 0,
+            costUsd: 0,
+            estimated: false,
+          };
+      if (hasAnyTurnMetrics) consumedTurnMetrics = true;
       spans.push({
         spanId: `sp-${block.id}`,
         rootId: task.taskId,
@@ -150,11 +287,12 @@ export function deriveTraceSpansFromSession(
         label: block.text.trim().slice(0, 72),
         startedAt: start,
         endedAt: end,
-        inputTokens: 0,
-        outputTokens: 0,
-        cachedTokens: 0,
-        costUsd: 0,
+        inputTokens: metrics.inputTokens,
+        outputTokens: metrics.outputTokens,
+        cachedTokens: metrics.cachedTokens,
+        costUsd: metrics.costUsd,
         failed: false,
+        estimated: metrics.estimated,
       });
     }
   }
@@ -173,7 +311,12 @@ export async function loadTraceSpans(rootId: string): Promise<TraceSpan[]> {
 export async function recordTraceSpan(span: TraceSpan): Promise<void> {
   if (!isTauri()) return;
   try {
-    await invoke("teammates_trace_record", { span });
+    await invoke("teammates_trace_record", {
+      span: {
+        ...span,
+        estimated: Boolean(span.estimated),
+      },
+    });
   } catch {
   }
 }

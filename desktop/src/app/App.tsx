@@ -153,6 +153,15 @@ function Workspace({
     teammatesOpen: state9.teammatesOpen,
     activeTeammateId: state9.activeTeammateId,
     activeSessionId: state9.activeSessionId,
+    activeTaskId: state9.activeTeammateTaskId,
+    excludedSessions: state9.monoSessionIds,
+    chatVisible: !state9.activeAppView && !state9.searchViewOpen && !state9.settingsOpen && !state9.libraryOpen && !state9.monoViewSession,
+    openChat: (id) => {
+      state9.closeTeammatesView();
+      state9.setSettingsOpen(false);
+      state9.setLibraryOpen(false);
+      state9.onSelectLiveAgent(id);
+    },
   });
   const {
     sessionState,
@@ -1114,6 +1123,14 @@ function Workspace({
                 open
                 cwd={filesCwd}
                 openPaths={openFilePaths}
+                commands={{
+                  newSession: { label: "New Session", description: "Start a conversation in the current workspace.", run: onNewSession },
+                  project: { label: "Open Project", description: "Choose a project folder on this computer.", run: () => void pickProject() },
+                  terminal: { label: "Toggle Project Terminal", description: "Show or hide the project terminal.", run: onToggleProjectTerminal },
+                  appearance: { label: "Appearance", description: "Change the theme, background and typography.", run: () => openSettings("appearance") },
+                  providers: { label: "Model Providers", description: "Connect and manage your AI providers.", run: () => openSettings("providers") },
+                  shortcuts: { label: "Keyboard Shortcuts", description: "View and customize keyboard shortcuts.", run: () => openSettings("keybindings") },
+                }}
                 initialQuery={filePickerInitialQuery}
                 onOpenFile={onOpenFile}
                 onRunAction={(id) => {
@@ -1213,6 +1230,8 @@ function Workspace({
             />
             {onboardingOpen ? (
               <OnboardingDialog
+                suspended={settingsOpen}
+                onProviders={() => openSettings("providers")}
                 projectCount={recents.length}
                 onAddProject={() => void pickProject()}
                 onStartTour={startTourFromOnboarding}

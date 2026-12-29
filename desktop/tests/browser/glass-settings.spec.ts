@@ -24,7 +24,7 @@ test("Liquid Glass keeps the reading surface when switching settings sections", 
     await expect(settings).toBeVisible();
     expect(
       await settings.evaluate(
-        (el) => getComputedStyle(el, "::before").backgroundImage,
+        (el) => getComputedStyle(el).backgroundImage,
       ),
     ).toContain("linear-gradient");
     expect(
@@ -36,7 +36,7 @@ test("Liquid Glass keeps the reading surface when switching settings sections", 
   await expect(page.locator("html")).toHaveClass(/theme-light/);
   expect(
     await settings.evaluate(
-      (el) => getComputedStyle(el, "::before").backgroundImage,
+      (el) => getComputedStyle(el).backgroundImage,
     ),
   ).toBe("none");
 });
@@ -53,43 +53,84 @@ test("Settings follows the rail wallpaper across sections and themes", async ({
   const nav = page.locator(".settings-nav");
   await nav.getByText("Appearance").click();
   const wallpapers = page.getByRole("group", { name: "Wallpapers" });
-  const surface = (selector: string) =>
-    page
-      .locator(selector)
-      .first()
-      .evaluate((el) => {
-        const layer = getComputedStyle(el, "::before");
-        return {
-          tint: getComputedStyle(el).backgroundColor,
-          image: layer.backgroundImage,
-          attachment: layer.backgroundAttachment,
-          filter: layer.filter,
-          opacity: layer.opacity,
-        };
-      });
-  const settings = () => surface("[data-app-settings]");
-  const expectMatch = async () => {
-    const rail = await surface(".project-rail-surface");
-    expect(rail.image).toContain("url(");
-    expect(rail.attachment).toBe("fixed");
-    expect(rail.filter).toContain("blur");
-    expect(await settings()).toEqual(rail);
-  };
+  const root = page.locator("html");
+  const layer = page.locator(".liquid-glass-wallpaper-img");
   await page.getByText("Glass", { exact: true }).click();
-  await wallpapers.getByRole("button", { name: "Lilac dusk" }).click();
-  await expect(page.locator("html")).toHaveClass(/has-chat-background/);
-  await expectMatch();
-  const lilac = await settings();
-  await nav.getByText("General").click();
-  expect(await settings()).toEqual(lilac);
-  await nav.getByText("Appearance").click();
-  await wallpapers.getByRole("button", { name: "Morning tide" }).click();
-  await expect.poll(async () => (await settings()).image).not.toBe(lilac.image);
-  for (const theme of ["Dark", "Light", "Glass"]) {
-    await page.getByText(theme, { exact: true }).click();
-    await expectMatch();
+  for (const [name, tone] of [
+    ["Obsidian", "dark"], ["Ethereal", "light"], ["Kyoto", "dark"],
+    ["Dusk", "light"], ["Midnight", "dark"], ["Glacier", "light"],
+  ]) {
+    const tile = wallpapers.getByRole("button", { name, exact: true });
+    await tile.click();
+    await expect(tile).toHaveAttribute("aria-pressed", "true");
+    await expect(root).toHaveAttribute("data-glass-tone", tone);
+    await expect(layer).toHaveCSS("background-image", new RegExp(name.toLowerCase() + "\.jpg"));
+    const rail = page.locator('nav[data-tour="rail"]');
+    const settings = page.locator("[data-app-settings]");
+    await expect(rail).toHaveCSS("border-radius", "20px");
+    await expect(rail).toHaveCSS("margin-left", "8px");
+    await expect.poll(() => rail.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(
+      await settings.evaluate(el => getComputedStyle(el).backgroundColor),
+    );
+    await expect(settings).toHaveCSS("color", tone === "light" ? "rgb(14, 25, 40)" : "rgb(249, 251, 255)");
   }
-  await wallpapers.getByRole("button", { name: "None" }).click();
+  await page.getByRole("button", { name: "Blue", exact: true }).first().click();
+  await wallpapers.getByRole("button", { name: "Kyoto" }).click();
+  await expect(root).toHaveAttribute("data-glass-tone", "dark");
+  const accent = () => root.evaluate(el => getComputedStyle(el).getPropertyValue("--color-accent").trim());
+  expect(await accent()).toBe("#4da3f5");
+  await page.getByRole("button", { name: "Auto", exact: true }).first().click();
+  await expect.poll(accent).not.toBe("#4da3f5");
+  await nav.getByText("General").click();
+  await expect(layer).toHaveCSS("background-image", /kyoto/);
+  await nav.getByText("Appearance").click();
+  await page.getByText("Light", { exact: true }).click();
+  await expect(wallpapers).toHaveCount(0);
+  await expect(layer).toHaveCount(0);
+  await page.getByText("Glass", { exact: true }).click();
+  await expect(layer).toHaveCSS("background-image", /kyoto/);
+});
+
+test("Dark remembers its home gradient independently of Glass", async ({ page }) => {
+  await page.goto("/tests/browser/workspace-performance.html");
+  await page.getByRole("button", { name: /^Settings/ }).first().click();
+  await page.getByRole("menuitem", { name: /All settings/ }).click();
+  await page.locator(".settings-nav").getByText("Appearance").click();
+  const pick = (name: string) =>
+    page.getByRole("group", { name: "Wallpapers" }).getByRole("button", { name });
+  await page.getByText("Glass", { exact: true }).click();
+  await pick("Midnight").click();
+  await page.getByText("Dark", { exact: true }).click();
+  await pick("Aurora").click();
   await expect(page.locator("html")).not.toHaveClass(/has-chat-background/);
-  expect((await settings()).image).toContain("linear-gradient");
+  await page.getByText("Glass", { exact: true }).click();
+  await expect(pick("Midnight")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveClass(/has-chat-background/);
+  await page.getByText("Dark", { exact: true }).click();
+  await expect(pick("Aurora")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).not.toHaveClass(/has-chat-background/);
+});
+
+test("Glass composer tracks the pointer and respects reduced motion", async ({ page }) => {
+  await page.setViewportSize({width:1440,height:900});
+  await page.addInitScript(() => {
+    localStorage.setItem("vibegrid:onboarding:v1", '{"completed":true}');
+  });
+  await page.goto("/tests/browser/workspace-performance.html?empty");
+  await page.getByRole("button", { name: /^Settings/ }).first().click();
+  await page.getByRole("menuitem", { name: /All settings/ }).click();
+  await page.locator(".settings-nav").getByText("Appearance").click();
+  await page.getByText("Glass", { exact: true }).click();
+  await page.keyboard.press("Escape");
+  const box = page.locator("[data-home-visible]:visible [data-composer-box]").first();
+  await expect(box).toBeVisible();
+  await expect(page.locator('[data-ink-field="ascii"]')).toHaveCount(0);
+  const reflection = () => box.evaluate(el => el.style.getPropertyValue("--reflection-x"));
+  await box.hover({ position: { x: 25, y: 25 } });
+  await expect.poll(reflection).toMatch(/px$/);
+  await page.mouse.move(8, 8);
+  await expect.poll(reflection).toBe("");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await box.hover();
+  expect(await reflection()).toBe("");
 });

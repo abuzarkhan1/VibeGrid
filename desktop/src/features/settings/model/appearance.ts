@@ -23,6 +23,8 @@ const PROJECT_RAIL_WIDTH_KEY = "vibegrid.projectRailWidth";
 const WORKSPACE_SIDEBAR_WIDTH_KEY = "vibegrid.workspaceSidebarWidth";
 const TRANSCRIPT_LAYOUT_KEY = "vibegrid.transcriptLayout";
 const TRANSCRIPT_ANCHOR_KEY = "vibegrid.transcriptAnchor";
+const GLASS_BACKGROUND_KEY = "vibegrid.glassBackgroundPath";
+const DARK_BACKGROUND_KEY = "vibegrid.darkBackgroundPath";
 const CHAT_BACKGROUND_PATH_KEY = "vibegrid.chatBackgroundPath";
 const CHAT_BACKGROUND_OPACITY_KEY = "vibegrid.chatBackgroundOpacity";
 const CHAT_BACKGROUND_EMPTY_OPACITY_KEY = "vibegrid.chatBackgroundEmptyOpacity";
@@ -408,6 +410,7 @@ export function isGlassTheme(): boolean {
 }
 
 export function applyThemePreference(value: ThemePreference): ColorScheme {
+  const previousPath = loadChatBackgroundPath();
   const next = resolveColorScheme(value);
   const isGlass = value === "glass";
   document.documentElement.classList.toggle("theme-light", next === "light");
@@ -416,10 +419,10 @@ export function applyThemePreference(value: ThemePreference): ColorScheme {
     new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: next }),
   );
   const backgroundPath = loadChatBackgroundPath();
-  if (
-    backgroundPath &&
-    document.documentElement.classList.contains("has-chat-background")
-  ) {
+  if (previousPath !== backgroundPath) {
+    applyChatBackground(backgroundPath);
+    window.dispatchEvent(new Event(CHAT_BACKGROUND_PATH_CHANGE_EVENT));
+  } else if (backgroundPath && document.documentElement.classList.contains("has-chat-background")) {
     renderChatBackground(backgroundPath);
   }
   return next;
@@ -434,8 +437,25 @@ export function watchSystemColorScheme() {
   });
 }
 
+function usesDarkBackground() {
+  return typeof document !== "undefined" && !isGlassTheme() && !isLightScheme()
+    && !document.documentElement.hasAttribute("data-custom-theme");
+}
+
 export function loadChatBackgroundPath(): string | null {
   try {
+    if (typeof document !== "undefined" && isLightScheme() &&
+        !document.documentElement.hasAttribute("data-custom-theme")) return null;
+    if (typeof document !== "undefined" && isGlassTheme()) {
+      const glass = localStorage.getItem(GLASS_BACKGROUND_KEY);
+      if (glass !== null) return glass || null;
+      const prior = localStorage.getItem(CHAT_BACKGROUND_PATH_KEY);
+      return prior?.startsWith("builtin:") ? null : prior || null;
+    }
+    if (usesDarkBackground()) {
+      const path = localStorage.getItem(DARK_BACKGROUND_KEY);
+      if (path !== null) return path || null;
+    }
     return localStorage.getItem(CHAT_BACKGROUND_PATH_KEY)?.trim() || null;
   } catch {
     return null;
@@ -444,11 +464,24 @@ export function loadChatBackgroundPath(): string | null {
 
 export function saveChatBackgroundPath(value: string | null) {
   try {
-    if (value) localStorage.setItem(CHAT_BACKGROUND_PATH_KEY, value);
+    if (usesDarkBackground()) localStorage.setItem(DARK_BACKGROUND_KEY, value ?? "");
+    else if (typeof document !== "undefined" && isGlassTheme()) localStorage.setItem(GLASS_BACKGROUND_KEY, value ?? "");
+    else if (value) localStorage.setItem(CHAT_BACKGROUND_PATH_KEY, value);
     else localStorage.removeItem(CHAT_BACKGROUND_PATH_KEY);
   } catch {
   }
   if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(CHAT_BACKGROUND_PATH_CHANGE_EVENT));
+}
+
+export function clearBackgroundReferences(path?: string) {
+  try {
+    for (const key of [CHAT_BACKGROUND_PATH_KEY, DARK_BACKGROUND_KEY, GLASS_BACKGROUND_KEY]) {
+      if (!path || localStorage.getItem(key) === path) localStorage.removeItem(key);
+    }
+  } catch {
+  }
+  applyChatBackground(loadChatBackgroundPath());
   window.dispatchEvent(new Event(CHAT_BACKGROUND_PATH_CHANGE_EVENT));
 }
 
@@ -517,7 +550,7 @@ function renderChatBackground(
   void applyPreparedNewThreadBackground(
     `${path}?v=${chatBackgroundRevision}`,
     src,
-    effect,
+    isGlassTheme() && effect === "ascii" ? "none" : effect,
     isLightScheme(),
     effect === "ascii" ? resolveAccentColor() : undefined,
   );

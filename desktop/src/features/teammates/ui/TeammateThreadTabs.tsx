@@ -8,6 +8,8 @@ import { useCrewText } from "../model/crewI18n";
 export function TeammateThreadTabs({
   threads,
   activeThreadId,
+  onReorder,
+  activity,
   onSelectMain,
   onSelectThread,
   onCreateThread,
@@ -16,6 +18,8 @@ export function TeammateThreadTabs({
   onRestoreThread,
   onSetThreadModel,
 }: {
+  readonly onReorder?: (ids: string[]) => void;
+  readonly activity?: (sessionId: string) => "Working" | "Unread" | undefined;
   readonly threads: readonly TeammateSideThread[];
   readonly activeThreadId: string | null;
   readonly onSelectMain: () => void;
@@ -25,8 +29,7 @@ export function TeammateThreadTabs({
   readonly onArchiveThread: (threadId: string) => void;
   readonly onRestoreThread: (threadId: string) => void;
   readonly onSetThreadModel?:
-    | ((threadId: string, modelOverrideJson: string | null) => void)
-    | undefined;
+    ((threadId: string, modelOverrideJson: string | null) => void) | undefined;
 }) {
   const { t } = useCrewText();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -37,7 +40,8 @@ export function TeammateThreadTabs({
 
   const openThreads = threads.filter((t) => !t.archivedAt);
   const archivedThreads = threads.filter((t) => Boolean(t.archivedAt));
-  const activeThread = openThreads.find((t) => t.threadId === activeThreadId) ?? null;
+  const activeThread =
+    openThreads.find((t) => t.threadId === activeThreadId) ?? null;
 
   const startRename = (thread: TeammateSideThread) => {
     setEditingId(thread.threadId);
@@ -52,7 +56,11 @@ export function TeammateThreadTabs({
   };
 
   return (
-    <div className="tm-thread-tabs" role="tablist" aria-label="Teammate conversation threads">
+    <div
+      className="tm-thread-tabs"
+      role="tablist"
+      aria-label="Teammate conversation threads"
+    >
       <button
         type="button"
         role="tab"
@@ -72,6 +80,27 @@ export function TeammateThreadTabs({
             tabIndex={0}
             aria-selected={active}
             className={`tm-thread-tabs__tab ${active ? "tm-thread-tabs__tab--active" : ""}`}
+            draggable={!!onReorder && !editingId}
+            onDragStart={(e) =>
+              e.dataTransfer.setData(
+                "application/x-crew-thread",
+                thread.threadId,
+              )
+            }
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes("application/x-crew-thread"))
+                e.preventDefault();
+            }}
+            onDrop={(e) => {
+              const id = e.dataTransfer.getData("application/x-crew-thread");
+              const ids = openThreads.map((t) => t.threadId);
+              if (!ids.includes(id) || id === thread.threadId) return;
+              e.preventDefault();
+              const index = ids.indexOf(thread.threadId);
+              ids.splice(ids.indexOf(id), 1);
+              ids.splice(index, 0, id);
+              onReorder?.([...ids, ...archivedThreads.map((t) => t.threadId)]);
+            }}
             onClick={() => onSelectThread(thread.threadId)}
             onDoubleClick={() => startRename(thread)}
             onAuxClick={(e) => {
@@ -88,6 +117,15 @@ export function TeammateThreadTabs({
               }
             }}
           >
+            {activity?.(thread.sessionId) && (
+              <span
+                aria-label={activity(thread.sessionId)}
+                title={activity(thread.sessionId)}
+                className="text-accent"
+              >
+                {activity(thread.sessionId) === "Working" ? "◌" : "●"}
+              </span>
+            )}
             {editingId === thread.threadId ? (
               <input
                 type="text"
@@ -141,7 +179,9 @@ export function TeammateThreadTabs({
               let existing = "";
               if (activeThread.modelOverrideJson) {
                 try {
-                  const parsed = JSON.parse(activeThread.modelOverrideJson) as { model?: string };
+                  const parsed = JSON.parse(activeThread.modelOverrideJson) as {
+                    model?: string;
+                  };
                   existing = parsed.model ?? "";
                 } catch {
                   existing = activeThread.modelOverrideJson;
@@ -151,7 +191,9 @@ export function TeammateThreadTabs({
               setModelAnchor(modelAnchor ? null : e.currentTarget);
             }}
           >
-            {activeThread.modelOverrideJson ? "Thread model set" : "Thread model"}
+            {activeThread.modelOverrideJson
+              ? "Thread model set"
+              : "Thread model"}
           </button>
           {modelAnchor ? (
             <Popover
@@ -162,7 +204,9 @@ export function TeammateThreadTabs({
               onDismiss={() => setModelAnchor(null)}
             >
               <div className="tm flex flex-col gap-2 p-2.5 text-[12px]">
-                <div className="font-semibold text-content">Side thread model override</div>
+                <div className="font-semibold text-content">
+                  Side thread model override
+                </div>
                 <input
                   aria-label="Side thread model ID"
                   className="tm-input text-[11.5px]"
@@ -209,7 +253,9 @@ export function TeammateThreadTabs({
             className="tm-thread-tabs__add"
             title={`Archived threads (${archivedThreads.length})`}
             aria-label={`Archived threads (${archivedThreads.length})`}
-            onClick={(e) => setArchiveAnchor(archiveAnchor ? null : e.currentTarget)}
+            onClick={(e) =>
+              setArchiveAnchor(archiveAnchor ? null : e.currentTarget)
+            }
           >
             <Archive className="size-3" />
           </button>
@@ -223,7 +269,9 @@ export function TeammateThreadTabs({
             >
               <div className="tm flex flex-col gap-1 p-2">
                 <div className="px-1.5 text-[11px] font-semibold text-content-muted">
-                  {t("crew.threads.archived", { count: archivedThreads.length })}
+                  {t("crew.threads.archived", {
+                    count: archivedThreads.length,
+                  })}
                 </div>
                 {archivedThreads.map((t) => (
                   <div

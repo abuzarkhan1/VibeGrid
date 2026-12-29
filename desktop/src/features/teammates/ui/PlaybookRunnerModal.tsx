@@ -1,3 +1,5 @@
+import {startGraphRun} from "../model/playbookGraphRun";
+import {loadSavedPlaybookGraph} from "../model/playbookGraph";
 import { useMemo, useState } from "react";
 import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
@@ -21,10 +23,12 @@ import { registerPlaybookRun } from "../model/playbookRuntime";
 import { PlaybookCanvasModal } from "./PlaybookCanvasModal";
 
 export function PlaybookRunnerModal({
+  initialId,
   defaultCwd,
   onLaunched,
   onClose,
 }: {
+  readonly initialId?: string | null | undefined;
   readonly defaultCwd?: string;
   readonly onLaunched?: (run: PlaybookRun) => void;
   readonly onClose: () => void;
@@ -38,7 +42,7 @@ export function PlaybookRunnerModal({
     () => [...BUILTIN_PLAYBOOKS, ...customPlaybooks],
     [customPlaybooks],
   );
-  const [selectedId, setSelectedId] = useState<string>(allPlaybooks[0]!.id);
+  const [selectedId, setSelectedId] = useState<string>(initialId || allPlaybooks[0]!.id);
   const [goal, setGoal] = useState("");
   const [projectCwd, setProjectCwd] = useState(
     defaultCwd || recents[0]?.path || "",
@@ -83,6 +87,15 @@ export function PlaybookRunnerModal({
         goal,
         projectCwd,
       });
+      const graph=loadSavedPlaybookGraph(selected.id);
+      if(graph){
+        const tracked=startGraphRun(run,graph);
+        registerPlaybookRun(tracked);
+        window.dispatchEvent(new CustomEvent("vibegrid:teammates-sweep-now"));
+        onLaunched?.(tracked);
+        onClose();
+        return;
+      }
       const firstStage = selected.stages[0];
       if (!firstStage) throw new Error("Playbook has no stages.");
       const stage1TaskIds: string[] = [];

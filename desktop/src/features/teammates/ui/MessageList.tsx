@@ -447,7 +447,7 @@ export function MessageList({
       case "handoff":
         return (
           <div key={row.key} data-row-key={row.key}>
-            <HandoffLine delegation={row.delegation} direction={row.direction} namesById={namesById} />
+            <div data-delegation={row.delegation.delegationId}><HandoffLine delegation={row.delegation} direction={row.direction} namesById={namesById} /></div>
           </div>
         );
       case "card":

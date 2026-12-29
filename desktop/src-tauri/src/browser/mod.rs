@@ -628,6 +628,22 @@ pub(crate) fn current_url(app: &AppHandle, pane: &str) -> Result<String, String>
 }
 
 #[tauri::command]
+pub async fn browser_teach_drain(app: AppHandle, pane_id: String) -> Result<Value, String> {
+    if !pane_id.starts_with("crew-teach-") {
+        return Err("Not a Teach pane".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<BrowserWebviews>().eval_json(
+            &pane_id,
+            "JSON.stringify(window.__crewDrain?.() ?? [])",
+            std::time::Duration::from_secs(2),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn browser_open_pane(
     app: AppHandle,
     host: State<'_, BrowserHost>,

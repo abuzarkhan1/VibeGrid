@@ -452,7 +452,7 @@ fn persist_watch_and_emit(
     Some(saved)
 }
 
-struct WatchProbePlan {
+pub(crate) struct WatchProbePlan {
     watch: TeammateWatch,
     cwd: Option<PathBuf>,
     is_once: bool,
@@ -463,27 +463,30 @@ fn once_original_scheduled_ms(schedule: &Value) -> Option<i64> {
     vibegrid_app::teammates::schedule::once_scheduled_ms(schedule)
 }
 
-fn prepare_due_watches(app: &AppHandle, now: i64) -> Vec<WatchProbePlan> {
+pub(crate) fn select_due_watches_db(
+    conn: &rusqlite::Connection,
+    now: i64,
+    global_watches_paused: bool,
+) -> (Vec<WatchProbePlan>, Vec<TeammateWatch>) {
+    if global_watches_paused {
+        return (Vec::new(), Vec::new());
+    }
     let mut plans = Vec::new();
-    let store = app.state::<SessionStore>();
-    let Ok(conn) = store.lock_conn() else {
-        return plans;
-    };
-    let watches = load_watches_db(&conn, None);
-    let mut emitted_inits = Vec::new();
+    let mut updated = Vec::new();
+    let watches = load_watches_db(conn, None);
     for watch in watches.into_iter().filter(|w| w.enabled).take(200) {
         if watch.next_run_at.is_none() {
             let next = initial_next_run_at(&watch.schedule, now);
-            if let Some(saved) = persist_watch_and_emit(
-                app,
-                &conn,
+            if let Ok(Some(saved)) = update_watch_runtime_db(
+                conn,
                 &watch.watch_id,
                 watch.watch_gate_state.as_ref(),
                 watch.last_run_at.unwrap_or(now),
                 next,
+                next.is_some(),
                 "Scheduled",
             ) {
-                emitted_inits.push(saved);
+                updated.push(saved);
             }
             continue;
         }
@@ -496,7 +499,7 @@ fn prepare_due_watches(app: &AppHandle, now: i64) -> Vec<WatchProbePlan> {
             .and_then(Value::as_str)
             .unwrap_or("interval")
             == "once";
-        let profile = crate::teammates::load_profile_by_id_db(&conn, None, &watch.teammate_id)
+        let profile = crate::teammates::load_profile_by_id_db(conn, None, &watch.teammate_id)
             .ok()
             .flatten();
         let paused = profile
@@ -518,65 +521,63 @@ fn prepare_due_watches(app: &AppHandle, now: i64) -> Vec<WatchProbePlan> {
             } else {
                 "Paused"
             };
-            let _ = persist_watch_and_emit(
-                app,
-                &conn,
+            if let Ok(Some(saved)) = update_watch_runtime_db(
+                conn,
                 &watch.watch_id,
                 watch.watch_gate_state.as_ref(),
                 watch.last_run_at.unwrap_or(0),
                 Some(now + PAUSED_DEFER_MS),
+                true,
                 label,
-            );
+            ) {
+                updated.push(saved);
+            }
             continue;
         }
         if is_once && busy {
             if now - scheduled_for < ONCE_BUSY_WAIT_TOLERANCE_MS {
-                let _ = persist_watch_and_emit(
-                    app,
-                    &conn,
+                if let Ok(Some(saved)) = update_watch_runtime_db(
+                    conn,
                     &watch.watch_id,
                     watch.watch_gate_state.as_ref(),
                     watch.last_run_at.unwrap_or(0),
                     Some(now + ONCE_BUSY_RETRY_MS),
+                    true,
                     "Deferred (busy)",
-                );
-            } else {
-                let _ = update_watch_runtime_db(
-                    &conn,
-                    &watch.watch_id,
-                    watch.watch_gate_state.as_ref(),
-                    now,
-                    None,
-                    false,
-                    "Skipped (busy over 1h)",
-                )
-                .map(|saved| {
-                    if let Some(w) = saved {
-                        emit_teammate_event(
-                            app,
-                            json!({ "kind": "watch-upserted", "watch": w, "at": now_ms() }),
-                        );
-                    }
-                });
+                ) {
+                    updated.push(saved);
+                }
+            } else if let Ok(Some(saved)) = update_watch_runtime_db(
+                conn,
+                &watch.watch_id,
+                watch.watch_gate_state.as_ref(),
+                now,
+                None,
+                false,
+                "Skipped (busy over 1h)",
+            ) {
+                updated.push(saved);
             }
             continue;
         }
         if !is_once && busy && watch.watch_gate.is_none() {
-            let _ = persist_watch_and_emit(
-                app,
-                &conn,
+            if let Ok(Some(saved)) = update_watch_runtime_db(
+                conn,
                 &watch.watch_id,
                 watch.watch_gate_state.as_ref(),
                 watch.last_run_at.unwrap_or(0),
                 Some(now + ONCE_BUSY_RETRY_MS),
+                true,
                 "Deferred (busy)",
-            );
+            ) {
+                updated.push(saved);
+            }
             continue;
         }
         let cwd = watch
             .watch_gate
             .as_ref()
-            .and_then(|gate| gate_cwd(&conn, &watch, gate));
+            .and_then(|gate| gate_cwd(conn, &watch, gate));
         let fire_without_gate = watch.watch_gate.is_none();
         plans.push(WatchProbePlan {
             watch,
@@ -587,6 +588,26 @@ fn prepare_due_watches(app: &AppHandle, now: i64) -> Vec<WatchProbePlan> {
         if plans.len() >= 8 {
             break;
         }
+    }
+    (plans, updated)
+}
+
+fn prepare_due_watches(app: &AppHandle, now: i64) -> Vec<WatchProbePlan> {
+    if crate::crew_reliability::watches_paused(app) {
+        return Vec::new();
+    }
+    let (plans, updated) = {
+        let store = app.state::<SessionStore>();
+        let Ok(conn) = store.lock_conn() else {
+            return Vec::new();
+        };
+        select_due_watches_db(&conn, now, false)
+    };
+    for saved in updated {
+        emit_teammate_event(
+            app,
+            json!({ "kind": "watch-upserted", "watch": saved, "at": now_ms() }),
+        );
     }
     plans
 }
@@ -625,6 +646,23 @@ fn run_one_watch(app: &AppHandle, plan: &WatchProbePlan, now: i64) {
                         &watch.teammate_id,
                         std::time::Duration::from_secs(15),
                     ) {
+                        Ok(outcome) if outcome.exit_code != Some(0) => {
+                            woke = false;
+                            let failures = watch
+                                .watch_gate_state
+                                .as_ref()
+                                .and_then(|s| s.get("consecutiveErrors"))
+                                .and_then(Value::as_u64)
+                                .unwrap_or_default()
+                                .saturating_add(1);
+                            outcome_text = format!(
+                                "Check failed ({failures}), exit code {:?}",
+                                outcome.exit_code
+                            );
+                            next_gate_state = Some(
+                                json!({"checkedAt":now,"wakeAgent":false,"consecutiveErrors":failures,"exitCode":outcome.exit_code}),
+                            );
+                        }
                         Ok(outcome) => {
                             woke = outcome.wake_agent;
                             outcome_text = outcome.reason.clone();
@@ -636,11 +674,19 @@ fn run_one_watch(app: &AppHandle, plan: &WatchProbePlan, now: i64) {
                             }));
                         }
                         Err(err) => {
-                            woke = true;
-                            outcome_text = format!("Check script error (waking): {err}");
+                            woke = false;
+                            let failures = watch
+                                .watch_gate_state
+                                .as_ref()
+                                .and_then(|s| s.get("consecutiveErrors"))
+                                .and_then(Value::as_u64)
+                                .unwrap_or_default()
+                                .saturating_add(1);
+                            outcome_text = format!("Check failed ({failures}): {err}");
                             next_gate_state = Some(json!({
                                 "checkedAt": now,
-                                "wakeAgent": true,
+                                "wakeAgent": false,
+                                "consecutiveErrors": failures,
                                 "error": err,
                             }));
                         }
@@ -690,6 +736,15 @@ fn run_one_watch(app: &AppHandle, plan: &WatchProbePlan, now: i64) {
         }
     }
 
+    if let (Some(count), Some(gate)) = (
+        watch
+            .watch_gate_state
+            .as_ref()
+            .and_then(|v| v.get("runErrors")),
+        next_gate_state.as_mut().and_then(|v| v.as_object_mut()),
+    ) {
+        gate.insert("runErrors".into(), count.clone());
+    }
     let next_run_at = if plan.is_once {
         None
     } else {
@@ -755,6 +810,8 @@ fn run_one_watch(app: &AppHandle, plan: &WatchProbePlan, now: i64) {
                     prompt,
                     payload: json!({
                         "watchId": watch.watch_id,
+                        "modelOverride": watch.schedule.get("modelOverride"),
+                        "quiet": watch.schedule.get("quiet"),
                         "title": watch.title,
                         "humanRooted": false,
                     }),
@@ -1890,5 +1947,61 @@ mod tests {
             once_original_scheduled_ms(&json!({ "type": "interval", "minutes": 5 })),
             None
         );
+    }
+
+    #[test]
+    fn scheduler_skips_due_watches_quietly_when_globally_paused_and_resumes_when_unpaused() {
+        let (store, root) = crate::teammates::test_store_with_root();
+        let conn = store.lock_conn().unwrap();
+        let lead = crate::teammates::ensure_main_db(&conn, &root, None).unwrap();
+        let now = 1_766_000_000_000i64;
+
+        conn.execute(
+            "INSERT INTO teammate_watches (watch_id, teammate_id, session_id, title, prompt, schedule_json, enabled, last_run_at, next_run_at, created_at, updated_at)
+             VALUES ('w-due', ?1, ?2, 'CI watch', 'Check CI', '{\"type\":\"interval\",\"minutes\":10}', 1, NULL, ?3, ?4, ?4)",
+            params![lead.id, lead.session_id, now - 5_000, now - 60_000],
+        )
+        .unwrap();
+
+        let paused_cfg = crate::crew_reliability::CrewReliabilityState {
+            watches_paused: true,
+            ..crate::crew_reliability::CrewReliabilityState::default()
+        };
+        crate::crew_reliability::save_prefs_db(&conn, &paused_cfg).unwrap();
+        assert!(crate::crew_reliability::watches_paused_db(&conn));
+
+        let (plans_paused, updated_paused) = select_due_watches_db(
+            &conn,
+            now,
+            crate::crew_reliability::watches_paused_db(&conn),
+        );
+        assert!(plans_paused.is_empty());
+        assert!(updated_paused.is_empty());
+
+        let watch_after_pause = load_watches_db(&conn, None)
+            .into_iter()
+            .find(|w| w.watch_id == "w-due")
+            .unwrap();
+        assert_eq!(watch_after_pause.last_run_at, None);
+        assert_eq!(watch_after_pause.next_run_at, Some(now - 5_000));
+        let outbox_count: i64 = conn
+            .query_row("SELECT COUNT(1) FROM teammate_outbox", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(outbox_count, 0);
+
+        let resumed_cfg = crate::crew_reliability::CrewReliabilityState {
+            watches_paused: false,
+            ..paused_cfg
+        };
+        crate::crew_reliability::save_prefs_db(&conn, &resumed_cfg).unwrap();
+        let (plans_resumed, _) = select_due_watches_db(
+            &conn,
+            now,
+            crate::crew_reliability::watches_paused_db(&conn),
+        );
+        assert_eq!(plans_resumed.len(), 1);
+        assert_eq!(plans_resumed[0].watch.watch_id, "w-due");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

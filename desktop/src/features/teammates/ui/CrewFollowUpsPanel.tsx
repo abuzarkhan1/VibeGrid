@@ -19,8 +19,10 @@ type PanelTab = "list" | "topics" | "alerts" | "sources";
 export function CrewFollowUpsPanel({
   profiles,
   initialItems,
+  onOpenTask,
   onJumpToTeammate,
 }: {
+  readonly onOpenTask?: (id: string, task: string) => void;
   readonly profiles: readonly TeammateProfile[];
   readonly initialItems?: readonly FollowUpItem[];
   readonly onJumpToTeammate?: ((teammateId: string) => void) | undefined;
@@ -44,7 +46,39 @@ export function CrewFollowUpsPanel({
     };
   }, [initialItems]);
 
-  const dueItems = useMemo(() => filterDueFollowUps(items), [items]);
+  useEffect(()=>{
+    if(initialItems)return;
+    const sync=(event:Event)=>{setNow(Date.now());setItems((event as CustomEvent<FollowUpItem[]>).detail);};
+    window.addEventListener("crew:followups",sync);
+    return ()=>window.removeEventListener("crew:followups",sync);
+  },[initialItems]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    let active = true;
+    const tick = window.setInterval(
+      () => {
+        setNow(Date.now());
+        if (!initialItems)
+          void listFollowUps()
+            .then((rows) => {
+              if (active) setItems(rows);
+            })
+            .catch(() => undefined);
+      },
+      Math.max(1, settings.cadenceMinutes) * 60000,
+    );
+    return () => {
+      active = false;
+      window.clearInterval(tick);
+    };
+  }, [initialItems, settings.cadenceMinutes]);
+  const dueItems = useMemo(
+    () =>
+      filterDueFollowUps(items, now).filter((i) =>
+        settings.enabledTopics.includes(i.topic),
+      ),
+    [items, now, settings.enabledTopics],
+  );
   const completedCount = useMemo(
     () => items.filter((i) => i.status === "done").length,
     [items],
@@ -58,7 +92,11 @@ export function CrewFollowUpsPanel({
       id: `fu-${now.toString(36)}`,
       topic: newTopic,
       title: clean,
-      sourceTeammateId: profiles[0]?.id ?? "lead",
+      sourceTeammateId:
+        profiles.find((p) => p.id === settings.primaryAgentId)?.id ??
+        profiles.find((p) => p.kind === "main")?.id ??
+        profiles[0]?.id ??
+        "lead",
       status: "open",
       priority: newTopic === "deadline" ? "high" : "normal",
       createdAt: now,
@@ -69,13 +107,23 @@ export function CrewFollowUpsPanel({
   };
 
   return (
-    <section className="tm-hq-panel" aria-label="Follow-Ups and Deadlines" data-crew-followups>
+    <section
+      className="tm-hq-panel"
+      aria-label="Follow-Ups and Deadlines"
+      data-crew-followups
+    >
       <div className="tm-card__head flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-[13px] font-semibold">Follow-Ups & Deadlines</span>
+          <span className="text-[13px] font-semibold">
+            Follow-Ups & Deadlines
+          </span>
           <span className="tm-chip">{dueItems.length} open</span>
         </div>
-        <div className="flex items-center gap-1" role="tablist" aria-label="Follow-ups view">
+        <div
+          className="flex items-center gap-1"
+          role="tablist"
+          aria-label="Follow-ups view"
+        >
           {(["list", "topics", "alerts", "sources"] as const).map((t) => (
             <button
               key={t}
@@ -124,14 +172,48 @@ export function CrewFollowUpsPanel({
             </button>
           </div>
 
+          {items.some(
+            (i) => i.status !== "open" || (i.snoozedUntil ?? 0) > now,
+          ) && (
+            <details className="text-xs text-content-muted">
+              <summary className="cursor-pointer">Snoozed and resolved</summary>
+              {items
+                .filter(
+                  (i) => i.status !== "open" || (i.snoozedUntil ?? 0) > now,
+                )
+                .map((i) => (
+                  <div key={i.id} className="tm-hq-row">
+                    <span className="flex-1 truncate">{i.title}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void upsertFollowUp({
+                          ...i,
+                          status: "open",
+                          snoozedUntil: null,
+                          updatedAt: Date.now(),
+                        }).then(setItems)
+                      }
+                    >
+                      Restore
+                    </button>
+                  </div>
+                ))}
+            </details>
+          )}
           {dueItems.length === 0 ? (
             <p className="m-0 py-3 text-[12px] text-content-muted">
-              All clear ({completedCount} resolved). Commitments and deadlines spotted by Crew appear here.
+              All clear ({completedCount} resolved). Commitments and deadlines
+              spotted by Crew appear here.
             </p>
           ) : (
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
               {dueItems.map((item) => (
-                <li key={item.id} className="tm-hq-row" data-followup-id={item.id}>
+                <li
+                  key={item.id}
+                  className="tm-hq-row"
+                  data-followup-id={item.id}
+                >
                   <span className="tm-chip">{item.topic}</span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[12.5px] font-medium text-content">
@@ -139,11 +221,31 @@ export function CrewFollowUpsPanel({
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
+                    {onOpenTask && item.sourceMessageId && (
+                      <button
+                        className="tm-btn tm-btn--sm"
+                        type="button"
+                        onClick={() =>
+                          onOpenTask(
+                            item.sourceTeammateId,
+                            item.sourceMessageId!,
+                          )
+                        }
+                      >
+                        Source
+                      </button>
+                    )}
                     {onJumpToTeammate ? (
                       <button
                         type="button"
                         className="tm-btn tm-btn--sm tm-btn--ghost"
-                        onClick={() => onJumpToTeammate(item.sourceTeammateId)}
+                        onClick={() =>
+                          onJumpToTeammate(
+                            profiles.find(
+                              (p) => p.id === settings.primaryAgentId,
+                            )?.id ?? item.sourceTeammateId,
+                          )
+                        }
                       >
                         Ask Lead
                       </button>
@@ -152,7 +254,9 @@ export function CrewFollowUpsPanel({
                       type="button"
                       className="tm-btn tm-btn--sm tm-btn--ghost"
                       onClick={() =>
-                        void snoozeFollowUp(item.id, 2 * 3_600_000).then(setItems)
+                        void snoozeFollowUp(item.id, 2 * 3_600_000).then(
+                          setItems,
+                        )
                       }
                     >
                       Snooze 2h
@@ -187,12 +291,18 @@ export function CrewFollowUpsPanel({
                     const nextTopics = enabled
                       ? settings.enabledTopics.filter((t) => t !== topic.id)
                       : [...settings.enabledTopics, topic.id];
-                    setSettings(saveProactivitySettings({ enabledTopics: nextTopics }));
+                    setSettings(
+                      saveProactivitySettings({ enabledTopics: nextTopics }),
+                    );
                   }}
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[12.5px] font-medium text-content">{topic.label}</div>
-                  <div className="text-[11px] text-content-muted">{topic.detail}</div>
+                  <div className="text-[12.5px] font-medium text-content">
+                    {topic.label}
+                  </div>
+                  <div className="text-[11px] text-content-muted">
+                    {topic.detail}
+                  </div>
                 </div>
               </label>
             );
@@ -202,13 +312,19 @@ export function CrewFollowUpsPanel({
 
       {tab === "alerts" ? (
         <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-          <span className="text-content-muted">Attention budget check cadence</span>
+          <span className="text-content-muted">
+            Attention budget check cadence
+          </span>
           <select
             aria-label="Proactivity cadence"
             className="tm-select"
             value={settings.cadenceMinutes}
             onChange={(e) =>
-              setSettings(saveProactivitySettings({ cadenceMinutes: Number(e.target.value) }))
+              setSettings(
+                saveProactivitySettings({
+                  cadenceMinutes: Number(e.target.value),
+                }),
+              )
             }
           >
             <option value={15}>Every 15 minutes</option>
@@ -227,7 +343,9 @@ export function CrewFollowUpsPanel({
             className="tm-select"
             value={settings.primaryAgentId}
             onChange={(e) =>
-              setSettings(saveProactivitySettings({ primaryAgentId: e.target.value }))
+              setSettings(
+                saveProactivitySettings({ primaryAgentId: e.target.value }),
+              )
             }
           >
             {profiles.map((p) => (

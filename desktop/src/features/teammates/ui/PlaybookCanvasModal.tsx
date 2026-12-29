@@ -1,3 +1,4 @@
+import { usePlaybookRuns } from "../model/playbookRuntime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
@@ -35,11 +36,15 @@ export function PlaybookCanvasModal({
   onClose,
 }: {
   readonly playbook: PlaybookDefinition;
-  readonly onSavePlaybook: (updated: PlaybookDefinition, graph: PlaybookGraph) => void;
+  readonly onSavePlaybook: (
+    updated: PlaybookDefinition,
+    graph: PlaybookGraph,
+  ) => void;
   readonly onClose: () => void;
 }) {
   const initialGraph = useMemo(
-    () => loadSavedPlaybookGraph(playbook.id) ?? convertPlaybookToGraph(playbook),
+    () =>
+      loadSavedPlaybookGraph(playbook.id) ?? convertPlaybookToGraph(playbook),
     [playbook],
   );
   const [history, setHistory] = useState<PlaybookGraph[]>([initialGraph]);
@@ -53,12 +58,18 @@ export function PlaybookCanvasModal({
   const [connectBranch, setConnectBranch] = useState<"true" | "false">("true");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 16, y: 16 });
+  const viewport = useRef<HTMLDivElement>(null);
+  const moving = useRef<{ x: number; y: number } | null>(null);
+  const run = [...usePlaybookRuns()]
+    .reverse()
+    .find((r) => r.playbookId === playbook.id);
   const dragRef = useRef<{
     nodeId: string;
     startX: number;
     startY: number;
     origX: number;
     origY: number;
+    moved?: boolean;
   } | null>(null);
 
   const commitGraph = useCallback(
@@ -113,7 +124,9 @@ export function PlaybookCanvasModal({
                 : "Specialist step",
       x: Math.min(maxX + 60, 900),
       y: 120 + (graph.nodes.length % 4) * 90,
-      ...(kind === "agent" ? { roleOrTeammate: "Lead", promptTemplate: "Work on: {{goal}}" } : {}),
+      ...(kind === "agent"
+        ? { roleOrTeammate: "Lead", promptTemplate: "Work on: {{goal}}" }
+        : {}),
       ...(kind === "condition" ? { conditionPattern: 'contains("PASS")' } : {}),
       ...(kind === "output" ? { outputTarget: "#crew" } : {}),
     };
@@ -127,7 +140,9 @@ export function PlaybookCanvasModal({
               id: `e-${selectedNodeId}-${id}`,
               from: selectedNodeId,
               to: id,
-              ...(selectedNode?.kind === "condition" ? { branch: connectBranch } : {}),
+              ...(selectedNode?.kind === "condition"
+                ? { branch: connectBranch }
+                : {}),
             },
           ]
         : cur.edges,
@@ -139,29 +154,35 @@ export function PlaybookCanvasModal({
     if (!selectedNodeId) return;
     commitGraph((cur) => ({
       ...cur,
-      nodes: cur.nodes.map((n) => (n.id === selectedNodeId ? { ...n, ...patch } : n)),
+      nodes: cur.nodes.map((n) =>
+        n.id === selectedNodeId ? { ...n, ...patch } : n,
+      ),
     }));
   };
 
-  const deleteSelectedNode = () => {
-    if (!selectedNodeId) return;
+  const deleteSelectedNode = (id = selectedNodeId) => {
+    if (!id) return;
     commitGraph((cur) => ({
       ...cur,
-      nodes: cur.nodes.filter((n) => n.id !== selectedNodeId),
-      edges: cur.edges.filter((e) => e.from !== selectedNodeId && e.to !== selectedNodeId),
+      nodes: cur.nodes.filter((n) => n.id !== id),
+      edges: cur.edges.filter((e) => e.from !== id && e.to !== id),
     }));
     setSelectedNodeId(null);
   };
 
   const handleSave = () => {
     if (!validation.valid) return;
-    savePlaybookGraph(graph);
     const converted = convertGraphToPlaybook(graph);
-    onSavePlaybook(converted, graph);
+    const saved = { ...graph, id: converted.id };
+    savePlaybookGraph(saved);
+    onSavePlaybook(converted, saved);
     onClose();
   };
 
-  const nodeMap = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph.nodes]);
+  const nodeMap = useMemo(
+    () => new Map(graph.nodes.map((n) => [n.id, n])),
+    [graph.nodes],
+  );
 
   return (
     <Modal
@@ -210,7 +231,9 @@ export function PlaybookCanvasModal({
             <button
               type="button"
               className="tm-btn tm-btn--sm tm-btn--ghost"
-              onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.1).toFixed(2)))}
+              onClick={() =>
+                setZoom((z) => Math.max(0.6, +(z - 0.1).toFixed(2)))
+              }
             >
               −
             </button>
@@ -220,7 +243,9 @@ export function PlaybookCanvasModal({
             <button
               type="button"
               className="tm-btn tm-btn--sm tm-btn--ghost"
-              onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))}
+              onClick={() =>
+                setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(2)))
+              }
             >
               +
             </button>
@@ -236,25 +261,54 @@ export function PlaybookCanvasModal({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_260px]">
           <div
             className="relative h-[380px] overflow-hidden rounded-xl border border-[var(--tm-border)] bg-content/[0.025]"
+            ref={viewport}
+            style={{ touchAction: "none" }}
+            onPointerDown={(e) => {
+              if (
+                e.button !== 0 ||
+                dragRef.current ||
+                (e.target as Element).closest("button")
+              )
+                return;
+              moving.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onLostPointerCapture={() => {
+              moving.current = null;
+              dragRef.current = null;
+            }}
             onPointerMove={(e) => {
+              if (moving.current) {
+                setPan({
+                  x: e.clientX - moving.current.x,
+                  y: e.clientY - moving.current.y,
+                });
+                return;
+              }
               const d = dragRef.current;
               if (!d) return;
               const dx = (e.clientX - d.startX) / zoom;
               const dy = (e.clientY - d.startY) / zoom;
-              setHistory((prev) =>
-                prev.map((g, idx) =>
-                  idx === cursor
+              const move = (g: PlaybookGraph) => ({
+                ...g,
+                nodes: g.nodes.map((n) =>
+                  n.id === d.nodeId
                     ? {
-                        ...g,
-                        nodes: g.nodes.map((n) =>
-                          n.id === d.nodeId
-                            ? { ...n, x: Math.max(12, Math.round(d.origX + dx)), y: Math.max(12, Math.round(d.origY + dy)) }
-                            : n,
-                        ),
+                        ...n,
+                        x: Math.max(12, Math.round(d.origX + dx)),
+                        y: Math.max(12, Math.round(d.origY + dy)),
                       }
-                    : g,
+                    : n,
                 ),
-              );
+              });
+              if (!d.moved) {
+                if (Math.hypot(dx, dy) < 2) return;
+                d.moved = true;
+                commitGraph(move);
+              } else
+                setHistory((prev) =>
+                  prev.map((g, index) => (index === cursor ? move(g) : g)),
+                );
             }}
             onPointerUp={() => {
               dragRef.current = null;
@@ -262,7 +316,9 @@ export function PlaybookCanvasModal({
           >
             <div
               className="absolute inset-0 origin-top-left"
-              style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+              style={{
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              }}
             >
               <svg className="pointer-events-none absolute inset-0 h-[1200px] w-[1800px] overflow-visible">
                 {graph.edges.map((edge) => {
@@ -280,7 +336,9 @@ export function PlaybookCanvasModal({
                       <path
                         d={path}
                         fill="none"
-                        stroke={edge.branch === "false" ? "#ef4444" : "currentColor"}
+                        stroke={
+                          edge.branch === "false" ? "#ef4444" : "currentColor"
+                        }
                         strokeOpacity={0.42}
                         strokeWidth={2}
                       />
@@ -325,10 +383,12 @@ export function PlaybookCanvasModal({
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
                         setSelectedNodeId(node.id);
-                      } else if ((e.key === "Delete" || e.key === "Backspace") && node.kind !== "trigger") {
+                      } else if (
+                        (e.key === "Delete" || e.key === "Backspace") &&
+                        node.kind !== "trigger"
+                      ) {
                         e.preventDefault();
-                        setSelectedNodeId(node.id);
-                        deleteSelectedNode();
+                        deleteSelectedNode(node.id);
                       }
                     }}
                     onClick={() => {
@@ -337,7 +397,9 @@ export function PlaybookCanvasModal({
                         const edgeId = `e-${connectFromId}-${node.id}`;
                         commitGraph((cur) => ({
                           ...cur,
-                          edges: cur.edges.some((e) => e.from === connectFromId && e.to === node.id)
+                          edges: cur.edges.some(
+                            (e) => e.from === connectFromId && e.to === node.id,
+                          )
                             ? cur.edges
                             : [
                                 ...cur.edges,
@@ -345,7 +407,9 @@ export function PlaybookCanvasModal({
                                   id: edgeId,
                                   from: connectFromId,
                                   to: node.id,
-                                  ...(fromNode?.kind === "condition" ? { branch: connectBranch } : {}),
+                                  ...(fromNode?.kind === "condition"
+                                    ? { branch: connectBranch }
+                                    : {}),
                                 },
                               ],
                         }));
@@ -355,6 +419,12 @@ export function PlaybookCanvasModal({
                     }}
                     onPointerDown={(e) => {
                       setSelectedNodeId(node.id);
+                      if (
+                        (e.target as Element).closest("button") ||
+                        e.button !== 0
+                      )
+                        return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
                       dragRef.current = {
                         nodeId: node.id,
                         startX: e.clientX,
@@ -380,16 +450,50 @@ export function PlaybookCanvasModal({
                       </button>
                     </div>
                     <div className="truncate text-[12.5px] font-semibold text-content">
-                      {node.label}
+                      {node.label}{" "}
+                      {run?.nodeStates?.[node.id] && (
+                        <small> · {run.nodeStates[node.id]}</small>
+                      )}
                     </div>
                     <div className="truncate text-[10.5px] text-content-muted">
-                      {node.roleOrTeammate || node.conditionPattern || node.outputTarget || "Workflow step"}
+                      {node.roleOrTeammate ||
+                        node.conditionPattern ||
+                        node.outputTarget ||
+                        "Workflow step"}
                     </div>
                   </div>
                 );
               })}
             </div>
 
+            <nav
+              aria-label="Workflow minimap"
+              className="absolute bottom-2 right-2 h-20 w-32 rounded border border-[var(--tm-border)] bg-surface/90"
+            >
+              {graph.nodes.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  title={n.label}
+                  aria-label={`Center on ${n.label}`}
+                  className="absolute h-2 w-4 rounded-sm bg-content/50 hover:bg-content"
+                  style={{
+                    left:
+                      (112 * n.x) / Math.max(1, ...graph.nodes.map((v) => v.x)),
+                    top:
+                      (70 * n.y) / Math.max(1, ...graph.nodes.map((v) => v.y)),
+                  }}
+                  onClick={() =>
+                    setPan({
+                      x:
+                        (viewport.current?.clientWidth ?? 0) / 2 -
+                        (n.x + 90) * zoom,
+                      y: 190 - (n.y + 32) * zoom,
+                    })
+                  }
+                />
+              ))}
+            </nav>
             <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-lg border border-[var(--tm-border)] bg-surface/90 px-2 py-1 text-[10.5px] text-content-muted">
               <span>{graph.nodes.length} nodes</span>
               <span>·</span>
@@ -409,13 +513,15 @@ export function PlaybookCanvasModal({
 
           <aside className="flex flex-col gap-2.5 rounded-xl border border-[var(--tm-border)] bg-content/[0.03] p-3">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-content">Node inspector</span>
+              <span className="text-[12px] font-semibold text-content">
+                Node inspector
+              </span>
               {selectedNode && selectedNode.kind !== "trigger" ? (
                 <button
                   type="button"
                   className="tm-icon-btn"
                   aria-label="Delete node"
-                  onClick={deleteSelectedNode}
+                  onClick={() => deleteSelectedNode()}
                 >
                   <Trash2 className="size-3.5" />
                 </button>
@@ -428,17 +534,22 @@ export function PlaybookCanvasModal({
                   <input
                     className="tm-input"
                     value={selectedNode.label}
-                    onChange={(e) => updateSelectedNode({ label: e.target.value })}
+                    onChange={(e) =>
+                      updateSelectedNode({ label: e.target.value })
+                    }
                   />
                 </label>
-                {selectedNode.kind === "agent" || selectedNode.kind === "prompt" ? (
+                {selectedNode.kind === "agent" ||
+                selectedNode.kind === "prompt" ? (
                   <>
                     <label className="flex flex-col gap-1 text-[11px] text-content-muted">
                       Role or teammate
                       <input
                         className="tm-input"
                         value={selectedNode.roleOrTeammate ?? ""}
-                        onChange={(e) => updateSelectedNode({ roleOrTeammate: e.target.value })}
+                        onChange={(e) =>
+                          updateSelectedNode({ roleOrTeammate: e.target.value })
+                        }
                       />
                     </label>
                     <label className="flex flex-col gap-1 text-[11px] text-content-muted">
@@ -446,7 +557,9 @@ export function PlaybookCanvasModal({
                       <textarea
                         className="tm-textarea min-h-[84px]"
                         value={selectedNode.promptTemplate ?? ""}
-                        onChange={(e) => updateSelectedNode({ promptTemplate: e.target.value })}
+                        onChange={(e) =>
+                          updateSelectedNode({ promptTemplate: e.target.value })
+                        }
                       />
                     </label>
                   </>
@@ -459,7 +572,11 @@ export function PlaybookCanvasModal({
                         className="tm-input font-mono text-[11.5px]"
                         value={selectedNode.conditionPattern ?? ""}
                         placeholder='contains("PASS")'
-                        onChange={(e) => updateSelectedNode({ conditionPattern: e.target.value })}
+                        onChange={(e) =>
+                          updateSelectedNode({
+                            conditionPattern: e.target.value,
+                          })
+                        }
                       />
                     </label>
                     <label className="flex flex-col gap-1 text-[11px] text-content-muted">
@@ -468,7 +585,9 @@ export function PlaybookCanvasModal({
                         aria-label="Condition branch"
                         className="tm-select"
                         value={connectBranch}
-                        onChange={(e) => setConnectBranch(e.target.value as "true" | "false")}
+                        onChange={(e) =>
+                          setConnectBranch(e.target.value as "true" | "false")
+                        }
                       >
                         <option value="true">True branch (matches)</option>
                         <option value="false">False branch (else)</option>
@@ -482,21 +601,28 @@ export function PlaybookCanvasModal({
                     <input
                       className="tm-input"
                       value={selectedNode.outputTarget ?? "#crew"}
-                      onChange={(e) => updateSelectedNode({ outputTarget: e.target.value })}
+                      onChange={(e) =>
+                        updateSelectedNode({ outputTarget: e.target.value })
+                      }
                     />
                   </label>
                 ) : null}
               </>
             ) : (
               <p className="text-[12px] text-content-muted">
-                Select any node on the canvas to edit its prompt, teammate, or branching rule.
+                Select any node on the canvas to edit its prompt, teammate, or
+                branching rule.
               </p>
             )}
           </aside>
         </div>
 
         <div className="flex items-center justify-end gap-2">
-          <button type="button" className="tm-btn tm-btn--sm tm-btn--ghost" onClick={onClose}>
+          <button
+            type="button"
+            className="tm-btn tm-btn--sm tm-btn--ghost"
+            onClick={onClose}
+          >
             Cancel
           </button>
           <button

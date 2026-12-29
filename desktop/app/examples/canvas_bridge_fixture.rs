@@ -1,7 +1,7 @@
 #[cfg(canvas_feature)]
 mod fixture {
     use std::{
-        io::{BufRead, BufReader, Write},
+        io::{BufRead, BufReader, Read, Write},
         net::{TcpListener, TcpStream},
         path::Path,
         sync::{
@@ -310,6 +310,7 @@ mod fixture {
         reader
             .read_line(&mut request_line)
             .map_err(|e| e.to_string())?;
+        let mut size = 0usize;
         loop {
             let mut header = String::new();
             if reader.read_line(&mut header).map_err(|e| e.to_string())? == 0
@@ -317,6 +318,11 @@ mod fixture {
                 || header == "\n"
             {
                 break;
+            }
+            if let Some((name, value)) = header.split_once(':') {
+                if name.eq_ignore_ascii_case("content-length") {
+                    size = value.trim().parse().unwrap_or(0);
+                }
             }
         }
         let path = request_line.split_whitespace().nth(1).unwrap_or("/");
@@ -326,6 +332,20 @@ mod fixture {
                 .map_err(|_| "fixture state unavailable".to_string())?
                 .snapshot();
             ("200 OK", body.to_string())
+        } else if path == "/preview" && request_line.starts_with("POST ") && size <= 262144 {
+            let mut bytes = vec![0; size];
+            reader.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+            let input: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            match html::import_html(
+                input["html"].as_str().unwrap_or_default(),
+                input["css"].as_str(),
+            ) {
+                Ok(result) => (
+                    "200 OK",
+                    json!({"layers":result.layers,"dropped":result.dropped}).to_string(),
+                ),
+                Err(error) => ("400 Bad Request", json!({"error":error}).to_string()),
+            }
         } else {
             ("404 Not Found", json!({"error": "not found"}).to_string())
         };

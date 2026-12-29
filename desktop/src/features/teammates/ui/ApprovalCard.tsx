@@ -1,3 +1,4 @@
+import {CrewHoldButton} from "./CrewHoldButton";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "../styles/teammates.css";
@@ -138,19 +139,8 @@ export function ApprovalCard({
   };
 
   return (
-    <div
-      className={`tm-approval ${elevated ? "tm-card--elevated" : ""}`}
-      role="region"
-      aria-label={t("crew.approval.ariaRequest")}
-    >
-      <div className="font-medium">
-        {isExecute
-          ? t("crew.approval.wantsToRun", { name: displayName })
-          : t("crew.approval.wantsToUse", {
-              name: displayName,
-              tool: block.tool?.title || t("crew.approval.aTool"),
-            })}
-      </div>
+    <CrewBlockCard icon="!" tone="warning" elevated={!!elevated} ariaLabel={t("crew.approval.ariaRequest")}
+      title={isExecute?t("crew.approval.wantsToRun",{name:displayName}):t("crew.approval.wantsToUse",{name:displayName,tool:block.tool?.title||t("crew.approval.aTool")})}>
       {command ? <pre className="tm-card__cmd">{command}</pre> : null}
       {error ? <div className="text-[11.5px] text-danger-fg" role="alert">{error}</div> : null}
       <div className="tm-card__actions">
@@ -196,16 +186,9 @@ export function ApprovalCard({
         <Popover anchor={alwaysAnchor} onDismiss={() => setAlwaysAnchor(null)} width={230}>
           <div className="tm">
             <div className="tm-menu" role="menu" aria-label={t("crew.approval.alwaysAllowOptions")}>
-              <button
-                type="button"
-                className="tm-menu__item"
-                role="menuitem"
-                disabled={!teammateId || !isExecute}
-                title={isExecute ? undefined : t("crew.approval.shellRulesOnly")}
-                onClick={() => void allowForTeammate()}
-              >
-                {t("crew.approval.forTeammate", { name: displayName })}
-              </button>
+              <CrewHoldButton className="tm-menu__item" disabled={!teammateId||!isExecute}
+                label={t("crew.approval.forTeammate",{name:displayName})}
+                onConfirm={()=>void allowForTeammate()}/>
               <button
                 type="button"
                 className="tm-menu__item"
@@ -223,6 +206,6 @@ export function ApprovalCard({
           </div>
         </Popover>
       ) : null}
-    </div>
+    </CrewBlockCard>
   );
 }

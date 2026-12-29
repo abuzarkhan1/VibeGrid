@@ -141,3 +141,72 @@
     flex-wrap: wrap;
   }
 }
+
+.canvas-studio .vg-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.canvas-studio .vg-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 12px;
+}
+.canvas-studio .vg-pair > div {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+}
+.canvas-studio .vg-source {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  font: 12px/1.5 var(--font-mono, monospace);
+  overflow: auto;
+  max-height: 220px;
+  white-space: pre;
+}
+.canvas-studio :focus-visible {
+  outline: 2px solid var(--canvas-accent, var(--color-accent));
+  outline-offset: 2px;
+}
+.vg-inspector {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+  padding: 12px 0;
+}
+.vg-inspector label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-content-muted);
+}
+.vg-inspector :is(input, select) {
+  width: 100%;
+  color: var(--color-content);
+}
+.vg-timeline {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-top: 12px;
+}
+.vg-lane {
+  display: grid;
+  grid-template-columns: minmax(0, 28%) 1fr;
+  gap: 16px;
+  align-items: center;
+  padding-right: 12px;
+}
+.vg-lane button {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

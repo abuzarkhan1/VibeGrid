@@ -1,9 +1,14 @@
+import {CrewHoldButton} from "./CrewHoldButton";
 import { useState } from "react";
 import "../styles/teammates.css";
 import { Modal } from "../../../shared/ui/Modal";
 import { Mascot } from "../kit/Mascot";
 import { useTeammatesState } from "../model/teammatesStore";
-import { archiveCrewChannel, saveCrewChannel, type CrewChannelRecord } from "../model/crewChannels";
+import {
+  archiveCrewChannel,
+  saveCrewChannel,
+  type CrewChannelRecord,
+} from "../model/crewChannels";
 
 export function ChannelCreateDialog({
   initial,
@@ -16,7 +21,10 @@ export function ChannelCreateDialog({
 }) {
   const state = useTeammatesState();
   const [name, setName] = useState(initial?.name ?? "");
-  const [memberIds, setMemberIds] = useState<string[]>(initial?.memberIds ?? []);
+  const [memberIds, setMemberIds] = useState<string[]>(
+    initial?.memberIds ?? [],
+  );
+  const [folders, setFolders] = useState(initial?.projectCwds.join("\n") ?? "");
   const [memoryMd, setMemoryMd] = useState(initial?.memoryMd ?? "");
   const [busy, setBusy] = useState(false);
 
@@ -35,10 +43,18 @@ export function ChannelCreateDialog({
           ? {
               channelId: initial.channelId,
               icon: initial.icon,
-              projectCwds: initial.projectCwds,
+
               createdAt: initial.createdAt,
             }
           : {}),
+        projectCwds: [
+          ...new Set(
+            folders
+              .split(/\r?\n/)
+              .map((v) => v.trim())
+              .filter(Boolean),
+          ),
+        ],
         name: name.trim(),
         memberIds,
         memoryMd,
@@ -75,7 +91,9 @@ export function ChannelCreateDialog({
         </div>
 
         <div className="tm-form-field">
-          <span className="tm-field-label">Members (leave empty for whole Crew)</span>
+          <span className="tm-field-label">
+            Members (leave empty for whole Crew)
+          </span>
           <div className="flex flex-wrap gap-1.5">
             {state.profiles.map((p) => {
               const selected = memberIds.includes(p.id);
@@ -85,7 +103,9 @@ export function ChannelCreateDialog({
                   type="button"
                   aria-pressed={selected}
                   className={`tm-chip cursor-pointer ${
-                    selected ? "border-[var(--tm-accent)] bg-[var(--tm-accent-soft)] text-content" : ""
+                    selected
+                      ? "border-[var(--tm-accent)] bg-[var(--tm-accent-soft)] text-content"
+                      : ""
                   }`}
                   onClick={() => toggleMember(p.id)}
                 >
@@ -104,6 +124,17 @@ export function ChannelCreateDialog({
         </div>
 
         <div className="tm-form-field">
+          <label className="tm-field-label" htmlFor="ch-projects">
+            Project folders · one full path per line
+          </label>
+          <textarea
+            className="tm-textarea"
+            id="ch-projects"
+            rows={2}
+            value={folders}
+            placeholder="Empty allows any project in the teammate’s scope"
+            onChange={(e) => setFolders(e.target.value)}
+          />
           <label htmlFor="ch-memory" className="tm-field-label">
             Channel memory & ground rules
           </label>
@@ -120,21 +151,18 @@ export function ChannelCreateDialog({
 
       <div className="tm tm-dialog__footer">
         {initial && initial.channelId !== "crew" ? (
-          <button
-            type="button"
+          <CrewHoldButton
+            label="Archive channel"
             className="tm-btn tm-btn--danger"
             disabled={busy}
-            onClick={() => {
+            onConfirm={() => {
               setBusy(true);
-              void archiveCrewChannel(initial.channelId, true)
-                .finally(() => {
-                  setBusy(false);
-                  onClose();
-                });
+              void archiveCrewChannel(initial.channelId, true).finally(() => {
+                setBusy(false);
+                onClose();
+              });
             }}
-          >
-            Archive channel
-          </button>
+          />
         ) : (
           <span />
         )}

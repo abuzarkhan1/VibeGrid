@@ -29,6 +29,7 @@ export function ComposerStackCard({
     <div
       className={`tm-composer-stack ${open ? "" : "pointer-events-none"}`}
       data-open={open ? "true" : "false"}
+      inert={!open}
       aria-hidden={open ? undefined : "true"}
       onKeyDownCapture={(e) => {
         if (!open) {

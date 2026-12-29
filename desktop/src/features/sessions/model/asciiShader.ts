@@ -46,6 +46,7 @@ export const UNIFORM_NAMES = [
   "uDensity",
   "uFooter",
   "uEdgeFade",
+  "uGradient",
   "uFaint",
   "uBright",
   "uAccent",
@@ -81,6 +82,7 @@ uniform float uIntensity;
 uniform float uDensity;
 uniform float uFooter;
 uniform float uEdgeFade;
+uniform bool uGradient;
 uniform vec3 uFaint;
 uniform vec3 uBright;
 uniform vec3 uAccent;
@@ -258,8 +260,18 @@ void main() {
   float silver = 1.0 - smoothstep(0.02, 0.12, chroma);
   color *= mix(vec3(1.0), vec3(0.73, 0.85, 1.1), silver * (1.0 - 0.48 * colorN));
 
-  // A moving silver edge catches the light without tinting the whole field.
+  // Follow the same left, center and right stops as the composer.
+  if (uGradient) {
+    float x = cellCenter.x / uRes.x + 0.045 * sin(p.y * 2.0 + uTime * 0.36);
+    color = mix(uFaint, uAccent, smoothstep(0.0, 0.5, x));
+    color = mix(color, uBright, smoothstep(0.5, 1.0, x));
+    color = mix(color, vec3(1.0), 0.10 + 0.27 * colorN);
+  }
   float glint = smoothstep(0.81, 1.0, n) * (0.5 + 0.5 * sin(p.x * 5.0 - uTime * 0.7 + p.y));
+  if (uGradient) {
+    float wave = 0.5 + 0.5 * cos(6.2831853 * (cellCenter.x / uRes.x - uTime / 8.0) + p.y);
+    glint = smoothstep(0.45, 0.95, n) * wave * wave;
+  }
   color = mix(color, uHighlight, max(rippleLit, glint * 0.45));
   vColor = min(color, vec3(1.0));
   vAlpha = (0.48 + 0.52 * colorN + 0.22 * glint) * uIntensity * mix(0.6, 1.35, uDensity) * arrival * mask;
@@ -295,6 +307,7 @@ export type AsciiShaderFrame = {
   reveal: number;
   ripples: readonly AsciiRipple[];
   density: number;
+  gradient?: boolean;
   faint: Rgb;
   bright: Rgb;
   accent: Rgb;
@@ -637,6 +650,7 @@ export class AsciiShaderRenderer {
     gl.uniform1f(u("uDensity"), frame.density);
     gl.uniform1f(u("uFooter"), this.footer);
     gl.uniform1f(u("uEdgeFade"), this.edgeFade);
+    gl.uniform1i(u("uGradient"), frame.gradient ? 1 : 0);
     gl.uniform3f(u("uFaint"), frame.faint[0], frame.faint[1], frame.faint[2]);
     gl.uniform3f(
       u("uBright"),

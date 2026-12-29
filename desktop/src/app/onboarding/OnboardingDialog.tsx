@@ -1,7 +1,9 @@
+import { selectTheme } from "../../features/settings/model/selectTheme";
 import { useEffect, useState } from "react";
 import { Modal } from "../../shared/ui/Modal";
 import {
   applyThemeTint,
+  loadThemePreference,
   saveThemeHue,
   saveThemeSaturation,
 } from "../../features/settings/model/appearance";
@@ -19,6 +21,8 @@ import {
 } from "./model/onboarding";
 
 type Props = {
+  suspended?: boolean;
+  onProviders?: () => void;
   projectCount: number;
   onAddProject: () => void;
   onStartTour: () => void;
@@ -28,7 +32,7 @@ type Props = {
 const STEP_COPY: Record<OnboardingStepId, { title: string; body: string }> = {
   welcome: {
     title: "Welcome to VibeGrid",
-    body: "A grid of projects, each running its own agent sessions. Everything you need — chats, changes, terminals, a browser — lives beside the project.",
+    body: "Run agents side by side. Review their changes and test your work in the built-in browser.",
   },
   providers: {
     title: "Connect a provider",
@@ -40,7 +44,7 @@ const STEP_COPY: Record<OnboardingStepId, { title: string; body: string }> = {
   },
   theme: {
     title: "Make it yours",
-    body: "Pick an accent tint now, or fine-tune it later in Settings → Appearance.",
+    body: "Choose a theme and an optional accent. You can change both in Appearance.",
   },
   tour: {
     title: "A quick tour",
@@ -72,22 +76,25 @@ const THEME_SEEDS: { id: string; label: string; hue: number; saturation: number 
 ];
 
 function primaryLabel(step: OnboardingStepId): string {
-  if (step === "welcome") return "Get started";
   if (step === "done") return "Finish";
   return "Continue";
 }
 
 export function OnboardingDialog({
+  suspended,
+  onProviders,
   projectCount,
   onAddProject,
   onStartTour,
   onClose,
 }: Props) {
   const [step, setStep] = useState<OnboardingStepId>("welcome");
+  const [theme, setTheme] = useState(loadThemePreference);
   const [seed, setSeed] = useState<string | null>(null);
   const [auth, setAuth] = useState<Partial<Record<HarnessId, ProviderAuthState>>>({});
 
   useEffect(() => {
+    if (suspended) return;
     let alive = true;
     void (async () => {
       const entries = await Promise.all(
@@ -108,7 +115,9 @@ export function OnboardingDialog({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [suspended]);
+
+  if (suspended) return null;
 
   const index = ONBOARDING_STEP_IDS.indexOf(step);
   const copy = STEP_COPY[step];
@@ -128,6 +137,30 @@ export function OnboardingDialog({
     setStep(nextOnboardingStep(step));
   };
 
+  if (step === "welcome") {
+    return (
+      <Modal
+        title={copy.title}
+        size="lg"
+        fitViewport
+        minimalHeader
+        hideClose
+        onClose={onClose}
+      >
+        <div className="stitch-intro" data-onboarding-step={step}>
+          <p>{copy.title}</p>
+          <h3>What will you <em>build?</em></h3>
+          <img src="/stitch.webp" alt="" draggable={false} />
+          <p>{copy.body}</p>
+          <div className="stitch-actions">
+            <button type="button" onClick={primary}>Get started</button>
+            <button type="button" onClick={onClose}>Skip setup</button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal
       onClose={onClose}
@@ -136,6 +169,7 @@ export function OnboardingDialog({
       minimalHeader
     >
       <div
+        key={step}
         data-onboarding-step={step}
         className="flex flex-col px-5 py-5 text-left"
       >
@@ -165,6 +199,11 @@ export function OnboardingDialog({
           </ul>
         ) : null}
 
+        {step === "providers" && onProviders && (
+          <button type="button" onClick={onProviders} className="mt-3 self-start rounded-lg bg-content/8 px-3 py-2 text-sm hover:bg-content/12">
+            Manage providers →
+          </button>
+        )}
         {step === "project" ? (
           <div className="mt-3 flex items-center gap-2">
             <button
@@ -184,6 +223,16 @@ export function OnboardingDialog({
 
         {step === "theme" ? (
           <div className="mt-3 flex flex-wrap gap-1.5">
+            <div className="mb-2 grid w-full grid-cols-4 gap-2">
+              {(["system", "light", "dark", "glass"] as const).map((mode) => (
+                <button key={mode} type="button" aria-pressed={theme === mode}
+                  className="rounded-lg border border-stroke p-1 text-xs capitalize hover:bg-content/5 aria-pressed:border-content"
+                  onClick={() => { selectTheme(mode); setTheme(mode); }}>
+                  <span aria-hidden className="theme-mini" data-preview={mode}><span /></span>
+                  {mode}
+                </button>
+              ))}
+            </div>
             {THEME_SEEDS.map((option) => (
               <button
                 key={option.id}

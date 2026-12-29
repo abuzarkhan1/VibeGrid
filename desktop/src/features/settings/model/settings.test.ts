@@ -28,6 +28,8 @@ import {
   keybindingPressed,
   matchCustomKeybinding,
   loadQuickComposerShortcut,
+  loadScreenAskEnabled,
+  loadScreenAskShortcut,
   loadTabAnimationsEnabled,
   NOTES_ENABLED_DEFAULT,
   saveAutosave,
@@ -42,7 +44,12 @@ import {
   saveKeybindingOverride,
   type KeybindingOverride,
   saveQuickComposerShortcut,
+  saveScreenAskEnabled,
+  saveScreenAskShortcut,
   saveTabAnimationsEnabled,
+  SCREEN_ASK_COMMAND,
+  SCREEN_ASK_DEFAULT_SHORTCUT,
+  validateKeybindingShortcut,
 } from "./settings";
 import { IS_MAC, MOD, SHIFT } from "../../../platform/tauri/platform";
 
@@ -315,6 +322,34 @@ describe("quick composer shortcut setting", () => {
   it("ignores malformed stored bindings", () => {
     localStorage.setItem(QUICK_COMPOSER_SHORTCUT_KEY, "Shift+Space");
     expect(loadQuickComposerShortcut()).toBe("Command+Shift+Space");
+  });
+});
+
+describe("screen ask shortcut setting", () => {
+  beforeEach(mockLocalStorage);
+
+  it("defaults to Option+Shift+Space, normalizes Alt bindings, persists changes, and enforces conflicts", () => {
+    expect(KEYBINDINGS.some((row) => row.command === SCREEN_ASK_COMMAND)).toBe(true);
+    expect(loadScreenAskEnabled()).toBe(true);
+    expect(loadScreenAskShortcut()).toBe(SCREEN_ASK_DEFAULT_SHORTCUT);
+
+    saveScreenAskShortcut("Alt+Shift+KeyS");
+    expect(loadScreenAskShortcut()).toBe("Option+Shift+KeyS");
+
+    expect(() =>
+      saveKeybindingOverride("App: Search", { shortcut: "Option+Shift+KeyS" }),
+    ).toThrow(`Already used by ${SCREEN_ASK_COMMAND}`);
+
+    expect(() =>
+      validateKeybindingShortcut(SCREEN_ASK_COMMAND, "Command+Shift+Space"),
+    ).toThrow("Already used by App: Quick Composer");
+
+    expect(() =>
+      validateKeybindingShortcut(SCREEN_ASK_COMMAND, "Command+Option+Digit6"),
+    ).toThrow("Already used by App: Capture App Window");
+
+    saveScreenAskEnabled(false);
+    expect(loadScreenAskEnabled()).toBe(false);
   });
 });
 

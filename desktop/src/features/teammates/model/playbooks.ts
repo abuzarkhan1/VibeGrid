@@ -25,6 +25,8 @@ export type PlaybookDefinition = {
 export type PlaybookRunStageState = "pending" | "running" | "completed" | "failed" | "stopped";
 
 export type PlaybookRun = {
+  readonly graph?: import("./playbookGraph").PlaybookGraph;
+  readonly nodeStates?: Record<string,import("./playbookGraphRun").NodeState>;
   readonly runId: string;
   readonly playbookId: string;
   readonly playbookName: string;

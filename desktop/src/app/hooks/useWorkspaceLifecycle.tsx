@@ -1,3 +1,4 @@
+import { CANVAS_INCLUDED } from "../../features/canvas/model/canvasFeature";
 import { sessionConversationPage } from "../../features/agent-app/model/sessionConversation";
 import { useExternalWorkspace } from "../../features/external/hooks/useExternalWorkspace";
 import { hasMobileAttachments, mobileAttachments } from "../../features/external/model/mobileAttachments";
@@ -592,6 +593,20 @@ export function useWorkspaceLifecycle(input: WorkspacePropsInput & useWorkspaceC
     };
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
+  }, [onStop]);
+
+  useEffect(() => {
+    if (!CANVAS_INCLUDED) return;
+    const cancel = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (!sessionsRef.current.some((s) => s.id === id && s.busy)) return;
+      void onStop(id);
+      void import("../../features/canvas/model/canvasApi")
+        .then(({ canvasBridgeStop }) => canvasBridgeStop(id))
+        .catch(() => undefined);
+    };
+    window.addEventListener("vibegrid:cancel-canvas-turn", cancel);
+    return () => window.removeEventListener("vibegrid:cancel-canvas-turn", cancel);
   }, [onStop]);
 
   const onApproval = useCallback(

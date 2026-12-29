@@ -1,3 +1,4 @@
+import {sideThreadOwner} from "../../features/teammates/model/teammateThreads";
 import { trackSessionStarted, trackTurnOutcome } from "../../features/telemetry/telemetry";
 import { acknowledgeVibeMessage, enqueueVibeMessage } from "../../features/vibes/model/vibeMessaging";
 import { submitWithSettlement } from "../model/managedSubmission";
@@ -312,7 +313,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
             )
           : undefined;
       const isTeammateCoordinatorSession = getTeammatesState().profiles.some(
-        (p) => p.sessionId === sessionId,
+        (p) => p.sessionId === sessionId || p.id===sideThreadOwner(sessionId),
       );
       const isTeammateTurn = isTeammateCoordinatorSession;
       const operatorAccess =
@@ -512,7 +513,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               ? "steer"
               :
                 mono
-                ? steerable
+                ? steerable && options?.followUpBehavior !== "queue"
                   ? "steer"
                   : "queue"
                 : (options?.followUpBehavior ?? loadFollowUpBehavior());
@@ -1183,7 +1184,9 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
         };
 
         const planEventKey = planTurnKey(gen);
+        let previewChunk: ((chunk: string | null) => string) | undefined;
         const turnEvents = createTurnEventRouter({
+          previewChunk: (chunk) => previewChunk?.(chunk),
           sessionId,
           generation: gen,
           getGeneration: (id) => turnGen.current.get(id),
@@ -1324,7 +1327,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               harness: current.harness,
               sessionId,
               cwd: workCwd,
-              model: current.model,
+              model: options?.watchModel || current.model,
               modelSettings: current.modelSettings,
               providerAccountId,
               runtimeMode: current.runtimeMode,
@@ -1421,7 +1424,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
             agentPlan &&
             (agentPlan.soul || agentPlan.memory)
           ) {
-            appContext.push(vibeContext(agentLook, agentFiles, agentPlan, { identity: getTeammatesState().profiles.some((p) => p.sessionId === sessionId) ? "teammate" : "vibe" }));
+            appContext.push(vibeContext(agentLook, agentFiles, agentPlan, { identity: getTeammatesState().profiles.some((p) => p.sessionId === sessionId || p.id===sideThreadOwner(sessionId)) ? "teammate" : "vibe" }));
           }
           const goalContext = sessionGoalContext(
             await loadSessionGoal(sessionId),
@@ -1454,7 +1457,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           }
           const teammateTurnState = getTeammatesState();
           const teammateProfile = teammateTurnState.profiles.find(
-            (p) => p.sessionId === sessionId,
+            (p) => p.sessionId === sessionId || p.id===sideThreadOwner(sessionId),
           );
           const needsCliContext =
             operatorCommand.matched || handAgent || Boolean(teammateProfile);
@@ -1531,6 +1534,11 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                   workCwd,
                 ).catch(() => null);
                 if (canvasContext) appContext.push(canvasContext);
+                if (designTurn || canvasContext) {
+                  const { canvasMessageStream } = await import("../../features/canvas/model/canvasStream");
+                  previewChunk = canvasMessageStream(turnId);
+                  appContext.push("Only for Canvas design writes when tool arguments are buffered, stream a small layout preview in assistant text before each write. Enclose the exact JSON arguments in <<<canvas-preview>>> and <<<end-preview>>> with workId and pageId first, then title and html or frameId and operations. Use the real Canvas tool to commit. Skip previews for analysis and non-design tasks.");
+                }
               }
             }
           }
@@ -1769,6 +1777,13 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                   controlOutcome.error)!,
             });
             flushHarnessEvents();
+            const failedSession = sessionsRef.current.find((s) => s.id === sessionId);
+            if (failedSession && !isHabitRun(sessionId)) {
+              void announceSessionFinished(
+                { ...failedSession, turnState: "failed" },
+                sessionId === activeSessionIdRef.current,
+              );
+            }
             setSessions((prev) =>
               prev.map((session) => {
                 if (session.id !== sessionId) return session;

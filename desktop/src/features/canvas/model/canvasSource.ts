@@ -19,6 +19,22 @@ export function sourceSignals(source: string) {
     colors: values(
       /(#[\da-f]{3,8}\b|var\(--[\w-]{1,70}\)|\b(?:bg|text|border|ring)-[\w-]{1,50})/gi,
     ),
+    typography: values(
+      /\b((?:font-(?:family|size|weight)|line-height|letter-spacing)\s*:\s*[\w .,%()'"-]{1,80}|(?:font|leading|tracking)-[\w-]{1,40})/gi,
+    ),
+    spacing: values(
+      /\b((?:margin|padding|gap)(?:-\w+)?\s*:\s*[\w .,%()-]{1,80}|(?:p[xytrbl]?|m[xytrbl]?|gap)-[\d.]+)/gi,
+    ),
+    radii: values(
+      /\b(border-radius\s*:\s*[\w .,%()-]{1,60}|rounded(?:-[\w-]+)?)/gi,
+    ),
+    shadows: values(
+      /\b(box-shadow\s*:\s*[#\w .,%()-]{1,96}|shadow(?:-[\w-]+)?)/gi,
+    ),
+    motion: values(
+      /\b((?:transition|animation)\s*:\s*[\w .,%()-]{1,80}|(?:ease|duration|animate)-[\w-]+)/gi,
+    ),
+    icons: values(/(?:<|\b)([A-Z][\w.]*Icon)\b/g),
     states: values(
       /\b((?:is|has)?(?:loading|pending|empty|error|success|disabled|submitting|offline))\b/gi,
     ),
@@ -29,7 +45,9 @@ export async function inspectSource(cwd: string, name: string) {
   const files = (await loadProjectFiles(cwd)).filter(
     (f) =>
       !f.isDir &&
-      /\.(tsx?|jsx?|vue|svelte|html?|astro|swift|dart|kt)$/i.test(f.name),
+      /\.(tsx?|jsx?|vue|svelte|html?|astro|swift|dart|kt|css|scss)$/i.test(
+        f.name,
+      ),
   );
   const exact = files.find((f) => f.relative === name);
   const candidates = exact
@@ -49,7 +67,7 @@ export async function inspectSource(cwd: string, name: string) {
     .filter(
       (f) =>
         f !== file &&
-        /^(?:_?layout|app|router|routes|theme|tokens|navigation)\./i.test(
+        /^(?:_?layout|app|router|routes|theme|tokens|globals|variables|navigation)\./i.test(
           f.name,
         ),
     )
@@ -75,6 +93,17 @@ export async function inspectSource(cwd: string, name: string) {
               ?.replace(/\.[^.]+$/, "") === stem,
         ),
         routes: signals?.destinations.slice(0, 8),
+        styles:
+          signals && /^(theme|tokens|globals|variables)\./i.test(f.name)
+            ? [
+                ...signals.colors,
+                ...signals.typography,
+                ...signals.spacing,
+                ...signals.radii,
+                ...signals.shadows,
+                ...signals.motion,
+              ].slice(0, 20)
+            : undefined,
       };
     }),
   );

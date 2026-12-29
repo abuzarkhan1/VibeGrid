@@ -1,12 +1,10 @@
+import { prefersReducedMotion } from "../../../shared/lib/motion";
 import { useCallback, useLayoutEffect, useRef } from "react";
 
 const LAUNCH_WINDOW_MS = 1500;
 const DURATION_MS = 480;
 const EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-function reducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 export function useComposerDockMotion(docked: boolean) {
   const centeredRef = useRef<HTMLDivElement>(null);
@@ -31,7 +29,7 @@ export function useComposerDockMotion(docked: boolean) {
     const from = launch.current;
     launch.current = null;
     const element = dockedRef.current;
-    if (!from || !element || reducedMotion()) return;
+    if (!from || !element || prefersReducedMotion()) return;
     if (performance.now() - from.at > LAUNCH_WINDOW_MS) return;
     const to = element.getBoundingClientRect();
     const dx = from.centerX - (to.left + to.width / 2);

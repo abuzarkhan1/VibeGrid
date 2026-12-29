@@ -14,7 +14,8 @@ import {
 import { getTeammatesState } from "./teammatesStore";
 import { TEAMMATE_SWEEP_NOW_EVENT } from "./teammateUiBus";
 import { SELF_STEPS_PER_REQUEST } from "./templates";
-import type { TeammateProfile, TeammateTask } from "./types";
+import { inferQueueReasonCode } from "./crewChannels";
+import type { QueueReasonCode, TeammateProfile, TeammateTask } from "./types";
 
 export function crewSessionOwner(
   state: Pick<ReturnType<typeof getTeammatesState>, "profiles" | "tasks">,
@@ -49,6 +50,8 @@ export interface CrewTurnHostBridge {
     workerSessionId: string;
     queued: boolean;
     queueReason?: string | null;
+    queueReasonCode?: QueueReasonCode | null;
+    holderTeammateId?: string | null;
     delegationId?: string;
   } | null>;
 }
@@ -158,11 +161,18 @@ export function createCrewAgentBridge(deps: CrewAgentBridgeDeps = {}): CrewTurnH
         selfStep: authority.isReportTurn,
       });
       notifySweep();
+      const resolvedQueueReasonCode =
+        task.queueReasonCode ??
+        (task.state === "queued" || task.state === "waiting"
+          ? inferQueueReasonCode(task.queueReason, task.progress?.attention, task.state)
+          : undefined);
       return {
         taskId: task.taskId,
         workerSessionId: task.workerSessionId ?? workerSessionId,
         queued: task.state === "queued",
         queueReason: task.queueReason ?? null,
+        queueReasonCode: resolvedQueueReasonCode ?? null,
+        holderTeammateId: task.holderTeammateId ?? null,
         ...(activeIncoming ? { delegationId: activeIncoming.delegationId } : {}),
       };
     },

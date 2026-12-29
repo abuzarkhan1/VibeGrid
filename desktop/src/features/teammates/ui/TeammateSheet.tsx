@@ -42,6 +42,7 @@ import {
   type TeammateCapabilities,
 } from "../model/capabilityGuard";
 import {
+  notificationChoices,setNotificationChoices,notificationEvents,
   getTeammateNotificationLevel,
   loadCrewSoundChoice,
   playCrewSound,
@@ -59,6 +60,17 @@ import { BackupModelsSection } from "./BackupModelsSection";
 import { BrowserTeachBar } from "./BrowserTeachBar";
 import { SlidingTabs } from "./CrewMotionKit";
 import { loadTeammateVoicePref, saveTeammateVoicePref } from "../model/crewSpeech";
+import { useCrewText } from "../model/crewI18n";
+import {
+  enforcementBadgeClassName,
+  FALLBACK_MCP_ENFORCEMENT_INFO,
+  formatEnforceableHarnesses,
+  getMcpEnforcementForHarness,
+  isHarnessMcpEnforceable,
+  loadMcpEnforcementInfo,
+  type McpEnforcementInfo,
+  type McpEnforcementMode,
+} from "../model/mcpEnforcement";
 import type { RecentProject } from "../../projects/model/recents";
 
 type FormState = {
@@ -160,18 +172,40 @@ export function TeammateSheet({
   const [notifyLevel, setNotifyLevel] = useState<TeammateNotificationLevel>(() =>
     getTeammateNotificationLevel(profileId),
   );
+  const [events,setEvents]=useState(()=>notificationChoices(profileId));
   const [soundChoice, setSoundChoice] = useState<CrewSoundChoice>(() => loadCrewSoundChoice());
   const [busyPrefs, setBusyPrefs] = useState(() => loadTeammateBusyPrefs(profileId));
+  const { t } = useCrewText();
   const [browserProfiles, setBrowserProfiles] = useState<Array<{ profileId: string; name: string }>>(
     [],
   );
+  const [mcpEnforcementInfo, setMcpEnforcementInfo] = useState<readonly McpEnforcementInfo[]>(
+    () => FALLBACK_MCP_ENFORCEMENT_INFO,
+  );
+  const [mcpAclRows, setMcpAclRows] = useState<
+    Array<{ serverKey: string; allowedTeammateIds: string[] | null }>
+  >([]);
 
   useEffect(() => {
-    if (sheetTab !== "guardrails" || !isTauri()) return;
     let cancelled = false;
+    void loadMcpEnforcementInfo().then((rows) => {
+      if (!cancelled) setMcpEnforcementInfo(rows);
+    });
+    if (sheetTab !== "guardrails" || !isTauri()) {
+      return () => {
+        cancelled = true;
+      };
+    }
     void invoke<Array<{ profileId: string; name: string }>>("teammates_browser_profiles_list")
       .then((rows) => {
         if (!cancelled && Array.isArray(rows)) setBrowserProfiles(rows);
+      })
+      .catch(() => {});
+    void invoke<Array<{ serverKey: string; allowedTeammateIds: string[] | null }>>(
+      "teammates_mcp_acl_list",
+    )
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) setMcpAclRows(rows);
       })
       .catch(() => {});
     return () => {
@@ -245,6 +279,19 @@ export function TeammateSheet({
   }
 
   const isMain = profile.kind === "main";
+  const activeHarness = (form.taskEngine ? form.taskHarness : fallbackHarness).toLowerCase();
+  const activeMcpEnforcement = getMcpEnforcementForHarness(mcpEnforcementInfo, activeHarness);
+  const mcpModeLabel = (mode: McpEnforcementMode): string => {
+    if (mode === "native") return t("crew.mcp.badge.native");
+    if (mode === "isolated-config") return t("crew.mcp.badge.isolated");
+    return t("crew.mcp.badge.blocked");
+  };
+  const deniedMcpServers = mcpAclRows.filter(
+    (row) => row.allowedTeammateIds !== null && !row.allowedTeammateIds.includes(profile.id),
+  );
+  const allowedMcpServers = mcpAclRows.filter(
+    (row) => row.allowedTeammateIds === null || row.allowedTeammateIds.includes(profile.id),
+  );
   const ownWatches = state.watches.filter((w) => w.teammateId === profile.id);
   const scopePathItems = form.foldersText
     .split(",")
@@ -479,6 +526,10 @@ export function TeammateSheet({
 
         <div className="tm-field-rows">
           <div className="tm-field-row">
+            <span className="tm-field-row__label">Task startup</span>
+            <button className="tm-select-btn" type="button" onClick={()=>setSheetTab("guardrails")}>{form.autonomy==="auto"?"Auto-start":"Ask first"} · Guardrails →</button>
+          </div>
+          <div className="tm-field-row">
             <span className="tm-field-row__label">Task engine</span>
             <div className="tm-field-row__control">
               <button
@@ -490,19 +541,45 @@ export function TeammateSheet({
                 onClick={() => setForm({ ...form, taskEngine: !form.taskEngine })}
               />
               {form.taskEngine ? (
-                <div className="tm-model-select">
-                  <ModelPicker
-                    harness={form.taskHarness}
-                    model={form.taskModel}
-                    values={form.taskModelSettings}
-                    side="bottom"
-                    variant="pill"
-                    onChange={(h, m) => setForm({ ...form, taskHarness: h, taskModel: m })}
-                    onSettingsChange={(s) => setForm({ ...form, taskModelSettings: s })}
-                  />
+                <div className="flex items-center gap-1.5">
+                  <div className="tm-model-select">
+                    <ModelPicker
+                      harness={form.taskHarness}
+                      model={form.taskModel}
+                      values={form.taskModelSettings}
+                      side="bottom"
+                      variant="pill"
+                      onChange={(h, m) => setForm({ ...form, taskHarness: h, taskModel: m })}
+                      onSettingsChange={(s) => setForm({ ...form, taskModelSettings: s })}
+                    />
+                  </div>
+                  <span
+                    data-mcp-enforcement-badge={activeMcpEnforcement.mode}
+                    aria-label={t("crew.mcp.sheet.enforcementAria", { harness: activeHarness })}
+                    title={activeMcpEnforcement.mechanism}
+                    className={enforcementBadgeClassName(activeMcpEnforcement.mode)}
+                  >
+                    {t("crew.mcp.harnessBadge", {
+                      harness: activeHarness,
+                      mode: mcpModeLabel(activeMcpEnforcement.mode),
+                    })}
+                  </span>
                 </div>
               ) : (
-                <span className="text-[12px] text-content-muted">Uses chat engine</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[12px] text-content-muted">Uses chat engine</span>
+                  <span
+                    data-mcp-enforcement-badge={activeMcpEnforcement.mode}
+                    aria-label={t("crew.mcp.sheet.enforcementAria", { harness: activeHarness })}
+                    title={activeMcpEnforcement.mechanism}
+                    className={enforcementBadgeClassName(activeMcpEnforcement.mode)}
+                  >
+                    {t("crew.mcp.harnessBadge", {
+                      harness: activeHarness,
+                      mode: mcpModeLabel(activeMcpEnforcement.mode),
+                    })}
+                  </span>
+                </div>
               )}
             </div>
           </div>
@@ -638,14 +715,14 @@ export function TeammateSheet({
         <div className="tm-field-rows">
           <div className="tm-field-row">
             <div className="flex flex-col">
-              <span className="tm-field-row__label">Pinned to tiles</span>
-              <span className="text-[11px] text-content-muted">Show this teammate in the 3-up pinned grid</span>
+              <span className="tm-field-row__label">Pinned in sidebar</span>
+              <span className="text-[11px] text-content-muted">Keep this teammate above the rest of your crew</span>
             </div>
             <div className="tm-field-row__control">
               <button
                 type="button"
                 role="switch"
-                aria-label="Pinned to tiles"
+                aria-label="Pinned in sidebar"
                 aria-checked={form.pinned}
                 className="tm-switch"
                 disabled={isMain}
@@ -780,6 +857,45 @@ export function TeammateSheet({
               />
             </div>
           </div>
+          <div className="tm-field-row" data-setting-row="mcp-access">
+            <div className="flex flex-col gap-0.5">
+              <span className="tm-field-row__label">{t("crew.mcp.sheet.title")}</span>
+              <span className="text-[11px] text-content-muted">
+                {t("crew.mcp.sheet.subtitle", { harness: activeHarness })}
+                {" · "}
+                {deniedMcpServers.length === 0
+                  ? t("crew.mcp.sheet.allAllowed")
+                  : t("crew.mcp.sheet.restrictedSummary", {
+                      allowed: allowedMcpServers.length,
+                      denied: deniedMcpServers.length,
+                    })}
+              </span>
+              {deniedMcpServers.length > 0 && !isHarnessMcpEnforceable(activeMcpEnforcement.mode) ? (
+                <span
+                  role="note"
+                  className="mt-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[10.5px] text-amber-200"
+                >
+                  {t("crew.mcp.sheet.blockedWarning", {
+                    harness: activeHarness,
+                    enforceable: formatEnforceableHarnesses(mcpEnforcementInfo),
+                  })}
+                </span>
+              ) : null}
+            </div>
+            <div className="tm-field-row__control">
+              <span
+                data-mcp-enforcement-badge={activeMcpEnforcement.mode}
+                aria-label={t("crew.mcp.sheet.enforcementAria", { harness: activeHarness })}
+                title={activeMcpEnforcement.mechanism}
+                className={enforcementBadgeClassName(activeMcpEnforcement.mode)}
+              >
+                {t("crew.mcp.harnessBadge", {
+                  harness: activeHarness,
+                  mode: mcpModeLabel(activeMcpEnforcement.mode),
+                })}
+              </span>
+            </div>
+          </div>
           <div className="tm-field-row" data-setting-row="notifications">
             <div className="flex flex-col">
               <span className="tm-field-row__label">Notifications</span>
@@ -793,7 +909,7 @@ export function TeammateSheet({
                 onChange={(e) => {
                   const next = e.target.value as TeammateNotificationLevel;
                   setNotifyLevel(next);
-                  setTeammateNotificationLevel(profileId, next);
+                  setTeammateNotificationLevel(profileId, next);setEvents(notificationChoices(profileId));
                 }}
               >
                 <option value="all">All replies & approvals</option>
@@ -801,6 +917,14 @@ export function TeammateSheet({
                 <option value="errors-only">Errors only</option>
                 <option value="muted">Muted</option>
               </select>
+              {notifyLevel!=="muted" && <fieldset className="grid grid-cols-2 gap-1 text-xs" aria-label="Notification events">
+                {notificationEvents.map(event=><label key={event} className="capitalize">
+                  <input type="checkbox" checked={events.includes(event)} onChange={e=>{
+                    const next=e.target.checked?[...events,event]:events.filter(kind=>kind!==event);
+                    setNotificationChoices(profileId,next);setEvents(next);
+                  }}/> {event}
+                </label>)}
+              </fieldset>}
             </div>
           </div>
           <div className="tm-field-row">
@@ -931,7 +1055,7 @@ export function TeammateSheet({
               </datalist>
             </div>
           </div>
-          <BrowserTeachBar teammateId={profileId} />
+          <BrowserTeachBar key={profileId} teammateId={profileId} />
           <BackupModelsSection teammateId={profileId} />
         </div>
         ) : null}
@@ -940,7 +1064,7 @@ export function TeammateSheet({
           <>
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-medium">Watches ({ownWatches.length})</span>
+            <span data-setting-row="watches" className="text-[12px] font-medium">Watches ({ownWatches.length})</span>
             <button
               type="button"
               className="tm-btn tm-btn--sm"
@@ -962,9 +1086,17 @@ export function TeammateSheet({
             <p className="m-0 text-[11.5px] text-content-muted">No watches configured. Watches check PRs, branches or URLs before waking this teammate.</p>
           ) : (
             ownWatches.map((watch) => (
-              <div key={watch.watchId} className="tm-card__head rounded-xl bg-content/5 px-3 py-2">
+              <div key={watch.watchId} data-setting-row={`watch-${watch.watchId}`} className="tm-card__head rounded-xl bg-content/5 px-3 py-2">
                 <div className="min-w-0">
                   <div className="truncate font-medium">{watch.title}</div>
+                  {Math.max(Number(watch.watchGateState?.consecutiveErrors??0),Number(watch.watchGateState?.runErrors??0))>=3 && <strong role="alert">Repeated failures · Check watch settings</strong>}
+                  <button type="button" className="tm-btn tm-btn--sm" title="POST using your Crew API bearer token"
+                    onClick={async()=>{try{
+                      const api=await invoke<{enabled:boolean;bindAddr:string}>("crew_local_api_status");
+                      if(!api.enabled)throw new Error("Enable the local API in Crew integrations first.");
+                      await navigator.clipboard.writeText(`http://${api.bindAddr}/v1/watch/${encodeURIComponent(watch.watchId)}`);
+                      setWatchError(null);
+                    }catch(err){setWatchError(String(err));}}}>Copy webhook URL</button>
                   <div className="text-[11px] text-content-muted">{watch.schedule.type}{watch.lastOutcome ? ` · ${watch.lastOutcome}` : ""}</div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1043,6 +1175,11 @@ export function TeammateSheet({
                     <option value="once">One-time check-back</option>
                   </select>
                 </label>
+                <label>Model for this watch
+                  <input className="tm-input" placeholder="Use teammate model" value={watchForm.modelOverride??""}
+                    onChange={e=>setWatchForm({...watchForm,modelOverride:e.target.value})}/>
+                </label>
+                <label><input type="checkbox" checked={watchForm.quiet!==false} onChange={e=>setWatchForm({...watchForm,quiet:e.target.checked})}/> Stay quiet when nothing changes</label>
                 {watchForm.scheduleType === "interval" ? (
                   <label className="flex flex-col gap-1 text-[11.5px] text-content-muted">
                     Minutes

@@ -286,7 +286,17 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
         else if (shortcut === "App: Command Palette")
           run("open_command_palette", a.onOpenCommandPalette);
         else if (shortcut === "View: Reload") run("reload", a.onReload);
-        else if (shortcut === "App: Search") run("open_search", a.onOpenSearch);
+        else if (shortcut === "App: Search") {
+          const target = e.target instanceof Element ? e.target : null;
+          const inCrew = !target || target === document.body ||
+            target.closest(".tm-rail, [data-teammates-page]");
+          const reserved = target?.closest('.vibegrid-terminal, .cm-editor, [role="dialog"], [data-browser-pane]');
+          if (inCrew && !reserved && !window.dispatchEvent(new CustomEvent("vibegrid:crew-search", {
+            cancelable: true,
+            detail: () => run("open_search", a.onOpenSearch),
+          }))) return;
+          run("open_search", a.onOpenSearch);
+        }
         else if (shortcut === "App: Settings")
           run("open_settings", () => a.openSettings());
         else if (shortcut === "App: Find in Files")

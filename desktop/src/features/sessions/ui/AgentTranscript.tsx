@@ -1484,6 +1484,7 @@ function AgentTranscriptComponent({
             <TurnRow key="work-fold" folded={!showFoldLine}>
               {inlineWork ? (
                 <MonoTurnHeader
+                  startedAt={startedAt}
                   blocks={turn}
                   title={foldTitle}
                   name={turnModelName}
@@ -3305,7 +3306,13 @@ function markScrollEdges(el: HTMLElement) {
   el.dataset.fadeBottom = String(below > 1);
 }
 
+function WorkClock({ startedAt, paused }: { startedAt?: number; paused: boolean }) {
+  const elapsed = useElapsedFrom(startedAt, paused);
+  return paused ? null : <span className="work-clock shrink-0">{formatElapsed(elapsed)}</span>;
+}
+
 function MonoTurnHeader({
+  startedAt,
   blocks,
   title,
   name,
@@ -3319,6 +3326,7 @@ function MonoTurnHeader({
   workExpanded,
   searchCurrent,
 }: {
+  startedAt?: number;
   blocks: Block[];
   title: ReactNode;
   name?: string;
@@ -3363,6 +3371,7 @@ function MonoTurnHeader({
     <div className="flex min-w-0 items-center gap-2">
       {live && <ActivityOrb state={status.key === "question" || status.key.startsWith("approval:") ? "listening" : activityOrbs[status.kind]} />}
       <MonoWorkTicker status={{ ...status, active: live }} showIcon={false} />
+      {live && <WorkClock startedAt={startedAt} paused={status.key === "question" || status.key.startsWith("approval:")} />}
     </div>
   );
   return (
@@ -3472,6 +3481,16 @@ const MonoWorkApprovals = memo(function MonoWorkApprovals({
   );
 }, sameActivity);
 
+function stepState(block: Block, live: boolean) {
+  if (needsApproval(block)) return "waiting";
+  if (block.tool) {
+    const state = toolCallState(block);
+    if (state === "rejected") return "failed";
+    if (state === "pending") return live ? "running" : "idle";
+  }
+  return live && block.streaming ? "running" : "settled";
+}
+
 export function MonoActivityTrail({
   blocks,
   live = false,
@@ -3530,6 +3549,7 @@ export function MonoActivityTrail({
               <div
                 key={block.id}
                 data-mono-activity-block={block.id}
+                data-step-state={stepState(block, live)}
                 className="relative min-w-0 pl-4"
               >
                 <span
@@ -3542,7 +3562,7 @@ export function MonoActivityTrail({
                 />
                 <span
                   aria-hidden="true"
-                  className="absolute left-0 top-[10px] size-1.5 rounded-full bg-content/25"
+                  className="trail-node absolute left-0 top-[10px] size-1.5 rounded-full bg-content/25"
                 />
                 {block.role === "plan" ||
                 block.role === "tasks" ||
@@ -3633,6 +3653,7 @@ function ActivityPhaseGroup({
             return (
               <PhaseStep
                 key={block.id}
+                block={block}
                 live={active}
                 turn={arriving ? turnFor(block.id) : undefined}
               >
@@ -3743,6 +3764,7 @@ function ActivityPhaseGroup({
                 return (
                   <PhaseStep
                     key={block.id}
+                    block={block}
                     live={active}
                     turn={arriving ? turnFor(block.id) : undefined}
                   >
@@ -3792,11 +3814,13 @@ function useStepQueue() {
 }
 
 function PhaseStep({
+  block,
   live,
   turn: arrival,
   children,
 }: {
   live: boolean;
+  block: Block;
   turn?: StepTurn;
   children: ReactNode;
 }) {
@@ -3821,6 +3845,7 @@ function PhaseStep({
   return (
     <div
       className="zen-phase-step"
+      data-step-state={stepState(block, live)}
       style={
         turn
           ? ({ "--step-ms": `${Math.round(turn.pace)}ms` } as CSSProperties)
@@ -4566,8 +4591,8 @@ function ActivityToolRow({
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
 }) {
-  const [errorOpen, setErrorOpen] = useState(false);
-  const output = useToolDetail(block, errorOpen);
+  const [expanded, setExpanded] = useState(false);
+  const output = useToolDetail(block, expanded);
   const appCall = vibegridToolCall(block);
   if (appCall) {
     return (
@@ -4577,12 +4602,12 @@ function ActivityToolRow({
   const label = toolCallLabel(block, cwd);
   const state = toolCallState(block);
   const pending = needsApproval(block);
-  const errorDetail =
-    !pending && state === "rejected"
-      ? output.omitted
-        ? (output.detail?.trim() ?? LOADING_OUTPUT)
-        : output.detail?.trim()
-      : undefined;
+  const failed = state === "rejected";
+  const detail = !pending && (output.omitted || output.detail?.trim())
+    ? output.detail ?? LOADING_OUTPUT
+    : undefined;
+  const detailLabel = failed ? "error details" : "output";
+  const toggle = () => setExpanded((value) => !value);
   const summary = (
     <ToolCallSummary
       label={label}
@@ -4598,52 +4623,45 @@ function ActivityToolRow({
 
   return (
     <div className="flex min-w-0 flex-col">
-      {errorDetail ? (
-        <div
-          aria-label={`Failed tool call: ${label}`}
-          className="group flex min-w-0 items-center gap-1.5 py-1"
-        >
-          {bare ? null : <ActivityToolIcon state={state} live={live} />}
+      <div
+        aria-label={`${failed ? "Failed tool" : "Tool"} call: ${label}`}
+        className="execution-row group flex min-w-0 items-center gap-1.5 py-1"
+        data-step-state={stepState(block, live)}
+      >
+        {bare ? null : <ActivityToolIcon state={state} live={live} />}
+        {detail ? (
           <div
             className="flex min-w-0 flex-1 cursor-pointer"
-            onClick={() => setErrorOpen((value) => !value)}
+            onClick={(event) => {
+              if (!(event.target as Element).closest("button, a, [role=button]")) toggle();
+            }}
           >
             {summary}
           </div>
-          <ToolCallStatusIcon state={state} />
+        ) : summary}
+        {pending ? null : <ToolCallStatusIcon state={state} />}
+        {detail && (
           <button
             type="button"
-            aria-expanded={errorOpen}
-            aria-label={`${errorOpen ? "Hide" : "Show"} error details for ${label}`}
-            onClick={() => setErrorOpen((value) => !value)}
-            className="-m-1 shrink-0 rounded p-1"
+            aria-expanded={expanded}
+            aria-label={`${expanded ? "Hide" : "Show"} ${detailLabel} for ${label}`}
+            onClick={toggle}
+            className="execution-toggle shrink-0 rounded"
           >
-            <ChevronRight
-              className={`size-3.5 text-state-danger/60 transition-transform ${errorOpen ? "rotate-90" : ""}`}
-              strokeWidth={1.75}
-            />
+            <ChevronRight aria-hidden className="size-3.5" strokeWidth={1.75} />
           </button>
-        </div>
-      ) : (
-        <div
-          aria-label={`Tool call: ${label}`}
-          className="flex min-w-0 items-center gap-1.5 py-1"
-        >
-          {bare ? null : <ActivityToolIcon state={state} live={live} />}
-          {summary}
-          {pending ? null : <ToolCallStatusIcon state={state} />}
-        </div>
-      )}
-      {pending ? (
-        <ApprovalControls block={block} onApproval={onApproval} />
-      ) : null}
-      {errorOpen && errorDetail ? (
+        )}
+      </div>
+      {pending && <ApprovalControls block={block} onApproval={onApproval} />}
+      {expanded && detail && (
         <pre
-          className={`min-w-0 whitespace-pre-wrap break-words py-1 font-mono text-[12px] leading-5 text-state-danger/80 ${bare ? "" : "pl-5"}`}
+          tabIndex={0}
+          aria-label={`Output for ${label}`}
+          className={`execution-output font-mono ${failed ? "text-state-danger" : "text-content/85"}`}
         >
-          {errorDetail}
+          {detail}
         </pre>
-      ) : null}
+      )}
     </div>
   );
 }

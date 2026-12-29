@@ -1,3 +1,4 @@
+import {CrewBlockCard} from "./CrewBlockCard";
 import { useEffect, useMemo, useState } from "react";
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import "../styles/teammates.css";
@@ -10,6 +11,7 @@ import { Mascot } from "../kit/Mascot";
 import { stepSourceFromBlock, stepWords } from "../model/stepWords";
 import { formatRelativeTime } from "../model/teammateThread.logic";
 import { ApprovalCard } from "./ApprovalCard";
+import { BridgeSendMenu } from "./BridgeSendMenu";
 import { LiveElapsedTimer } from "./LiveElapsedTimer";
 import { TaskDiffModal, type TaskDiffSummary } from "./TaskDiffModal";
 import { retryTeammateTask, upsertTeammateTask } from "../model/teammatesActions";
@@ -43,7 +45,7 @@ export function taskStateChip(
   }
 }
 
-function queueReasonLabel(
+export function queueReasonLabel(
   reason: string | undefined,
   translate: (key: CrewMessageKey) => string = translateCrew,
 ): string | null {
@@ -224,7 +226,8 @@ export function TaskCard({
   };
 
   return (
-    <div className={`tm-card ${elevated ? "tm-card--elevated" : ""} my-2`} data-task-card={task.taskId}>
+    <div className="my-2" data-task-card={task.taskId}>
+    <CrewBlockCard icon={active?"◷":task.state==="completed"?"✓":task.state==="failed"?"!":"–"} title={chip.label} elevated={!!elevated} tone={task.state==="failed"?"danger":active?"accent":"neutral"}>
       <button
         type="button"
         className="tm-card__head w-full text-left"
@@ -400,6 +403,7 @@ export function TaskCard({
               PR #{pr.number}
             </a>
           ) : null}
+          <BridgeSendMenu task={task} />
         </div>
         <button
           type="button"
@@ -455,6 +459,7 @@ export function TaskCard({
           </div>
         </Modal>
       ) : null}
+    </CrewBlockCard>
     </div>
   );
 }

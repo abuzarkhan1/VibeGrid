@@ -2975,7 +2975,29 @@ html[data-motion="reduced"] .tm-digit-roll__char {
 }
 .tm-hold-btn--active .tm-hold-btn__fill {
   transform: scaleX(1);
-  transition: transform var(--tm-hold-ms, 750ms) linear !important;
+  transition: transform var(--tm-hold-ms, 750ms) linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tm-hold-btn__fill {
+    transform: scaleX(1);
+    opacity: 0;
+    transition: opacity 80ms linear;
+  }
+  .tm-hold-btn--active .tm-hold-btn__fill {
+    transform: scaleX(1);
+    opacity: 1;
+    transition: opacity 80ms linear;
+  }
+}
+html[data-motion="reduced"] .tm-hold-btn__fill {
+  transform: scaleX(1);
+  opacity: 0;
+  transition: opacity 80ms linear;
+}
+html[data-motion="reduced"] .tm-hold-btn--active .tm-hold-btn__fill {
+  transform: scaleX(1);
+  opacity: 1;
+  transition: opacity 80ms linear;
 }
 .tm-hold-btn__label {
   position: relative;
@@ -3128,6 +3150,7 @@ html[data-motion="reduced"] .tm-composer-stack {
 .tm-shell[data-bubble-style="flat"] .tm-bubble--mate,
 .tm-shell[data-bubble-style="flat"] .tm-bubble--tinted {
   background: transparent;
+  color: var(--tm-ink);
   border: 0;
   padding-inline: 2px;
   box-shadow: none;
@@ -3162,4 +3185,18 @@ html[data-motion="reduced"] .tm-composer-stack {
   .tm-thread-tabs {
     padding-inline: 10px;
   }
+}
+
+@keyframes island-confirm {
+  from { opacity: 0; transform: scale(.65); }
+  65% { opacity: 1; transform: scale(1.12); }
+  to { transform: scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-island-mode] .island-check {
+    animation: island-confirm .34s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-island-mode], [data-island-mode] .tm-dot { transition: none; animation: none; }
 }

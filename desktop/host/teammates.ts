@@ -1505,7 +1505,7 @@ export class HostTeammatesService {
       try {
         const session = this.engine.store.session(sid);
         const block = session.session.blocks.find(
-          (b) => b.approval?.requestId === params.requestId && !b.approval.decided,
+          (b) => b.approval && b.approval.requestId === params.requestId && !b.approval.decided,
         );
         if (block) {
           command = commandFromApprovalBlock(block, params.requestId);

@@ -1,4 +1,4 @@
-import {recordStep} from "./canvasStudioStore";
+import { recordStep } from "./canvasStudioStore";
 import { useEffect } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -107,7 +107,15 @@ export async function startCanvasEventBridge(): Promise<() => void> {
   };
   try {
     await Promise.all([
-      bind<Parameters<typeof recordStep>[0]>("vibegrid:canvas-step",recordStep),
+      bind("vibegrid:canvas-draft", (detail) =>
+        window.dispatchEvent(
+          new CustomEvent("vibegrid:canvas-draft", { detail }),
+        ),
+      ),
+      bind<Parameters<typeof recordStep>[0]>(
+        "vibegrid:canvas-step",
+        recordStep,
+      ),
       bind<CanvasChangedEvent>(CANVAS_CHANGED_EVENT, dispatchCanvasChanged),
       bind<CanvasActivityEvent>(CANVAS_ACTIVITY_EVENT, dispatchCanvasActivity),
       bind<CanvasRenderRequest>(CANVAS_RENDER_EVENT, dispatchCanvasRender),
@@ -116,8 +124,7 @@ export async function startCanvasEventBridge(): Promise<() => void> {
         dispatchCanvasPaneRequest,
       ),
     ]);
-  } catch {
-  }
+  } catch {}
   return () => {
     disposed = true;
     for (const off of unlisteners.splice(0)) off();

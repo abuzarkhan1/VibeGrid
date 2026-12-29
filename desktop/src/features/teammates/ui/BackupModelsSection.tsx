@@ -8,14 +8,22 @@ import {
   type BackupModelEntry,
 } from "../model/backupModels";
 
-const HARNESS_CHOICES: readonly HarnessId[] = ["claude", "codex", "opencode", "cursor", "grok"];
+const HARNESS_CHOICES: readonly HarnessId[] = [
+  "claude",
+  "codex",
+  "opencode",
+  "cursor",
+  "grok",
+];
 
 export function BackupModelsSection({
   teammateId,
 }: {
   readonly teammateId: string;
 }) {
-  const [chain, setChain] = useState<BackupModelEntry[]>(() => loadBackupModels(teammateId));
+  const [chain, setChain] = useState<BackupModelEntry[]>(() =>
+    loadBackupModels(teammateId),
+  );
   const [draftHarness, setDraftHarness] = useState<HarnessId>("claude");
   const [draftModel, setDraftModel] = useState("");
 
@@ -38,7 +46,8 @@ export function BackupModelsSection({
           Backup / Fallback Models ({chain.length}/4)
         </span>
         <span className="text-[11px] text-content-muted">
-          Auto-failover order when the primary model hits rate limits or quota caps.
+          Auto-failover order when the primary model hits rate limits or quota
+          caps.
         </span>
       </div>
 
@@ -50,6 +59,23 @@ export function BackupModelsSection({
           <span className="truncate font-mono text-content">
             {idx + 1}. {entry.harness} / {entry.model}
           </span>
+          {([-1, 1] as const).map((step) => (
+            <button
+              type="button"
+              key={step}
+              className="tm-icon-btn size-6"
+              disabled={!chain[idx + step]}
+              aria-label={`Move ${entry.model} ${step < 0 ? "up" : "down"}`}
+              onClick={() => {
+                const next = [...chain];
+                next.splice(idx, 1);
+                next.splice(idx + step, 0, entry);
+                persist(next);
+              }}
+            >
+              {step < 0 ? "↑" : "↓"}
+            </button>
+          ))}
           <button
             type="button"
             className="tm-icon-btn size-6"

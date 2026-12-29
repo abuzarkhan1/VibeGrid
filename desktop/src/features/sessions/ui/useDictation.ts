@@ -18,6 +18,7 @@ export type DictationStatus = "idle" | "starting" | "listening" | "finishing";
 
 export type DictationEvent =
   | { kind: "status"; status: "listening" | "finishing" }
+  | { kind: "level"; level: number }
   | { kind: "partial"; text: string }
   | { kind: "final"; text: string }
   | { kind: "error"; message: string };
@@ -25,6 +26,7 @@ export type DictationEvent =
 export type Dictation = {
   capability: DictationCapability;
   status: DictationStatus;
+  level?: number;
   partial: string;
   error: string | null;
   toggle: () => void;
@@ -36,6 +38,7 @@ export type Dictation = {
 export function useDictation(onFinal: (text: string) => void): Dictation {
   const [capability] = useState(() => detectDictationCapability());
   const [status, setStatus] = useState<DictationStatus>("idle");
+  const [level,setLevel] = useState(0);
   const [partial, setPartial] = useState("");
   const [error, setError] = useState<string | null>(null);
   const onFinalRef = useRef(onFinal);
@@ -101,7 +104,9 @@ export function useDictation(onFinal: (text: string) => void): Dictation {
         (event) => {
           if (!activeRef.current) return;
           const payload = event.payload;
-          if (payload.kind === "status") {
+          if (payload.kind === "level") {
+            setLevel(payload.level);
+          } else if (payload.kind === "status") {
             setStatus(payload.status);
           } else if (payload.kind === "partial") {
             setPartial(payload.text);
@@ -135,6 +140,7 @@ export function useDictation(onFinal: (text: string) => void): Dictation {
     activeRef.current = true;
     setError(null);
     setPartial("");
+    setLevel(0);
     setStatus("starting");
 
     if (capability.provider === "web") {
@@ -228,6 +234,7 @@ export function useDictation(onFinal: (text: string) => void): Dictation {
 
   return {
     capability,
+    level,
     status,
     partial,
     error,

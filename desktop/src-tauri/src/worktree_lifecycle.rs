@@ -70,6 +70,14 @@ pub(crate) fn reserve_removal(path: &Path) -> Result<Reservation<'static>, Strin
     LIFECYCLE.reserve(path, true)
 }
 
+pub(crate) fn active_reservations() -> Vec<(PathBuf, bool)> {
+    LIFECYCLE
+        .reservations
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

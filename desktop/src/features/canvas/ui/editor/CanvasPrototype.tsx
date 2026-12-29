@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { playTracks } from "./CanvasTimeline";
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { canvasAssetUrl } from "../../model/canvasApi";
 import type { DesignFrame } from "../../model/types";
@@ -13,6 +14,9 @@ function Scene({
   motion,
   duration = 210,
   easing = "ease-out",
+  previous,
+  stagger = 0,
+  tracks,
 }: {
   frame: DesignFrame;
   links: Wire[];
@@ -20,6 +24,9 @@ function Scene({
   motion: Wire["motion"];
   duration?: number;
   easing?: Wire["easing"];
+  previous?: Map<string, DOMRect>;
+  stagger?: number;
+  tracks?: Wire["tracks"];
 }) {
   const host = useRef<HTMLDivElement>(null);
   const navigate = useRef(go);
@@ -44,6 +51,7 @@ function Scene({
             l.layer === node.getAttribute("data-vc-layer") &&
             l.trigger === trigger,
         );
+        if (!candidates.length) continue;
         const valid = !root.querySelector(":invalid");
         const link =
           candidates.find(
@@ -70,7 +78,10 @@ function Scene({
         node.tabIndex = 0;
     }
     const on = (type: string, handler: (e: Event) => void) =>
-      root.addEventListener(type, handler, { signal: stop.signal });
+      root.addEventListener(type, handler, {
+        capture: type === "scroll",
+        signal: stop.signal,
+      });
     on("submit", (e) => e.preventDefault());
     on("click", (e) => {
       if ((e.target as Element)?.closest("a")) e.preventDefault();
@@ -88,6 +99,15 @@ function Scene({
           fire(e, "Click");
       }
     });
+    on("scroll", (e) => {
+      const el = e.target;
+      if (
+        el instanceof HTMLElement &&
+        el.scrollHeight > el.clientHeight &&
+        el.scrollTop + el.clientHeight >= el.scrollHeight - 2
+      )
+        fire(e, "Scroll end");
+    });
     on("pointerdown", (event) => {
       const e = event as PointerEvent;
       start = { x: e.clientX, y: e.clientY, target: e.target };
@@ -99,6 +119,20 @@ function Scene({
         e.buttons &&
         Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12
       ) {
+        const dx = e.clientX - start.x,
+          dy = e.clientY - start.y;
+        const swipe =
+          Math.abs(dx) > Math.abs(dy)
+            ? dx < 0
+              ? "Swipe left"
+              : "Swipe right"
+            : null;
+        if (swipe && controls.some((l) => l.trigger === swipe)) {
+          if (Math.abs(dx) < 40) return;
+          start = undefined;
+          fire(event, swipe);
+          return;
+        }
         const node = start.target;
         start = undefined;
         const link = controls.find(
@@ -117,7 +151,44 @@ function Scene({
           Math.max(250, delayed.delay ?? 1200),
         )
       : undefined;
-    if (motion !== "Instant" && !prefersReducedMotion())
+    if (motion === "Smart" && previous && !prefersReducedMotion()) {
+      let index = 0;
+      const scale = el.getBoundingClientRect().width / frame.width || 1;
+      for (const node of root.querySelectorAll<HTMLElement>(
+        "[data-vc-layer]",
+      )) {
+        const before = previous.get(node.dataset.name || node.dataset.vcLayer!);
+        const now = node.getBoundingClientRect();
+        if (!before || !now.width || !now.height) continue;
+        const dx = (before.left - now.left) / scale,
+          dy = (before.top - now.top) / scale;
+        if (
+          Math.abs(dx) +
+            Math.abs(dy) +
+            Math.abs(before.width - now.width) +
+            Math.abs(before.height - now.height) <
+          1
+        )
+          continue;
+        node.animate(
+          [
+            {
+              translate: dx + "px " + dy + "px",
+              scale:
+                before.width / now.width + " " + before.height / now.height,
+              transformOrigin: "0 0",
+            },
+            { translate: "0 0", scale: "1", transformOrigin: "0 0" },
+          ],
+          {
+            duration,
+            easing,
+            delay: Math.min(index++, 10) * stagger,
+            fill: "backwards",
+          },
+        );
+      }
+    } else if (motion !== "Instant" && !prefersReducedMotion())
       el.animate(
         [
           {
@@ -133,12 +204,14 @@ function Scene({
         ],
         { duration, easing },
       );
+    const animations = playTracks(root, tracks ?? []);
     return () => {
+      for (const a of animations) a.cancel();
       clearTimeout(timer);
       stop.abort();
       renderer.dispose();
     };
-  }, [frame, links, motion, duration, easing]);
+  }, [frame, links, motion, duration, easing, tracks, stagger, previous]);
   return (
     <div
       data-canvas-scene={frame.id}
@@ -164,6 +237,21 @@ export function CanvasPrototype({
   const [size, resize] = useState({ w: 1, h: 1 });
   const shell = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const positions = useRef(new Map<string, DOMRect>());
+  const routes = useMemo(() => {
+    const vars = new Map<string, string>();
+    for (const step of trail)
+      if (step.assign) {
+        const [name, value] = step.assign.split("=");
+        vars.set(name, value);
+      }
+    return links
+      .filter(
+        (l) =>
+          !l.when || vars.get(l.when.split("=")[0]) === l.when.split("=")[1],
+      )
+      .sort((a, b) => Number(!!b.when) - Number(!!a.when));
+  }, [links, trail]);
   const current = trail[trail.length - 1];
   const screen = (id?: string) => frames.find((f) => f.id === id) ?? start;
   const frame = screen(current?.to);
@@ -176,6 +264,18 @@ export function CanvasPrototype({
   );
   const back = () => set((t) => t.slice(0, -1));
   const go = (wire: Wire) => {
+    positions.current.clear();
+    if (wire.motion === "Smart") {
+      const roots = stage.current?.querySelectorAll("[data-canvas-scene]");
+      const root = roots?.[roots.length - 1]?.shadowRoot;
+      for (const node of root?.querySelectorAll<HTMLElement>(
+        "[data-vc-layer]",
+      ) ?? [])
+        positions.current.set(
+          node.dataset.name || node.dataset.vcLayer!,
+          node.getBoundingClientRect(),
+        );
+    }
     if (wire.to !== frame.id) set((t) => [...t.slice(-79), wire]);
   };
   useEffect(() => {
@@ -255,7 +355,10 @@ export function CanvasPrototype({
                 <Scene
                   key={base.id}
                   frame={base}
-                  links={links}
+                  tracks={overlay ? undefined : current?.tracks}
+                  links={routes}
+                  previous={positions.current}
+                  stagger={current?.stagger}
                   go={go}
                   duration={overlay ? undefined : current?.duration}
                   easing={overlay ? undefined : current?.easing}
@@ -281,7 +384,10 @@ export function CanvasPrototype({
                     <Scene
                       key={frame.id}
                       frame={frame}
-                      links={links}
+                      tracks={current.tracks}
+                      links={routes}
+                      previous={positions.current}
+                      stagger={current?.stagger}
                       go={go}
                       duration={current.duration}
                       easing={current.easing}

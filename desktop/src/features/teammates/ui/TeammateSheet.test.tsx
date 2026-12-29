@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeammateRevisionConflict, updateTeammate } from "../model/teammatesActions";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { resetTeammatesStoreForTests, updateTeammatesState } from "../model/teammatesStore";
 import type { TeammateProfile } from "../model/types";
 import { TeammateSheet } from "./TeammateSheet";
@@ -15,7 +16,7 @@ vi.mock("../../sessions/ui/ModelPicker", () => ({
   ModelPicker: () => null,
   ModelSettingRows: () => null,
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []), isTauri: () => false }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []), isTauri: vi.fn(() => false) }));
 
 function profile(revision: number): TeammateProfile {
   return {
@@ -47,6 +48,9 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   resetTeammatesStoreForTests();
   vi.mocked(updateTeammate).mockReset();
+  vi.mocked(invoke).mockReset();
+  vi.mocked(invoke).mockResolvedValue([]);
+  vi.mocked(isTauri).mockReturnValue(false);
   updateTeammatesState((s) => ({ ...s, loaded: true, profiles: [profile(2)] }));
   container = document.createElement("div");
   document.body.append(container);
@@ -93,5 +97,91 @@ describe("TeammateSheet conflict rebase", () => {
     });
     expect(updateTeammate).toHaveBeenNthCalledWith(2, "tm-front", expect.any(Object), 5);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays MCP enforcement badge per harness in Guardrails tab", () => {
+    act(() => {
+      root.render(
+        createElement(TeammateSheet, {
+          profileId: "tm-front",
+          initialTab: "guardrails",
+          recents: [],
+          cwd: "/repo",
+          onClose: vi.fn(),
+        }),
+      );
+    });
+    const mcpRow = document.body.querySelector('[data-setting-row="mcp-access"]');
+    expect(mcpRow).not.toBeNull();
+    expect(mcpRow?.querySelector('[data-mcp-enforcement-badge="native"]')).not.toBeNull();
+
+    const blockedProfile: TeammateProfile = {
+      ...profile(3),
+      id: "tm-omp",
+      name: "OmpHelper",
+      chatModelSelection: { harness: "omp", model: "" },
+    };
+    act(() => {
+      updateTeammatesState((s) => ({ ...s, profiles: [profile(2), blockedProfile] }));
+      root.render(
+        createElement(TeammateSheet, {
+          profileId: "tm-omp",
+          initialTab: "guardrails",
+          recents: [],
+          cwd: "/repo",
+          onClose: vi.fn(),
+        }),
+      );
+    });
+    const blockedRow = document.body.querySelector('[data-setting-row="mcp-access"]');
+    expect(blockedRow?.querySelector('[data-mcp-enforcement-badge="blocked"]')).not.toBeNull();
+  });
+
+  it("loads live teammates_mcp_enforcement_info and warns when blocked harness has denied MCP servers", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === "teammates_mcp_enforcement_info") {
+        return [
+          { provider: "claude", mode: "native", mechanism: "--disallowedTools" },
+          { provider: "omp", mode: "blocked", mechanism: "Fail-closed" },
+        ];
+      }
+      if (cmd === "teammates_mcp_acl_list") {
+        return [
+          { serverKey: "github", accountId: null, allowedTeammateIds: ["tm-other"] },
+        ];
+      }
+      return [];
+    });
+
+    const blockedProfile: TeammateProfile = {
+      ...profile(4),
+      id: "tm-omp",
+      name: "OmpHelper",
+      chatModelSelection: { harness: "omp", model: "" },
+    };
+    updateTeammatesState((s) => ({ ...s, profiles: [blockedProfile] }));
+
+    await act(async () => {
+      root.render(
+        createElement(TeammateSheet, {
+          profileId: "tm-omp",
+          initialTab: "guardrails",
+          recents: [],
+          cwd: "/repo",
+          onClose: vi.fn(),
+        }),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(invoke).toHaveBeenCalledWith("teammates_mcp_enforcement_info");
+    const mcpRow = document.body.querySelector('[data-setting-row="mcp-access"]');
+    expect(mcpRow?.querySelector('[data-mcp-enforcement-badge="blocked"]')).not.toBeNull();
+    const note = mcpRow?.querySelector('[role="note"]');
+    expect(note).not.toBeNull();
+    expect(note?.textContent).toContain("omp");
+    expect(note?.textContent).toContain("claude");
   });
 });

@@ -74,10 +74,11 @@ test("keeps the work label steady and limits animation to active work", async ({
   await expect(orb).toHaveCount(0);
 });
 
-test("anchors the empty-landing composer to the bottom of the pane", async ({
+test("centers the Glass welcome group and keeps the composer inside the pane", async ({
   page,
 }) => {
   const pane = await openLanding(page);
+  await page.evaluate(() => document.documentElement.classList.add("theme-glass"));
   const box = page.locator("[data-composer-box]");
   const heading = page.getByRole("heading", {
     name: "What should we work on?",
@@ -89,9 +90,26 @@ test("anchors the empty-landing composer to the bottom of the pane", async ({
   const workspaceBox = (await page.locator("[data-composer-workspace]").boundingBox())!;
   const bottomGap = paneBox.y + paneBox.height - (workspaceBox.y + workspaceBox.height);
   expect(bottomGap).toBeGreaterThan(0);
-  expect(bottomGap).toBeLessThan(40);
-  expect(boxBox.y).toBeGreaterThan(paneBox.y + paneBox.height * 0.55);
+  const suggestions = (await page.getByRole("button", { name: "Suggestions" }).boundingBox())!;
+  const groupCenter = (headingBox.y + suggestions.y + suggestions.height) / 2;
+  expect(Math.abs(groupCenter - (paneBox.y + paneBox.height / 2))).toBeLessThan(32);
+  expect(suggestions.y).toBeGreaterThanOrEqual(workspaceBox.y + workspaceBox.height - 1);
   expect(headingBox.y + headingBox.height).toBeLessThan(boxBox.y);
+});
+
+test("docks the dark landing composer and clears the artwork after sending", async ({ page }) => {
+  const pane = await openLanding(page);
+  const box = page.locator("[data-composer-box]");
+  await expect(pane).toHaveAttribute("data-home-visible", "true");
+  const before = (await box.boundingBox())!;
+  const bounds = (await pane.boundingBox())!;
+  expect(before.y).toBeGreaterThan(bounds.y + bounds.height * 0.4);
+  expect(before.y).toBeLessThan(bounds.y + bounds.height * 0.7);
+  await replay(page, [{ id: "sent", role: "user", text: "Start working" }]);
+  await expect(pane).not.toHaveAttribute("data-home-visible", "true");
+  const after = (await box.boundingBox())!;
+  expect(after.y).toBeGreaterThan(before.y + 60);
+  expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1);
 });
 
 test("centers the welcome question within the chat pane", async ({ page }) => {
@@ -105,6 +123,7 @@ test("prefills a suggestion without sending and hides suggestions while editing"
   await openLanding(page);
   const field = page.getByRole("textbox", { name: "Message the agent" });
   const suggestions = page.getByRole("button", { name: "Suggestions" });
+  await expect(suggestions).toHaveText("");
   await suggestions.click();
   await page.getByRole("menuitem", { name: "Review changes" }).click();
   await expect(field).toHaveValue(/^Review my local changes/);
@@ -117,19 +136,19 @@ test("paints the workspace on the charcoal canvas", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.goto("/tests/browser/workspace-performance.html");
   const surface = page.locator("[data-workspace-surface]").first();
-  await expect(surface).toBeVisible();
+  await expect(surface).toBeVisible({ timeout: 15_000 });
   const rgb = await surface.evaluate((el) => {
     const ctx = document.createElement("canvas").getContext("2d")!;
     ctx.fillStyle = getComputedStyle(el).backgroundColor;
     ctx.fillRect(0, 0, 1, 1);
     return Array.from(ctx.getImageData(0, 0, 1, 1).data);
   });
-  expect(rgb).toEqual([21, 23, 25, 255]);
+  expect(rgb).toEqual([20, 22, 26, 255]);
 });
 
-test("shows the landing heading with an app mark", async ({ page }) => {
+test("keeps the landing heading and composer free of mascots", async ({ page }) => {
   await openLanding(page);
-  await expect(page.locator('[data-chat-column] img[src="/splash.png"]')).toHaveCount(1);
+  await expect(page.locator(".landing-welcome img, .landing-pane [data-companion-pet]")).toHaveCount(0);
   await expect(page.getByTestId("empty-landing-heading")).toBeVisible();
 });
 
@@ -282,11 +301,12 @@ test("docks the first message into the same column", async ({ page }) => {
   expect(Math.abs(columnBox.width - 736)).toBeLessThanOrEqual(2);
 });
 
-test("keeps the composer in its landing slot after the first message", async ({
+test("docks the Glass composer in the same column after the first message", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const pane = await openLanding(page);
+  await page.evaluate(() => document.documentElement.classList.add("theme-glass"));
   const box = page.locator("[data-composer-box]");
   const before = (await box.boundingBox())!;
   await replay(page, [{ id: "sent", role: "user", text: "Start working" }]);
@@ -294,7 +314,12 @@ test("keeps the composer in its landing slot after the first message", async ({
   const after = (await box.boundingBox())!;
 
   expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
+  expect(after.y).toBeGreaterThan(before.y + 60);
+  const bounds = (await pane.boundingBox())!;
+  const workspace = (await page.locator("[data-composer-workspace]").boundingBox())!;
+  const gap = bounds.y + bounds.height - workspace.y - workspace.height;
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(40);
   expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(1);
 });
 

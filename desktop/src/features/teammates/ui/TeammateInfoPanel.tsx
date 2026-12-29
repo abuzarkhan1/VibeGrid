@@ -1,7 +1,23 @@
+import {ScrollEdges} from "./CrewMotionKit";
 import { useEffect, useMemo, useState } from "react";
+import {
+  memoryKey,
+  readMeta,
+  updateMeta,
+  projectKey,
+  readProjectMemory,
+} from "../model/crewMemory";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "../styles/teammates.css";
-import { ChevronDown, ExternalLink, Plus, Search, Settings, Trash2, X } from "../../../shared/ui/icons";
+import {
+  ChevronDown,
+  ExternalLink,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  X,
+} from "../../../shared/ui/icons";
 import { Mascot } from "../kit/Mascot";
 import type { Session } from "../../sessions/model/session";
 import type { TeammateProfile } from "../model/types";
@@ -10,7 +26,7 @@ import { writeTeammateMemory } from "../model/teammatesActions";
 import {
   appendMemoryBullet,
   parseMemoryBullets,
-  readSharedCrewMemory,
+  readSharedCrewMemoryStrict,
   removeMemoryBullet,
   writeSharedCrewMemory,
 } from "../model/memoryEntries";
@@ -37,7 +53,10 @@ import {
 } from "../model/infoPanel.logic";
 
 function formatDayTime(at: number): string {
-  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return new Date(at).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 function Favicon({ url }: { readonly url: string }) {
@@ -51,7 +70,9 @@ function Favicon({ url }: { readonly url: string }) {
   }
   return (
     <span className="tm-lib-favicon relative grid place-items-center overflow-hidden">
-      <span className="text-[11px] font-semibold text-content-muted">{letter}</span>
+      <span className="text-[11px] font-semibold text-content-muted">
+        {letter}
+      </span>
       {!failed && src ? (
         <img
           src={src}
@@ -65,6 +86,7 @@ function Favicon({ url }: { readonly url: string }) {
 }
 
 export function TeammateInfoPanel({
+  initialTab,
   profile,
   session,
   onClose,
@@ -72,24 +94,52 @@ export function TeammateInfoPanel({
   onJumpToMessage,
   onOpenArtifact,
 }: {
+  readonly initialTab?: "activity" | "memory";
   readonly profile: TeammateProfile;
   readonly session: Session;
   readonly onClose: () => void;
   readonly onOpenTask: (taskId: string) => void;
   readonly onJumpToMessage: (blockId: string) => void;
-  readonly onOpenArtifact?: ((sessionId: string, artifactId: string) => void) | undefined;
+  readonly onOpenArtifact?:
+    ((sessionId: string, artifactId: string) => void) | undefined;
 }) {
   const state = useTeammatesState();
-  const [tab, setTab] = useState<"activity" | "memory" | "library">("activity");
+  const [tab, setTab] = useState<"activity" | "memory" | "library">(
+    initialTab ?? "activity",
+  );
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [sort, setSort] = useState<LibrarySort>("newest");
-  const [memoryScope, setMemoryScope] = useState<"own" | "shared">("own");
+  const [memoryScope, setMemoryScope] = useState<"own" | "shared" | "project">(
+    "own",
+  );
   const [memorySearch, setMemorySearch] = useState("");
   const [memoryDraft, setMemoryDraft] = useState("");
   const [sharedMemory, setSharedMemory] = useState("");
+  const [projectDoc, setProjectDoc] = useState(() =>
+    readProjectMemory(session.cwd),
+  );
+  const [memoryError, setMemoryError] = useState("");
+  const [version, render] = useState(0);
+  const [editing, setEditing] = useState("");
+  const scopeKey =
+    memoryScope === "own"
+      ? profile.id
+      : memoryScope === "project"
+        ? projectKey(session.cwd)
+        : "shared";
+  useEffect(() => {
+    setProjectDoc(readProjectMemory(session.cwd));
+  }, [session.cwd]);
+  useEffect(() => {
+    setEditing("");
+    setMemoryDraft("");
+    setMemoryError("");
+  }, [scopeKey]);
   const [memoryBusy, setMemoryBusy] = useState(false);
-  const [usageSummary, setUsageSummary] = useState<TeammateUsageSummary | null>(null);
+  const [usageSummary, setUsageSummary] = useState<TeammateUsageSummary | null>(
+    null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -104,30 +154,60 @@ export function TeammateInfoPanel({
   useEffect(() => {
     if (tab !== "memory") return;
     let cancelled = false;
-    void readSharedCrewMemory().then((text) => {
-      if (!cancelled) setSharedMemory(text);
-    });
+    void readSharedCrewMemoryStrict()
+      .then((text) => {
+        if (!cancelled) setSharedMemory(text);
+      })
+      .catch((e) => {
+        if (!cancelled && memoryScope === "shared") setMemoryError(String(e));
+      });
     return () => {
       cancelled = true;
     };
-  }, [tab]);
+  }, [tab, memoryScope]);
 
-  const activeMemoryRaw = memoryScope === "own" ? (profile.memory ?? "") : sharedMemory;
+  const activeMemoryRaw =
+    memoryScope === "project"
+      ? projectDoc
+      : memoryScope === "own"
+        ? (profile.memory ?? "")
+        : sharedMemory;
   const memoryEntries = useMemo(() => {
-    const all = parseMemoryBullets(activeMemoryRaw);
+    const all = parseMemoryBullets(activeMemoryRaw).sort(
+      (a, b) =>
+        Number(!!readMeta(memoryKey(scopeKey, b.text)).pinned) -
+        Number(!!readMeta(memoryKey(scopeKey, a.text)).pinned),
+    );
     const needle = memorySearch.trim().toLowerCase();
-    return needle ? all.filter((e) => e.text.toLowerCase().includes(needle)) : all;
-  }, [activeMemoryRaw, memorySearch]);
+    return needle
+      ? all.filter((e) => e.text.toLowerCase().includes(needle))
+      : all;
+  }, [activeMemoryRaw, memorySearch, scopeKey, version]);
 
   const saveMemoryDoc = async (nextDoc: string) => {
     setMemoryBusy(true);
+    setMemoryError("");
     try {
-      if (memoryScope === "own") {
+      if (memoryScope === "project") {
+        localStorage.setItem(scopeKey, nextDoc);
+        setProjectDoc(nextDoc);
+      } else if (memoryScope === "own") {
         await writeTeammateMemory(profile.id, nextDoc);
       } else {
+        const latest = await readSharedCrewMemoryStrict();
+        if (latest !== sharedMemory) {
+          setSharedMemory(latest);
+          throw new Error(
+            "Team memory changed. Review the latest notes and retry.",
+          );
+        }
         await writeSharedCrewMemory(nextDoc);
         setSharedMemory(nextDoc);
       }
+      return true;
+    } catch (error) {
+      setMemoryError(String(error));
+      return false;
     } finally {
       setMemoryBusy(false);
     }
@@ -178,7 +258,9 @@ export function TeammateInfoPanel({
           onClick={() => onOpenTask(task.taskId)}
         >
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12.5px] text-content">{task.title}</span>
+            <span className="block truncate text-[12.5px] text-content">
+              {task.title}
+            </span>
             <span className="block text-[11px] text-content-muted">
               {formatDayTime(task.updatedAt)}
             </span>
@@ -223,16 +305,30 @@ export function TeammateInfoPanel({
           shape={profile.mascot.shape}
           color={profile.mascot.color}
           size={88}
-          mood={profile.status === "working" ? "working" : profile.status === "waiting" ? "waiting" : profile.status === "paused" ? "paused" : "idle"}
+          mood={
+            profile.status === "working"
+              ? "working"
+              : profile.status === "waiting"
+                ? "waiting"
+                : profile.status === "paused"
+                  ? "paused"
+                  : "idle"
+          }
           seed={profile.id}
           main={profile.kind === "main"}
         />
         <div className="tm-info-panel__name">{profile.name}</div>
-        {profile.role ? <div className="tm-info-panel__role">{profile.role}</div> : null}
+        {profile.role ? (
+          <div className="tm-info-panel__role">{profile.role}</div>
+        ) : null}
       </div>
 
       <div className="px-3.5 pb-2.5">
-        <div className="tm-info-panel__switch" role="group" aria-label="Details view">
+        <div
+          className="tm-info-panel__switch"
+          role="group"
+          aria-label="Details view"
+        >
           <button
             type="button"
             aria-pressed={tab === "activity"}
@@ -257,10 +353,14 @@ export function TeammateInfoPanel({
         </div>
       </div>
 
-      <div className="tm-info-panel__body">
+      <ScrollEdges className="tm-info-panel__body">
         {tab === "memory" ? (
           <div className="space-y-3 pb-6">
-            <div className="tm-lib-pills" role="group" aria-label="Memory scope">
+            <div
+              className="tm-lib-pills"
+              role="group"
+              aria-label="Memory scope"
+            >
               <button
                 type="button"
                 className="tm-lib-pill"
@@ -277,7 +377,24 @@ export function TeammateInfoPanel({
               >
                 Team brain
               </button>
+              {session.cwd && session.cwd !== "~" && (
+                <button
+                  className="tm-lib-pill"
+                  type="button"
+                  title={session.cwd}
+                  aria-pressed={memoryScope === "project"}
+                  onClick={() => setMemoryScope("project")}
+                >
+                  Project
+                </button>
+              )}
             </div>
+            {memoryScope === "project" && (
+              <p className="text-xs text-content-muted">
+                On this device · {session.cwd}
+              </p>
+            )}
+            {memoryError && <p role="alert">{memoryError}</p>}
             <div className="tm-lib-search">
               <Search className="size-3.5 shrink-0 text-content-muted" />
               <input
@@ -293,9 +410,48 @@ export function TeammateInfoPanel({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!memoryDraft.trim() || memoryBusy) return;
-                const next = appendMemoryBullet(activeMemoryRaw, memoryDraft);
-                setMemoryDraft("");
-                if (next !== activeMemoryRaw) void saveMemoryDoc(next);
+                const next = appendMemoryBullet(
+                  editing
+                    ? removeMemoryBullet(activeMemoryRaw, editing)
+                    : activeMemoryRaw,
+                  memoryDraft,
+                );
+                if (next === activeMemoryRaw) {
+                  setEditing("");
+                  setMemoryDraft("");
+                  return;
+                }
+                if (
+                  editing &&
+                  parseMemoryBullets(next).length <
+                    parseMemoryBullets(activeMemoryRaw).length
+                ) {
+                  setMemoryError("This fact already exists.");
+                  return;
+                }
+                const fact = parseMemoryBullets(next).slice(-1)[0];
+                void saveMemoryDoc(next)
+                  .then((ok) => {
+                    if (!ok) return;
+                    setMemoryDraft("");
+                    setEditing("");
+                    if (fact) {
+                      const before = memoryEntries.find(
+                        (item) => item.id === editing,
+                      );
+                      const oldKey = before && memoryKey(scopeKey, before.text);
+                      const key = memoryKey(scopeKey, fact.text);
+                      updateMeta(key, {
+                        created: Date.now(),
+                        source: "Manual",
+                        ...(oldKey ? readMeta(oldKey) : {}),
+                      });
+                      if (oldKey && oldKey !== key)
+                        localStorage.removeItem(oldKey);
+                      render((n) => n + 1);
+                    }
+                  })
+                  .catch((e) => setMemoryError(String(e)));
               }}
             >
               <input
@@ -305,7 +461,9 @@ export function TeammateInfoPanel({
                 placeholder={
                   memoryScope === "own"
                     ? `Teach ${profile.name} a fact…`
-                    : "Add a shared rule for all teammates…"
+                    : memoryScope === "project"
+                      ? "Add a project convention…"
+                      : "Add a shared rule for all teammates…"
                 }
                 aria-label="Add memory fact"
               />
@@ -318,13 +476,26 @@ export function TeammateInfoPanel({
                 <Plus className="size-3.5" />
               </button>
             </form>
+            {editing && (
+              <button
+                className="tm-btn"
+                onClick={() => {
+                  setEditing("");
+                  setMemoryDraft("");
+                }}
+              >
+                Cancel edit
+              </button>
+            )}
             {memoryEntries.length === 0 ? (
               <p className="mt-4 text-center text-[12px] text-content-muted">
                 {memorySearch
                   ? "No matching memories."
                   : memoryScope === "own"
                     ? "Right-click any message → Remember this, or add a fact above."
-                    : "Shared team conventions added here are injected into every teammate."}
+                    : memoryScope === "project"
+                      ? "Save conventions for this project on this device."
+                      : "Shared team conventions are included in Crew context."}
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -333,7 +504,102 @@ export function TeammateInfoPanel({
                     key={entry.id}
                     className="group flex items-start gap-2 rounded-xl bg-[var(--tm-mate-bubble)] px-3 py-2 text-[12px] leading-snug text-content"
                   >
-                    <span className="min-w-0 flex-1 break-words">{entry.text}</span>
+                    <div className="min-w-0 flex-1 break-words">
+                      <span>{entry.text}</span>
+                      {(() => {
+                        const key = memoryKey(scopeKey, entry.text),
+                          meta = readMeta(key);
+                        const update = (
+                          patch: Parameters<typeof updateMeta>[1],
+                        ) => {
+                          try {
+                            updateMeta(key, patch);
+                            render((n) => n + 1);
+                          } catch (e) {
+                            setMemoryError(String(e));
+                          }
+                        };
+                        return (
+                          <details className="mt-1 text-content-muted">
+                            <summary>
+                              {meta.pinned ? "Pinned · " : ""}
+                              {meta.source || "Saved note"}
+                              {meta.created
+                                ? " · " +
+                                  new Date(meta.created).toLocaleDateString()
+                                : ""}
+                            </summary>
+                            {meta.prepared && (
+                              <p>
+                                Last prepared for context ·{" "}
+                                {new Date(meta.prepared).toLocaleString()}
+                              </p>
+                            )}
+                            <div className="crew-tools">
+                              <button
+                                disabled={memoryBusy}
+                                className="tm-btn tm-btn--sm"
+                                onClick={() => {
+                                  setEditing(entry.id);
+                                  setMemoryDraft(entry.text);
+                                }}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                className="tm-btn tm-btn--sm"
+                                onClick={() => update({ pinned: !meta.pinned })}
+                              >
+                                {meta.pinned ? "Unpin" : "Pin"}
+                              </button>
+                              {memoryScope !== "shared" && (
+                                <button
+                                  className="tm-btn tm-btn--sm"
+                                  disabled={memoryBusy}
+                                  onClick={() => {
+                                    setMemoryBusy(true);
+                                    void readSharedCrewMemoryStrict()
+                                      .then((raw) =>
+                                        writeSharedCrewMemory(
+                                          appendMemoryBullet(raw, entry.text),
+                                        ),
+                                      )
+                                      .then(() => {
+                                        setSharedMemory((raw) =>
+                                          appendMemoryBullet(raw, entry.text),
+                                        );
+                                        updateMeta(
+                                          memoryKey("shared", entry.text),
+                                          {
+                                            source: profile.name,
+                                            created: Date.now(),
+                                          },
+                                        );
+                                        setMemoryScope("shared");
+                                      })
+                                      .catch((e) => setMemoryError(String(e)))
+                                      .finally(() => setMemoryBusy(false));
+                                  }}
+                                >
+                                  Share with team
+                                </button>
+                              )}
+                            </div>
+                            <label>
+                              Include through{" "}
+                              <input
+                                aria-label="Include through"
+                                type="date"
+                                value={meta.expires || ""}
+                                onChange={(e) =>
+                                  update({ expires: e.target.value })
+                                }
+                              />
+                            </label>
+                          </details>
+                        );
+                      })()}
+                    </div>
                     <button
                       type="button"
                       className="tm-icon-btn size-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
@@ -341,8 +607,23 @@ export function TeammateInfoPanel({
                       title="Delete memory"
                       disabled={memoryBusy}
                       onClick={() => {
-                        const next = removeMemoryBullet(activeMemoryRaw, entry.id);
-                        void saveMemoryDoc(next);
+                        const next = removeMemoryBullet(
+                          activeMemoryRaw,
+                          entry.id,
+                        );
+                        void saveMemoryDoc(next)
+                          .then((ok) => {
+                            if (ok) {
+                              localStorage.removeItem(
+                                memoryKey(scopeKey, entry.text),
+                              );
+                              if (editing === entry.id) {
+                                setEditing("");
+                                setMemoryDraft("");
+                              }
+                            }
+                          })
+                          .catch((e) => setMemoryError(String(e)));
                       }}
                     >
                       <Trash2 className="size-3" />
@@ -369,9 +650,15 @@ export function TeammateInfoPanel({
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-content/10">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        evaluateBudgetStatus(usageSummary.spentTodayUsd, usageSummary.dailyLimitUsd).status === "exceeded"
+                        evaluateBudgetStatus(
+                          usageSummary.spentTodayUsd,
+                          usageSummary.dailyLimitUsd,
+                        ).status === "exceeded"
                           ? "bg-[var(--tm-bad)]"
-                          : evaluateBudgetStatus(usageSummary.spentTodayUsd, usageSummary.dailyLimitUsd).status === "warn"
+                          : evaluateBudgetStatus(
+                                usageSummary.spentTodayUsd,
+                                usageSummary.dailyLimitUsd,
+                              ).status === "warn"
                             ? "bg-[var(--tm-warning)]"
                             : "bg-[var(--tm-accent-text)]"
                       }`}
@@ -384,7 +671,9 @@ export function TeammateInfoPanel({
                 <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
                   <div>
                     <div className="text-content-muted">Runs</div>
-                    <div className="font-semibold tabular-nums text-content">{usageSummary.runsTotal}</div>
+                    <div className="font-semibold tabular-nums text-content">
+                      {usageSummary.runsTotal}
+                    </div>
                   </div>
                   <div>
                     <div className="text-content-muted">Pass rate</div>
@@ -406,20 +695,35 @@ export function TeammateInfoPanel({
             <section>
               <div className="tm-section-label">Watches</div>
               {watches.length === 0 ? (
-                <p className="px-1 py-1.5 text-[12px] text-content-muted">No active watches.</p>
+                <p className="px-1 py-1.5 text-[12px] text-content-muted">
+                  No active watches.
+                </p>
               ) : (
                 <ul className="space-y-1">
                   {watches.map((watch) => (
-                    <li key={watch.watchId} className="rounded-xl px-2 py-1.5 hover:bg-content/5">
+                    <li
+                      key={watch.watchId}
+                      className="rounded-xl px-2 py-1.5 hover:bg-content/5"
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[12.5px] text-content">{watch.title}</span>
-                        <span className={`tm-chip ${watch.enabled ? "tm-chip--working" : ""}`}>
+                        <span className="truncate text-[12.5px] text-content">
+                          {watch.title}
+                        </span>
+                        <span
+                          className={`tm-chip ${watch.enabled ? "tm-chip--working" : ""}`}
+                        >
                           {watch.enabled ? "On" : "Paused"}
                         </span>
                       </div>
                       {watch.nextRunAt && watch.enabled ? (
                         <span className="text-[11px] text-content-muted">
-                          Next {new Date(watch.nextRunAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                          Next{" "}
+                          {new Date(watch.nextRunAt).toLocaleString(undefined, {
+                            month: "short",
+                            day: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
+                          })}
                         </span>
                       ) : null}
                     </li>
@@ -431,27 +735,38 @@ export function TeammateInfoPanel({
             <section>
               <div className="tm-section-label">This week</div>
               {taskGroups.thisWeek.length === 0 ? (
-                <p className="px-1 py-1 text-[12px] text-content-muted">No tasks this week.</p>
+                <p className="px-1 py-1 text-[12px] text-content-muted">
+                  No tasks this week.
+                </p>
               ) : (
-                <ul className="space-y-0.5">{taskGroups.thisWeek.map((t) => renderTaskRow(t.taskId))}</ul>
+                <ul className="space-y-0.5">
+                  {taskGroups.thisWeek.map((t) => renderTaskRow(t.taskId))}
+                </ul>
               )}
             </section>
 
             {taskGroups.older.length > 0 ? (
               <section>
                 <div className="tm-section-label">Older</div>
-                <ul className="space-y-0.5">{taskGroups.older.map((t) => renderTaskRow(t.taskId))}</ul>
+                <ul className="space-y-0.5">
+                  {taskGroups.older.map((t) => renderTaskRow(t.taskId))}
+                </ul>
               </section>
             ) : null}
 
             <section>
               <div className="tm-section-label">Hand-offs</div>
               {handoffs.length === 0 ? (
-                <p className="px-1 py-1 text-[12px] text-content-muted">No hand-offs yet.</p>
+                <p className="px-1 py-1 text-[12px] text-content-muted">
+                  No hand-offs yet.
+                </p>
               ) : (
                 <ul className="space-y-1">
                   {handoffs.map((d) => {
-                    const peerId = d.fromTeammateId === profile.id ? d.toTeammateId : d.fromTeammateId;
+                    const peerId =
+                      d.fromTeammateId === profile.id
+                        ? d.toTeammateId
+                        : d.fromTeammateId;
                     const peerName = namesById.get(peerId) ?? "Teammate";
                     const sent = d.fromTeammateId === profile.id;
                     return (
@@ -465,9 +780,13 @@ export function TeammateInfoPanel({
                             <span className="truncate text-[12.5px] text-content">
                               {sent ? `→ ${peerName}` : `← ${peerName}`}
                             </span>
-                            <span className="tm-chip">{handoffStateLabel(d.state)}</span>
+                            <span className="tm-chip">
+                              {handoffStateLabel(d.state)}
+                            </span>
                           </div>
-                          <p className="line-clamp-2 text-[11.5px] text-content-muted">{d.brief}</p>
+                          <p className="line-clamp-2 text-[11.5px] text-content-muted">
+                            {d.brief}
+                          </p>
                         </button>
                       </li>
                     );
@@ -479,14 +798,20 @@ export function TeammateInfoPanel({
             <section>
               <div className="tm-section-label">Watch runs</div>
               {watchRuns.length === 0 ? (
-                <p className="px-1 py-1 text-[12px] text-content-muted">No watch runs yet.</p>
+                <p className="px-1 py-1 text-[12px] text-content-muted">
+                  No watch runs yet.
+                </p>
               ) : (
                 <ul className="space-y-1">
                   {watchRuns.map((w) => (
                     <li key={w.watchId} className="rounded-xl px-2 py-1.5">
-                      <div className="text-[12.5px] text-content">{w.title}</div>
+                      <div className="text-[12.5px] text-content">
+                        {w.title}
+                      </div>
                       {w.lastOutcome ? (
-                        <p className="line-clamp-2 text-[11.5px] text-content-muted">{w.lastOutcome}</p>
+                        <p className="line-clamp-2 text-[11.5px] text-content-muted">
+                          {w.lastOutcome}
+                        </p>
                       ) : null}
                     </li>
                   ))}
@@ -507,7 +832,11 @@ export function TeammateInfoPanel({
               />
             </div>
             <div className="mt-2 flex items-center justify-between gap-2">
-              <div className="tm-lib-pills" role="group" aria-label="Filter library">
+              <div
+                className="tm-lib-pills"
+                role="group"
+                aria-label="Filter library"
+              >
                 {(
                   [
                     ["all", "All"],
@@ -541,9 +870,13 @@ export function TeammateInfoPanel({
 
             {visibleLibrary.length === 0 ? (
               <p className="mt-6 text-center text-[12px] text-content-muted">
-                {query ? "No matching items in this chat." : "Shared links, images and files appear here."}
+                {query
+                  ? "No matching items in this chat."
+                  : "Shared links, images and files appear here."}
               </p>
-            ) : filter === "media" || (filter === "all" && visibleLibrary.some((i) => i.kind === "media")) ? (
+            ) : filter === "media" ||
+              (filter === "all" &&
+                visibleLibrary.some((i) => i.kind === "media")) ? (
               <div className="mt-3 space-y-3">
                 <div className="grid grid-cols-2 gap-2">
                   {visibleLibrary
@@ -558,9 +891,15 @@ export function TeammateInfoPanel({
                         onClick={() => onJumpToMessage(item.blockId)}
                       >
                         {item.src ? (
-                          <img src={item.src} alt={item.title} className="tm-lib-thumb size-full object-cover" />
+                          <img
+                            src={item.src}
+                            alt={item.title}
+                            className="tm-lib-thumb size-full object-cover"
+                          />
                         ) : (
-                          <span className="p-2 text-[11px] text-content-muted">{item.title}</span>
+                          <span className="p-2 text-[11px] text-content-muted">
+                            {item.title}
+                          </span>
                         )}
                       </button>
                     ))}
@@ -568,19 +907,31 @@ export function TeammateInfoPanel({
                 <div className="space-y-1">
                   {visibleLibrary
                     .filter((i) => i.kind !== "media")
-                    .map((item) => renderLibraryRow(item, onJumpToMessage, onOpenArtifact, session.id))}
+                    .map((item) =>
+                      renderLibraryRow(
+                        item,
+                        onJumpToMessage,
+                        onOpenArtifact,
+                        session.id,
+                      ),
+                    )}
                 </div>
               </div>
             ) : (
               <div className="mt-3 space-y-1">
                 {visibleLibrary.map((item) =>
-                  renderLibraryRow(item, onJumpToMessage, onOpenArtifact, session.id),
+                  renderLibraryRow(
+                    item,
+                    onJumpToMessage,
+                    onOpenArtifact,
+                    session.id,
+                  ),
                 )}
               </div>
             )}
           </div>
         )}
-      </div>
+      </ScrollEdges>
     </aside>
   );
 }
@@ -598,21 +949,36 @@ function renderLibraryRow(
     onJump(item.blockId);
   };
   return (
-    <div key={item.id} className="tm-lib-item flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-content/5">
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={jump}>
+    <div
+      key={item.id}
+      className="tm-lib-item flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-content/5"
+    >
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        onClick={jump}
+      >
         {item.kind === "link" && item.url ? (
           <Favicon url={item.url} />
         ) : item.kind === "media" && item.src ? (
-          <img src={item.src} alt="" className="tm-lib-thumb size-8 rounded-lg object-cover" />
+          <img
+            src={item.src}
+            alt=""
+            className="tm-lib-thumb size-8 rounded-lg object-cover"
+          />
         ) : (
           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-content/8 text-[10px] font-semibold uppercase text-content-muted">
             {item.kind === "artifact" ? "ART" : "DOC"}
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[12.5px] text-content">{item.title}</span>
+          <span className="block truncate text-[12.5px] text-content">
+            {item.title}
+          </span>
           {item.subtitle ? (
-            <span className="block truncate text-[11px] text-content-muted">{item.subtitle}</span>
+            <span className="block truncate text-[11px] text-content-muted">
+              {item.subtitle}
+            </span>
           ) : null}
         </span>
       </button>

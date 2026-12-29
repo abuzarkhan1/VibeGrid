@@ -38,6 +38,7 @@ export function mentionTarget(text: string) {
   if (!hit) return null;
   if (hit[1]) return { name: hit[1], key: undefined };
   const raw = (hit[2] || "").replace(/[,;!?]+$/, "");
+  if (/^https?:\/\//i.test(raw)) return { name: raw, key: undefined };
   const [name, key] = raw.split("#");
   try {
     return { name: decodeURIComponent(name), key };

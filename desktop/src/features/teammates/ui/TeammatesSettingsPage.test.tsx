@@ -175,4 +175,26 @@ describe("TeammatesSettingsPage", () => {
     });
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("disk full");
   });
+
+  it("shows the Screen Ask shortcut hint and keeps Launch Screen Ask enabled cross-platform", async () => {
+    const originalPlatform = navigator.platform;
+    Object.defineProperty(navigator, "platform", {
+      value: "Win32",
+      configurable: true,
+    });
+    try {
+      await act(async () => root.render(createElement(TeammatesSettingsPage, { recents: [] })));
+      const row = container.querySelector<HTMLElement>('[data-setting-id="crew-screen-ask"]')!;
+      expect(row.textContent).toContain("Global shortcut:");
+      expect(row.textContent).not.toContain("macOS only");
+      const button = row.querySelector<HTMLButtonElement>("button")!;
+      expect(button.disabled).toBe(false);
+      expect(button.textContent).toContain("Launch Screen Ask");
+    } finally {
+      Object.defineProperty(navigator, "platform", {
+        value: originalPlatform,
+        configurable: true,
+      });
+    }
+  });
 });

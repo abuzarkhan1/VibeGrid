@@ -2,12 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "../styles/teammates.css";
+import "../styles/crewRail.css";
+import { crewRailGroups, crewRailEntries } from "../model/crewRail";
+import { CrewRailSearch } from "./CrewRailSearch";
+import { prefersReducedMotionNow } from "../kit/useReducedMotion";
 import { Popover } from "../../../shared/ui/Popover";
 import { Modal } from "../../../shared/ui/Modal";
 import {
   BellOff,
   Bot,
   CheckCheck,
+  ListBullet,
+  ListFilter,
+  Settings,
   CircleDot,
   Copy,
   DashboardSquare,
@@ -32,14 +39,13 @@ import { copyText } from "../../../platform/tauri/clipboard";
 import type { Session } from "../../sessions/model/session";
 import type { SettingsSectionId } from "../../settings/model/settings";
 import type { RecentProject } from "../../projects/model/recents";
-import { useRemoteMachines, remoteRequest } from "../../connections/model/connections";
+import {
+  useRemoteMachines,
+  remoteRequest,
+} from "../../connections/model/connections";
 import { Mascot } from "../kit/Mascot";
 import { formatRelativeTime } from "../model/teammateThread.logic";
-import {
-  buildTeammateRailLayout,
-  deriveListEntry,
-  type TeammateListEntry,
-} from "../model/unread.logic";
+import { type TeammateListEntry } from "../model/unread.logic";
 import {
   addApprovalRuleForRequest,
   createTeammate,
@@ -56,7 +62,7 @@ import {
   loadMcpSettings,
   subscribeMcpSettings,
 } from "../../settings/model/mcpSettingsCache";
-import { buildTeammateRuntimeSignals, teammateMood } from "../model/teammateRuntime";
+
 import { getTeammateTurnBridge } from "../model/teammateTurnBridge";
 import {
   openEditTeammateDialog,
@@ -70,17 +76,16 @@ import {
   remoteTeammateErrorMessage,
 } from "../model/remoteTeammates";
 import {
-  filterRailByQuery,
   loadPinnedOrder,
   reorderPinnedIds,
   savePinnedOrder,
-  sortByPinnedOrder,
 } from "../model/railOrder";
 import {
   getTeammateNotificationLevel,
   setTeammateNotificationLevel,
 } from "../model/teammateNotifyPrefs";
 import {
+  archiveCrewChannel,
   listCrewChannels,
   type CrewChannelRecord,
 } from "../model/crewChannels";
@@ -93,7 +98,6 @@ import {
   saveRailPrefs,
   saveSidebarSections,
   type CrewSidebarSection,
-  type RailFilter,
   type RailSort,
 } from "../model/sidebarSections";
 import { useCrewText } from "../model/crewI18n";
@@ -123,15 +127,12 @@ type MenuState =
   | { kind: "point"; id: string; x: number; y: number }
   | null;
 
-function statusDotClass(entry: TeammateListEntry): string {
-  if (entry.status === "waiting") return "tm-dot--waiting";
-  if (entry.unread) return "tm-dot--unread";
-  if (entry.status === "working") return "tm-dot--working tm-dot--pulse";
-  return "";
-}
-
 export function mcpServerConnected(status: string): boolean {
-  if (/not connected|disconnected|failed|error|needs auth|✘|✗|✖|disabled/i.test(status)) {
+  if (
+    /not connected|disconnected|failed|error|needs auth|✘|✗|✖|disabled/i.test(
+      status,
+    )
+  ) {
     return false;
   }
   return /connect|✔|✓|ready|healthy/i.test(status);
@@ -146,32 +147,44 @@ export function TeammatesRail({
   readonly activeTeammateId?: string | null | undefined;
   readonly recents?: readonly RecentProject[] | undefined;
   readonly sessions?: readonly Session[] | undefined;
-  readonly onOpenSettingsSection?: ((section: SettingsSectionId) => void) | undefined;
+  readonly onOpenSettingsSection?:
+    ((section: SettingsSectionId) => void) | undefined;
   readonly onStopSession?: ((sessionId: string) => void) | undefined;
 }) {
   const state = useTeammatesState();
   const { t } = useCrewText();
   const { machines } = useRemoteMachines(true);
   const [computerFilter, setComputerFilter] = useState<string>("local");
-  const [remoteSnapshot, setRemoteSnapshot] = useState<TeammatesSnapshot | null>(null);
+  const [remoteSnapshot, setRemoteSnapshot] =
+    useState<TeammatesSnapshot | null>(null);
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteRefresh, setRemoteRefresh] = useState(0);
   const [remoteRowBusy, setRemoteRowBusy] = useState<string | null>(null);
-  const [remoteWaitingCount, setRemoteWaitingCount] = useState<Record<string, number>>({});
+  const [remoteWaitingCount, setRemoteWaitingCount] = useState<
+    Record<string, number>
+  >({});
   const [menu, setMenu] = useState<MenuState>(null);
   const [removing, setRemoving] = useState<TeammateProfile | null>(null);
-  const [removingComputerId, setRemovingComputerId] = useState<string | null>(null);
+  const [removingComputerId, setRemovingComputerId] = useState<string | null>(
+    null,
+  );
   const ensuredMainRef = useRef<Set<string>>(new Set());
   const [stopAllConfirm, setStopAllConfirm] = useState(false);
   const [stopAllAnchor, setStopAllAnchor] = useState<HTMLElement | null>(null);
   const [moreUnreads, setMoreUnreads] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [mcpSummary, setMcpSummary] = useState<{ connected: number; total: number }>(() => ({
+  const [mcpSummary, setMcpSummary] = useState<{
+    connected: number;
+    total: number;
+  }>(() => ({
     connected: 0,
     total: 0,
   }));
   const [searchOpen, setSearchOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const workspaceSearch = useRef<(() => void) | undefined>(undefined);
+  const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [pinOrder, setPinOrder] = useState<string[]>(() => loadPinnedOrder());
   const [dragTileId, setDragTileId] = useState<string | null>(null);
@@ -179,13 +192,20 @@ export function TeammatesRail({
   const [channels, setChannels] = useState<CrewChannelRecord[]>([]);
   const [channelDialogOpen, setChannelDialogOpen] = useState(false);
   const [railPrefs, setRailPrefs] = useState(() => loadRailPrefs());
-  const [sidebarSections, setSidebarSections] = useState<CrewSidebarSection[]>(() =>
-    loadSidebarSections(),
+  const [sidebarSections, setSidebarSections] = useState<CrewSidebarSection[]>(
+    () => loadSidebarSections(),
   );
-  const [manualOrder, setManualOrder] = useState<string[]>(() => loadManualRailOrder());
+  const [manualOrder, setManualOrder] = useState<string[]>(() =>
+    loadManualRailOrder(),
+  );
+  const [needsCollapsed,setNeedsCollapsed]=useState(false);
+  const [renameFolder,setRenameFolder]=useState<string|null>(null);
+  const [folderDrag,setFolderDrag]=useState<string|null>(null);
   const [folderDraftOpen, setFolderDraftOpen] = useState(false);
   const [folderDraftName, setFolderDraftName] = useState("");
-  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => loadHiddenTeammateIds());
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() =>
+    loadHiddenTeammateIds(),
+  );
   const [showHidden, setShowHidden] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{
     id: string;
@@ -207,28 +227,42 @@ export function TeammatesRail({
     };
     refreshChannels();
     window.addEventListener("vibegrid:crew-channels-changed", refreshChannels);
-    return () => window.removeEventListener("vibegrid:crew-channels-changed", refreshChannels);
+    return () =>
+      window.removeEventListener(
+        "vibegrid:crew-channels-changed",
+        refreshChannels,
+      );
   }, []);
 
   const mcpCwd = useMemo(() => {
     const active =
       state.profiles.find((p) => p.id === activeTeammateId) ??
-      state.profiles.find((p) => Array.isArray(p.scope.projects) && p.scope.projects.length > 0);
-    return active && Array.isArray(active.scope.projects) ? (active.scope.projects[0] ?? "") : "";
+      state.profiles.find(
+        (p) => Array.isArray(p.scope.projects) && p.scope.projects.length > 0,
+      );
+    return active && Array.isArray(active.scope.projects)
+      ? (active.scope.projects[0] ?? "")
+      : "";
   }, [state.profiles, activeTeammateId]);
 
   useEffect(() => {
     const apply = (snap: ReturnType<typeof getCachedMcpSettings>) => {
       const servers = (snap?.servers ?? []).filter((s) => s.enabled !== false);
-      const connected = servers.filter((s) => mcpServerConnected(s.status)).length;
+      const connected = servers.filter((s) =>
+        mcpServerConnected(s.status),
+      ).length;
       setMcpSummary({ connected, total: servers.length });
     };
     apply(getCachedMcpSettings(mcpCwd));
     const unsubscribe = subscribeMcpSettings(mcpCwd, apply);
-    void loadMcpSettings(mcpCwd, false, { claudeHealth: true }).then(apply).catch(() => undefined);
+    void loadMcpSettings(mcpCwd, false, { claudeHealth: true })
+      .then(apply)
+      .catch(() => undefined);
     const timer = setInterval(() => {
       if (document.hidden || !document.hasFocus()) return;
-      void loadMcpSettings(mcpCwd, true, { claudeHealth: true }).then(apply).catch(() => undefined);
+      void loadMcpSettings(mcpCwd, true, { claudeHealth: true })
+        .then(apply)
+        .catch(() => undefined);
     }, 60_000);
     return () => {
       unsubscribe();
@@ -253,7 +287,11 @@ export function TeammatesRail({
     const load = async () => {
       setRemoteLoading(true);
       try {
-        const snap = await remoteRequest<TeammatesSnapshot>(computerFilter, "teammates.snapshot", {});
+        const snap = await remoteRequest<TeammatesSnapshot>(
+          computerFilter,
+          "teammates.snapshot",
+          {},
+        );
         if (cancelled) return;
         if (
           !snap.profiles?.some((p) => p.kind === "main") &&
@@ -263,7 +301,11 @@ export function TeammatesRail({
           try {
             await remoteRequest(computerFilter, "teammates.ensure_main", {});
             if (cancelled) return;
-            const refreshed = await remoteRequest<TeammatesSnapshot>(computerFilter, "teammates.snapshot", {});
+            const refreshed = await remoteRequest<TeammatesSnapshot>(
+              computerFilter,
+              "teammates.snapshot",
+              {},
+            );
             if (cancelled) return;
             setRemoteSnapshot(refreshed);
           } catch (err) {
@@ -300,8 +342,14 @@ export function TeammatesRail({
       Promise.all(
         machines.map(async (m) => {
           try {
-            const snap = await remoteRequest<TeammatesSnapshot>(m.id, "teammates.snapshot", {});
-            const count = (snap.profiles ?? []).filter((p) => p.status === "waiting").length;
+            const snap = await remoteRequest<TeammatesSnapshot>(
+              m.id,
+              "teammates.snapshot",
+              {},
+            );
+            const count = (snap.profiles ?? []).filter(
+              (p) => p.status === "waiting",
+            ).length;
             return [m.id, count] as const;
           } catch {
             return [m.id, 0] as const;
@@ -320,37 +368,62 @@ export function TeammatesRail({
   }, [machines]);
 
   const entries = useMemo(() => {
-    const signals = buildTeammateRuntimeSignals(sessions);
-    const blocksBySession = new Map(sessions.map((s) => [s.id, s.blocks]));
-    return state.profiles
-      .map((profile) =>
-        deriveListEntry(profile, {
-          tasks: state.tasks,
-          delegations: state.delegations,
-          signals,
-          sessionBlocks: blocksBySession.get(profile.sessionId),
-          now,
-        }),
-      )
-      .sort((a, b) => b.activityAt - a.activityAt);
+    return crewRailEntries(state,sessions,now);
   }, [state.profiles, state.tasks, state.delegations, sessions, now]);
+  const byId = useMemo(
+    () => new Map(entries.map((e) => [e.profile.id, e])),
+    [entries],
+  );
+
+  useEffect(() => {
+    const search = (event: Event) => {
+      if (
+        computerFilter !== "local" ||
+        !scrollerRef.current?.getClientRects().length ||
+        document.querySelector('[aria-modal="true"]')
+      )
+        return;
+      event.preventDefault();
+      workspaceSearch.current = (event as CustomEvent<() => void>).detail;
+      setFilterAnchor(null);
+      setMenu(null);
+      setPaletteOpen(true);
+    };
+    window.addEventListener("vibegrid:crew-search", search);
+    return () => window.removeEventListener("vibegrid:crew-search", search);
+  }, [computerFilter]);
 
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
 
-  const baseLayout = useMemo(() => buildTeammateRailLayout(entries), [entries]);
-  const layout = useMemo(() => {
-    const orderedTiles = sortByPinnedOrder(baseLayout.tiles, pinOrder);
-    if (!searchQuery.trim()) {
-      return { ...baseLayout, tiles: orderedTiles };
-    }
-    return {
-      ...baseLayout,
-      tiles: filterRailByQuery(orderedTiles, searchQuery),
-      needsYou: filterRailByQuery(baseLayout.needsYou, searchQuery),
-      rest: filterRailByQuery(baseLayout.rest, searchQuery),
-    };
-  }, [baseLayout, pinOrder, searchQuery]);
+  const layout = useMemo(
+    () =>
+      crewRailGroups(entries, {
+        ...railPrefs,
+        sections: sidebarSections,
+        hiddenIds,
+        manualOrder,
+        pinOrder,
+        query: searchQuery,
+        pendingId: pendingDelete?.id,
+      }),
+    [
+      railPrefs,
+      entries,
+      sidebarSections,
+      hiddenIds,
+      manualOrder,
+      pinOrder,
+      searchQuery,
+      pendingDelete?.id,
+    ],
+  );
+  const { sections: folderGroups, ungrouped } = layout;
+  const updatePrefs = (patch: Partial<typeof railPrefs>) => {
+    const next = { ...railPrefs, ...patch };
+    setRailPrefs(next);
+    saveRailPrefs(next);
+  };
   const waitingTotal = useMemo(
     () => entries.filter((e) => e.status === "waiting").length,
     [entries],
@@ -359,7 +432,8 @@ export function TeammatesRail({
     () => entries.filter((e) => e.status === "working").length,
     [entries],
   );
-  const anyActive = hasActiveTeammateWork(state) || entries.some((e) => e.status === "working");
+  const anyActive =
+    hasActiveTeammateWork(state) || entries.some((e) => e.status === "working");
 
   const checkMoreUnreads = useCallback(() => {
     const root = scrollerRef.current;
@@ -372,7 +446,8 @@ export function TeammatesRail({
     let below = false;
     nodes.forEach((node) => {
       const rect = node.getBoundingClientRect();
-      if (rect.top >= rootRect.bottom - 12 || rect.bottom > rootRect.bottom + 4) below = true;
+      if (rect.top >= rootRect.bottom - 12 || rect.bottom > rootRect.bottom + 4)
+        below = true;
     });
     setMoreUnreads(below);
   }, []);
@@ -404,15 +479,17 @@ export function TeammatesRail({
       }
     }
     for (const task of state.tasks) {
-      if (task.workerSessionId && ["working", "starting", "waiting", "queued"].includes(task.state)) {
+      if (
+        task.workerSessionId &&
+        ["working", "starting", "waiting", "queued"].includes(task.state)
+      ) {
         bridge?.stop(task.workerSessionId);
         onStopSession?.(task.workerSessionId);
       }
     }
     try {
       await stopAllTeammates();
-    } catch {
-    }
+    } catch {}
   };
 
   const runProfileAction = (id: string, action: string) => {
@@ -465,7 +542,10 @@ export function TeammatesRail({
     }
   };
 
-  const runRemoteProfileAction = async (profile: TeammateProfile, action: string) => {
+  const runRemoteProfileAction = async (
+    profile: TeammateProfile,
+    action: string,
+  ) => {
     setMenu(null);
     if (computerFilter === "local") return;
     const machineId = computerFilter;
@@ -487,9 +567,15 @@ export function TeammatesRail({
           markedUnread: !profile.markedUnread,
         });
       } else if (action === "stop") {
-        await remoteRequest(machineId, "teammates.set_status", { id: profile.id, status: "paused" });
+        await remoteRequest(machineId, "teammates.set_status", {
+          id: profile.id,
+          status: "paused",
+        });
       } else if (action === "resume") {
-        await remoteRequest(machineId, "teammates.set_status", { id: profile.id, status: "idle" });
+        await remoteRequest(machineId, "teammates.set_status", {
+          id: profile.id,
+          status: "idle",
+        });
       }
       setRemoteRefresh((n) => n + 1);
     } catch (err) {
@@ -525,22 +611,39 @@ export function TeammatesRail({
 
   const activeLocalMenuEntry =
     menu && !menu.id.startsWith("remote:")
-      ? entries.find((entry) => entry.profile.id === menu.id) ?? null
+      ? (entries.find((entry) => entry.profile.id === menu.id) ?? null)
       : null;
 
   const renderRow = (entry: TeammateListEntry) => {
     const { profile } = entry;
     const active = activeTeammateId === profile.id;
+    const activity = byId.get(profile.id);
+    const line = activity?.line || entry.preview;
 
     return (
       <div key={profile.id} className="tm-row-wrap">
         <button
           type="button"
           data-teammate-row={profile.id}
+          draggable={!layout.pinned.includes(entry)}
+          onDragStart={e=>{if(!layout.pinned.includes(entry)){setDragTileId(profile.id);e.dataTransfer.setData("application/x-crew-mate",profile.id);}}}
+          onDragEnd={()=>setDragTileId(null)}
           data-unread={entry.unread ? "true" : "false"}
           className="tm-row"
           data-active={active ? "true" : "false"}
-          title={profile.role || profile.name}
+          title={profile.name + " · " + line}
+          aria-current={active ? "page" : undefined}
+          data-status={entry.status}
+          onKeyDown={(e) => {
+            if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+              e.preventDefault();
+              setMenu({
+                kind: "element",
+                id: profile.id,
+                anchor: e.currentTarget,
+              });
+            }
+          }}
           onClick={() => openProfile(profile.id)}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -552,25 +655,45 @@ export function TeammatesRail({
             color={profile.mascot.color}
             kind={profile.kind}
             main={profile.kind === "main"}
-            size="row"
-            mood={teammateMood(entry)}
+            size={34}
+            mood={activity?.mood}
             seed={profile.id}
           />
           <span className="tm-row__main">
             <span className="tm-row__top">
-              <span className="tm-row__name">{profile.name}</span>
-              <span className="tm-row__time">{formatRelativeTime(entry.activityAt, now)}</span>
+              <span className="tm-row__name">
+                {profile.name}
+                {profile.kind === "main" ? (
+                  <Star
+                    className="crew-row-pin"
+                    aria-label="Lead coordinator"
+                  />
+                ) : profile.pinned ? (
+                  <Pin className="crew-row-pin" aria-label="Pinned" />
+                ) : null}
+              </span>
+              <span className="tm-row__time">
+                {formatRelativeTime(entry.activityAt, now)}
+              </span>
             </span>
             <span className="tm-row__bottom">
-              <span className={`tm-row__preview${entry.waitingLine ? " tm-row__preview--waiting" : ""}`}>
-                {entry.waitingLine ?? entry.preview}
+              <span
+                className={`tm-row__preview${entry.waitingLine ? " tm-row__preview--waiting" : ""}`}
+              >
+                <span className="sr-only">{entry.status} </span>
+                {line}
               </span>
               <span className="tm-row__dots">
-                {entry.status === "working" ? <span className="tm-dot tm-dot--working tm-dot--pulse" /> : null}
+                {entry.status === "working" ? (
+                  <span className="tm-dot tm-dot--working tm-dot--pulse" />
+                ) : null}
                 {entry.status === "waiting" ? (
                   <span className="tm-dot tm-dot--waiting" />
                 ) : entry.unreadCount > 0 ? (
-                  <span className="tm-unread-badge" aria-label={`${entry.unreadCount} unread`}>
+                  <span
+                    className="tm-unread-badge"
+                    aria-label={`${entry.unreadCount} unread`}
+                  >
                     {entry.unreadCount > 9 ? "9+" : entry.unreadCount}
                   </span>
                 ) : null}
@@ -582,6 +705,7 @@ export function TeammatesRail({
           type="button"
           className="tm-icon-btn tm-row__menu"
           aria-label={`More actions for ${profile.name}`}
+          aria-haspopup="menu"
           aria-expanded={menu?.id === profile.id}
           onClick={(e) => {
             e.stopPropagation();
@@ -598,7 +722,8 @@ export function TeammatesRail({
     );
   };
 
-  const remoteProfiles = computerFilter === "local" ? [] : (remoteSnapshot?.profiles ?? []);
+  const remoteProfiles =
+    computerFilter === "local" ? [] : (remoteSnapshot?.profiles ?? []);
   const remoteAnyActive = remoteProfiles.some(
     (p) => p.status === "working" || p.status === "waiting",
   );
@@ -607,7 +732,11 @@ export function TeammatesRail({
     const menuKey = `remote:${p.id}`;
     const isMain = p.kind === "main";
     return (
-      <div key={p.id} className="tm-row-wrap" data-remote-busy={remoteRowBusy === p.id ? "true" : "false"}>
+      <div
+        key={p.id}
+        className="tm-row-wrap"
+        data-remote-busy={remoteRowBusy === p.id ? "true" : "false"}
+      >
         <button
           type="button"
           data-remote-teammate-row={p.id}
@@ -625,22 +754,38 @@ export function TeammatesRail({
             kind={p.kind}
             main={isMain}
             size="row"
-            mood={p.status === "waiting" ? "waiting" : p.status === "working" ? "working" : "idle"}
+            mood={
+              p.status === "waiting"
+                ? "waiting"
+                : p.status === "working"
+                  ? "working"
+                  : "idle"
+            }
             still={false}
           />
           <span className="tm-row__main">
             <span className="tm-row__top">
               <span className="tm-row__name">{p.name}</span>
-              <span className="tm-row__time">{formatRelativeTime(p.updatedAt, now)}</span>
+              <span className="tm-row__time">
+                {formatRelativeTime(p.updatedAt, now)}
+              </span>
             </span>
             <span className="tm-row__bottom">
-              <span className={`tm-row__preview${p.status === "waiting" ? " tm-row__preview--waiting" : ""}`}>
-                {p.status === "working" ? "Working on the remote computer…" : p.role || p.status}
+              <span
+                className={`tm-row__preview${p.status === "waiting" ? " tm-row__preview--waiting" : ""}`}
+              >
+                {p.status === "working"
+                  ? "Working on the remote computer…"
+                  : p.role || p.status}
               </span>
               <span className="tm-row__dots">
-                {p.status === "working" ? <span className="tm-dot tm-dot--working tm-dot--pulse" /> : null}
+                {p.status === "working" ? (
+                  <span className="tm-dot tm-dot--working tm-dot--pulse" />
+                ) : null}
                 {p.status === "waiting" || p.markedUnread ? (
-                  <span className={`tm-dot ${p.status === "waiting" ? "tm-dot--waiting" : "tm-dot--unread"}`} />
+                  <span
+                    className={`tm-dot ${p.status === "waiting" ? "tm-dot--waiting" : "tm-dot--unread"}`}
+                  />
                 ) : null}
               </span>
             </span>
@@ -664,42 +809,91 @@ export function TeammatesRail({
         </button>
         {menu && menu.id === menuKey ? (
           <Popover
-            anchor={menu.kind === "element" ? menu.anchor : { x: menu.x, y: menu.y }}
+            anchor={
+              menu.kind === "element" ? menu.anchor : { x: menu.x, y: menu.y }
+            }
             onDismiss={() => setMenu(null)}
             width={204}
-            autoFocus={false}
+            autoFocus
             onContextMenu={(e) => e.preventDefault()}
           >
             <div className="tm">
-              <div className="tm-menu" role="menu" aria-label={`${p.name} remote actions`}>
-                <button type="button" className="tm-menu__item" role="menuitem" onClick={() => void runRemoteProfileAction(p, "open")}>
-                  <MessageSquare className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+              <div
+                className="tm-menu"
+                role="menu"
+                aria-label={`${p.name} remote actions`}
+              >
+                <button
+                  type="button"
+                  className="tm-menu__item"
+                  role="menuitem"
+                  onClick={() => void runRemoteProfileAction(p, "open")}
+                >
+                  <MessageSquare
+                    className="size-3.5 shrink-0 text-content-muted"
+                    strokeWidth={1.75}
+                  />
                   Open
                 </button>
-                <button type="button" className="tm-menu__item" role="menuitem" onClick={() => void runRemoteProfileAction(p, "read")}>
+                <button
+                  type="button"
+                  className="tm-menu__item"
+                  role="menuitem"
+                  onClick={() => void runRemoteProfileAction(p, "read")}
+                >
                   {p.markedUnread ? (
-                    <CheckCheck className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                    <CheckCheck
+                      className="size-3.5 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
                   ) : (
-                    <CircleDot className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                    <CircleDot
+                      className="size-3.5 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
                   )}
                   {p.markedUnread ? "Mark read" : "Mark unread"}
                 </button>
                 {p.status === "working" || p.status === "waiting" ? (
-                  <button type="button" className="tm-menu__item" role="menuitem" onClick={() => void runRemoteProfileAction(p, "stop")}>
-                    <Square className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                  <button
+                    type="button"
+                    className="tm-menu__item"
+                    role="menuitem"
+                    onClick={() => void runRemoteProfileAction(p, "stop")}
+                  >
+                    <Square
+                      className="size-3.5 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
                     Stop
                   </button>
                 ) : p.status === "paused" ? (
-                  <button type="button" className="tm-menu__item" role="menuitem" onClick={() => void runRemoteProfileAction(p, "resume")}>
-                    <Play className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                  <button
+                    type="button"
+                    className="tm-menu__item"
+                    role="menuitem"
+                    onClick={() => void runRemoteProfileAction(p, "resume")}
+                  >
+                    <Play
+                      className="size-3.5 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
                     Resume
                   </button>
                 ) : null}
                 {!isMain ? (
                   <>
                     <div className="tm-menu__sep" />
-                    <button type="button" className="tm-menu__item tm-menu__item--danger" role="menuitem" onClick={() => void runRemoteProfileAction(p, "remove")}>
-                      <Trash2 className="size-3.5 shrink-0" strokeWidth={1.75} />
+                    <button
+                      type="button"
+                      className="tm-menu__item tm-menu__item--danger"
+                      role="menuitem"
+                      onClick={() => void runRemoteProfileAction(p, "remove")}
+                    >
+                      <Trash2
+                        className="size-3.5 shrink-0"
+                        strokeWidth={1.75}
+                      />
                       Remove
                     </button>
                   </>
@@ -713,28 +907,69 @@ export function TeammatesRail({
   };
 
   return (
-    <section aria-label="Crew" className="tm tm-rail">
+    <section
+      aria-label="Crew"
+      className="tm tm-rail crew-rail"
+      onKeyDown={(event) => {
+        if (
+          event.altKey ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          !(event.target instanceof HTMLElement) ||
+          !event.target.matches(".tm-row, .tm-rail-nav__btn")
+        )
+          return;
+        if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key))
+          return;
+        const buttons = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            ".tm-row, .tm-rail-nav__btn",
+          ),
+        );
+        const i = buttons.findIndex((button) => button === event.target);
+        event.preventDefault();
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? buttons.length - 1
+              : (i + buttons.length + (event.key === "ArrowUp" ? -1 : 1)) %
+                buttons.length;
+        buttons[next]?.focus();
+      }}
+    >
+      {paletteOpen ? (
+        <CrewRailSearch
+          entries={entries.filter(
+            (e) =>
+              !hiddenIds.has(e.profile.id) &&
+              e.profile.id !== pendingDelete?.id,
+          )}
+          channels={channels}
+          tasks={state.tasks}
+          workspaceSearch={workspaceSearch.current}
+          onProfile={openProfile}
+          onClose={() => setPaletteOpen(false)}
+        />
+      ) : null}
       <div className="tm-rail__header">
         <h2 className="tm-rail__title">
           <Bot className="size-4 text-content-muted" strokeWidth={1.75} />
           Crew
         </h2>
         <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            className="tm-icon-btn"
-            aria-label="Filter teammates"
-            title="Filter teammates"
-            aria-pressed={searchOpen}
-            onClick={() => {
-              setSearchOpen((v) => {
-                if (v) setSearchQuery("");
-                return !v;
-              });
-            }}
-          >
-            <Search className="size-3.5" />
-          </button>
+          {computerFilter === "local" && (
+            <button
+              type="button"
+              className="tm-icon-btn"
+              aria-label="Search Crew"
+              title="Search Crew"
+              onClick={() => setPaletteOpen(true)}
+            >
+              <Search className="size-3.5" />
+            </button>
+          )}
           <button
             type="button"
             className="tm-icon-btn"
@@ -747,7 +982,12 @@ export function TeammatesRail({
         </div>
       </div>
 
-      {searchOpen ? (
+      {computerFilter === "local" && (workingTotal || waitingTotal) ? (
+        <div className="crew-rail-summary" role="status">
+          {workingTotal} working · {waitingTotal} waiting
+        </div>
+      ) : null}
+      {computerFilter === "local" && searchOpen ? (
         <div className="px-2.5 pb-1.5">
           <div className="tm-lib-search h-8">
             <Search className="size-3.5 shrink-0 text-content-muted" />
@@ -756,15 +996,24 @@ export function TeammatesRail({
               value={searchQuery}
               autoFocus
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setSearchOpen(false);
+                  setSearchQuery("");
+                }
+              }}
               placeholder="Filter crew…"
               aria-label="Filter crew"
             />
-            {searchQuery ? (
+            {searchOpen ? (
               <button
                 type="button"
                 className="tm-icon-btn size-5"
                 aria-label="Clear filter"
-                onClick={() => setSearchQuery("")}
+                onClick={() => {
+                  setSearchOpen(false);
+                  setSearchQuery("");
+                }}
               >
                 <X className="size-3" />
               </button>
@@ -773,166 +1022,257 @@ export function TeammatesRail({
         </div>
       ) : null}
 
-      {computerFilter === "local" ? (
-        <div className="tm-rail-nav" role="navigation" aria-label="Crew views">
-          <button
-            type="button"
-            className="tm-rail-nav__btn"
-            data-active={activeTeammateId === CREW_HQ_ID ? "true" : "false"}
-            onClick={() => openTeammateUi(CREW_HQ_ID)}
+      <div
+        className="tm-rail__scroll"
+        ref={scrollerRef}
+        onScroll={checkMoreUnreads}
+      >
+        {computerFilter === "local" ? (
+          <div
+            className="tm-rail-nav"
+            role="navigation"
+            aria-label="Crew views"
           >
-            <DashboardSquare className="size-3.5 shrink-0 text-content-muted" />
-            <span className="min-w-0 flex-1 truncate">Mission Control</span>
-            {waitingTotal > 0 ? (
-              <span className="tm-unread-badge tm-unread-badge--waiting">{waitingTotal}</span>
-            ) : workingTotal > 0 ? (
-              <span className="tm-dot tm-dot--working tm-dot--pulse" />
-            ) : null}
-          </button>
-          <button
-            type="button"
-            className="tm-rail-nav__btn"
-            data-active={activeTeammateId === CREW_WARROOM_ID ? "true" : "false"}
-            onClick={() => openTeammateUi(CREW_WARROOM_ID)}
-          >
-            <MessageMultiple className="size-3.5 shrink-0 text-content-muted" />
-            <span className="min-w-0 flex-1 truncate">#crew War Room</span>
-          </button>
-          {channels
-            .filter((c) => c.channelId !== "crew" && !c.archivedAt)
-            .map((ch) => (
+            <button
+              type="button"
+              className="tm-rail-nav__btn"
+              data-active={activeTeammateId === CREW_HQ_ID ? "true" : "false"}
+              onClick={() => openTeammateUi(CREW_HQ_ID)}
+            >
+              <DashboardSquare className="size-3.5 shrink-0 text-content-muted" />
+              <span className="min-w-0 flex-1 truncate">Mission Control</span>
+              {waitingTotal > 0 ? (
+                <span className="tm-unread-badge tm-unread-badge--waiting">
+                  {waitingTotal}
+                </span>
+              ) : workingTotal > 0 ? (
+                <span className="tm-dot tm-dot--working tm-dot--pulse" />
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className="tm-rail-nav__btn"
+              data-active={activeTeammateId === "crew:tasks"}
+              onClick={() => openTeammateUi("crew:tasks")}
+            >
+              <ListBullet className="size-3.5 text-content-muted" /> Tasks
+            </button>
+            <button
+              type="button"
+              className="tm-rail-nav__btn"
+              data-active={activeTeammateId === "crew:playbooks"}
+              onClick={() => openTeammateUi("crew:playbooks")}
+            >
+              <Play className="size-3.5 text-content-muted" /> Playbooks
+            </button>
+            <div className="crew-rail-heading">
+              Channels
               <button
-                key={ch.channelId}
                 type="button"
-                className="tm-rail-nav__btn"
-                data-active={activeTeammateId === `channel:${ch.channelId}` ? "true" : "false"}
-                onClick={() => openTeammateUi(`channel:${ch.channelId}`)}
+                className="tm-icon-btn"
+                title={t("crew.rail.newChannel")}
+                aria-label={t("crew.rail.newChannel")}
+                onClick={() => setChannelDialogOpen(true)}
               >
-                <MessageMultiple className="size-3.5 shrink-0 text-content-muted" />
-                <span className="min-w-0 flex-1 truncate">#{ch.name}</span>
+                <Plus className="size-3.5" />
               </button>
-            ))}
-          <button
-            type="button"
-            className="tm-rail-nav__btn text-content-muted"
-            onClick={() => setChannelDialogOpen(true)}
-          >
-            <Plus className="size-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{t("crew.rail.newChannel")}</span>
-          </button>
-        </div>
-      ) : null}
+            </div>
+            <button
+              type="button"
+              className="tm-rail-nav__btn"
+              data-active={
+                activeTeammateId === CREW_WARROOM_ID ? "true" : "false"
+              }
+              onClick={() => openTeammateUi(CREW_WARROOM_ID)}
+            >
+              <MessageMultiple className="size-3.5 shrink-0 text-content-muted" />
+              <span className="min-w-0 flex-1 truncate">#crew War Room</span>
+            </button>
+            {channels.some(c=>c.archivedAt) && <details className="px-2 text-xs text-content-muted">
+              <summary className="cursor-pointer">Archived channels</summary>
+              {channels.filter(c=>c.archivedAt).map(c=><button key={c.channelId} type="button" className="tm-rail-nav__btn" onClick={()=>void archiveCrewChannel(c.channelId,false).then(()=>openTeammateUi("channel:"+c.channelId))}>Restore #{c.name}</button>)}
+            </details>}
+            {channels
+              .filter((c) => c.channelId !== "crew" && !c.archivedAt)
+              .map((ch) => (
+                <div className="flex items-center" key={ch.channelId}>
+                <button
+                  type="button"
+                  className="tm-rail-nav__btn"
+                  data-active={
+                    activeTeammateId === `channel:${ch.channelId}`
+                      ? "true"
+                      : "false"
+                  }
+                  onClick={() => openTeammateUi(`channel:${ch.channelId}`)}
+                >
+                  <MessageMultiple className="size-3.5 shrink-0 text-content-muted" />
+                  <span className="min-w-0 flex-1 truncate">#{ch.name}</span>
+                </button>
+                {isTauri() && <button type="button" className="tm-icon-btn" title={`Open #${ch.name} in a window`} onClick={()=>void invoke("crew_open_detached_window",{targetKind:"channel",targetId:ch.channelId}).catch(err=>window.alert(String(err)))}>↗</button>}
+                </div>
+              ))}
+          </div>
+        ) : null}
 
-      {computerFilter === "local" ? (
-        <div className="flex flex-col gap-1">
-          <div className="tm-rail-filters" role="group" aria-label="Filter teammates">
-            {(["all", "waiting", "working", "unread"] as readonly RailFilter[]).map((f) => (
+        {computerFilter === "local" ? (
+          <div className="flex flex-col gap-1 px-2">
+            <div className="crew-rail-heading">
+              Teammates
               <button
-                key={f}
                 type="button"
-                className="tm-rail-filter-chip"
-                aria-pressed={railPrefs.filter === f}
-                onClick={() => {
-                  const next = { ...railPrefs, filter: f };
-                  setRailPrefs(next);
-                  saveRailPrefs(next);
+                className="tm-icon-btn crew-rail-filter"
+                aria-expanded={!!filterAnchor}
+                aria-label="Filter and sort teammates"
+                title="Filter and sort teammates"
+                onClick={(event) =>
+                  setFilterAnchor(filterAnchor ? null : event.currentTarget)
+                }
+              >
+                {railPrefs.filter !== "all" &&
+                  t(`crew.filter.${railPrefs.filter}`)}
+                <ListFilter className="size-3.5" />
+              </button>
+            </div>
+            {filterAnchor && (
+              <Popover
+                anchor={filterAnchor}
+                width={224}
+                align="end"
+                onDismiss={() => setFilterAnchor(null)}
+              >
+                <div className="tm crew-rail-options">
+                  <div role="group" aria-label="Filter teammates">
+                    {(["all", "waiting", "working", "unread"] as const).map(
+                      (filter) => (
+                        <button
+                          type="button"
+                          key={filter}
+                          aria-pressed={railPrefs.filter === filter}
+                          onClick={() => {
+                            updatePrefs({ filter });
+                            setFilterAnchor(null);
+                          }}
+                        >
+                          {t(`crew.filter.${filter}`)}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                  <label>
+                    Sort by
+                    <select
+                      aria-label="Sort teammates"
+                      value={railPrefs.sort}
+                      onChange={(e) =>
+                        updatePrefs({ sort: e.target.value as RailSort })
+                      }
+                    >
+                      <option value="recent">Recent</option>
+                      <option value="name">Name</option>
+                      <option value="manual">Manual</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="tm-menu__item"
+                    onClick={() => {
+                      setFilterAnchor(null);
+                      setSearchOpen(true);
+                    }}
+                  >
+                    <Search className="size-3.5" />
+                    Filter by text
+                  </button>
+                  <button
+                    type="button"
+                    className="tm-menu__item"
+                    onClick={() => {
+                      setFilterAnchor(null);
+                      setFolderDraftOpen(true);
+                    }}
+                  >
+                    <Plus className="size-3.5" />
+                    {t("crew.rail.newFolder")}
+                  </button>
+                </div>
+              </Popover>
+            )}
+            {folderDraftOpen ? (
+              <form
+                className="flex items-center gap-1 px-2 pb-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const name = folderDraftName.trim();
+                  if (!name) return;
+                  const next: CrewSidebarSection[] = [
+                    ...sidebarSections,
+                    {
+                      id: `sec-${Date.now().toString(36)}`,
+                      name,
+                      collapsed: false,
+                      teammateIds: [],
+                    },
+                  ];
+                  setSidebarSections(next);
+                  saveSidebarSections(next);
+                  setFolderDraftName("");
+                  setFolderDraftOpen(false);
                 }}
               >
-                {f === "all"
-                  ? t("crew.filter.all")
-                  : f === "waiting"
-                    ? t("crew.filter.waiting")
-                    : f === "working"
-                      ? t("crew.filter.working")
-                      : t("crew.filter.unread")}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="tm-rail-filter-chip"
-              title={t("crew.rail.newFolder")}
-              onClick={() => setFolderDraftOpen((v) => !v)}
-            >
-              + {t("crew.rail.newFolder")}
-            </button>
-            <select
-              aria-label="Sort teammates"
-              className="ml-auto h-[22px] rounded-full border border-[var(--tm-border)] bg-transparent px-2 text-[10.5px] text-content-muted"
-              value={railPrefs.sort}
-              onChange={(e) => {
-                const next = { ...railPrefs, sort: e.target.value as RailSort };
-                setRailPrefs(next);
-                saveRailPrefs(next);
-              }}
-            >
-              <option value="recent">Recent</option>
-              <option value="name">Name</option>
-              <option value="manual">Manual</option>
-            </select>
+                <input
+                  aria-label="New folder name"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setFolderDraftOpen(false);
+                  }}
+                  className="tm-input h-6 flex-1 text-[11px]"
+                  placeholder="Folder name…"
+                  value={folderDraftName}
+                  onChange={(e) => setFolderDraftName(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="tm-btn tm-btn--sm tm-btn--primary"
+                >
+                  Add
+                </button>
+              </form>
+            ) : null}
           </div>
-          {folderDraftOpen ? (
-            <form
-              className="flex items-center gap-1 px-2 pb-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const name = folderDraftName.trim();
-                if (!name) return;
-                const next: CrewSidebarSection[] = [
-                  ...sidebarSections,
-                  {
-                    id: `sec-${Date.now().toString(36)}`,
-                    name,
-                    collapsed: false,
-                    teammateIds: [],
-                  },
-                ];
-                setSidebarSections(next);
-                saveSidebarSections(next);
-                setFolderDraftName("");
-                setFolderDraftOpen(false);
-              }}
-            >
-              <input
-                aria-label="New folder name"
-                className="tm-input h-6 flex-1 text-[11px]"
-                placeholder="Folder name…"
-                value={folderDraftName}
-                onChange={(e) => setFolderDraftName(e.target.value)}
-              />
-              <button type="submit" className="tm-btn tm-btn--sm tm-btn--primary">
-                Add
-              </button>
-            </form>
-          ) : null}
-        </div>
-      ) : null}
+        ) : null}
 
-      {machines.length > 0 ? (
-        <div className="tm-rail__computers" role="group" aria-label="Computer filter">
-          <button
-            type="button"
-            className="tm-rail__computer"
-            aria-pressed={computerFilter === "local"}
-            onClick={() => setComputerFilter("local")}
+        {machines.length > 0 ? (
+          <div
+            className="tm-rail__computers"
+            role="group"
+            aria-label="Computer filter"
           >
-            This computer
-          </button>
-          {machines.map((m) => (
             <button
-              key={m.id}
               type="button"
               className="tm-rail__computer"
-              aria-pressed={computerFilter === m.id}
-              onClick={() => setComputerFilter(m.id)}
+              aria-pressed={computerFilter === "local"}
+              onClick={() => setComputerFilter("local")}
             >
-              {remoteWaitingCount[m.id] ? <span className="tm-dot tm-dot--waiting" /> : null}
-              <span className="max-w-32 truncate">{m.name}</span>
+              This computer
             </button>
-          ))}
-        </div>
-      ) : null}
+            {machines.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className="tm-rail__computer"
+                aria-pressed={computerFilter === m.id}
+                onClick={() => setComputerFilter(m.id)}
+              >
+                {remoteWaitingCount[m.id] ? (
+                  <span className="tm-dot tm-dot--waiting" />
+                ) : null}
+                <span className="max-w-32 truncate">{m.name}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
 
-      <div className="tm-rail__scroll" ref={scrollerRef} onScroll={checkMoreUnreads}>
         {computerFilter !== "local" ? (
           <div className="px-2 py-2">
             <div className="flex items-center justify-between px-2 pb-2">
@@ -949,7 +1289,10 @@ export function TeammatesRail({
               </button>
             </div>
             {remoteError ? (
-              <div className="tm-banner mx-2 mb-2 flex flex-col items-start gap-2" role="alert">
+              <div
+                className="tm-banner mx-2 mb-2 flex flex-col items-start gap-2"
+                role="alert"
+              >
                 <span>{remoteError}</span>
                 <button
                   type="button"
@@ -964,7 +1307,9 @@ export function TeammatesRail({
             {remoteProfiles.length === 0 ? (
               !remoteError || remoteLoading ? (
                 <p className="px-2 text-[12px] text-content-muted">
-                  {remoteSnapshot ? "No teammates on this computer yet." : "Connecting to remote computer…"}
+                  {remoteSnapshot
+                    ? "No teammates on this computer yet."
+                    : "Connecting to remote computer…"}
                 </p>
               ) : null
             ) : (
@@ -973,219 +1318,183 @@ export function TeammatesRail({
           </div>
         ) : (
           <>
-            <div className="tm-tiles" role="group" aria-label="Pinned teammates">
-              {layout.tiles
-                .filter((entry) => !hiddenIds.has(entry.profile.id))
-                .map((entry) => (
-                <div
-                  key={entry.profile.id}
-                  className={`tm-tile ${dropTileId === entry.profile.id && dragTileId !== entry.profile.id ? "tm-tile--drop-target" : ""}`}
-                  draggable
-                  onDragStart={(e) => {
-                    setDragTileId(entry.profile.id);
-                    e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", entry.profile.id);
-                  }}
-                  onDragOver={(e) => {
-                    if (!dragTileId || dragTileId === entry.profile.id) return;
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    if (dropTileId !== entry.profile.id) setDropTileId(entry.profile.id);
-                  }}
-                  onDragLeave={() => {
-                    if (dropTileId === entry.profile.id) setDropTileId(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const from = dragTileId || e.dataTransfer.getData("text/plain");
-                    setDragTileId(null);
-                    setDropTileId(null);
-                    if (!from || from === entry.profile.id) return;
-                    const currentIds = layout.tiles.map((t) => t.profile.id);
-                    const nextOrder = reorderPinnedIds(currentIds, from, entry.profile.id);
-                    setPinOrder(nextOrder);
-                    savePinnedOrder(nextOrder);
-                  }}
-                  onDragEnd={() => {
-                    setDragTileId(null);
-                    setDropTileId(null);
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="tm-tile__btn"
-                    data-active={activeTeammateId === entry.profile.id ? "true" : "false"}
-                    title={entry.profile.role ? `${entry.profile.name} — ${entry.profile.role}` : entry.profile.name}
-                    onClick={() => openProfile(entry.profile.id)}
-                    onContextMenu={(e) => {
+            {layout.waiting.length > 0 && (
+              <div role="group" aria-label={t("crew.hq.needsYou")}>
+                <button type="button" className="tm-section-label tm-section-label--needs" aria-expanded={!needsCollapsed} onClick={()=>setNeedsCollapsed(v=>!v)}>
+                  {needsCollapsed?"▸":"▾"} {t("crew.hq.needsYou")} ({layout.waiting.length})
+                </button>
+                {(!needsCollapsed || searchQuery) && layout.waiting.map(renderRow)}
+              </div>
+            )}
+            {layout.pinned.length > 0 && (
+              <div role="group" aria-label="Pinned teammates">
+                {layout.pinned.map((entry) => (
+                  <div
+                    key={entry.profile.id}
+                    data-drop-target={
+                      dropTileId === entry.profile.id &&
+                      dragTileId !== entry.profile.id
+                    }
+                    draggable
+                    onDragStart={(e) => {
+                      setDragTileId(entry.profile.id);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", entry.profile.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragTileId || dragTileId === entry.profile.id)
+                        return;
                       e.preventDefault();
-                      openContextMenu(entry.profile, e.clientX, e.clientY);
+                      e.dataTransfer.dropEffect = "move";
+                      if (dropTileId !== entry.profile.id)
+                        setDropTileId(entry.profile.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTileId === entry.profile.id) setDropTileId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const from =
+                        dragTileId || e.dataTransfer.getData("text/plain");
+                      setDragTileId(null);
+                      setDropTileId(null);
+                      if (!from || from === entry.profile.id) return;
+                      const currentIds = layout.pinIds;
+                      const nextOrder = reorderPinnedIds(
+                        currentIds,
+                        from,
+                        entry.profile.id,
+                      );
+                      setPinOrder(nextOrder);
+                      savePinnedOrder(nextOrder);
+                    }}
+                    onDragEnd={() => {
+                      setDragTileId(null);
+                      setDropTileId(null);
                     }}
                   >
-                    <span className="tm-tile__mascot">
-                      <Mascot
-                        shape={entry.profile.mascot.shape}
-                        color={entry.profile.mascot.color}
-                        kind={entry.profile.kind}
-                        main={entry.profile.kind === "main"}
-                        size="tile"
-                        mood={teammateMood(entry)}
-                        seed={entry.profile.id}
-                      />
-                      {entry.profile.kind === "main" ? (
-                        <span className="tm-tile__star" aria-label="Lead coordinator" title="Lead">
-                          <Star className="size-2.5" fill="currentColor" strokeWidth={2} />
-                        </span>
-                      ) : null}
-                      {entry.unreadCount > 0 ? (
-                        <span className="tm-unread-badge tm-tile__badge" aria-label={`${entry.unreadCount} unread`}>
-                          {entry.unreadCount > 9 ? "9+" : entry.unreadCount}
-                        </span>
-                      ) : statusDotClass(entry) ? (
-                        <span className={`tm-dot tm-tile__status ${statusDotClass(entry)}`} />
-                      ) : null}
-                    </span>
-                    <span className="tm-tile__name">{entry.profile.name}</span>
-                  </button>
-                </div>
-              ))}
-              {layout.alone ? (
-                <div className="tm-tile">
+                    {renderRow(entry)}
+                  </div>
+                ))}
+              </div>
+            )}
+            {entries.length === 1 &&
+              layout.pinned.length === 1 &&
+              railPrefs.filter === "all" &&
+              !searchQuery && (
+                <button
+                  type="button"
+                  className="tm-menu__item"
+                  onClick={() => openNewTeammateDialog()}
+                >
+                  <Plus className="size-3.5" /> New teammate
+                </button>
+              )}
+            {entries.length > 0 &&
+              !layout.pinned.length &&
+              !layout.waiting.length &&
+              !ungrouped.length &&
+              !folderGroups.some((group) => group.items.length) &&
+              (searchQuery || railPrefs.filter !== "all") && (
+                <div className="px-4 py-2 text-xs text-content-muted">
+                  No matching teammates.
                   <button
                     type="button"
-                    className="tm-tile__btn"
-                    title="New teammate"
-                    onClick={() => openNewTeammateDialog()}
+                    className="ml-1 underline"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      setSearchQuery("");
+                      updatePrefs({ filter: "all" });
+                    }}
                   >
-                    <span className="tm-tile__mascot tm-tile__add">
-                      <Plus className="size-5 text-content-muted" />
-                    </span>
-                    <span className="tm-tile__name text-content-muted">+ New mate</span>
+                    Clear filters
                   </button>
                 </div>
-              ) : null}
-            </div>
-
-            {layout.needsYou
-              .filter((e) => pendingDelete?.id !== e.profile.id)
-              .filter((e) =>
-                railPrefs.filter === "all"
-                  ? true
-                  : railPrefs.filter === "waiting"
-                    ? e.status === "waiting"
-                    : railPrefs.filter === "working"
-                      ? e.status === "working"
-                      : e.unread,
-              ).length > 0 ? (
-              <div role="group" aria-label={t("crew.hq.needsYou")}>
-                <div className="tm-section-label tm-section-label--needs">{t("crew.hq.needsYou")}</div>
-                {layout.needsYou
-                  .filter((e) => pendingDelete?.id !== e.profile.id)
-                  .filter((e) =>
-                    railPrefs.filter === "all"
-                      ? true
-                      : railPrefs.filter === "waiting"
-                        ? e.status === "waiting"
-                        : railPrefs.filter === "working"
-                          ? e.status === "working"
-                          : e.unread,
-                  )
-                  .map(renderRow)}
+              )}
+            {folderGroups.map(({ section, items }) => (
+              <div
+                key={section.id}
+                role="group"
+                aria-label={section.name}
+                data-crew-folder={section.id}
+                onDragOver={e=>{if(dragTileId||folderDrag)e.preventDefault();}}
+                onDrop={e=>{
+                  if(folderDrag){
+                    e.preventDefault();
+                    const next=[...sidebarSections];
+                    const from=next.findIndex(s=>s.id===folderDrag),to=next.findIndex(s=>s.id===section.id);
+                    if(from>=0 && to>=0){next.splice(to,0,next.splice(from,1)[0]!);setSidebarSections(next);saveSidebarSections(next);}
+                    setFolderDrag(null);return;
+                  }
+                  if(!dragTileId)return;
+                  e.preventDefault();
+                  const next=sidebarSections.map(s=>({...s,teammateIds:s.id===section.id?[...new Set([...s.teammateIds,dragTileId])]:s.teammateIds.filter(id=>id!==dragTileId)}));
+                  setSidebarSections(next); saveSidebarSections(next);setDragTileId(null);
+                }}
+              >
+                <div className="flex items-center justify-between pr-2">
+                  <button
+                    type="button"
+                    draggable
+                    onDragStart={e=>{setFolderDrag(section.id);e.dataTransfer.setData("application/x-crew-folder",section.id);}}
+                    onDragEnd={()=>setFolderDrag(null)}
+                    aria-expanded={!section.collapsed}
+                    className="tm-section-label flex flex-1 items-center gap-1 text-left"
+                    onClick={() => {
+                      const next = sidebarSections.map((s) =>
+                        s.id === section.id
+                          ? { ...s, collapsed: !s.collapsed }
+                          : s,
+                      );
+                      setSidebarSections(next);
+                      saveSidebarSections(next);
+                    }}
+                  >
+                    <span>{section.collapsed ? "▸" : "▾"}</span>
+                    <span>
+                      {section.name} ({items.length})
+                    </span>
+                  </button>
+                  {renameFolder===section.id?<input autoFocus maxLength={64} className="tm-input min-w-0" aria-label="Folder name" defaultValue={section.name}
+                     onKeyDown={e=>{e.stopPropagation();if(e.key==="Escape"){e.currentTarget.value=section.name;setRenameFolder(null);}else if(e.key==="Enter")e.currentTarget.blur();}}
+                     onBlur={e=>{const name=e.target.value.trim();setRenameFolder(null);if(!name||name===section.name)return;
+                      const next=sidebarSections.map(s=>s.id===section.id?{...s,name}:s);
+                      setSidebarSections(next);saveSidebarSections(next);}}/>:
+                    <button type="button" aria-label={`Rename folder ${section.name}`} className="tm-icon-btn" onClick={()=>setRenameFolder(section.id)}>✎</button>}
+                  <button
+                    type="button"
+                    className="text-[10.5px] text-content-muted hover:text-danger-fg"
+                    aria-label={`Remove folder ${section.name}`}
+                    onClick={() => {
+                      const next = sidebarSections.filter(
+                        (s) => s.id !== section.id,
+                      );
+                      setSidebarSections(next);
+                      saveSidebarSections(next);
+                    }}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
+                {!section.collapsed || searchQuery
+                  ? items.map(renderRow)
+                  : null}
+              </div>
+            ))}
+            {dragTileId && <div className="rounded border border-dashed p-2 text-xs" onDragOver={e=>e.preventDefault()} onDrop={e=>{
+              e.preventDefault();const next=sidebarSections.map(s=>({...s,teammateIds:s.teammateIds.filter(id=>id!==dragTileId)}));
+              setSidebarSections(next);saveSidebarSections(next);setDragTileId(null);
+            }}>Move out of folders</div>}
+            {ungrouped.length > 0 ? (
+              <div role="group" aria-label="My crew">
+                {layout.waiting.length > 0 || folderGroups.length > 0 ? (
+                  <div className="tm-section-label">My crew</div>
+                ) : null}
+                {ungrouped.map(renderRow)}
               </div>
             ) : null}
 
-            {(() => {
-              const visibleRest = layout.rest
-                .filter((e) => !hiddenIds.has(e.profile.id) && pendingDelete?.id !== e.profile.id)
-                .filter((e) =>
-                  railPrefs.filter === "all"
-                    ? true
-                    : railPrefs.filter === "waiting"
-                      ? e.status === "waiting"
-                      : railPrefs.filter === "working"
-                        ? e.status === "working"
-                        : e.unread,
-                );
-              const manualIndex = new Map(manualOrder.map((id, idx) => [id, idx]));
-              const sortList = (list: TeammateListEntry[]) =>
-                list.slice().sort((a, b) => {
-                  if (railPrefs.sort === "name") {
-                    return a.profile.name.localeCompare(b.profile.name);
-                  }
-                  if (railPrefs.sort === "recent") {
-                    return (b.activityAt ?? 0) - (a.activityAt ?? 0);
-                  }
-                  const ia = manualIndex.get(a.profile.id) ?? Number.MAX_SAFE_INTEGER;
-                  const ib = manualIndex.get(b.profile.id) ?? Number.MAX_SAFE_INTEGER;
-                  if (ia !== ib) return ia - ib;
-                  return a.profile.name.localeCompare(b.profile.name);
-                });
-              const assignedIds = new Set<string>();
-              const folderGroups = sidebarSections.map((section) => {
-                const memberSet = new Set(section.teammateIds);
-                const items = sortList(
-                  visibleRest.filter((e) => {
-                    if (!memberSet.has(e.profile.id)) return false;
-                    assignedIds.add(e.profile.id);
-                    return true;
-                  }),
-                );
-                return { section, items };
-              });
-              const ungrouped = sortList(
-                visibleRest.filter((e) => !assignedIds.has(e.profile.id)),
-              );
-              return (
-                <>
-                  {folderGroups.map(({ section, items }) => (
-                    <div key={section.id} role="group" aria-label={section.name} data-crew-folder={section.id}>
-                      <div className="flex items-center justify-between pr-2">
-                        <button
-                          type="button"
-                          aria-expanded={!section.collapsed}
-                          className="tm-section-label flex flex-1 items-center gap-1 text-left"
-                          onClick={() => {
-                            const next = sidebarSections.map((s) =>
-                              s.id === section.id ? { ...s, collapsed: !s.collapsed } : s,
-                            );
-                            setSidebarSections(next);
-                            saveSidebarSections(next);
-                          }}
-                        >
-                          <span>{section.collapsed ? "▸" : "▾"}</span>
-                          <span>
-                            {section.name} ({items.length})
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="text-[10.5px] text-content-muted hover:text-danger-fg"
-                          aria-label={`Remove folder ${section.name}`}
-                          onClick={() => {
-                            const next = sidebarSections.filter((s) => s.id !== section.id);
-                            setSidebarSections(next);
-                            saveSidebarSections(next);
-                          }}
-                        >
-                          <X className="size-3" />
-                        </button>
-                      </div>
-                      {!section.collapsed ? items.map(renderRow) : null}
-                    </div>
-                  ))}
-                  {ungrouped.length > 0 ? (
-                    <div role="group" aria-label="My crew">
-                      {layout.needsYou.length > 0 || folderGroups.length > 0 ? (
-                        <div className="tm-section-label">My crew</div>
-                      ) : null}
-                      {ungrouped.map(renderRow)}
-                    </div>
-                  ) : null}
-                </>
-              );
-            })()}
-
-            {entries.filter((e) => hiddenIds.has(e.profile.id) && e.profile.kind !== "main").length > 0 ? (
+            {layout.hidden.length > 0 ? (
               <div className="px-2 pt-2">
                 <button
                   type="button"
@@ -1195,28 +1504,33 @@ export function TeammatesRail({
                 >
                   <span>
                     {t("crew.rail.hidden", {
-                      count: entries.filter(
-                        (e) => hiddenIds.has(e.profile.id) && e.profile.kind !== "main",
-                      ).length,
+                      count: layout.hidden.length,
                     })}
                   </span>
                 </button>
                 {showHidden
-                  ? entries
-                      .filter((e) => hiddenIds.has(e.profile.id) && e.profile.kind !== "main")
-                      .map((entry) => (
-                        <div key={entry.profile.id} className="flex items-center justify-between gap-2 px-2 py-1 text-[12px]">
-                          <span className="truncate text-content-muted">{entry.profile.name}</span>
-                          <button
-                            type="button"
-                            className="tm-btn tm-btn--sm tm-btn--ghost"
-                            onClick={() => setHiddenIds(setTeammateHidden(entry.profile.id, false))}
-                          >
-                            <RotateCcw className="size-3" />
-                            Restore
-                          </button>
-                        </div>
-                      ))
+                  ? layout.hidden.map((entry) => (
+                      <div
+                        key={entry.profile.id}
+                        className="flex items-center justify-between gap-2 px-2 py-1 text-[12px]"
+                      >
+                        <span className="truncate text-content-muted">
+                          {entry.profile.name}
+                        </span>
+                        <button
+                          type="button"
+                          className="tm-btn tm-btn--sm tm-btn--ghost"
+                          onClick={() =>
+                            setHiddenIds(
+                              setTeammateHidden(entry.profile.id, false),
+                            )
+                          }
+                        >
+                          <RotateCcw className="size-3" />
+                          Restore
+                        </button>
+                      </div>
+                    ))
                   : null}
               </div>
             ) : null}
@@ -1231,9 +1545,17 @@ export function TeammatesRail({
               const root = scrollerRef.current;
               if (!root) return;
               const rootRect = root.getBoundingClientRect();
-              const nodes = Array.from(root.querySelectorAll<HTMLElement>("[data-unread='true']"));
-              const target = nodes.find((n) => n.getBoundingClientRect().bottom > rootRect.bottom - 4) ?? nodes[0];
-              target?.scrollIntoView({ behavior: "smooth", block: "center" });
+              const nodes = Array.from(
+                root.querySelectorAll<HTMLElement>("[data-unread='true']"),
+              );
+              const target =
+                nodes.find(
+                  (n) => n.getBoundingClientRect().bottom > rootRect.bottom - 4,
+                ) ?? nodes[0];
+              target?.scrollIntoView({
+                behavior: prefersReducedMotionNow() ? "instant" : "smooth",
+                block: "center",
+              });
               setTimeout(checkMoreUnreads, 350);
             }}
           >
@@ -1247,20 +1569,53 @@ export function TeammatesRail({
           <button
             type="button"
             className="tm-stop-all"
-            onClick={(e) => { setStopAllAnchor(e.currentTarget); setStopAllConfirm(true); }}
+            onClick={(e) => {
+              setStopAllAnchor(e.currentTarget);
+              setStopAllConfirm(true);
+            }}
           >
             <Square className="size-3" />
             Stop all
           </button>
-        ) : <span />}
+        ) : onOpenSettingsSection ? (
+          <button
+            className="tm-icon-btn"
+            type="button"
+            title="Crew settings"
+            aria-label="Crew settings"
+            onClick={() => onOpenSettingsSection("crew")}
+          >
+            <Settings className="size-3.5" />
+          </button>
+        ) : (
+          <span />
+        )}
         {stopAllConfirm && stopAllAnchor ? (
-          <Popover anchor={stopAllAnchor} onDismiss={() => setStopAllConfirm(false)} width={248}>
+          <Popover
+            anchor={stopAllAnchor}
+            onDismiss={() => setStopAllConfirm(false)}
+            width={248}
+          >
             <div className="tm flex flex-col gap-3 p-3.5 text-xs leading-relaxed">
               <strong className="text-[12.5px]">Stop all teammate work?</strong>
-              <span className="text-content-muted">Interrupts active chats, worker tasks and open hand-offs.</span>
+              <span className="text-content-muted">
+                Interrupts active chats, worker tasks and open hand-offs.
+              </span>
               <div className="flex justify-end gap-2 pt-0.5">
-                <button type="button" className="tm-btn tm-btn--sm" onClick={() => setStopAllConfirm(false)}>Cancel</button>
-                <button type="button" className="tm-btn tm-btn--sm tm-btn--danger" onClick={() => void runStopAll()}>Stop all</button>
+                <button
+                  type="button"
+                  className="tm-btn tm-btn--sm"
+                  onClick={() => setStopAllConfirm(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="tm-btn tm-btn--sm tm-btn--danger"
+                  onClick={() => void runStopAll()}
+                >
+                  Stop all
+                </button>
               </div>
             </div>
           </Popover>
@@ -1287,14 +1642,20 @@ export function TeammatesRail({
 
       {menu && activeLocalMenuEntry ? (
         <Popover
-          anchor={menu.kind === "element" ? menu.anchor : { x: menu.x, y: menu.y }}
+          anchor={
+            menu.kind === "element" ? menu.anchor : { x: menu.x, y: menu.y }
+          }
           onDismiss={() => setMenu(null)}
           width={204}
-          autoFocus={false}
+          autoFocus
           onContextMenu={(e) => e.preventDefault()}
         >
           <div className="tm">
-            <div className="tm-menu" role="menu" aria-label={`${activeLocalMenuEntry.profile.name} actions`}>
+            <div
+              className="tm-menu"
+              role="menu"
+              aria-label={`${activeLocalMenuEntry.profile.name} actions`}
+            >
               <button
                 type="button"
                 className="tm-menu__item"
@@ -1304,7 +1665,10 @@ export function TeammatesRail({
                   openProfile(activeLocalMenuEntry.profile.id);
                 }}
               >
-                <MessageSquare className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                <MessageSquare
+                  className="size-3.5 shrink-0 text-content-muted"
+                  strokeWidth={1.75}
+                />
                 Open
               </button>
               <button
@@ -1316,7 +1680,10 @@ export function TeammatesRail({
                   openEditTeammateDialog(activeLocalMenuEntry.profile.id);
                 }}
               >
-                <Pencil className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                <Pencil
+                  className="size-3.5 shrink-0 text-content-muted"
+                  strokeWidth={1.75}
+                />
                 Edit
               </button>
               {activeLocalMenuEntry.profile.kind !== "main" ? (
@@ -1327,15 +1694,25 @@ export function TeammatesRail({
                   onClick={() => {
                     const target = activeLocalMenuEntry.profile;
                     setMenu(null);
-                    void updateTeammate(target.id, { pinned: !target.pinned }).catch(() => {});
+                    void updateTeammate(target.id, {
+                      pinned: !target.pinned,
+                    }).catch(() => {});
                   }}
                 >
                   {activeLocalMenuEntry.profile.pinned ? (
-                    <PinOff className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                    <PinOff
+                      className="size-3.5 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
                   ) : (
-                    <Pin className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                    <Pin
+                      className="size-3.5 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
                   )}
-                  {activeLocalMenuEntry.profile.pinned ? "Unpin from tiles" : "Pin to tiles"}
+                  {activeLocalMenuEntry.profile.pinned
+                    ? "Unpin teammate"
+                    : "Pin teammate"}
                 </button>
               ) : null}
               <button
@@ -1352,9 +1729,15 @@ export function TeammatesRail({
                 }}
               >
                 {activeLocalMenuEntry.unread ? (
-                  <CheckCheck className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                  <CheckCheck
+                    className="size-3.5 shrink-0 text-content-muted"
+                    strokeWidth={1.75}
+                  />
                 ) : (
-                  <CircleDot className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                  <CircleDot
+                    className="size-3.5 shrink-0 text-content-muted"
+                    strokeWidth={1.75}
+                  />
                 )}
                 {activeLocalMenuEntry.unread ? "Mark read" : "Mark unread"}
               </button>
@@ -1364,13 +1747,22 @@ export function TeammatesRail({
                 role="menuitem"
                 onClick={() => {
                   const id = activeLocalMenuEntry.profile.id;
-                  const currentlyMuted = getTeammateNotificationLevel(id) === "muted";
-                  setTeammateNotificationLevel(id, currentlyMuted ? "all" : "muted");
+                  const currentlyMuted =
+                    getTeammateNotificationLevel(id) === "muted";
+                  setTeammateNotificationLevel(
+                    id,
+                    currentlyMuted ? "all" : "muted",
+                  );
                   setMenu(null);
                 }}
               >
-                <BellOff className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
-                {getTeammateNotificationLevel(activeLocalMenuEntry.profile.id) === "muted"
+                <BellOff
+                  className="size-3.5 shrink-0 text-content-muted"
+                  strokeWidth={1.75}
+                />
+                {getTeammateNotificationLevel(
+                  activeLocalMenuEntry.profile.id,
+                ) === "muted"
                   ? "Unmute notifications"
                   : "Mute notifications"}
               </button>
@@ -1391,7 +1783,10 @@ export function TeammatesRail({
                   }
                 }}
               >
-                <MessageSquare className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                <MessageSquare
+                  className="size-3.5 shrink-0 text-content-muted"
+                  strokeWidth={1.75}
+                />
                 Open in new window
               </button>
               <button
@@ -1404,7 +1799,10 @@ export function TeammatesRail({
                   openTeammateSplitPane(target.id);
                 }}
               >
-                <DashboardSquare className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                <DashboardSquare
+                  className="size-3.5 shrink-0 text-content-muted"
+                  strokeWidth={1.75}
+                />
                 Open in split pane
               </button>
               <button
@@ -1417,7 +1815,10 @@ export function TeammatesRail({
                   void copyText(buildCrewDeepLink(target.id)).catch(() => {});
                 }}
               >
-                <Copy className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                <Copy
+                  className="size-3.5 shrink-0 text-content-muted"
+                  strokeWidth={1.75}
+                />
                 Copy link
               </button>
               <button
@@ -1430,7 +1831,10 @@ export function TeammatesRail({
                   void copyText(target.id).catch(() => {});
                 }}
               >
-                <Copy className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                <Copy
+                  className="size-3.5 shrink-0 text-content-muted"
+                  strokeWidth={1.75}
+                />
                 Copy ID
               </button>
               <button
@@ -1440,10 +1844,15 @@ export function TeammatesRail({
                 onClick={() => {
                   const target = activeLocalMenuEntry.profile;
                   setMenu(null);
-                  void copyText(exportTeammateTemplateJson(target)).catch(() => {});
+                  void copyText(exportTeammateTemplateJson(target)).catch(
+                    () => {},
+                  );
                 }}
               >
-                <Copy className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                <Copy
+                  className="size-3.5 shrink-0 text-content-muted"
+                  strokeWidth={1.75}
+                />
                 Export template JSON
               </button>
               {railPrefs.sort === "manual" ? (
@@ -1457,10 +1866,16 @@ export function TeammatesRail({
                         manualOrder.length > 0
                           ? manualOrder
                           : state.profiles.map((p) => p.id);
-                      const ensured = base.includes(activeLocalMenuEntry.profile.id)
+                      const ensured = base.includes(
+                        activeLocalMenuEntry.profile.id,
+                      )
                         ? base
                         : [...base, activeLocalMenuEntry.profile.id];
-                      const next = moveManualRailId(ensured, activeLocalMenuEntry.profile.id, -1);
+                      const next = moveManualRailId(
+                        ensured,
+                        activeLocalMenuEntry.profile.id,
+                        -1,
+                      );
                       setManualOrder(next);
                       saveManualRailOrder(next);
                       setMenu(null);
@@ -1477,10 +1892,16 @@ export function TeammatesRail({
                         manualOrder.length > 0
                           ? manualOrder
                           : state.profiles.map((p) => p.id);
-                      const ensured = base.includes(activeLocalMenuEntry.profile.id)
+                      const ensured = base.includes(
+                        activeLocalMenuEntry.profile.id,
+                      )
                         ? base
                         : [...base, activeLocalMenuEntry.profile.id];
-                      const next = moveManualRailId(ensured, activeLocalMenuEntry.profile.id, 1);
+                      const next = moveManualRailId(
+                        ensured,
+                        activeLocalMenuEntry.profile.id,
+                        1,
+                      );
                       setManualOrder(next);
                       saveManualRailOrder(next);
                       setMenu(null);
@@ -1491,7 +1912,9 @@ export function TeammatesRail({
                 </>
               ) : null}
               {sidebarSections.map((sec) => {
-                const inFolder = sec.teammateIds.includes(activeLocalMenuEntry.profile.id);
+                const inFolder = sec.teammateIds.includes(
+                  activeLocalMenuEntry.profile.id,
+                );
                 return (
                   <button
                     key={sec.id}
@@ -1511,14 +1934,21 @@ export function TeammatesRail({
                         }
                         return inFolder
                           ? s
-                          : { ...s, teammateIds: s.teammateIds.filter((tid) => tid !== id) };
+                          : {
+                              ...s,
+                              teammateIds: s.teammateIds.filter(
+                                (tid) => tid !== id,
+                              ),
+                            };
                       });
                       setSidebarSections(next);
                       saveSidebarSections(next);
                       setMenu(null);
                     }}
                   >
-                    {inFolder ? `Remove from ${sec.name}` : `Move to ${sec.name}`}
+                    {inFolder
+                      ? `Remove from ${sec.name}`
+                      : `Move to ${sec.name}`}
                   </button>
                 );
               })}
@@ -1545,14 +1975,20 @@ export function TeammatesRail({
                         chatHarness: draft.chatModelSelection.harness,
                         chatModel: draft.chatModelSelection.model,
                         ...(draft.chatModelSelection.modelSettings
-                          ? { chatModelSettings: draft.chatModelSelection.modelSettings }
+                          ? {
+                              chatModelSettings:
+                                draft.chatModelSelection.modelSettings,
+                            }
                           : {}),
                         ...(draft.taskModelSelection
                           ? {
                               taskHarness: draft.taskModelSelection.harness,
                               taskModel: draft.taskModelSelection.model,
                               ...(draft.taskModelSelection.modelSettings
-                                ? { taskModelSettings: draft.taskModelSelection.modelSettings }
+                                ? {
+                                    taskModelSettings:
+                                      draft.taskModelSelection.modelSettings,
+                                  }
                                 : {}),
                             }
                           : {}),
@@ -1562,11 +1998,18 @@ export function TeammatesRail({
                         .then(async (created) => {
                           if (!created?.id) return;
                           const [caps, usageRows] = await Promise.all([
-                            loadTeammateCapabilities(sourceProfile.id).catch(() => null),
-                            loadTeammateUsageSummaries(sourceProfile.id).catch(() => []),
+                            loadTeammateCapabilities(sourceProfile.id).catch(
+                              () => null,
+                            ),
+                            loadTeammateUsageSummaries(sourceProfile.id).catch(
+                              () => [],
+                            ),
                           ]);
                           if (caps) {
-                            await saveTeammateCapabilities(created.id, caps).catch(() => {});
+                            await saveTeammateCapabilities(
+                              created.id,
+                              caps,
+                            ).catch(() => {});
                           }
                           const budgetRow = usageRows[0];
                           if (budgetRow && budgetRow.dailyLimitUsd != null) {
@@ -1585,15 +2028,28 @@ export function TeammatesRail({
                                 draft.chatModelSelection.harness ||
                                 "claude",
                               rules: draft.rules,
-                              registerPendingCommand: (sessionId, requestId, command, harness) =>
+                              registerPendingCommand: (
+                                sessionId,
+                                requestId,
+                                command,
+                                harness,
+                              ) =>
                                 invoke("teammates_register_pending_command", {
                                   sessionId,
                                   requestId,
                                   command,
                                   harness,
                                 }),
-                              addRuleForRequest: (teammateId, requestId, sessionId) =>
-                                addApprovalRuleForRequest(teammateId, requestId, sessionId),
+                              addRuleForRequest: (
+                                teammateId,
+                                requestId,
+                                sessionId,
+                              ) =>
+                                addApprovalRuleForRequest(
+                                  teammateId,
+                                  requestId,
+                                  sessionId,
+                                ),
                               clearPendingCommand: (sessionId, requestId) =>
                                 invoke("teammates_clear_pending_command", {
                                   sessionId,
@@ -1605,7 +2061,10 @@ export function TeammatesRail({
                         .catch(() => {});
                     }}
                   >
-                    <Plus className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                    <Plus
+                      className="size-3.5 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
                     Duplicate
                   </button>
                   <button
@@ -1618,12 +2077,16 @@ export function TeammatesRail({
                       setHiddenIds(setTeammateHidden(id, true));
                     }}
                   >
-                    <EyeOff className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                    <EyeOff
+                      className="size-3.5 shrink-0 text-content-muted"
+                      strokeWidth={1.75}
+                    />
                     Hide from rail
                   </button>
                 </>
               ) : null}
-              {activeLocalMenuEntry.status === "working" || activeLocalMenuEntry.status === "waiting" ? (
+              {activeLocalMenuEntry.status === "working" ||
+              activeLocalMenuEntry.status === "waiting" ? (
                 <button
                   type="button"
                   className="tm-menu__item"
@@ -1636,7 +2099,10 @@ export function TeammatesRail({
                     void setTeammateStatus(target.id, "paused").catch(() => {});
                   }}
                 >
-                  <Square className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                  <Square
+                    className="size-3.5 shrink-0 text-content-muted"
+                    strokeWidth={1.75}
+                  />
                   Stop
                 </button>
               ) : activeLocalMenuEntry.status === "paused" ? (
@@ -1650,7 +2116,10 @@ export function TeammatesRail({
                     void setTeammateStatus(target.id, "idle").catch(() => {});
                   }}
                 >
-                  <Play className="size-3.5 shrink-0 text-content-muted" strokeWidth={1.75} />
+                  <Play
+                    className="size-3.5 shrink-0 text-content-muted"
+                    strokeWidth={1.75}
+                  />
                   Resume
                 </button>
               ) : null}
@@ -1679,22 +2148,44 @@ export function TeammatesRail({
       ) : null}
 
       {removing ? (
-        <Modal onClose={() => { setRemoving(null); setRemovingComputerId(null); }} title={`Remove ${removing.name}?`} size="sm">
+        <Modal
+          onClose={() => {
+            setRemoving(null);
+            setRemovingComputerId(null);
+          }}
+          title={`Remove ${removing.name}?`}
+          size="sm"
+        >
           <div className="tm flex flex-col gap-4 px-5 pb-5 pt-1 text-[13px] leading-relaxed">
             <p className="m-0 text-content-muted">
-              Removes this teammate from your crew and stops its active turns and open tasks. Approval rules are deleted; chat history and files on disk are kept.
+              Removes this teammate from your crew and stops its active turns
+              and open tasks. Approval rules are deleted; chat history and files
+              on disk are kept.
             </p>
             <div className="flex justify-end gap-2">
-              <button type="button" className="tm-btn" onClick={() => { setRemoving(null); setRemovingComputerId(null); }}>Cancel</button>
+              <button
+                type="button"
+                className="tm-btn"
+                onClick={() => {
+                  setRemoving(null);
+                  setRemovingComputerId(null);
+                }}
+              >
+                Cancel
+              </button>
               <button
                 type="button"
                 className="tm-btn tm-btn--danger"
                 onClick={() => {
                   if (removingComputerId) {
                     const machineId = removingComputerId;
-                    void remoteRequest(machineId, "teammates.remove", { id: removing.id })
+                    void remoteRequest(machineId, "teammates.remove", {
+                      id: removing.id,
+                    })
                       .then(() => setRemoteRefresh((n) => n + 1))
-                      .catch((err) => setRemoteError(remoteTeammateErrorMessage(err)));
+                      .catch((err) =>
+                        setRemoteError(remoteTeammateErrorMessage(err)),
+                      );
                   } else {
                     const target = removing;
                     if (pendingDelete) {

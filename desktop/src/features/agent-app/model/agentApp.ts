@@ -1599,6 +1599,14 @@ export async function handleAgentApp(
               draft: false,
               queued: started.queued,
               ...(started.queueReason ? { queueReason: started.queueReason } : {}),
+              ...(started.queueReasonCode
+                ? { queueReasonCode: started.queueReasonCode }
+                : started.queued
+                  ? { queueReasonCode: "concurrency-cap" }
+                  : {}),
+              ...(started.holderTeammateId
+                ? { holderTeammateId: started.holderTeammateId }
+                : {}),
               ...(started.delegationId ? { delegationId: started.delegationId } : {}),
               notifyOnComplete: true,
             };

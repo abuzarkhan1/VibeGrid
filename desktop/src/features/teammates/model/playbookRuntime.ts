@@ -1,3 +1,4 @@
+import { graphProgress } from "./playbookGraphRun";
 import { useSyncExternalStore } from "react";
 import {
   BUILTIN_PLAYBOOKS,
@@ -8,11 +9,7 @@ import {
   type PlaybookDefinition,
   type PlaybookRun,
 } from "./playbooks";
-import {
-  loadSavedPlaybookGraph,
-  nextRunnableGraphNodes,
-  type PlaybookGraph,
-} from "./playbookGraph";
+import { nextRunnableGraphNodes, type PlaybookGraph } from "./playbookGraph";
 import {
   createTeammateTask,
   type CreateTeammateTaskInput,
@@ -40,8 +37,7 @@ function persistRuns(next: PlaybookRun[]): void {
   runsCache = next.slice(-MAX_STORED_RUNS);
   try {
     localStorage.setItem(RUNS_STORAGE_KEY, JSON.stringify(runsCache));
-  } catch {
-  }
+  } catch {}
   for (const listener of listeners) listener();
 }
 
@@ -116,8 +112,7 @@ export function approvePlaybookGate(runId: string, gateNodeId: string): void {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("vibegrid:teammates-sweep-now"));
     }
-  } catch {
-  }
+  } catch {}
 }
 
 export function evaluateDagStageRun(
@@ -136,7 +131,9 @@ const advancingRuns = new Set<string>();
 export async function sweepPlaybookRuns(input: {
   readonly tasks: readonly TeammateTask[];
   readonly profiles: readonly TeammateProfile[];
-  readonly createTaskFn?: (task: CreateTeammateTaskInput) => Promise<TeammateTask>;
+  readonly createTaskFn?: (
+    task: CreateTeammateTaskInput,
+  ) => Promise<TeammateTask>;
   readonly extraPlaybooks?: readonly PlaybookDefinition[];
   readonly now?: () => number;
 }): Promise<number> {
@@ -148,6 +145,115 @@ export async function sweepPlaybookRuns(input: {
   for (const run of [...runsCache]) {
     if (run.status !== "running") continue;
     if (advancingRuns.has(run.runId)) continue;
+    if (run.graph) {
+      advancingRuns.add(run.runId);
+      try {
+        const graph = run.graph;
+        const ids = Object.fromEntries(
+          run.stages.flatMap((st) =>
+            st.taskIds[0] ? [[st.stageId, st.taskIds[0]]] : [],
+          ),
+        );
+        const progress = graphProgress(
+          graph,
+          run.goal,
+          ids,
+          taskById,
+          loadApprovedPlaybookGates(run.runId),
+        );
+        const states = Object.fromEntries(
+          [...progress].map(([id, p]) => [id, p.state]),
+        );
+        const active = () =>
+          runsCache.some(
+            (r) => r.runId === run.runId && r.status === "running",
+          );
+        if (
+          !Object.values(states).some((s) => s === "failed" || s === "stopped")
+        ) {
+          for (const node of graph.nodes) {
+            if (states[node.id] !== "ready" || !active()) continue;
+            const mate = resolveTeammateForStep(
+              node.roleOrTeammate || "Lead",
+              input.profiles,
+            );
+            if (!mate) {
+              states[node.id] = "failed";
+              break;
+            }
+            const context = progress.get(node.id)!.output;
+            const prompt = renderPlaybookPrompt(
+              node.promptTemplate || "Work on " + node.label + ": {{goal}}",
+              run.goal,
+            );
+            const created = await createTask({
+              requestId: "pb-" + run.runId + "-dag-" + node.id,
+              teammateId: mate.id,
+              title: "[" + run.playbookName + "] " + node.label,
+              brief:
+                context && context !== run.goal
+                  ? prompt + "\n\nPrevious results:\n" + context
+                  : prompt,
+              targetProjectCwd: run.projectCwd,
+            });
+            ids[node.id] = created.taskId;
+            states[node.id] = "running";
+          }
+        }
+        if (
+          !active() ||
+          JSON.stringify(states) === JSON.stringify(run.nodeStates)
+        )
+          continue;
+        const values = Object.values(states);
+        const status = values.includes("failed")
+          ? "failed"
+          : values.includes("stopped")
+            ? "stopped"
+            : values.every((s) => s === "completed" || s === "skipped")
+              ? "completed"
+              : "running";
+        const stages = run.stages.map((st) => {
+          const state = states[st.stageId]!;
+          return {
+            ...st,
+            taskIds: ids[st.stageId] ? [ids[st.stageId]!] : [],
+            state:
+              state === "skipped"
+                ? ("completed" as const)
+                : state === "waiting"
+                  ? ("running" as const)
+                  : state === "ready"
+                    ? ("pending" as const)
+                    : state,
+          };
+        });
+        registerPlaybookRun({
+          ...run,
+          stages,
+          status,
+          nodeStates: states,
+          updatedAt: now(),
+          stageIndex: Math.max(
+            0,
+            stages.findIndex((st) => st.state === "running"),
+          ),
+        });
+        transitions++;
+      } catch (error) {
+        if (
+          runsCache.some(
+            (item) => item.runId === run.runId && item.status === "running",
+          )
+        ) {
+          registerPlaybookRun({ ...run, status: "failed", updatedAt: now() });
+          console.warn("Crew workflow could not advance", error);
+        }
+      } finally {
+        advancingRuns.delete(run.runId);
+      }
+      continue;
+    }
     const currentStage = run.stages[run.stageIndex];
     if (!currentStage || currentStage.taskIds.length === 0) continue;
 
@@ -164,95 +270,42 @@ export async function sweepPlaybookRuns(input: {
 
     advancingRuns.add(run.runId);
     try {
-      const outcome = anyFailed ? "failed" : anyCancelled ? "stopped" : "completed";
+      const outcome = anyFailed
+        ? "failed"
+        : anyCancelled
+          ? "stopped"
+          : "completed";
       let nextRun = advancePlaybookRun(run, outcome, now());
 
       if (nextRun.status === "running") {
-        const savedGraph = loadSavedPlaybookGraph(run.playbookId);
         const prevSummaries = stageTasks
-          .map((t) => (t.resultSummary ? `- ${t.title}: ${t.resultSummary.slice(0, 320)}` : ""))
+          .map((t) =>
+            t.resultSummary
+              ? `- ${t.title}: ${t.resultSummary.slice(0, 320)}`
+              : "",
+          )
           .filter(Boolean)
           .join("\n");
 
-        if (savedGraph) {
-          const completedOutputs: Record<string, string> = { "trigger-start": run.goal };
-          for (const st of run.stages.slice(0, run.stageIndex + 1)) {
-            for (const tid of st.taskIds) {
-              const t = taskById.get(tid);
-              if (t && t.state === "completed") {
-                completedOutputs[tid] = t.resultSummary ?? "completed";
-                const matchedNode = savedGraph.nodes.find((n) =>
-                  t.title.toLowerCase().includes(n.label.toLowerCase()),
-                );
-                if (matchedNode) {
-                  completedOutputs[matchedNode.id] = t.resultSummary ?? "completed";
-                }
-              }
-            }
-          }
-          for (const node of savedGraph.nodes) {
-            if (node.kind === "condition" && !(node.id in completedOutputs)) {
-              const incoming = savedGraph.edges.filter((e) => e.to === node.id);
-              if (incoming.every((e) => e.from in completedOutputs)) {
-                completedOutputs[node.id] = incoming
-                  .map((e) => completedOutputs[e.from] ?? "")
-                  .join("\n");
-              }
-            }
-          }
-          const resolution = evaluateDagStageRun(savedGraph, run.runId, completedOutputs);
-          if (resolution.waitingApproval.length > 0 && resolution.runnable.length === 0) {
-            continue;
-          }
-          const actionable = resolution.runnable.filter(
-            (n) => n.kind === "agent" || n.kind === "prompt",
-          );
-          if (actionable.length > 0) {
-            const spawnedIds: string[] = [];
-            for (const node of actionable) {
-              const mate = resolveTeammateForStep(node.roleOrTeammate || "Lead", input.profiles);
-              if (!mate) continue;
-              const basePrompt = renderPlaybookPrompt(
-                node.promptTemplate || `Work on ${node.label}: {{goal}}`,
-                run.goal,
-              );
-              const fullPrompt = prevSummaries
-                ? `${basePrompt}\n\nContext from previous stage (${currentStage.label}):\n${prevSummaries}`
-                : basePrompt;
-              const created = await createTask({
-                requestId: `pb-${run.runId}-dag-${node.id}`,
-                teammateId: mate.id,
-                title: `[${run.playbookName}] ${node.label}`,
-                brief: fullPrompt,
-                targetProjectCwd: run.projectCwd,
-              });
-              spawnedIds.push(created.taskId);
-            }
-            nextRun = {
-              ...nextRun,
-              stages: nextRun.stages.map((s, idx) =>
-                idx === nextRun.stageIndex ? { ...s, taskIds: spawnedIds } : s,
-              ),
-            };
-            if (typeof window !== "undefined") {
-              window.dispatchEvent(new CustomEvent("vibegrid:teammates-sweep-now"));
-            }
-            registerPlaybookRun(nextRun);
-            transitions += 1;
-            continue;
-          }
-        }
-
-        const playbook = findPlaybookDefinition(run.playbookId, input.extraPlaybooks);
+        const playbook = findPlaybookDefinition(
+          run.playbookId,
+          input.extraPlaybooks,
+        );
         const nextStageDef = playbook?.stages[nextRun.stageIndex];
         if (!nextStageDef || nextStageDef.steps.length === 0) {
           nextRun = advancePlaybookRun(nextRun, "completed", now());
         } else {
           const spawnedIds: string[] = [];
           for (const step of nextStageDef.steps) {
-            const mate = resolveTeammateForStep(step.roleOrTeammate, input.profiles);
+            const mate = resolveTeammateForStep(
+              step.roleOrTeammate,
+              input.profiles,
+            );
             if (!mate) continue;
-            const basePrompt = renderPlaybookPrompt(step.promptTemplate, run.goal);
+            const basePrompt = renderPlaybookPrompt(
+              step.promptTemplate,
+              run.goal,
+            );
             const fullPrompt = prevSummaries
               ? `${basePrompt}\n\nContext from previous stage (${currentStage.label}):\n${prevSummaries}`
               : basePrompt;
@@ -272,7 +325,9 @@ export async function sweepPlaybookRuns(input: {
             ),
           };
           if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("vibegrid:teammates-sweep-now"));
+            window.dispatchEvent(
+              new CustomEvent("vibegrid:teammates-sweep-now"),
+            );
           }
         }
       }

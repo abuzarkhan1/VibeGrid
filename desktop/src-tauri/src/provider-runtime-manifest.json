@@ -1,0 +1,422 @@
+{
+  "version": "1",
+  "providers": {
+    "claude": {
+      "macos-arm64": {
+        "install": "binary",
+        "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.352/darwin-arm64/claude",
+        "sha256": "366bea1a9845844a54b928f99fb746a1c1924c3eaceac684b9f601e7a65d5148",
+        "version": "2.1.352",
+        "releaseDate": "2026-12-17",
+        "sourceUrl": "https://claude.com/product/claude-code"
+      },
+      "macos-x86_64": {
+        "install": "binary",
+        "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.352/darwin-x64/claude",
+        "sha256": "172c1ec0299008064dc4247800cdfa93099a24d820832b159ca30295f8e4bdc0",
+        "version": "2.1.352",
+        "releaseDate": "2026-12-17",
+        "sourceUrl": "https://claude.com/product/claude-code"
+      },
+      "linux-x86_64": {
+        "install": "binary",
+        "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.352/linux-x64/claude",
+        "sha256": "8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa",
+        "version": "2.1.352",
+        "releaseDate": "2026-12-17",
+        "sourceUrl": "https://claude.com/product/claude-code"
+      },
+      "windows-x86_64": {
+        "install": "binary",
+        "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.352/win32-x64/claude.exe",
+        "sha256": "4302cbd6697cfa9e0d91c268092968c0b1b0b4e4a3865000d87e0d8c8381a7e7",
+        "version": "2.1.352",
+        "releaseDate": "2026-12-17",
+        "sourceUrl": "https://claude.com/product/claude-code"
+      }
+    },
+    "codex": {
+      "macos-arm64": {
+        "install": "binary",
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-aarch64-apple-darwin.tar.gz",
+        "sha256": "831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a",
+        "version": "0.180.0",
+        "releaseDate": "2026-12-23",
+        "sourceUrl": "https://github.com/openai/codex/releases/tag/rust-v0.180.0",
+        "archiveBinary": "codex-aarch64-apple-darwin"
+      },
+      "macos-x86_64": {
+        "install": "binary",
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-x86_64-apple-darwin.tar.gz",
+        "sha256": "5254d568880ea6a8d255db68bd43d8e31e92a99e8b48514e23c5f3229a8beb9b",
+        "version": "0.180.0",
+        "releaseDate": "2026-12-23",
+        "sourceUrl": "https://github.com/openai/codex/releases/tag/rust-v0.180.0",
+        "archiveBinary": "codex-x86_64-apple-darwin"
+      },
+      "linux-x86_64": {
+        "install": "binary",
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008",
+        "version": "0.180.0",
+        "releaseDate": "2026-12-23",
+        "sourceUrl": "https://github.com/openai/codex/releases/tag/rust-v0.180.0",
+        "archiveBinary": "codex-x86_64-unknown-linux-musl"
+      },
+      "windows-x86_64": {
+        "install": "binary",
+        "url": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-x86_64-pc-windows-msvc.exe",
+        "sha256": "1ced3037c27ab68bd7e53e7ef5801293fea743ec7474b6318d2788c8d0bbf9a2",
+        "version": "0.180.0",
+        "releaseDate": "2026-12-23",
+        "sourceUrl": "https://github.com/openai/codex/releases/tag/rust-v0.180.0"
+      }
+    },
+    "opencode": {
+      "macos-arm64": {
+        "install": "binary",
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-darwin-arm64.zip",
+        "sha256": "d9e33dc8611784f98bfdf290a43fa3cd08c6c3da81e241bea583fe09c728ce51",
+        "version": "2.6.7",
+        "releaseDate": "2026-12-22",
+        "sourceUrl": "https://github.com/anomalyco/opencode/releases/tag/v2.6.7",
+        "archiveBinary": "opencode"
+      },
+      "macos-x86_64": {
+        "install": "binary",
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-darwin-x64.zip",
+        "sha256": "b13e35a091aa5660a878ec47f572665c954259de610bdcbbe8377f2a6ee9350c",
+        "version": "2.6.7",
+        "releaseDate": "2026-12-22",
+        "sourceUrl": "https://github.com/anomalyco/opencode/releases/tag/v2.6.7",
+        "archiveBinary": "opencode"
+      },
+      "linux-x86_64": {
+        "install": "binary",
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-x64.tar.gz",
+        "sha256": "528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217",
+        "version": "2.6.7",
+        "releaseDate": "2026-12-22",
+        "sourceUrl": "https://github.com/anomalyco/opencode/releases/tag/v2.6.7",
+        "archiveBinary": "opencode"
+      },
+      "windows-x86_64": {
+        "install": "binary",
+        "url": "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-windows-x64.zip",
+        "sha256": "f0714eb89b2dc8390b75f1a739f7ac6bd1a873b046db6673672dd9d8d939f1c2",
+        "version": "2.6.7",
+        "releaseDate": "2026-12-22",
+        "sourceUrl": "https://github.com/anomalyco/opencode/releases/tag/v2.6.7",
+        "archiveBinary": "opencode.exe"
+      }
+    },
+    "cursor": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Cursor CLI is distributed via Cursor's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://cursor.com/cli",
+        "installCommand": "curl https://cursor.com/install -fsS | bash"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Cursor CLI is distributed via Cursor's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://cursor.com/cli",
+        "installCommand": "curl https://cursor.com/install -fsS | bash"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Cursor CLI is distributed via Cursor's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://cursor.com/cli",
+        "installCommand": "curl https://cursor.com/install -fsS | bash"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Cursor CLI is distributed via Cursor's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://cursor.com/cli",
+        "installCommand": "irm 'https://cursor.com/install?win32=true' | iex"
+      }
+    },
+    "grok": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Grok Build CLI is distributed via the official xAI installer script rather than pinned standalone binary checksums.",
+        "sourceUrl": "https://x.ai/cli",
+        "installCommand": "curl -fsSL https://x.ai/cli/install.sh | bash"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Grok Build CLI is distributed via the official xAI installer script rather than pinned standalone binary checksums.",
+        "sourceUrl": "https://x.ai/cli",
+        "installCommand": "curl -fsSL https://x.ai/cli/install.sh | bash"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Grok Build CLI is distributed via the official xAI installer script rather than pinned standalone binary checksums.",
+        "sourceUrl": "https://x.ai/cli",
+        "installCommand": "curl -fsSL https://x.ai/cli/install.sh | bash"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Grok Build CLI is distributed via the official xAI installer script rather than pinned standalone binary checksums.",
+        "sourceUrl": "https://x.ai/cli",
+        "installCommand": "curl -fsSL https://x.ai/cli/install.sh | bash"
+      }
+    },
+    "pi": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Pi CLI is distributed as an npm package rather than a standalone binary.",
+        "sourceUrl": "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
+        "installCommand": "npm i -g @earendil-works/pi-coding-agent"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Pi CLI is distributed as an npm package rather than a standalone binary.",
+        "sourceUrl": "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
+        "installCommand": "npm i -g @earendil-works/pi-coding-agent"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Pi CLI is distributed as an npm package rather than a standalone binary.",
+        "sourceUrl": "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
+        "installCommand": "npm i -g @earendil-works/pi-coding-agent"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Pi CLI is distributed as an npm package rather than a standalone binary.",
+        "sourceUrl": "https://www.npmjs.com/package/@earendil-works/pi-coding-agent",
+        "installCommand": "npm i -g @earendil-works/pi-coding-agent"
+      }
+    },
+    "omp": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "omp CLI is distributed via its vendor installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://omp.sh",
+        "installCommand": "curl -fsSL https://omp.sh/install | sh"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "omp CLI is distributed via its vendor installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://omp.sh",
+        "installCommand": "curl -fsSL https://omp.sh/install | sh"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "omp CLI is distributed via its vendor installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://omp.sh",
+        "installCommand": "curl -fsSL https://omp.sh/install | sh"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "omp CLI is distributed via its vendor installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://omp.sh",
+        "installCommand": "curl -fsSL https://omp.sh/install | sh"
+      }
+    },
+    "fx": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "fx CLI is distributed via its vendor setup script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://fx.sh",
+        "installCommand": "curl -fsSL https://fx.sh/setup.sh | bash"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "fx CLI is distributed via its vendor setup script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://fx.sh",
+        "installCommand": "curl -fsSL https://fx.sh/setup.sh | bash"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "fx CLI is distributed via its vendor setup script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://fx.sh",
+        "installCommand": "curl -fsSL https://fx.sh/setup.sh | bash"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "fx CLI is distributed via its vendor setup script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://fx.sh",
+        "installCommand": "curl -fsSL https://fx.sh/setup.sh | bash"
+      }
+    },
+    "hermes": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Hermes Agent CLI requires a Python virtualenv managed by its official installer.",
+        "sourceUrl": "https://hermes-agent.nousresearch.com",
+        "installCommand": "Install from hermes-agent.nousresearch.com, then run hermes model"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Hermes Agent CLI requires a Python virtualenv managed by its official installer.",
+        "sourceUrl": "https://hermes-agent.nousresearch.com",
+        "installCommand": "Install from hermes-agent.nousresearch.com, then run hermes model"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Hermes Agent CLI requires a Python virtualenv managed by its official installer.",
+        "sourceUrl": "https://hermes-agent.nousresearch.com",
+        "installCommand": "Install from hermes-agent.nousresearch.com, then run hermes model"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Hermes Agent CLI requires a Python virtualenv managed by its official installer.",
+        "sourceUrl": "https://hermes-agent.nousresearch.com",
+        "installCommand": "Install from hermes-agent.nousresearch.com, then run hermes model"
+      }
+    },
+    "antigravity": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Antigravity CLI (agy) is distributed via Google's official installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://antigravity.google",
+        "installCommand": "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Antigravity CLI (agy) is distributed via Google's official installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://antigravity.google",
+        "installCommand": "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Antigravity CLI (agy) is distributed via Google's official installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://antigravity.google",
+        "installCommand": "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Antigravity CLI (agy) is distributed via Google's official installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://antigravity.google",
+        "installCommand": "iwr https://get.antigravity.google/ps1 -useb | iex"
+      }
+    },
+    "devin": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Devin CLI is distributed via Cognition's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://cli.devin.ai",
+        "installCommand": "curl -fsSL https://cli.devin.ai/install.sh | bash"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Devin CLI is distributed via Cognition's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://cli.devin.ai",
+        "installCommand": "curl -fsSL https://cli.devin.ai/install.sh | bash"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Devin CLI is distributed via Cognition's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://cli.devin.ai",
+        "installCommand": "curl -fsSL https://cli.devin.ai/install.sh | bash"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Devin CLI is distributed via Cognition's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://cli.devin.ai",
+        "installCommand": "irm https://static.devin.ai/cli/setup.ps1 | iex"
+      }
+    },
+    "kimi": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Kimi Code CLI is distributed via Moonshot AI's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://code.kimi.com/",
+        "installCommand": "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Kimi Code CLI is distributed via Moonshot AI's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://code.kimi.com/",
+        "installCommand": "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Kimi Code CLI is distributed via Moonshot AI's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://code.kimi.com/",
+        "installCommand": "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Kimi Code CLI is distributed via Moonshot AI's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://code.kimi.com/",
+        "installCommand": "irm https://code.kimi.com/kimi-code/install.ps1 | iex"
+      }
+    },
+    "commandcode": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Command Code CLI does not publish a checksum-pinned standalone binary release feed.",
+        "sourceUrl": "https://commandcode.ai"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Command Code CLI does not publish a checksum-pinned standalone binary release feed.",
+        "sourceUrl": "https://commandcode.ai"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Command Code CLI does not publish a checksum-pinned standalone binary release feed.",
+        "sourceUrl": "https://commandcode.ai"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Command Code CLI does not publish a checksum-pinned standalone binary release feed.",
+        "sourceUrl": "https://commandcode.ai"
+      }
+    },
+    "minimax": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "MiniMax Code CLI (mcode) is distributed via npm or installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://github.com/MiniMax-AI/minimax-code",
+        "installCommand": "npm install -g @minimax-ai/code"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "MiniMax Code CLI (mcode) is distributed via npm or installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://github.com/MiniMax-AI/minimax-code",
+        "installCommand": "npm install -g @minimax-ai/code"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "MiniMax Code CLI (mcode) is distributed via npm or installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://github.com/MiniMax-AI/minimax-code",
+        "installCommand": "npm install -g @minimax-ai/code"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "MiniMax Code CLI (mcode) is distributed via npm or installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://github.com/MiniMax-AI/minimax-code",
+        "installCommand": "npm install -g @minimax-ai/code"
+      }
+    },
+    "alysis": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Alysis Code CLI is distributed as a Python package via pipx or uv rather than a standalone binary.",
+        "sourceUrl": "https://github.com/AlysisAi/AlysisCode",
+        "installCommand": "pipx install alysis-code"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Alysis Code CLI is distributed as a Python package via pipx or uv rather than a standalone binary.",
+        "sourceUrl": "https://github.com/AlysisAi/AlysisCode",
+        "installCommand": "pipx install alysis-code"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Alysis Code CLI is distributed as a Python package via pipx or uv rather than a standalone binary.",
+        "sourceUrl": "https://github.com/AlysisAi/AlysisCode",
+        "installCommand": "pipx install alysis-code"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Alysis Code CLI is distributed as a Python package via pipx or uv rather than a standalone binary.",
+        "sourceUrl": "https://github.com/AlysisAi/AlysisCode",
+        "installCommand": "pipx install alysis-code"
+      }
+    }
+  }
+}

@@ -126,7 +126,9 @@ export function ScrollEdges({
     if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(sync);
     observer.observe(el);
-    return () => observer.disconnect();
+    const updates=new MutationObserver(sync);
+    updates.observe(el,{childList:true,subtree:true,characterData:true});
+    return () => {observer.disconnect();updates.disconnect();};
   }, [sync]);
 
   return (

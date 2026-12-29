@@ -16,6 +16,7 @@ export const SOUNDS_VOLUME = 0.55;
 export const SOUNDS_CHANGE_EVENT = "vibegrid:sounds-change";
 
 export type SoundCue =
+  | "turnFailed"
   | "turnFinished"
   | "inputRequested"
   | "inboxUnseen"
@@ -26,6 +27,7 @@ export type SoundCue =
 
 const CUES: Record<SoundCue, SoundName> = {
   turnFinished: "success",
+  turnFailed: "error",
   inputRequested: "arrival",
   inboxUnseen: "bloom",
   linkedActivity: "chime",
@@ -58,9 +60,29 @@ export function saveSoundsEnabled(value: boolean) {
   );
 }
 
+const VOLUME_KEY = "vibegrid.cueVolume";
+
+export function loadCueVolume() {
+  try {
+    const raw = localStorage.getItem(VOLUME_KEY);
+    const level = Number(raw);
+    if (raw?.trim() && Number.isFinite(level)) return Math.max(0, Math.min(1, level));
+  } catch {}
+  return SOUNDS_VOLUME;
+}
+
+export function saveCueVolume(value: number) {
+  if (!Number.isFinite(value)) return;
+  const level = Math.max(0, Math.min(1, value));
+  try {
+    localStorage.setItem(VOLUME_KEY, String(level));
+  } catch {}
+  setVolume(level);
+}
+
 function applySoundEngine() {
   setEnabled(loadSoundsEnabled());
-  setVolume(SOUNDS_VOLUME);
+  setVolume(loadCueVolume());
 }
 
 export function initSounds() {
@@ -68,6 +90,7 @@ export function initSounds() {
 }
 
 type ProjectSoundCue =
+  | "turnFailed"
   | "turnFinished"
   | "inputRequested"
   | "inboxUnseen"

@@ -349,6 +349,10 @@ pub struct TeammateTask {
     pub state: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub queue_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_reason_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder_teammate_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]

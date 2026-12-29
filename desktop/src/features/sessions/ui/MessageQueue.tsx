@@ -23,6 +23,8 @@ export function MessageQueue({
   onRestore,
   onEditingChange,
   onSteer,
+  onSendNow,
+  sendNowLabel = "Send now (Steer)",
   onResume,
   variant = "queue",
   sendingId,
@@ -38,6 +40,8 @@ export function MessageQueue({
   onRestore?: (messageId: string) => void;
   onEditingChange?: (messageId?: string) => void;
   onSteer?: (messageId: string) => void;
+  onSendNow?: (messageId: string) => void;
+  sendNowLabel?: string;
   onResume?: () => void;
   variant?: "queue" | "messages";
   sendingId?: string;
@@ -256,6 +260,19 @@ export function MessageQueue({
                     >
                       <Trash2 className="size-3.5" />
                     </button>
+                    {onSendNow && !message.monoSessionCompletion ? (
+                      <button
+                        type="button"
+                        data-queue-send-now={message.id}
+                        aria-label={sendNowLabel}
+                        disabled={sending}
+                        onClick={() => onSendNow(message.id)}
+                        className="flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-content/10 px-2 text-content/75 transition-colors hover:bg-content/8 hover:text-content focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-40"
+                      >
+                        <CornerDownRight className="size-3.5" aria-hidden="true" />
+                        {sendNowLabel}
+                      </button>
+                    ) : null}
                     {onSteer && busy && !message.monoSessionCompletion ? (
                       <button
                         type="button"

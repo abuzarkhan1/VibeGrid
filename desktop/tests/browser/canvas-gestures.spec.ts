@@ -106,6 +106,9 @@ test("resizes a frame from its southeast handle without commits while dragging",
     await page.mouse.move(from.x + index * 10, from.y + index * 7);
   }
   expect(await commits(page)).toBe(beforeMoves);
+  const content = page.locator('[data-canvas-frame-view="frame-1"] [data-vc-frame]');
+  await expect(content).toHaveCSS("width", "300px");
+  await expect(content).toHaveCSS("height", "222px");
   await page.mouse.up();
   await expect
     .poll(() =>

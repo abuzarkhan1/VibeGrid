@@ -1174,7 +1174,10 @@ function SidebarComponent({
     if (canAnimateElement(inner)) {
       const startOpacity = fromOpacity ?? (sidebarClosing ? 1 : 0);
       contentAnimation = inner.animate(
-        [{ opacity: startOpacity }, { opacity: sidebarClosing ? 0 : 1 }],
+        [
+          { opacity: startOpacity, translate: `${-10 * (1 - startOpacity)}px 0` },
+          { opacity: sidebarClosing ? 0 : 1, translate: sidebarClosing ? "-10px 0" : "0 0" },
+        ],
         timing,
       );
       sidebarContentAnimation.current = contentAnimation;

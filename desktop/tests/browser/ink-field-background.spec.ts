@@ -13,9 +13,9 @@ test.afterEach(({ page }) => {
 // EXTERNAL(WebGL / Canvas): Canvas/WebGL stores pixels with premultiplied 8-bit alpha, causing
 // readback RGB values to differ slightly from the source palette due to quantization.
 const PALETTE = [
-  [111, 132, 163],
-  [232, 181, 131],
-  [228, 127, 166],
+  [88, 64, 40],
+  [140, 90, 40],
+  [220, 130, 40],
 ];
 const nearPalette = (color: string) => {
   const rgb = color.split(",").map(Number);
@@ -137,11 +137,17 @@ test("renders behind the empty landing only", async ({ page }) => {
   await expect(canvas).toHaveCount(0);
 });
 
-test("hover inks a trail and a click bursts, both in the spinner palette", async ({
+test("hover inks a trail and a click bursts, both in the active theme palette", async ({
   page,
 }) => {
   const canvas = await openLanding(page);
   await waitForSleep(canvas);
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--color-background-base", "rgb(20,30,40)");
+    root.style.setProperty("--color-accent", "rgb(220,130,40)");
+    window.dispatchEvent(new Event("vibegrid:schemechange"));
+  });
   await stir(page);
   await expect
     .poll(async () => (await inkPixels(canvas)).count, { intervals: [50, 100] })
@@ -219,6 +225,7 @@ test("pauses hidden canvas work and resumes when the landing returns", async ({
 test("bounds Retina allocation and inks a resized field", async ({ page }) => {
   const canvas = await openLanding(page);
   await waitForSleep(canvas);
+  await page.setViewportSize({width:1920,height:1080});
   await page.evaluate(() => {
     Object.defineProperty(window, "devicePixelRatio", {
       configurable: true,
@@ -229,10 +236,10 @@ test("bounds Retina allocation and inks a resized field", async ({ page }) => {
   });
   await expect
     .poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width))
-    .toBeGreaterThan(1900);
+    .toBe(Math.round(Math.sqrt(1_200_000 * 1920 / 1080)));
   const box = await paneBox(page);
   await page.mouse.move(box.x + 300, box.y + 300);
-  await page.mouse.move(box.x + 900, box.y + 700, { steps: 10 });
+  await page.mouse.move(box.x + 400, box.y + 900, { steps: 12 });
   await expect
     .poll(() => bottomInk(canvas), { timeout: 4_000, intervals: [16, 50, 100] })
     .toBe(true);
@@ -252,7 +259,7 @@ test("bounds Retina allocation and inks a resized field", async ({ page }) => {
     };
   });
   expect(result.width).toBe(1920);
-  expect(result.pixels).toBeLessThan(4_010_000);
+  expect(result.pixels).toBeLessThan(1_202_000);
   expect(result.bottom).toBe(true);
 });
 
@@ -360,7 +367,7 @@ test("Dark ASCII renders the drifting shader field and follows theme changes", a
       (await import(path)).applyThemePreference(theme);
     }, theme);
     await expect(page.locator('[data-ink-field="ascii"]')).toHaveCount(
-      theme === "dark" ? 1 : 0,
+      theme === "glass" ? 0 : 1,
     );
   }
 });
@@ -388,12 +395,11 @@ test("Dark ASCII ripples on click instead of hovering and holds still under redu
   await page.waitForTimeout(300);
   expect((await ripple())?.[2]).toBe(-1);
   await page.mouse.click(point.x, point.y);
-  await expect
-    .poll(async () => (await ripple())?.[2] ?? -1, { timeout: 2_000 })
-    .toBeGreaterThanOrEqual(0);
-  const active = await ripple();
-  expect(active?.[0]).toBeCloseTo(point.x - box.x, 0);
-  expect(active?.[1]).toBeCloseTo(point.y - box.y, 0);
+  await expect.poll(async () => {
+    const active = await ripple();
+    if (!active || active[2] < 0) return null;
+    return [Math.round(active[0]), Math.round(active[1])];
+  }, {timeout: 2000}).toEqual([Math.round(point.x - box.x), Math.round(point.y - box.y)]);
   const ink = await page.evaluate(async () => {
     const path = "/src/features/sessions/model/asciiShader.ts";
     const { AsciiShaderRenderer } = await import(path);

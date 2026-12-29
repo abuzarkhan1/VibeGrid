@@ -10,8 +10,17 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::session_store::SessionStore;
+use crate::teammates_trace::redact_secret_tokens;
 
 const MAX_ACTIVE_CONNECTIONS: usize = 16;
+
+fn api_error_json(message: &str) -> String {
+    serde_json::json!({
+        "ok": false,
+        "error": redact_secret_tokens(message),
+    })
+    .to_string()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -196,6 +205,10 @@ fn load_or_create_token(path: &PathBuf) -> String {
     token
 }
 
+fn queue_watch_check(conn: &rusqlite::Connection, id: &str) -> rusqlite::Result<usize> {
+    conn.execute("UPDATE teammate_watches SET next_run_at=1 WHERE watch_id=?1 AND enabled=1 AND next_run_at IS NOT NULL", [id])
+}
+
 fn dispatch_api_route(
     app: Option<&AppHandle>,
     allow_remote_approvals: bool,
@@ -210,7 +223,7 @@ fn dispatch_api_route(
                 "ok": true,
                 "service": "vibegrid-crew-local-api",
                 "remoteApprovalsEnabled": allow_remote_approvals,
-                "endpoints": ["/v1/health", "/v1/teammates", "/v1/tasks", "/v1/message", "/v1/approval"]
+                "endpoints": ["/v1/health", "/v1/teammates", "/v1/tasks", "/v1/watch/:id", "/v1/message", "/v1/approval"]
             })
             .to_string(),
         ),
@@ -257,7 +270,7 @@ fn dispatch_api_route(
                                     Ok(serde_json::json!({
                                         "taskId": r.get::<_, String>(0)?,
                                         "teammateId": r.get::<_, String>(1)?,
-                                        "title": r.get::<_, String>(2)?,
+                                        "title": redact_secret_tokens(&r.get::<_, String>(2)?),
                                         "state": r.get::<_, String>(3)?,
                                     }))
                                 })
@@ -273,6 +286,21 @@ fn dispatch_api_route(
                 "200 OK",
                 serde_json::json!({ "ok": true, "tasks": items }).to_string(),
             )
+        }
+        ("POST", route) if route.starts_with("/v1/watch/") => {
+            let id = &route["/v1/watch/".len()..];
+            if id.is_empty() || id.len()>128 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'-' || b==b'_') {
+                return ("400 Bad Request", r#"{"ok":false}"#.into());
+            }
+            let changed = app.and_then(|a|a.try_state::<SessionStore>()).and_then(|store|{
+                let conn=store.lock_conn().ok()?;
+                queue_watch_check(&conn,id).ok()
+            });
+            match changed {
+                Some(1)=>("202 Accepted", r#"{"ok":true}"#.into()),
+                Some(_)=>("404 Not Found", r#"{"ok":false,"error":"watch unavailable"}"#.into()),
+                None=>("503 Service Unavailable", r#"{"ok":false}"#.into()),
+            }
         }
         ("POST", "/v1/message") => {
             let parsed = serde_json::from_slice::<serde_json::Value>(body_bytes).ok();
@@ -494,17 +522,13 @@ fn handle_http_connection(
                 )
             }
         }
-        ApiAuthDecision::ForbiddenOriginOrHost(_) => (
-            "403 Forbidden",
-            r#"{"ok":false,"error":"forbidden origin or host"}"#.to_string(),
-        ),
-        ApiAuthDecision::Unauthorized => (
-            "401 Unauthorized",
-            r#"{"ok":false,"error":"invalid bearer token"}"#.to_string(),
-        ),
+        ApiAuthDecision::ForbiddenOriginOrHost(reason) => ("403 Forbidden", api_error_json(reason)),
+        ApiAuthDecision::Unauthorized => {
+            ("401 Unauthorized", api_error_json("invalid bearer token"))
+        }
         ApiAuthDecision::RateLimited => (
             "429 Too Many Requests",
-            r#"{"ok":false,"error":"hourly rate limit exceeded"}"#.to_string(),
+            api_error_json("hourly rate limit exceeded"),
         ),
     };
     let response = format!(
@@ -609,10 +633,10 @@ impl CrewLocalApiState {
         } else {
             TcpListener::bind("127.0.0.1:0")
         }
-        .map_err(|e| format!("Failed to bind loopback API listener: {e}"))?;
+        .map_err(|e| redact_secret_tokens(&format!("Failed to bind loopback API listener: {e}")))?;
         let local = listener
             .local_addr()
-            .map_err(|e| format!("Failed to read bound port: {e}"))?;
+            .map_err(|e| redact_secret_tokens(&format!("Failed to read bound port: {e}")))?;
         let addr = local.to_string();
         let port = local.port();
         let _ = listener.set_nonblocking(true);
@@ -784,6 +808,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn webhook_only_schedules_existing_enabled_checks() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE teammate_watches(watch_id TEXT PRIMARY KEY,enabled INTEGER,next_run_at INTEGER);
+            INSERT INTO teammate_watches VALUES ('active',1,99),('paused',0,99),('finished',1,NULL);").unwrap();
+        assert_eq!(queue_watch_check(&conn, "active").unwrap(), 1);
+        for id in ["paused", "finished", "unknown"] {
+            assert_eq!(queue_watch_check(&conn, id).unwrap(), 0);
+        }
+        assert_eq!(
+            dispatch_api_route(None, false, "POST", "/v1/watch/../invalid", b"").0,
+            "400 Bad Request"
+        );
+    }
+
+    #[test]
     fn rejects_origin_header_non_loopback_host_and_enforces_hourly_rate_limit() {
         let mut guard = CrewLocalApiGuard::new("secret-tok".into(), 30);
 
@@ -904,5 +943,13 @@ mod tests {
         assert_eq!(load_prefs_db(&conn), Some((true, 45, true, port)));
 
         state.stop_server();
+    }
+
+    #[test]
+    fn sanitizes_local_api_errors_against_runtime_secrets() {
+        crate::crew_vault::register_runtime_secret("local-api-vault-leak-888");
+        let payload = api_error_json("upstream failed using local-api-vault-leak-888");
+        assert!(!payload.contains("local-api-vault-leak-888"));
+        assert!(payload.contains("[REDACTED]"));
     }
 }

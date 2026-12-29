@@ -31,6 +31,7 @@ export function setTeammateNotificationLevel(
   teammateId: string,
   level: TeammateNotificationLevel,
 ): void {
+  setNotificationChoices(teammateId,null);
   const all = loadTeammateNotificationLevels();
   if (level === "all") delete all[teammateId];
   else all[teammateId] = level;
@@ -102,4 +103,21 @@ export function playCrewSound(choice: CrewSoundChoice = loadCrewSoundChoice()): 
     window.setTimeout(() => void ctx.close().catch(() => {}), Math.ceil((dur + 0.1) * 1000));
   } catch {
   }
+}
+
+export const notificationEvents=["reply","approval","question","error"] as const;
+export function notificationChoices(id:string){
+ const level=getTeammateNotificationLevel(id);
+ const defaults=notificationEvents.filter(event=>shouldNotifyTeammateEvent(level,event));
+ if(level==="muted")return [];
+ try{
+   const raw=JSON.parse(localStorage.getItem("crew:events:"+id)??"null");
+   return Array.isArray(raw)?notificationEvents.filter(event=>raw.includes(event)):defaults;
+ }catch{return defaults;}
+}
+export function setNotificationChoices(id:string,events:readonly string[]|null){
+ try{
+   if(events)localStorage.setItem("crew:events:"+id,JSON.stringify(events));
+   else localStorage.removeItem("crew:events:"+id);
+ }catch{}
 }
