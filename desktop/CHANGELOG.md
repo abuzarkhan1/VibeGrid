@@ -1,5 +1,55 @@
 # VibeGrid Desktop changelog
 
+## [0.19.0] - 2026-12-29
+
+### Crew
+
+- **Crew desktop app**: VibeGrid now includes a full multi-agent workspace. Hire AI teammates with roles, mascots, instructions and capabilities, then work with them from Mission Control (HQ), team threads, named channels, the War Room and shared project memory. Crew has its own view beside Chat, and the Crew interface is localized in English, Spanish, French, German, Japanese, Chinese, Urdu and Hindi with live language switching.
+- **Mission Control (HQ)** brings a daily briefing, Needs you / Working now / Ready to ship columns, today's spend, workload and a handoff graph, with deep links back to the source message or task.
+- **War Room (`#crew`)** is a shared multi-agent channel where teammates and the lead coordinate. You can ask for a lead summary, pin or explain messages, copy or speak replies, and review handoffs, timeline and workload.
+- **Visual Playbooks** turn saved workflows into a node-based DAG canvas with pan, zoom, minimap, branches, approval gates, parallel joins, live node state, a zero-cost check script step and a run summary.
+- **Execution trace waterfall**: turns record spans with tokens, cost, duration and failures in a searchable, interactive waterfall with live replay; estimates are flagged when a provider omits usage data.
+- **Backup models and failover**: teammates can keep up to four distinct backup models. A transient provider error advances to the next backup automatically and stops on cancellation or tool use, with per-watch model overrides.
+- **Spend guardrails**: a per-teammate token and cost ledger, spend analytics in the info panel and Mission Control, daily budget caps, and a capability matrix with path-scope enforcement.
+- **Tasks and worktrees**: tasks run in isolated Git worktrees with fail-closed safety, automatic and manual cleanup, inline diff summaries, a diff inspector, one-click retry, pause/resume/stop/reassign controls, a resource wait queue, per-file checkpoint restore and visual proof screenshots for UI/QA tasks.
+- **Steer vs Queue**: choose a busy mode per teammate to steer a running turn or queue the next message, with a quick acknowledgment for long foreground prompts.
+- **Super-composer**: `@Teammate`, `@File` and `/Skill` mentions, dictation, prompt enhancement, context compaction, quoted-reply previews, a guardrail lock pill and a pending-model popover that explains which model the next turn will use.
+- **Chat tools**: in-chat `⌘F` search, a hover-revealed prompt scroll rail, a floating run dock for off-screen work, an instant text-selection AI toolbar, pinned messages, unified block cards with collapsed one-line audit records, hold-to-confirm actions, tactile motion and per-teammate sound and notification preferences.
+- **Threads, channels and sidebar**: sliding multi-thread tabs per teammate with working/unread indicators, archive, restore and per-thread model overrides; multiple named channels with a wait queue; collapsible sidebar folders, filter chips, sort order, a Needs You group, drag-to-reorder and pinning.
+- **Memory and follow-ups**: structured memory editing, one-click Remember This, a shared Crew Brain (`CREW_MEMORY.md`), project notes, event-driven supervisor wakeups, and a proactivity engine with due follow-ups and daily digests.
+- **Watches**: richer triggers (`pr-comments`, `ci-failure`, `file-pattern`, `daily-digest`), zero-cost check scripts, quiet no-update runs, per-watch models, local webhooks and a dry-run Test Watch Now.
+- **Approvals and security**: approval cards and rules with Always allow runtime, fail-closed per-agent MCP ACLs across all 15 coding harnesses, Vault CLI secret scrubbing, isolated browser profiles, a hardened local scripts API and messaging bridges.
+- **Browser and voice**: per-teammate isolated browser profiles with a Teach Mode recorder, step review, login takeover, secret card and picture-in-picture preview; hold-to-talk with a recording morph, per-teammate TTS read-aloud, selection speech and a `/meet` companion that transcribes meetings after consent.
+- **Onboarding and packs**: conversational Crew onboarding, starter crew selection, expanded role presets and shareable `.vibegrid-crew.json` crew packs.
+- **Crew workspace apps**: built-in shared tables with sorting and JSON export, a Crew library and storage, and agent dashboards with artifact views, refresh controls and scheduled dashboard refresh.
+- **Provider lifecycle**: opt-in managed CLI auto-install and updates for supported harnesses from the bundled manifest, plus local model server detection and custom OpenAI-compatible endpoints.
+
+### Dynamic Island, Liquid Agent Dock and Screen Ask
+
+- **Dynamic Island**: on macOS a floating notch pill attaches to the top of a display (including displays without a camera cutout), expands into approvals and a compact conversation, and can sit idle with a click-through indicator. Chat and Crew share Auto, Notch and Pill preferences.
+- **Liquid Agent Dock**: a screen-edge dock with spring physics shows active teammates as mascots, keeps the last four task completions on a shelf, opens or dismisses tasks, and auto-hides 900 ms after pointer exit.
+- **Screen Ask**: the global shortcut (default `Alt+Shift+Space`, configurable) opens a screen capture overlay with crop, pen markup, black-box redaction and dictation, then sends the annotated capture to a chosen teammate with a prompt.
+- **Keep Awake and Quit Guard**: menu bar quick actions pause or resume watches and show tray counts; Keep Awake holds the machine awake while teammates work, and Quit Guard confirms before quitting with active work while quit/restart commits stay atomic so installers never race the app.
+- **Windows and layout**: pop-out teammate and channel windows, an in-app split view, a narrow-window single-pane layout below 760 px, and startup continuity that restores the last Crew route, sidebar width, inspector, side thread and split target.
+
+### Appearance and Liquid Glass
+
+- **Adaptive Liquid Glass**: the Glass theme samples its wallpaper palette to choose a light or dark glass tone and an Auto accent color. Text and surfaces adapt to the image, and wallpaper intensity is controlled separately from Dark mode.
+- **Six new built-in wallpapers** — Glacier, Obsidian, Ethereal, Kyoto, Dusk and Midnight — join the five earlier wallpapers, with six Home gradients (Blue hour, Aurora, Afterglow, Iris, Lagoon and Graphite).
+- Glass, Dark and Light each remember their own chat background; theme switches use a circular view-transition sweep that respects reduced motion, and custom JSON theme palettes hot-reload with a sweep ripple.
+- Crew chat appearance adds tinted or flat bubbles with contrast-checked ink, subtle-grid and ambient-mesh backdrops, custom backdrop images and hot-reloaded JSON theme palettes.
+
+### Design Canvas
+
+- **Redesign a local app**: send `@canvas http://localhost:3000/dashboard` (loopback origins only) or choose **Project → Open local app** to preview a running app, capture visible layout and text into editable layers, compare pixels against the design, and ask the agent to propose visual fixes.
+- **Source files and two-way sync**: choose a JSX, TSX, HTML, Vue or Svelte source file, preview the markup as layers, review a region and its replacement before applying, and optionally sync one approved static region both ways (checked every 1.2 seconds while the Canvas page is open; undo can write the previous version back to the file; both-side edits stop sync for manual review). Selecting a complete inline `style` attribute enables **Review styles only** so handlers and children stay intact.
+- **Auto-match styles** rasterizes static markup against the target frame, matches elements by structure and tries up to four style passes, offering only a lower pixel difference for review. **Check in running app** verifies a patch against a hot-reloading dev server and restores the original file unless two consecutive improved scores are reached.
+- **Linked instances**: **Library → Insert linked** places a component from another screen on the same page, propagates edits through nested sources when auto-sync is enabled, keeps local text or attribute overrides, and can be detached before structural edits.
+- **Prototype timeline**: animate destination-screen layers with keyframe tracks for translation, rotation, scale, opacity, delay and easing; playback and the exported interactive app respect reduced motion.
+- **Responsive and flow review**: **Review → Check breakpoints** audits frames at multiple widths, prototype links can match layers by name or ID with Smart motion and set or test values such as `cart=full`, and the design-system library can snapshot and merge tokens for later requests.
+- **Live drawing and inline AI**: Canvas turns stream partial tool arguments or marked assistant text into a temporary preview with element and edit counts (only a Canvas tool call commits), and a floating composer edits the selected layer in place.
+- **History recovery and limits**: **History → Recover as copy** restores the last locally cached AI draft as a separate frame; pause holds incoming writes and cancel stops the active turn. Pages now hold up to 320 frames (up from 48), and the Canvas benchmark covers 300 screens in simple and dense configurations.
+
 ## [0.18.0] - 2026-12-23
 
 ### Design Canvas
