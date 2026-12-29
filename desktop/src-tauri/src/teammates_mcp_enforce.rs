@@ -1351,7 +1351,12 @@ mod tests {
         assert_eq!(plan.mode, Some(EnforcementMode::IsolatedConfig));
         assert_eq!(plan.prepend_args.len(), 2);
         assert_eq!(plan.prepend_args[0], "--config");
-        assert!(plan.prepend_args[1].starts_with("/tmp/vg-mcp/devin/"));
+        assert!(
+            PathBuf::from(&plan.prepend_args[1])
+                .starts_with(PathBuf::from("/tmp/vg-mcp").join("devin")),
+            "unexpected config path: {}",
+            plan.prepend_args[1]
+        );
         assert!(matches!(
             plan.isolated_config,
             Some(IsolatedConfigPlan::DevinConfigFile {
@@ -1453,7 +1458,10 @@ mod tests {
             let keys: Vec<&str> = plan.extra_env.iter().map(|(k, _)| k.as_str()).collect();
             assert_eq!(keys, *expected_envs, "{provider}");
             for (_, val) in &plan.extra_env {
-                assert!(val.starts_with(&format!("/tmp/vg-iso/{provider}/")));
+                assert!(
+                    PathBuf::from(val).starts_with(PathBuf::from("/tmp/vg-iso").join(provider)),
+                    "{provider}: unexpected env dir {val}"
+                );
             }
             match plan.isolated_config {
                 Some(IsolatedConfigPlan::EnvConfigDir {

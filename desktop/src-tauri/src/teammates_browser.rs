@@ -72,6 +72,7 @@ fn validate_strict_profile_id(profile_id: &str) -> Result<String, String> {
     Ok(trimmed)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn data_store_uuid_for_profile(slug: &str) -> [u8; 16] {
     let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
     let mut h2: u64 = 0x1000_0000_01b3_c5f1;

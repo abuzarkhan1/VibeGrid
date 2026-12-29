@@ -31,12 +31,14 @@ impl Default for CrewReliabilityState {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct CrewTrayCounts {
     pub working: usize,
     pub waiting: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct CrewTrayMenuState {
     pub status_label: String,
     pub watches_action_label: &'static str,
@@ -45,6 +47,7 @@ pub struct CrewTrayMenuState {
     pub keep_awake_holding: bool,
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn format_crew_status_label(counts: CrewTrayCounts) -> String {
     match (counts.working, counts.waiting) {
         (0, 0) => "Crew idle".to_string(),
@@ -58,6 +61,7 @@ pub fn should_hold_keep_awake(cfg: &CrewReliabilityState, on_battery: bool) -> b
     cfg.keep_awake && (cfg.keep_awake_on_battery || !on_battery)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn build_crew_tray_menu_state(
     counts: CrewTrayCounts,
     cfg: &CrewReliabilityState,
@@ -76,6 +80,7 @@ pub fn build_crew_tray_menu_state(
     }
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn query_crew_tray_counts(conn: &Connection) -> CrewTrayCounts {
     let working_tasks: i64 = conn
         .query_row(
@@ -219,6 +224,7 @@ pub(crate) fn watches_paused_db(conn: &Connection) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_pmset_on_battery(output: &str) -> bool {
     output.to_ascii_lowercase().contains("battery power")
 }

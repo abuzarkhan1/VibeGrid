@@ -28,4 +28,8 @@ fn route(app: &AppHandle, shortcut: Shortcut) {
         }
         crate::quick_composer::toggle(app);
     }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, shortcut);
+    }
 }

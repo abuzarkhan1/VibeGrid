@@ -279,12 +279,12 @@ fn run_cli_with_timeout(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    if let Some(h) = stdout_handle {
-                        let _ = h.join();
-                    }
-                    if let Some(h) = stderr_handle {
-                        let _ = h.join();
-                    }
+                    // EXTERNAL(OS process): a CLI wrapper that spawned a grandchild
+                    // keeps the pipe open after the direct child is killed, so joining
+                    // the readers here would block the timeout path until the
+                    // grandchild exits. They are detached and finish on their own.
+                    drop(stdout_handle);
+                    drop(stderr_handle);
                     return Err(VaultError::Timeout(tool));
                 }
                 thread::sleep(Duration::from_millis(15));

@@ -1693,6 +1693,9 @@ mod tests {
         git(&dir, &["config", "user.name", "Test"]);
         git(&dir, &["config", "user.email", "test@example.com"]);
         git(&dir, &["config", "commit.gpgsign", "false"]);
+        // EXTERNAL(Git for Windows): the system config enables core.autocrlf, which
+        // rewrites LF fixtures to CRLF on checkout and breaks byte-exact assertions.
+        git(&dir, &["config", "core.autocrlf", "false"]);
         fs::write(dir.join("file.txt"), "base line\nkeep\n").unwrap();
         git(&dir, &["add", "file.txt"]);
         git(&dir, &["commit", "-m", "init"]);

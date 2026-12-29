@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   readTextFile,
   writeTextFile,
@@ -69,6 +69,16 @@ export function CanvasProject({
     enableSync(false);
   }, [layerId, frame?.id, frame?.revision]);
   const source = useRef<HTMLTextAreaElement>(null);
+  // EXTERNAL(WebKit): a default selection scheduled in requestAnimationFrame can
+  // fire after the user has already selected another range and overwrite it, so
+  // the pending range is applied in a layout effect as the linked source commits.
+  const pendingSelection = useRef<[number, number] | undefined>(undefined);
+  useLayoutEffect(() => {
+    const range = pendingSelection.current;
+    if (!range) return;
+    pendingSelection.current = undefined;
+    source.current?.setSelectionRange(...range);
+  }, [file]);
   const [url, input] = useState("http://localhost:3000");
   const liveUrl = useRef("");
   const [live, open] = useState("");
@@ -162,13 +172,11 @@ export function CanvasProject({
                 frame?.height,
               );
               if (!alive) return;
+              pendingSelection.current = range;
               link({ ...file, source: text });
               mark(false);
               image("");
               stage(next);
-              requestAnimationFrame(() =>
-                source.current?.setSelectionRange(...range),
-              );
               tell("Updated source preview · review before replacing");
             }
           }
@@ -192,14 +200,12 @@ export function CanvasProject({
     enableSync(false);
     follow(false);
     const kind = framework(path, text);
+    pendingSelection.current = rangeFor(text, kind);
     link({ path, source: text, kind });
     mark(false);
     stage(undefined);
     review(undefined);
     image("");
-    requestAnimationFrame(() =>
-      source.current?.setSelectionRange(...rangeFor(text, kind)),
-    );
   };
   const key = file?.path.split(/[\\/]/).pop() || "Component";
   const add = async () => {
@@ -667,14 +673,12 @@ export function CanvasProject({
                     after: patch.next,
                   });
                   review(undefined);
+                  pendingSelection.current = [
+                    patch.start,
+                    patch.start + patch.replacement.length,
+                  ];
                   link({ ...file, source: patch.next });
                   tell("Source updated");
-                  requestAnimationFrame(() =>
-                    source.current?.setSelectionRange(
-                      patch.start,
-                      patch.start + patch.replacement.length,
-                    ),
-                  );
                 })
               }
             >

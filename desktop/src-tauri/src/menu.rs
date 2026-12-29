@@ -644,6 +644,7 @@ pub fn teammates_popup_context_menu(
     Ok(true)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn sanitize_crew_menu_label(value: &str, fallback: &str, max_chars: usize) -> String {
     let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
@@ -652,6 +653,7 @@ fn sanitize_crew_menu_label(value: &str, fallback: &str, max_chars: usize) -> St
     collapsed.chars().take(max_chars).collect()
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn crew_menu_labels(open_name: Option<&str>) -> (String, String) {
     let open = match open_name {
         Some(name) => sanitize_crew_menu_label(name, "Crew", 48),
