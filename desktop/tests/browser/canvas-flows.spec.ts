@@ -68,6 +68,20 @@ test("progressively reveals a written frame and skips motion on request", async 
         frameRevision: 1,
       });
     });
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    const held: Animation[] = [];
+    Element.prototype.animate = function (...args) {
+      const animation = animate.apply(this, args);
+      animation.pause();
+      held.push(animation);
+      return animation;
+    };
+    (window as any).__releaseReveal = () => {
+      Element.prototype.animate = animate;
+      for (const animation of held) animation.play();
+    };
+  });
   await write();
   const tip = page.locator("[data-canvas-agent-cursor]");
   await expect(tip).toHaveCount(1);
@@ -77,6 +91,7 @@ test("progressively reveals a written frame and skips motion on request", async 
   await expect(
     page.locator('[data-canvas-frame-view="frame-1"]'),
   ).not.toHaveCSS("clip-path", "none");
+  await page.evaluate(() => (window as any).__releaseReveal());
   await expect(tip).toHaveCount(0);
   await expect(status).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "reduce" });
