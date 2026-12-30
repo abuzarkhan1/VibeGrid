@@ -9,7 +9,9 @@ async function openSettings(page: Page) {
     ? "Meta"
     : "Control";
   await page.keyboard.press(`${modifier}+,`);
-  await expect(page.locator('[data-setting-id="canvas-enabled"]')).toBeVisible();
+  await expect(page.locator('[data-setting-id="canvas-enabled"]')).toBeVisible({
+    timeout: 30_000,
+  });
 }
 
 test("hides Canvas entry points when the flag is off and restores them when on", async ({

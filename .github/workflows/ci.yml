@@ -115,6 +115,8 @@ jobs:
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
+          # Four browsers overload the macOS and Windows runners and cause timeouts.
+          WORKERS: ${{ startsWith(matrix.os, 'ubuntu') && '4' || '2' }}
         run: |
           set -euo pipefail
           specs=()
@@ -124,7 +126,7 @@ jobs:
             esac
             specs+=("$spec")
           done
-          npx playwright test "${specs[@]}" --workers=4 --fully-parallel --shard="$SHARD"
+          npx playwright test "${specs[@]}" --workers="$WORKERS" --fully-parallel --shard="$SHARD"
       - name: Run Canvas accessibility tests
         if: startsWith(matrix.shard, '1')
         run: npx playwright test tests/browser/accessibility.spec.ts -g "Design Canvas" --workers=4

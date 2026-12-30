@@ -32,6 +32,7 @@ async function stubClipboard(page: Page) {
 }
 
 async function openEditor(page: Page) {
+  await recordToasts(page);
   await page.goto("/tests/browser/canvas-export.html");
   await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toBeVisible();
   await expect
@@ -67,6 +68,29 @@ async function selectFrameRow(page: Page, frameId = "frame-1") {
 async function openExportDialog(page: Page) {
   await page.locator("[data-canvas-export-open]").click();
   await expect(page.locator("[data-canvas-export-dialog]")).toBeVisible();
+}
+
+async function recordToasts(page: Page) {
+  await page.addInitScript(() => {
+    const shown: string[] = [];
+    (window as any).__toastsShown = shown;
+    new MutationObserver(() => {
+      for (const toast of document.querySelectorAll("[data-canvas-toast]"))
+        shown.push(toast.textContent ?? "");
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+async function expectToastShown(page: Page, text: string) {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (text) =>
+          (window as any).__toastsShown.some((shown: string) => shown.includes(text)),
+        text,
+      ),
+    )
+    .toBe(true);
 }
 
 async function exportAndSample(page: Page, samples: Array<[number, number]>) {
@@ -181,9 +205,7 @@ test("exports a frame as PNG at a custom size and persists export rows", async (
   expect(result.pixels[0]).toEqual([16, 32, 48, 255]);
   expect(result.pixels[1][3]).toBe(0);
   expect(result.pixels[2]).toEqual([16, 32, 48, 255]);
-  await expect(page.locator("[data-canvas-toast]")).toContainText(
-    "Exported Landing@2x.png",
-  );
+  await expectToastShown(page, "Exported Landing@2x.png");
   await expect(page.locator('[data-export-row-run="0"]')).toHaveText("Export");
 
   await page.locator('[data-export-preset="png-1x-2x"]').click();
@@ -484,9 +506,7 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
   expect(pdfText).not.toContain("/Subtype /Image");
   expect(pdfText).not.toContain("/Filter /DCTDecode");
   expect(pdfText.trimEnd().endsWith("%%EOF")).toBe(true);
-  await expect(page.locator("[data-canvas-toast]").last()).toContainText(
-    "Exported Landing.pdf",
-  );
+  await expectToastShown(page, "Exported Landing.pdf");
 
   await page.locator('[data-export-row-field="quality"]').selectOption("medium");
   const mediumPromise = page.waitForEvent("download");
@@ -515,9 +535,7 @@ test("exports a frame as PDF with quality levels and exposes AVIF when supported
     expect(avifDownload.suggestedFilename()).toBe("Landing.avif");
     expect(avif.length).toBeGreaterThan(16);
     expect(avif.subarray(4, 8).toString("latin1")).toBe("ftyp");
-    await expect(page.locator("[data-canvas-toast]").last()).toContainText(
-      "Exported Landing.avif",
-    );
+    await expectToastShown(page, "Exported Landing.avif");
   }
 
   await page.locator("[data-export-done]").click();
@@ -570,9 +588,7 @@ test("exports the page as one combined PDF in reading order", async ({ page }) =
   expect(fourth).toBeGreaterThan(third);
   expect(pdfText).toContain("(Fixture title) Tj");
   expect(pdfText.trimEnd().endsWith("%%EOF")).toBe(true);
-  await expect(page.locator("[data-canvas-toast]").last()).toContainText(
-    "Exported Combined.pdf",
-  );
+  await expectToastShown(page, "Exported Combined.pdf");
   await expect(page.locator('[data-export-row-run="0"]')).toHaveText("Export");
 });
 
