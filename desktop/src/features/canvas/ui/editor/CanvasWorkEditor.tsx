@@ -6,7 +6,7 @@ import { CanvasLiveDraft } from "./CanvasLiveDraft";
 import { CanvasStudio } from "./CanvasStudio";
 import { CanvasPrototype } from "./CanvasPrototype";
 import { CanvasMap, CanvasWires } from "./CanvasMap";
-import { linkedEdits, linksFor, type Wire } from "../../model/canvasStudio";
+import { linkedEdits, linksFor, type StudioData, type Wire } from "../../model/canvasStudio";
 import {
   useStudio,
   pageLinks,
@@ -116,6 +116,8 @@ import {
   nextRedoLabel,
   nextUndoLabel,
   pushCanvasHistory,
+  mergeCanvasHistories,
+  type CanvasHistoryEntry,
   redoCanvasHistory,
   undoCanvasHistory,
   type CanvasHistory,
@@ -123,7 +125,10 @@ import {
 } from "../../model/canvasHistory";
 import { newCanvasId } from "../../model/canvasIds";
 import { reorderLayerEdits, type LayerDropZone } from "../../model/canvasLayerDrop";
-import { applyPageOperationOptimistic } from "../../model/canvasPages";
+import {
+  applyPageOperationOptimistic,
+  invertPageOperations,
+} from "../../model/canvasPages";
 import {
   extractLayerSubtrees,
   flattenRichText,
@@ -476,6 +481,32 @@ function CanvasShortcutsDialog({
   );
 }
 
+const PAGE_OPERATION_LABELS: Record<CanvasPageOperation["op"], string> = {
+  add: "Add page",
+  rename: "Rename page",
+  delete: "Delete page",
+  reorder: "Reorder pages",
+  set_icon: "Change page icon",
+  set_color: "Change page color",
+  add_divider: "Add divider",
+  delete_divider: "Delete divider",
+  move: "Move page",
+};
+
+function pickStudio(
+  source: Partial<StudioData>,
+  keys: readonly (keyof StudioData)[],
+): Partial<StudioData> {
+  return Object.fromEntries(keys.map((key) => [key, source[key]]));
+}
+
+function studioBefore(data: StudioData, changes: Partial<StudioData>) {
+  return pickStudio(
+    { ...data, instances: data.instances ?? [], autoSync: data.autoSync ?? false },
+    Object.keys(changes) as (keyof StudioData)[],
+  );
+}
+
 export function CanvasWorkEditor({
   work,
   page,
@@ -495,6 +526,8 @@ export function CanvasWorkEditor({
   const [playing, setPlaying] = useState<string>();
   const [paused, setPaused] = useState(false);
   const { data, patch } = useStudio(studioKey);
+  const studioRef = useRef({ data, patch });
+  studioRef.current = { data, patch };
   const visibleFrames = useMemo(
     () => page.frames.filter((f) => !f.hidden),
     [page.frames],
@@ -522,7 +555,7 @@ export function CanvasWorkEditor({
     [allScreens, wires, data.links, otherWires, useAllPages],
   );
   const connect = (wire: Wire) =>
-    patch({
+    patchStudio({
       flow: true,
       links: [
         ...data.links.filter(
@@ -637,6 +670,61 @@ export function CanvasWorkEditor({
   const historyRef = useRef<CanvasHistory>(createCanvasHistory());
   const [historyVersion, setHistoryVersion] = useState(0);
   const bumpHistory = useCallback(() => setHistoryVersion((value) => value + 1), []);
+  const pageHistoryRef = useRef<CanvasHistory>(createCanvasHistory());
+  const recordHistory = useCallback(
+    (entry: CanvasHistoryEntry, scope: "page" | "work" = "page") => {
+      const [target, other] =
+        scope === "work"
+          ? [pageHistoryRef, historyRef]
+          : [historyRef, pageHistoryRef];
+      target.current = pushCanvasHistory(target.current, entry);
+      if (other.current.future.length)
+        other.current = { ...other.current, future: [] };
+      bumpHistory();
+    },
+    [bumpHistory],
+  );
+  const patchStudio = (changes: Partial<StudioData>) => {
+    const { data, patch } = studioRef.current;
+    const linked = pickStudio(
+      changes,
+      (["links", "bindings", "instances", "masters"] as const).filter(
+        (key) => key in changes,
+      ),
+    );
+    const before = studioBefore(data, linked);
+    patch(changes);
+    if (JSON.stringify(before) === JSON.stringify(linked)) return;
+    const pageId = pageRef.current.id;
+    const label = linked.links ? "Edit prototype links" : "Edit component links";
+    const redo = { kind: "studio", pageId, changes: linked } as const;
+    const last = historyRef.current.past[historyRef.current.past.length - 1];
+    if (
+      linked.links?.length === data.links.length &&
+      last?.label === label &&
+      last.redo.kind === "studio" &&
+      last.redo.changes.links?.length === data.links.length &&
+      !historyRef.current.future.length &&
+      Date.now() - (last.at ?? 0) < 600
+    ) {
+      historyRef.current = {
+        past: [
+          ...historyRef.current.past.slice(0, -1),
+          { ...last, redo, at: Date.now() },
+        ],
+        future: [],
+      };
+      bumpHistory();
+      return;
+    }
+    recordHistory({
+      label,
+      undo: { kind: "studio", pageId, changes: before },
+      redo,
+      selectionBefore: selectionRef.current,
+      selectionAfter: selectionRef.current,
+    });
+  };
 
   const historyPage = useRef("");
   useEffect(() => {
@@ -798,26 +886,6 @@ export function CanvasWorkEditor({
       onError?.(message);
     },
     [onError],
-  );
-
-  const changePages = useCallback(
-    async (operation: CanvasPageOperation) => {
-      const workId = workRef.current.id;
-      try {
-        await runCanvasWrite(
-          workId,
-          () => canvasChangePages({ workId, operations: [operation] }),
-          (result) => ({ revision: result.revision }),
-          {
-            optimistic: (current) =>
-              applyPageOperationOptimistic(current, operation),
-          },
-        );
-      } catch (error) {
-        reportError(error);
-      }
-    },
-    [reportError],
   );
 
   useEffect(() => {
@@ -1145,6 +1213,24 @@ export function CanvasWorkEditor({
         for (const child of item.actions) await applyOne(child);
         return;
       }
+      if (item.kind === "studio") {
+        if (item.pageId === pageRef.current.id)
+          studioRef.current.patch(item.changes);
+        return;
+      }
+      if (item.kind === "pages") {
+        const { operations } = item;
+        await runCanvasWrite(
+          workId,
+          () => canvasChangePages({ workId, operations }),
+          (result) => ({ revision: result.revision }),
+          {
+            optimistic: (current) =>
+              operations.reduce(applyPageOperationOptimistic, current),
+          },
+        );
+        return;
+      }
       if (item.kind === "layer_edits") {
         const { frameId, operations } = item;
         await runCanvasWrite(
@@ -1206,13 +1292,44 @@ export function CanvasWorkEditor({
     await applyOne(action);
   }, []);
 
+  const changePages = useCallback(
+    async (operation: CanvasPageOperation) => {
+      const operations = [operation];
+      const inverse = invertPageOperations(workRef.current, operations);
+      if (operation.op === "delete" || operation.op === "delete_divider")
+        viewportRef.current?.focus({ preventScroll: true });
+      try {
+        await applyAction({ kind: "pages", operations });
+        if (
+          !inverse.length ||
+          JSON.stringify(inverse) === JSON.stringify(operations)
+        )
+          return;
+        recordHistory(
+          {
+            label: PAGE_OPERATION_LABELS[operation.op],
+            undo: { kind: "pages", operations: inverse },
+            redo: { kind: "pages", operations },
+            selectionBefore: emptySelection(),
+            selectionAfter: emptySelection(),
+          },
+          "work",
+        );
+      } catch (error) {
+        reportError(error);
+      }
+    },
+    [applyAction, recordHistory, reportError],
+  );
+
   const execute = useCallback(
     async ({
       label,
       redo,
       undo,
       selectionAfter,
-    }: CanvasCommandExecuteInput) => {
+      studio,
+    }: CanvasCommandExecuteInput & { studio?: Partial<StudioData> }) => {
       if (readOnly) return;
       const before = selectionRef.current;
       const current = pageRef.current;
@@ -1268,20 +1385,31 @@ export function CanvasWorkEditor({
           }
         }
       }
+      if (studio) {
+        const pageId = current.id;
+        const prior = studioBefore(studioRef.current.data, studio);
+        redo = {
+          kind: "batch",
+          actions: [redo, { kind: "studio", pageId, changes: studio }],
+        };
+        undo = {
+          kind: "batch",
+          actions: [undo, { kind: "studio", pageId, changes: prior }],
+        };
+      }
       await applyAction(redo);
-      historyRef.current = pushCanvasHistory(historyRef.current, {
+      recordHistory({
         label,
         undo,
         redo,
         selectionBefore: before,
         selectionAfter,
       });
-      bumpHistory();
       setSelection(selectionAfter);
     },
     [
       applyAction,
-      bumpHistory,
+      recordHistory,
       readOnly,
       setSelection,
       data.autoSync,
@@ -1290,23 +1418,62 @@ export function CanvasWorkEditor({
     ],
   );
 
+  const applyPageEntry = useCallback(
+    async (action: Extract<CanvasHistoryAction, { kind: "pages" }>) => {
+      const operations = invertPageOperations(
+        workRef.current,
+        action.operations,
+      );
+      await applyAction(action);
+      return { kind: "pages", operations } as const;
+    },
+    [applyAction],
+  );
+
   const undo = useCallback(async () => {
-    const result = undoCanvasHistory(historyRef.current);
-    if (!result) return;
-    await applyAction(result.entry.undo);
-    historyRef.current = result.history;
+    const own = undoCanvasHistory(historyRef.current);
+    const pages = undoCanvasHistory(pageHistoryRef.current);
+    if (
+      pages?.entry.undo.kind === "pages" &&
+      (pages.entry.at ?? 0) > (own?.entry.at ?? -1)
+    ) {
+      const redo = await applyPageEntry(pages.entry.undo);
+      const [entry, ...future] = pages.history.future;
+      pageHistoryRef.current = {
+        past: pages.history.past,
+        future: [{ ...entry, redo }, ...future],
+      };
+      bumpHistory();
+      return;
+    }
+    if (!own) return;
+    await applyAction(own.entry.undo);
+    historyRef.current = own.history;
     bumpHistory();
-    setSelection(result.entry.selectionBefore);
-  }, [applyAction, bumpHistory, setSelection]);
+    setSelection(own.entry.selectionBefore);
+  }, [applyAction, applyPageEntry, bumpHistory, setSelection]);
 
   const redo = useCallback(async () => {
-    const result = redoCanvasHistory(historyRef.current);
-    if (!result) return;
-    await applyAction(result.entry.redo);
-    historyRef.current = result.history;
+    const own = redoCanvasHistory(historyRef.current);
+    const pages = redoCanvasHistory(pageHistoryRef.current);
+    if (
+      pages?.entry.redo.kind === "pages" &&
+      (pages.entry.at ?? 0) < (own?.entry.at ?? Infinity)
+    ) {
+      const undo = await applyPageEntry(pages.entry.redo);
+      pageHistoryRef.current = {
+        past: [...pages.history.past.slice(0, -1), { ...pages.entry, undo }],
+        future: pages.history.future,
+      };
+      bumpHistory();
+      return;
+    }
+    if (!own) return;
+    await applyAction(own.entry.redo);
+    historyRef.current = own.history;
     bumpHistory();
-    setSelection(result.entry.selectionAfter);
-  }, [applyAction, bumpHistory, setSelection]);
+    setSelection(own.entry.selectionAfter);
+  }, [applyAction, applyPageEntry, bumpHistory, setSelection]);
 
   const writeClipboardText = useCallback(async (text: string) => {
     memoryClipboardText = text;
@@ -1404,7 +1571,7 @@ export function CanvasWorkEditor({
         page: pageRef.current,
         selection: selectionRef.current,
         tool: toolRef.current,
-        history: historyRef.current,
+        history: mergeCanvasHistories(historyRef.current, pageHistoryRef.current),
         clipboard: clipboardPort,
         layerRects: overlayRectsRef.current,
         createId: () => newCanvasId("layer"),
@@ -1556,14 +1723,13 @@ export function CanvasWorkEditor({
           layerIds: [],
           activeFrameId: created.id,
         };
-        historyRef.current = pushCanvasHistory(historyRef.current, {
+        recordHistory({
           label: "Add frame",
           redo: { kind: "frames", frames: [created] },
           undo: { kind: "frames", removeFrameIds: [created.id] },
           selectionBefore: before,
           selectionAfter,
         });
-        bumpHistory();
         setSelection(selectionAfter);
         return created;
       } catch (error) {
@@ -1571,7 +1737,7 @@ export function CanvasWorkEditor({
         return null;
       }
     },
-    [bumpHistory, readOnly, reportError, setSelection],
+    [readOnly, recordHistory, reportError, setSelection],
   );
 
   const presetFramePendingRef = useRef(false);
@@ -2020,7 +2186,7 @@ export function CanvasWorkEditor({
           layerIds: createdRoots,
           activeFrameId: frame.id,
         };
-        historyRef.current = pushCanvasHistory(historyRef.current, {
+        recordHistory({
           label:
             placement === "on-top"
               ? "Paste HTML on top"
@@ -2032,13 +2198,12 @@ export function CanvasWorkEditor({
           selectionBefore: current,
           selectionAfter,
         });
-        bumpHistory();
         setSelection(selectionAfter);
       } catch (error) {
         reportError(error);
       }
     },
-    [bumpHistory, readOnly, reportError, setSelection],
+    [readOnly, recordHistory, reportError, setSelection],
   );
 
   const startLayerRename = useCallback((layerId: string) => {
@@ -2618,20 +2783,20 @@ export function CanvasWorkEditor({
     [readOnly, reportError],
   );
 
-  const insertImageFile = useCallback(
-    async (file: File, dropWorld?: { x: number; y: number }) => {
-      if (readOnly) return;
+  const importImageAsset = useCallback(
+    async (file: File) => {
+      if (readOnly) return null;
       const validation = validateImageFile(file);
       if (!validation.ok || !validation.mimeType) {
         pushCanvasToast(validation.error ?? "Unsupported image", "error");
-        return;
+        return null;
       }
       if (!canAddAssets(workRef.current, 1)) {
         pushCanvasToast(
           `At most ${CANVAS_LIMITS.assets} assets are allowed per canvas`,
           "error",
         );
-        return;
+        return null;
       }
       try {
         const mimeType = validation.mimeType;
@@ -2666,6 +2831,35 @@ export function CanvasWorkEditor({
             optimistic: (current) => withOptimisticAsset(current, asset),
           },
         );
+        return { id, name, dims };
+      } catch (error) {
+        reportError(error);
+        return null;
+      }
+    },
+    [readOnly, reportError],
+  );
+
+  const importFillImage = useCallback(
+    async (file: File) => {
+      const before = selectionRef.current;
+      const imported = await importImageAsset(file);
+      if (!imported) return null;
+      if (!sameSelection(before, selectionRef.current)) {
+        pushCanvasToast("Selection changed before the image was ready", "info");
+        return null;
+      }
+      return `vg-asset:${imported.id}`;
+    },
+    [importImageAsset],
+  );
+
+  const insertImageFile = useCallback(
+    async (file: File, dropWorld?: { x: number; y: number }) => {
+      const imported = await importImageAsset(file);
+      if (!imported) return;
+      const { id, name, dims } = imported;
+      try {
         const pageNow = pageRef.current;
         const targetFrame =
           (dropWorld ? hitFrameAt(pageNow.frames, dropWorld) : null) ??
@@ -2725,7 +2919,7 @@ export function CanvasWorkEditor({
         reportError(error);
       }
     },
-    [execute, readOnly, reportError],
+    [execute, importImageAsset, reportError],
   );
   insertImageRef.current = insertImageFile;
 
@@ -3060,14 +3254,15 @@ export function CanvasWorkEditor({
     () =>
       canvasCommandState({
         selection,
-        history: historyRef.current,
+        history: mergeCanvasHistories(historyRef.current, pageHistoryRef.current),
         page,
       }),
     [selection, historyVersion, page],
   );
   const activeFrame = findFrame(page, selection.activeFrameId) ?? null;
-  const undoLabel = nextUndoLabel(historyRef.current);
-  const redoLabel = nextRedoLabel(historyRef.current);
+  const history = mergeCanvasHistories(historyRef.current, pageHistoryRef.current);
+  const undoLabel = nextUndoLabel(history);
+  const redoLabel = nextRedoLabel(history);
   const mergedFontCatalog = useMemo(
     () => mergeFontCatalog(fontCatalog, work),
     [fontCatalog, work],
@@ -3745,7 +3940,12 @@ export function CanvasWorkEditor({
     );
     cameraController.fit([frame]);
   };
-  const studioChange = async (label: string, next: DesignFrame[], background = false) => {
+  const studioChange = async (
+    label: string,
+    next: DesignFrame[],
+    studio?: Partial<StudioData>,
+    background = false,
+  ) => {
     if (readOnly || !next.length) return;
     const prior = page.frames.filter((f) => next.some((n) => n.id === f.id));
     const added = next
@@ -3759,6 +3959,7 @@ export function CanvasWorkEditor({
       throw new Error("Unlock the screen first.");
     await execute({
       label,
+      studio,
       redo: {
         kind: "frames",
         frames: next.map((f) => ({ ...f, lastLayerEdit: undefined })),
@@ -3772,7 +3973,7 @@ export function CanvasWorkEditor({
     });
     if (!background) cameraController.fit(next);
   };
-  const sourceSync = useCanvasSync({ scope: studioKey, frames: page.frames, disabled: readOnly || paused, apply: (label, frames) => studioChange(label, frames, true) });
+  const sourceSync = useCanvasSync({ scope: studioKey, frames: page.frames, disabled: readOnly || paused, apply: (label, frames) => studioChange(label, frames, undefined, true) });
   const studioCommand = (action: CanvasCommandId) => {
     setStudio(false);
     if (action === "studio") return setStudio(true);
@@ -4175,6 +4376,7 @@ export function CanvasWorkEditor({
             onApplyStyles={onApplyStyles}
             onApplyFrameStyles={onApplyFrameStyles}
             onAddFont={readOnly ? undefined : onAddFont}
+            onImportImage={readOnly ? undefined : importFillImage}
             onOpenExport={openExportDialog}
             onCopyPng={() => void onCopyPng()}
             onCopyCode={(format) => void onCopyCode(format)}
@@ -4253,7 +4455,7 @@ export function CanvasWorkEditor({
           page={page}
           selection={selection}
           data={data}
-          patch={patch}
+          patch={patchStudio}
           readOnly={readOnly}
           close={() => setStudio(false)}
           play={(f) => {

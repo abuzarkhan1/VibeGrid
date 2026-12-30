@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import { invoke } from "@tauri-apps/api/core";
 import type { HarnessId, Session } from "../../sessions/model/session";
 import { upsertSession } from "../../sessions/data/sessionStore";
@@ -85,6 +86,7 @@ export async function createTeammate(
       instructions: input.instructions ?? "",
     },
   });
+  trackFeatureAction("crew", "teammate_created");
   await refreshTeammates();
   return profile;
 }
@@ -118,6 +120,7 @@ export async function createCodingTeam(options?: {
     };
   });
   const created = await invoke<TeammateProfile[]>("teammates_create_many", { inputs });
+  for (const _ of created) trackFeatureAction("crew", "teammate_created");
   await refreshTeammates();
   return created;
 }
@@ -347,12 +350,14 @@ export async function writeTeammateMemory(
   teammateId: string,
   memory: string,
   expectedHash?: string | null,
+  action: "memory_saved" | "memory_deleted" = "memory_saved",
 ): Promise<string> {
   const hash = await invoke<string>("teammates_write_memory", {
     teammateId,
     memory,
     expectedHash: expectedHash ?? null,
   });
+  trackFeatureAction("memory", action);
   await refreshTeammates().catch(() => {});
   return hash;
 }
@@ -536,6 +541,7 @@ export async function createTeammateTask(
 ): Promise<TeammateTask> {
   const task=await invoke<TeammateTask>("teammates_create_task", { input });
   if(!task?.taskId)throw new Error("The task was not acknowledged.");
+  trackFeatureAction("crew", "crew_task_created");
   updateTeammatesState(state=>{
     const previous=state.tasks.find(t=>t.taskId===task.taskId);
     return previous&&previous.revision>=task.revision?state:applyTeammateEvent(state,{kind:"task-upserted",task,at:task.updatedAt});
@@ -546,5 +552,7 @@ export async function createTeammateTask(
 export async function createTeammateTasks(
   inputs: CreateTeammateTaskInput[],
 ): Promise<TeammateTask[]> {
-  return invoke<TeammateTask[]>("teammates_create_tasks", { inputs });
+  const tasks = await invoke<TeammateTask[]>("teammates_create_tasks", { inputs });
+  for (const _ of tasks ?? []) trackFeatureAction("crew", "crew_task_created");
+  return tasks;
 }

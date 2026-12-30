@@ -1,6 +1,6 @@
 export const CONTRACT_PLATFORMS = ["macos","windows","linux","other"] as const;
 export const CONTRACT_EVENT_NAMES = ["app_started","app_ready","app_active","feature_opened","feature_action","agent_session_started","agent_turn_finished","turn_usage","daily_usage","cost_usage","app_error","app_crash","app_unclean_exit","crash_report","heartbeat","notice_event"] as const;
-export const CONTRACT_FEATURES = ["agents","appsnap","artifacts","automations","board","browser","canvas","checkpoints","computer_use","debugger","hubs","inbox","library","memory","mobile","notes","orchestration","plugins","quick_composer","remote","search","settings","skills","tasks","terminal","updates","usage"] as const;
+export const CONTRACT_FEATURES = ["agents","appsnap","artifacts","automations","board","browser","canvas","checkpoints","computer_use","crew","debugger","hubs","inbox","library","memory","mobile","notes","orchestration","playbooks","plugins","quick_composer","remote","search","settings","skills","tasks","terminal","updates","usage","warroom"] as const;
 export const CONTRACT_PROVIDERS = ["claude","codex","cursor","grok","opencode","pi","omp","fx","hermes","antigravity","devin","kimi","commandcode","minimax","alysis"] as const;
 export const CONTRACT_ERROR_CODES = ["frontend_error","unhandled_rejection","native_panic","native_crash","react_render"] as const;
 export const CONTRACT_OUTCOMES = ["completed","failed","cancelled"] as const;
@@ -36,6 +36,7 @@ export const FEATURE_ACTIONS = {
   "connector_connect_requested": "plugins",
   "connector_connected": "plugins",
   "connector_disconnected": "plugins",
+  "crew_task_created": "crew",
   "debug_adapter_started": "debugger",
   "debug_session_cancelled": "debugger",
   "debug_session_ended": "debugger",
@@ -55,6 +56,11 @@ export const FEATURE_ACTIONS = {
   "orchestration_completed": "orchestration",
   "orchestration_failed": "orchestration",
   "orchestration_started": "orchestration",
+  "playbook_run_completed": "playbooks",
+  "playbook_run_failed": "playbooks",
+  "playbook_run_started": "playbooks",
+  "playbook_run_stopped": "playbooks",
+  "playbook_saved": "playbooks",
   "project_action_requested": "terminal",
   "provider_login_failed": "settings",
   "provider_login_requested": "settings",
@@ -80,6 +86,7 @@ export const FEATURE_ACTIONS = {
   "skill_preference_saved": "skills",
   "skill_preview_requested": "skills",
   "task_created": "tasks",
+  "teammate_created": "crew",
   "terminal_open_requested": "terminal",
   "update_available": "updates",
   "update_check_failed": "updates",
@@ -90,5 +97,6 @@ export const FEATURE_ACTIONS = {
   "update_install_failed": "updates",
   "update_install_started": "updates",
   "update_relaunch_failed": "updates",
+  "warroom_message_posted": "warroom",
   "workspace_session_created": "agents",
 } as const satisfies Record<string, (typeof CONTRACT_FEATURES)[number]>;

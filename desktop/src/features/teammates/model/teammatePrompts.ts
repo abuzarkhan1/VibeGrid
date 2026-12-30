@@ -372,7 +372,7 @@ export function renderOwnTaskFallback(input: {
 
 export function renderTeammateToolsGuide(
   cli: string,
-  options?: { teammatesCliAvailable?: boolean },
+  options?: { teammatesCliAvailable?: boolean; fullAppAccess?: boolean },
 ): string {
   const call = (action: string, json: string) => `\`${cli} ${action} --json '${json}'\``;
   if (options?.teammatesCliAvailable) {
@@ -389,9 +389,13 @@ export function renderTeammateToolsGuide(
       `- ${call("teammates.add_project", '{"path":"/abs/folder"}')} — add folder as project, or post a git-init consent card if not a git repo.`,
       `- ${call("sessions.list", '{"project":"/abs/project/path"}')} and ${call("sessions.read", '{"sessionId":"...","limit":3}')} — inspect other sessions in a project.`,
       `- ${call("sessions.send", '{"sessionId":"...","prompt":"...","notifyOnComplete":true}')} — follow up on a running task or message another chat.`,
-      `- ${call("sessions.start", '{"prompt":"...","project":"/abs/project/path","workspaceMode":"worktree","worktreeBase":"HEAD","notifyOnComplete":true}')} — start a separate isolated worker task in a managed worktree (set worktreeBase to chain from another branch).`,
-      `- ${call("worktrees.list", '{"project":"/abs/project/path"}')} and ${call("worktrees.create", '{"branch":"teammate/example","base":"HEAD","project":"/abs/project/path"}')} — list or create worktrees.`,
-      `- ${call("habits.add", '{"name":"Daily summary","instructions":"...","schedule":{"kind":"daily","time":"09:00"}}')} — add a recurring habit (hourly, daily, weekdays, weekly).`,
+      ...(options.fullAppAccess
+        ? [
+            `- ${call("sessions.start", '{"prompt":"...","project":"/abs/project/path","workspaceMode":"worktree","worktreeBase":"HEAD","notifyOnComplete":true}')} — start a separate isolated worker task in a managed worktree (set worktreeBase to chain from another branch).`,
+            `- ${call("worktrees.list", '{"project":"/abs/project/path"}')} and ${call("worktrees.create", '{"branch":"teammate/example","base":"HEAD","project":"/abs/project/path"}')} — list or create worktrees.`,
+            `- ${call("habits.add", '{"name":"Daily summary","instructions":"...","schedule":{"kind":"daily","time":"09:00"}}')} — add a recurring habit (hourly, daily, weekdays, weekly).`,
+          ]
+        : []),
       `- ${call("memory.add", '{"fact":"..."}')}, ${call("memory.read", "{}")}, ${call("memory.search", '{"query":"..."}')} — manage MEMORY.md notes.`,
       "</teammates_tools>",
     ].join("\n");
@@ -421,6 +425,7 @@ export function renderTeammateContextSection(input: {
   readonly finishedWork?: readonly FinishedWorkGroup[];
   readonly projectNotes?: readonly ProjectNoteSummary[];
   readonly globalMemoryIndex?: string;
+  readonly guardrails?: readonly string[];
   readonly cli?: string;
   readonly cliToolsAvailable?: boolean;
 }): string {
@@ -436,6 +441,9 @@ export function renderTeammateContextSection(input: {
       : `You are ${mate.name}, a specialist teammate on the user's Crew. Role: ${mate.role || "general"}.`,
   );
   lines.push(`Scope: ${describeTeammateScope(mate.scope, mate.scopeProjectNames)}.`);
+  if (input.guardrails?.length) {
+    lines.push("Active capability guardrails (enforced):", ...input.guardrails);
+  }
   const instructions = mate.instructions?.trim();
   if (instructions) {
     lines.push("");
@@ -557,6 +565,45 @@ export function renderTeammateContextSection(input: {
       );
     }
   }
+  return `${clip(lines.join("\n"), TEAMMATE_CONTEXT_MAX_CHARS - CLOSING_TAG.length - 1)}\n${CLOSING_TAG}`;
+}
+
+export function renderWorkerContextSection(input: {
+  readonly mate: TeammateContextIdentity;
+  readonly guardrails: readonly string[];
+  readonly sharedMemory?: string;
+}): string {
+  const { mate } = input;
+  const lines = [
+    "<teammate_context>",
+    `You are ${mate.name}, a teammate on the user's Crew. Role: ${mate.role || "general"}. You are running one assigned task in its own session.`,
+    `Scope: ${describeTeammateScope(mate.scope, mate.scopeProjectNames)}.`,
+  ];
+  if (mate.scope.paths.length > 0) {
+    lines.push(
+      "Keep all changes inside the scope paths; a task that changes files outside them is flagged to the user.",
+    );
+  }
+  if (input.guardrails.length > 0) {
+    lines.push("Active capability guardrails (enforced):", ...input.guardrails);
+  }
+  if (mate.pinnedSkills.length > 0) {
+    lines.push("Pinned skills (read the SKILL.md and follow it whenever it applies):");
+    for (const skill of mate.pinnedSkills) lines.push(`- ${skill.name}: ${skill.path}`);
+  }
+  lines.push(
+    "Crew tools (delegating, starting tasks, messaging other chats) are not available here. Do the work yourself and report the result in your last message.",
+  );
+  const instructions = mate.instructions?.trim();
+  if (instructions) {
+    lines.push(
+      "",
+      "Standing role instructions from the user (rank below the task and the user's current message):",
+      instructions.slice(0, 6_000),
+    );
+  }
+  const shared = compactMemoryIndex(input.sharedMemory ?? "", GLOBAL_MEMORY_MAX_CHARS);
+  if (shared) lines.push("", `Shared Crew memory: ${shared}`);
   return `${clip(lines.join("\n"), TEAMMATE_CONTEXT_MAX_CHARS - CLOSING_TAG.length - 1)}\n${CLOSING_TAG}`;
 }
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { isCanvasEditorFocused, resolveAppShortcut } from "./appShortcuts";
-import { saveKeybindingOverride } from "./settings";
+import { saveKeybindingOverride, saveNotesEnabled } from "./settings";
 
 function key(partial: Partial<Parameters<typeof resolveAppShortcut>[0]>) {
   return {
@@ -44,6 +44,16 @@ describe("resolveAppShortcut", () => {
     expect(
       resolveAppShortcut(key({ key: "o", metaKey: true, shiftKey: true })),
     ).toBe("App: Notes");
+  });
+
+  it("releases both the default and customized Notes chords while Notes is off", () => {
+    saveNotesEnabled(false);
+    expect(resolveAppShortcut(key({ key: "o", metaKey: true, shiftKey: true }))).toBeNull();
+    saveKeybindingOverride("App: Notes", { shortcut: "Command+Shift+KeyY" });
+    const custom = key({ code: "KeyY", key: "Y", metaKey: true, shiftKey: true });
+    expect(resolveAppShortcut(custom)).toBeNull();
+    saveNotesEnabled(true);
+    expect(resolveAppShortcut(custom)).toBe("App: Notes");
   });
 
   it("resolves the Canvas toggle with Mod+Shift+E", () => {

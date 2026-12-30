@@ -90,7 +90,11 @@ type Props = {
   close: () => void;
   show: (frame: DesignFrame, id?: string) => void;
   play: (frame: DesignFrame) => void;
-  change: (label: string, frames: DesignFrame[]) => Promise<void>;
+  change: (
+    label: string,
+    frames: DesignFrame[],
+    studio?: Partial<StudioData>,
+  ) => Promise<void>;
   connect: (wire: Wire) => void;
   links: Wire[];
   command: (action: CanvasShortcutAction) => void;
@@ -283,8 +287,7 @@ export function CanvasStudio({
       lastLayerEdit: undefined,
     };
     void run(async () => {
-      await change("Create " + kind, [next]);
-      patch({
+      await change("Create " + kind, [next], {
         bindings: {
           ...data.bindings,
           [id]: { source: frame.id, kind, overrides: [] },
@@ -1313,8 +1316,7 @@ export function CanvasStudio({
                                 96,
                               lastLayerEdit: undefined,
                             },
-                          ]);
-                          patch({ masters: [...data.masters, id] });
+                          ], { masters: [...data.masters, id] });
                           close();
                         });
                       }}

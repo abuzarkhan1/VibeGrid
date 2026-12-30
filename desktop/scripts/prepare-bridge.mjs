@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -17,10 +25,24 @@ export function buildSidecarPath(platform, env, pathDelimiter) {
 
 function prepareSidecars() {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const debug = process.argv.includes("--debug");
+  const debug =
+    process.argv.includes("--debug") ||
+    process.env.TAURI_ENV_DEBUG === "true" ||
+    process.env.TAURI_ENV_DEBUG === "1";
   const profile = debug ? "debug" : "release";
 
-  const host = execFileSync("rustc", ["-vV"], { encoding: "utf8" })
+  const env = {
+    ...process.env,
+    PATH: buildSidecarPath(process.platform, process.env, delimiter),
+  };
+  // EXTERNAL(Tauri): Keep TAURI_CONFIG identical to the surrounding `tauri build`
+  // invocation (or unset outside it) so tauri-build fingerprints and build-script
+  // outputs match the main cargo build and compiled dependencies are reused.
+  if (process.env.TAURI_CONFIG === undefined) {
+    delete env.TAURI_CONFIG;
+  }
+
+  const host = execFileSync("rustc", ["-vV"], { encoding: "utf8", env })
     .split("\n")
     .find((line) => line.startsWith("host:"))
     ?.slice("host:".length)
@@ -43,33 +65,45 @@ function prepareSidecars() {
     "vibegrid-external",
   ];
 
-  const env = {
-    ...process.env,
-    PATH: buildSidecarPath(process.platform, process.env, delimiter),
-    // EXTERNAL(Tauri): Tauri validates bundle.externalBin paths during every Cargo binary
-    // compilation, so externalBin must be overridden to [] while building the sidecars
-    // themselves.
-    TAURI_CONFIG: JSON.stringify({ bundle: { externalBin: [] } }),
-  };
+  const outDir = join(root, "src-tauri", "binaries");
+  mkdirSync(outDir, { recursive: true });
+
+  // EXTERNAL(Tauri): tauri-build verifies bundle.externalBin sidecar paths exist during
+  // Cargo build scripts, so missing placeholders are staged before the build and replaced
+  // by the real binaries afterwards.
+  const createdPlaceholders = [];
+  for (const sidecar of sidecars) {
+    const destination = join(outDir, `${sidecar}-${target}${suffix}`);
+    if (!existsSync(destination)) {
+      writeFileSync(destination, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      createdPlaceholders.push(destination);
+    }
+  }
 
   const cargoSubcommand = isCrossWin ? ["xwin", "build"] : ["build"];
-
-  for (const sidecar of sidecars) {
+  try {
     execFileSync(
       "cargo",
       [
         ...cargoSubcommand,
-        "--bin",
-        sidecar,
+        ...sidecars.flatMap((sidecar) => ["--bin", sidecar]),
         // EXTERNAL(Cargo): cargo build defaults to the debug profile and rejects an explicit
         // --debug flag as an error.
         ...(debug ? [] : ["--release"]),
+        // EXTERNAL(Tauri): Release `tauri build` compiles the app with `tauri/custom-protocol`;
+        // matching it here lets the main cargo step reuse tauri and vibegrid artifacts.
+        ...(debug ? [] : ["--features", "tauri/custom-protocol"]),
         ...crossArgs,
         "--manifest-path",
         join(root, "src-tauri", "Cargo.toml"),
       ],
       { stdio: "inherit", env },
     );
+  } catch (error) {
+    for (const placeholder of createdPlaceholders) {
+      if (existsSync(placeholder)) unlinkSync(placeholder);
+    }
+    throw error;
   }
 
   // EXTERNAL(Cargo): In a Cargo workspace, Cargo places build targets under the workspace
@@ -89,8 +123,6 @@ function prepareSidecars() {
     ),
   );
   const targetDir = process.env.CARGO_TARGET_DIR ?? metadata.target_directory;
-  const outDir = join(root, "src-tauri", "binaries");
-  mkdirSync(outDir, { recursive: true });
   for (const sidecar of sidecars) {
     const source = join(
       targetDir,
@@ -98,8 +130,15 @@ function prepareSidecars() {
       profile,
       `${sidecar}${suffix}`,
     );
+    if (!existsSync(source)) {
+      throw new Error(`Sidecar cargo build did not produce ${source}`);
+    }
     const destination = join(outDir, `${sidecar}-${target}${suffix}`);
-    copyFileSync(source, destination);
+    const built = readFileSync(source);
+    if (!existsSync(destination) || !readFileSync(destination).equals(built)) {
+      copyFileSync(source, destination);
+    }
+    if (!isWindowsTarget) chmodSync(destination, 0o755);
     console.log(`Prepared ${destination} from ${source}`);
   }
 }

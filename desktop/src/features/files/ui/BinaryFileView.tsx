@@ -27,6 +27,7 @@ import {
   basename,
   copyFileToClipboard,
   readBinaryFile,
+  invokeWorkspace,
 } from "../../../platform/tauri/fs";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { claimTrackpadMagnify } from "../../../platform/tauri/trackpadZoom";
@@ -44,7 +45,12 @@ type ZoomAnchor = {
   clientY: number;
 };
 
-type Props = { path: string; cwd: string; visible?: boolean };
+type Props = {
+  path: string;
+  cwd: string;
+  visible?: boolean;
+  projectRelative?: string;
+};
 
 type LoadState =
   | { status: "loading" }
@@ -53,7 +59,12 @@ type LoadState =
   | { status: "unsupported"; size: number }
   | { status: "error"; message: string };
 
-export function BinaryFileView({ path, cwd, visible = true }: Props) {
+export function BinaryFileView({
+  path,
+  cwd,
+  visible = true,
+  projectRelative,
+}: Props) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -62,7 +73,13 @@ export function BinaryFileView({ path, cwd, visible = true }: Props) {
     let created: string | null = null;
     setState({ status: "loading" });
 
-    readBinaryFile(path).then(
+    const read = projectRelative
+      ? invokeWorkspace<ArrayBuffer>("read_project_preview", {
+          root: cwd,
+          relative: projectRelative,
+        }).then((buffer) => new Uint8Array(buffer))
+      : readBinaryFile(path);
+    read.then(
       (bytes) => {
         if (cancelled) return;
         if (isPdf(bytes)) {
@@ -95,7 +112,7 @@ export function BinaryFileView({ path, cwd, visible = true }: Props) {
       cancelled = true;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [path, reloadKey]);
+  }, [path, reloadKey, cwd, projectRelative]);
 
   const reload = useCallback(() => setReloadKey((value) => value + 1), []);
 

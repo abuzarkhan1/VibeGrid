@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import { invoke } from "@tauri-apps/api/core";
 
 export type CheckpointFile = {
@@ -116,6 +117,7 @@ export function finishSessionTurn(
       cwd,
       turnId: id,
     });
+    trackFeatureAction("checkpoints", "checkpoint_captured");
   })
     .catch(console.error)
     .finally(() => {
@@ -173,13 +175,20 @@ export function applySessionCheckpoint(
   fromCwd: string,
   toCwd: string,
 ): Promise<CheckpointApplyResult> {
-  return enqueueCheckpoint(sessionId, () =>
-    invoke<CheckpointApplyResult>("session_checkpoint_apply", {
-      sessionId,
-      fromCwd,
-      toCwd,
-    }),
-  );
+  return enqueueCheckpoint(sessionId, async () => {
+    try {
+      const result = await invoke<CheckpointApplyResult>("session_checkpoint_apply", {
+        sessionId,
+        fromCwd,
+        toCwd,
+      });
+      trackFeatureAction("checkpoints", "checkpoint_applied");
+      return result;
+    } catch (error) {
+      trackFeatureAction("checkpoints", "checkpoint_apply_failed");
+      throw error;
+    }
+  });
 }
 
 export function sessionCheckpointCleanupSafe(
@@ -224,6 +233,9 @@ export function undoSessionChanges(
       sessionId,
       cwd,
       relative: relative ?? null,
+    }).then((status) => {
+      trackFeatureAction("checkpoints", "checkpoint_undone");
+      return status;
     }),
   );
 }
@@ -238,6 +250,9 @@ export function keepSessionChanges(
       sessionId,
       cwd,
       relative: relative ?? null,
+    }).then((status) => {
+      trackFeatureAction("checkpoints", "checkpoint_kept");
+      return status;
     }),
   );
 }

@@ -7,6 +7,7 @@ import {
   X,
   type IconComponent,
 } from "../../shared/ui/icons";
+import { RAIL_ROW_CLASS, RAIL_ACTION_CLASS } from "./RailRow";
 import {
   dismissNeedsYouItem,
   loadNeedsYouDismissals,
@@ -55,8 +56,8 @@ export function NeedsYouSection({
 
   return (
     <div className="shrink-0 px-2 pb-3" data-needs-you>
-      <div className="flex h-7 items-center gap-1 px-2 text-[12px] font-medium text-content-muted">
-        <span className="min-w-0 flex-1 truncate">Needs you</span>
+      <div className="flex items-center gap-1 px-2 pb-1 pt-1">
+        <span className="rail-section-title min-w-0 flex-1 truncate leading-5">Needs you</span>
         <span
           data-needs-you-count
           className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-content/10 px-1 text-[10px] font-medium tabular-nums leading-none text-content/60"
@@ -73,37 +74,41 @@ export function NeedsYouSection({
               key={entry.key}
               data-needs-you-row={entry.sessionId}
               data-needs-you-kind={entry.kind}
-              className="group relative flex items-stretch rounded-md hover:bg-content/5"
+              className={RAIL_ROW_CLASS}
+              data-rail-row-tall=""
             >
               <button
                 type="button"
                 aria-label={`${entry.title}, ${entry.detail}`}
                 onClick={() => onOpen(entry)}
-                className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-left transition-[padding] duration-150 motion-reduce:transition-none group-hover:pr-7 group-has-[button:focus-visible]:pr-7"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left"
               >
                 <span
-                  className={`mt-0.5 grid size-4 shrink-0 place-items-center ${look.color}`}
+                  className={`grid size-4 shrink-0 place-items-center ${look.color}`}
                 >
                   <Icon className="size-3.5" strokeWidth={1.75} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] leading-4 text-content/85">
+                  <span className="rail-row-title block truncate text-ui leading-tight">
                     {entry.title}
                   </span>
-                  <span className="block truncate text-[11px] leading-4 text-content-muted">
+                  <span className="block truncate text-ui-xs leading-tight text-content-muted">
                     {entry.detail}
                   </span>
                 </span>
+                <span aria-hidden className="rail-row-trailing rail-row-swap" />
               </button>
+              <span className="rail-row-actions">
               <button
                 type="button"
                 title="Dismiss"
                 aria-label={`Dismiss ${entry.title}`}
                 onClick={() => dismiss(entry.key)}
-                className="absolute right-1 top-2 grid size-4 place-items-center rounded text-content/45 opacity-0 hover:bg-content/8 hover:text-content focus-visible:opacity-100 group-hover:opacity-100"
+                className={RAIL_ACTION_CLASS}
               >
                 <X className="size-3" strokeWidth={2} />
               </button>
+              </span>
             </div>
           );
         })}

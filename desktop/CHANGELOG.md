@@ -1,5 +1,46 @@
 # VibeGrid Desktop changelog
 
+## [Unreleased]
+
+## [0.20.0] - 2026-12-30
+
+### Board
+
+- The Board is now a workspace for your AI work: plan tasks, run them with an agent or assign them to Crew, and queue tasks that you can pause.
+- Tasks can have requirements and acceptance criteria, subtasks, dependencies, due dates and a repeat schedule.
+- Review a finished task from the board: read the session report, send changes back, accept it, create a pull request or clean up its worktree.
+- Save views, rename planning columns, and import GitHub or Jira issues as drafts.
+
+### File previews
+
+- HTML, CSV and TSV tables, JSON, Vega and Vega-Lite charts, Jupyter notebooks, SVG and Markdown files open as a preview beside the chat.
+
+### Design Canvas
+
+- Page changes such as add, rename, delete and reorder can be undone.
+- The fill inspector edits radial gradients and image fills, and keeps gradient stop positions when a color changes.
+- Duplicating a work keeps its prototype links and linked instances pointing at the copied frames.
+
+### Crew
+
+- A teammate without push permission can no longer run `git push`; fetching and committing still work.
+- Path limits and approval rules check the real file paths of an edit, including paths outside the project.
+
+### Feedback
+
+- Replies to your feedback appear in the app and stay after a restart.
+- Files can be attached without agreeing to receive a reply.
+
+### Improvements
+
+- Tooltips and menus show your own keyboard shortcuts, and the browser pane follows them on macOS.
+
+### Privacy
+
+- Setup now asks whether to share anonymous usage data. It stays off unless you turn it on, and you can change it any time in Settings → General → Privacy.
+- When it is on, VibeGrid also reports which Crew, War Room and Playbooks features are used, along with the processor type, system version and language. Prompts, code, file names and messages are never sent.
+- Turning it on also shares your daily token totals by provider and model from the last 28 days, so usage totals are complete. If anonymous usage data is already on, nothing earlier is sent unless you turn it off and on again.
+
 ## [0.19.0] - 2026-12-29
 
 ### Crew

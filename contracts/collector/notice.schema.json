@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/collector/notice.schema.json",
+  "title": "VibeGrid signed notice payload v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "revision", "notice", "issuedAt", "startsAt", "expiresAt", "platforms", "minVersion", "maxVersion"],
+  "properties": {
+    "version": { "const": 2 },
+    "revision": { "type": "integer", "minimum": 1 },
+    "notice": { "enum": ["none", "service_degraded", "maintenance", "update_recommended"] },
+    "issuedAt": { "type": "integer", "minimum": 0 },
+    "startsAt": { "type": "integer", "minimum": 0 },
+    "expiresAt": { "type": "integer", "minimum": 0 },
+    "platforms": { "type": "array", "maxItems": 4, "uniqueItems": true, "items": { "enum": ["macos", "windows", "linux", "other"] } },
+    "minVersion": { "type": "string", "maxLength": 64 },
+    "maxVersion": { "type": "string", "maxLength": 64 }
+  }
+}

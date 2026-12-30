@@ -10,6 +10,7 @@ import {
   filterKeybindings,
   currentKeybindings,
   loadCanvasEnabled,
+  loadNotesEnabled,
   loadKeybindingOverrides,
   loadQuickComposerEnabled,
   loadQuickComposerShortcut,
@@ -24,6 +25,7 @@ import {
   SCREEN_ASK_COMMAND,
   SCREEN_ASK_DEFAULT_SHORTCUT,
   subscribeCanvasEnabled,
+  subscribeNotesEnabled,
   subscribeKeybindings,
   type KeybindingOverride,
 } from "../../model/settings";
@@ -171,6 +173,12 @@ function ScreenAskShortcutEditor() {
   );
 }
 
+function commandName(command: string) {
+  if (command === "App: Inbox") return "App: PRs";
+  if (command === "App: Toggle Mono") return "App: Toggle Vibe";
+  return command;
+}
+
 function KeybindingShortcutEditor({
   command,
   display,
@@ -188,7 +196,7 @@ function KeybindingShortcutEditor({
   return (
     <ShortcutEditor
       compact
-      name={command === "App: Toggle Mono" ? "App: Toggle Vibe" : command}
+      name={commandName(command)}
       display={display}
       resetVisible={modified}
       onApply={(shortcut) => onSave(command, { shortcut })}
@@ -205,9 +213,11 @@ export function KeybindingsPage() {
     () => subscribeKeybindings(() => setOverrides(loadKeybindingOverrides())),
     [],
   );
+  const notesEnabled = useSyncExternalStore(subscribeNotesEnabled, loadNotesEnabled, () => true);
   const rows = useMemo(
-    () => filterKeybindings(currentKeybindings(), query),
-    [query, overrides],
+    () => filterKeybindings(currentKeybindings(), query)
+      .filter(row => notesEnabled || row.command !== "App: Notes"),
+    [query, overrides, notesEnabled],
   );
   const canvasEnabled = useSyncExternalStore(
     subscribeCanvasEnabled,
@@ -255,7 +265,7 @@ export function KeybindingsPage() {
       command,
       override,
       IS_MAC
-        ? (next) => invoke("keybindings_set_overrides", { overrides: next })
+        ? (next) => invoke("keybindings_set_overrides", { overrides: next, notesEnabled: loadNotesEnabled() })
         : undefined,
     );
 
@@ -298,15 +308,9 @@ export function KeybindingsPage() {
                       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                         <span
                           className={`min-w-0 flex-[1_1_7rem] text-ui font-medium ${disabled ? "text-content-muted" : "text-content"}`}
-                          title={
-                            row.command === "App: Toggle Mono"
-                              ? "App: Toggle Vibe"
-                              : row.command
-                          }
+                          title={commandName(row.command)}
                         >
-                          {row.command === "App: Toggle Mono"
-                            ? "App: Toggle Vibe"
-                            : row.command}
+                          {commandName(row.command)}
                         </span>
                         {row.fixed ? (
                           <span className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-stroke bg-content/5 px-1.5 font-mono text-ui-xs text-content-muted">

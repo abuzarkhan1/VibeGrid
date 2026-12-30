@@ -1750,11 +1750,6 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     );
   }, []);
 
-  const onNewFocused = useCallback(() => {
-    if (focusedDockTerminal()) onNewTerminal();
-    else onNew();
-  }, [focusedDockTerminal, onNew, onNewTerminal]);
-
   const onNewSession = useCallback(() => {
     closeMonoView();
     setSettingsOpen(false);
@@ -1763,6 +1758,11 @@ export function useWorkspaceTabs(input: WorkspacePropsInput & useWorkspaceCoreOu
     setWhatsNewVersion(null);
     onNew();
   }, [closeMonoView, onNew]);
+
+  const onNewFocused = useCallback(() => {
+    if (focusedDockTerminal()) onNewTerminal();
+    else onNewSession();
+  }, [focusedDockTerminal, onNewSession, onNewTerminal]);
 
   const onCloseFocused = useCallback(() => {
     const fileId = focusedDockTerminal();

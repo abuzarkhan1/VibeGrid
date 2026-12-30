@@ -597,3 +597,54 @@ test("shows a line gap field for a wrapping flex container", async ({ page }) =>
   await lineGap.press("Enter");
   await expect.poll(() => styleOf(page, "card")).toContain("row-gap: 6px");
 });
+
+test("keeps middle gradient stops and fills a layer with an uploaded image", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await selectFrame(page);
+  await selectLayer(page, "card");
+  await openInspector(page);
+  const fill = page.locator('[data-inspector-section="fill"]');
+  await fill.locator('[data-canvas-fill-add="linear"]').click();
+  await expect.poll(() => styleOf(page, "card")).toContain("linear-gradient");
+  await page.evaluate(() => {
+    const win = window as any;
+    const work = structuredClone(win.__canvasWork);
+    const node = work.pages[0].frames[0].layers.nodes.find((n: any) => n.id === "card");
+    node.attributes.style = node.attributes.style.replace(
+      /linear-gradient\([^)]*\)/,
+      "linear-gradient(to right, red 10%, lime 40%, blue)",
+    );
+    work.pages[0].frames[0].revision += 1;
+    work.updatedAt += 1;
+    win.__canvasSetWork(work);
+    return import("/src/features/canvas/model/canvasStore.ts" as string).then((m) =>
+      m.applyCanvasWorkSnapshot(work.id, work, { revision: 50, readOnly: false }),
+    );
+  });
+  await fill.locator('[data-canvas-fill-layer="0"] [data-inspector-color] button').first().click();
+  const picker = page.locator("[data-canvas-color-picker]");
+  await picker.locator('[data-color-input="hex"]').fill("#112233");
+  await picker.locator('[data-color-input="hex"]').press("Enter");
+  await picker.locator('[data-color-action="done"]').click();
+  await expect
+    .poll(() => styleOf(page, "card"))
+    .toMatch(/linear-gradient\(to right, \S.* 10%, lime 40%, blue\)/);
+  expect(await styleOf(page, "card")).not.toContain("red 10%");
+
+  await expect(page.getByLabel("Image fill URL")).toHaveCount(0);
+  const chooser = page.waitForEvent("filechooser");
+  await fill.locator('[data-canvas-fill-add="image"]').click();
+  await (await chooser).setFiles({
+    name: "hero.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await expect(fill.locator("[data-canvas-fill-image]")).toHaveText("hero.png");
+  await expect.poll(() => styleOf(page, "card")).toContain("vg-asset:");
+  expect(await styleOf(page, "card")).toContain("lime 40%");
+});

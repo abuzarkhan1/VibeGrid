@@ -1,0 +1,14 @@
+{
+  "category": "bug",
+  "details": "Canvas export failed with a normalized diagnostic.",
+  "summary": "Canvas export failure",
+  "installation": {
+    "installationId": "66666666-6666-4666-8666-666666666666",
+    "installationKey": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "contactConsent": true,
+  "diagnostics": {
+    "appVersion": "0.18.0",
+    "platform": "macos"
+  }
+}

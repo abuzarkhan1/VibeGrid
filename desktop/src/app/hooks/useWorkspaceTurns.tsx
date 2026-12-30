@@ -51,9 +51,11 @@ import { hookRuntime } from "../../features/hooks/model/hookRuntime";
 import { consumeOperatorCommand, operatorEnabledInThread } from "../../features/sessions/model/operatorCommand";
 import { isVibeSession, vibeForSession, vibeLook } from "../../features/vibes/model/vibe";
 import { getTeammatesState } from "../../features/teammates/model/teammatesStore";
-import { buildTeammateContextSectionForTurn } from "../../features/teammates/model/teammateContextBuilder";
+import { buildTeammateContextSectionForTurn, buildWorkerContextSectionForTurn } from "../../features/teammates/model/teammateContextBuilder";
 import { renderTeammateToolsGuide } from "../../features/teammates/model/teammatePrompts";
-import { computeTurnAuthority, recordTurnAuthority } from "../../features/teammates/model/turnAuthority";
+import { computeTurnAuthority, recordTurnAuthority, teammateTurnGetsFullAppAccess } from "../../features/teammates/model/turnAuthority";
+import { syncTeammateOwnerForSession } from "../../features/teammates/model/approvalRulesRuntime";
+import { gateTeammateTurn } from "../../features/teammates/model/teammateTurnGate";
 import { loadVibeFiles, VIBE_PROMPT_VERSION, planAgentContext, vibeContext, vibeTurn, recordAgentContext } from "../../features/vibes/model/vibeFiles";
 import { useMonoHabits } from "../hooks/useVibeHabits";
 import { dropRelays, habitPostsContext, isHabitRun, relayApproval, unseenHabitPosts } from "../../features/vibes/model/vibeHabits";
@@ -93,6 +95,19 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
           options,
         ) ?? false);
       if (editedResends.isActive(sessionId)) return false;
+      const teammateGate =
+        remote && syncTeammateOwnerForSession(sessionId)
+          ? await gateTeammateTurn(remote)
+          : undefined;
+      if (teammateGate?.refused) {
+        enqueueHarnessEvent(sessionId, {
+          type: "status",
+          key: "teammate-gate",
+          text: teammateGate.refused,
+        });
+        flushHarnessEvents();
+        return false;
+      }
       flushHarnessEvents();
       if (!options?.coldCacheBypass) {
         const target = sessionsRef.current.find((s) => s.id === sessionId);
@@ -312,15 +327,26 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               (message) => message.id === options.queuedMessageId,
             )
           : undefined;
-      const isTeammateCoordinatorSession = getTeammatesState().profiles.some(
+      const isTeammateTurn = getTeammatesState().profiles.some(
         (p) => p.sessionId === sessionId || p.id===sideThreadOwner(sessionId),
       );
-      const isTeammateTurn = isTeammateCoordinatorSession;
-      const operatorAccess =
-        operatorCommand.matched ||
-        mono ||
-        isTeammateCoordinatorSession ||
-        operatorEnabledInThread(current.blocks);
+      const operatorAccess = isTeammateTurn
+        ? teammateTurnGetsFullAppAccess({
+            prompt: operatorCommand.text,
+            operatorRequested: operatorCommand.matched,
+            operatorEnabledInThread: operatorEnabledInThread(current.blocks),
+            automated: Boolean(
+              options?.hiddenPrompt ||
+                options?.managed ||
+                options?.appRequestId ||
+                options?.goalContinuation ||
+                options?.monoSessionCompletion ||
+                options?.ciRepair,
+            ),
+          })
+        : operatorCommand.matched ||
+          mono ||
+          operatorEnabledInThread(current.blocks);
       const monoFirstTurn =
         mono &&
         !current.blocks.some((block) => block.role === "user" && !block.draft);
@@ -1274,11 +1300,12 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
                 model: current.model,
                 modelSettings: current.modelSettings,
                 providerAccountId,
-                runtimeMode: current.runtimeMode,
+                runtimeMode: teammateGate?.runtimeMode ?? current.runtimeMode,
                 ephemeral: current.ephemeral === true,
                 codexStore: mono ? "mono" : undefined,
                 controlsAgents:
                   operatorAccess ||
+                  isTeammateTurn ||
                   orchestrator.run(sessionId)?.status === "active",
                 ...(editedProviderTurnId
                   ? { providerTurnId: editedProviderTurnId }
@@ -1330,12 +1357,13 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               model: options?.watchModel || current.model,
               modelSettings: current.modelSettings,
               providerAccountId,
-              runtimeMode: current.runtimeMode,
+              runtimeMode: teammateGate?.runtimeMode ?? current.runtimeMode,
               ephemeral: current.ephemeral === true,
               codexStore: mono ? "mono" : undefined,
               intent: intent === "orchestrate" ? "plan" : intent,
               controlsAgents:
                 operatorAccess ||
+                isTeammateTurn ||
                 orchestrator.run(sessionId)?.status === "active",
               appAccess: operatorAccess,
               teammateTurn: isTeammateTurn,
@@ -1471,7 +1499,7 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               );
             } else {
               appContext.push(
-                `<vibegrid_app>\n${handAgent || teammateProfile ? "App access is always enabled in this thread." : "The user's Operator command enables app access in this thread, including later turns without the command."} You can start sessions, list and create project worktrees, choose a new session's checkout, read, continue, stop, archive or delete other project sessions, save unsent drafts, organize session folders, and read or write saved notes through its local CLI. Run \`${cli} --help\` when you need the exact commands and JSON fields. When reading another session, start with its latest two or three user/assistant exchanges. Request older exchanges with nextBefore or a larger excerpt only if needed. The CLI uses a session credential already in your environment; never print it. New sessions inherit this session's permission mode unless runtimeMode is set explicitly. For a new session with a draft, call sessions.start with its prompt and draft:true; do not submit a seed prompt. Sessions you start appear in the user's sidebar under this session without opening; the user opens them when they want. Only set placement right or down, or reveal:true, when the user asks to see a session open or side by side. The returned ID can be used as besideSessionId to split its pane again or moved into a folder immediately. A normal sessions.start submits its prompt but returns after acceptance, so do not wait for that agent to finish before organizing it.\n</vibegrid_app>`,
+                `<vibegrid_app>\n${handAgent ? "App access is always enabled in this thread." : "The user's Operator command enables app access in this thread, including later turns without the command."} You can start sessions, list and create project worktrees, choose a new session's checkout, read, continue, stop, archive or delete other project sessions, save unsent drafts, organize session folders, and read or write saved notes through its local CLI. Run \`${cli} --help\` when you need the exact commands and JSON fields. When reading another session, start with its latest two or three user/assistant exchanges. Request older exchanges with nextBefore or a larger excerpt only if needed. The CLI uses a session credential already in your environment; never print it. New sessions inherit this session's permission mode unless runtimeMode is set explicitly. For a new session with a draft, call sessions.start with its prompt and draft:true; do not submit a seed prompt. Sessions you start appear in the user's sidebar under this session without opening; the user opens them when they want. Only set placement right or down, or reveal:true, when the user asks to see a session open or side by side. The returned ID can be used as besideSessionId to split its pane again or moved into a folder immediately. A normal sessions.start submits its prompt but returns after acceptance, so do not wait for that agent to finish before organizing it.\n</vibegrid_app>`,
               );
             }
             if (teammateProfile) {
@@ -1486,9 +1514,27 @@ export function useWorkspaceTurns(input: WorkspacePropsInput & useWorkspaceCoreO
               }).catch(() => "");
               if (section) appContext.push(section);
               appContext.push(
-                renderTeammateToolsGuide(cli, { teammatesCliAvailable: true }),
+                renderTeammateToolsGuide(cli, {
+                  teammatesCliAvailable: true,
+                  fullAppAccess: operatorAccess,
+                }),
               );
             }
+          }
+          const workerTask = teammateProfile
+            ? undefined
+            : teammateTurnState.tasks.find((t) => t.workerSessionId === sessionId);
+          const workerProfile = teammateTurnState.profiles.find(
+            (p) => p.id === workerTask?.teammateId,
+          );
+          if (workerTask && workerProfile) {
+            const section = await buildWorkerContextSectionForTurn({
+              task: workerTask,
+              profile: workerProfile,
+              state: teammateTurnState,
+              workCwd,
+            }).catch(() => "");
+            if (section) appContext.push(section);
           }
           if (CANVAS_INCLUDED) {
             if (!mono && loadCanvasEnabled()) {

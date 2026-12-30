@@ -365,4 +365,71 @@ describe("createTeammateOutboxRuntime", () => {
     await rt.pump();
     expect(invokeFn).not.toHaveBeenCalledWith("teammates_claim_outbox");
   });
+
+  it("renews the claim of a long turn until it settles", async () => {
+    let settle: () => void = () => {};
+    const bridge = makeBridge((...args: any[]) => {
+      settle = () => args[3].onSettled({ status: "completed", text: "ok" });
+      return true;
+    });
+    const invokeFn = vi.fn(async (cmd: string) =>
+      cmd === "teammates_claim_outbox" ? [item()] : undefined,
+    );
+    const renewals = () =>
+      invokeFn.mock.calls.filter(([cmd]) => cmd === "teammates_renew_outbox");
+    const rt = createTeammateOutboxRuntime({
+      invokeFn,
+      getBridge: () => bridge,
+      getState: () => ({ profiles: [profile()], delegations: [] }),
+      pumpIntervalMs: 10_000_000,
+      renewIntervalMs: 5,
+    });
+    try {
+      await rt.pump();
+      await vi.waitFor(() => expect(renewals().length).toBeGreaterThan(1));
+      expect(renewals()[0]).toEqual(["teammates_renew_outbox", { requestKeys: ["key-1"] }]);
+      settle();
+      await rt.idle();
+      const settled = renewals().length;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(renewals()).toHaveLength(settled);
+    } finally {
+      rt.stop();
+    }
+  });
+
+  it("pumps on its timer only in the leader window", async () => {
+    const invokeFn = vi.fn(async () => []);
+    const rt = createTeammateOutboxRuntime({
+      invokeFn,
+      getState: () => ({ profiles: [], delegations: [] }),
+      pumpIntervalMs: 5,
+      runIfLeader: () => {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    rt.stop();
+    expect(invokeFn).not.toHaveBeenCalled();
+  });
+
+  it("holds memory capture while the teammate is over its spend cap", async () => {
+    const runTextPrompt = vi.fn(async () => "{}");
+    const invokeFn = vi.fn(async (cmd: string) =>
+      cmd === "teammates_claim_outbox"
+        ? [item({ kind: "memory-capture", payload: { batch: [{}], cursor: { messageId: "m" } } })]
+        : undefined,
+    );
+    const rt = createTeammateOutboxRuntime({
+      invokeFn,
+      runTextPrompt,
+      getState: () => ({ profiles: [profile()], delegations: [] }),
+      pumpIntervalMs: 10_000_000,
+      checkBudget: async () => ({ blocked: true }),
+    });
+    await rt.pump();
+    await rt.idle();
+    rt.stop();
+    expect(runTextPrompt).not.toHaveBeenCalled();
+    expect(invokeFn).toHaveBeenCalledWith("teammates_release_outbox", { requestKeys: ["key-1"] });
+    expect(invokeFn).not.toHaveBeenCalledWith("teammates_complete_outbox", expect.anything());
+  });
 });

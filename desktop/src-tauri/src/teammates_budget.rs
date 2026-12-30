@@ -1,3 +1,5 @@
+use std::process::Command;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -269,6 +271,37 @@ pub(crate) fn set_capabilities_db(
     Ok(capabilities.clone())
 }
 
+fn push_blocked_for_session_db(conn: &Connection, session_id: &str) -> bool {
+    crate::teammates_mcp_acl::resolve_teammate_id_for_session(conn, session_id)
+        .and_then(|id| get_capabilities_db(conn, &id).ok())
+        .is_some_and(|caps| !caps.can_git_push)
+}
+
+fn block_git_push(cmd: &mut Command, configured: usize) {
+    cmd.env("GIT_CONFIG_COUNT", (configured + 1).to_string())
+        .env(
+            format!("GIT_CONFIG_KEY_{configured}"),
+            "url.crew-push-disabled-use-the-ship-pr-card::.pushInsteadOf",
+        )
+        .env(format!("GIT_CONFIG_VALUE_{configured}"), "");
+}
+
+pub(crate) fn apply_push_guard(app: &AppHandle, session_id: &str, cmd: &mut Command) {
+    let Some(store) = app.try_state::<SessionStore>() else {
+        return;
+    };
+    let blocked = store
+        .lock_conn()
+        .is_ok_and(|conn| push_blocked_for_session_db(&conn, session_id));
+    if blocked {
+        let configured = std::env::var("GIT_CONFIG_COUNT")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        block_git_push(cmd, configured);
+    }
+}
+
 #[tauri::command]
 pub fn teammates_record_usage(app: AppHandle, input: RecordUsageInput) -> Result<(), String> {
     let at = now_ms();
@@ -363,6 +396,69 @@ pub fn teammates_set_capabilities(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn push_guard_refuses_push_but_leaves_fetch_and_commit_alone() {
+        let root = std::env::temp_dir().join(format!("vg-push-guard-{}", uuid::Uuid::new_v4()));
+        let remote = root.join("remote.git");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let git = |guarded: bool, args: &[&str]| {
+            let mut cmd = Command::new("git");
+            cmd.current_dir(&work).args(args);
+            if guarded {
+                block_git_push(&mut cmd, 0);
+            }
+            cmd.output().unwrap()
+        };
+        let remote_path = remote.to_string_lossy().to_string();
+        assert!(git(false, &["init", "--bare", &remote_path])
+            .status
+            .success());
+        assert!(git(false, &["init", "-b", "main"]).status.success());
+        assert!(git(false, &["remote", "add", "origin", &remote_path])
+            .status
+            .success());
+        let commit = [
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=T",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "one",
+        ];
+        assert!(git(true, &commit).status.success());
+        let refused = git(true, &["push", "origin", "main"]);
+        assert!(!refused.status.success());
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("crew-push-disabled"));
+        assert!(git(true, &["fetch", "origin"]).status.success());
+        assert!(git(false, &["push", "origin", "main"]).status.success());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn push_guard_follows_the_owning_teammate() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE teammate_profiles (id TEXT, session_id TEXT);
+             CREATE TABLE teammate_tasks (teammate_id TEXT, worker_session_id TEXT);
+             CREATE TABLE teammate_side_threads (teammate_id TEXT, session_id TEXT);
+             INSERT INTO teammate_profiles VALUES ('mate', 'chat');
+             INSERT INTO teammate_tasks VALUES ('mate', 'worker');",
+        )
+        .unwrap();
+        assert!(push_blocked_for_session_db(&conn, "chat"));
+        assert!(push_blocked_for_session_db(&conn, "worker"));
+        assert!(!push_blocked_for_session_db(&conn, "someone-else"));
+        let caps = TeammateCapabilities {
+            can_git_push: true,
+            ..Default::default()
+        };
+        set_capabilities_db(&conn, "mate", &caps, 1).unwrap();
+        assert!(!push_blocked_for_session_db(&conn, "worker"));
+    }
 
     #[test]
     fn records_usage_computes_daily_rollup_and_persists_budget_and_capabilities() {

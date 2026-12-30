@@ -1219,9 +1219,15 @@ export function saveNotesEnabled(value: boolean) {
 
 export function subscribeNotesEnabled(onStoreChange: () => void) {
   if (typeof window === "undefined") return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === NOTES_ENABLED_KEY) onStoreChange();
+  };
   window.addEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
-  return () =>
+  window.addEventListener("storage", onStorage);
+  return () => {
     window.removeEventListener(NOTES_ENABLED_CHANGE_EVENT, onStoreChange);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 const CANVAS_ENABLED_KEY = "vibegrid.canvasEnabled";
@@ -1744,7 +1750,7 @@ export type KeybindingRow = {
 
 export const KEYBINDINGS: KeybindingRow[] = [
   { command: "App: Settings", keys: `${MOD},`, when: "Always" },
-  { command: "App: Search", keys: `${MOD}K`, when: "Always" },
+  { command: "App: Search", keys: `${MOD}K`, when: "Crew search in Crew, workspace elsewhere except terminal Ctrl+K" },
   { command: "App: Go to File", keys: `${MOD}P`, when: "Always" },
   { command: "App: Command Palette", keys: `${MOD}${SHIFT}P`, when: "Always" },
   { command: "App: Find in Files", keys: `${MOD}${SHIFT}F`, when: "Always" },
@@ -1775,7 +1781,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
     keys: `${MOD}${SHIFT}B`,
     when: "Always",
   },
-  { command: "App: Switch Model", keys: `${MOD}.`, when: "Always" },
+  { command: "App: Switch Model", keys: `${MOD}.`, when: "Active composer outside terminals and pickers" },
   { command: "Crew: Open", keys: `${ALT}${MOD}B`, when: "Always" },
   { command: "App: Toggle Mono", keys: `${MOD}I`, when: "Project with a mono" },
   {
@@ -1796,7 +1802,7 @@ export const KEYBINDINGS: KeybindingRow[] = [
   {
     command: "Composer: Search Prompt History",
     keys: `${CTRL}R`,
-    when: "composerFocus",
+    when: "Local composer or prompt history",
   },
   { command: "View: Reload", keys: `${MOD}${SHIFT}R`, when: "Always" },
   { command: "View: Zoom In", keys: `${MOD}+`, when: "Always" },
@@ -1870,9 +1876,9 @@ export const KEYBINDINGS: KeybindingRow[] = [
   { command: "Pane: Focus Right", keys: `${MOD}${ALT}→`, when: "Always" },
   { command: "Pane: Focus Up", keys: `${MOD}${ALT}↑`, when: "Always" },
   { command: "Pane: Focus Down", keys: `${MOD}${ALT}↓`, when: "Always" },
-  { command: "Terminal: New", keys: `${MOD}\``, when: "Always" },
-  { command: "Terminal: New Tab", keys: `${MOD}${SHIFT}\``, when: "Always" },
-  { command: "Terminal: Toggle Dock", keys: `${MOD}J`, when: "Always" },
+  { command: "Terminal: New", keys: `${MOD}\``, when: "Local project" },
+  { command: "Terminal: New Tab", keys: `${MOD}${SHIFT}\``, when: "Local project" },
+  { command: "Terminal: Toggle Dock", keys: `${MOD}J`, when: "Local project" },
   { command: "Editor: Find", keys: `${MOD}F`, when: "editorFocus" },
   { command: "Editor: Replace", keys: `${MOD}${ALT}F`, when: "editorFocus" },
 ];
@@ -1932,11 +1938,12 @@ function defaultShortcutsFor(command: string): string[] {
   if (!row) return [];
   let rest = row.keys;
   const modifiers: string[] = [];
-  for (const [display, modifier] of DISPLAY_MODIFIERS) {
-    if (rest.startsWith(display)) {
-      modifiers.push(modifier);
-      rest = rest.slice(display.length);
-    }
+  while (true) {
+    const prefix = DISPLAY_MODIFIERS.find(([display]) => rest.startsWith(display));
+    if (!prefix) break;
+    const [display, modifier] = prefix;
+    modifiers.push(modifier);
+    rest = rest.slice(display.length);
   }
   const chords = (code: string) => {
     const value = canonicalShortcut(
@@ -1954,26 +1961,36 @@ function defaultShortcutsFor(command: string): string[] {
   return [];
 }
 
-function shortcutOwners(): Map<string, string> {
-  const owners = new Map<string, string>([
-    [loadQuickComposerShortcut(), QUICK_COMPOSER_COMMAND],
-  ]);
+function bindingChords(command: string, shortcut: string): string[] {
+  if (command !== ACTIVATE_RANGE_COMMAND) return [shortcut];
+  return Array.from({ length: 8 }, (_, i) => shortcut.replace(/Digit[1-8]$/, "Digit" + (i + 1)));
+}
+
+function bindingLabel(command: string, shortcut: string): string {
+  const chords = bindingChords(command, shortcut);
+  const first = quickComposerShortcutLabel(chords[0]);
+  return chords.length === 1 ? first : first + " … " + quickComposerShortcutLabel(chords[7]);
+}
+
+function assertAvailable(command: string, chords: string[]) {
+  const overrides = loadKeybindingOverrides();
+  const owners = new Map<string, string>();
   for (const row of KEYBINDINGS) {
-    const chords =
-      row.command === QUICK_COMPOSER_COMMAND
-        ? [loadQuickComposerShortcut()]
-        : row.command === SCREEN_ASK_COMMAND
-          ? loadScreenAskEnabled()
-            ? [loadScreenAskShortcut()]
-            : []
-          : defaultShortcutsFor(row.command);
-    for (const chord of chords) owners.set(chord, row.command);
+    if (row.command === QUICK_COMPOSER_COMMAND || row.command === SCREEN_ASK_COMMAND) continue;
+    const override = overrides[row.command];
+    if (override?.disabled) continue;
+    const active = override?.shortcut
+      ? bindingChords(row.command, override.shortcut)
+      : defaultShortcutsFor(row.command);
+    for (const chord of active) owners.set(chord, row.command);
   }
+  if (loadQuickComposerEnabled()) owners.set(loadQuickComposerShortcut(), QUICK_COMPOSER_COMMAND);
+  if (loadScreenAskEnabled()) owners.set(loadScreenAskShortcut(), SCREEN_ASK_COMMAND);
   owners.set(loadAppSnapShortcut(), APPSNAP_COMMAND);
-  for (const [command, override] of Object.entries(loadKeybindingOverrides())) {
-    if (override.shortcut) owners.set(override.shortcut, command);
+  for (const chord of chords) {
+    const owner = owners.get(chord);
+    if (owner && owner !== command) throw new Error(`Already used by ${owner}`);
   }
-  return owners;
 }
 
 function validateShortcut(command: string, shortcut: string): string {
@@ -1990,10 +2007,7 @@ export function validateKeybindingShortcut(
   shortcut: string,
 ): string {
   const canonical = validateShortcut(command, shortcut);
-  const owner = shortcutOwners().get(canonical);
-  if (owner && owner !== command) {
-    throw new Error(`Already used by ${owner}`);
-  }
+  assertAvailable(command, bindingChords(command, canonical));
   return canonical;
 }
 
@@ -2046,7 +2060,10 @@ export function saveKeybindingOverride(
   else if (override.shortcut) {
     const shortcut = validateKeybindingShortcut(command, override.shortcut);
     next[command] = { shortcut };
-  } else delete next[command];
+  } else {
+    assertAvailable(command, defaultShortcutsFor(command));
+    delete next[command];
+  }
   try {
     if (Object.keys(next).length) {
       localStorage.setItem(KEYBINDING_OVERRIDES_KEY, JSON.stringify(next));
@@ -2083,9 +2100,16 @@ export function shortcutMatches(
   );
 }
 
+function bindingMatches(command: string, shortcut: string, event: ShortcutEvent) {
+  if (command === ACTIVATE_RANGE_COMMAND && /^Digit[1-8]$/.test(event.code)) {
+    shortcut = shortcut.replace(/Digit[1-8]$/, event.code);
+  }
+  return shortcutMatches(shortcut, event);
+}
+
 export function matchCustomKeybinding(event: ShortcutEvent): string | null {
   for (const [command, override] of Object.entries(loadKeybindingOverrides())) {
-    if (override.shortcut && shortcutMatches(override.shortcut, event)) {
+    if (override.shortcut && bindingMatches(command, override.shortcut, event)) {
       return command;
     }
   }
@@ -2099,7 +2123,7 @@ export function keybindingPressed(
 ): boolean {
   const override = loadKeybindingOverrides()[command];
   if (override?.disabled) return false;
-  if (override?.shortcut) return shortcutMatches(override.shortcut, event);
+  if (override?.shortcut) return bindingMatches(command, override.shortcut, event);
   return defaultMatch;
 }
 
@@ -2110,7 +2134,7 @@ export function keybindingShortcutLabel(
   const override = loadKeybindingOverrides()[command];
   if (override?.disabled) return null;
   return override?.shortcut
-    ? quickComposerShortcutLabel(override.shortcut)
+    ? bindingLabel(command, override.shortcut)
     : fallback;
 }
 
@@ -2161,7 +2185,7 @@ export function currentKeybindings(): KeybindingRow[] {
       keys: override?.disabled
         ? "Disabled"
         : override?.shortcut
-          ? quickComposerShortcutLabel(override.shortcut)
+          ? bindingLabel(row.command, override.shortcut)
           : row.keys,
     };
   });
@@ -2178,6 +2202,7 @@ export function filterKeybindings(
       row.command.toLowerCase().includes(needle) ||
       (row.command === "App: Toggle Mono" &&
         "app: toggle vibe".includes(needle)) ||
+      (row.command === "App: Inbox" && "app: prs".includes(needle)) ||
       row.keys.toLowerCase().includes(needle) ||
       row.when.toLowerCase().includes(needle),
   );

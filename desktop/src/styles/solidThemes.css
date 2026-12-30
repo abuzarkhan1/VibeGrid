@@ -330,15 +330,6 @@ html:not(.theme-glass, [data-custom-theme]) {
     box-shadow: none;
   }
 
-  & .project-rail-body [data-project-card] > .project-reorder-item[data-selected] {
-    background: transparent;
-    font-weight: 600;
-  }
-
-  & .project-rail-body [data-project-card] > .project-reorder-item[data-selected]:hover {
-    background: var(--color-selection-hover);
-  }
-
   & .project-rail-header [title="Development build"] {
     width: 6px;
     height: 6px;

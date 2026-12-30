@@ -71,6 +71,7 @@ export interface CrewSweepRunnerDeps {
   readonly checkBudget?: (
     teammateId: string,
   ) => Promise<{ blocked: boolean; reason?: string }>;
+  readonly refuseSession?: (session: Session) => Promise<string | undefined>;
   readonly recordUsage?: (input: {
     readonly entryId?: string;
     readonly teammateId: string;
@@ -195,6 +196,18 @@ export function createCrewSweepRunner(deps: CrewSweepRunnerDeps): {
         afterLoad.stoppedByUser ||
         afterLoad.progress?.startedAt !== undefined
       ) {
+        return;
+      }
+      const refusal = await deps.refuseSession?.(session).catch(() => undefined);
+      if (refusal) {
+        await patchTask(candidate, (t) => ({
+          ...t,
+          state: "failed",
+          workerSessionId: session.id,
+          resultSummary: refusal,
+          progress: { ...(t.progress ?? {}), attention: refusal, endedAt: now() },
+          updatedAt: now(),
+        }));
         return;
       }
 

@@ -1,0 +1,27 @@
+{
+  "installationId": "33333333-3333-4333-8333-333333333333",
+  "installationKey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "schemaVersion": 1,
+  "events": [
+    {
+      "eventId": "33333333-3333-4333-8333-333333333334",
+      "eventName": "feature_action",
+      "occurredAt": "2026-12-29T10:02:00.000Z",
+      "platform": "windows",
+      "appVersion": "0.18.0",
+      "feature": "settings",
+      "action": "provider_sign_in_opened",
+      "provider": "minimax"
+    },
+    {
+      "eventId": "33333333-3333-4333-8333-333333333335",
+      "eventName": "feature_action",
+      "occurredAt": "2026-12-29T10:02:01.000Z",
+      "platform": "windows",
+      "appVersion": "0.18.0",
+      "feature": "settings",
+      "action": "provider_login_failed",
+      "provider": "alysis"
+    }
+  ]
+}

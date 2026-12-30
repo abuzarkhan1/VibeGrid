@@ -1,3 +1,4 @@
+import { trackFeature, trackFeatureAction } from "../../telemetry/telemetry";
 import { Toggle } from "../../settings/ui/settingsPrimitives";
 import {
   useEffect,
@@ -45,6 +46,7 @@ export function SkillsPage({
   cwd: string;
   header?: ReactNode;
 }): ReactNode {
+  useEffect(() => trackFeature("skills"), []);
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const previewId = useId();
   const previewOpener = useRef<string | null>(null);
@@ -89,6 +91,7 @@ export function SkillsPage({
       setPreviewError(null);
     }
     setPreviewSkill(skill);
+    trackFeatureAction("skills", "skill_preview_requested");
   };
 
   const registerPreviewButton =

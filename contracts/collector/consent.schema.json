@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/collector/consent.schema.json",
+  "title": "VibeGrid consent event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["installationId", "installationKey", "kind", "granted"],
+  "properties": {
+    "installationId": { "type": "string", "format": "uuid" },
+    "installationKey": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "kind": { "enum": ["analytics", "cost", "crash", "diagnostics"] },
+    "granted": { "type": "boolean" },
+    "source": { "type": "string", "maxLength": 64 }
+  }
+}

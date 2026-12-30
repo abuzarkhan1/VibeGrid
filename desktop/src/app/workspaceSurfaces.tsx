@@ -56,8 +56,8 @@ export const TasksView = lazySurface(
 );
 export const BoardView = lazySurface(
   async () => {
-    const module = await import("../features/board/ui/BoardView");
-    return { default: module.BoardView };
+    const module = await import("../features/board/ui/BoardWorkspace");
+    return { default: module.BoardWorkspace };
   },
   { suspense: false },
 );

@@ -7,6 +7,7 @@ import {
   getTurnAuthority,
   lastHumanUserBlock,
   recordTurnAuthority,
+  teammateTurnGetsFullAppAccess,
 } from "./turnAuthority";
 import type { TeammateDelegation } from "./types";
 
@@ -153,5 +154,28 @@ describe("turnAuthority", () => {
     expect(fallback.userMessageId).toBe("u1");
 
     expect(getTurnAuthority("unknown-session").humanRooted).toBe(false);
+  });
+
+  it("grants full app access only to human turns that asked for /operator", () => {
+    const access = (over: Partial<Parameters<typeof teammateTurnGetsFullAppAccess>[0]>) =>
+      teammateTurnGetsFullAppAccess({
+        prompt: "Archive the old sessions",
+        operatorRequested: false,
+        operatorEnabledInThread: false,
+        automated: false,
+        ...over,
+      });
+    expect(access({})).toBe(false);
+    expect(access({ operatorRequested: true })).toBe(true);
+    expect(access({ operatorEnabledInThread: true })).toBe(true);
+    expect(access({ operatorEnabledInThread: true, automated: true })).toBe(false);
+    for (const prompt of [
+      '<habit_run id="h1">',
+      "Automation: nightly",
+      "teammates:report:d-1",
+      "Crew delegation d-1 from Lead.",
+    ]) {
+      expect(access({ operatorRequested: true, prompt })).toBe(false);
+    }
   });
 });

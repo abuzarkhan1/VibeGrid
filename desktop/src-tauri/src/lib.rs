@@ -60,6 +60,7 @@ mod dynamic_island;
 mod external_access;
 mod external_editor;
 mod feedback;
+mod feedback_inbox;
 mod fs;
 mod fx_credits;
 mod gitlab;
@@ -134,6 +135,8 @@ mod teammates_trace;
 mod teammates_warroom;
 mod teammates_watch_ext;
 mod telemetry;
+#[cfg(test)]
+mod telemetry_contract_tests;
 mod theme_library;
 mod theme_palettes;
 mod todos;
@@ -653,6 +656,7 @@ pub fn run() {
             fs::stat_files,
             fs::inspect_paths,
             fs::read_file_base64,
+            fs::read_project_preview,
             fs::read_binary_file,
             fs::read_project_image,
             fs::allow_video_stream,
@@ -721,6 +725,9 @@ pub fn run() {
             feedback::feedback_submit,
             feedback::feedback_attachment_upload,
             feedback::feedback_replies,
+            feedback_inbox::feedback_inbox_load,
+            feedback_inbox::feedback_inbox_remember,
+            feedback_inbox::feedback_inbox_mark_seen,
             observability::consent_record,
             remote_notice::remote_notice_fetch,
             crash_report::crash_report_enabled,
@@ -732,6 +739,9 @@ pub fn run() {
             telemetry::consent::analytics_identity,
             telemetry::consent::crash_consent_set_enabled,
             telemetry::consent::diagnostics_consent_set_enabled,
+            telemetry::consent::cost_consent_set_enabled,
+            telemetry::consent::telemetry_status,
+            telemetry::consent::telemetry_device,
             telemetry::telemetry_take_native_panic,
             telemetry::telemetry_take_unclean_exit,
             diagnostics::diagnostics_record,
@@ -817,6 +827,7 @@ pub fn run() {
             todos::todos_update,
             todos::todos_delete,
             keep_awake::keep_awake_set,
+            artifacts::prepare_file_preview,
             artifacts::artifacts_list,
             artifacts::artifacts_get,
             artifacts::artifacts_upsert,
@@ -955,6 +966,7 @@ pub fn run() {
             teammates::teammates_claim_outbox,
             teammates::teammates_complete_outbox,
             teammates::teammates_release_outbox,
+            teammates::teammates_renew_outbox,
             teammates::teammates_stop_all,
             teammates::teammates_card_action,
             teammates::teammates_delegation_start,

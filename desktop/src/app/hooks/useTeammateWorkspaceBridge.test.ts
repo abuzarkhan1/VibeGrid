@@ -237,6 +237,28 @@ describe("useTeammateWorkspaceBridge", () => {
     expect(callbacks.onSubmit).not.toHaveBeenCalled();
   });
 
+  it("runs workers in the teammate chat's permission mode, auto when it has none", async () => {
+    const { sessionsRef } = mountBridge({ ensureOpenSession: vi.fn(async () => null) });
+    const bridge = getTeammateTurnBridge()!;
+    const fresh = await bridge.ensureWorkerSession(task({ taskId: "w-auto" }), profile());
+    expect(fresh.runtimeMode).toBe("auto");
+    sessionsRef.current = [
+      { ...newSession("claude", "/repo"), id: "sess-tm-1", runtimeMode: "supervised" },
+    ];
+    const careful = await bridge.ensureWorkerSession(task({ taskId: "w-ask" }), profile());
+    expect(careful.runtimeMode).toBe("supervised");
+  });
+
+  it("removes the quick acknowledgement when the turn is refused", async () => {
+    updateTeammatesState((s) => ({ ...s, profiles: [profile()] }));
+    saveTeammateBusyPrefs("tm-1", { mode: "queue", quickAck: true });
+    const { sessionsRef } = mountBridge({ onSubmit: vi.fn(async () => false) });
+    sessionsRef.current = [{ ...newSession("claude", "/repo"), id: "sess-tm-1" }];
+    const accepted = await getTeammateTurnBridge()!.submit("sess-tm-1", "x".repeat(100), []);
+    expect(accepted).toBe(false);
+    expect(sessionsRef.current[0]!.blocks).toEqual([]);
+  });
+
   it("forwards open, close, and stop-all UI bus events", () => {
     const { callbacks } = mountBridge();
     act(() => {

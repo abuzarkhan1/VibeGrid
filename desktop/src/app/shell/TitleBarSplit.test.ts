@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { saveKeybindingOverride } from "../../features/settings/model/settings";
 import { MOD, SHIFT } from "../../platform/tauri/platform";
 import { TitleBar, type Tab } from "./TitleBar";
 
@@ -81,6 +82,20 @@ afterEach(() => {
 });
 
 describe("pane split controls", () => {
+  it("removes disabled shortcut hints without disabling the split action", () => {
+    const split = vi.fn();
+    render(split);
+    try {
+      act(() => { saveKeybindingOverride("Pane: Split Right", { disabled: true }); });
+      expect(toolbarButton(SPLIT_RIGHT)).toBeNull();
+      act(() => toolbarButton("Split Pane Right")!.click());
+      expect(split).toHaveBeenCalledWith("right");
+    } finally {
+      act(() => { saveKeybindingOverride("Pane: Split Right", {}); });
+    }
+    expect(toolbarButton(SPLIT_RIGHT)).not.toBeNull();
+  });
+
   it("splits the active pane from the title bar", () => {
     const onSplit = vi.fn();
     render(onSplit);

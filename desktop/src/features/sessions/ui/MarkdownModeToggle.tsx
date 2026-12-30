@@ -29,15 +29,20 @@ export function useMarkdownMode(
 }
 
 type ToggleProps = {
+  label?: string;
   mode: MarkdownViewMode;
   onChange: (mode: MarkdownViewMode) => void;
 };
 
-export function MarkdownModeToggle({ mode, onChange }: ToggleProps) {
+export function MarkdownModeToggle({
+  mode,
+  onChange,
+  label = "Markdown view",
+}: ToggleProps) {
   return (
     <div
       role="tablist"
-      aria-label="Markdown view"
+      aria-label={label}
       className="flex rounded-md border border-content/10 bg-content/10 p-0.5"
     >
       <ModeTab
@@ -81,6 +86,7 @@ function ModeTab({
 }
 
 type ShellProps = {
+  label?: string;
   mode: MarkdownViewMode;
   onModeChange: (mode: MarkdownViewMode) => void;
   preview: ReactNode;
@@ -89,6 +95,7 @@ type ShellProps = {
 };
 
 export function MarkdownViewShell({
+  label,
   mode,
   onModeChange,
   preview,
@@ -100,7 +107,11 @@ export function MarkdownViewShell({
       <div className="markdown-view-actions pointer-events-none absolute right-2 z-20">
         <div className="pointer-events-auto flex items-center gap-1.5">
           {actions}
-          <MarkdownModeToggle mode={mode} onChange={onModeChange} />
+          <MarkdownModeToggle
+            label={label}
+            mode={mode}
+            onChange={onModeChange}
+          />
         </div>
       </div>
       <div

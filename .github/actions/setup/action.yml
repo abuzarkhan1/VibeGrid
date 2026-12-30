@@ -14,6 +14,10 @@ inputs:
     description: Restore and save Cargo caches for the desktop workspace
     required: false
     default: 'false'
+  rust-cache-key:
+    description: Shared key namespace for Cargo caches (shared across jobs on the same OS)
+    required: false
+    default: 'workspace'
   linux-deps:
     description: Install Linux desktop build dependencies
     required: false
@@ -31,12 +35,36 @@ runs:
       if: inputs.rust == 'true'
       shell: bash
       working-directory: desktop
-      run: rustup show
+      run: |
+        set -euo pipefail
+        channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+        if [[ -z "$channel" ]]; then
+          echo "Could not read channel from rust-toolchain.toml" >&2
+          exit 1
+        fi
+        rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt --no-self-update
+        rustup default "$channel"
+        rustup show active-toolchain
     - name: Cache Rust build
       if: inputs.rust-cache == 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: "desktop -> target"
+        add-job-id-key: false
+        shared-key: ${{ inputs.rust-cache-key }}
+    - name: Exclude Cargo paths from Windows Defender
+      if: inputs.rust == 'true' && runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        try {
+          $paths = @("${{ github.workspace }}", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup")
+          Add-MpPreference -ExclusionPath $paths -ErrorAction Stop
+          $processes = @("rustc.exe", "cargo.exe", "link.exe", "cargo-nextest.exe")
+          Add-MpPreference -ExclusionProcess $processes -ErrorAction Stop
+          Write-Host "Windows Defender exclusions configured."
+        } catch {
+          Write-Warning "Windows Defender exclusions not applied: $_"
+        }
     - name: Install Linux dependencies
       if: inputs.linux-deps == 'true' && runner.os == 'Linux'
       uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4

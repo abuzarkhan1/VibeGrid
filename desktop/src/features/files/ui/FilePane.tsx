@@ -241,6 +241,7 @@ function FilePaneComponent({
                 />
               ) : (
                 <FileEditor
+                  visible={active}
                   path={file.path}
                   cwd={file.cwd}
                   showDiff={!!file.review}

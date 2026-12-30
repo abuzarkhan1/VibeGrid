@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../telemetry/telemetry";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { Block, Session } from "../sessions/model/session";
 
@@ -41,12 +42,14 @@ export async function saveArtifact(
   artifact: ArtifactUpsert,
 ): Promise<Artifact> {
   const saved = await invoke<Artifact>("artifacts_upsert", { artifact });
+  if (saved.createdAt === saved.updatedAt) trackFeatureAction("artifacts", "artifact_created");
   window.dispatchEvent(new Event(ARTIFACTS_CHANGED_EVENT));
   return saved;
 }
 
-export function deleteArtifact(id: string): Promise<void> {
-  return invoke("artifacts_delete", { id });
+export async function deleteArtifact(id: string): Promise<void> {
+  await invoke("artifacts_delete", { id });
+  trackFeatureAction("artifacts", "artifact_deleted");
 }
 
 export function artifactCards(blocks: readonly Block[]): ArtifactCard[] {

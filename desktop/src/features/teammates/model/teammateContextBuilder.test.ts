@@ -2,8 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { newSession, type Session } from "../../sessions/model/session";
-import { buildTeammateContextSectionForTurn, isHumanRootedTeammateTurn } from "./teammateContextBuilder";
+import { buildTeammateContextSectionForTurn, buildWorkerContextSectionForTurn, isHumanRootedTeammateTurn } from "./teammateContextBuilder";
 import { createInitialTeammatesState } from "./teammatesStore";
+import { renderTeammateToolsGuide } from "./teammatePrompts";
 import type { TeammateDelegation, TeammateProfile, TeammateTask } from "./types";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -182,5 +183,55 @@ describe("teammateContextBuilder", () => {
     expect(text).toContain("You have started the 2 steps you may start on your own for this request");
     expect(isHumanRootedTeammateTurn('<habit_run id="h-1">check</habit_run>')).toBe(false);
     expect(isHumanRootedTeammateTurn("Ship the feature")).toBe(true);
+  });
+
+  it("gives worker sessions the teammate's instructions, notes, skills and guardrails", async () => {
+    const lead = { ...mate("lead", "Lead", "main"), memory: "User prefers small commits" };
+    const back = {
+      ...mate("back", "Backend"),
+      instructions: "Always add a migration test.",
+      memory: "The staging DB is read only",
+      scope: { projects: ["/repo"], paths: ["server/**"] },
+    };
+    const section = await buildWorkerContextSectionForTurn({
+      task: task(),
+      profile: back,
+      state: { ...createInitialTeammatesState(), profiles: [lead, back] },
+      workCwd: "/trees/t-1",
+    });
+    expect(section).toContain("You are Backend");
+    expect(section).toContain("Always add a migration test.");
+    expect(section).toContain("The staging DB is read only");
+    expect(section).toContain("User prefers small commits");
+    expect(section).toContain("/skills/commit-style/SKILL.md");
+    expect(section).toContain("server/**");
+    expect(section).toContain("git push is DISABLED");
+    expect(section).not.toContain("teammates.delegate");
+  });
+
+  it("shows guardrails to the Lead too", async () => {
+    const lead = mate("lead", "Lead", "main");
+    const section = await buildTeammateContextSectionForTurn({
+      sessionId: "s-lead",
+      profile: lead,
+      promptText: "Hi",
+      workCwd: "/repo",
+      cli: "vibegrid app",
+      state: { ...createInitialTeammatesState(), profiles: [lead] },
+    });
+    expect(section).toContain("git push is DISABLED");
+  });
+
+  it("lists broad app actions only when the turn has full app access", () => {
+    const scoped = renderTeammateToolsGuide("vibegrid app", { teammatesCliAvailable: true });
+    const full = renderTeammateToolsGuide("vibegrid app", {
+      teammatesCliAvailable: true,
+      fullAppAccess: true,
+    });
+    for (const action of ["sessions.start", "worktrees.create", "habits.add"]) {
+      expect(scoped).not.toContain(action);
+      expect(full).toContain(action);
+    }
+    expect(scoped).toContain("teammates.delegate");
   });
 });

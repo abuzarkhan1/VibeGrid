@@ -108,6 +108,6 @@ export function visibleEnvironmentSections(
 
 export const OPEN_DOCK_TAB_EVENT = "vibegrid:opendocktab";
 
-export function requestOpenDockTab(tab: string): void {
-  window.dispatchEvent(new CustomEvent(OPEN_DOCK_TAB_EVENT, { detail: { tab } }));
+export function requestOpenDockTab(tab: string, toggle = false): void {
+  window.dispatchEvent(new CustomEvent(OPEN_DOCK_TAB_EVENT, { detail: toggle ? { tab, toggle } : { tab } }));
 }

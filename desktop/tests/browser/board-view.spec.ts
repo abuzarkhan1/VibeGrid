@@ -29,8 +29,10 @@ function mode(page: Page, name: "Classic" | "Attention") {
 }
 
 async function openBoard(page: Page) {
+  await rail(page).getByRole("button", { name: "More tools", exact: true }).click();
   await rail(page).getByRole("button", { name: "Board", exact: true }).click();
   await expect(board(page)).toBeVisible();
+  await mode(page,"Classic").click();
 }
 
 test("opens the board from the rail and projects the project's chats", async ({

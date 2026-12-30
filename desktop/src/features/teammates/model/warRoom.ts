@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import { invoke } from "@tauri-apps/api/core";
 import type { TeammateProfile } from "./types";
 
@@ -168,9 +169,11 @@ export async function appendWarRoomMessage(
     saveWarRoomMessagesLocal([...local, withCh], ch);
   }
   try {
-    return await invoke<WarRoomMessage>("teammates_warroom_post", {
+    const posted = await invoke<WarRoomMessage>("teammates_warroom_post", {
       message: withCh,
     });
+    trackFeatureAction("warroom", "warroom_message_posted");
+    return posted;
   } catch {
     return withCh;
   }

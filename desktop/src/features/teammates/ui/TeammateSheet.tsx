@@ -806,7 +806,7 @@ export function TeammateSheet({
           <div className="tm-field-row" data-setting-row="can-run-shell">
             <div className="flex flex-col">
               <span className="tm-field-row__label">Allow shell commands</span>
-              <span className="text-[11px] text-content-muted">Disable to block terminal auto-approvals</span>
+              <span className="text-[11px] text-content-muted">Turn off to refuse every command that asks for approval</span>
             </div>
             <div className="tm-field-row__control">
               <button
@@ -835,6 +835,24 @@ export function TeammateSheet({
                 className="tm-switch"
                 onClick={() =>
                   setCapabilities((c) => ({ ...c, canUseBrowser: !c.canUseBrowser }))
+                }
+              />
+            </div>
+          </div>
+          <div className="tm-field-row" data-setting-row="can-git-push">
+            <div className="flex flex-col">
+              <span className="tm-field-row__label">Allow git push</span>
+              <span className="text-[11px] text-content-muted">Off means publishing goes through the Ship PR card. Applies the next time the agent starts</span>
+            </div>
+            <div className="tm-field-row__control">
+              <button
+                type="button"
+                role="switch"
+                aria-label="Allow git push"
+                aria-checked={capabilities.canGitPush}
+                className="tm-switch"
+                onClick={() =>
+                  setCapabilities((c) => ({ ...c, canGitPush: !c.canGitPush }))
                 }
               />
             </div>

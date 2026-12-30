@@ -2,7 +2,10 @@ name: CI and release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -10,7 +13,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 defaults:
   run:
@@ -41,33 +44,37 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
-            echo "Run this workflow from a version tag, not ${GITHUB_REF_TYPE} ${GITHUB_REF_NAME}." >&2
-            exit 1
-          fi
           node --input-type=module <<'NODE'
           import { appendFileSync, readFileSync } from "node:fs";
 
+          const isTag = process.env.GITHUB_REF_TYPE === "tag";
           const tag = process.env.RELEASE_TAG ?? "";
-          const match = /^v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?$/.exec(tag);
-          if (!match) {
-            throw new Error(`Unsupported release tag ${tag}; expected vX.Y.Z or vX.Y.Z-beta.N`);
-          }
-          const [, version, beta] = match;
           const tauri = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
           const pkg = JSON.parse(readFileSync("package.json", "utf8"));
           const cargo = readFileSync("Cargo.toml", "utf8");
           const cargoVersion = /^version = "([^"]+)"/m.exec(cargo)?.[1];
-          for (const [file, actual] of [
-            ["src-tauri/tauri.conf.json", tauri.version],
-            ["package.json", pkg.version],
-            ["Cargo.toml", cargoVersion],
-          ]) {
-            if (actual !== version) {
-              throw new Error(`${file} version ${actual ?? "<missing>"} does not match tag ${tag}`);
+
+          let version = pkg.version;
+          let beta = null;
+          if (isTag) {
+            const match = /^v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?$/.exec(tag);
+            if (!match) {
+              throw new Error(`Unsupported release tag ${tag}; expected vX.Y.Z or vX.Y.Z-beta.N`);
+            }
+            version = match[1];
+            beta = match[2];
+            for (const [file, actual] of [
+              ["src-tauri/tauri.conf.json", tauri.version],
+              ["package.json", pkg.version],
+              ["Cargo.toml", cargoVersion],
+            ]) {
+              if (actual !== version) {
+                throw new Error(`${file} version ${actual ?? "<missing>"} does not match tag ${tag}`);
+              }
             }
           }
-          const prerelease = Boolean(beta);
+
+          const prerelease = isTag && Boolean(beta);
           const title = prerelease
             ? `VibeGrid Desktop ${version} Beta ${beta}`
             : `VibeGrid Desktop ${version}`;
@@ -107,9 +114,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os: ${{ fromJSON(github.ref_type == 'tag' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-15","windows-2022"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,14 +126,34 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           npm-ci: 'true'
-      - run: npx playwright install --with-deps chromium webkit
-      - run: npx playwright test 'tests/browser/canvas-.*\.spec\.ts'
-      - run: npx playwright test tests/browser/accessibility.spec.ts -g "Design Canvas"
+      - name: Cache Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('desktop/package-lock.json') }}
+      - name: Install Playwright browsers and system dependencies
+        run: npx playwright install --with-deps chromium webkit
+      - name: Run Canvas browser tests in parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          specs=()
+          for spec in tests/browser/canvas-*.spec.ts; do
+            case "$spec" in
+              *canvas-benchmark.spec.ts|*canvas-performance.spec.ts) continue ;;
+            esac
+            specs+=("$spec")
+          done
+          npx playwright test "${specs[@]}" --workers=4
+      - name: Run Canvas accessibility tests
+        run: npx playwright test tests/browser/accessibility.spec.ts -g "Design Canvas" --workers=4
+      - name: Run Canvas performance budgets serially
+        run: npx playwright test tests/browser/canvas-benchmark.spec.ts tests/browser/canvas-performance.spec.ts --workers=1
 
   webview2-probe:
     name: WebView2 native probe (Windows render worker)
-    # Independent of the tag-only preflight so workflow_dispatch can run it
-    # from any branch.
+    # Runs on branch, PR and manual runs; tag releases do not include it.
+    if: github.ref_type != 'tag'
     runs-on: windows-2022
     timeout-minutes: 45
     env:
@@ -212,11 +241,18 @@ jobs:
           npm-ci: 'false'
       - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
-          tool: nextest
+          tool: nextest@0.9.154
       - name: Run Rust tests
         run: cargo nextest run --workspace --locked --profile ci
       - name: Run Rust doc tests
-        run: cargo test --workspace --doc --locked
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git grep -qE '^[[:space:]]*///' -- src-tauri app; then
+            cargo test --workspace --doc --locked
+          else
+            echo "No /// doc comments in Rust sources; skipping doc-test compilation."
+          fi
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -229,7 +265,7 @@ jobs:
 
   build-beta:
     name: Signed beta (${{ matrix.platform }})
-    if: needs.preflight.outputs.prerelease == 'true'
+    if: github.ref_type == 'tag' && needs.preflight.outputs.prerelease == 'true'
     needs: [preflight, web, lint, test]
     strategy:
       fail-fast: false
@@ -273,6 +309,7 @@ jobs:
         with:
           rust: 'true'
           rust-cache: 'true'
+          rust-cache-key: 'release'
           linux-deps: ${{ runner.os == 'Linux' && 'true' || 'false' }}
           npm-ci: 'true'
       - name: Build and sign update packages
@@ -284,7 +321,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$TAURI_SIGNING_PRIVATE_KEY"
-          npm exec -- tauri build --bundles "$BUNDLES" --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          npm exec -- tauri build --bundles "$BUNDLES" --config '{"build":{"beforeBuildCommand":"npm run build:web && npm run prepare:bridge"},"bundle":{"createUpdaterArtifacts":true}}'
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             shopt -s nullglob
             images=(target/release/bundle/appimage/*.AppImage)
@@ -317,7 +354,7 @@ jobs:
 
   build-stable:
     name: Unsigned packages (${{ matrix.platform }})
-    if: needs.preflight.outputs.prerelease == 'false'
+    if: github.ref_type == 'tag' && needs.preflight.outputs.prerelease == 'false'
     needs: [preflight, web, lint, test]
     strategy:
       fail-fast: false
@@ -354,6 +391,7 @@ jobs:
         with:
           rust: 'true'
           rust-cache: 'true'
+          rust-cache-key: 'release'
           linux-deps: ${{ runner.os == 'Linux' && 'true' || 'false' }}
           npm-ci: 'true'
       - name: Build unsigned packages
@@ -375,7 +413,7 @@ jobs:
   publish:
     name: Publish draft release
     needs: [preflight, web, lint, test, build-beta, build-stable]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.web.result == 'success' && needs.lint.result == 'success' && needs.test.result == 'success' && (needs.build-beta.result == 'success' || needs.build-stable.result == 'success') }}
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.preflight.result == 'success' && needs.web.result == 'success' && needs.lint.result == 'success' && needs.test.result == 'success' && (needs.build-beta.result == 'success' || needs.build-stable.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release

@@ -1,22 +1,14 @@
+import { useShortcutLabel, withShortcut } from "../../features/settings/model/useShortcutLabel";
 import {
   CheckCircle,
   ChevronLeft,
   ChevronRight,
   DashboardSquare,
-  FolderTree,
-  Inbox,
   PanelLeft,
-  Plug,
-  Search,
   Settings,
-  Palette,
   StickyNote,
   Terminal,
   X,
-  Zap,
-  Bot,
-  ChartBreakoutSquare,
-  ListEnd,
 } from "../../shared/ui/icons";
 import {
   memo,
@@ -74,20 +66,7 @@ import {
   APP_VIEW_LABELS,
   type AppView,
 } from "../../features/workspace/model/appViewTabs";
-
-const APP_VIEW_ICONS = {
-  search: Search,
-  hubs: FolderTree,
-  inbox: Inbox,
-  notes: StickyNote,
-  canvas: Palette,
-  tasks: ListEnd,
-  board: DashboardSquare,
-  automations: Zap,
-  agents: Bot,
-  plugins: Plug,
-  usage: ChartBreakoutSquare,
-};
+import { APP_VIEW_ICONS } from "./appViewIcons";
 
 export type Tab = {
   id: string;
@@ -700,17 +679,19 @@ export function TabVisitNav({
   panelActive?: boolean;
   panelLabel?: string;
 }) {
+  const backShortcut = useShortcutLabel("Tab: Back", `${MOD}[`);
+  const forwardShortcut = useShortcutLabel("Tab: Forward", `${MOD}]`);
   return (
     <div className="flex shrink-0 items-center">
       <IconButton
-        label={`Back (${MOD}[)`}
+        label={withShortcut("Back", backShortcut)}
         disabled={!canGoBack}
         onClick={onGoBack}
       >
         <ChevronLeft className="size-3.5" strokeWidth={1.75} />
       </IconButton>
       <IconButton
-        label={`Forward (${MOD}])`}
+        label={withShortcut("Forward", forwardShortcut)}
         disabled={!canGoForward}
         onClick={onGoForward}
       >
@@ -777,17 +758,19 @@ export function OverlayNav({
   onBack?: () => void;
   onToggleSidebar?: () => void;
 }) {
+  const sidebarShortcut = useShortcutLabel("App: Toggle Sidebar", `${MOD}B`);
+  const backShortcut = useShortcutLabel("Tab: Back", `${MOD}[`);
   if (!onBack && !onToggleSidebar) return null;
   return (
     <div className="flex shrink-0 items-center px-1.5">
       {onBack ? (
-        <IconButton label={`Back (${MOD}[)`} onClick={onBack}>
+        <IconButton label={withShortcut("Back", backShortcut)} onClick={onBack}>
           <ChevronLeft className="size-3.5" strokeWidth={1.75} />
         </IconButton>
       ) : null}
       {onToggleSidebar ? (
         <IconButton
-          label={`Toggle Sidebar (${MOD}B)`}
+          label={withShortcut("Toggle Sidebar", sidebarShortcut)}
           onClick={onToggleSidebar}
         >
           <PanelLeft className="size-3.5" strokeWidth={1.75} />
@@ -996,13 +979,18 @@ function TitleBarComponent({
         left: titleTabContextCloseIds(tabs, contextTab.id, "left"),
       }
     : null;
+  const panelShortcut = useShortcutLabel("App: Toggle Session Sidebar", `${MOD}${SHIFT}B`);
+  const settingsShortcut = useShortcutLabel("App: Settings", `${MOD},`);
+  const sidebarShortcut = useShortcutLabel("App: Toggle Sidebar", `${MOD}B`);
+  const splitRightShortcut = useShortcutLabel("Pane: Split Right", `${MOD}D`);
+  const splitDownShortcut = useShortcutLabel("Pane: Split Down", `${MOD}${SHIFT}D`);
+  const closeAllShortcut = useShortcutLabel("Tab: Close All", `${MOD}${SHIFT}W`);
   const contextMenuItems: ExplorerMenuItem[] = contextTab
     ? [
         {
           kind: "item",
           id: "close",
           label: "Close Tab",
-          shortcut: `${MOD}W`,
           disabled: !titleTabClosable(contextTab, tabs.length),
         },
         ...(contextTab.fleetActive && onKillFleet
@@ -1024,7 +1012,7 @@ function TitleBarComponent({
                 kind: "item" as const,
                 id: "split-right",
                 label: "Split Pane Right",
-                shortcut: `${MOD}D`,
+                shortcut: splitRightShortcut,
                 disabled: contextTab.splitDisabled,
                 description: contextTab.splitDisabled
                   ? REMOTE_SPLIT_EXPLANATION
@@ -1034,7 +1022,7 @@ function TitleBarComponent({
                 kind: "item" as const,
                 id: "split-down",
                 label: "Split Pane Down",
-                shortcut: `${MOD}${SHIFT}D`,
+                shortcut: splitDownShortcut,
                 disabled: contextTab.splitDisabled,
                 description: contextTab.splitDisabled
                   ? REMOTE_SPLIT_EXPLANATION
@@ -1067,7 +1055,7 @@ function TitleBarComponent({
                 kind: "item" as const,
                 id: "all",
                 label: "Close All Tabs",
-                shortcut: `${MOD}${SHIFT}W`,
+                shortcut: closeAllShortcut,
                 disabled: !titleTabsCanCloseAll(tabs),
               },
             ]
@@ -1176,7 +1164,7 @@ function TitleBarComponent({
           <div className="flex items-center gap-0.5 px-2">
             {projectless && railClosed && onOpenInbox ? (
               <IconButton label="PRs" onClick={onOpenInbox}>
-                <Inbox className="size-3.5" strokeWidth={1.75} />
+                <APP_VIEW_ICONS.inbox className="size-3.5" strokeWidth={1.75} />
               </IconButton>
             ) : null}
             {projectless && railClosed && onOpenNotes ? (
@@ -1185,7 +1173,7 @@ function TitleBarComponent({
               </IconButton>
             ) : null}
             {!projectRailOpen && !showCurrentProject && onOpenSettings ? (
-              <IconButton label={`Settings (${MOD},)`} onClick={onOpenSettings}>
+              <IconButton label={withShortcut("Settings", settingsShortcut)} onClick={onOpenSettings}>
                 <Settings className="size-3.5" strokeWidth={1.75} />
               </IconButton>
             ) : null}
@@ -1211,7 +1199,7 @@ function TitleBarComponent({
             ) : null}
             <div data-session-sidebar-toggle className="flex items-center">
               <IconButton
-                label={`Toggle Session Sidebar (${MOD}${SHIFT}B)`}
+                label={withShortcut("Toggle Session Sidebar", panelShortcut)}
                 expanded={!!sessionSidebarOpen}
                 controls="workspace-panel"
                 sizeClass="size-7"
@@ -1257,7 +1245,7 @@ function TitleBarComponent({
           {trafficLightsVisible ? <div className="w-[78px] shrink-0" /> : null}
           <div className="flex shrink-0 items-center px-1.5">
             <IconButton
-              label={`Toggle Sidebar (${MOD}B)`}
+              label={withShortcut("Toggle Sidebar", sidebarShortcut)}
               onClick={onToggleSidebar}
             >
               <PanelLeft className="size-3.5" strokeWidth={1.75} />
@@ -1400,7 +1388,7 @@ function TitleBarComponent({
           >
             <IconButton
               sizeClass="size-7"
-              label={`Split Pane Right (${MOD}D)`}
+              label={withShortcut("Split Pane Right", splitRightShortcut)}
               title={splitDisabled ? REMOTE_SPLIT_EXPLANATION : undefined}
               disabled={splitDisabled}
               onClick={() => onSplit("right")}
@@ -1409,7 +1397,7 @@ function TitleBarComponent({
             </IconButton>
             <IconButton
               sizeClass="size-7"
-              label={`Split Pane Down (${MOD}${SHIFT}D)`}
+              label={withShortcut("Split Pane Down", splitDownShortcut)}
               title={splitDisabled ? REMOTE_SPLIT_EXPLANATION : undefined}
               disabled={splitDisabled}
               onClick={() => onSplit("down")}

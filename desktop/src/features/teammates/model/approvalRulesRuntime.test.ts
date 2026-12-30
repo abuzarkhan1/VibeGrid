@@ -70,7 +70,7 @@ describe("approvalRulesRuntime", () => {
       if (cmd === "teammates_matching_rule") return { command: "npm test" };
       return null;
     });
-    const rt = createApprovalRulesRuntime({ approve, notify, invokeFn });
+    const rt = createApprovalRulesRuntime({ approve, deny: vi.fn(), notify, invokeFn });
     await rt.handleGatePassed(session, approvalEvent());
     expect(invokeFn).toHaveBeenCalledWith("teammates_register_pending_command", {
       sessionId: "s-1",
@@ -94,7 +94,7 @@ describe("approvalRulesRuntime", () => {
       return null;
     });
     allowCommandForSession("s-1", "npm test");
-    const rt = createApprovalRulesRuntime({ approve, notify, invokeFn });
+    const rt = createApprovalRulesRuntime({ approve, deny: vi.fn(), notify, invokeFn });
     await rt.handleGatePassed(session, approvalEvent());
     expect(approve).toHaveBeenCalledTimes(1);
     expect(invokeFn).not.toHaveBeenCalledWith("teammates_matching_rule", expect.anything());
@@ -121,7 +121,7 @@ describe("approvalRulesRuntime", () => {
     mockStore.state.profiles = [];
     const approve = vi.fn();
     const notify = vi.fn();
-    const rt = createApprovalRulesRuntime({ approve, notify, invokeFn });
+    const rt = createApprovalRulesRuntime({ approve, deny: vi.fn(), notify, invokeFn });
 
     await rt.handleGatePassed(session, approvalEvent({ requestId: 20 }));
     expect(approve).not.toHaveBeenCalled();
@@ -141,7 +141,7 @@ describe("approvalRulesRuntime", () => {
       cmd === "teammates_matching_rule" ? { command: "npm test" } : null,
     );
     const isPending = vi.fn(() => false);
-    const rt = createApprovalRulesRuntime({ approve, notify, invokeFn, isApprovalPending: isPending });
+    const rt = createApprovalRulesRuntime({ approve, deny: vi.fn(), notify, invokeFn, isApprovalPending: isPending });
     await rt.handleGatePassed(session, approvalEvent({ requestId: 30 }));
     expect(approve).not.toHaveBeenCalled();
 
@@ -158,19 +158,21 @@ describe("approvalRulesRuntime", () => {
     const noRuleInvoke = vi.fn(async (cmd: string) =>
       cmd === "teammates_matching_rule" ? null : null,
     );
-    const rt2 = createApprovalRulesRuntime({ approve, notify, invokeFn: noRuleInvoke, isApprovalPending: isPending2 });
+    const rt2 = createApprovalRulesRuntime({ approve, deny: vi.fn(), notify, invokeFn: noRuleInvoke, isApprovalPending: isPending2 });
     await rt2.handleGatePassed(session, approvalEvent({ requestId: 32 }));
     expect(approve).not.toHaveBeenCalled();
   });
 
   it("blocks auto-approval when teammate capability disables shell commands", async () => {
     const approve = vi.fn();
+    const deny = vi.fn();
     const notify = vi.fn();
     const invokeFn = vi.fn(async (cmd: string) =>
       cmd === "teammates_matching_rule" ? { command: "npm test" } : null,
     );
     const rt = createApprovalRulesRuntime({
       approve,
+      deny,
       notify,
       invokeFn,
       getCapabilities: async () => ({
@@ -185,12 +187,14 @@ describe("approvalRulesRuntime", () => {
     expect(approve).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(
       "s-1",
-      expect.stringMatching(/Guardrail held approval/i),
+      expect.stringMatching(/Guardrail blocked/i),
     );
+    expect(deny).toHaveBeenCalledWith(session, 44);
   });
 
   it("enforces read-only file writes, path scope globs, and browser restrictions at approval gate", async () => {
     const approve = vi.fn();
+    const deny = vi.fn();
     const notify = vi.fn();
     const invokeFn = vi.fn(async () => null);
     mockStore.state.profiles = [
@@ -199,6 +203,7 @@ describe("approvalRulesRuntime", () => {
 
     const rt = createApprovalRulesRuntime({
       approve,
+      deny,
       notify,
       invokeFn,
       getCapabilities: async () => ({
@@ -217,7 +222,7 @@ describe("approvalRulesRuntime", () => {
         kind: "edit",
         title: "Write file",
         command: undefined,
-        preview: { paths: ["src/secret.ts"] } as unknown as ApprovalRequestedEvent["preview"],
+        preview: { kind: "write", path: "src/secret.ts" },
       }),
     );
     expect(notify).toHaveBeenCalledWith(
@@ -239,5 +244,84 @@ describe("approvalRulesRuntime", () => {
       expect.stringMatching(/Browser automation is disabled/i),
     );
     expect(approve).not.toHaveBeenCalled();
+    expect(deny.mock.calls.map((call) => call[1])).toEqual([50, 51]);
+  });
+
+  const guarded = (
+    caps: Record<string, boolean>,
+    extra: Partial<Parameters<typeof createApprovalRulesRuntime>[0]> = {},
+  ) => {
+    const approve = vi.fn();
+    const deny = vi.fn();
+    const notify = vi.fn();
+    const rt = createApprovalRulesRuntime({
+      approve,
+      deny,
+      notify,
+      invokeFn: vi.fn(async () => null),
+      getCapabilities: async () => ({
+        canWriteFiles: true,
+        canRunShell: true,
+        canUseBrowser: true,
+        canGitPush: false,
+        enforcePathScope: false,
+        ...caps,
+      }),
+      ...extra,
+    });
+    return { rt, approve, deny, notify };
+  };
+
+  it("denies plain shell commands without a rule and lets reads through", async () => {
+    const { rt, deny, approve } = guarded({ canRunShell: false, canWriteFiles: false });
+    await rt.handleGatePassed(session, approvalEvent({ requestId: 60, command: "make build" }));
+    await rt.handleGatePassed(
+      session,
+      approvalEvent({ requestId: 61, kind: "read", title: "Read a.ts", command: undefined, preview: { kind: "read", path: "a.ts" } }),
+    );
+    await rt.handleGatePassed(
+      session,
+      approvalEvent({ requestId: 62, kind: "edit", title: "Edit browser.ts", command: undefined }),
+    );
+    expect(deny.mock.calls.map((call) => call[1])).toEqual([60, 62]);
+    expect(approve).not.toHaveBeenCalled();
+  });
+
+  it("denies git push in any form but not commands that only mention push", async () => {
+    const { rt, deny } = guarded({});
+    const commands = ["git push", "cd /r && git -C /repo push origin main", 'git commit -m "push fix"', "npm run push"];
+    for (const [i, command] of commands.entries()) {
+      await rt.handleGatePassed(session, approvalEvent({ requestId: 70 + i, command }));
+    }
+    expect(deny.mock.calls.map((call) => call[1])).toEqual([70, 71]);
+  });
+
+  it("leaves a request the user already answered alone", async () => {
+    const { rt, deny } = guarded({ canRunShell: false }, { isApprovalPending: () => false });
+    await rt.handleGatePassed(session, approvalEvent({ requestId: 80 }));
+    expect(deny).not.toHaveBeenCalled();
+  });
+
+  it("checks absolute worktree paths and every file of a multi-file edit against the scope", async () => {
+    mockStore.state.profiles = [
+      { id: "tm-1", sessionId: "s-1", scope: { projects: "all", paths: ["docs/**"] } },
+    ];
+    const { rt, deny, approve, notify } = guarded(
+      { enforcePathScope: true },
+      { acceptsEditsUnasked: () => true },
+    );
+    const at = { ...session, cwd: "/repo", worktreeCwd: "/trees/one" };
+    const edit = (requestId: number, callId: string) =>
+      approvalEvent({ requestId, callId, kind: "edit", title: "Edit", command: undefined, preview: undefined });
+    rt.observeLifecycle("s-1", [
+      { type: "tool.started", callId: "in", title: "Edit", kind: "edit", paths: ["/trees/one/docs/a.md"] },
+      { type: "tool.started", callId: "mixed", title: "Edit", kind: "edit", paths: ["docs/a.md", "/trees/one/docs/../src/b.ts"] },
+    ]);
+    await rt.handleGatePassed(at, edit(90, "in"));
+    await rt.handleGatePassed(at, edit(91, "mixed"));
+    await rt.handleGatePassed(at, edit(92, "unknown"));
+    expect(approve.mock.calls.map((call) => call[1])).toEqual([90]);
+    expect(deny.mock.calls.map((call) => call[1])).toEqual([91]);
+    expect(notify).toHaveBeenLastCalledWith("s-1", expect.stringMatching(/does not say which files/i));
   });
 });

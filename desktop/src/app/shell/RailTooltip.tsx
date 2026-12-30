@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type FocusEvent,
@@ -37,7 +38,7 @@ export function useRailTooltip(side: PopoverSide = "right"): {
   handlers: {
     onPointerOver: (event: PointerEvent) => void;
     onPointerLeave: () => void;
-    onPointerDown: () => void;
+    onPointerDown: (event: PointerEvent) => void;
     onFocus: (event: FocusEvent) => void;
     onBlur: () => void;
   };
@@ -45,6 +46,10 @@ export function useRailTooltip(side: PopoverSide = "right"): {
 } {
   const [tip, setTip] = useState<Tip | null>(null);
   const clicked = useRef<HTMLElement | null>(null);
+
+  const pending = useRef<number | undefined>(undefined);
+  const cancel = () => window.clearTimeout(pending.current);
+  useEffect(() => cancel, []);
 
   const show = (next: Tip | null) => {
     if (next?.el !== clicked.current) clicked.current = null;
@@ -66,13 +71,22 @@ export function useRailTooltip(side: PopoverSide = "right"): {
   };
 
   const handlers = {
-    onPointerOver: (event: PointerEvent) => show(tipFor(event.target)),
+    onPointerOver: (event: PointerEvent) => {
+      const next = tipFor(event.target);
+      cancel();
+      if (!next || tip) return show(next);
+      pending.current = window.setTimeout(() => {
+        if (next.el.isConnected && next.el.matches(":hover")) show(next);
+      }, 450);
+    },
     onPointerLeave: () => {
+      cancel();
       clicked.current = null;
       setTip(null);
     },
-    onPointerDown: () => {
-      clicked.current = tip?.el ?? null;
+    onPointerDown: (event: PointerEvent) => {
+      cancel();
+      clicked.current = tipFor(event.target)?.el ?? null;
       setTip(null);
     },
     onFocus: (event: FocusEvent) => {
@@ -80,6 +94,7 @@ export function useRailTooltip(side: PopoverSide = "right"): {
         event.target instanceof Element &&
         event.target.matches(":focus-visible")
       ) {
+        cancel();
         show(tipFor(event.target));
       }
     },

@@ -104,12 +104,12 @@ test("Default Glass chrome follows the selected wallpaper and restores its defau
       await expect(async () => {
         expect(await rail.evaluate(glass)).toEqual(await dock.evaluate(glass));
       }).toPass({ timeout: 5000 });
-      const browse = body.getByRole("group", { name: "Browse sessions" });
-      await browse.getByRole("button", { name: "Recent" }).click();
-      await expect(
-        browse.getByRole("button", { name: "Recent" }),
-      ).toHaveAttribute("aria-pressed", "true");
-      await browse.getByRole("button", { name: "By project" }).click();
+      const browse = body.getByRole("button", { name: /^Browse sessions/ });
+      for (const view of ["Recent", "By project"]) {
+        await browse.click();
+        await page.getByRole("menuitemcheckbox", { name: view, exact: true }).click();
+        await expect(browse).toHaveAccessibleName(`Browse sessions: ${view}`);
+      }
       await expect(rail).not.toHaveCSS(
         "border-right-color",
         "rgba(0, 0, 0, 0)",

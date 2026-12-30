@@ -11,6 +11,7 @@ import {
   type FeedbackReply,
   type FeedbackThreadContext,
 } from "../model/feedback";
+import { rememberFeedbackReport } from "../model/feedbackInbox";
 
 type Identity = { installationId: string; installationKey: string };
 type PendingAttachment = { name: string; text: string };
@@ -44,6 +45,7 @@ function FeedbackBody({
   const [error, setError] = useState<string | null>(null);
   const [linkAnalytics, setLinkAnalytics] = useState(false);
   const [allowReply, setAllowReply] = useState(false);
+  const [reportId, setReportId] = useState<string | null>(null);
   const [repliedTo, setRepliedTo] = useState<Identity | null>(null);
   const [replies, setReplies] = useState<FeedbackReply[]>([]);
   const [files, setFiles] = useState<PendingAttachment[]>([]);
@@ -63,7 +65,7 @@ function FeedbackBody({
     const poll = async () => {
       let next: FeedbackReply[] = [];
       try {
-        next = await fetchFeedbackReplies(repliedTo);
+        next = (await fetchFeedbackReplies(repliedTo)).filter((reply) => reply.feedbackId === reportId);
       } catch {
         return;
       }
@@ -79,7 +81,7 @@ function FeedbackBody({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [sent, repliedTo]);
+  }, [sent, repliedTo, reportId]);
 
   const canSubmit = details.trim().length > 0 && !busy;
 
@@ -120,19 +122,21 @@ function FeedbackBody({
     if (!canSubmit) return;
     setSending(true);
     setError(null);
-    const identity = linkAnalytics || allowReply ? consentedAnalyticsIdentity() : null;
+    const identity = consentedAnalyticsIdentity();
     try {
-      if ((linkAnalytics || allowReply) && !identity)
-        throw new Error("Enable anonymous analytics to link this report.");
+      if ((linkAnalytics || allowReply || files.length > 0) && !identity)
+        throw new Error("Enable anonymous analytics to link this report or attach diagnostics.");
       const reportId = await submitFeedback({
         category,
         details: details.trim(),
         context,
-        ...(identity ? { installation: identity } : {}),
+        ...(identity && (linkAnalytics || allowReply || files.length > 0) ? { installation: identity } : {}),
         ...(allowReply && identity ? { contactConsent: true } : {}),
       });
+      setReportId(reportId);
+      if (reportId && identity) await rememberFeedbackReport(reportId, Boolean(allowReply));
       if (allowReply && identity) setRepliedTo(identity);
-      if (allowReply && identity && files.length > 0) {
+      if (identity && files.length > 0) {
         if (!reportId) {
           setAttachmentsSent("The host did not confirm the report, so no attachments were sent.");
         } else {
@@ -210,7 +214,7 @@ function FeedbackBody({
               ))}
               {replies.length === 0 ? (
                 <p className="text-[12px] leading-relaxed text-content-muted">
-                  Replies from the team appear here while this dialog is open.
+                  Replies appear here while this dialog is open and in the background support inbox.
                 </p>
               ) : null}
             </div>
@@ -290,39 +294,31 @@ function FeedbackBody({
                 Text files only, up to five and 20 KB each. They are redacted again by
                 the server, every access is logged and they expire after seven days.
               </p>
-              {allowReply ? (
-                <>
-                  <input
-                    type="file"
-                    multiple
-                    accept=".txt,.log,.md,.json,.csv,.out"
-                    aria-label="Diagnostic attachments"
+              <input
+                type="file"
+                multiple
+                accept=".txt,.log,.md,.json,.csv,.out"
+                aria-label="Diagnostic attachments"
+                disabled={busy}
+                onChange={(event) => {
+                  void addFiles(event.target.files);
+                  event.target.value = "";
+                }}
+                className="mt-2 block w-full text-[11px] text-content-muted file:mr-2 file:rounded-md file:border file:border-stroke file:bg-content/[.045] file:px-2 file:py-1 file:text-[11px] file:text-content"
+              />
+              {files.map((file) => (
+                <div key={file.name} className="mt-1 flex items-center justify-between gap-2">
+                  <span className="truncate text-[11px] text-content">{file.name}</span>
+                  <button
+                    type="button"
                     disabled={busy}
-                    onChange={(event) => {
-                      void addFiles(event.target.files);
-                      event.target.value = "";
-                    }}
-                    className="mt-2 block w-full text-[11px] text-content-muted file:mr-2 file:rounded-md file:border file:border-stroke file:bg-content/[.045] file:px-2 file:py-1 file:text-[11px] file:text-content"
-                  />
-                  {files.map((file) => (
-                    <div key={file.name} className="mt-1 flex items-center justify-between gap-2">
-                      <span className="truncate text-[11px] text-content">{file.name}</span>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setFiles((previous) => previous.filter((item) => item.name !== file.name))}
-                        className="text-[11px] text-content-muted hover:text-content"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </>
-              ) : (
-                <p className="mt-1 text-[11px] leading-relaxed text-content-muted">
-                  Turn on “Let the team reply to me in this app” to attach files.
-                </p>
-              )}
+                    onClick={() => setFiles((previous) => previous.filter((item) => item.name !== file.name))}
+                    className="text-[11px] text-content-muted hover:text-content"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
               {attachmentError ? (
                 <p role="alert" className="mt-1 text-[11px] text-state-danger">
                   {attachmentError}

@@ -21,6 +21,7 @@ import { FeatureTour } from "./onboarding/FeatureTour";
 import { OnboardingDialog } from "./onboarding/OnboardingDialog";
 import { resetTourSeen } from "./onboarding/model/featureTour";
 import { FeedbackDialog } from "../features/feedback/ui/FeedbackDialog";
+import { FeedbackInboxNotice } from "../features/feedback/ui/FeedbackInboxNotice";
 import { ProviderSignInDialog } from "../features/sessions/ui/ProviderSignInDialog";
 import { PluginsView } from "../features/plugins/ui/PluginsView";
 import { HubView } from "../features/hubs/ui/HubView";
@@ -66,6 +67,7 @@ import { useWorkspaceSessions } from "./hooks/useWorkspaceSessions";
 import { useWorkspaceTurns } from "./hooks/useWorkspaceTurns";
 import { useWorkspaceAutomation } from "./hooks/useWorkspaceAutomation";
 import { useWorkspaceLifecycle } from "./hooks/useWorkspaceLifecycle";
+import { isLocalProject } from "../features/projects/model/recents";
 import { useWorkspaceActions } from "./hooks/useWorkspaceActions";
 import { useWorkspaceChrome } from "./hooks/useWorkspaceChrome";
 import {
@@ -183,7 +185,6 @@ function Workspace({
     agentsViewOpen,
     pluginsViewOpen,
     usageViewOpen,
-    onNew,
     onNewSession,
     onNewTerminal,
     onToggleProjectTerminal,
@@ -192,13 +193,11 @@ function Workspace({
     onToggleSessionSidebarShortcut,
     onToggleChanges,
     activeTabId,
-    onCloseTab,
     onCloseOtherTabs,
     onCloseAllTabs,
     pickProject,
     setImportDialogOpen,
     onFindInProject,
-    onOpenSearch,
     onOpenInbox,
     notesEnabled,
     onOpenNotes,
@@ -321,7 +320,6 @@ function Workspace({
     taskSessionOptions,
     onOpenTaskSession,
     onDelegateTask,
-    boardCards,
     onLeaveBoard,
     onOpenBoardSession,
     onOpenBoardTodo,
@@ -399,6 +397,7 @@ function Workspace({
             <CanvasRuntime />
             {titleBarSpansWindow ? workspaceTitleBar : null}
             <RemoteNotice />
+            <FeedbackInboxNotice />
             <div className="relative z-[1] flex min-h-0 min-w-0 flex-1">
               <div className={sessionSidebarMaximized ? "hidden" : "contents"}>
                 {sessionSidebar}
@@ -467,7 +466,12 @@ function Workspace({
                     >
                       {!IS_MAC ? (
                         <MenuBar
-                          onNew={onNew}
+                          localProject={isLocalProject(projectCwd)}
+                          onNew={() => actions.current.onNewFocused()}
+                          onNewTerminalTab={() => actions.current.onNewTerminalTab()}
+                          onCommandPalette={() => actions.current.onOpenCommandPalette()}
+                          onSplit={(direction) => actions.current.onSplit(direction)}
+                          onFocus={(direction) => actions.current.onFocusDir(direction)}
                           onNewSession={onNewSession}
                           onNewTerminal={onNewTerminal}
                           onToggleTerminal={onToggleProjectTerminal}
@@ -477,11 +481,7 @@ function Workspace({
                             onToggleSessionSidebarShortcut
                           }
                           onShowSourceControl={onToggleChanges}
-                          onCloseCurrentTab={
-                            activeTabId
-                              ? () => onCloseTab(activeTabId)
-                              : undefined
-                          }
+                          onCloseCurrentTab={() => actions.current.onCloseFocused()}
                           onCloseOtherTabs={onCloseOtherTabs}
                           onCloseAllTabs={onCloseAllTabs}
                           onPickProject={pickProject}
@@ -489,7 +489,7 @@ function Workspace({
                             setImportDialogOpen(true)
                           }
                           onFindInProject={onFindInProject}
-                          onSearch={onOpenSearch}
+                          onSearch={() => actions.current.onSearchCommand()}
                           onOpenInbox={onOpenInbox}
                           onOpenNotes={notesEnabled ? onOpenNotes : undefined}
                           onOpenLibrary={onOpenLibrary}
@@ -1008,6 +1008,7 @@ function Workspace({
                           besideRail={projectRailOpen || compactProjectRail}
                           compactRail={compactRailActive}
                           cwd={projectCwd}
+                          onBoard={state9.onOpenBoard}
                           onClose={onLeaveTasks}
                           onToggleSidebar={onToggleSidebar}
                           threadStates={taskThreadStates}
@@ -1024,11 +1025,18 @@ function Workspace({
                           besideRail={projectRailOpen || compactProjectRail}
                           compactRail={compactRailActive}
                           cwd={projectCwd}
-                          cards={boardCards}
+                          key={projectCwd}
+                          sessions={sessions}
+                          threads={taskThreadStates}
+                          onRun={onDelegateTask}
+                          onStop={onStop}
+                          onApproval={onApproval}
+                          onReply={state9.onQuestionReply}
+                          onRemoveTree={onRemoveWorktree}
                           onClose={onLeaveBoard}
                           onToggleSidebar={onToggleSidebar}
                           onOpenSession={onOpenBoardSession}
-                          onOpenTodo={onOpenBoardTodo}
+                          onOpenList={onOpenBoardTodo}
                         />
                       </AppViewSurface>
                     ) : null}

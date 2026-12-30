@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import {ScrollEdges} from "./CrewMotionKit";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -184,15 +185,19 @@ export function TeammateInfoPanel({
       : all;
   }, [activeMemoryRaw, memorySearch, scopeKey, version]);
 
-  const saveMemoryDoc = async (nextDoc: string) => {
+  const saveMemoryDoc = async (
+    nextDoc: string,
+    action: "memory_saved" | "memory_deleted" = "memory_saved",
+  ) => {
     setMemoryBusy(true);
     setMemoryError("");
     try {
       if (memoryScope === "project") {
         localStorage.setItem(scopeKey, nextDoc);
         setProjectDoc(nextDoc);
+        trackFeatureAction("memory", action);
       } else if (memoryScope === "own") {
-        await writeTeammateMemory(profile.id, nextDoc);
+        await writeTeammateMemory(profile.id, nextDoc, null, action);
       } else {
         const latest = await readSharedCrewMemoryStrict();
         if (latest !== sharedMemory) {
@@ -201,7 +206,7 @@ export function TeammateInfoPanel({
             "Team memory changed. Review the latest notes and retry.",
           );
         }
-        await writeSharedCrewMemory(nextDoc);
+        await writeSharedCrewMemory(nextDoc, action);
         setSharedMemory(nextDoc);
       }
       return true;
@@ -430,7 +435,7 @@ export function TeammateInfoPanel({
                   return;
                 }
                 const fact = parseMemoryBullets(next).slice(-1)[0];
-                void saveMemoryDoc(next)
+                void saveMemoryDoc(next, "memory_deleted")
                   .then((ok) => {
                     if (!ok) return;
                     setMemoryDraft("");

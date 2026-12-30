@@ -24,6 +24,17 @@ struct ConsentState {
     enabled: bool,
     crash: bool,
     diagnostics: bool,
+    cost: bool,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryStatus {
+    enabled: bool,
+    crash: bool,
+    diagnostics: bool,
+    cost: bool,
+    installation_id: Option<String>,
 }
 
 fn state(app: &tauri::AppHandle) -> ConsentState {
@@ -93,6 +104,74 @@ pub fn diagnostics_consent_set_enabled(app: tauri::AppHandle, enabled: bool) -> 
         record_remote_consent(&app, "diagnostics", enabled);
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn cost_consent_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let mut state = state(&app);
+    let changed = state.cost != enabled;
+    state.cost = enabled;
+    save(&app, &state)?;
+    if changed {
+        record_remote_consent(&app, "cost", enabled);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetryDevice {
+    arch: &'static str,
+    os_version: Option<String>,
+}
+
+#[tauri::command]
+pub fn telemetry_device() -> TelemetryDevice {
+    TelemetryDevice {
+        arch: crate::crash_report::arch(),
+        os_version: os_release(),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn os_release() -> Option<String> {
+    let version = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
+    Some(format!("{}.{}", version.majorVersion, version.minorVersion))
+}
+
+#[cfg(target_os = "linux")]
+fn os_release() -> Option<String> {
+    let release = std::fs::read_to_string("/etc/os-release").ok()?;
+    let field = |name: &str| {
+        release.lines().find_map(|line| {
+            line.strip_prefix(name)?
+                .strip_prefix('=')
+                .map(|value| value.trim_matches('"').to_owned())
+        })
+    };
+    let label = format!(
+        "{} {}",
+        field("ID")?,
+        field("VERSION_ID").unwrap_or_default()
+    );
+    Some(label.trim().chars().take(64).collect())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn os_release() -> Option<String> {
+    None
+}
+
+#[tauri::command]
+pub fn telemetry_status(app: tauri::AppHandle) -> TelemetryStatus {
+    let state = state(&app);
+    TelemetryStatus {
+        enabled: state.enabled,
+        crash: state.crash,
+        diagnostics: state.diagnostics,
+        cost: state.cost,
+        installation_id: local_identity(&app).map(|identity| identity.installation_id),
+    }
 }
 
 #[tauri::command]

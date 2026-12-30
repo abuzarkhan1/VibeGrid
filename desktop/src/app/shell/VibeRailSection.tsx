@@ -12,6 +12,7 @@ import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
 import { VibeStatusDot } from "../../features/vibes/ui/VibeStatusDot";
 import { VibeIntroCard } from "../../features/vibes/ui/VibeIntro";
 import { RailAction } from "./RailAction";
+import { RAIL_ACTION_CLASS, RAIL_ROW_CLASS } from "./RailRow";
 import { saveMonosEnabled } from "../../features/settings/model/settings";
 import { ProjectBackgroundDialog } from "../../features/projects/ui/ProjectBackgroundDialog";
 import { vibeBackgroundKey } from "../../features/vibes/model/vibeBackground";
@@ -104,13 +105,13 @@ export function MonoRailSection({
       <div
         className={
           project
-            ? "flex h-7 items-center gap-1 px-2 text-[12px] font-medium text-content-muted"
-            : "flex items-center gap-1 px-3 pb-1.5 pt-1"
+            ? "flex h-7 items-center gap-1 px-2"
+            : "flex items-center gap-1 px-3 pb-1 pt-1"
         }
       >
         <span
-          className={`min-w-0 flex-1 truncate${
-            project ? "" : " px-1 text-xs leading-5 text-content-muted"
+          className={`rail-section-title min-w-0 flex-1 truncate leading-5${
+            project ? "" : " px-1"
           }`}
         >
           Vibes
@@ -121,7 +122,7 @@ export function MonoRailSection({
             title="New Vibe"
             aria-label="New Vibe"
             onClick={() => onCreate(project ? [project] : undefined)}
-            className={`grid size-5 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/8 hover:text-content${
+            className={`${RAIL_ACTION_CLASS}${
               project ? " -mr-0.5" : ""
             }`}
           >
@@ -155,9 +156,7 @@ export function MonoRailSection({
               ref={(el) => sortable.setItemRef(mono.id, el)}
               data-selected={selected || undefined}
               data-mono-status={state.status}
-              className={`reorder-item project-reorder-item group relative flex h-8 cursor-default touch-none items-stretch rounded-md px-2 ${
-                selected ? "bg-selection-strong text-content" : "opacity-65"
-              }`}
+              className={`${RAIL_ROW_CLASS} reorder-item project-reorder-item cursor-default touch-none px-2`}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 if (
@@ -198,7 +197,7 @@ export function MonoRailSection({
                   .filter(Boolean)
                   .join(", ")}
                 aria-current={selected ? "true" : undefined}
-                className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left transition-[padding] duration-150 motion-reduce:transition-none group-hover:pr-6 group-has-[button:focus-visible]:pr-6"
+                className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left focus-visible:outline-none"
               >
                 <VibeStatusDot
                   status={state.status}
@@ -208,25 +207,28 @@ export function MonoRailSection({
                   <Shimmer
                     as="span"
                     duration={1.4}
-                    className="min-w-0 flex-1 truncate text-sm font-medium leading-tight"
+                    className="min-w-0 flex-1 truncate text-ui font-medium leading-tight"
                   >
                     {look.name}
                   </Shimmer>
                 ) : (
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
+                  <span className="min-w-0 flex-1 truncate text-ui font-medium leading-tight">
                     {look.name}
                   </span>
                 )}
+                <span className="rail-row-trailing rail-row-swap">
                 {unseen ? (
                   <span
                     aria-hidden
                     data-mono-unread={unseen}
-                    className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-accent px-1 text-[10px] font-medium tabular-nums leading-none text-accent-foreground group-hover:hidden group-has-[button:focus-visible]:hidden"
+                    className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full bg-accent px-1 text-[10px] font-medium tabular-nums leading-none text-accent-foreground"
                   >
                     {unreadBadge(unseen)}
                   </span>
                 ) : null}
+                </span>
               </button>
+              <span className="rail-row-actions">
               <button
                 type="button"
                 data-no-drag
@@ -238,10 +240,11 @@ export function MonoRailSection({
                   event.stopPropagation();
                   setMenu({ id: mono.id, anchor: event.currentTarget });
                 }}
-                className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content/55 hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
+                className={RAIL_ACTION_CLASS}
               >
                 <MoreHorizontal className="size-4" strokeWidth={1.75} />
               </button>
+              </span>
             </div>
           );
         })}

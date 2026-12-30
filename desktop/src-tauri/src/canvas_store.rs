@@ -973,7 +973,139 @@ fn fresh_id(prefix: &str) -> String {
     format!("{prefix}{}", &raw[..20])
 }
 
-fn duplicate_work_doc(source: &CanvasWork, new_id: &str, title: String, now: i64) -> CanvasWork {
+struct DuplicateIds {
+    pages: BTreeMap<String, String>,
+    frames: BTreeMap<String, String>,
+}
+
+impl DuplicateIds {
+    fn remap_frame(&self, value: &mut serde_json::Value) {
+        if let Some(next) = value.as_str().and_then(|id| self.frames.get(id)) {
+            *value = next.clone().into();
+        }
+    }
+
+    fn remap_keys(&self, value: &mut serde_json::Value) {
+        let Some(map) = value.as_object_mut() else {
+            return;
+        };
+        *map = std::mem::take(map)
+            .into_iter()
+            .map(|(key, entry)| {
+                let (frame, rest) = key.split_at(key.find('/').unwrap_or(key.len()));
+                match self.frames.get(frame) {
+                    Some(next) => (format!("{next}{rest}"), entry),
+                    None => (key, entry),
+                }
+            })
+            .collect();
+    }
+
+    fn remap_studio(&self, data: &mut serde_json::Value) {
+        for (list, fields) in [
+            ("links", ["from", "to"]),
+            ("instances", ["source", "target"]),
+        ] {
+            for item in data
+                .get_mut(list)
+                .and_then(|value| value.as_array_mut())
+                .into_iter()
+                .flatten()
+            {
+                for field in fields {
+                    if let Some(id) = item.get_mut(field) {
+                        self.remap_frame(id);
+                    }
+                }
+            }
+        }
+        for id in data
+            .get_mut("masters")
+            .and_then(|value| value.as_array_mut())
+            .into_iter()
+            .flatten()
+        {
+            self.remap_frame(id);
+        }
+        for binding in data
+            .get_mut("bindings")
+            .and_then(|value| value.as_object_mut())
+            .into_iter()
+            .flat_map(|map| map.values_mut())
+        {
+            if let Some(id) = binding.get_mut("source") {
+                self.remap_frame(id);
+            }
+        }
+        for field in ["bindings", "sections", "mapping"] {
+            if let Some(map) = data.get_mut(field) {
+                self.remap_keys(map);
+            }
+        }
+    }
+}
+
+fn copy_studio_records(
+    conn: &Connection,
+    source_id: &str,
+    target_id: &str,
+    ids: &DuplicateIds,
+) -> Result<(), CanvasStoreError> {
+    let records = {
+        let mut statement = conn
+            .prepare("SELECT record_key, payload FROM canvas_studio_records WHERE work_id = ?1")?;
+        let rows = statement.query_map(params![source_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (key, payload) in records {
+        let Some((kind, scope)) = key.split_once(':') else {
+            continue;
+        };
+        let Some((_, path)) = scope.split_once('/') else {
+            continue;
+        };
+        if kind == "history" {
+            continue;
+        }
+        let (page, suffix) = path.split_at(path.find('/').unwrap_or(path.len()));
+        let (path, payload) = if page.starts_with('@') {
+            (path.to_string(), payload)
+        } else {
+            let Some(page) = ids.pages.get(page) else {
+                continue;
+            };
+            let Ok(mut data) = serde_json::from_str::<serde_json::Value>(&payload) else {
+                continue;
+            };
+            if kind == "versions" {
+                for version in data.as_array_mut().into_iter().flatten() {
+                    if let Some(id) = version.pointer_mut("/frame/id") {
+                        ids.remap_frame(id);
+                    }
+                }
+            } else if suffix.is_empty() {
+                ids.remap_studio(&mut data);
+            } else if let Some(id) = data.get_mut("id") {
+                ids.remap_frame(id);
+            }
+            (format!("{page}{suffix}"), serde_json::to_string(&data)?)
+        };
+        conn.execute(
+            "INSERT INTO canvas_studio_records(work_id, record_key, payload) VALUES (?1, ?2, ?3)",
+            params![target_id, format!("{kind}:{target_id}/{path}"), payload],
+        )?;
+    }
+    Ok(())
+}
+
+fn duplicate_work_doc(
+    source: &CanvasWork,
+    new_id: &str,
+    title: String,
+    now: i64,
+) -> (CanvasWork, DuplicateIds) {
     let mut page_map: BTreeMap<String, String> = BTreeMap::new();
     let mut frame_map: BTreeMap<String, String> = BTreeMap::new();
     for page in &source.pages {
@@ -1064,7 +1196,7 @@ fn duplicate_work_doc(source: &CanvasWork, new_id: &str, title: String, now: i64
                 .and_then(|page_id| page_map.get(page_id).cloned()),
         })
         .collect();
-    CanvasWork {
+    let work = CanvasWork {
         version: source.version,
         kind: source.kind,
         id: new_id.to_string(),
@@ -1080,7 +1212,12 @@ fn duplicate_work_doc(source: &CanvasWork, new_id: &str, title: String, now: i64
         assets,
         cover,
         variables: source.variables.clone(),
-    }
+    };
+    let ids = DuplicateIds {
+        pages: page_map,
+        frames: frame_map,
+    };
+    (work, ids)
 }
 
 #[derive(Debug)]
@@ -1117,7 +1254,7 @@ pub fn duplicate_entry(
                     }
                     None => copy_title(&work.title, "copy"),
                 };
-                let copy = duplicate_work_doc(&work, new_id, title, now);
+                let (copy, ids) = duplicate_work_doc(&work, new_id, title, now);
                 validate_work(&copy).map_err(invalid_model)?;
                 let doc_json = serde_json::to_string(&copy)?;
                 insert_entry(
@@ -1134,6 +1271,7 @@ pub fn duplicate_entry(
                     now,
                 )?;
                 sync_work_assets(tx, &copy.id, &copy.assets)?;
+                copy_studio_records(tx, id, &copy.id, &ids)?;
                 let mut id_map = BTreeMap::new();
                 id_map.insert(id.to_string(), new_id.to_string());
                 Ok(DuplicateResult {
@@ -1218,7 +1356,7 @@ pub fn duplicate_entry(
                             pending.push((child.id.clone(), child_new_id));
                         } else {
                             let work = decode_work(&child)?;
-                            let mut copy =
+                            let (mut copy, ids) =
                                 duplicate_work_doc(&work, &child_new_id, work.title.clone(), now);
                             copy.folder_id = Some(target_folder_id.clone());
                             validate_work(&copy).map_err(invalid_model)?;
@@ -1237,6 +1375,7 @@ pub fn duplicate_entry(
                                 now,
                             )?;
                             sync_work_assets(tx, &copy.id, &copy.assets)?;
+                            copy_studio_records(tx, &child.id, &copy.id, &ids)?;
                         }
                     }
                 }
@@ -2625,6 +2764,89 @@ mod tests {
             .unwrap()
             .is_some());
         assert_eq!(copy.pages[0].frames[0].layers.nodes.len(), 1);
+    }
+
+    #[test]
+    fn duplicate_copies_studio_records_with_remapped_ids() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        create_folder(&conn, empty_folder("folder-1", "Root", 0)).unwrap();
+        let mut work = sample_work("work-1");
+        work.folder_id = Some("folder-1".into());
+        create_work(&conn, work).unwrap();
+        let put = |key: &str, value: serde_json::Value| {
+            studio_record(&conn, key.into(), Some(value.to_string())).unwrap();
+        };
+        put(
+            "studio:work-1/page-1",
+            serde_json::json!({
+                "links": [{"from": "frame-1", "layer": "frame-1", "to": "gone"}],
+                "instances": [{"source": "frame-1", "part": "l1", "target": "frame-1", "root": "r"}],
+                "bindings": {"frame-1": {"source": "frame-1", "kind": "device", "overrides": ["l1"]}},
+                "masters": ["frame-1"],
+                "sections": {"frame-1": "Checkout"},
+                "mapping": {"frame-1": "a.tsx", "frame-1/l1": "b.tsx"},
+                "flow": true
+            }),
+        );
+        put(
+            "versions:work-1/page-1",
+            serde_json::json!([{"name": "Baseline", "frame": {"id": "frame-1", "title": "frame-1"}}]),
+        );
+        put("history:work-1/page-1", serde_json::json!({"stamp": "x"}));
+        put("studio:work-1/@design-memory", serde_json::json!("memory"));
+        put(
+            "studio:work-1/page-1/@last-draft",
+            serde_json::json!({"id": "frame-1"}),
+        );
+        put("studio:work-1/deleted-page", serde_json::json!({}));
+
+        let direct = duplicate_entry(&conn, "work-1", "work-2", None).unwrap();
+        let folder = duplicate_entry(&conn, "folder-1", "folder-2", None).unwrap();
+        let nested = load_work(&conn, folder.id_map.get("work-1").unwrap()).unwrap();
+        for copy in [direct.work.unwrap(), nested.work] {
+            let page = &copy.pages[0];
+            let frame = page.frames[0].id.as_str();
+            let get = |key: String| -> Option<serde_json::Value> {
+                studio_record(&conn, key, None)
+                    .unwrap()
+                    .map(|raw| serde_json::from_str(&raw).unwrap())
+            };
+            let scope = format!("{}/{}", copy.id, page.id);
+            let studio = get(format!("studio:{scope}")).unwrap();
+            assert_eq!(
+                studio["links"][0],
+                serde_json::json!({"from": frame, "layer": "frame-1", "to": "gone"})
+            );
+            assert_eq!(studio["instances"][0]["source"], frame);
+            assert_eq!(studio["instances"][0]["target"], frame);
+            assert_eq!(studio["bindings"][frame]["source"], frame);
+            assert_eq!(studio["masters"][0], frame);
+            assert_eq!(studio["sections"][frame], "Checkout");
+            assert_eq!(studio["mapping"][frame], "a.tsx");
+            assert_eq!(studio["mapping"][format!("{frame}/l1")], "b.tsx");
+            assert_eq!(studio["flow"], true);
+            let versions = get(format!("versions:{scope}")).unwrap();
+            assert_eq!(versions[0]["frame"]["id"], frame);
+            assert_eq!(versions[0]["frame"]["title"], "frame-1");
+            assert_eq!(
+                get(format!("studio:{scope}/@last-draft")).unwrap()["id"],
+                frame
+            );
+            assert_eq!(
+                get(format!("studio:{}/@design-memory", copy.id)).unwrap(),
+                "memory"
+            );
+            assert!(get(format!("history:{scope}")).is_none());
+            assert!(get(format!("studio:{}/deleted-page", copy.id)).is_none());
+        }
+        let source: serde_json::Value = serde_json::from_str(
+            &studio_record(&conn, "studio:work-1/page-1".into(), None)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(source["links"][0]["from"], "frame-1");
     }
 
     #[test]

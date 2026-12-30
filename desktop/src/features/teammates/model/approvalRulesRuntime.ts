@@ -80,51 +80,34 @@ export function syncTeammateOwnerForSession(
   return sideThreadOwner(sessionId)??null;
 }
 
-function classifyApprovalAction(
+const GIT_PUSH_COMMAND =
+  /\bgit(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|-[\w-]+(?:=\S+)?))*\s+push\b/i;
+const READ_ONLY_KIND = /^(?:read|search|fetch|think|task|todo)/;
+const WRITE_KIND = /write|edit|patch|file|delete|move/;
+const BROWSER_KIND = /browser|computer|playwright/;
+
+type GuardedAction = "shell" | "git-push" | "write-file" | "browser" | "other";
+
+export function classifyApprovalAction(
   event: ApprovalRequestedEvent,
   command: string,
-): { readonly action: "shell" | "git-push" | "write-file" | "browser"; readonly paths: string[] } {
+  toolPaths: readonly string[] = [],
+): { readonly action: GuardedAction; readonly paths: string[] } {
   const kind = (event.kind ?? "").toLowerCase();
-  const title = (event.title ?? "").toLowerCase();
-  const paths: string[] = [];
-  const eventPaths = (event as unknown as { paths?: unknown }).paths;
-  if (Array.isArray(eventPaths)) {
-    for (const p of eventPaths) {
-      if (typeof p === "string" && p.trim()) paths.push(p.trim());
-    }
+  if (GIT_PUSH_COMMAND.test(command)) return { action: "git-push", paths: [] };
+  if (READ_ONLY_KIND.test(kind)) return { action: "other", paths: [] };
+  if (isShellToolKind(kind) || command) return { action: "shell", paths: [] };
+  if (BROWSER_KIND.test(kind)) return { action: "browser", paths: [] };
+  if (WRITE_KIND.test(kind) || event.preview?.kind === "write") {
+    const paths = [event.preview?.path, ...toolPaths].filter(
+      (path): path is string => Boolean(path?.trim()),
+    );
+    return { action: "write-file", paths: [...new Set(paths)] };
   }
-  const preview = event.preview as { paths?: unknown; filePath?: unknown } | undefined;
-  if (Array.isArray(preview?.paths)) {
-    for (const p of preview.paths) {
-      if (typeof p === "string" && p.trim()) paths.push(p.trim());
-    }
+  if (BROWSER_KIND.test(event.title.toLowerCase())) {
+    return { action: "browser", paths: [] };
   }
-  if (typeof preview?.filePath === "string" && preview.filePath.trim()) {
-    paths.push(preview.filePath.trim());
-  }
-
-  if (/\bgit\s+push\b/i.test(command)) {
-    return { action: "git-push", paths };
-  }
-  if (
-    kind.includes("browser") ||
-    kind.includes("computer") ||
-    kind.includes("playwright") ||
-    title.includes("browser")
-  ) {
-    return { action: "browser", paths };
-  }
-  if (
-    !isShellToolKind(event.kind) &&
-    (kind.includes("write") ||
-      kind.includes("edit") ||
-      kind.includes("patch") ||
-      kind.includes("file") ||
-      paths.length > 0)
-  ) {
-    return { action: "write-file", paths };
-  }
-  return { action: "shell", paths };
+  return { action: "other", paths: [] };
 }
 
 export function decideAutoApproval(input: {
@@ -186,11 +169,25 @@ export function observeApprovalLifecycleEvents(
   }
 }
 
+export type ApprovalGateSession = {
+  id: string;
+  harness: string;
+  cwd?: string;
+  worktreeCwd?: string;
+};
+
+const MAX_TRACKED_TOOL_PATHS = 400;
+
 export type ApprovalRulesRuntimeDeps = {
   readonly approve: (
     session: { id: string; harness: string },
     requestId: number,
   ) => void;
+  readonly deny: (
+    session: { id: string; harness: string },
+    requestId: number,
+  ) => void;
+  readonly acceptsEditsUnasked?: (sessionId: string) => boolean;
   readonly notify: (sessionId: string, text: string) => void;
   readonly invokeFn?: (
     command: string,
@@ -207,7 +204,7 @@ export type ApprovalRulesRuntimeDeps = {
 
 export type ApprovalRulesRuntime = {
   readonly handleGatePassed: (
-    session: { id: string; harness: string },
+    session: ApprovalGateSession,
     event: ApprovalRequestedEvent,
   ) => Promise<void>;
   readonly observeLifecycle: (
@@ -229,6 +226,7 @@ export function createApprovalRulesRuntime(
   const autoApproved = new Set<string>();
   const ownerCache = new Map<string, string | null>();
   const pendingClears = new Set<string>();
+  const toolPaths = new Map<string, readonly string[]>();
   let chain: Promise<void> = Promise.resolve();
 
   const key = (sessionId: string, requestId: number) =>
@@ -267,7 +265,7 @@ export function createApprovalRulesRuntime(
   };
 
   const runGatePassed = async (
-    session: { id: string; harness: string },
+    session: ApprovalGateSession,
     event: ApprovalRequestedEvent,
   ) => {
     const requestKey = key(session.id, event.requestId);
@@ -299,46 +297,72 @@ export function createApprovalRulesRuntime(
     }
 
     let capabilityDeniedReason: string | null = null;
-    const classified = classifyApprovalAction(event, command);
-    const shouldCheckCaps =
-      sessionAllowed ||
-      persistedRule ||
-      classified.action === "write-file" ||
-      classified.action === "browser" ||
-      classified.action === "git-push";
-    if (shouldCheckCaps) {
-      const caps = deps.getCapabilities
-        ? await deps.getCapabilities(owner).catch(() => DEFAULT_TEAMMATE_CAPABILITIES)
-        : await loadTeammateCapabilities(owner).catch(() => DEFAULT_TEAMMATE_CAPABILITIES);
-      const ownerProfile = getTeammatesState().profiles.find((p) => p.id === owner);
-      const scopePaths = ownerProfile?.scope?.paths ?? [];
-      if (classified.action === "write-file" && classified.paths.length > 0) {
-        for (const targetPath of classified.paths) {
+    let scopeUnverified = false;
+    let editInScope = false;
+    const classified = classifyApprovalAction(
+      event,
+      command,
+      event.callId ? toolPaths.get(`${session.id}::${event.callId}`) : undefined,
+    );
+    if (classified.action !== "other") {
+      const capabilities = await (deps.getCapabilities ?? loadTeammateCapabilities)(
+        owner,
+      ).catch(() => DEFAULT_TEAMMATE_CAPABILITIES);
+      const state = getTeammatesState();
+      const scopePaths =
+        state.profiles.find((p) => p.id === owner)?.scope?.paths ?? [];
+      const roots = [
+        session.worktreeCwd,
+        session.cwd,
+        state.tasks.find((t) => t.workerSessionId === session.id)?.targetProjectCwd,
+      ].filter((root): root is string => Boolean(root));
+      const actions =
+        classified.action === "git-push"
+          ? (["shell", "git-push"] as const)
+          : ([classified.action] as const);
+      const targets = classified.paths.length > 0 ? classified.paths : [undefined];
+      for (const action of actions) {
+        for (const targetPath of targets) {
           const check = evaluateTeammateCapability({
-            capabilities: caps,
-            action: "write-file",
+            capabilities,
+            action,
             targetPath,
             scopePaths,
+            roots,
           });
-          if (!check.allowed) {
-            capabilityDeniedReason = check.reason;
-            break;
-          }
+          if (!check.allowed) capabilityDeniedReason ??= check.reason;
         }
-      } else {
-        const check = evaluateTeammateCapability({
-          capabilities: caps,
-          action: classified.action,
-          scopePaths,
-        });
-        if (!check.allowed) {
-          capabilityDeniedReason = check.reason;
-        }
+      }
+      if (
+        classified.action === "write-file" &&
+        capabilities.enforcePathScope &&
+        scopePaths.length > 0
+      ) {
+        scopeUnverified = classified.paths.length === 0;
+        editInScope = !scopeUnverified;
       }
     }
 
+    if (vetoed.has(requestKey)) return;
+    const stillPending =
+      deps.isApprovalPending?.(session.id, event.requestId) ?? true;
     if (capabilityDeniedReason) {
-      deps.notify(session.id, `Guardrail held approval: ${capabilityDeniedReason}`);
+      if (!stillPending) return;
+      vetoed.add(requestKey);
+      deps.deny(session, event.requestId);
+      deps.notify(session.id, `Guardrail blocked: ${capabilityDeniedReason}`);
+      clearPending(session.id, event.requestId);
+      return;
+    }
+    if (scopeUnverified) {
+      deps.notify(
+        session.id,
+        "Guardrail check: this edit does not say which files it touches. Review it against the folder scope before allowing it.",
+      );
+      return;
+    }
+    if (editInScope && deps.acceptsEditsUnasked?.(session.id)) {
+      if (stillPending) deps.approve(session, event.requestId);
       return;
     }
 
@@ -349,7 +373,6 @@ export function createApprovalRulesRuntime(
       persistedRule,
       vetoedByHook: vetoed.has(requestKey),
       alreadyAutoApproved: autoApproved.has(requestKey),
-      capabilityDeniedReason,
     });
     if (!decision.approve) {
       return;
@@ -370,12 +393,25 @@ export function createApprovalRulesRuntime(
     },
     observeLifecycle(sessionId, events) {
       for (const event of events) {
-        if (event.type === "approval.resolved") {
+        if (
+          (event.type === "tool.started" || event.type === "tool.updated") &&
+          event.paths?.length
+        ) {
+          const toolKey = `${sessionId}::${event.callId}`;
+          toolPaths.delete(toolKey);
+          toolPaths.set(toolKey, event.paths);
+          if (toolPaths.size > MAX_TRACKED_TOOL_PATHS) {
+            toolPaths.delete(toolPaths.keys().next().value!);
+          }
+        } else if (event.type === "approval.resolved") {
           clearPending(sessionId, event.requestId);
         } else if (event.type === "session.ended") {
           clearSessionAllowedCommands(sessionId);
           clearPrefixKeys(vetoed, sessionId);
           clearPrefixKeys(autoApproved, sessionId);
+          for (const toolKey of toolPaths.keys()) {
+            if (toolKey.startsWith(`${sessionId}::`)) toolPaths.delete(toolKey);
+          }
           ownerCache.delete(sessionId);
         }
       }

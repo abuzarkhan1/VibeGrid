@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import { graphProgress } from "./playbookGraphRun";
 import { useSyncExternalStore } from "react";
 import {
@@ -33,7 +34,26 @@ function loadRunsFromStorage(): PlaybookRun[] {
   }
 }
 
+const RUN_ACTIONS = {
+  running: "playbook_run_started",
+  completed: "playbook_run_completed",
+  failed: "playbook_run_failed",
+  stopped: "playbook_run_stopped",
+} as const;
+
+function trackRunTransitions(next: readonly PlaybookRun[]): void {
+  for (const run of next) {
+    const before = runsCache.find((item) => item.runId === run.runId)?.status;
+    if (before === run.status) continue;
+    if (before === undefined && run.status !== "running")
+      trackFeatureAction("playbooks", "playbook_run_started");
+    const action = RUN_ACTIONS[run.status as keyof typeof RUN_ACTIONS];
+    if (action) trackFeatureAction("playbooks", action);
+  }
+}
+
 function persistRuns(next: PlaybookRun[]): void {
+  trackRunTransitions(next);
   runsCache = next.slice(-MAX_STORED_RUNS);
   try {
     localStorage.setItem(RUNS_STORAGE_KEY, JSON.stringify(runsCache));

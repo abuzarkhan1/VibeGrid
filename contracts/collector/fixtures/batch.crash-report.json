@@ -1,0 +1,23 @@
+{
+  "installationId": "44444444-4444-4444-8444-444444444444",
+  "installationKey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "schemaVersion": 1,
+  "events": [
+    {
+      "eventId": "44444444-4444-4444-8444-444444444445",
+      "eventName": "crash_report",
+      "occurredAt": "2026-12-29T10:03:00.000Z",
+      "platform": "macos",
+      "appVersion": "0.18.0",
+      "errorCode": "native_panic",
+      "fingerprint": "abcdabcdabcdabcdabcdabcdabcdabcd",
+      "stack": [
+        "vibegrid::run at [user]/src/main.rs:42",
+        "std::panicking::begin_panic at [user]/src/panicking.rs:123"
+      ],
+      "signal": "native_panic",
+      "arch": "aarch64",
+      "osVersion": "macOS 15.2"
+    }
+  ]
+}

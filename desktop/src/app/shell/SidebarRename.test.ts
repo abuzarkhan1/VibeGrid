@@ -222,6 +222,38 @@ describe("project rail visibility", () => {
 });
 
 describe("project rail chat lines", () => {
+  it("keeps the agent mark and preserves urgent states beside archive actions", () => {
+    props.onArchiveSession = vi.fn();
+    act(() => render());
+    const mark = card().querySelector("img");
+    expect(mark).not.toBeNull();
+    expect(card().querySelector('.rail-row-trailing [aria-label="Working"]')).not.toBeNull();
+
+    props.approvalSessionIds = new Set(["session-1"]);
+    act(() => render());
+    expect(card().querySelector("img")).toBe(mark);
+    expect(card().querySelector('.rail-row-alert [aria-label="Needs approval"]')).not.toBeNull();
+    expect(card().querySelector('[aria-label="Working"]')).toBeNull();
+
+    props.approvalSessionIds = new Set();
+    props.busySessionIds = new Set();
+    props.sessions = [{ ...props.sessions[0], turnState: "failed" }];
+    act(() => render());
+    expect(card().querySelector('.rail-row-alert [aria-label="Failed"]')).not.toBeNull();
+    expect(card().querySelector(".rail-row-actions button")).not.toBeNull();
+  });
+
+  it("returns to a timestamp without losing the unread indicator", () => {
+    props.busySessionIds = new Set();
+    props.unseenFinishedIds = new Set(["session-1"]);
+    act(() => render());
+    expect(card().querySelector('[aria-label="Done"]')).not.toBeNull();
+    props.sessions = [{ ...props.sessions[0], updatedAt: Date.now() - 120_000 }];
+    act(() => render());
+    expect(card().querySelector('[aria-label="Unread"]')).not.toBeNull();
+    expect(card().querySelector(".rail-row-trailing")?.textContent).toBeTruthy();
+  });
+
   it("tells an empty active project it has no sessions yet", () => {
     props.sessions = [];
     act(() => render());
@@ -1113,9 +1145,16 @@ describe("sidebar orchestration card", () => {
       expect(card().querySelectorAll('[aria-label^="Archive "]')).toHaveLength(
         1,
       );
-      expect(card().lastElementChild?.contains(pullRequest)).toBe(true);
-      expect(card().lastElementChild?.contains(modeBadge)).toBe(true);
-      expect(archive.previousElementSibling).toBe(modeBadge);
+      expect(
+        card().querySelector("[data-session-select]")?.contains(pullRequest),
+      ).toBe(true);
+      expect(
+        card().querySelector("[data-session-select]")?.contains(modeBadge),
+      ).toBe(true);
+      expect(
+        modeBadge.compareDocumentPosition(archive) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       act(() => archive.click());
       expect(props.onArchiveSession).toHaveBeenCalledExactlyOnceWith(
         lead.id,
@@ -1196,7 +1235,7 @@ describe("sidebar orchestration card", () => {
     props.busySessionIds = new Set();
     act(() => render());
 
-    expect(card().classList.contains("py-[3px]")).toBe(true);
+    expect(card().classList.contains("rail-row")).toBe(true);
     expect(card().classList.contains("bg-content/5")).toBe(false);
     expect(
       card().querySelector('[data-session-mode="orchestrator"]'),
@@ -1205,7 +1244,7 @@ describe("sidebar orchestration card", () => {
 
     props.activeSessionId = "session-1";
     act(() => render());
-    expect(card().classList.contains("py-[3px]")).toBe(true);
+    expect(card().classList.contains("rail-row")).toBe(true);
     expect(
       container.querySelector('[data-orchestration-agent="worker"]'),
     ).not.toBeNull();
@@ -1214,7 +1253,7 @@ describe("sidebar orchestration card", () => {
     props.activeSessionId = "another-session";
     props.busySessionIds = new Set(["session-1"]);
     act(() => render());
-    expect(card().classList.contains("py-[3px]")).toBe(true);
+    expect(card().classList.contains("rail-row")).toBe(true);
     expect(
       container.querySelector('[data-orchestration-agent="worker"]'),
     ).not.toBeNull();

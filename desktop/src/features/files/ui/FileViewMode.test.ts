@@ -97,22 +97,20 @@ describe("previewable file view mode", () => {
         await act(async () => {
           await vi.dynamicImportSettled();
         });
-        expect(
-          container.querySelector('[aria-label="Markdown view"]'),
-        ).not.toBeNull();
+        expect(container.querySelector('.markdown-view-actions [role="tablist"]')).not.toBeNull();
       },
       { timeout: 5000 },
     );
     const tab = (label: "Preview" | "Source") =>
       [
         ...container.querySelectorAll<HTMLButtonElement>(
-          '[aria-label="Markdown view"] [role="tab"]',
+          '.markdown-view-actions [role="tablist"] [role="tab"]',
         ),
       ].find((button) => button.textContent === label)!;
     return {
       selected: () =>
         container.querySelector(
-          '[aria-label="Markdown view"] [role="tab"][aria-selected="true"]',
+          '.markdown-view-actions [role="tablist"] [role="tab"][aria-selected="true"]',
         )?.textContent,
       choose: (label: "Preview" | "Source") =>
         act(async () => tab(label).click()),
@@ -120,6 +118,19 @@ describe("previewable file view mode", () => {
         act(async () => root.render(paneElement(pane, path, options))),
     };
   }
+
+  it("keeps code files editable and rich previews independent of Markdown preferences", async () => {
+    const file = await open("/repo/data.csv");
+    expect(file.selected()).toBe("Source");
+    await file.choose("Preview");
+    expect(file.selected()).toBe("Preview");
+    const linked = await open("/repo/data.json", { line: 1 });
+    expect(linked.selected()).toBe("Source");
+    const review = await open("/repo/report.html", { review: true });
+    expect(review.selected()).toBe("Source");
+    const markdown = await open("/repo/other.md");
+    expect(markdown.selected()).toBe("Preview");
+  });
 
   it("opens a new Markdown file in the view chosen last", async () => {
     const first = await open("/repo/first.md");

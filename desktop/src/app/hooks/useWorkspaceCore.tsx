@@ -1,4 +1,4 @@
-import { trackFeature } from "../../features/telemetry/telemetry";
+import { setLiveTurns, trackFeature } from "../../features/telemetry/telemetry";
 import { loadCrewViewOpen, loadOpenTeammateId, saveCrewViewOpen } from "../../features/teammates/model/teammateUiBus";
 import {
   createApprovalRulesRuntime,
@@ -347,6 +347,9 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
   const [usageViewOpen, setUsageViewOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   useEffect(() => {
+    if (teammatesOpen) trackFeature("crew");
+  }, [teammatesOpen]);
+  useEffect(() => {
     if (automationsViewOpen) trackFeature("automations");
   }, [automationsViewOpen]);
   useEffect(() => {
@@ -585,6 +588,16 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
       setMonoViewId(migration.agentViewId);
     }
   }, [tabs, sessions, activeTabId, projectCwd]);
+
+  const activeTurnCount = sessions.filter((session) => session.busy).length;
+  const queuedTurnCount = sessions.reduce(
+    (total, session) => total + (session.queuedMessages?.length ?? 0),
+    0,
+  );
+  useEffect(
+    () => setLiveTurns(activeTurnCount, queuedTurnCount),
+    [activeTurnCount, queuedTurnCount],
+  );
 
   const projectWorktree = useWorktreeFocus(projectCwd);
   const [restoredPins] = useState(
@@ -927,6 +940,20 @@ export function useWorkspaceCore(input: WorkspacePropsInput) {
             requestId,
             "allow",
           );
+        },
+        deny: (session, requestId) => {
+          respondHarnessApproval(
+            session.harness as Parameters<typeof respondHarnessApproval>[0],
+            session.id,
+            requestId,
+            "deny",
+          );
+        },
+        acceptsEditsUnasked: (sessionId) => {
+          const mode = sessionsRef.current.find(
+            (entry) => entry.id === sessionId,
+          )?.runtimeMode;
+          return !!mode && mode !== "supervised";
         },
         notify: (sessionId, text) => {
           harnessEvents.enqueue(sessionId, { type: "status", text });

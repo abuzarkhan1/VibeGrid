@@ -1,3 +1,5 @@
+import { keybindingPressed } from "../../features/settings/model/settings";
+import { IS_MAC } from "../../platform/tauri/platform";
 import {crewRailEntries} from "../../features/teammates/model/crewRail";
 import {maintainManagedProviders} from "../../features/teammates/model/managedRuntimeUpdates";
 import {checkFollowUps,extractFollowUpsFromText,loadProactivitySettings,upsertFollowUp} from "../../features/teammates/model/crewFollowUps";
@@ -53,12 +55,8 @@ import {
   decideWorktreeCreationFailure,
   selectAutoCleanableTasks,
 } from "../../features/teammates/model/worktreeLifecycle";
-import {
-  evaluateBudgetStatus,
-  formatUsd,
-  loadTeammateUsageSummaries,
-  recordTeammateUsage,
-} from "../../features/teammates/model/teammateSpend";
+import { recordTeammateUsage } from "../../features/teammates/model/teammateSpend";
+import { checkTeammateBudget, gateTeammateTurn } from "../../features/teammates/model/teammateTurnGate";
 import { sweepPlaybookRuns } from "../../features/teammates/model/playbookRuntime";
 import {
   backupModelKey,
@@ -660,6 +658,7 @@ export function useTeammateWorkspaceBridge(
         projectCwd ||
         latest.current.projectCwdRef.current ||
         (await homeDir());
+      const chat = await host.load(profile.sessionId);
       const base = newDefaultSession(cwd);
       const selection =
         profile.taskModelSelection?.model
@@ -679,6 +678,7 @@ export function useTeammateWorkspaceBridge(
           : harness !== base.harness
             ? { modelSettings: {} }
             : {}),
+        runtimeMode: chat?.runtimeMode ?? "auto",
         title: task.title || profile.name,
       };
       addSession(created);
@@ -1019,7 +1019,17 @@ export function useTeammateWorkspaceBridge(
           origSettled?.(outcome);
         },
       };
-      return latest.current.onSubmit(sessionId, submittedText, attachments, wrappedOptions);
+      const accepted = await latest.current.onSubmit(sessionId, submittedText, attachments, wrappedOptions);
+      if (accepted === false && quickAckBlockId) {
+        const next = latest.current.sessionsRef.current.map((s) =>
+          s.id === sessionId
+            ? { ...s, blocks: s.blocks.filter((b) => b.id !== quickAckBlockId) }
+            : s,
+        );
+        latest.current.sessionsRef.current = next;
+        latest.current.setSessions(next);
+      }
+      return accepted;
     };
 
     return {
@@ -1077,30 +1087,14 @@ export function useTeammateWorkspaceBridge(
     const outbox = createTeammateOutboxRuntime({
       getBridge: () => bridge,
       getState: () => getTeammatesState(),
+      runIfLeader: leader.runIfLeader,
+      checkBudget: checkTeammateBudget,
     });
     outboxRef.current = outbox;
 
     const findSession = (sessionId: string): Session | undefined =>
       latest.current.sessionsRef.current.find((s) => s.id === sessionId) ??
       latest.current.sessions?.find((s) => s.id === sessionId);
-
-    const checkBudgetForTeammate = async (
-      teammateId: string,
-    ): Promise<{ blocked: boolean; reason?: string }> => {
-      const rows = await loadTeammateUsageSummaries(teammateId);
-      const row = rows[0];
-      if (!row || !row.autoPause || !row.dailyLimitUsd) {
-        return { blocked: false };
-      }
-      const status = evaluateBudgetStatus(row.spentTodayUsd, row.dailyLimitUsd);
-      if (status.status === "exceeded") {
-        return {
-          blocked: true,
-          reason: `Daily spend cap reached (${formatUsd(row.spentTodayUsd)} / ${formatUsd(row.dailyLimitUsd)}). Resume manually or raise the cap in Edit.`,
-        };
-      }
-      return { blocked: false };
-    };
 
     const runner = createCrewSweepRunner({
       getState: () => getTeammatesState(),
@@ -1122,7 +1116,11 @@ export function useTeammateWorkspaceBridge(
       },
       submit: (sessionId, prompt, options) =>
         bridge.submit(sessionId, prompt, undefined, options),
-      checkBudget: checkBudgetForTeammate,
+      checkBudget: checkTeammateBudget,
+      refuseSession: async (session) => {
+        const gate = await gateTeammateTurn(session);
+        return gate.overBudget ? undefined : gate.refused;
+      },
       recordUsage: (entry) => recordTeammateUsage(entry),
       appendAssistantMessage: async (sessionId, text, blockId) => {
         let session = findSession(sessionId);
@@ -1165,7 +1163,7 @@ export function useTeammateWorkspaceBridge(
         sessions: liveSessions,
         nowMs: Date.now(),
         inFlightKeys: dashboardRefreshInFlight,
-        checkBudget: checkBudgetForTeammate,
+        checkBudget: checkTeammateBudget,
         ensureSession: (profile) => bridge.ensureSession(profile),
         submit: (sessionId, prompt, options) =>
           bridge.submit(sessionId, prompt, undefined, options),
@@ -1204,7 +1202,7 @@ export function useTeammateWorkspaceBridge(
               sessions: liveSessions,
               nowMs: Date.now(),
               inFlightKeys: dashboardRefreshInFlight,
-              checkBudget: checkBudgetForTeammate,
+              checkBudget: checkTeammateBudget,
               ensureSession: (profile) => bridge.ensureSession(profile),
               submit: (sessionId, prompt, options) =>
                 bridge.submit(sessionId, prompt, undefined, options),
@@ -1677,6 +1675,11 @@ export function useTeammateWorkspaceBridge(
         latest.current.openTeammatesView(decision.teammateId, null);
       }
     };
+    const newTeammate = () => openNewTeammateDialog();
+    const stopAll = () => requestStopAllTeammatesConfirm();
+    window.addEventListener(CREW_MENU_OPEN_EVENT, toggleCrew);
+    window.addEventListener(CREW_MENU_NEW_EVENT, newTeammate);
+    window.addEventListener(CREW_MENU_STOP_ALL_EVENT, stopAll);
     let unlistenOpen: (() => void) | undefined;
     let unlistenNew: (() => void) | undefined;
     let unlistenStop: (() => void) | undefined;
@@ -1715,13 +1718,18 @@ export function useTeammateWorkspaceBridge(
           }
         }
       }
-      if (!isCrewToggleShortcut(event)) return;
+      const defaultToggle = IS_MAC ? isCrewToggleShortcut(event) :
+        event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && event.code === "KeyB";
+      if (!keybindingPressed("Crew: Open", event, defaultToggle)) return;
       event.preventDefault();
       toggleCrew();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(CREW_MENU_OPEN_EVENT, toggleCrew);
+      window.removeEventListener(CREW_MENU_NEW_EVENT, newTeammate);
+      window.removeEventListener(CREW_MENU_STOP_ALL_EVENT, stopAll);
       unlistenOpen?.();
       unlistenNew?.();
       unlistenStop?.();

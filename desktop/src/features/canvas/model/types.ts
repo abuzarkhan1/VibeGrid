@@ -359,7 +359,12 @@ export interface CanvasDuplicateResult {
 }
 
 export type CanvasPageOperation =
-  | { op: "add"; page: CanvasPage }
+  | {
+      op: "add";
+      page: CanvasPage;
+      chats?: CanvasChatLink[];
+      cover?: CanvasWorkCover;
+    }
   | { op: "rename"; pageId: string; title: string }
   | { op: "delete"; pageId: string }
   | { op: "reorder"; pageIds: string[] }

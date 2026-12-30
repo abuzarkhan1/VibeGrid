@@ -350,6 +350,32 @@ describe("crewSweepRunner", () => {
     expect(taskState.queueReason).toBe("resume-teammate");
     expect(taskState.queueReasonCode).toBe("rate-limit");
 
+    taskState = startingTask(3);
+    const submit = vi.fn(() => true);
+    const refusedRunner = createCrewSweepRunner({
+      getState: () =>
+        ({
+          profiles,
+          tasks: [taskState],
+          delegations: [],
+          settings: { recapMode: "request", maxParallelTasks: 4 },
+        }) as unknown as ReturnType<typeof getTeammatesState>,
+      getSession: (id) => sessions.get(id),
+      ensureSession: async () => newSession("codex", "/repo"),
+      ensureWorkerSession: async () => ({ ...newSession("pi", "/wt"), id: "w-refused" }),
+      submit,
+      upsertTask: async (next) => {
+        taskState = next;
+      },
+      upsertDelegation: async () => undefined,
+      appendAssistantMessage: async () => undefined,
+      refuseSession: async () => "pi cannot enforce the guardrails.",
+    });
+    await refusedRunner.tick();
+    expect(submit).not.toHaveBeenCalled();
+    expect(taskState.state).toBe("failed");
+    expect(taskState.progress?.attention).toBe("pi cannot enforce the guardrails.");
+
     taskState = startingTask(2);
     const okRunner = createCrewSweepRunner({
       getState: () =>

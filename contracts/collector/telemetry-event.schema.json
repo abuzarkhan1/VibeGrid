@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thevibegrid.com/contracts/collector/telemetry-event.schema.json",
+  "title": "VibeGrid telemetry event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "eventName", "occurredAt", "platform", "appVersion"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventName": { "$ref": "enums.json#/$defs/eventName" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "platform": { "$ref": "enums.json#/$defs/platform" },
+    "appVersion": { "type": "string", "pattern": "^[a-zA-Z0-9_.-]{1,64}$" },
+    "feature": { "$ref": "enums.json#/$defs/feature" },
+    "provider": { "type": "string", "pattern": "^[a-zA-Z0-9_.-]{1,64}$" },
+    "model": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_.:-]+(?:/[a-zA-Z0-9_.:-]+)?$" },
+    "errorCode": { "$ref": "enums.json#/$defs/errorCode" },
+    "usageReported": { "type": "boolean" },
+    "reportedCostMicros": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "inputTokens": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "outputTokens": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "cacheReadTokens": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "cacheWriteTokens": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "turns": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "unreportedTurns": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "revision": { "type": "integer", "minimum": 1, "maximum": 1000000000 },
+    "durationMs": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+    "outcome": { "$ref": "enums.json#/$defs/outcome" },
+    "scheduleType": { "$ref": "enums.json#/$defs/scheduleType" },
+    "runId": { "type": "string", "format": "uuid" },
+    "requestId": { "type": "string", "format": "uuid" },
+    "kindLabel": { "$ref": "enums.json#/$defs/kindLabel" },
+    "action": { "$ref": "enums.json#/$defs/action" },
+    "usageDay": { "type": "string", "format": "date" },
+    "fingerprint": { "type": "string", "pattern": "^[a-f0-9]{16,64}$" },
+    "stack": { "type": "array", "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+    "signal": { "type": "string", "pattern": "^[a-zA-Z0-9_.-]{1,64}$" },
+    "arch": { "enum": ["aarch64", "x86_64", "x86", "arm", "other"] },
+    "osVersion": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9 ._()\\[\\]-]{1,64}$" },
+    "locale": { "type": "string", "pattern": "^[a-z]{2,3}(?:-[A-Z]{2})?$" },
+    "noticeRevision": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "noticeEvent": { "enum": ["shown", "dismissed", "acknowledged"] },
+    "activeTurns": { "type": "integer", "minimum": 0, "maximum": 10000 },
+    "queuedTurns": { "type": "integer", "minimum": 0, "maximum": 10000 }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "eventName": { "const": "feature_opened" } }, "required": ["eventName"] },
+      "then": { "required": ["feature"] }
+    },
+    {
+      "if": { "properties": { "eventName": { "const": "feature_action" } }, "required": ["eventName"] },
+      "then": { "required": ["feature", "action"] }
+    },
+    {
+      "if": { "properties": { "eventName": { "const": "crash_report" } }, "required": ["eventName"] },
+      "then": { "required": ["errorCode"], "anyOf": [{ "required": ["fingerprint"] }, { "required": ["stack"] }] }
+    }
+  ]
+}

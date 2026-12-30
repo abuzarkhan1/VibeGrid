@@ -193,6 +193,55 @@ const HTML_CSP: &str = "sandbox allow-scripts; default-src 'none'; \
 
 const HTML_BOOTSTRAP: &str = r#"<script>(function(){var s=document.createElement("style"),c=document.currentScript,h;c.parentNode.insertBefore(s,c.nextSibling);var base="html{background:var(--background);color:var(--foreground);font-family:var(--font-sans)}body{margin:0}";s.textContent=base;function post(m){if(parent!==window)parent.postMessage(m,"*");}window.addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||d.type!=="vibegrid:theme"||!d.vars)return;var css=":root{color-scheme:"+(d.scheme==="light"?"light":"dark")+";";for(var k in d.vars)if(/^--[a-z0-9-]+$/.test(k))css+=k+":"+String(d.vars[k]).replace(/[;{}<>]/g,"")+";";s.textContent=css+"}"+base;});document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!a)return;try{u=new URL(a.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();if(e.isTrusted)post({type:"vibegrid:open-link",url:u.href});},true);function size(){var r=document.documentElement,v=Math.ceil(r.scrollHeight>r.clientHeight?r.scrollHeight:r.getBoundingClientRect().height);if(v===h)return;h=v;post({type:"vibegrid:height",height:v});}if(window.ResizeObserver){var o=new ResizeObserver(size);o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(document.body)o.observe(document.body);});}window.addEventListener("load",size);document.addEventListener("DOMContentLoaded",size);post({type:"vibegrid:ready"});})();</script>"#;
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PreviewMode {
+    Static,
+    Interactive,
+    Chart,
+}
+
+type PendingPreview = (String, std::time::Instant, PreviewMode, String);
+static PREVIEWS: std::sync::Mutex<Vec<PendingPreview>> = std::sync::Mutex::new(Vec::new());
+
+#[tauri::command]
+pub fn prepare_file_preview(html: String, mode: PreviewMode) -> Result<String, String> {
+    if html.len() > 12 * 1024 * 1024 {
+        return Err("Preview exceeds 12 MB".into());
+    }
+    let mut pending = PREVIEWS.lock().map_err(|_| "Preview unavailable")?;
+    pending.retain(|(_, time, _, _)| time.elapsed().as_secs() < 30);
+    if pending.len() >= 32
+        || pending.iter().map(|p| p.3.len()).sum::<usize>() + html.len() > 48 * 1024 * 1024
+    {
+        return Err("Too many pending previews. Try again shortly.".into());
+    }
+    let id = format!("filepreview-{}", uuid::Uuid::new_v4());
+    pending.push((id.clone(), std::time::Instant::now(), mode, html));
+    Ok(id)
+}
+
+fn take_file_preview(id: &str) -> Option<tauri::http::Response<Vec<u8>>> {
+    let mut pending = PREVIEWS.lock().ok()?;
+    let index = pending.iter().position(|entry| entry.0 == id)?;
+    let (_, time, mode, html) = pending.swap_remove(index);
+    if time.elapsed().as_secs() >= 30 {
+        return None;
+    }
+    let scripts = match mode {
+        PreviewMode::Static => "sandbox; script-src 'none'",
+        PreviewMode::Interactive => "sandbox allow-scripts; script-src 'unsafe-inline'",
+        PreviewMode::Chart => "sandbox allow-scripts; script-src 'unsafe-inline' 'unsafe-eval'",
+    };
+    tauri::http::Response::builder()
+        .header("Content-Type", "text/html; charset=utf-8")
+        .header("Content-Security-Policy", format!("{scripts}; default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"))
+        .header("Cache-Control", "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "no-referrer")
+        .body(html.into_bytes()).ok()
+}
+
 pub fn serve_html<R: tauri::Runtime>(
     app: &AppHandle<R>,
     request: &tauri::http::Request<Vec<u8>>,
@@ -209,6 +258,9 @@ pub fn serve_html<R: tauri::Runtime>(
     let id = request.uri().path().trim_start_matches('/');
     if validate_id(id, "artifact").is_err() {
         return not_found();
+    }
+    if id.starts_with("filepreview-") {
+        return take_file_preview(id).unwrap_or_else(not_found);
     }
     #[cfg(canvas_feature)]
     if id.starts_with("canvaspreview") {
@@ -333,6 +385,28 @@ fn read_artifact(row: &rusqlite::Row<'_>) -> rusqlite::Result<Artifact> {
 mod tests {
     use super::*;
     use crate::notes::upsert_content;
+
+    #[test]
+    fn file_previews_are_single_use_and_isolated() {
+        for mode in [
+            PreviewMode::Static,
+            PreviewMode::Interactive,
+            PreviewMode::Chart,
+        ] {
+            let scripts = !matches!(mode, PreviewMode::Static);
+            let eval = matches!(mode, PreviewMode::Chart);
+            let id = prepare_file_preview("hello".into(), mode).unwrap();
+            let response = take_file_preview(&id).unwrap();
+            let csp = response.headers()["Content-Security-Policy"]
+                .to_str()
+                .unwrap();
+            assert!(csp.contains("default-src 'none'"));
+            assert!(!csp.contains("allow-same-origin"));
+            assert_eq!(csp.contains("allow-scripts"), scripts);
+            assert_eq!(csp.contains("unsafe-eval"), eval);
+            assert!(take_file_preview(&id).is_none());
+        }
+    }
 
     #[test]
     fn html_artifacts_round_trip_their_kind() {

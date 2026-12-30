@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../features/telemetry/telemetry";
 import { invoke } from "@tauri-apps/api/core";
 
 export const COMPUTER_USE_ERROR_CODES = [
@@ -198,8 +199,10 @@ export function computerUseRevoke(grantId: string): Promise<void> {
   return invoke<void>("computer_use_revoke", { grantId });
 }
 
-export function computerUseKill(): Promise<ComputerUseAuthorizationStatus> {
-  return invoke<ComputerUseAuthorizationStatus>("computer_use_kill");
+export async function computerUseKill(): Promise<ComputerUseAuthorizationStatus> {
+  const status = await invoke<ComputerUseAuthorizationStatus>("computer_use_kill");
+  trackFeatureAction("computer_use", "computer_use_disabled");
+  return status;
 }
 
 export function computerUseObserve(

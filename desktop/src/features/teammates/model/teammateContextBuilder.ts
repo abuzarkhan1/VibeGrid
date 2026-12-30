@@ -4,7 +4,7 @@ import { loadRecents } from "../../projects/model/recents";
 import type { Session } from "../../sessions/model/session";
 import { readSharedCrewMemory } from "./memoryEntries";
 import {
-  DEFAULT_TEAMMATE_CAPABILITIES,
+  describeTeammateGuardrails,
   loadTeammateCapabilities,
 } from "./capabilityGuard";
 import { SELF_STEPS_PER_REQUEST } from "./templates";
@@ -13,6 +13,7 @@ import {
   describeObservedTask,
   describeTeammateScope,
   renderTeammateContextSection,
+  renderWorkerContextSection,
   type FinishedWorkGroup,
   type ObservedTask,
   type ProjectNoteSummary,
@@ -201,6 +202,65 @@ export function projectIdsForProfile(
   return [...ids].slice(0, 16);
 }
 
+async function teammateBasics(profile: TeammateProfile, workCwd: string) {
+  const sharedCrewMemory = prepareMemory(
+    "shared",
+    await readSharedCrewMemory().catch(() => ""),
+  ).slice(0, 4000);
+  const ownMemory = prepareMemory(profile.id, profile.memory ?? "").slice(0, 2000);
+  const projectMemory = prepareMemory(
+    projectKey(workCwd),
+    readProjectMemory(workCwd),
+  ).slice(0, 2000);
+  const capabilities = await loadTeammateCapabilities(profile.id);
+  return {
+    sharedCrewMemory,
+    guardrails: describeTeammateGuardrails(capabilities, profile.scope.paths),
+    instructions: [
+      profile.instructions,
+      ownMemory && `Current teammate notes:\n${ownMemory}`,
+      projectMemory && `Current project notes:\n${projectMemory}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+}
+
+export async function buildWorkerContextSectionForTurn(input: {
+  readonly task: TeammateTask;
+  readonly profile: TeammateProfile;
+  readonly state: TeammateState;
+  readonly workCwd: string;
+}): Promise<string> {
+  const { task, profile, state } = input;
+  const main = state.profiles.find((p) => p.kind === "main");
+  const { sharedCrewMemory, guardrails, instructions } = await teammateBasics(
+    profile,
+    task.targetProjectCwd || input.workCwd,
+  );
+  return renderWorkerContextSection({
+    mate: {
+      id: profile.id,
+      kind: profile.kind,
+      name: profile.name,
+      role: profile.role,
+      instructions,
+      scope: profile.scope,
+      scopeProjectNames: namesForScope(profile.scope),
+      pinnedSkills: profile.pinnedSkills,
+    },
+    guardrails,
+    sharedMemory: [
+      main && main.id !== profile.id && main.memory
+        ? prepareMemory(main.id, main.memory)
+        : "",
+      sharedCrewMemory,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  });
+}
+
 export async function buildTeammateContextSectionForTurn(input: {
   readonly sessionId: string;
   readonly profile: TeammateProfile;
@@ -279,22 +339,7 @@ export async function buildTeammateContextSectionForTurn(input: {
     );
   }
 
-  const sharedCrewMemory = prepareMemory("shared", await readSharedCrewMemory().catch(()=>"")).slice(0,4000);
-  const projectMemory = prepareMemory(projectKey(workCwd),readProjectMemory(workCwd)).slice(0,2000);
-  const ownMemory = prepareMemory(profile.id, profile.memory??"").slice(0,2000);
-  const caps = await loadTeammateCapabilities(profile.id).catch(
-    () => DEFAULT_TEAMMATE_CAPABILITIES,
-  );
-  const guardLines: string[] = [];
-  if (!caps.canWriteFiles) guardLines.push("- File edits are DISABLED (read-only mode). Do not modify files.");
-  if (!caps.canRunShell) guardLines.push("- Shell command execution is DISABLED.");
-  if (!caps.canUseBrowser) guardLines.push("- Browser automation is DISABLED.");
-  if (!caps.canGitPush) guardLines.push("- Autonomous git push is DISABLED.");
-  if (caps.enforcePathScope && profile.scope.paths.length > 0) {
-    guardLines.push(
-      `- Hard path scope ENFORCED: only modify files matching ${profile.scope.paths.join(", ")}.`,
-    );
-  }
+  const { sharedCrewMemory, guardrails, instructions } = await teammateBasics(profile, workCwd);
 
   const dashboardContract = [
     "Agent Dashboards (Mission Control -> Dashboards):",
@@ -308,7 +353,6 @@ export async function buildTeammateContextSectionForTurn(input: {
   const combinedGlobalMemory = [
     profile.kind !== "main" && main?.memory ? prepareMemory(main.id,main.memory) : "",
     sharedCrewMemory ? `Shared Crew Brain:\n${sharedCrewMemory}` : "",
-    guardLines.length > 0 ? `Active Capability Guardrails:\n${guardLines.join("\n")}` : "",
     dashboardContract,
   ]
     .filter(Boolean)
@@ -320,9 +364,14 @@ export async function buildTeammateContextSectionForTurn(input: {
       kind: profile.kind,
       name: profile.name,
       role: profile.role,
-      instructions: [profile.instructions, ownMemory && "Current teammate notes:\n"+ownMemory,
-        projectMemory && "Current project notes:\n"+projectMemory,
-        profile.kind==="main" && sharedCrewMemory && "Shared Crew Brain:\n"+sharedCrewMemory].filter(Boolean).join("\n\n"),
+      instructions: [
+        instructions,
+        profile.kind === "main" && sharedCrewMemory
+          ? `Shared Crew Brain:\n${sharedCrewMemory}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       scope: profile.scope,
       scopeProjectNames: scopeNames,
       workspace: {
@@ -344,6 +393,7 @@ export async function buildTeammateContextSectionForTurn(input: {
     ),
     projectNotes,
     ...(combinedGlobalMemory ? { globalMemoryIndex: combinedGlobalMemory } : {}),
+    guardrails,
     cli: input.cli,
     cliToolsAvailable: true,
   });

@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import type { TeammateProfile } from "./types";
 
 export type PlaybookStep = {
@@ -187,6 +188,7 @@ export function loadCustomPlaybooks(): PlaybookDefinition[] {
 }
 
 export function saveCustomPlaybook(playbook: PlaybookDefinition): PlaybookDefinition[] {
+  trackFeatureAction("playbooks", "playbook_saved");
   const existing = loadCustomPlaybooks().filter((p) => p.id !== playbook.id);
   const next = [...existing, { ...playbook, builtIn: false }];
   try {

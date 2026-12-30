@@ -73,15 +73,14 @@ describe("FeedbackDialog", () => {
     await act(async () => submitButton()!.click());
     expect(submitFeedback).toHaveBeenCalledWith(expect.objectContaining({installation:{installationId:"installation",installationKey:"secret"}}));
   });
-  it("offers diagnostic attachments only with contact consent", async () => {
+  it("offers diagnostic attachments with analytics identity but without reply consent", async () => {
     localStorage.setItem("vibegrid.analytics.v1", JSON.stringify({enabled:true,id:"installation",key:"secret",queue:[]}));
     await render();
-    expect(document.querySelector('input[type="file"]')).toBeNull();
-    const checkboxes = [...document.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
-    await act(async () => checkboxes[1].click());
     const upload = document.querySelector('input[type="file"]') as HTMLInputElement;
     expect(upload).not.toBeNull();
     expect(upload.disabled).toBe(false);
+    const checkboxes = [...document.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
+    expect(checkboxes[1].checked).toBe(false);
   });
   it("opens on VibeGrid's categories with an empty, disabled form", async () => {
     await render();

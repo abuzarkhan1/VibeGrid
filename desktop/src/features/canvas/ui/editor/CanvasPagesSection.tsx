@@ -610,8 +610,8 @@ export function CanvasPagesSection({
               Delete page “{confirmDelete.title || "Untitled page"}”?
             </div>
             <p className="text-[12px] text-content-muted">
-              Its frames, layers and comments will be removed. This cannot be
-              undone.
+              Its frames, layers and comments will be removed. You can undo this
+              until you close the canvas.
             </p>
             <div className="flex items-center justify-end gap-2">
               <button

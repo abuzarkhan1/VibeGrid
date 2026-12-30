@@ -23,18 +23,18 @@ import { projectName } from "../../shared/lib/paths";
 import { loadRecents, isRemoteProjectPath, normalizeProjectPath, projectRailItems, rememberProject, sameProjectPath } from "../../features/projects/model/recents";
 import { switchSessionInTab } from "../../features/workspace/model/workspaceTabGroups";
 import { canSplitWorkspaceTab, workspaceSessionHost } from "../../features/workspace/model/hostCompatibility";
-import { newDefaultSession, sessionDisplayTitle, type LinkedWorkItem, type Session } from "../../features/sessions/model/session";
+import { newSession, newDefaultSession, sessionDisplayTitle, type LinkedWorkItem, type Session } from "../../features/sessions/model/session";
 import { needsYouItems, type NeedsYouItem } from "../../features/sessions/model/needsYou";
 import { buildDelegationPrompt, type Todo, type TodoThreadState } from "../../features/todos/model/todo";
 import { todoThreadState } from "../../features/todos/model/todoThreadState";
-import { projectBoardCards, sessionToBoardInput } from "../../features/board/model/board";
+import type { BoardRun } from "../../features/board/model/workflow";
 import { updateTodo } from "../../features/todos/model/todoStore";
 import type { TodoDelegateTarget } from "../../features/todos/ui/TasksView";
 import { upsertSession, type SessionSummary } from "../../features/sessions/data/sessionStore";
 import { isOwnChatWorkspace, needsChatWorkspace } from "../../features/sessions/model/chatWorkspace";
 import { adjacentItemId } from "../../features/workspace/model/tabKeys";
-import { isVibeSession } from "../../features/vibes/model/vibe";
-import { isHabitRun } from "../../features/vibes/model/vibeHabits";
+
+
 import type { SettingsAnchor } from "../../features/settings/ui/SettingsView";
 import { OPEN_CONNECTIONS_EVENT, OPEN_REMOTE_PROJECT_EVENT, rememberRemoteSession, remoteSessionFor } from "../../features/connections/model/connections";
 import type { ConnectableInboxSource } from "../../features/inbox/model/inboxFilters";
@@ -55,7 +55,7 @@ import type { useWorkspaceAutomationOutput } from "./useWorkspaceAutomation";
 import type { useWorkspaceLifecycleOutput } from "./useWorkspaceLifecycle";
 
 export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCoreOutput & useWorkspaceTabsOutput & useWorkspaceFilesOutput & useWorkspaceSessionsOutput & useWorkspaceTurnsOutput & useWorkspaceAutomationOutput & useWorkspaceLifecycleOutput) {
-  const { subagentBesideRequest, sessionsRef, tabs, openSurfaceTabFromFleet, focusOpenSession, onSelectHistorySession, setTabs, setActiveTabId, setComposerFocused, tabsRef, inspectedWorkerId, setInspectedWorkerId, onOpenWorkerDetails, setSessions, onOpenApprovalSession, queueWorkerPanes, confirmingOrchestration, onSubmit, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, deckProjectTabs, sessions, dirtyFiles, unseenFinishedIds, tabProjectsRef, history, promptableSessions, sidebarCwd, projectBranches, orchestrationRuns, tasksViewOpen, boardViewOpen, projectCwd, todos, activeSessionId, recents, onInboxAppeared, linkedSessionUpdatesRef, storedLinkedSessions, setSessionSidebarMaximized, setSessionSidebarOpen, setProjectRailOpen, setEnvironmentOpen, setFilePickerInitialQuery, setFilePickerResetToken, setFilePickerOpen, dirtyFilesRef, setSidebarTab, setFilesSearchOpen, setSearchFocusToken, workspaceNavigation, closeMonoView, setSettingsOpen, searchViewOpenRef, searchReturnFocus, setSearchViewFocusToken, linkedWorkItemPanelRequest, setLinkedWorkItemPanels, ensureOpenSession, sessionDefaults, setLibraryOpen, appendTab, submitSession, setProjectCwd, setRecents, settingsOpenRef, settingsReturnViewRef, hubsViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, setSettingsSection, setSettingsAnchor, setNotificationProjectPath, setNotificationSettingsRequest, settingsOpen, hubsViewOpen, searchViewOpen, inboxViewOpen, notesViewOpen, canvasViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, monoViewIdRef, onVisitBack, onVisitForward, dockVisible, setProjectTerminalFocused, sessionNavigationIdsRef, activeTabIdRef, sessionNavigationEpoch, onSelectRemoteSession, onPrefetchHistorySession, revealLinkedSessionUpdate, projectCwdRef, onSelectProject, activateTab, onNewFocused, onNewSession, onArchiveFocusedSession, onAddBrowserTab, onBrowserCloseActiveTab, onBrowserActivateTabIndex, onCloseOtherTabs, onCloseAllTabs, onCloseFocused, onNext, onPrev, onActivate, onSplit, onFocusDir, onToggleMono, pickProject, onNewTerminal, onNewTerminalTab, onToggleProjectTerminal, onCaptureScreenshot, onOpenWorkingTreeDiff, onOpenFile } = input;
+  const { subagentBesideRequest, sessionsRef, tabs, openSurfaceTabFromFleet, focusOpenSession, onSelectHistorySession, setTabs, setActiveTabId, setComposerFocused, tabsRef, inspectedWorkerId, setInspectedWorkerId, onOpenWorkerDetails, setSessions, onOpenApprovalSession, queueWorkerPanes, confirmingOrchestration, onSubmit, setHubsViewOpen, setSearchViewOpen, setInboxViewOpen, setNotesViewOpen, setCanvasViewOpen, setAutomationsViewOpen, setAgentsViewOpen, setTasksViewOpen, setBoardViewOpen, setPluginsViewOpen, setUsageViewOpen, deckProjectTabs, sessions, dirtyFiles, unseenFinishedIds, tabProjectsRef, history, promptableSessions, sidebarCwd, projectBranches, orchestrationRuns, tasksViewOpen, boardViewOpen, projectCwd, activeSessionId, recents, onInboxAppeared, linkedSessionUpdatesRef, storedLinkedSessions, setSessionSidebarMaximized, setSessionSidebarOpen, setProjectRailOpen, setEnvironmentOpen, setFilePickerInitialQuery, setFilePickerResetToken, setFilePickerOpen, dirtyFilesRef, setSidebarTab, setFilesSearchOpen, setSearchFocusToken, workspaceNavigation, closeMonoView, setSettingsOpen, searchViewOpenRef, searchReturnFocus, setSearchViewFocusToken, linkedWorkItemPanelRequest, setLinkedWorkItemPanels, ensureOpenSession, sessionDefaults, setLibraryOpen, appendTab, submitSession, setProjectCwd, setRecents, settingsOpenRef, settingsReturnViewRef, hubsViewOpenRef, inboxViewOpenRef, notesViewOpenRef, canvasViewOpenRef, tasksViewOpenRef, boardViewOpenRef, automationsViewOpenRef, agentsViewOpenRef, pluginsViewOpenRef, usageViewOpenRef, setSettingsSection, setSettingsAnchor, setNotificationProjectPath, setNotificationSettingsRequest, settingsOpen, hubsViewOpen, searchViewOpen, inboxViewOpen, notesViewOpen, canvasViewOpen, automationsViewOpen, agentsViewOpen, pluginsViewOpen, usageViewOpen, monoViewIdRef, onVisitBack, onVisitForward, dockVisible, setProjectTerminalFocused, sessionNavigationIdsRef, activeTabIdRef, sessionNavigationEpoch, onSelectRemoteSession, onPrefetchHistorySession, revealLinkedSessionUpdate, projectCwdRef, onSelectProject, activateTab, onNewFocused, onNewSession, onArchiveFocusedSession, onAddBrowserTab, onBrowserCloseActiveTab, onBrowserActivateTabIndex, onCloseOtherTabs, onCloseAllTabs, onCloseFocused, onNext, onPrev, onActivate, onSplit, onFocusDir, onToggleMono, pickProject, onNewTerminal, onNewTerminalTab, onToggleProjectTerminal, onCaptureScreenshot, onOpenWorkingTreeDiff, onOpenFile } = input;
 
   useEffect(() => {
     if (!subagentBesideRequest) return;
@@ -554,35 +554,6 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
         })),
     [sessions],
   );
-  const [boardNow, setBoardNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!boardViewOpen) return;
-    setBoardNow(Date.now());
-    const timer = setInterval(() => setBoardNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, [boardViewOpen]);
-  const boardCards = useMemo(() => {
-    if (!boardViewOpen) return [];
-    const scoped = sessions.filter(
-      (session) =>
-        sameProjectPath(session.cwd, projectCwd) &&
-        !isVibeSession(session.id) &&
-        !session.ephemeral &&
-        !isHabitRun(session.id) &&
-        !session.orchestrationLeadId &&
-        !session.sidebarHidden &&
-        !session.inboxAsk,
-    );
-    const scopedTodos = todos.filter(
-      (todo) => todo.projectId !== null && sameProjectPath(todo.projectId, projectCwd),
-    );
-    return projectBoardCards(
-      scoped.map(sessionToBoardInput),
-      scopedTodos,
-      taskThreadStates,
-      boardNow,
-    );
-  }, [sessions, todos, taskThreadStates, projectCwd, boardViewOpen, boardNow]);
   const needsYou = useMemo(
     () =>
       needsYouItems(promptableSessions, {
@@ -769,6 +740,10 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
   }, []);
 
   const onFindInProject = useCallback(() => {
+    input.closeTeammatesView();
+    closeMonoView();
+    setSettingsOpen(false);
+    setFilePickerOpen(false);
     setHubsViewOpen(false);
     setSearchViewOpen(false);
     setInboxViewOpen(false);
@@ -783,7 +758,7 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     setSidebarTab("files");
     setFilesSearchOpen(true);
     setSearchFocusToken((token) => token + 1);
-  }, []);
+  }, [input.closeTeammatesView, closeMonoView]);
 
   const onOpenHubs = useCallback(() => {
     workspaceNavigation.cancel();
@@ -818,6 +793,16 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     setSearchViewOpen(true);
     setSearchViewFocusToken((token) => token + 1);
   }, []);
+
+  const onSearchCommand = useCallback((target = document.activeElement) => {
+    const inCrew = !target || target === document.body ||
+      target.closest(".tm-rail, [data-teammates-page]");
+    const reserved = target?.closest('.vibegrid-terminal, .cm-editor, [role="dialog"], [data-browser-pane]');
+    if (inCrew && !reserved && !window.dispatchEvent(new CustomEvent("vibegrid:crew-search", {
+      cancelable: true, detail: () => onOpenSearch(),
+    }))) return;
+    onOpenSearch();
+  }, [onOpenSearch]);
 
   const onLeaveSearch = useCallback((restoreFocus = true) => {
     const target = searchReturnFocus.current;
@@ -1215,6 +1200,8 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
       setAutomationsViewOpen(false);
       setPluginsViewOpen(false);
       setUsageViewOpen(false);
+      setTasksViewOpen(false);
+      setBoardViewOpen(false);
       setAgentsViewOpen(true);
     });
   }, []);
@@ -1350,48 +1337,51 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
   }, []);
 
   const onDelegateTask = useCallback(
-    async (todo: Todo, target: TodoDelegateTarget) => {
+    async (todo: Todo, target: TodoDelegateTarget, board?: BoardRun) => {
       const existing =
         target.kind === "existing"
           ? await ensureOpenSession(target.sessionId)
           : undefined;
       if (target.kind === "existing" && !existing)
         throw new Error("This conversation is no longer available.");
-      let session = existing;
-      if (!session) {
-        const cwd = todo.projectId || sidebarCwd;
-        const created = {
-          ...newDefaultSession(cwd, sessionDefaults?.runtimeMode),
-          title: todo.title,
-        };
-        const next = [...sessionsRef.current, created];
-        sessionsRef.current = next;
-        setSessions(next);
-        const tab = newTab(created.id);
-        appendTab(tab, cwd);
-        setActiveTabId(tab.id);
-        session = created;
+      if (board && existing && (!sameProjectPath(existing.cwd, todo.projectId ?? "") ||
+          existing.busy || existing.worktreeRemoved || existing.pendingQuestion ||
+          existing.blocks.some(block => block.approval && !block.approval.decided))) {
+        throw new Error("Choose an idle, available chat in the task project.");
       }
-      const linked = session;
+      const cwd = todo.projectId || sidebarCwd;
+      const linked = existing ?? {
+        ...(board ? newSession(board.harness, cwd, board.model, sessionDefaults?.runtimeMode)
+          : newDefaultSession(cwd, sessionDefaults?.runtimeMode)),
+        title: todo.title,
+        ...(board?.isolated ? { workspaceMode: "worktree" as const, worktreeBase: "HEAD" } : {}),
+      };
       await updateTodo({
         id: todo.id,
         threadId: linked.id,
-        delegationBaseTurnId: existing
-          ? (todoThreadState(existing)?.latestTurnId ?? null)
-          : null,
+        expectedThreadId: todo.threadId,
+        delegationBaseTurnId: existing ? todoThreadState(existing)?.latestTurnId ?? null : null,
       });
-      const accepted = await submitSession(
-        linked.id,
-        buildDelegationPrompt(todo),
-        [],
-        { coldCacheBypass: true },
-      );
-      if (!accepted) {
-        await updateTodo({ id: todo.id, threadId: null }).catch(
-          () => undefined,
-        );
-        throw new Error("This chat could not start the task.");
+      try {
+        if (!existing) {
+          const next = [...sessionsRef.current, linked];
+          sessionsRef.current = next;
+          setSessions(next);
+          const tab = newTab(linked.id);
+          appendTab(tab, cwd);
+          if (!board) setActiveTabId(tab.id);
+        }
+        const accepted = await submitSession(linked.id, board?.feedback || buildDelegationPrompt(todo), [], {
+          coldCacheBypass: true,
+          ...(board?.plan ? { intent: "plan" as const } : {}),
+        });
+        if (!accepted) throw new Error("This chat could not start the task.");
+      } catch (error) {
+        await updateTodo({ id: todo.id, expectedThreadId: linked.id, threadId: todo.threadId,
+          delegationBaseTurnId: todo.delegationBaseTurnId });
+        throw error;
       }
+      if (board) return;
       setHubsViewOpen(false);
       setTasksViewOpen(false);
       setBoardViewOpen(false);
@@ -1821,6 +1811,9 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     onReload,
     onFindInProject,
     onOpenSearch,
+    onSearchCommand,
+    onOpenLibrary,
+    onImportConversations: () => input.setImportDialogOpen(true),
     onOpenInbox,
     onOpenNotes,
     onOpenCanvas,
@@ -1860,6 +1853,9 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     onReload,
     onFindInProject,
     onOpenSearch,
+    onSearchCommand,
+    onOpenLibrary,
+    onImportConversations: () => input.setImportDialogOpen(true),
     onOpenInbox,
     onOpenNotes,
     onOpenCanvas,
@@ -1889,11 +1885,16 @@ export function useWorkspaceActions(input: WorkspacePropsInput & useWorkspaceCor
     void invoke("autosave_set_enabled", { enabled: loadAutosave() }).catch(
       console.error,
     );
+  }, []);
+
+  useEffect(() => {
+    if (!IS_MAC) return;
     void invoke("keybindings_set_overrides", {
+      notesEnabled: input.notesEnabled,
       overrides: loadKeybindingOverrides(),
     }).catch(console.error);
-  }, []);
-  return { orchestrationWorkers, orchestrationActions, onSelectLiveAgent, titleTabs, sidebarHistory, taskThreadStates, taskSessionOptions, boardCards, needsYou, onOpenNeedsYouItem, inboxUnseen, linkedSessionUpdateIds, inboxRelatedSessions, repairSessions, openProjectSessions, recentSessionRows, generalSessionRows, onToggleSessionSidebarMaximized, onToggleSessionSidebar, onToggleSidebar, onToggleEnvironment, onToggleSessionSidebarShortcut, onToggleProjectRail, onGoToFile, onFindInProject, onOpenHubs, onOpenSearch, onLeaveSearch, onOpenInbox, onOpenLinkedWorkItem, onLeaveInbox, onOpenInboxSession, onRepairChecks, onOpenNotes, onLeaveNotes, onOpenCanvas, onLeaveCanvas, onOpenLibrary, onOpenAutomations, onLeaveAutomations, onOpenAgents, onLeaveAgents, onOpenPlugins, onLeavePlugins, onOpenUsage, onLeaveUsage, onOpenTasks, onLeaveTasks, onOpenTaskSession, onOpenBoard, onLeaveBoard, onOpenBoardSession, onOpenBoardTodo, onDelegateTask, onOpenAutomationSession, openSettings, onOpenSettings, remoteProjectDialogOpen, setRemoteProjectDialogOpen, onOpenNotificationSettings, onOpenInboxIntegrations, onCloseSettings, onSelectSettingsSection, onOpenArchivedSession, onRailBack, onRailForward, openFilePaths, onSessionNavigationOrder, onSelectTitleTab, actions, run };
+  }, [input.notesEnabled]);
+  return { orchestrationWorkers, orchestrationActions, onSelectLiveAgent, titleTabs, sidebarHistory, taskThreadStates, taskSessionOptions, needsYou, onOpenNeedsYouItem, inboxUnseen, linkedSessionUpdateIds, inboxRelatedSessions, repairSessions, openProjectSessions, recentSessionRows, generalSessionRows, onToggleSessionSidebarMaximized, onToggleSessionSidebar, onToggleSidebar, onToggleEnvironment, onToggleSessionSidebarShortcut, onToggleProjectRail, onGoToFile, onFindInProject, onOpenHubs, onOpenSearch, onLeaveSearch, onOpenInbox, onOpenLinkedWorkItem, onLeaveInbox, onOpenInboxSession, onRepairChecks, onOpenNotes, onLeaveNotes, onOpenCanvas, onLeaveCanvas, onOpenLibrary, onOpenAutomations, onLeaveAutomations, onOpenAgents, onLeaveAgents, onOpenPlugins, onLeavePlugins, onOpenUsage, onLeaveUsage, onOpenTasks, onLeaveTasks, onOpenTaskSession, onOpenBoard, onLeaveBoard, onOpenBoardSession, onOpenBoardTodo, onDelegateTask, onOpenAutomationSession, openSettings, onOpenSettings, remoteProjectDialogOpen, setRemoteProjectDialogOpen, onOpenNotificationSettings, onOpenInboxIntegrations, onCloseSettings, onSelectSettingsSection, onOpenArchivedSession, onRailBack, onRailForward, openFilePaths, onSessionNavigationOrder, onSelectTitleTab, actions, run };
 }
 
 export type useWorkspaceActionsOutput = ReturnType<typeof useWorkspaceActions>;

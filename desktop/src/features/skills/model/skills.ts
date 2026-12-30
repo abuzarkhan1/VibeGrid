@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import {
   createPath,
   homeDir,
@@ -46,8 +47,10 @@ export function saveDisabledSkillPaths(paths: string[]): void {
   try {
     localStorage.setItem(DISABLED_SKILL_PATHS_KEY, JSON.stringify(paths));
   } catch {
+    trackFeatureAction("skills", "skill_preference_failed");
     throw new Error("Could not save skill preferences");
   }
+  trackFeatureAction("skills", "skill_preference_saved");
   invalidateSkills();
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event(SKILLS_CHANGE_EVENT));
@@ -445,11 +448,19 @@ export async function applySkillsToTurn(
       picked.push(skill);
     }
   }
+  const disabled = disabledSkillPathSet();
+  if (names.some((name) => [...disabled].some((path) => path.endsWith(`/${name}/SKILL.md`))))
+    trackFeatureAction("skills", "skill_execution_disabled");
   if (picked.length === 0) return text;
   const bodies: Record<string, string> = {};
   await Promise.all(
     picked.map(async (skill) => {
-      bodies[skill.name] = await readSkillBody(skill);
+      const body = await readSkillBody(skill);
+      trackFeatureAction(
+        "skills",
+        body === unreadableSkill(skill) ? "skill_execution_failed" : "skill_executed",
+      );
+      bodies[skill.name] = body;
     }),
   );
   return injectSkillPrompt(text, picked, bodies);
@@ -465,6 +476,12 @@ export function warmNativeSkills(
   void load(context).catch(() => undefined);
 }
 
+function unreadableSkill(skill: FileSkill | BuiltinSkill): string | null {
+  return skill.kind === "file"
+    ? `Skill "${skill.name}" could not be read from ${skill.path}.`
+    : null;
+}
+
 export async function readSkillBody(
   skill: FileSkill | BuiltinSkill,
 ): Promise<string> {
@@ -472,7 +489,7 @@ export async function readSkillBody(
   try {
     return await readTextFile(skill.path);
   } catch {
-    return `Skill "${skill.name}" could not be read from ${skill.path}.`;
+    return unreadableSkill(skill) ?? "";
   }
 }
 
@@ -514,6 +531,22 @@ description: ${title}. Use when the user asks to ${words}.
 }
 
 export async function createBlankSkill(input: {
+  cwd: string;
+  name: string;
+  scope: "project" | "user";
+}): Promise<string> {
+  trackFeatureAction("skills", "skill_create_requested");
+  try {
+    const path = await writeBlankSkill(input);
+    trackFeatureAction("skills", "skill_created");
+    return path;
+  } catch (error) {
+    trackFeatureAction("skills", "skill_create_failed");
+    throw error;
+  }
+}
+
+async function writeBlankSkill(input: {
   cwd: string;
   name: string;
   scope: "project" | "user";

@@ -1203,7 +1203,7 @@ function ConnectedRemoteSession({
       updateConfiguration((current) => ({ ...current, settings })),
     onRuntimeModeChange: (_, mode) =>
       updateConfiguration((current) => ({ ...current, mode })),
-    onOpenFile: (path) => onOpenFile(hostFilePath(path)),
+    onOpenFile: (path, ...args) => onOpenFile(hostFilePath(path), ...args),
     onOpenDiff: (path) => onOpenDiff(path ? hostFilePath(path) : undefined),
     onCwdChange: noop,
     onBranchChange: () => {

@@ -18,6 +18,7 @@ export const OUTBOX_PUMP_INTERVAL_MS = 20_000;
 export const OUTBOX_MAX_PARALLEL_PROMPTS = 4;
 export const OUTBOX_DISPATCH_RETRY_MS = 30_000;
 export const OUTBOX_PAUSED_RETRY_MS = 60_000;
+export const OUTBOX_RENEW_INTERVAL_MS = 45_000;
 export const OUTBOX_MEMORY_RETRY_MS = 10 * 60_000;
 export const OUTBOX_TURN_TIMEOUT_MS = 20 * 60_000;
 export const OUTBOX_MEMORY_TIMEOUT_MS = 120_000;
@@ -54,6 +55,11 @@ export type TeammateOutboxRuntimeDeps = {
   readonly runTextPrompt?: (input: TextPromptRunnerInput) => Promise<string>;
   readonly now?: () => number;
   readonly pumpIntervalMs?: number;
+  readonly renewIntervalMs?: number;
+  readonly runIfLeader?: (run: () => void) => void;
+  readonly checkBudget?: (
+    teammateId: string,
+  ) => Promise<{ blocked: boolean; reason?: string }>;
 };
 
 export type TeammateOutboxRuntime = {
@@ -104,6 +110,7 @@ export function createTeammateOutboxRuntime(
   let pumping: Promise<void> | null = null;
   let pumpAgain = false;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let renewTimer: ReturnType<typeof setInterval> | null = null;
   let unlisten: (() => void) | null = null;
 
   const track = (work: Promise<void>) => {
@@ -382,6 +389,11 @@ export function createTeammateOutboxRuntime(
       await releaseLater(item, OUTBOX_PAUSED_RETRY_MS);
       return;
     }
+    const budget = await deps.checkBudget?.(profile.id).catch(() => undefined);
+    if (budget?.blocked) {
+      await releaseLater(item, OUTBOX_PAUSED_RETRY_MS);
+      return;
+    }
     const payload = asRecord(item.payload);
     const batch = Array.isArray(payload.batch) ? payload.batch : [];
     const cursor = asRecord(payload.cursor);
@@ -501,19 +513,32 @@ export function createTeammateOutboxRuntime(
     return pumping;
   };
 
+  const runIfLeader = deps.runIfLeader ?? ((run: () => void) => run());
+  const pumpIfLeader = () => runIfLeader(() => void pump());
+
+  const renewClaims = () => {
+    if (stopped || inFlight.size === 0) return;
+    void call("teammates_renew_outbox", { requestKeys: [...inFlight] }).catch(
+      () => undefined,
+    );
+  };
+
   const startListeners = () => {
+    renewTimer = setInterval(
+      renewClaims,
+      deps.renewIntervalMs ?? OUTBOX_RENEW_INTERVAL_MS,
+    );
     if (typeof window === "undefined") return;
-    void listen("teammates:outbox", () => {
-      void pump();
-    })
+    void listen("teammates:outbox", pumpIfLeader)
       .then((fn) => {
         if (stopped) fn();
         else unlisten = fn;
       })
       .catch(() => undefined);
-    timer = setInterval(() => {
-      void pump();
-    }, deps.pumpIntervalMs ?? OUTBOX_PUMP_INTERVAL_MS);
+    timer = setInterval(
+      pumpIfLeader,
+      deps.pumpIntervalMs ?? OUTBOX_PUMP_INTERVAL_MS,
+    );
   };
   startListeners();
 
@@ -528,6 +553,8 @@ export function createTeammateOutboxRuntime(
       stopped = true;
       if (timer) clearInterval(timer);
       timer = null;
+      if (renewTimer) clearInterval(renewTimer);
+      renewTimer = null;
       unlisten?.();
       unlisten = null;
       for (const key of inFlight) {

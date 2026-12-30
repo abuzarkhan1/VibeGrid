@@ -70,7 +70,7 @@ test("search dismisses cleanly and the left sidebar slides to hidden", async ({
   });
   await page.goto("/tests/browser/workspace-performance.html");
   const rail = page.locator('nav[aria-label="Projects"]');
-  const search = rail.getByRole("button", { name: "Search sessions" });
+  const search = rail.getByRole("button", { name: /^Search/ });
   await search.click();
   await expect(page.locator(".modal-panel")).toHaveCSS(
     "animation-name",

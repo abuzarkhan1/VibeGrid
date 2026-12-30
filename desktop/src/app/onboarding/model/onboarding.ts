@@ -3,6 +3,7 @@ export const ONBOARDING_STEP_IDS = [
   "providers",
   "project",
   "theme",
+  "privacy",
   "tour",
   "done",
 ] as const;

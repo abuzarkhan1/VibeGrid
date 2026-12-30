@@ -154,3 +154,51 @@ test("adds and removes dividers and moves pages with the keyboard", async ({
   );
   expect(pageCalls.length).toBeGreaterThanOrEqual(3);
 });
+
+test("undoes and redoes deleting the open page, with its content and place", async ({
+  page,
+}) => {
+  await openEditor(page);
+  const before = await workPages(page);
+  await page.locator('[data-canvas-page-row="page-1"]').click({ button: "right" });
+  await page.locator('[data-canvas-context-action="delete"]').click();
+  await page.locator("[data-canvas-page-delete-confirm]").click();
+  await expect(page.locator("[data-canvas-page-row]")).toHaveCount(1);
+  await expect(page.locator("[data-canvas-undo]")).toBeEnabled();
+
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("[data-canvas-page-row]")).toHaveCount(2);
+  const restored = await workPages(page);
+  expect(restored.pages).toEqual(before.pages);
+  expect(restored.dividers).toEqual(before.dividers);
+
+  await page.locator("[data-canvas-redo]").click();
+  await expect(page.locator("[data-canvas-page-row]")).toHaveCount(1);
+  await page.locator("[data-canvas-undo]").click();
+  await page.locator('[data-canvas-page-row="page-1"]').click();
+  await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toBeVisible();
+});
+
+test("undoes page and frame edits in the order they were made", async ({ page }) => {
+  await openEditor(page);
+  await page.locator("[data-canvas-page-add]").click();
+  await expect(page.locator("[data-canvas-page-row]")).toHaveCount(3);
+  await page.locator('[data-canvas-page-row="page-1"]').click();
+  await page.locator('[data-canvas-frame-row="frame-1"]').click();
+  await page.locator("[data-canvas-viewport]").focus();
+  await page.keyboard.press("ArrowRight");
+  const x = async () => ((await workPages(page)).pages[0] as any).frames[0].x;
+  await expect.poll(x).not.toBe(40);
+
+  await page.locator("[data-canvas-undo]").click();
+  await expect.poll(x).toBe(40);
+  await expect(page.locator("[data-canvas-page-row]")).toHaveCount(3);
+  await page.locator("[data-canvas-undo]").click();
+  await expect(page.locator("[data-canvas-page-row]")).toHaveCount(2);
+
+  await page.locator("[data-canvas-redo]").click();
+  await expect(page.locator("[data-canvas-page-row]")).toHaveCount(3);
+  await expect.poll(x).toBe(40);
+  await page.locator("[data-canvas-redo]").click();
+  await expect.poll(x).not.toBe(40);
+});

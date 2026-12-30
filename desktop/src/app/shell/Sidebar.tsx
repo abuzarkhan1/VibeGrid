@@ -23,17 +23,14 @@ import {
   FileDiff,
   FileScript,
   Folder,
-  FolderTree,
+  FolderOpen,
   GitBranch,
   GitPullRequest,
   Globe,
-  Inbox,
-  ListEnd,
   Maximize2,
   MoreHorizontal,
   MessageSquare,
   Minimize2,
-  Palette,
   PanelLeft,
   PanelRightToggle,
   Pin,
@@ -75,7 +72,12 @@ import {
   type SidebarTabId,
 } from "../../features/settings/model/appearance";
 import { formatInteger } from "../../shared/lib/numbers";
-import { formatRelativeAgo } from "../../shared/lib/relativeTime";
+import {
+  formatRelativeAgo,
+  formatRelativeCompact,
+} from "../../shared/lib/relativeTime";
+import { APP_VIEW_ICONS } from "./appViewIcons";
+import { RAIL_ACTION_CLASS, RailMetadata, railStatus } from "./RailRow";
 import {
   type GitFileDiffKind,
   type GitHistoryCommit,
@@ -121,7 +123,6 @@ import {
   dissolveFolder,
   folderAccent,
   folderContaining,
-  folderShellFill,
   loadPinnedSessionsCollapsed,
   loadReminderSessionsCollapsed,
   loadSessionFolders,
@@ -162,6 +163,7 @@ import { sessionBtwThreads } from "../../features/sessions/model/btw";
 import { requestTranscriptJump } from "../../features/sessions/model/transcriptJump";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
+import { useShortcutLabel, withShortcut } from "../../features/settings/model/useShortcutLabel";
 import type { SettingsSectionId } from "../../features/settings/model/settings";
 import type { InstalledUpdate } from "../model/updateNotice";
 import { TAB_GROUP_COLORS } from "../../features/workspace/model/tabGroups";
@@ -1058,6 +1060,7 @@ function SidebarComponent({
   const sidebarTransitionEnd = useRef<(() => void) | null>(null);
   const wasSidebarVisible = useRef(sidebarVisible);
 
+  const panelShortcut = useShortcutLabel("App: Toggle Session Sidebar", `${MOD}${SHIFT}B`);
   const drawerMode = compactRailVisible && !open;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -1961,6 +1964,7 @@ function SidebarComponent({
     session: SessionSummary,
     compact = false,
     {
+      pinImplied = false,
       nested = false,
       startedCount = 0,
       startedOpen = false,
@@ -1971,6 +1975,7 @@ function SidebarComponent({
       path = cwd,
       navigationIds,
     }: {
+      pinImplied?: boolean;
       nested?: boolean;
       startedCount?: number;
       startedOpen?: boolean;
@@ -2021,6 +2026,7 @@ function SidebarComponent({
         splitDisabled={activeProject && remoteProject}
         compact={compact}
         dense
+        pinImplied={pinImplied}
         nested={nested}
         startedCount={startedCount}
         startedOpen={startedOpen}
@@ -2092,8 +2098,8 @@ function SidebarComponent({
       if (onNew && !(remoteProject && !remote.machine)) {
         return (
           <button type="button" onClick={() => onNew()}
-            className="mx-3 flex min-h-7 items-center gap-2 rounded-md px-2 text-ui-sm text-content-muted hover:bg-content/5 hover:text-content">
-            <span aria-hidden>+</span> Start a session
+            className="rail-row rail-indent-row flex items-center gap-2 rounded-md px-2 text-ui text-content-muted hover:text-content">
+            <Plus aria-hidden className="size-4 shrink-0" strokeWidth={1.75} /> Start a session
           </button>
         );
       }
@@ -2204,13 +2210,19 @@ function SidebarComponent({
     else setNewTab(true);
   };
 
-  const openTabRef = useRef(openTab);
-  openTabRef.current = openTab;
+  const revealTab = (itemId: SidebarTab, toggle = false) => {
+    const hide = toggle && panelOpen && activeTab === itemId && !newTab;
+    if (drawerMode) setDrawerOpen(!hide);
+    else if (hide || !open) onToggleSessionSidebar?.();
+    if (!hide) openTab(itemId);
+  };
+  const openTabRef = useRef(revealTab);
+  openTabRef.current = revealTab;
   useEffect(() => {
     const onOpenDockTab = (event: Event) => {
-      const detail = (event as CustomEvent<{ tab?: string }>).detail;
+      const detail = (event as CustomEvent<{ tab?: string; toggle?: boolean }>).detail;
       if (detail?.tab === "background" || detail?.tab === "changes") {
-        openTabRef.current(detail.tab);
+        openTabRef.current(detail.tab, detail.toggle);
       }
     };
     window.addEventListener(OPEN_DOCK_TAB_EVENT, onOpenDockTab);
@@ -2222,7 +2234,7 @@ function SidebarComponent({
   }, [filesSearchOpen, searchFocusToken]);
   useEffect(() => {
     if (tab === "changes" && (selectedDiffPath || selectedCommitSha))
-      openTabRef.current("changes");
+      openTab("changes");
   }, [tab, selectedDiffPath, selectedCommitSha]);
 
   const workspaceTabItems = visibleTabs.map((itemId) => {
@@ -2416,7 +2428,7 @@ function SidebarComponent({
               Back to chat
             </button>
             <IconButton
-              label={`Toggle Session Sidebar (${MOD}${SHIFT}B)`}
+              label={withShortcut("Toggle Session Sidebar", panelShortcut)}
               active
               expanded
               controls="workspace-panel"
@@ -3152,6 +3164,8 @@ function SidebarProjectPicker({
     null,
   );
   const inboxTrigger = useRef<HTMLElement | null>(null);
+  const searchShortcut = useShortcutLabel("App: Search", `${MOD}K`);
+  const newShortcut = useShortcutLabel("Tab: New", `${MOD}T`);
   return (
     <div
       className="flex h-9 items-center gap-0.5 border-b border-stroke px-2"
@@ -3170,18 +3184,18 @@ function SidebarProjectPicker({
       />
       <div className="ml-auto flex items-center">
         {onNew ? (
-          <IconButton label={`New tab (${MOD}T)`} onClick={onNew}>
+          <IconButton label={withShortcut("New tab", newShortcut)} onClick={onNew}>
             <Plus className="size-3.5" strokeWidth={1.75} />
           </IconButton>
         ) : null}
         {onOpenHubs ? (
           <IconButton label="Cockpit" active={hubsActive} onClick={onOpenHubs}>
-            <FolderTree className="size-3.5" strokeWidth={1.75} />
+            <APP_VIEW_ICONS.hubs className="size-3.5" strokeWidth={1.75} />
           </IconButton>
         ) : null}
         {onSearch ? (
           <IconButton
-            label={`Search (${MOD}K)`}
+            label={withShortcut("Search", searchShortcut)}
             active={searchActive}
             onClick={onSearch}
           >
@@ -3202,7 +3216,7 @@ function SidebarProjectPicker({
             }}
           >
             <span className="relative">
-              <Inbox className="size-3.5" strokeWidth={1.75} />
+              <APP_VIEW_ICONS.inbox className="size-3.5" strokeWidth={1.75} />
               {inboxUnseen ? (
                 <span
                   aria-hidden
@@ -3223,12 +3237,12 @@ function SidebarProjectPicker({
             active={canvasActive}
             onClick={onOpenCanvas}
           >
-            <Palette className="size-3.5" strokeWidth={1.75} />
+            <APP_VIEW_ICONS.canvas className="size-3.5" strokeWidth={1.75} />
           </IconButton>
         ) : null}
         {onOpenTasks ? (
           <IconButton label="Tasks" active={tasksActive} onClick={onOpenTasks}>
-            <ListEnd className="size-3.5" strokeWidth={1.75} />
+            <APP_VIEW_ICONS.tasks className="size-3.5" strokeWidth={1.75} />
           </IconButton>
         ) : null}
         {onOpenBoard ? (
@@ -3383,6 +3397,7 @@ function CompactProjectRail({
   monos?: MonoRailProps;
   monoViewActive?: boolean;
 }) {
+  const searchShortcut = useShortcutLabel("App: Search", `${MOD}K`);
   const monosSnap = useSyncExternalStore(subscribeVibes, vibesSnapshot);
   const monosPinned = useRailMonosPinned();
   const monoItems = useMemo(() => {
@@ -3531,21 +3546,21 @@ function CompactProjectRail({
         {onOpenHubs ? (
           <CompactRailAction
             label="Cockpit"
-            icon={FolderTree}
+            icon={APP_VIEW_ICONS.hubs}
             active={hubsActive}
             onClick={action(hubsActive, onOpenHubs)}
           />
         ) : null}
         <CompactRailAction
           label="Search"
-          shortcut={`${MOD}K`}
+          shortcut={searchShortcut}
           icon={Search}
           active={searchActive}
           onClick={action(searchActive, onSearch)}
         />
         <CompactRailAction
           label={inboxUnseen ? "PRs, new items" : "PRs"}
-          icon={Inbox}
+          icon={APP_VIEW_ICONS.inbox}
           active={inboxActive}
           dot={inboxUnseen}
           onClick={action(inboxActive, onOpenInbox)}
@@ -3568,7 +3583,7 @@ function CompactProjectRail({
         {onOpenCanvas ? (
           <CompactRailAction
             label="Canvas"
-            icon={Palette}
+            icon={APP_VIEW_ICONS.canvas}
             active={!!canvasActive}
             onClick={action(!!canvasActive, onOpenCanvas)}
           />
@@ -3576,7 +3591,7 @@ function CompactProjectRail({
         {onOpenTasks ? (
           <CompactRailAction
             label="Tasks"
-            icon={ListEnd}
+            icon={APP_VIEW_ICONS.tasks}
             active={tasksActive}
             onClick={action(!!tasksActive, onOpenTasks)}
           />
@@ -3838,7 +3853,6 @@ function FolderRow({
   needsApproval,
   groupIcon,
   label = false,
-  dense = false,
   onPointerDown,
   onToggle,
   onContextMenu,
@@ -3846,7 +3860,6 @@ function FolderRow({
 }: {
   folder: Pick<SessionFolder, "name" | "colorIndex" | "customColor">;
   label?: boolean;
-  dense?: boolean;
   sessions: SessionSummary[];
   expanded: boolean;
   dropTarget: boolean;
@@ -3928,75 +3941,41 @@ function FolderRow({
           onRename();
         }
       }}
-      className={`group relative flex w-full touch-none items-center ${
-        dense ? "gap-2" : "gap-1.5"
-      } px-2 h-8 text-left ${expanded || dense ? "rounded-md" : ""} ${
+      className={`rail-row group relative flex w-full touch-none items-center gap-2 rounded-md px-2 text-left ${
         dropTarget
           ? "text-content"
-          : dense
-            ?
-              "text-content-muted hover:bg-content/10 hover:text-content"
-            : expanded
-              ? "text-content hover:bg-content/10"
-              : "text-content/80 hover:bg-content/10 hover:text-content"
+          : "text-content-muted hover:text-content focus-visible:text-content"
       }`}
     >
       {dropTarget ? (
         <div className="pointer-events-none absolute inset-0 rounded-md bg-accent/20" />
       ) : null}
       <span
-        className={`relative grid size-4 shrink-0 place-items-center ${
-          dense ? "opacity-70" : accent ? "" : "text-content-muted"
-        }`}
+        className="rail-disclosure relative grid size-4 shrink-0 place-items-center"
         style={accent ? { color: accent } : undefined}
       >
-        {expanded ? (
-          groupIcon ? (
-            <>
-              <span className="group-hover:hidden group-focus-visible:hidden">
-                {groupIcon}
-              </span>
-              <ChevronDown
-                className={`hidden ${dense ? "size-4" : "size-3.5 text-content"} group-hover:block group-focus-visible:block`}
-                strokeWidth={1.75}
-              />
-            </>
-          ) : (
-            <ChevronDown
-              className={dense ? "size-4" : "size-3.5 text-content"}
-              strokeWidth={1.75}
-            />
-          )
-        ) : (
-          <>
-            <span className="group-hover:hidden group-focus-visible:hidden">
-              {groupIcon ?? (
-                <Folder
-                  className={dense ? "size-4" : "size-3.5 text-content"}
-                  strokeWidth={1.75}
-                />
-              )}
-            </span>
-            <ChevronRight
-              className={`hidden ${dense ? "size-4" : "size-3.5 text-content"} group-hover:block group-focus-visible:block`}
-              strokeWidth={1.75}
-            />
-          </>
-        )}
+        <span className="rail-disclosure-icon grid place-items-center">
+          {groupIcon ??
+            (expanded ? (
+              <FolderOpen className="size-4" strokeWidth={1.75} />
+            ) : (
+              <Folder className="size-4" strokeWidth={1.75} />
+            ))}
+        </span>
+        <ChevronRight
+          className={`rail-disclosure-chevron absolute size-3.5 transition-transform motion-reduce:transition-none ${
+            expanded ? "rotate-90" : ""
+          }`}
+          strokeWidth={2}
+        />
       </span>
       <span
-        className={`relative min-w-0 flex-1 truncate ${
-          dense
-            ? "text-ui font-medium leading-tight"
-            : "text-ui font-semibold leading-snug text-content"
-        }`}
+        className="relative min-w-0 flex-1 truncate text-ui font-medium leading-tight"
       >
         {folder.name}
       </span>
       <span
-        className={`relative flex shrink-0 items-center gap-1 text-ui-xs tabular-nums ${
-          dense ? "text-content-muted" : "text-content-muted"
-        }`}
+        className="relative flex shrink-0 items-center gap-1 text-ui-xs tabular-nums text-content-muted"
       >
         {!expanded && needsApproval ? (
           <CircleAlert
@@ -4008,7 +3987,7 @@ function FolderRow({
         ) : !expanded && done ? (
           <Check className="size-3 text-state-done" strokeWidth={2.25} />
         ) : null}
-        <span>{count}</span>
+        {expanded ? null : <span>{count}</span>}
       </span>
     </button>
   );
@@ -4056,7 +4035,7 @@ function FolderRenameRow({
 
   return (
     <div
-      className={`relative flex w-full items-center gap-1.5 px-2 py-1.5 ${
+      className={`rail-row relative flex w-full items-center gap-2 px-2 ${
         dropTarget ? "" : "text-content"
       }`}
     >
@@ -4133,6 +4112,7 @@ type ProjectChatEntriesProps = {
     session: SessionSummary,
     compact: boolean,
     options?: {
+      pinImplied?: boolean;
       nested?: boolean;
       startedCount?: number;
       startedOpen?: boolean;
@@ -4197,16 +4177,21 @@ function ProjectChatEntries({
       { busyIds, approvalIds, doneIds },
     );
 
-  const withStarted = (session: SessionSummary, compact: boolean) => {
+  const withStarted = (
+    session: SessionSummary,
+    compact: boolean,
+    pinImplied = false,
+  ) => {
     if (nesting) {
       const entry = nesting.byId.get(session.id);
       const childCount = entry?.childCount ?? 0;
-      if (!childCount) return renderSession(session, compact);
+      if (!childCount) return renderSession(session, compact, { pinImplied });
       const collapsed = entry?.childrenCollapsed === true;
       const descendants = nesting.descendantsByRoot.get(session.id) ?? [];
       return (
         <>
           {renderSession(session, compact, {
+            pinImplied,
             nesting: { depth: 0, childCount, childrenCollapsed: collapsed },
             childThreadsTone: childThreadsTone(session.id),
             onToggleChildThreads,
@@ -4257,12 +4242,14 @@ function ProjectChatEntries({
       );
     }
     const started = model.started.byParent.get(session.id);
-    if (!started?.length) return renderSession(session, compact);
+    if (!started?.length)
+      return renderSession(session, compact, { pinImplied });
     const open =
       inPlay(session.id) || started.some((child) => inPlay(child.id));
     return (
       <>
         {renderSession(session, compact, {
+          pinImplied,
           startedCount: started.length,
           startedOpen: open,
           startedInView: started.some(
@@ -4298,7 +4285,7 @@ function ProjectChatEntries({
   if (model.loading) return null;
   if (model.error) {
     return (
-      <p className="px-3 py-1.5 text-ui-sm text-content-muted">
+      <p className="rail-empty text-ui-sm text-content-muted">
         Couldn’t load sessions
       </p>
     );
@@ -4306,7 +4293,7 @@ function ProjectChatEntries({
   if (model.entries.length === 0) {
     if (!model.hasSessions) {
       return (
-        <p className="px-3 py-1.5 text-ui-sm text-content/45">
+        <p className="rail-empty text-ui-sm text-content-muted">
           {remoteDisconnected
             ? "This project’s machine isn’t connected on this computer."
             : "No sessions yet"}
@@ -4314,7 +4301,7 @@ function ProjectChatEntries({
       );
     }
     return (
-      <p className="px-3 py-1.5 text-ui-sm text-content-muted">
+      <p className="rail-empty text-ui-sm text-content-muted">
         No sessions match these filters
       </p>
     );
@@ -4331,7 +4318,7 @@ function ProjectChatEntries({
     <ul
       data-session-list
       data-project-chats={path}
-      className="flex flex-col gap-0.5 py-1 pl-4 pr-1.5"
+      className="rail-indent flex flex-col gap-px pb-1 pt-px"
     >
       {model.entries.map((entry, index) => {
         const beforeUngrouped = model.entries[index + 1]?.kind === "session";
@@ -4346,7 +4333,7 @@ function ProjectChatEntries({
               data-reminder-sessions={isReminders ? "" : undefined}
               className={`relative ${expanded || beforeUngrouped ? "mb-1" : ""}`}
             >
-              <div className="overflow-hidden rounded-md bg-content/5">
+              <div>
                 <FolderRow
                   folder={
                     isReminders
@@ -4363,12 +4350,9 @@ function ProjectChatEntries({
                   )}
                   groupIcon={
                     isReminders ? (
-                      <Clock className="size-3.5" strokeWidth={1.75} />
+                      <Clock className="size-4" strokeWidth={1.75} />
                     ) : (
-                      <Pin
-                        className="size-3.5 text-content"
-                        strokeWidth={1.75}
-                      />
+                      <Pin className="size-4" strokeWidth={1.75} />
                     )
                   }
                   onToggle={
@@ -4376,7 +4360,7 @@ function ProjectChatEntries({
                   }
                 />
                 {expanded ? (
-                  <ul className="flex flex-col gap-px p-1">
+                  <ul className="rail-indent flex flex-col gap-px pt-px">
                     {sessions.map((session) => (
                       <SessionListItem
                         key={session.id}
@@ -4384,7 +4368,7 @@ function ProjectChatEntries({
                         cwd={path}
                         motion={motion}
                       >
-                        {withStarted(session, true)}
+                        {withStarted(session, true, !isReminders)}
                       </SessionListItem>
                     ))}
                   </ul>
@@ -4396,10 +4380,6 @@ function ProjectChatEntries({
         if (entry.kind === "folder") {
           const folder = entry.folder;
           const expanded = !folder.collapsed;
-          const shellFill = folderShellFill(
-            folder.colorIndex,
-            folder.customColor,
-          );
           const folderIndex = folderIds.indexOf(folder.id);
           const draggingFolder = folderSortable?.draggingId === folder.id;
           const showFolderDropStart =
@@ -4431,12 +4411,7 @@ function ProjectChatEntries({
               {showFolderDropEnd ? (
                 <div className="pointer-events-none absolute inset-x-1 bottom-0 z-20 h-0.5 rounded-full bg-accent" />
               ) : null}
-              <div
-                className={`overflow-hidden rounded-md ${
-                  shellFill ? "" : "bg-content/5"
-                }`}
-                style={shellFill ? { background: shellFill } : undefined}
-              >
+              <div>
                 {renamingFolderId === folder.id ? (
                   <FolderRenameRow
                     folder={folder}
@@ -4482,7 +4457,7 @@ function ProjectChatEntries({
                 )}
                 {expanded ? (
                   <>
-                    <ul className="flex flex-col gap-px p-1">
+                    <ul className="rail-indent flex flex-col gap-px pt-px">
                       {entry.sessions.map((session) => (
                         <SessionListItem
                           key={session.id}
@@ -4495,7 +4470,7 @@ function ProjectChatEntries({
                       ))}
                     </ul>
                     {canCreateInFolder && onNewInFolder ? (
-                      <div className="border-t border-stroke p-1">
+                      <div className="rail-indent pt-px">
                         <button
                           type="button"
                           data-no-drag
@@ -4503,13 +4478,13 @@ function ProjectChatEntries({
                           title="New session"
                           aria-label="New session"
                           onClick={() => onNewInFolder(folder.id)}
-                          className="relative flex w-full items-center gap-1 rounded-md border border-transparent px-2.5 py-1.5 text-left text-content-muted hover:bg-content/10 hover:text-content"
+                          className="rail-row relative flex w-full items-center gap-2 rounded-md px-2 text-left text-content-muted hover:text-content"
                         >
                           <Plus
-                            className="size-3 shrink-0"
+                            className="size-4 shrink-0"
                             strokeWidth={1.75}
                           />
-                          <span className="text-ui font-semibold leading-snug">
+                          <span className="text-ui leading-tight">
                             New session
                           </span>
                         </button>
@@ -4537,7 +4512,7 @@ function ProjectChatEntries({
           <button
             type="button"
             onClick={model.onShowMore}
-            className="flex h-7 w-full items-center rounded-md px-2 text-left text-ui-sm text-content-muted hover:bg-content/5 hover:text-content/70"
+            className="rail-row flex w-full items-center rounded-md pl-8 pr-2 text-left text-ui-sm text-content-muted hover:text-content"
           >
             Show {remaining} more
           </button>
@@ -4616,7 +4591,7 @@ const CHILD_THREADS_INDENT_PX = 10;
 const CHILD_THREADS_STEM_CLASS =
   "pointer-events-none absolute z-10 border-content/15";
 const childThreadsStemX = (level: number) =>
-  level === 0 ? 6 : level * CHILD_THREADS_INDENT_PX + 13;
+  level === 0 ? 5 : level * CHILD_THREADS_INDENT_PX + 13;
 
 function ChildThreadStems({ nesting }: { nesting: ChildThreadsNesting }) {
   const depth = nesting.depth;
@@ -4661,7 +4636,7 @@ function ChildThreadStems({ nesting }: { nesting: ChildThreadsNesting }) {
         aria-hidden="true"
         className={`${CHILD_THREADS_STEM_CLASS} top-[calc(50%+6px)] -bottom-px border-l`}
         style={{
-          left: depth === 0 ? 16 : depth * CHILD_THREADS_INDENT_PX + 13,
+          left: depth === 0 ? 15 : depth * CHILD_THREADS_INDENT_PX + 13,
         }}
       />,
     );
@@ -4738,6 +4713,7 @@ export const SessionCard = memo(function SessionCard({
   splitDisabled = false,
   compact = false,
   dense = false,
+  pinImplied = false,
   nested = false,
   startedCount = 0,
   startedOpen = false,
@@ -4772,6 +4748,7 @@ export const SessionCard = memo(function SessionCard({
   splitDisabled?: boolean;
   compact?: boolean;
   dense?: boolean;
+  pinImplied?: boolean;
   nested?: boolean;
   startedCount?: number;
   startedOpen?: boolean;
@@ -4848,7 +4825,6 @@ export const SessionCard = memo(function SessionCard({
         onToggle={() => onToggleChildThreads(session.id)}
       />
     ) : null;
-  const markHover = expandable ? " group-hover:hidden" : "";
   const modeStyle = orchestration
     ? MODE_COMMAND_STYLES[ORCHESTRATOR_COMMAND.name]
     : startedCount > 0
@@ -4884,7 +4860,9 @@ export const SessionCard = memo(function SessionCard({
   const gitLabel = session.worktreeRemoved
     ? NO_BRANCH_LABEL
     : formatGitLabel(session.repo, session.branch);
-  const time = formatRelativeAgo(session.updatedAt, now);
+  const time = dense
+    ? formatRelativeCompact(session.updatedAt, now)
+    : formatRelativeAgo(session.updatedAt, now);
   const headerRow = !(compact && !orchestrationExpanded) && !modelInFooter;
   const model =
     compact && !orchestrationExpanded
@@ -5181,7 +5159,7 @@ export const SessionCard = memo(function SessionCard({
     </button>
   ) : null;
   const cardPaddingY = dense
-    ? "py-[3px]"
+    ? "justify-center"
     : orchestrationExpanded
       ? compact
         ? "pb-2.5 pt-1.5"
@@ -5227,7 +5205,7 @@ export const SessionCard = memo(function SessionCard({
                 }
               : undefined
           }
-          className={`relative border flex w-full cursor-default select-none touch-none flex-col rounded-md ${nested ? "px-1.5" : dense ? "px-2" : "px-2.5"} text-left ${cardPaddingY} ${
+          className={`${dense ? "rail-row" : ""} relative border flex w-full cursor-default select-none touch-none flex-col rounded-md ${nested ? "px-1.5" : dense ? "px-[7px]" : "px-2.5"} text-left ${cardPaddingY} ${
             dragging ? "opacity-40" : ""
           } ${
             dropTarget
@@ -5235,13 +5213,17 @@ export const SessionCard = memo(function SessionCard({
               : isSelected
                 ? `bg-accent/15 text-content ${draft ? "border-content/30 border-dashed" : "border-transparent"}`
                 : needsApproval
-                  ? "bg-content/20 text-content border-content/30 border-dashed"
+                  ? dense
+                    ? "text-content border-state-waiting/40 border-dashed"
+                    : "bg-content/20 text-content border-content/30 border-dashed"
                   : isActive
                     ? `bg-selection text-content ${draft ? "border-content/30 border-dashed" : "border-transparent"}`
                     : draft
                       ? "border-content/25 border-dashed text-content/80 hover:bg-content/5 hover:text-content"
                       : `text-content/80 hover:text-content border-transparent ${
-                          orchestrationExpanded && !dense
+                          dense
+                            ? ""
+                            : orchestrationExpanded
                             ? "bg-content/5 hover:bg-content/10"
                             : startedInView
                               ? "bg-content/5"
@@ -5283,42 +5265,15 @@ export const SessionCard = memo(function SessionCard({
             {dense ? (
               <span
                 className={`relative flex min-w-0 items-center ${
-                  nested ? "h-5 gap-1.5" : "h-6 gap-2"
+                  nested ? "h-5 gap-1.5" : "h-5 gap-2"
                 }`}
               >
                 {childChip}
-                {expandable ? (
-                  <span className="hidden size-4 shrink-0 place-items-center text-content/60 group-hover:grid">
-                    <ChevronDown className="size-3.5" strokeWidth={1.75} />
-                  </span>
-                ) : null}
-                {busy ? (
-                  <span
-                    className={`grid size-4 shrink-0 place-items-center${markHover}`}
-                  >
-                    <TerminalSpinner
-                      aria-label="Working"
-                      className="inline-block w-3.5 select-none text-center text-ui-xs leading-none text-state-working"
-                    />
-                  </span>
-                ) : done ? (
-                  <span
-                    className={`grid size-4 shrink-0 place-items-center${markHover}`}
-                  >
-                    <Check
-                      role="img"
-                      aria-label="Done"
-                      className="size-3.5 text-state-done"
-                      strokeWidth={2.25}
-                    />
-                  </span>
-                ) : (
-                  <HarnessIcon
-                    harness={session.harness}
-                    className={`${nested ? "size-3.5" : "size-4"} shrink-0${markHover}`}
-                  />
-                )}
-                {session.pinned ? (
+                <HarnessIcon
+                  harness={session.harness}
+                  className={nested ? "size-3.5 shrink-0" : "size-4 shrink-0"}
+                />
+                {session.pinned && !pinImplied ? (
                   <Pin
                     className="-mx-0.5 size-3.5 shrink-0 text-content/45"
                     strokeWidth={1.75}
@@ -5326,15 +5281,7 @@ export const SessionCard = memo(function SessionCard({
                 ) : null}
                 <ParticleText
                   text={title}
-                  className={`line-clamp-1 min-w-0 flex-1 leading-tight ${
-                    nested
-                      ? `text-ui ${
-                          isActive || isSelected
-                            ? "text-content"
-                            : "text-content/80 group-hover:text-content"
-                        }`
-                      : "text-ui font-medium text-content"
-                  }`}
+                  className="rail-row-title min-w-0 flex-1 truncate text-ui leading-tight"
                 />
                 <span className="flex shrink-0 items-center gap-1">
                   {splitDisabledAffordance}
@@ -5354,50 +5301,15 @@ export const SessionCard = memo(function SessionCard({
                       <Zap className="size-3" strokeWidth={1.75} />
                     </span>
                   ) : null}
-                  {onArchive ? (
-                    <button
-                      type="button"
-                      data-no-drag
-                      data-tauri-drag-region="false"
-                      title={archiveLabel}
-                      aria-label={`${archiveLabel} ${title}`}
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onArchive(session.id, !session.archived);
-                      }}
-                      className="-mr-[3px] hidden size-5 place-items-center rounded-md text-content/50 hover:bg-content/10 hover:text-content group-focus-within:grid group-hover:grid"
-                    >
-                      <Archive className="size-3 shrink-0" strokeWidth={1.75} />
-                    </button>
+                  {expandable ? (
+                    <ChevronDown className="size-3.5 text-content-muted" strokeWidth={1.75} />
                   ) : null}
-                  <span
-                    className={`flex items-center text-ui-xs tabular-nums text-content-muted ${
-                      onArchive
-                        ? "group-focus-within:hidden group-hover:hidden"
-                        : ""
-                    }`}
-                  >
-                    {needsApproval ? (
-                      <CircleAlert
-                        role="img"
-                        aria-label={
-                          orchestration ? "Needs input" : "Needs approval"
-                        }
-                        className="size-3.5 text-state-waiting-fg"
-                        strokeWidth={1.75}
-                      />
-                    ) : draft ? (
-                      <CircleDashed
-                        role="img"
-                        aria-label="Draft"
-                        className="size-3.5"
-                        strokeWidth={1.75}
-                      />
-                    ) : (
-                      (statusLabel ?? time)
-                    )}
-                  </span>
+                  <RailMetadata
+                    status={railStatus(session, now, needsApproval, busy, done)}
+                    time={statusLabel ?? time}
+                    actions={!!onArchive}
+                    waitingLabel={orchestration ? "Needs input" : "Needs approval"}
+                  />
                 </span>
               </span>
             ) : null}
@@ -5443,6 +5355,25 @@ export const SessionCard = memo(function SessionCard({
               </span>
             )}
           </div>
+                  {dense && onArchive ? (
+                    <span className="rail-row-actions">
+                      <button
+                        type="button"
+                        data-no-drag
+                        data-tauri-drag-region="false"
+                        title={archiveLabel}
+                        aria-label={`${archiveLabel} ${title}`}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onArchive(session.id, !session.archived);
+                        }}
+                        className={RAIL_ACTION_CLASS}
+                      >
+                        <Archive className="size-3.5" strokeWidth={1.75} />
+                      </button>
+                    </span>
+                  ) : null}
           {orchestrationExpanded && !dense ? (
             <OrchestrationSidebarAgents
               leadId={session.id}
@@ -5705,7 +5636,7 @@ function SessionRenameRow({
 
   return (
     <div
-      className={`flex w-full flex-col rounded-md px-2.5 py-2 ${
+      className={`flex w-full flex-col rounded-md px-1.5 py-0.5 ${
         needsApproval
           ? "bg-state-waiting/10 text-content"
           : isActive
@@ -5719,7 +5650,7 @@ function SessionRenameRow({
         onChange={(e) => setValue(e.target.value)}
         onBlur={() => finish(true)}
         onKeyDown={onKeyDown}
-        className="w-full rounded bg-content/10 px-2 py-1 text-ui font-semibold leading-snug text-content outline-none ring-1 ring-accent/40"
+        className="w-full rounded bg-content/10 px-1.5 py-0.5 text-ui leading-snug text-content outline-none ring-1 ring-accent/40"
       />
     </div>
   );

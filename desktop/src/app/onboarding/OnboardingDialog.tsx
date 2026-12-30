@@ -1,3 +1,10 @@
+import {
+  analyticsAvailable,
+  analyticsEnabled,
+  crashReportingEnabled,
+  setAnalyticsEnabled,
+  setCrashReportingEnabled,
+} from "../../features/telemetry/telemetry";
 import { selectTheme } from "../../features/settings/model/selectTheme";
 import { useEffect, useState } from "react";
 import { Modal } from "../../shared/ui/Modal";
@@ -46,6 +53,10 @@ const STEP_COPY: Record<OnboardingStepId, { title: string; body: string }> = {
     title: "Make it yours",
     body: "Choose a theme and an optional accent. You can change both in Appearance.",
   },
+  privacy: {
+    title: "Help improve VibeGrid?",
+    body: "Both are off unless you turn them on, and you can change either later in Settings → General → Privacy.",
+  },
   tour: {
     title: "A quick tour",
     body: "Four spots explain the project rail, the composer, the changes view and the built-in browser.",
@@ -92,6 +103,34 @@ export function OnboardingDialog({
   const [theme, setTheme] = useState(loadThemePreference);
   const [seed, setSeed] = useState<string | null>(null);
   const [auth, setAuth] = useState<Partial<Record<HarnessId, ProviderAuthState>>>({});
+
+  const [sharing, setSharing] = useState({ analytics: analyticsEnabled(), crash: false });
+  const [analyticsReady, setAnalyticsReady] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void analyticsAvailable()
+      .catch(() => false)
+      .then((ready) => alive && setAnalyticsReady(ready));
+    void crashReportingEnabled()
+      .catch(() => false)
+      .then((crash) => alive && setSharing((value) => ({ ...value, crash })));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const share = async (kind: "analytics" | "crash", next: boolean) => {
+    setSharing((value) => ({ ...value, [kind]: next }));
+    try {
+      await (kind === "analytics" ? setAnalyticsEnabled(next) : setCrashReportingEnabled(next));
+      setShareError(null);
+    } catch {
+      setSharing((value) => ({ ...value, [kind]: !next }));
+      setShareError("Could not save that choice. Try again.");
+    }
+  };
 
   useEffect(() => {
     if (suspended) return;
@@ -256,6 +295,52 @@ export function OnboardingDialog({
                 {option.label}
               </button>
             ))}
+          </div>
+        ) : null}
+
+        {step === "privacy" ? (
+          <div className="mt-3 flex flex-col gap-1.5">
+            {([
+              {
+                id: "analytics",
+                label: "Share anonymous usage",
+                detail:
+                  "A random installation ID, app version, platform, processor type, OS version, app language, features used, token counts and error categories. Includes daily token totals from the last 28 days.",
+                on: sharing.analytics,
+                disabled: !analyticsReady,
+              },
+              {
+                id: "crash",
+                label: "Send crash reports",
+                detail: "A cleaned backtrace after a crash. File paths and messages are removed.",
+                on: sharing.crash,
+                disabled: !analyticsReady,
+              },
+            ] as const).map((choice) => (
+              <label
+                key={choice.id}
+                className="flex cursor-pointer items-start gap-2.5 rounded-md border border-stroke/60 px-2.5 py-2 text-[12px] has-disabled:cursor-default has-disabled:opacity-60"
+              >
+                <input
+                  type="checkbox"
+                  data-onboarding-share={choice.id}
+                  className="mt-0.5 accent-accent"
+                  checked={choice.on}
+                  disabled={choice.disabled}
+                  onChange={(event) => void share(choice.id, event.currentTarget.checked)}
+                />
+                <span>
+                  <span className="block text-content">{choice.label}</span>
+                  <span className="mt-0.5 block leading-relaxed text-content-muted">{choice.detail}</span>
+                </span>
+              </label>
+            ))}
+            <p className="text-[12px] text-content-muted">
+              {shareError ??
+                (analyticsReady
+                  ? "Never sent: prompts, code, file names or credentials."
+                  : "Unavailable in this build.")}
+            </p>
           </div>
         ) : null}
 

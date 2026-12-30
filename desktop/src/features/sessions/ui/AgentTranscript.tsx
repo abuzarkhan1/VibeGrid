@@ -1,3 +1,6 @@
+import { sessionEditPaths } from "../model/checkpointEdits";
+import { previewTarget } from "../../files/model/richPreview";
+import { FileTypeIcon as OutputIcon } from "../../files/ui/FileTypeIcon";
 import {
   ArrowUp,
   Check,
@@ -270,6 +273,7 @@ type Props = {
   onSendMessage?: (text: string) => void;
   onSaveSelectionNote?: (text: string) => void | Promise<void>;
   onOpenFile?: (path: string) => void;
+  onPreviewFile?: (path: string) => void;
   onOpenArtifact?: (id: string) => void;
   onOpenDiff?: (path: string) => void;
   onOpenPlan?: (blockId: string) => void;
@@ -335,6 +339,7 @@ function AgentTranscriptComponent({
   onRemoveDraft,
   onSaveSelectionNote,
   onOpenFile,
+  onPreviewFile,
   onOpenArtifact,
   onOpenDiff,
   onOpenPlan,
@@ -1184,6 +1189,10 @@ function AgentTranscriptComponent({
           );
           const proposals = turn.filter((block) => block.orchestration);
           const artifacts = artifactCards(turn);
+          const outputs = settled && onPreviewFile && cwd
+            ? sessionEditPaths(turn.filter(block => block.tool?.kind !== "delete" && !block.internal))
+                .filter(path => previewTarget(cwd, path))
+            : [];
           const items = turnCache.turnItems(turn, settled, {
             managed,
             inlineWork,
@@ -1649,6 +1658,18 @@ function AgentTranscriptComponent({
                     artifacts.length > 0 ? "pb-1" : "pb-3",
                   )
                 : null}
+              {outputs.length > 0 && (
+                <div className="flex flex-wrap gap-2 px-4 pb-3">
+                  {outputs.map(path => (
+                    <button key={path} type="button" title={path} onClick={() => onPreviewFile?.(path)}
+                      className="chat-status-panel flex min-h-9 min-w-0 max-w-full items-center gap-2 px-3 text-[13px] hover:bg-content/5">
+                      <OutputIcon name={path} isDir={false} size={16} />
+                      <span className="truncate">{path.split(/[\\/]/).pop()}</span>
+                      <span className="text-xs text-content-muted">Preview</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               {settled && artifacts.length > 0 ? (
                 <div
                   data-artifact-results

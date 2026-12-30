@@ -702,7 +702,11 @@ fn validate_export_settings(
 #[serde(tag = "op", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub(crate) enum CanvasPageOperation {
     Add {
-        page: CanvasPage,
+        page: Box<CanvasPage>,
+        #[serde(default)]
+        chats: Vec<CanvasChatLink>,
+        #[serde(default)]
+        cover: Option<CanvasWorkCover>,
     },
     Rename {
         page_id: String,
@@ -837,7 +841,7 @@ pub(crate) fn do_change_pages(
         let mut touched_page: Option<String> = None;
         for operation in input.operations {
             match operation {
-                CanvasPageOperation::Add { page } => {
+                CanvasPageOperation::Add { page, chats, cover } => {
                     if work.pages.len() >= MAX_PAGES {
                         return Err(CanvasStoreError::limit(format!(
                             "A canvas holds at most {MAX_PAGES} pages"
@@ -850,7 +854,24 @@ pub(crate) fn do_change_pages(
                         )));
                     }
                     touched_page = Some(page.id.clone());
-                    work.pages.push(page);
+                    for chat in chats {
+                        if chat.page_id == page.id
+                            && work.chats.len() < MAX_CHATS_PER_WORK
+                            && !work
+                                .chats
+                                .iter()
+                                .any(|existing| existing.thread_id == chat.thread_id)
+                        {
+                            work.chats.push(chat);
+                        }
+                    }
+                    if work.cover.is_none() {
+                        work.cover = cover.filter(|cover| {
+                            cover.page_id == page.id
+                                && page.frames.iter().any(|frame| frame.id == cover.frame_id)
+                        });
+                    }
+                    work.pages.push(*page);
                 }
                 CanvasPageOperation::Rename { page_id, title } => {
                     let trimmed = title.trim();
@@ -3401,6 +3422,7 @@ mod tests {
         comment_thread, create_folder, create_work, empty_folder, empty_work, load_work,
         store_asset_blob, FrameShot,
     };
+    use serde_json::json;
     use vibegrid_app::canvas::edit::DesignLayerEdit;
     use vibegrid_app::canvas::model::{DesignLayer, MAX_COMMENT_MESSAGES};
 
@@ -3763,7 +3785,7 @@ mod tests {
                 work_id: "work-1".into(),
                 operations: vec![
                     CanvasPageOperation::Add {
-                        page: CanvasPage {
+                        page: Box::new(CanvasPage {
                             id: "page-2".into(),
                             title: "About".into(),
                             viewport: DesignViewport::default(),
@@ -3772,7 +3794,9 @@ mod tests {
                             export_settings: None,
                             color: None,
                             icon: None,
-                        },
+                        }),
+                        chats: Vec::new(),
+                        cover: None,
                     },
                     CanvasPageOperation::Rename {
                         page_id: "page-1".into(),
@@ -3798,7 +3822,9 @@ mod tests {
             CanvasPagesInput {
                 work_id: "work-1".into(),
                 operations: vec![CanvasPageOperation::Add {
-                    page: default_page(),
+                    page: Box::new(default_page()),
+                    chats: Vec::new(),
+                    cover: None,
                 }],
             },
         )
@@ -3839,6 +3865,38 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, "invalid");
+    }
+
+    #[test]
+    fn a_deleted_page_can_be_restored_with_its_chats_and_cover() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        seed_work(&conn, "work-1");
+        let change = |operations: serde_json::Value| {
+            do_change_pages(
+                &conn,
+                serde_json::from_value(json!({"workId": "work-1", "operations": operations}))
+                    .unwrap(),
+            )
+            .unwrap()
+            .0
+            .work
+        };
+        let page = canvas_store::load_work(&conn, "work-1").unwrap().work.pages[0].clone();
+        let chat = json!({"threadId": "chat-1", "pageId": page.id, "usedAt": 42});
+        let cover = json!({"pageId": page.id, "frameId": page.frames[0].id});
+        let deleted = change(json!([
+            {"op": "add", "page": {"id": "page-2", "title": "Two", "viewport": {"x": 0, "y": 0, "zoom": 1}, "frames": [], "comments": []}},
+            {"op": "delete", "pageId": page.id},
+        ]));
+        assert_eq!(deleted.pages.len(), 1);
+        let restored = change(json!([
+            {"op": "add", "page": page, "chats": [chat], "cover": cover},
+            {"op": "move", "id": page.id, "beforePageId": "page-2"},
+        ]));
+        assert_eq!(restored.pages[0], page);
+        assert_eq!(restored.chats[0].thread_id, "chat-1");
+        assert_eq!(restored.cover.unwrap().frame_id, page.frames[0].id);
     }
 
     #[test]

@@ -129,12 +129,13 @@ test("POSIX sidecar PATH keeps LLVM and Cargo lookup directories", async () => {
   );
 });
 
-test("sidecar cross-build clears externalBin before the binary exists", () => {
+test("sidecar preparation builds once per invocation and reuses Tauri config and features", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vibegrid-sidecars-"));
   try {
     const scripts = path.join(dir, "scripts");
     const bin = path.join(dir, "bin");
     const targetDir = path.join(dir, "target");
+    const logFile = path.join(dir, "cargo-builds.jsonl");
     fs.mkdirSync(scripts, { recursive: true });
     fs.mkdirSync(bin, { recursive: true });
     fs.mkdirSync(path.join(dir, "src-tauri"), { recursive: true });
@@ -154,10 +155,7 @@ test("sidecar cross-build clears externalBin before the binary exists", () => {
       }
     };
 
-    writeExecutable(
-      "rustc",
-      'console.log("host: aarch64-apple-darwin");',
-    );
+    writeExecutable("rustc", 'console.log("host: aarch64-apple-darwin");');
     writeExecutable(
       "cargo",
       `
@@ -168,42 +166,116 @@ if (args[0] === "metadata") {
   console.log(JSON.stringify({ target_directory: process.env.CARGO_TARGET_DIR }));
   process.exit(0);
 }
-const config = JSON.parse(process.env.TAURI_CONFIG || "{}");
-if (!Array.isArray(config.bundle?.externalBin) || config.bundle.externalBin.length !== 0) {
-  console.error("sidecar build still requires external binaries");
-  process.exit(3);
+if (process.env.MOCK_FAIL === "1") process.exit(7);
+const bins = [];
+for (let i = 0; i < args.length; i++) if (args[i] === "--bin") bins.push(args[i + 1]);
+const targetIndex = args.indexOf("--target");
+const target = targetIndex === -1 ? (process.env.TAURI_ENV_TARGET_TRIPLE || "aarch64-apple-darwin") : args[targetIndex + 1];
+const profile = args.includes("--release") ? "release" : "debug";
+const suffix = target.includes("windows") ? ".exe" : "";
+for (const name of ["vibegrid-bridge", "vibegrid-connector", "vibegrid-external"]) {
+  const staged = path.join(process.env.MOCK_ROOT, "src-tauri", "binaries", name + "-" + target + suffix);
+  if (!fs.existsSync(staged) || fs.statSync(staged).size === 0) {
+    console.error("missing externalBin placeholder: " + staged);
+    process.exit(3);
+  }
 }
-const bin = args[args.indexOf("--bin") + 1];
-const target = args[args.indexOf("--target") + 1] || process.env.TAURI_ENV_TARGET_TRIPLE;
-const output = path.join(process.env.CARGO_TARGET_DIR, target, "debug", bin + ".exe");
-fs.mkdirSync(path.dirname(output), { recursive: true });
-fs.writeFileSync(output, "windows sidecar");
+fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({ args, tauriConfig: process.env.TAURI_CONFIG ?? null, bins }) + "\\n");
+for (const bin of bins) {
+  const output = path.join(process.env.CARGO_TARGET_DIR, ...(target === "aarch64-apple-darwin" ? [] : [target]), profile, bin + suffix);
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.writeFileSync(output, "built sidecar: " + bin + " " + profile);
+}
 `,
     );
 
-    execFileSync(
-      process.execPath,
-      [fs.realpathSync(path.join(scripts, "prepare-bridge.mjs")), "--debug"],
-      {
-        env: {
-          ...process.env,
-          PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-          HOME: dir,
-          CARGO_TARGET_DIR: targetDir,
-          TAURI_ENV_TARGET_TRIPLE: "x86_64-pc-windows-msvc",
-        },
-      },
-    );
+    const script = fs.realpathSync(path.join(scripts, "prepare-bridge.mjs"));
+    const baseEnv = {
+      ...process.env,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      HOME: dir,
+      CARGO_TARGET_DIR: targetDir,
+      MOCK_LOG: logFile,
+      MOCK_ROOT: dir,
+      TAURI_CONFIG: undefined,
+      TAURI_ENV_TARGET_TRIPLE: undefined,
+      TAURI_ENV_DEBUG: undefined,
+      MOCK_FAIL: undefined,
+    };
+    const sidecars = [
+      "vibegrid-bridge",
+      "vibegrid-connector",
+      "vibegrid-external",
+    ];
 
-    for (const sidecar of ["vibegrid-bridge", "vibegrid-connector", "vibegrid-external"]) {
+    execFileSync(process.execPath, [script], {
+      env: {
+        ...baseEnv,
+        TAURI_ENV_TARGET_TRIPLE: "x86_64-pc-windows-msvc",
+        TAURI_CONFIG: '{"bundle":{"createUpdaterArtifacts":true}}',
+      },
+    });
+
+    let records = fs
+      .readFileSync(logFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(records.length, 1);
+    assert.ok(records[0].args.includes("build"));
+    assert.equal(records[0].args.includes("xwin"), process.platform !== "win32");
+    assert.deepEqual(records[0].bins, sidecars);
+    assert.ok(records[0].args.includes("--release"));
+    assert.ok(records[0].args.includes("tauri/custom-protocol"));
+    assert.equal(records[0].args[records[0].args.indexOf("--target") + 1], "x86_64-pc-windows-msvc");
+    assert.equal(records[0].tauriConfig, '{"bundle":{"createUpdaterArtifacts":true}}');
+    for (const sidecar of sidecars) {
       assert.equal(
         fs.readFileSync(
           path.join(dir, "src-tauri", "binaries", `${sidecar}-x86_64-pc-windows-msvc.exe`),
           "utf8",
         ),
-        "windows sidecar",
+        `built sidecar: ${sidecar} release`,
       );
     }
+
+    execFileSync(process.execPath, [script, "--debug"], { env: baseEnv });
+    records = fs
+      .readFileSync(logFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(records.length, 2);
+    assert.equal(records[1].args.includes("--release"), false);
+    assert.equal(records[1].args.includes("tauri/custom-protocol"), false);
+    assert.equal(records[1].args.includes("--target"), false);
+    assert.equal(records[1].tauriConfig, null);
+    for (const sidecar of sidecars) {
+      assert.equal(
+        fs.readFileSync(
+          path.join(dir, "src-tauri", "binaries", `${sidecar}-aarch64-apple-darwin`),
+          "utf8",
+        ),
+        `built sidecar: ${sidecar} debug`,
+      );
+    }
+
+    assert.throws(() =>
+      execFileSync(process.execPath, [script], {
+        stdio: "pipe",
+        env: {
+          ...baseEnv,
+          TAURI_ENV_TARGET_TRIPLE: "x86_64-unknown-linux-gnu",
+          MOCK_FAIL: "1",
+        },
+      }),
+    );
+    assert.equal(
+      fs.existsSync(
+        path.join(dir, "src-tauri", "binaries", "vibegrid-bridge-x86_64-unknown-linux-gnu"),
+      ),
+      false,
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

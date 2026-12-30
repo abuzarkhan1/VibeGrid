@@ -950,3 +950,39 @@ test("keeps a reviewed change only after measuring improvement on a running page
   expect(await page.evaluate(() => (window as any).writes)).toBe(1);
   await app.close();
 });
+
+test("undoes and redoes prototype and component link changes", async ({ page }) => {
+  const wires = page.locator("[data-canvas-wires] path");
+  await open(page, "Prototype");
+  await studio(page).getByLabel("Destination").selectOption("frame-2");
+  await btn(page, "Connect").click();
+  await expect(wires).toHaveCount(1);
+  await btn(page, "Disconnect").click();
+  await expect(wires).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.locator("[data-canvas-undo]").click();
+  await expect(wires).toHaveCount(1);
+  await page.locator("[data-canvas-undo]").click();
+  await expect(wires).toHaveCount(0);
+  await page.locator("[data-canvas-redo]").click();
+  await expect(wires).toHaveCount(1);
+
+  await open(page, "Layout");
+  await btn(page, "Create linked size").click();
+  await expect(page.locator("[data-canvas-frame-view]")).toHaveCount(3);
+  const bindings = () =>
+    page.evaluate(
+      () =>
+        Object.keys(
+          JSON.parse(localStorage.getItem("canvas-tools:work-fixture/page-1")!)
+            .bindings,
+        ).length,
+    );
+  await expect.poll(bindings).toBe(1);
+  await page.locator("[data-canvas-undo]").click();
+  await expect(page.locator("[data-canvas-frame-view]")).toHaveCount(2);
+  await expect.poll(bindings).toBe(0);
+  await page.locator("[data-canvas-redo]").click();
+  await expect(page.locator("[data-canvas-frame-view]")).toHaveCount(3);
+  await expect.poll(bindings).toBe(1);
+});

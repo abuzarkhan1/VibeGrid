@@ -15,8 +15,8 @@ use tauri::{AppHandle, Emitter};
 #[cfg(target_os = "macos")]
 #[derive(Deserialize)]
 pub struct KeybindingOverride {
-    disabled: Option<bool>,
-    shortcut: Option<String>,
+    pub(crate) disabled: Option<bool>,
+    pub(crate) shortcut: Option<String>,
 }
 
 #[cfg(target_os = "macos")]
@@ -70,7 +70,7 @@ fn custom_accelerator(shortcut: &str) -> String {
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
-    app.set_menu(build(app, &HashMap::new())?)?;
+    app.set_menu(build(app, &HashMap::new(), true)?)?;
     let _ = app;
     Ok(())
 }
@@ -80,11 +80,13 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 pub fn keybindings_set_overrides(
     app: AppHandle,
     overrides: HashMap<String, KeybindingOverride>,
+    notes_enabled: Option<bool>,
 ) -> Result<(), String> {
-    let menu = build(&app, &overrides).map_err(|error| error.to_string())?;
-    app.set_menu(menu)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    let menu = build(&app, &overrides, notes_enabled.unwrap_or(true))
+        .map_err(|error| error.to_string())?;
+    app.set_menu(menu).map_err(|error| error.to_string())?;
+    crate::browser::shortcuts::update_bindings(&overrides);
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -151,7 +153,9 @@ pub fn dispatch(app: &AppHandle, id: &str) {
             let _ = app.emit(id, ());
         }
         "crew_open" | "crew_new" | "crew_stop_all" => emit_to_focused(app, id),
-        "new_session"
+        "open_library"
+        | "import_conversations"
+        | "new_session"
         | "new_tab"
         | "close_tab"
         | "toggle_sidebar"
@@ -200,6 +204,7 @@ fn emit_to_focused(app: &AppHandle, id: &str) {
 fn build(
     app: &AppHandle,
     overrides: &HashMap<String, KeybindingOverride>,
+    notes_enabled: bool,
 ) -> tauri::Result<Menu<Wry>> {
     let open_settings = menu_item(
         app,
@@ -254,7 +259,7 @@ fn build(
     let open_inbox = menu_item(
         app,
         "open_inbox",
-        "Inbox",
+        "PRs",
         "CmdOrCtrl+Shift+I",
         "App: Inbox",
         overrides,
@@ -495,9 +500,13 @@ fn build(
         .item(&crew_stop_all)
         .build()?;
 
+    let import =
+        MenuItemBuilder::with_id("import_conversations", "Import Conversations…").build(app)?;
+    let library = MenuItemBuilder::with_id("open_library", "Library").build(app)?;
     let file = SubmenuBuilder::with_id(app, "file", "File")
         .item(&new_window)
         .item(&open_project)
+        .item(&import)
         .item(&open_search)
         .item(&go_to_file)
         .item(&command_palette)
@@ -524,8 +533,14 @@ fn build(
     let view = SubmenuBuilder::new(app, "View")
         .item(&toggle_sidebar)
         .item(&toggle_session_sidebar)
-        .item(&open_inbox)
-        .item(&open_notes)
+        .item(&open_inbox);
+    let view = if notes_enabled {
+        view.item(&open_notes)
+    } else {
+        view
+    };
+    let view = view
+        .item(&library)
         .item(&toggle_terminal)
         .item(&open_model_picker)
         .item(&capture_app_window)

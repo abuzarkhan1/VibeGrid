@@ -76,6 +76,10 @@ describe("OnboardingDialog", () => {
     act(() => button("Continue").click());
     act(() => button("Continue").click());
     act(() => button("Continue").click());
+    expect(step()).toBe("privacy");
+    const shares = [...document.querySelectorAll<HTMLInputElement>("[data-onboarding-share]")];
+    expect(shares.map((input) => input.checked)).toEqual([false, false]);
+    act(() => button("Continue").click());
     expect(step()).toBe("tour");
     act(() => button("Show me around").click());
     expect(onStartTour).toHaveBeenCalledTimes(1);

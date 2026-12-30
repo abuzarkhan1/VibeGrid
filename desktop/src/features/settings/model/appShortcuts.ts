@@ -1,5 +1,6 @@
 import {
   keybindingPressed,
+  loadNotesEnabled,
   matchCustomKeybinding,
   type ShortcutEvent,
 } from "./settings";
@@ -48,6 +49,7 @@ export function isCanvasEditorFocused(
 export function resolveAppShortcut(event: AppShortcutEvent): string | null {
   if (event.isComposing) return null;
   const custom = matchCustomKeybinding(event);
+  if (custom === "App: Notes" && !loadNotesEnabled()) return null;
   if (custom && APP_COMMANDS.has(custom))
     return keybindingPressed(custom, event, false) ? custom : null;
   if (!event.metaKey && !event.ctrlKey) return null;
@@ -55,6 +57,7 @@ export function resolveAppShortcut(event: AppShortcutEvent): string | null {
   const key = event.key.toLowerCase();
   for (const [command, expected, shift] of APP_SHORTCUTS) {
     if (key !== expected || event.shiftKey !== shift) continue;
+    if (command === "App: Notes" && !loadNotesEnabled()) return null;
     return keybindingPressed(command, event, true) ? command : null;
   }
   return null;

@@ -6,26 +6,21 @@ import {
   Archive,
   Search,
   BellOff,
-  ChartBreakoutSquare,
   ChevronDown,
   ChevronRight,
-  DashboardSquare,
+  Folder,
   FolderOpen,
   FolderPlus,
-  FolderTree,
   Internet,
-  Inbox,
   Bot,
-  ListEnd,
+  ListBullet,
   MessageSquare,
   MoreHorizontal,
-  Palette,
   Pin,
   PinOff,
   PenLine,
-  Plug,
   Plus,
-  Zap,
+  SlidersHorizontal,
   X,
 } from "../../shared/ui/icons";
 import {
@@ -39,7 +34,6 @@ import {
   type ReactNode,
 } from "react";
 import type { TerminalAgentSession } from "../../features/fleet/model/terminalAgentSessions";
-import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import { sessionDisplayTitle } from "../../features/sessions/model/session";
 import { useDragResize } from "../../shared/hooks/useDragResize";
 import { beginLayoutTransition } from "../../shared/lib/layoutTransition";
@@ -107,6 +101,21 @@ import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview";
 import { ProjectDot } from "../../features/projects/ui/ProjectDot";
 import { RailAction } from "./RailAction";
+import { RAIL_ACTION_CLASS, RAIL_ROW_CLASS, RailRow, railStatus } from "./RailRow";
+import { APP_VIEW_ICONS } from "./appViewIcons";
+import {
+  loadRailTools,
+  loadRailView,
+  RAIL_TOOL_IDS,
+  saveRailView,
+  toggleRailTool,
+  type RailToolId,
+} from "../model/railPreferences";
+import { APP_VIEW_LABELS } from "../../features/workspace/model/appViewTabs";
+import { ExplorerMenu } from "../../features/files/ui/ExplorerMenu";
+import { useShortcutLabel } from "../../features/settings/model/useShortcutLabel";
+import { MOD } from "../../platform/tauri/platform";
+import { formatRelativeCompact } from "../../shared/lib/relativeTime";
 import { useRailTooltip } from "./RailTooltip";
 import { DevModeSlot, TabVisitNav } from "./TitleBar";
 import { SidebarUpdateFooter, UpdateRailProgress } from "./SidebarUpdate";
@@ -146,6 +155,7 @@ import {
 import type { NeedsYouItem } from "../../features/sessions/model/needsYou";
 import type { WorktreeFocus } from "../../features/source-control/model/worktreeFocus";
 
+const RAIL_TOOL_LABELS = { ...APP_VIEW_LABELS, agents: "CLI Agent" };
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 const EMPTY_SESSIONS: readonly SessionSummary[] = [];
 const EMPTY_REMINDERS: readonly SessionReminder[] = [];
@@ -459,6 +469,7 @@ export function ProjectRail({
     if (visible) return;
     projectMenu.dismiss();
     setInboxMenu(null);
+    setRailMenu(null);
   }, [visible]);
   const notificationPreferences = useProjectNotificationPreferences();
   const notificationProjects = useNotificationProjects([...allProjects.keys()]);
@@ -590,40 +601,40 @@ export function ProjectRail({
                   {terminalSessions ? (
                     <ul
                       aria-label="CLI Agent sessions"
-                      className="mx-3 space-y-0.5"
+                      className="rail-indent flex flex-col gap-px"
                     >
                       {terminalSessions.map((session) => (
-                        <li key={session.id} className="group relative">
-                          <button
-                            type="button"
-                            data-terminal-agent-session={session.id}
-                            aria-current={
+                        <li key={session.id}>
+                          <RailRow
+                            harness={session.harnessId}
+                            title={session.title}
+                            current={
                               activeTerminalAgentSessionId === session.id
                                 ? "true"
                                 : undefined
                             }
-                            onClick={() =>
+                            onSelect={() =>
                               onSelectTerminalAgentSession?.(session)
                             }
-                            className="flex h-8 w-full min-w-0 items-center gap-2 rounded-md pl-2 pr-8 text-left text-ui text-content hover:bg-content/5 aria-[current=true]:bg-selection-strong"
-                          >
-                            <HarnessIcon
-                              harness={session.harnessId}
-                              className="size-3.5 shrink-0"
-                            />
-                            <span className="truncate">{session.title}</span>
-                          </button>
-                          {onEndTerminalAgentSession ? (
-                            <button
-                              type="button"
-                              aria-label={`End CLI session ${session.title}`}
-                              title="End CLI session"
-                              onClick={() => onEndTerminalAgentSession(session)}
-                              className="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-content/55 opacity-0 hover:bg-content/8 hover:text-content focus-visible:opacity-100 group-hover:opacity-100"
-                            >
-                              <X className="size-3.5" aria-hidden="true" />
-                            </button>
-                          ) : null}
+                            buttonProps={{
+                              "data-terminal-agent-session": session.id,
+                            }}
+                            actions={
+                              onEndTerminalAgentSession ? (
+                                <button
+                                  type="button"
+                                  aria-label={`End CLI session ${session.title}`}
+                                  title="End CLI session"
+                                  onClick={() =>
+                                    onEndTerminalAgentSession(session)
+                                  }
+                                  className={RAIL_ACTION_CLASS}
+                                >
+                                  <X className="size-3.5" aria-hidden="true" />
+                                </button>
+                              ) : null
+                            }
+                          />
                         </li>
                       ))}
                     </ul>
@@ -736,7 +747,55 @@ export function ProjectRail({
   };
   const [showMoreNavigation, setShowMoreNavigation] = useState(false);
   const generalIds = useMemo(() => new Set(generalSessions.map(s => s.id)), [generalSessions]);
-  const [recentView, setRecentView] = useState(false);
+  const [recentView, setRecentView] = useState(() => loadRailView() === "recent");
+  const [railTools, setRailTools] = useState(loadRailTools);
+  const [railMenu, setRailMenu] = useState<{
+    kind: "view" | "tools";
+    x: number;
+    y: number;
+  } | null>(null);
+  const railMenuTrigger = useRef<HTMLElement | null>(null);
+  const openRailMenu = (
+    kind: "view" | "tools",
+    trigger: HTMLElement,
+    x: number,
+    y: number,
+  ) => {
+    railMenuTrigger.current = trigger;
+    projectMenu.close();
+    setInboxMenu(null);
+    setRailMenu({ kind, x, y });
+  };
+  const closeRailMenu = () => {
+    setRailMenu(null);
+    railMenuTrigger.current?.focus();
+  };
+  const searchShortcut = useShortcutLabel("App: Search", `${MOD}K`);
+  const rowStatus = (session: SessionSummary) =>
+    railStatus(
+      session,
+      now,
+      approvalSessionIds.has(session.id),
+      busySessionIds.has(session.id),
+      unseenFinishedIds.has(session.id),
+    );
+  const toolProps: Record<
+    RailToolId,
+    { open?: () => void; active: boolean; optional?: boolean }
+  > = {
+    hubs: { open: onOpenHubs, active: hubsActive },
+    inbox: { open: onOpenInbox, active: inboxActive },
+    tasks: { open: onOpenTasks, active: tasksActive },
+    board: { open: onOpenBoard, active: boardActive },
+    automations: { open: onOpenAutomations, active: automationsActive },
+    canvas: { open: onOpenCanvas, active: canvasActive, optional: true },
+    agents: { open: onOpenAgents, active: agentsActive },
+    plugins: { open: onOpenPlugins, active: pluginsActive },
+    usage: { open: onOpenUsage, active: usageActive },
+  };
+  const availableTools = RAIL_TOOL_IDS.filter(
+    (id) => !toolProps[id].optional || toolProps[id].open,
+  );
   const missingHistory = useMemo(() =>
     !recentView || !loadedProjects ? [] : [...allProjects.keys()].filter(path =>
       !isRemoteProjectPath(path) && !loadedProjects.has(normalizeProjectPath(path))),
@@ -987,94 +1046,54 @@ export function ProjectRail({
           <UpdateRailProgress className="mt-2 shrink-0" />
           <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="flex flex-col items-center gap-1 px-1.5 py-1.5">
-              <RailAction
-                compact
-                label="Cockpit"
-                icon={FolderTree}
-                onClick={onOpenHubs}
-                active={hubsActive}
-                ariaLabel="Cockpit"
-              />
-              <RailAction
-                compact
-                label="PRs"
-                icon={Inbox}
-                tourAnchor="inbox"
-                onClick={onOpenInbox}
-                onOpenContextMenu={(x, y) => {
-                  menuTrigger.current =
-                    document.activeElement instanceof HTMLElement
-                      ? document.activeElement
-                      : null;
-                  projectMenu.close();
-                  setInboxMenu({ x, y });
-                }}
-                active={inboxActive}
-                dot={inboxUnseen}
-                ariaLabel={inboxUnseen ? "PRs, new items" : "PRs"}
-              />
-              <RailAction
-                compact
-                label="Tasks"
-                icon={ListEnd}
-                onClick={onOpenTasks}
-                active={tasksActive}
-                ariaLabel="Tasks"
-              />
-              {showMoreNavigation || boardActive ? (
+              {availableTools.map((id) => {
+                const { open, active } = toolProps[id];
+                if (!railTools.includes(id) && !showMoreNavigation && !active)
+                  return null;
+                const inbox = id === "inbox";
+                return (
+                  <RailAction
+                    key={id}
+                    compact
+                    label={RAIL_TOOL_LABELS[id]}
+                    icon={APP_VIEW_ICONS[id]}
+                    tourAnchor={inbox ? "inbox" : undefined}
+                    onClick={open}
+                    onOpenContextMenu={(x, y) => {
+                      const trigger = document.activeElement as HTMLElement;
+                      if (!inbox) {
+                        openRailMenu("tools", trigger, x, y);
+                        return;
+                      }
+                      menuTrigger.current = trigger;
+                      projectMenu.close();
+                      setRailMenu(null);
+                      setInboxMenu({ x, y });
+                    }}
+                    active={active}
+                    dot={inbox && inboxUnseen}
+                    ariaLabel={
+                      inbox && inboxUnseen
+                        ? "PRs, new items"
+                        : RAIL_TOOL_LABELS[id]
+                    }
+                  />
+                );
+              })}
+              {showMoreNavigation ? (
                 <RailAction
                   compact
-                  label="Board"
-                  icon={DashboardSquare}
-                  onClick={onOpenBoard}
-                  active={boardActive}
-                  ariaLabel="Board"
-                />
-              ) : null}
-              <RailAction
-                compact
-                label="Automations"
-                icon={Zap}
-                onClick={onOpenAutomations}
-                active={automationsActive}
-                ariaLabel="Automations"
-              />
-              {onOpenCanvas ? (
-                <RailAction
-                  compact
-                  label="Canvas"
-                  icon={Palette}
-                  onClick={onOpenCanvas}
-                  active={canvasActive}
-                  ariaLabel="Canvas"
-                />
-              ) : null}
-              {showMoreNavigation || agentsActive ? (
-                <RailAction
-                  compact
-                  label="CLI Agent"
-                  icon={Bot}
-                  onClick={onOpenAgents}
-                  active={agentsActive}
-                />
-              ) : null}
-              {showMoreNavigation || pluginsActive ? (
-                <RailAction
-                  compact
-                  label="Connectors"
-                  icon={Plug}
-                  onClick={onOpenPlugins}
-                  active={pluginsActive}
-                />
-              ) : null}
-              {showMoreNavigation || usageActive ? (
-                <RailAction
-                  compact
-                  label="Usage & Analytics"
-                  icon={ChartBreakoutSquare}
-                  onClick={onOpenUsage}
-                  active={usageActive}
-                  ariaLabel="Usage & Analytics"
+                  label="Customize tools"
+                  icon={SlidersHorizontal}
+                  onClick={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    openRailMenu(
+                      "tools",
+                      event.currentTarget,
+                      rect.right + 8,
+                      rect.top,
+                    );
+                  }}
                 />
               ) : null}
               <button
@@ -1109,11 +1128,12 @@ export function ProjectRail({
             />
           ) : (
             <>
+              <div className="rail-top flex shrink-0 items-center gap-1 px-2">
               <div
                 role="group"
                 aria-label="Workspace mode"
                 data-mode={mode}
-                className="rail-switcher mx-2 my-2 flex shrink-0 rounded-full bg-content/5"
+                className="rail-switcher flex min-w-0 flex-1"
               >
                 {(["Chat", "Crew"] as const).map((name) => {
                   const Icon = name === "Chat" ? MessageSquare : Bot;
@@ -1123,13 +1143,36 @@ export function ProjectRail({
                       type="button"
                       aria-pressed={mode === name}
                       onClick={() => setMode(name)}
-                      className="flex h-[30px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full text-ui font-medium text-content-muted hover:text-content focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-content"
+                      className="flex h-6 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md text-ui-sm font-medium text-content-muted hover:text-content focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-content"
                     >
-                      <Icon aria-hidden className="size-4" strokeWidth={1.75} />
+                      <Icon aria-hidden className="size-3.5" strokeWidth={1.75} />
                       {name}
                     </button>
                   );
                 })}
+              </div>
+              {onSelectGeneralSession ? (
+                <button
+                  type="button"
+                  aria-label={`Browse sessions: ${recentView ? "Recent" : "By project"}`}
+                  title="Browse sessions"
+                  aria-haspopup="menu"
+                  aria-expanded={railMenu?.kind === "view"}
+                  disabled={mode !== "Chat"}
+                  onClick={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    openRailMenu(
+                      "view",
+                      event.currentTarget,
+                      rect.left,
+                      rect.bottom + 4,
+                    );
+                  }}
+                  className="rail-view-button grid size-7 shrink-0 place-items-center rounded-md text-content-muted hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60 disabled:invisible"
+                >
+                  <ListBullet className="size-4" strokeWidth={1.75} />
+                </button>
+              ) : null}
               </div>
               {mode === "Crew" ? (
                 <TeammatesRail
@@ -1141,7 +1184,7 @@ export function ProjectRail({
                 />
               ) : null}
               <div hidden={mode !== "Chat"} className="rail-view flex min-h-0 flex-1 flex-col">
-                <div className="rail-shortcuts">
+                <div className="rail-shortcuts flex shrink-0 gap-1 px-2">
                   {onNewGeneralSession ? (
                     <RailAction
                       label="New session"
@@ -1151,23 +1194,13 @@ export function ProjectRail({
                   ) : null}
                   {onSearch ? (
                     <RailAction
-                      label="Search sessions"
+                      label="Search"
+                      shortcut={searchShortcut}
                       icon={Search}
                       onClick={(event) => onSearch(event.currentTarget)}
                     />
                   ) : null}
                 </div>
-                {onSelectGeneralSession ? (
-                  <div role="group" aria-label="Browse sessions" className="rail-browse mx-4 mb-2 flex gap-4 border-b border-stroke">
-                    {["By project", "Recent"].map((label, i) => (
-                      <button key={label} type="button" aria-pressed={recentView === Boolean(i)}
-                        className="h-8 border-b-2 border-transparent text-ui-sm text-content-muted hover:text-content aria-pressed:border-content/70 aria-pressed:text-content"
-                        onClick={() => { setRecentView(Boolean(i)); scrollRef.current?.scrollTo?.(0, 0); }}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
                 <div
                   ref={(el) => {
                     lockOverscroll(el);
@@ -1188,100 +1221,81 @@ export function ProjectRail({
                       {missingHistory.length > missingErrors.length && <p role="status" className="p-2 text-ui-sm text-content-muted">Loading sessions…</p>}
                       {!missingHistory.length && !recentGroups.length && <p className="p-2 text-ui-sm text-content-muted">No recent sessions</p>}
                       {recentGroups.map(([label, sessions]) => (
-                        <div key={label}>
-                          <h3 className="px-2 pb-1 pt-3 text-ui-xs font-medium text-content-muted">{label}</h3>
+                        <div key={label} className="flex flex-col gap-px">
+                          <h3 className="rail-section-title px-2 pb-1 pt-3 leading-5">{label}</h3>
                           {sessions.map(s => (
-                            <div key={s.id} className="group flex items-center rounded-md hover:bg-content/5 has-[[aria-current=page]]:bg-selection">
-                            <button type="button" aria-current={!otherViewActive && activeSessionId === s.id ? "page" : undefined}
-                              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left"
-                              title={generalIds.has(s.id) ? "General chat" : s.cwd} onClick={() => onSelectGeneralSession(s.id)}>
-                              <HarnessIcon harness={s.harness} className="size-4 shrink-0" />
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-ui">{sessionDisplayTitle(s.title, s.harness)}</span>
-                                <span className="block truncate text-ui-xs text-content-muted">{generalIds.has(s.id) ? "General chat" : [s.cwd.split(/[\\/]/).pop() || "General", s.branch].filter(Boolean).join(" · ")}</span>
-                              </span>
-                              {approvalSessionIds.has(s.id) ? <span className="text-state-waiting" aria-label="Needs your attention">!</span> :
-                                busySessionIds.has(s.id) ? <span aria-label="Working">…</span> : null}
-                            </button>
-                            <div className="flex opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-                              {onPinRecentSession && <button type="button" className="grid size-7 place-items-center rounded-md hover:bg-content/10"
-                                aria-label={s.pinned ? "Unpin session" : "Pin session"}
-                                onClick={() => onPinRecentSession(s.id, !s.pinned)}>
-                                {s.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-                              </button>}
-                              {onArchiveGeneralSession && !approvalSessionIds.has(s.id) && !busySessionIds.has(s.id) &&
-                                <button type="button" className="grid size-7 place-items-center rounded-md hover:bg-content/10"
-                                  aria-label="Archive session" onClick={() => onArchiveGeneralSession(s.id, true)}>
-                                  <Archive className="size-3.5" />
-                                </button>}
-                            </div>
-                            </div>
+                            <RailRow
+                              key={s.id}
+                              harness={s.harness}
+                              status={rowStatus(s)}
+                              title={sessionDisplayTitle(s.title, s.harness)}
+                              detail={generalIds.has(s.id) ? "General chat" : [s.cwd.split(/[\\/]/).pop() || "General", s.branch].filter(Boolean).join(" · ")}
+                              tooltip={generalIds.has(s.id) ? "General chat" : s.cwd}
+                              time={formatRelativeCompact(s.updatedAt, now)}
+                              current={!otherViewActive && activeSessionId === s.id ? "page" : undefined}
+                              onSelect={() => onSelectGeneralSession(s.id)}
+                              actions={
+                                <>
+                                  {onPinRecentSession && <button type="button" className={RAIL_ACTION_CLASS}
+                                    aria-label={s.pinned ? "Unpin session" : "Pin session"}
+                                    onClick={() => onPinRecentSession(s.id, !s.pinned)}>
+                                    {s.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                                  </button>}
+                                  {onArchiveGeneralSession && !approvalSessionIds.has(s.id) && !busySessionIds.has(s.id) &&
+                                    <button type="button" className={RAIL_ACTION_CLASS}
+                                      aria-label="Archive session" onClick={() => onArchiveGeneralSession(s.id, true)}>
+                                      <Archive className="size-3.5" />
+                                    </button>}
+                                </>
+                              }
+                            />
                           ))}
                         </div>
                       ))}
                     </section>
                   ) : <>
                   {generalSessions.length > 0 && onSelectGeneralSession ? (
-                    <section aria-label="Recent chats" className="mb-3 px-2">
-                      <div className="rail-section-title px-2 pb-1 pt-2 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
+                    <section aria-label="Recent chats" className="mb-2 flex shrink-0 flex-col gap-px px-2">
+                      <div className="rail-section-title px-2 pb-1 pt-1 leading-5">
                         Recent chats
                       </div>
                       {generalSessions
                         .slice(0, showAllGeneralSessions ? undefined : 12)
                         .map((session) => (
-                          <div
+                          <RailRow
                             key={session.id}
-                            className="recent-chat-row group flex min-w-0 items-center rounded-md has-[[aria-current=page]]:bg-selection hover:bg-content/10"
-                          >
-                            <button
-                              type="button"
-                              aria-current={
-                                session.id === activeSessionId && !otherViewActive
-                                  ? "page"
-                                  : undefined
-                              }
-                              onClick={() => onSelectGeneralSession(session.id)}
-                              className={`flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${session.id === activeSessionId && !otherViewActive ? "text-content" : "text-content/75 hover:text-content"}`}
-                            >
-                              <HarnessIcon
-                                harness={session.harness}
-                                className="size-4 shrink-0"
-                              />
-                              <span className="min-w-0 flex-1 truncate">
-                                {sessionDisplayTitle(
-                                  session.title,
-                                  session.harness,
-                                )}
-                              </span>
-                              {approvalSessionIds.has(session.id) ? (
-                                <span
-                                  className="size-2 rounded-full bg-state-waiting"
-                                  aria-label="Needs your attention"
-                                />
-                              ) : busySessionIds.has(session.id) ? (
-                                <span
-                                  className="size-2 rounded-full bg-state-working"
-                                  aria-label="Working"
-                                />
-                              ) : null}
-                            </button>
-                            {onArchiveGeneralSession ? (
-                              <button
-                                type="button"
-                                aria-label={`Archive ${sessionDisplayTitle(session.title, session.harness)}`}
-                                title="Archive session"
-                                onClick={() =>
-                                  onArchiveGeneralSession(session.id, true)
-                                }
-                                className="mr-1 grid size-7 shrink-0 place-items-center rounded-md text-content-muted opacity-0 hover:bg-content/10 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                              >
-                                <Archive
-                                  className="size-3.5"
-                                  strokeWidth={1.75}
-                                />
-                              </button>
-                            ) : null}
-                          </div>
+                            harness={session.harness}
+                            status={rowStatus(session)}
+                            title={sessionDisplayTitle(
+                              session.title,
+                              session.harness,
+                            )}
+                            time={formatRelativeCompact(session.updatedAt, now)}
+                            current={
+                              session.id === activeSessionId && !otherViewActive
+                                ? "page"
+                                : undefined
+                            }
+                            onSelect={() => onSelectGeneralSession(session.id)}
+                            actions={
+                              onArchiveGeneralSession ? (
+                                <button
+                                  type="button"
+                                  aria-label={`Archive ${sessionDisplayTitle(session.title, session.harness)}`}
+                                  title="Archive session"
+                                  onClick={() =>
+                                    onArchiveGeneralSession(session.id, true)
+                                  }
+                                  className={RAIL_ACTION_CLASS}
+                                >
+                                  <Archive
+                                    className="size-3.5"
+                                    strokeWidth={1.75}
+                                  />
+                                </button>
+                              ) : null
+                            }
+                          />
                         ))}
                       {generalSessions.length > 12 ? (
                         <button
@@ -1289,7 +1303,7 @@ export function ProjectRail({
                           onClick={() =>
                             setShowAllGeneralSessions((shown) => !shown)
                           }
-                          className="rounded-md px-2 py-1 text-xs text-content-muted hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                          className="self-start rounded-md py-1 pl-8 pr-2 text-left text-ui-sm text-content-muted hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                         >
                           {showAllGeneralSessions ? "Show less" : "Show more"}
                         </button>
@@ -1416,6 +1430,51 @@ export function ProjectRail({
       </div>
       </div>
       {visible ? projectMenu.element : null}
+      {visible && railMenu ? (
+        <ExplorerMenu
+          x={railMenu.x}
+          y={railMenu.y}
+          width={200}
+          ariaLabel={
+            railMenu.kind === "view" ? "Browse sessions" : "Customize tools"
+          }
+          items={
+            railMenu.kind === "view"
+              ? [
+                  {
+                    kind: "item",
+                    id: "projects",
+                    label: "By project",
+                    checked: !recentView,
+                  },
+                  {
+                    kind: "item",
+                    id: "recent",
+                    label: "Recent",
+                    checked: recentView,
+                  },
+                ]
+              : availableTools.map((id) => ({
+                  kind: "item" as const,
+                  id,
+                  label: RAIL_TOOL_LABELS[id],
+                  checked: railTools.includes(id),
+                }))
+          }
+          onPick={(id) => {
+            if (railMenu.kind === "tools") {
+              setRailTools((tools) => toggleRailTool(tools, id as RailToolId));
+              return;
+            }
+            const next = id === "recent" ? "recent" : "projects";
+            saveRailView(next);
+            setRecentView(next === "recent");
+            scrollRef.current?.scrollTo?.(0, 0);
+            closeRailMenu();
+          }}
+          onClose={closeRailMenu}
+        />
+      ) : null}
       {visible && inboxMenu ? (
         <InboxNotificationMenu
           {...inboxMenu}
@@ -1500,7 +1559,7 @@ function ProjectSection({
   now?: number;
 }) {
   return (
-    <div className="shrink-0 mb-2">
+    <div className="shrink-0 mb-3">
       <ProjectSectionHeader label={label} onAdd={onAdd} />
       {items.length === 0 && emptyLabel ? (
         <p className="px-4 pb-1 text-ui-xs leading-tight text-content-muted">
@@ -1543,8 +1602,8 @@ function ProjectSectionHeader({
   onAddGroup?: (x: number, y: number) => void;
 }) {
   return (
-    <div className="flex items-center gap-1 px-3 pb-1.5 pt-1">
-      <span className="rail-section-title min-w-0 flex-1 truncate px-1 text-ui-xs font-semibold uppercase leading-5 tracking-[0.05em] text-content-muted">
+    <div className="flex items-center gap-1 px-3 pb-1 pt-1">
+      <span className="rail-section-title min-w-0 flex-1 truncate px-1 leading-5">
         {label}
       </span>
       {onAddGroup ? (
@@ -1556,7 +1615,7 @@ function ProjectSectionHeader({
             const rect = event.currentTarget.getBoundingClientRect();
             onAddGroup(rect.left, rect.bottom);
           }}
-          className="grid size-5 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/8 hover:text-content"
+          className={RAIL_ACTION_CLASS}
         >
           <FolderPlus className="size-3.5" strokeWidth={1.75} />
         </button>
@@ -1625,14 +1684,14 @@ function ProjectGroupSection({
     <div
       ref={(el) => groupSortable.setItemRef(group.id, el)}
       className={`reorder-item relative shrink-0 overflow-hidden rounded-md ${
-        expanded ? "mb-1.5 bg-content/5" : ""
+        expanded ? "mb-1.5" : ""
       }`}
       data-project-group={group.id}
       role="group"
       aria-label={group.name}
     >
       <div
-        className="project-reorder-item group relative flex h-8 touch-none items-stretch rounded-md px-2 opacity-65 cursor-default"
+        className={`${RAIL_ROW_CLASS} project-reorder-item cursor-default touch-none px-2`}
         onPointerDown={(event) =>
           groupSortable.onItemPointerDown(group.id, event)
         }
@@ -1653,7 +1712,7 @@ function ProjectGroupSection({
             if (groupSortable.consumeClick()) return;
             onToggleCollapsed();
           }}
-          className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left transition-[padding] duration-150 motion-reduce:transition-none group-hover:pr-6 group-has-[button:focus-visible]:pr-6"
+          className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left focus-visible:outline-none"
         >
           <div className="grid size-4 shrink-0 place-items-center">
             {group.collapsed ? (
@@ -1690,7 +1749,11 @@ function ProjectGroupSection({
               · Active
             </span>
           ) : null}
+          <span aria-hidden className="rail-row-trailing rail-row-swap text-ui-xs tabular-nums">
+            {group.collapsed ? items.length : null}
+          </span>
         </button>
+        <span className="rail-row-actions">
         <button
           type="button"
           data-no-drag
@@ -1702,13 +1765,14 @@ function ProjectGroupSection({
             event.stopPropagation();
             openMenu(event.currentTarget);
           }}
-          className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content/55 hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
+          className={RAIL_ACTION_CLASS}
         >
           <MoreHorizontal className="size-4" strokeWidth={1.75} />
         </button>
+        </span>
       </div>
       {expanded ? (
-        <div data-project-group-items className="flex flex-col gap-px p-1">
+        <div data-project-group-items className="rail-indent flex flex-col gap-px pt-px">
           {items.map((item) => (
             <ProjectCard
               key={item.path}
@@ -1802,6 +1866,7 @@ function ProjectCard({
     threads,
     now ?? Date.now(),
     !remote,
+    { additions, deletions },
   );
   const cardTitle = projectCardTitle(
     remote
@@ -1817,6 +1882,7 @@ function ProjectCard({
     : nameClassName;
   const expanded = chats ? chats.isExpanded(item.path) : false;
   const hasChats = chats ? chats.hasChats(item.path) : false;
+  const FolderGlyph = expanded ? FolderOpen : Folder;
   const chatsId = `project-chats-${projectKey(item.path)}`;
 
   return (
@@ -1830,9 +1896,7 @@ function ProjectCard({
         data-selected={selected || undefined}
         onPointerEnter={hover.handlers.onPointerEnter}
         onPointerLeave={hover.handlers.onPointerLeave}
-        className={`project-reorder-item group relative flex h-8 touch-none items-stretch rounded-md pl-1.5 pr-2 ${
-          selected ? "bg-selection-strong text-content" : "opacity-65"
-        } cursor-default`}
+        className={`${RAIL_ROW_CLASS} project-reorder-item cursor-default touch-none gap-2 px-2`}
         onPointerDown={(event) => {
           hover.handlers.onPointerDown();
           if (event.button !== 0) return;
@@ -1881,20 +1945,28 @@ function ProjectCard({
               if (sortable.consumeClick()) return;
               chats.toggle(item.path);
             }}
-            className={`mr-0.5 grid size-4 shrink-0 self-center place-items-center rounded-sm ${
-              hasChats
-                ? "text-content/45 hover:text-content"
-                : "cursor-default text-content/20"
-            }`}
+            className="rail-disclosure relative grid size-4 shrink-0 cursor-default place-items-center self-center rounded-sm text-content-muted enabled:hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
+            <FolderGlyph
+              className="rail-disclosure-icon size-4"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <ChevronRight
-              className={`size-3.5 transition-transform motion-reduce:transition-none ${
+              aria-hidden="true"
+              className={`rail-disclosure-chevron absolute size-3.5 transition-transform motion-reduce:transition-none ${
                 expanded ? "rotate-90" : ""
               }`}
               strokeWidth={2}
             />
           </button>
-        ) : null}
+        ) : (
+          <FolderGlyph
+            className="ml-4 size-4 shrink-0 self-center text-content-muted"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+        )}
         <button
           type="button"
           title={muteStatus ? `${cardTitle}\n${muteStatus}` : cardTitle}
@@ -1902,15 +1974,8 @@ function ProjectCard({
             muteStatus ? `${cardAriaLabel}, ${muteStatus}` : cardAriaLabel
           }
           aria-current={selected ? "true" : undefined}
-          className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left transition-[padding] duration-150 motion-reduce:transition-none group-hover:pr-6 group-has-[button:focus-visible]:pr-6"
+          className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left focus-visible:outline-none"
         >
-          <div className="project-card-logo grid size-4 shrink-0 place-items-center transition-opacity group-hover:opacity-0 group-has-[button:focus-visible]:opacity-0">
-            <FolderOpen
-              className="size-4"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          </div>
           {busy ? (
             <Shimmer as="span" duration={1.4} className={labelClassName}>
               {name}
@@ -1921,11 +1986,6 @@ function ProjectCard({
           {machine ? (
             <span className="min-w-0 flex-1 truncate text-ui-xs leading-tight text-content-muted">
               {machine.name}
-            </span>
-          ) : null}
-          {hasChanges ? (
-            <span className="project-card-stats shrink-0 group-hover:hidden group-has-[button:focus-visible]:hidden">
-              <ProjectDiffStat additions={additions} deletions={deletions} />
             </span>
           ) : null}
           {missing ? (
@@ -1975,6 +2035,33 @@ function ProjectCard({
               />
             </span>
           ) : null}
+          <span aria-hidden="true" className="rail-row-trailing rail-row-swap">
+            {hasChanges ? (
+              <span
+                data-project-changes
+                className="size-1.5 rounded-full bg-content/40"
+              />
+            ) : null}
+          </span>
+        </button>
+        <span className="rail-row-actions">
+        <button
+          type="button"
+          data-no-drag
+          title={pinned ? "Unpin project" : "Pin project"}
+          aria-label={pinned ? "Unpin project" : "Pin project"}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onTogglePin(item.path);
+          }}
+          className={RAIL_ACTION_CLASS}
+        >
+          {pinned ? (
+            <PinOff className="size-3.5" strokeWidth={1.75} />
+          ) : (
+            <Pin className="size-3.5" strokeWidth={1.75} />
+          )}
         </button>
         <button
           type="button"
@@ -1992,28 +2079,11 @@ function ProjectCard({
               event.detail === 0 ? rect.bottom : event.clientY,
             );
           }}
-          className="absolute right-1 top-1/2 hidden size-6 -translate-y-1/2 place-items-center rounded-md text-content/55 hover:bg-content/8 hover:text-content group-hover:grid group-has-[button:focus-visible]:grid"
+          className={RAIL_ACTION_CLASS}
         >
           <MoreHorizontal className="size-4" strokeWidth={1.75} />
         </button>
-        <button
-          type="button"
-          data-no-drag
-          title={pinned ? "Unpin project" : "Pin project"}
-          aria-label={pinned ? "Unpin project" : "Pin project"}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            onTogglePin(item.path);
-          }}
-          className="absolute left-5 top-1/2 grid size-6 focus-visible:opacity-100 group-has-[button:focus-visible]:opacity-100 -translate-y-1/2 place-items-center rounded-sm text-content/55 opacity-0 pointer-events-none transition-opacity hover:text-content group-hover:pointer-events-auto group-hover:opacity-100"
-        >
-          {pinned ? (
-            <PinOff className="size-3.5" strokeWidth={1.75} />
-          ) : (
-            <Pin className="size-3.5" strokeWidth={1.75} />
-          )}
-        </button>
+        </span>
       </div>
       {hover.preview}
       {chats && expanded ? (
@@ -2030,39 +2100,6 @@ function isBusyPath(path: string, busy: Set<string>): boolean {
     if (sameProjectPath(path, other)) return true;
   }
   return false;
-}
-
-const compactStat = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-
-function ProjectDiffStat({
-  additions,
-  deletions,
-}: {
-  additions: number;
-  deletions: number;
-}) {
-  if (additions <= 0 && deletions <= 0) return null;
-
-  const label = [
-    additions > 0 ? `+${formatInteger(additions)}` : "",
-    deletions > 0 ? `-${formatInteger(deletions)}` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  return (
-    <span
-      title={`${label} uncommitted`}
-      className="flex shrink-0 items-center gap-1 font-sans text-ui-xs font-semibold tabular-nums"
-    >
-      {additions > 0 ? (
-        <span className="text-diff-add-fg">+{compactStat.format(additions)}</span>
-      ) : null}
-      {deletions > 0 ? (
-        <span className="text-diff-del-fg">-{compactStat.format(deletions)}</span>
-      ) : null}
-    </span>
-  );
 }
 
 function projectCardTitle(
@@ -2129,7 +2166,7 @@ function AddProjectButton({ onOpenFolder }: { onOpenFolder: () => void }) {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="grid size-5 shrink-0 place-items-center rounded-md text-content/50 hover:bg-content/8 hover:text-content aria-expanded:bg-content/8 aria-expanded:text-content"
+        className={`${RAIL_ACTION_CLASS} aria-expanded:bg-content/10 aria-expanded:text-content`}
       >
         <Plus className="size-3.5" strokeWidth={1.75} />
       </button>

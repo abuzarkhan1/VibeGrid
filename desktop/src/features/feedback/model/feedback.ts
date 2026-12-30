@@ -91,6 +91,7 @@ export function clientInfo(): FeedbackClient {
 
 export type FeedbackReply = {
   id: string;
+  feedbackId: string;
   body: string;
   createdAt: string;
 };
@@ -106,10 +107,11 @@ export async function fetchFeedbackReplies(installation: {
     if (!message || typeof message !== "object") continue;
     const value = message as Record<string, unknown>;
     if (typeof value.id !== "string" || value.id.length > 64) continue;
+    if (typeof value.feedbackId !== "string" || !/^[0-9a-f-]{36}$/i.test(value.feedbackId)) continue;
     if (typeof value.body !== "string" || value.body.length === 0 || value.body.length > 4000) continue;
     if (typeof value.createdAt !== "string" || Number.isNaN(Date.parse(value.createdAt))) continue;
     if (replies.some((reply) => reply.id === value.id)) continue;
-    replies.push({ id: value.id, body: value.body, createdAt: value.createdAt });
+    replies.push({ id: value.id, feedbackId: value.feedbackId, body: value.body, createdAt: value.createdAt });
   }
   return replies.slice(0, 20);
 }

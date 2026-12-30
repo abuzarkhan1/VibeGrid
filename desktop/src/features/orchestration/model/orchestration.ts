@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import { invoke } from "@tauri-apps/api/core";
 import { HARNESSES, type HarnessId, type Session } from "../../sessions/model/session";
 import { pathKey } from "../../../shared/lib/paths";
@@ -311,6 +312,21 @@ const listed = (values: string[], max = 12) =>
     ? `${values.slice(0, max).join(", ")} (+${values.length - max} more)`
     : values.join(", ");
 
+function trackRunStatus(before: OrchestrationRun | undefined, run: OrchestrationRun) {
+  if (before?.status === run.status) return;
+  if (!before && run.status === "active") {
+    trackFeatureAction("orchestration", "orchestration_started");
+  } else if (run.status === "stopped") {
+    trackFeatureAction("orchestration", "orchestration_cancelled");
+  } else if (run.status === "finished") {
+    const failed = run.tasks.length > 0 && run.tasks.every((task) => task.status === "failed");
+    trackFeatureAction(
+      "orchestration",
+      failed ? "orchestration_failed" : "orchestration_completed",
+    );
+  }
+}
+
 export class Orchestrator {
   private runs: OrchestrationRun[] = [];
   private listeners = new Set<() => void>();
@@ -379,6 +395,7 @@ export class Orchestrator {
   }
   private async commit(run: OrchestrationRun) {
     run = normalizeOrchestrationRun(run);
+    trackRunStatus(this.run(run.leadId), run);
     this.runs = [
       ...this.runs.filter((entry) => entry.leadId !== run.leadId),
       run,

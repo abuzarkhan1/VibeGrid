@@ -1,4 +1,10 @@
-import type { CanvasFrameLayout, DesignFrame, DesignLayerEdit } from "./types";
+import type {
+  CanvasFrameLayout,
+  CanvasPageOperation,
+  DesignFrame,
+  DesignLayerEdit,
+} from "./types";
+import type { StudioData } from "./canvasStudio";
 import type { CanvasSelection } from "./canvasSelection";
 
 export const CANVAS_HISTORY_LIMIT = 100;
@@ -7,6 +13,8 @@ export type CanvasHistoryAction =
   | { kind: "layer_edits"; frameId: string; operations: DesignLayerEdit[] }
   | { kind: "layout"; frames: CanvasFrameLayout[] }
   | { kind: "frames"; frames?: DesignFrame[]; removeFrameIds?: string[] }
+  | { kind: "pages"; operations: CanvasPageOperation[] }
+  | { kind: "studio"; pageId: string; changes: Partial<StudioData> }
   | { kind: "batch"; actions: CanvasHistoryAction[] };
 
 export interface CanvasHistoryEntry {
@@ -15,7 +23,10 @@ export interface CanvasHistoryEntry {
   redo: CanvasHistoryAction;
   selectionBefore: CanvasSelection;
   selectionAfter: CanvasSelection;
+  at?: number;
 }
+
+let lastEntryAt = 0;
 
 export interface CanvasHistory {
   past: CanvasHistoryEntry[];
@@ -38,7 +49,8 @@ export function pushCanvasHistory(
   history: CanvasHistory,
   entry: CanvasHistoryEntry,
 ): CanvasHistory {
-  const past = [...history.past, entry];
+  lastEntryAt = Math.max(Date.now(), lastEntryAt + 1);
+  const past = [...history.past, { ...entry, at: lastEntryAt }];
   if (past.length > CANVAS_HISTORY_LIMIT) {
     past.splice(0, past.length - CANVAS_HISTORY_LIMIT);
   }
@@ -70,6 +82,19 @@ export function redoCanvasHistory(
       past: [...history.past, entry],
       future: history.future.slice(1),
     },
+  };
+}
+
+export function mergeCanvasHistories(
+  a: CanvasHistory,
+  b: CanvasHistory,
+): CanvasHistory {
+  if (!b.past.length && !b.future.length) return a;
+  const byTime = (x: CanvasHistoryEntry, y: CanvasHistoryEntry) =>
+    (x.at ?? 0) - (y.at ?? 0);
+  return {
+    past: [...a.past, ...b.past].sort(byTime),
+    future: [...a.future, ...b.future].sort(byTime),
   };
 }
 

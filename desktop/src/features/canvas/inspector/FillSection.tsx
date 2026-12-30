@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { IMAGE_MIME_TYPES } from "../model/canvasAssets";
+import type { CanvasAsset } from "../model/types";
 import { ColorField } from "./inspectorFields";
 import type { AggregatedValue } from "./inspectorValues";
 
@@ -8,11 +10,15 @@ export type FillLayer =
   | {
       kind: "linear";
       angle: string;
-      from: string;
-      to: string;
+      stops: string[];
       interpolation?: FillInterpolation;
     }
-  | { kind: "radial"; from: string; to: string; interpolation?: FillInterpolation }
+  | {
+      kind: "radial";
+      shape: string;
+      stops: string[];
+      interpolation?: FillInterpolation;
+    }
   | { kind: "image"; url: string }
   | { kind: "raw"; css: string };
 
@@ -38,10 +44,7 @@ function interpolationPrefix(interpolation: FillInterpolation | undefined): stri
   return interpolation && interpolation !== "srgb" ? `in ${interpolation} ` : "";
 }
 
-const COLOR_TOKEN =
-  /#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)|oklch\([^)]*\)|[a-zA-Z]+/g;
-
-function splitTopLevel(value: string): string[] {
+function splitTopLevel(value: string, separator = ","): string[] {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
@@ -59,8 +62,8 @@ function splitTopLevel(value: string): string[] {
     }
     if (char === "(") depth += 1;
     if (char === ")") depth -= 1;
-    if (char === "," && depth === 0) {
-      parts.push(current.trim());
+    if (char === separator && depth === 0) {
+      if (separator === "," || current) parts.push(current.trim());
       current = "";
       continue;
     }
@@ -70,8 +73,54 @@ function splitTopLevel(value: string): string[] {
   return parts;
 }
 
-function extractColors(body: string): string[] {
-  return body.match(COLOR_TOKEN) ?? [];
+const POSITION = /^(?:[-+]?[\d.]+(?:%|[a-z]+)?|(?:calc|min|max|clamp)\(.*\))$/i;
+const LINEAR_LINE = /^(?:[-+]?[\d.]+(?:deg|rad|turn|grad)|to\s+[a-z\s]+)$/i;
+const RADIAL_SHAPE = /^(?:circle|ellipse|closest-|farthest-|at\s|[-+]?[\d.])/i;
+
+export function stopColor(stop: string | undefined): string | null {
+  return (
+    splitTopLevel(stop ?? "", " ").find((part) => !POSITION.test(part)) ?? null
+  );
+}
+
+function withStopColor(stops: string[], index: number, color: string): string[] {
+  return stops.map((stop, at) => {
+    if (at !== index) return stop;
+    let done = false;
+    return splitTopLevel(stop, " ")
+      .map((part) => {
+        if (done || POSITION.test(part)) return part;
+        done = true;
+        return color;
+      })
+      .join(" ");
+  });
+}
+
+function parseGradient(css: string): FillLayer | null {
+  const match = /^(linear|radial)-gradient\((.*)\)$/is.exec(css);
+  if (!match) return null;
+  const kind = match[1].toLowerCase() as "linear" | "radial";
+  const [head = "", ...tail] = splitTopLevel(match[2]);
+  const { interpolation, rest } = splitInterpolation(head);
+  const line = rest.trim();
+  const isLine = (kind === "linear" ? LINEAR_LINE : RADIAL_SHAPE).test(line);
+  const stops = isLine || !line ? tail : [line, ...tail];
+  if (
+    /(?:^|\s)in\s|\bhue\b/i.test(line) ||
+    stops.length < 2 ||
+    !stopColor(stops[0]) ||
+    !stopColor(stops[stops.length - 1])
+  )
+    return null;
+  const shared = { stops, ...(interpolation ? { interpolation } : {}) };
+  if (kind === "radial")
+    return { kind, shape: isLine ? line : "", ...shared };
+  return {
+    kind,
+    angle: isLine ? line.replace(/^([-+]?[\d.]+)deg$/i, "$1") : "180",
+    ...shared,
+  };
 }
 
 export function parseFillLayers(value: string | null | undefined): FillLayer[] {
@@ -80,54 +129,9 @@ export function parseFillLayers(value: string | null | undefined): FillLayer[] {
   if (!trimmed || trimmed === "none") return [];
   return splitTopLevel(trimmed)
     .map((layer): FillLayer | null => {
-      const lower = layer.toLowerCase();
-      if (lower.startsWith("linear-gradient(") && layer.endsWith(")")) {
-        const args = splitTopLevel(layer.slice("linear-gradient(".length, -1));
-        let angle = "180";
-        let colorArgs = args;
-        if (args.length > 0) {
-          const { interpolation, rest } = splitInterpolation(args[0]);
-          const trimmedRest = rest.trim();
-          if (interpolation) {
-            colorArgs = trimmedRest ? [trimmedRest, ...args.slice(1)] : args.slice(1);
-          }
-          if (/^-?\d+(\.\d+)?(deg|rad|turn|grad)$/.test(trimmedRest)) {
-            angle = trimmedRest.replace(/deg$/, "");
-            colorArgs = colorArgs.slice(1);
-          }
-          const colors = colorArgs.flatMap((arg) => extractColors(arg));
-          return {
-            kind: "linear",
-            angle,
-            from: colors[0] ?? "#000000",
-            to: colors[colors.length - 1] ?? "#ffffff",
-            ...(interpolation ? { interpolation } : {}),
-          };
-        }
-        const colors = colorArgs.flatMap((arg) => extractColors(arg));
-        return {
-          kind: "linear",
-          angle,
-          from: colors[0] ?? "#000000",
-          to: colors[colors.length - 1] ?? "#ffffff",
-        };
-      }
-      if (lower.startsWith("radial-gradient(") && layer.endsWith(")")) {
-        const args = splitTopLevel(layer.slice("radial-gradient(".length, -1));
-        const first = args[0] !== undefined ? splitInterpolation(args[0]) : { rest: "" };
-        const colorArgs = first.interpolation
-          ? first.rest.trim()
-            ? [first.rest.trim(), ...args.slice(1)]
-            : args.slice(1)
-          : args;
-        const colors = colorArgs.flatMap((arg) => extractColors(arg));
-        return {
-          kind: "radial",
-          from: colors[0] ?? "#000000",
-          to: colors[colors.length - 1] ?? "#ffffff",
-          ...(first.interpolation ? { interpolation: first.interpolation } : {}),
-        };
-      }
+      const gradient = parseGradient(layer);
+      if (gradient) return gradient;
+      if (/-gradient\(/i.test(layer)) return { kind: "raw", css: layer };
       const urlMatch = layer.match(/url\(\s*(['"]?)(.*?)\1\s*\)/i);
       if (urlMatch) return { kind: "image", url: urlMatch[2] ?? "" };
       return { kind: "raw", css: layer };
@@ -135,14 +139,21 @@ export function parseFillLayers(value: string | null | undefined): FillLayer[] {
     .filter((layer): layer is FillLayer => layer !== null);
 }
 
+function gradientLine(angle: string): string {
+  const value = angle.trim() || "180";
+  return Number.isNaN(Number(value)) ? value : `${value}deg`;
+}
+
 export function formatFillLayers(layers: readonly FillLayer[]): string | null {
   if (layers.length === 0) return null;
   const css = layers.map((layer) => {
     switch (layer.kind) {
       case "linear":
-        return `linear-gradient(${interpolationPrefix(layer.interpolation)}${layer.angle || "180"}deg, ${layer.from}, ${layer.to})`;
-      case "radial":
-        return `radial-gradient(${interpolationPrefix(layer.interpolation)}circle, ${layer.from}, ${layer.to})`;
+        return `linear-gradient(${interpolationPrefix(layer.interpolation)}${gradientLine(layer.angle)}, ${layer.stops.join(", ")})`;
+      case "radial": {
+        const line = `${interpolationPrefix(layer.interpolation)}${layer.shape}`.trim();
+        return `radial-gradient(${[line, ...layer.stops].filter(Boolean).join(", ")})`;
+      }
       case "image":
         return `url("${layer.url.replace(/"/g, "%22")}")`;
       case "raw":
@@ -156,19 +167,32 @@ function single(value: string): AggregatedValue {
   return { kind: "single", value };
 }
 
+function imageLabel(url: string, assets: readonly CanvasAsset[]): string {
+  if (url.startsWith("data:")) return "Embedded image";
+  const id = url.replace(/^vg-asset:/, "");
+  const asset = assets.find((entry) => entry.id === id);
+  return asset ? (asset.name ?? "Image") : "Image unavailable";
+}
+
 export function FillSection({
   color,
   backgroundImage,
   disabled = false,
   onCommitColor,
   onCommitImage,
+  assets = [],
+  onImportImage,
 }: {
   color: AggregatedValue;
   backgroundImage: AggregatedValue;
   disabled?: boolean;
   onCommitColor(value: string | null): void;
   onCommitImage(value: string | null): void;
+  assets?: readonly CanvasAsset[];
+  onImportImage?(file: File): Promise<string | null>;
 }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const pickedRef = useRef<number | null>(null);
   const layers =
     backgroundImage.kind === "single"
       ? parseFillLayers(backgroundImage.value)
@@ -184,6 +208,38 @@ export function FillSection({
   };
   const removeAt = (index: number) => {
     update(layers.filter((_, at) => at !== index));
+  };
+  const gradientColors = (
+    layer: Extract<FillLayer, { stops: string[] }>,
+    index: number,
+  ) =>
+    [
+      { label: "From", at: 0 },
+      { label: "To", at: layer.stops.length - 1 },
+    ].map(({ label, at }) => (
+      <ColorField
+        key={label}
+        label={label}
+        value={single(stopColor(layer.stops[at]) ?? "")}
+        disabled={disabled}
+        onCommit={(value) =>
+          replaceAt(index, {
+            ...layer,
+            stops: withStopColor(layer.stops, at, value ?? "transparent"),
+          })
+        }
+      />
+    ));
+  const pickImage = (index: number | null) => {
+    pickedRef.current = index;
+    fileRef.current?.click();
+  };
+  const onFile = async (file: File) => {
+    const index = pickedRef.current;
+    const url = await onImportImage?.(file);
+    if (!url) return;
+    if (index === null) update([...layers, { kind: "image", url }]);
+    else replaceAt(index, { kind: "image", url });
   };
   const move = (index: number, direction: -1 | 1) => {
     const target = index + direction;
@@ -287,6 +343,7 @@ export function FillSection({
                   type="number"
                   disabled={disabled}
                   value={angleDraft[index] ?? layer.angle}
+                  placeholder={layer.angle}
                   onChange={(event) =>
                     setAngleDraft((draft) => ({
                       ...draft,
@@ -302,7 +359,7 @@ export function FillSection({
                     });
                     replaceAt(index, {
                       ...layer,
-                      angle: value.trim() || "180",
+                      angle: value.trim() || layer.angle,
                     });
                   }}
                   onKeyDown={(event) => {
@@ -311,55 +368,25 @@ export function FillSection({
                   className="h-7 w-16 rounded-md border border-stroke bg-transparent px-1.5 text-[12px] text-content outline-none focus-visible:border-accent"
                 />
               </label>
-              <ColorField
-                label="From"
-                value={single(layer.from)}
-                disabled={disabled}
-                onCommit={(value) =>
-                  replaceAt(index, { ...layer, from: value ?? "transparent" })
-                }
-              />
-              <ColorField
-                label="To"
-                value={single(layer.to)}
-                disabled={disabled}
-                onCommit={(value) =>
-                  replaceAt(index, { ...layer, to: value ?? "transparent" })
-                }
-              />
+              {gradientColors(layer, index)}
             </>
           ) : null}
-          {layer.kind === "radial" ? (
-            <>
-              <ColorField
-                label="From"
-                value={single(layer.from)}
-                disabled={disabled}
-                onCommit={(value) =>
-                  replaceAt(index, { ...layer, from: value ?? "transparent" })
-                }
-              />
-              <ColorField
-                label="To"
-                value={single(layer.to)}
-                disabled={disabled}
-                onCommit={(value) =>
-                  replaceAt(index, { ...layer, to: value ?? "transparent" })
-                }
-              />
-            </>
-          ) : null}
+          {layer.kind === "radial" ? gradientColors(layer, index) : null}
           {layer.kind === "image" ? (
-            <input
-              aria-label="Image fill URL"
-              disabled={disabled}
-              value={layer.url}
-              placeholder="https://… or vibegridcanvas://…"
-              onChange={(event) =>
-                replaceAt(index, { ...layer, url: event.target.value })
-              }
-              className="h-7 w-full rounded-md border border-stroke bg-transparent px-1.5 text-[12px] text-content outline-none placeholder:text-content-muted focus-visible:border-accent"
-            />
+            <div className="flex items-center gap-1.5 text-[11px] text-content-muted">
+              <span data-canvas-fill-image className="min-w-0 flex-1 truncate">
+                {imageLabel(layer.url, assets)}
+              </span>
+              <button
+                type="button"
+                aria-label={`Replace image fill ${index + 1}`}
+                disabled={disabled || !onImportImage}
+                onClick={() => pickImage(index)}
+                className="h-7 rounded-md border border-stroke px-2 hover:bg-content/10 hover:text-content disabled:opacity-40"
+              >
+                Replace…
+              </button>
+            </div>
           ) : null}
           {layer.kind === "raw" ? (
             <input
@@ -383,7 +410,7 @@ export function FillSection({
           onClick={() =>
             update([
               ...layers,
-              { kind: "linear", angle: "180", from: "#000000", to: "#ffffff" },
+              { kind: "linear", angle: "180", stops: ["#000000", "#ffffff"] },
             ])
           }
           className="h-7 rounded-md border border-stroke px-2 text-[11px] text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-40"
@@ -397,7 +424,7 @@ export function FillSection({
           onClick={() =>
             update([
               ...layers,
-              { kind: "radial", from: "#ffffff", to: "#000000" },
+              { kind: "radial", shape: "circle", stops: ["#ffffff", "#000000"] },
             ])
           }
           className="h-7 rounded-md border border-stroke px-2 text-[11px] text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-40"
@@ -407,12 +434,24 @@ export function FillSection({
         <button
           type="button"
           data-canvas-fill-add="image"
-          disabled={disabled}
-          onClick={() => update([...layers, { kind: "image", url: "" }])}
+          disabled={disabled || !onImportImage}
+          onClick={() => pickImage(null)}
           className="h-7 rounded-md border border-stroke px-2 text-[11px] text-content-muted hover:bg-content/10 hover:text-content disabled:opacity-40"
         >
           + Image
         </button>
+        <input
+          ref={fileRef}
+          data-canvas-fill-image-input
+          type="file"
+          accept={IMAGE_MIME_TYPES.join(",")}
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void onFile(file);
+          }}
+        />
       </div>
     </div>
   );

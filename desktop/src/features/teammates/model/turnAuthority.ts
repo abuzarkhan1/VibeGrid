@@ -93,6 +93,18 @@ export function computeTurnAuthority(input: {
   };
 }
 
+export function teammateTurnGetsFullAppAccess(input: {
+  readonly prompt: string;
+  readonly operatorRequested: boolean;
+  readonly operatorEnabledInThread: boolean;
+  readonly automated: boolean;
+}): boolean {
+  if (input.automated) return false;
+  if (!input.operatorRequested && !input.operatorEnabledInThread) return false;
+  const prompt = input.prompt.trimStart();
+  return isHumanRootedTeammateTurn(prompt) && !/^Crew delegation\s/u.test(prompt);
+}
+
 const authorities = new Map<string, TeammateTurnAuthority>();
 
 export function recordTurnAuthority(authority: TeammateTurnAuthority): TeammateTurnAuthority {

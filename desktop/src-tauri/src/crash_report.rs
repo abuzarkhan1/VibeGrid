@@ -13,7 +13,8 @@ const CRASH_MARKER: &str = "last-native-crash-v1";
 pub struct PendingCrashReport {
     pub signal: String,
     pub arch: String,
-    pub os_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_version: Option<String>,
     pub fingerprint: String,
     pub stack: Vec<String>,
 }
@@ -155,19 +156,7 @@ pub fn install_crash_capture(app: &tauri::AppHandle) {
     }));
 }
 
-fn platform() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "macos"
-    } else if cfg!(target_os = "windows") {
-        "windows"
-    } else if cfg!(target_os = "linux") {
-        "linux"
-    } else {
-        "other"
-    }
-}
-
-fn arch() -> &'static str {
+pub(crate) fn arch() -> &'static str {
     if cfg!(target_arch = "aarch64") {
         "aarch64"
     } else if cfg!(target_arch = "x86_64") {
@@ -205,7 +194,7 @@ pub fn crash_report_take(app: tauri::AppHandle) -> Result<Option<PendingCrashRep
     Ok(Some(PendingCrashReport {
         signal: "native_panic".into(),
         arch: arch().into(),
-        os_version: format!("{} {}", platform(), arch()),
+        os_version: None,
         fingerprint: fp,
         stack: normalized,
     }))
@@ -254,7 +243,7 @@ mod tests {
         let report = PendingCrashReport {
             signal: "native_panic".into(),
             arch: arch().into(),
-            os_version: format!("{} {}", platform(), arch()),
+            os_version: None,
             fingerprint: fingerprint(&frames, "native_panic"),
             stack: normalize_frames(&frames),
         };
@@ -265,7 +254,7 @@ mod tests {
         assert!(fp
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
-        assert!(value["osVersion"].is_string());
+        assert!(value.get("osVersion").is_none());
         assert!(value.get("os_version").is_none());
         assert_eq!(value["stack"].as_array().unwrap().len(), 1);
     }

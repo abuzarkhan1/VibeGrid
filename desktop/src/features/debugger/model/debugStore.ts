@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import { useSyncExternalStore } from "react";
 import {
   debugAction,
@@ -112,6 +113,7 @@ export class DebugStore {
       threadId: null,
     });
     const generation = ++this.generation;
+    trackFeatureAction("debugger", "debug_start_requested");
     try {
       const { sessionId } = await debugStart({
         ...input,
@@ -143,6 +145,7 @@ export class DebugStore {
 
   cancelStart() {
     if (this.state.phase !== "starting") return;
+    trackFeatureAction("debugger", "debug_start_cancelled");
     ++this.generation;
     this.targetStates.clear();
     this.update({ phase: "ended", error: null });

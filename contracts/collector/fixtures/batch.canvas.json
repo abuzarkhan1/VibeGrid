@@ -1,0 +1,33 @@
+{
+  "installationId": "22222222-2222-4222-8222-222222222222",
+  "installationKey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "schemaVersion": 1,
+  "events": [
+    {
+      "eventId": "22222222-2222-4222-8222-222222222223",
+      "eventName": "feature_opened",
+      "occurredAt": "2026-12-29T10:01:00.000Z",
+      "platform": "macos",
+      "appVersion": "0.18.0",
+      "feature": "canvas"
+    },
+    {
+      "eventId": "22222222-2222-4222-8222-222222222224",
+      "eventName": "feature_action",
+      "occurredAt": "2026-12-29T10:01:01.000Z",
+      "platform": "macos",
+      "appVersion": "0.18.0",
+      "feature": "canvas",
+      "action": "canvas_created"
+    },
+    {
+      "eventId": "22222222-2222-4222-8222-222222222225",
+      "eventName": "feature_action",
+      "occurredAt": "2026-12-29T10:01:02.000Z",
+      "platform": "macos",
+      "appVersion": "0.18.0",
+      "feature": "canvas",
+      "action": "canvas_imported"
+    }
+  ]
+}

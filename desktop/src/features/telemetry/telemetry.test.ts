@@ -97,14 +97,14 @@ describe("anonymous analytics", () => {
     expect(query.mock.calls[0][0].from).toBeGreaterThanOrEqual(before);
     expect(stored().queue.find((e: { eventName: string }) => e.eventName === "cost_usage")).toMatchObject({ provider: "codex", model: "model-test", reportedCostMicros: 1250000 });
     await vi.waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith("consent_record", expect.objectContaining({ kind: "cost", granted: true })),
+      expect(invoke).toHaveBeenCalledWith("cost_consent_set_enabled", { enabled: true }),
     );
     setCostSharingEnabled(true);
     expect(stored().costEpoch).toBe(stored().costEpoch);
     setCostSharingEnabled(false);
     expect(costSharingEnabled()).toBe(false);
     expect(stored().queue.some((e: { eventName: string }) => e.eventName === "cost_usage")).toBe(false);
-    expect(invoke).toHaveBeenCalledWith("consent_record", expect.objectContaining({ kind: "cost", granted: false }));
+    expect(invoke).toHaveBeenCalledWith("cost_consent_set_enabled", { enabled: false });
   });
   it("does not queue cost if consent is withdrawn during the ledger query", async () => {
     await setAnalyticsEnabled(true);
@@ -305,12 +305,48 @@ describe("anonymous analytics", () => {
     await syncUsage();
     expect(stored().queue.find((event: { eventName: string }) => event.eventName === "daily_usage")).toMatchObject({ inputTokens: 0, usageReported: false, revision: 3 });
   });
+  it("shares 28 days of daily totals only when the consent wording said so", async () => {
+    const day = 86400_000;
+    const oldest = Date.parse(new Date(Date.now() - 27 * day).toISOString().slice(0, 10));
+    const bucket = new Date(Date.now() - 10 * day).toISOString().slice(0, 10);
+    querySeries.mockResolvedValue([{ bucket, provider: "codex", modelId: "model-a", totals: { input: 10, output: 2, cacheRead: 90, cacheWrite: 0, turns: 1, usageNotReported: 0, total: 102, reportedCost: 3 } }]);
+    const before = Date.now();
+    await setAnalyticsEnabled(true);
+    expect(querySeries).toHaveBeenLastCalledWith({ from: oldest }, 0, "day");
+    const shared = stored().queue.find((event: { eventName: string }) => event.eventName === "daily_usage");
+    expect(shared).toMatchObject({ usageDay: bucket, inputTokens: 10, outputTokens: 2, cacheReadTokens: 90 });
+    for (const key of ["reportedCostMicros", "sessionId", "project"]) expect(shared).not.toHaveProperty(key);
+    expect(query.mock.calls[0][0].from).toBeGreaterThanOrEqual(before);
+
+    localStorage.setItem("vibegrid.analytics.v1", JSON.stringify({ ...stored(), consentWording: 2 }));
+    await syncUsage();
+    expect(querySeries).toHaveBeenLastCalledWith({ from: stored().since }, 0, "day");
+  });
   it("retracts a cumulative model when local history is cleared", async () => {
     query.mockResolvedValueOnce([{ provider: "codex", modelId: "model-a", totals: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, turns: 1, usageNotReported: 0 } }]);
     await setAnalyticsEnabled(true);
     query.mockResolvedValueOnce([]);
     await syncUsage();
     expect(stored().queue.find((event: { eventName: string }) => event.eventName === "turn_usage")).toMatchObject({ inputTokens: 0, outputTokens: 0, usageReported: false, revision: 2 });
+  });
+  it("records one launch per start and describes the device only under the new wording", async () => {
+    const device = { arch: "aarch64", osVersion: "15.2" };
+    invoke.mockImplementation((name: string) =>
+      name === "telemetry_available" ? Promise.resolve(true)
+        : name === "telemetry_device" ? Promise.resolve(device)
+          : Promise.reject(new Error("offline")));
+    await setAnalyticsEnabled(true);
+    const launches = () => stored().queue.filter((event: { eventName: string }) => event.eventName === "app_started");
+    expect(launches()).toEqual([expect.objectContaining(device)]);
+    const older = stored();
+    delete older.consentWording;
+    older.queue = [];
+    localStorage.setItem("vibegrid.analytics.v1", JSON.stringify(older));
+    startAnalytics();
+    await vi.waitFor(() => expect(launches()).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(launches()).toHaveLength(1);
+    expect(launches()[0]).not.toHaveProperty("arch");
   });
   it("does not report an unexpected exit after consent is withdrawn", async () => {
     await setAnalyticsEnabled(true);

@@ -45,6 +45,7 @@ type Props = {
   besideRail?: boolean;
   compactRail?: boolean;
   cwd?: string;
+  onBoard?: () => void;
   onClose: () => void;
   onToggleSidebar?: () => void;
   threadStates: ReadonlyMap<string, TodoThreadState>;
@@ -77,6 +78,7 @@ const PRIORITY_RANK: Record<TodoPriority, string> = {
 };
 
 export function TasksView({
+  onBoard,
   tabbed = false,
   besideRail = false,
   compactRail = false,
@@ -113,6 +115,7 @@ export function TasksView({
             />
             <span className="min-w-0 truncate text-content">Tasks</span>
           </div>
+          {onBoard && <button className="mr-3 rounded border border-stroke px-2 py-1 text-xs" onClick={onBoard}>Board</button>}
           {IS_MAC ? null : <WindowControls />}
         </div>
       ) : null}

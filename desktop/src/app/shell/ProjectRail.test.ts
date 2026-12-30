@@ -215,6 +215,61 @@ describe("general chat navigation", () => {
   });
 });
 
+describe("rail preferences", () => {
+  const menuEntry = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')]
+      .find((item) => item.textContent === label)!;
+  const click = (selector: string) =>
+    act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+
+  it("pins a tool to the strip and keeps it after a remount", () => {
+    const mount = () => act(() => root.render(createElement(ProjectRail, {
+      cwd: "/work/personal", recents: [], onSelectProject, onOpenProject, onOpenBoard: vi.fn(),
+    })));
+    mount();
+    click('[aria-label="More tools"]');
+    click('[aria-label="Customize tools"]');
+    act(() => menuEntry("Board").click());
+    act(() => menuEntry("Tasks").click());
+    expect(menuEntry("Board").getAttribute("aria-checked")).toBe("true");
+    act(() => root.unmount());
+    root = createRoot(container);
+    mount();
+    expect(container.querySelector('[aria-label="Board"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Tasks"]')).toBeNull();
+  });
+
+  it("switches to recent sessions from the view menu and remembers it", () => {
+    const mount = () => act(() => root.render(createElement(ProjectRail, {
+      cwd: "/work/personal", recents: [], onSelectProject, onOpenProject,
+      generalSessions: [session("hello", "/data/chats/hello")],
+      onSelectGeneralSession: vi.fn(),
+      busySessionIds: new Set(["hello"]),
+      now: 10,
+    })));
+    mount();
+    expect(container.querySelector('[aria-label="Recent sessions"]')).toBeNull();
+    click('[aria-label^="Browse sessions"]');
+    act(() => menuEntry("Recent").click());
+    expect(document.querySelector('[role="menuitemcheckbox"]')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    mount();
+    const recent = container.querySelector('[aria-label="Recent sessions"]')!;
+    expect(recent.textContent).toContain("hello");
+    expect(recent.querySelector('[aria-label="Working"]')).not.toBeNull();
+  });
+
+  it("shows changes as a dot and keeps the numbers in the accessible name", () => {
+    vi.mocked(useProjectDiffStats).mockReturnValue({ files: 1, additions: 12, deletions: 3 });
+    renderRail();
+    const row = container.querySelector('[data-project-card="/work/alpha"] .project-reorder-item')!;
+    expect(row.querySelector("[data-project-changes]")).not.toBeNull();
+    expect(row.textContent).not.toContain("+12");
+    expect(row.querySelector('button[aria-label^="alpha +12 -3"]')).not.toBeNull();
+  });
+});
+
 async function flush() {
   await act(async () => {
     await Promise.resolve();

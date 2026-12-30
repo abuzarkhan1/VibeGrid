@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const desktopRoot = path.resolve(SCRIPT_DIR, "..");
-const contractPath = path.resolve(desktopRoot, "..", "contracts", "telemetry-contract.json");
+const contractPath = path.resolve(desktopRoot, "..", "contracts", "collector", "enums.json");
 const outPath = path.join(desktopRoot, "src", "features", "telemetry", "contract-enums.gen.ts");
 
 export function renderContractEnums(contract) {

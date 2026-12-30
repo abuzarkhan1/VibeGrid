@@ -108,6 +108,7 @@ export interface CanvasInspectorProps {
     label: string,
   ): void;
   onAddFont?(): void;
+  onImportImage?(file: File): Promise<string | null>;
   onOpenExport?(): void;
   onCopyPng?(): void;
   onCopyCode?(format: CanvasCodeFormat): void;
@@ -385,6 +386,7 @@ export function CanvasInspector({
   onApplyStyles,
   onApplyFrameStyles,
   onAddFont,
+  onImportImage,
   onOpenExport,
   onCopyPng,
   onCopyCode,
@@ -1437,6 +1439,8 @@ export function CanvasInspector({
           <FillSection
             color={read("background-color")}
             backgroundImage={read("background-image")}
+            assets={work.assets}
+            onImportImage={onImportImage}
             disabled={readOnly}
             onCommitColor={(value) => setProp("background-color", value, "Edit fill")}
             onCommitImage={(value) =>

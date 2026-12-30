@@ -1,3 +1,5 @@
+import { previewTarget, type PreviewTarget } from "../../files/model/richPreview";
+import type { OpenFileFn } from "../../search/model/search";
 import { canAnimateElement, animateExitSnapshot } from "../../../shared/lib/motion";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useSessionSnapshot } from "../model/sessionStateStore";
@@ -20,6 +22,7 @@ import {
   supportsProviderAccounts,
 } from "../../providers/model/providerAccounts";
 import { Composer } from "./Composer";
+const RichFilePanel = lazySurface(() => import("../../files/ui/RichFilePanel"));
 const EnvironmentPanel = lazySurface(async () => {
   const module = await import("../../environment/ui/EnvironmentPanel");
   return { default: module.EnvironmentPanel };
@@ -285,7 +288,7 @@ export type SessionPaneProps = {
     reply: UserQuestionReply,
   ) => void;
   onQuestionInteraction?: (sessionId: string, requestId: number) => void;
-  onOpenFile: (path: string) => void;
+  onOpenFile: OpenFileFn;
   onOpenDiff: (
     path?: string,
     session?: { sessionId: string; cwd: string },
@@ -761,6 +764,19 @@ const LocalSessionPane = memo(function LocalSessionPane({
     return () => window.removeEventListener(ADD_TO_CHAT_EVENT, onAdd);
   }, [addSelectionToChat, addToChatTarget]);
   const workCwd = sessionWorkCwd(session);
+  const [preview, setPreview] = useState<{
+    sessionId: string;
+    target: PreviewTarget;
+  } | null>(null);
+  const openOutput = useCallback<OpenFileFn>((path, ...args) => {
+    const target = !args[0] && !args[1] && previewTarget(workCwd, path);
+    if (target) setPreview({ sessionId: session.id, target });
+    else onOpenFile(path, ...args);
+  }, [workCwd, session.id, onOpenFile]);
+  const shownPreview =
+    preview?.sessionId === session.id && preview.target.cwd === workCwd
+      ? preview.target
+      : null;
   const reviewHidden =
     remote ||
     !!session.inboxAsk ||
@@ -1096,7 +1112,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           onPaneDragStart={onPaneDragStart}
         />
       ) : null}
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div className={shownPreview ? "@container relative flex min-h-0 min-w-0 flex-1" : "flex min-h-0 min-w-0 flex-1"}>
         <div
           className={`relative flex min-h-0 min-w-0 flex-1 flex-col${
             environmentOpen && focused && !agent ? " pr-[312px]" : ""
@@ -1281,7 +1297,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     onSaveSelectionNote={
                       notesEnabled ? saveSelectionNote : undefined
                     }
-                    onOpenFile={onOpenFile}
+                    onOpenFile={openOutput}
+                    onPreviewFile={openOutput}
                     onOpenDiff={onOpenDiff}
                     onOpenPlan={openPlan}
                     onBuildPlan={
@@ -1587,6 +1604,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
             onOpenDiff={onOpenDiff}
           />
         </div>
+        {visible && shownPreview && (
+          <RichFilePanel
+            target={shownPreview}
+            onClose={() => setPreview(null)}
+            onOpenFile={onOpenFile}
+            onPreviewFile={openOutput}
+          />
+        )}
       </div>
     </div>
   );

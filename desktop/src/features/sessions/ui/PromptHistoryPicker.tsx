@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import { useShortcutLabel } from "../../settings/model/useShortcutLabel";
+import { keybindingPressed } from "../../settings/model/settings";
 import { Clock, Search, X } from "../../../shared/ui/icons";
 import { displayPath } from "../../../shared/lib/paths";
 import { isImeComposition } from "../../../shared/lib/keyboard";
@@ -69,6 +71,8 @@ export function PromptHistoryPicker({
     rowRefs.current[activeIndex]?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
+  const command = "Composer: Search Prompt History";
+  const nextShortcut = useShortcutLabel(command, "Ctrl+R");
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposition(event.nativeEvent)) return;
     if (event.key === "Escape") {
@@ -77,7 +81,10 @@ export function PromptHistoryPicker({
       onDismiss();
       return;
     }
-    if (event.key === "ArrowDown" || (event.ctrlKey && event.key.toLowerCase() === "n")) {
+    const repeatSearch = keybindingPressed(command, event.nativeEvent,
+      event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "r");
+    if (repeatSearch) event.stopPropagation();
+    if (repeatSearch || event.key === "ArrowDown" || (event.ctrlKey && event.key.toLowerCase() === "n")) {
       event.preventDefault();
       if (matches.length === 0) return;
       onActiveChange((activeIndex + 1) % matches.length);
@@ -85,15 +92,11 @@ export function PromptHistoryPicker({
     }
     if (
       event.key === "ArrowUp" ||
-      (event.ctrlKey && !event.metaKey && !event.altKey && (event.key.toLowerCase() === "r" || event.key.toLowerCase() === "p"))
+      (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "p")
     ) {
       event.preventDefault();
       if (matches.length === 0) return;
-      if (event.ctrlKey && event.key.toLowerCase() === "r") {
-        onActiveChange((activeIndex + 1) % matches.length);
-      } else {
-        onActiveChange((activeIndex - 1 + matches.length) % matches.length);
-      }
+      onActiveChange((activeIndex - 1 + matches.length) % matches.length);
       return;
     }
     if (event.key === "Enter" && !event.shiftKey) {
@@ -118,7 +121,7 @@ export function PromptHistoryPicker({
           type="text"
           value={query}
           aria-label="Search prompt history"
-          placeholder="Search previous prompts (Ctrl+R for next, Enter to insert)…"
+          placeholder={`Search previous prompts (${nextShortcut ?? "↓"} for next, Enter to insert)…`}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={onKeyDown}
           className="min-w-0 flex-1 bg-transparent text-[12px] text-content outline-none placeholder:text-content-muted"

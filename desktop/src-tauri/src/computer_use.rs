@@ -2951,6 +2951,17 @@ pub async fn computer_use_observe(
     ensure_caller(&caller)?;
     let session_id = request.session_id.clone();
     let host = state.inner().clone();
+    crate::observability::complete_action(
+        window.app_handle(),
+        "computer_use",
+        "computer_observe_started",
+        "",
+        None,
+        None,
+        Some("observe"),
+        None,
+        None,
+    );
     let result =
         tauri::async_runtime::spawn_blocking(move || host.observe(&request, &caller, &session_id))
             .await

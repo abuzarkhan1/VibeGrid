@@ -4942,13 +4942,37 @@ fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
 
 const GIT_OUTPUT_QUEUE_CHUNKS: usize = 16;
 
+fn kill_git_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        // EXTERNAL(POSIX): git aliases and filters spawn shell descendants that inherit
+        // the stdout pipe, so cancelling only the direct child leaves them running.
+        unsafe {
+            libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let mut taskkill = Command::new("taskkill");
+        taskkill
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        crate::hide_window_console(&mut taskkill);
+        let _ = taskkill.status();
+    }
+    let _ = child.kill();
+}
+
 pub(crate) fn git_output_capped(
     root: &Path,
     args: &[&str],
     max_bytes: usize,
     cancel: Option<&AtomicBool>,
 ) -> Option<(Vec<u8>, bool)> {
-    let mut child = git_cmd()
+    let mut command = git_cmd();
+    command
         .arg("--no-pager")
         .arg("-C")
         .arg(root)
@@ -4957,11 +4981,15 @@ pub(crate) fn git_output_capped(
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().ok()?;
     let Some(mut stdout) = child.stdout.take() else {
-        let _ = child.kill();
+        kill_git_tree(&mut child);
         let _ = child.wait();
         return None;
     };
@@ -4991,52 +5019,70 @@ pub(crate) fn git_output_capped(
     let mut reader = match reader {
         Ok(reader) => Some(reader),
         Err(_) => {
-            let _ = child.kill();
+            kill_git_tree(&mut child);
             let _ = child.wait();
             return None;
         }
     };
-    let stop = |child: &mut std::process::Child, reader: &mut Option<thread::JoinHandle<()>>| {
-        let _ = child.kill();
-        let _ = child.wait();
-        // EXTERNAL(POSIX): Killing `git` can leave a child shell or filter descendant holding
-        // the stdout pipe open, so joining the reader thread would hang on a cancelled run.
-        reader.take();
-    };
+    let mut receiver = Some(receiver);
+    let stop =
+        |child: &mut std::process::Child,
+         reader: &mut Option<thread::JoinHandle<()>>,
+         receiver: &mut Option<mpsc::Receiver<Result<Vec<u8>, std::io::Error>>>| {
+            kill_git_tree(child);
+            drop(receiver.take());
+            let _ = child.wait();
+            if let Some(handle) = reader.take() {
+                // EXTERNAL(OS process): A descendant that escaped the process group could keep
+                // the pipe open, so wait only briefly for the reader thread before detaching.
+                let deadline = Instant::now() + Duration::from_millis(500);
+                while !handle.is_finished() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                if handle.is_finished() {
+                    let _ = handle.join();
+                }
+            }
+        };
 
     let mut buf = Vec::new();
     loop {
         if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
-            stop(&mut child, &mut reader);
+            stop(&mut child, &mut reader, &mut receiver);
             return None;
         }
-        match receiver.recv_timeout(Duration::from_millis(100)) {
+        let received = receiver
+            .as_ref()
+            .expect("receiver is present until stop")
+            .recv_timeout(Duration::from_millis(100));
+        match received {
             Ok(Ok(chunk)) if chunk.is_empty() => break,
             Ok(Ok(chunk)) => {
                 let remaining = max_bytes.saturating_sub(buf.len());
                 if chunk.len() > remaining {
                     buf.extend_from_slice(&chunk[..remaining]);
-                    stop(&mut child, &mut reader);
+                    stop(&mut child, &mut reader, &mut receiver);
                     return Some((buf, true));
                 }
                 buf.extend_from_slice(&chunk);
             }
             Ok(Err(_)) => {
-                stop(&mut child, &mut reader);
+                stop(&mut child, &mut reader, &mut receiver);
                 return None;
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if cancel.is_some_and(|token| token.load(Ordering::Acquire)) {
-                    stop(&mut child, &mut reader);
+                    stop(&mut child, &mut reader, &mut receiver);
                     return None;
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                stop(&mut child, &mut reader);
+                stop(&mut child, &mut reader, &mut receiver);
                 return None;
             }
         }
     }
+    drop(receiver.take());
     let _ = reader.take().map(thread::JoinHandle::join);
     let status = child.wait().ok()?;
     if git_status_ok(&status, args) {
@@ -6249,6 +6295,19 @@ pub fn mobile_list_dir(root: String, relative: String) -> Result<Vec<DirEntry>, 
         .into_iter()
         .filter(|entry| entry.name != ".git")
         .collect())
+}
+
+#[tauri::command]
+pub async fn read_project_preview(
+    root: String,
+    relative: String,
+) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        read_binary_file_sync(&path_to_js(&inside_root(&root, &relative)?))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]

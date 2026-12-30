@@ -342,14 +342,9 @@ export function useWorkspaceFiles(input: WorkspacePropsInput & useWorkspaceCoreO
     [activeTabId, openSurfaceTabFromFleet],
   );
 
-  const onShowSourceControl = useCallback(() => {
-    requestOpenDockTab("changes");
-    setSidebarTab("changes");
-  }, [setSidebarTab]);
-
   const onToggleChanges = useCallback(() => {
-    onShowSourceControl();
-  }, [onShowSourceControl]);
+    requestOpenDockTab("changes", true);
+  }, []);
 
   const onReorderTabs = useCallback(
     (ids: string[], movedId?: string) => {

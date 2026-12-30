@@ -15,10 +15,16 @@ import {
   subscribeKeybindings,
 } from "../../features/settings/model/settings";
 
-type MenuKey = "file" | "view" | "terminal";
+type MenuKey = "file" | "view" | "terminal" | "crew";
+type Direction = "left" | "right" | "up" | "down";
 
 type Props = {
+  localProject?: boolean;
   onNew: () => void;
+  onCommandPalette: () => void;
+  onSplit: (direction: "right" | "down") => void;
+  onFocus: (direction: Direction) => void;
+  onNewTerminalTab: () => void;
   onNewSession?: () => void;
   onNewTerminal?: () => void;
   onToggleTerminal?: () => void;
@@ -42,7 +48,12 @@ type Props = {
 };
 
 export function MenuBar({
+  localProject = true,
   onNew,
+  onCommandPalette,
+  onSplit,
+  onFocus,
+  onNewTerminalTab,
   onNewSession,
   onNewTerminal,
   onToggleTerminal,
@@ -71,6 +82,7 @@ export function MenuBar({
   );
   const [, refreshShortcuts] = useState(loadKeybindingOverrides);
   const [autosave, setAutosave] = useState(loadAutosave);
+  const previousFocus = useRef<HTMLElement | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
 
   useEffect(
@@ -79,10 +91,7 @@ export function MenuBar({
     [],
   );
 
-  useEffect(
-    () => subscribeAutosave(() => setAutosave(loadAutosave())),
-    [],
-  );
+  useEffect(() => subscribeAutosave(() => setAutosave(loadAutosave())), []);
 
   const shortcut = (command: string, keys: string) =>
     keybindingShortcutLabel(command, keys) ?? undefined;
@@ -100,6 +109,12 @@ export function MenuBar({
 
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === "Alt" && altPressedAlone) {
+        if (
+          document.activeElement instanceof HTMLElement &&
+          !barRef.current?.contains(document.activeElement)
+        ) {
+          previousFocus.current = document.activeElement;
+        }
         setOpen((prev) => {
           if (prev) {
             setActiveMenu(null);
@@ -142,7 +157,30 @@ export function MenuBar({
       closeMenu();
       setOpen(false);
 
+      if (previousFocus.current?.isConnected)
+        previousFocus.current.focus({ preventScroll: true });
       switch (id) {
+        case "command_palette":
+          onCommandPalette();
+          break;
+        case "split_right":
+        case "split_down":
+          onSplit(id === "split_right" ? "right" : "down");
+          break;
+        case "focus_left":
+        case "focus_right":
+        case "focus_up":
+        case "focus_down":
+          onFocus(id.slice(6) as Direction);
+          break;
+        case "new_terminal_tab":
+          onNewTerminalTab();
+          break;
+        case "crew_open":
+        case "crew_new":
+        case "crew_stop_all":
+          window.dispatchEvent(new Event(id));
+          break;
         case "new_session":
           (onNewSession ?? onNew)();
           break;
@@ -231,6 +269,10 @@ export function MenuBar({
       onFindInProject,
       onGoToFile,
       onNew,
+      onCommandPalette,
+      onSplit,
+      onFocus,
+      onNewTerminalTab,
       onNewSession,
       onNewTerminal,
       onToggleTerminal,
@@ -268,6 +310,7 @@ export function MenuBar({
           {
             kind: "item",
             id: "new_terminal",
+            disabled: !localProject,
             label: "New Terminal",
             shortcut: shortcut("Terminal: New", `${MOD}\``),
           },
@@ -307,6 +350,12 @@ export function MenuBar({
             id: "go_to_file",
             label: "Go to File…",
             shortcut: shortcut("App: Go to File", `${MOD}P`),
+          },
+          {
+            kind: "item",
+            id: "command_palette",
+            label: "Command Palette…",
+            shortcut: shortcut("App: Command Palette", `${MOD}${SHIFT}P`),
           },
           {
             kind: "item",
@@ -379,6 +428,7 @@ export function MenuBar({
           {
             kind: "item",
             id: "toggle_terminal",
+            disabled: !localProject,
             label: "Toggle Terminal",
             shortcut: shortcut("Terminal: Toggle Dock", `${MOD}J`),
           },
@@ -389,6 +439,30 @@ export function MenuBar({
             shortcut: shortcut("App: Switch Model", `${MOD}.`),
           },
           { kind: "item", id: "toggle_diff", label: "Toggle Changes" },
+          { kind: "sep" },
+          {
+            kind: "item",
+            id: "split_right",
+            label: "Split Pane Right",
+            shortcut: shortcut("Pane: Split Right", `${MOD}D`),
+          },
+          {
+            kind: "item",
+            id: "split_down",
+            label: "Split Pane Down",
+            shortcut: shortcut("Pane: Split Down", `${MOD}${SHIFT}D`),
+          },
+          ...(["Left", "Right", "Up", "Down"] as const).map(
+            (direction, index) => ({
+              kind: "item" as const,
+              id: "focus_" + direction.toLowerCase(),
+              label: "Focus Pane " + direction,
+              shortcut: shortcut(
+                "Pane: Focus " + direction,
+                MOD + ALT + "←→↑↓"[index],
+              ),
+            }),
+          ),
           { kind: "sep" },
           {
             kind: "item",
@@ -409,17 +483,38 @@ export function MenuBar({
             shortcut: shortcut("View: Reset Zoom", `${MOD}0`),
           },
         ];
+      case "crew":
+        return [
+          {
+            kind: "item",
+            id: "crew_open",
+            label: "Open Crew",
+            shortcut: shortcut("Crew: Open", ALT + MOD + "B"),
+          },
+          { kind: "item", id: "crew_new", label: "New Teammate…" },
+          { kind: "sep" },
+          { kind: "item", id: "crew_stop_all", label: "Stop All…" },
+        ];
       case "terminal":
         return [
           {
             kind: "item",
+            id: "new_terminal_tab",
+            disabled: !localProject,
+            label: "New Terminal Tab",
+            shortcut: shortcut("Terminal: New Tab", MOD + SHIFT + "`"),
+          },
+          {
+            kind: "item",
             id: "new_terminal",
+            disabled: !localProject,
             label: "New Terminal",
             shortcut: shortcut("Terminal: New", `${MOD}\``),
           },
           {
             kind: "item",
             id: "toggle_terminal",
+            disabled: !localProject,
             label: "Toggle Terminal",
             shortcut: shortcut("Terminal: Toggle Dock", `${MOD}J`),
           },
@@ -435,6 +530,7 @@ export function MenuBar({
     { key: "file", label: "File" },
     { key: "view", label: "View" },
     { key: "terminal", label: "Terminal" },
+    { key: "crew", label: "Crew" },
   ];
 
   return (

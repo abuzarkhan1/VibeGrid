@@ -76,6 +76,7 @@ import { HarnessIcon } from "./HarnessIcon";
 import { CompactPopover } from "../../../shared/ui/CompactPopover";
 import { Popover, type PopoverDismissReason } from "../../../shared/ui/Popover";
 import { MOD } from "../../../platform/tauri/platform";
+import { useShortcutLabel } from "../../settings/model/useShortcutLabel";
 import { keybindingPressed } from "../../settings/model/settings";
 import { COMPOSER_MODES, type ComposerMode } from "./modeCommands";
 import "./ModelPicker.css";
@@ -1002,6 +1003,7 @@ export function ModelPicker({
     setSetting(entry.setting, value === "true" ? "false" : "true");
   };
 
+  const modelShortcut = useShortcutLabel("App: Switch Model", `${MOD}.`);
   const showSubmenu =
     open &&
     submenu != null &&
@@ -1026,7 +1028,7 @@ export function ModelPicker({
         title={
           triggerLabel
             ? `${triggerLabel} · ${triggerTitle}`
-            : `${triggerTitle} · Recent models: right-click or ${MOD}.`
+            : `${triggerTitle} · Recent models: right-click${hotkeys && modelShortcut ? " or " + modelShortcut : ""}`
         }
         aria-label={
           triggerLabel ??
@@ -1036,7 +1038,7 @@ export function ModelPicker({
             triggerEffortLabel ? `, effort ${triggerEffortLabel}` : ""
           }${triggerUltrafast ? ", Ultrafast" : ""}${modeLabel ? `, Mode: ${modeLabel}` : ""}`
         }
-        aria-keyshortcuts={`${MOD}.`}
+        aria-keyshortcuts={hotkeys ? modelShortcut : undefined}
         aria-expanded={open || recentMenu != null}
         aria-haspopup={showModelDirectly ? "dialog" : "menu"}
         onMouseDown={(event) => event.preventDefault()}

@@ -26,6 +26,7 @@ import {
   loadNotesEnabled,
   loadSettingsSection,
   keybindingPressed,
+  keybindingShortcutLabel,
   matchCustomKeybinding,
   loadQuickComposerShortcut,
   loadScreenAskEnabled,
@@ -241,6 +242,29 @@ describe("keybinding overrides", () => {
     expect(
       keybindingPressed("App: Search", key("KeyK", { metaKey: true }), true),
     ).toBe(false);
+  });
+
+  it("releases old defaults and prevents conflicting resets", () => {
+    const mod = IS_MAC ? "Command" : "Control";
+    saveKeybindingOverride("App: Search", { disabled: true });
+    saveKeybindingOverride("App: Go to File", { shortcut: mod + "+KeyK" });
+    expect(() => saveKeybindingOverride("App: Search", {})).toThrow("App: Go to File");
+    saveKeybindingOverride("App: Search", { shortcut: mod + "+KeyP" });
+  });
+
+  it("expands the whole activation range and checks every digit for conflicts", () => {
+    const command = "Tab: Activate 1–8";
+    saveKeybindingOverride(command, { shortcut: "Control+Shift+Digit3" });
+    expect(keybindingShortcutLabel(command, "")).toMatch(/1 … .*8/);
+    for (let n = 1; n <= 8; n++) {
+      const event = key("Digit" + n, { ctrlKey: true, shiftKey: true });
+      expect(matchCustomKeybinding(event)).toBe(command);
+      expect(keybindingPressed(command, event, false)).toBe(true);
+    }
+    expect(() => saveKeybindingOverride("App: Search", { shortcut: "Control+Shift+Digit7" })).toThrow(command);
+    saveKeybindingOverride(command, { disabled: true });
+    saveKeybindingOverride("App: Search", { shortcut: "Control+Shift+Digit7" });
+    expect(() => saveKeybindingOverride(command, { shortcut: "Control+Shift+Digit3" })).toThrow("App: Search");
   });
 
   it("rejects a shortcut already used by another command", () => {

@@ -123,10 +123,10 @@ test("reopens a persisted general chat from recent chats", async ({ page }) => {
     }}));
   }, general);
   await boot(page);
-  await rail(page).getByRole("button", { name: "General research", exact: true }).click();
+  await rail(page).getByRole("button", { name: /^General research/ }).click();
   await expect(page.getByText("Research a topic", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(rail(page).getByRole("button", { name: "General research", exact: true })).toBeVisible();
+  await expect(rail(page).getByRole("button", { name: /^General research/ })).toBeVisible();
 });
 
 test("a new general chat does not become a project", async ({ page }) => {
@@ -234,7 +234,7 @@ test("search opens a conversation from a project the rail has not loaded", async
   await boot(page);
   await expect(chats(page, ALPHA)).toHaveCount(0);
 
-  const trigger = rail(page).getByRole("button", { name: "Search sessions" });
+  const trigger = rail(page).getByRole("button", { name: /^Search/ });
   await trigger.click();
   const search = page.locator("[data-app-search]");
   await expect(search).toBeVisible();
@@ -377,13 +377,16 @@ test("ships the Classic layout alone: no inset root and no layout picker", async
 
 test("browses recent sessions across projects without duplicate rows", async ({ page }) => {
   await boot(page);
-  const browse = rail(page).getByRole("group", { name: "Browse sessions" });
-  await browse.getByText("Recent", { exact: true }).click();
+  const browse = async (view: string) => {
+    await rail(page).getByRole("button", { name: /^Browse sessions/ }).click();
+    await page.getByRole("menuitemcheckbox", { name: view, exact: true }).click();
+  };
+  await browse("Recent");
   const recent = rail(page).getByRole("region", { name: "Recent sessions" });
   await expect(recent.getByText("Session 1", { exact: true })).toHaveCount(1);
   await recent.getByText("Alpha planning", { exact: true }).click();
   await expect(page.locator('[data-title-tab-active="true"]')).toContainText("Alpha planning");
-  await browse.getByText("By project").click();
+  await browse("By project");
   await expect(chats(page, ALPHA)).toContainText("Alpha planning");
 });
 

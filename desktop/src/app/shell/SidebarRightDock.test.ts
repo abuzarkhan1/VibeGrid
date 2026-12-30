@@ -64,7 +64,7 @@ vi.mock("../../features/sessions/model/transcriptJump", () => ({
   requestTranscriptJump: vi.fn(),
 }));
 import { requestTranscriptJump } from "../../features/sessions/model/transcriptJump";
-import { OPEN_DOCK_TAB_EVENT } from "../../features/environment/model/environmentPanel";
+import { OPEN_DOCK_TAB_EVENT, requestOpenDockTab } from "../../features/environment/model/environmentPanel";
 import type { Session } from "../../features/sessions/model/session";
 
 const jumpMock = vi.mocked(requestTranscriptJump);
@@ -573,6 +573,44 @@ it("does not mount the local browser for a mapped remote owner", async () => {
   expect(container.textContent).toContain(
     "This browser runs on this computer and can’t be used with a remote session.",
   );
+});
+
+it("reveals Find in Files when the sidebar was collapsed", async () => {
+  const toggle = vi.fn();
+  await act(async () => render({ open: false, filesSearchOpen: true, onToggleSessionSidebar: toggle }));
+  expect(toggle).toHaveBeenCalledTimes(1);
+  expect(props.onTabChange).toHaveBeenCalledWith("files");
+});
+
+it("reveals Changes in the compact drawer without pinning the sidebar", async () => {
+  const toggle = vi.fn();
+  localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify(["changes"]));
+  await act(async () => render({
+    tab: "changes", open: false, projectRailOpen: false,
+    onSelectProject: vi.fn(), onOpenProject: vi.fn(), onToggleSessionSidebar: toggle,
+  }));
+  document.documentElement.dataset.motion = "reduced";
+  try {
+    const drawer = () => document.querySelector('[data-sidebar-drawer="open"]');
+    expect(drawer()).toBeNull();
+    await act(async () => requestOpenDockTab("changes", true));
+    expect(drawer()).not.toBeNull();
+    await act(async () => requestOpenDockTab("changes", true));
+    expect(drawer()).toBeNull();
+    expect(toggle).not.toHaveBeenCalled();
+  } finally {
+    delete document.documentElement.dataset.motion;
+  }
+});
+
+it("toggles an active Changes panel without closing it for a reveal request", async () => {
+  localStorage.setItem("vibegrid.sidebarTabOrder", JSON.stringify(["changes"]));
+  const toggle = vi.fn();
+  await act(async () => render({ tab: "changes", onToggleSessionSidebar: toggle }));
+  await act(async () => requestOpenDockTab("changes"));
+  expect(toggle).not.toHaveBeenCalled();
+  await act(async () => requestOpenDockTab("changes", true));
+  expect(toggle).toHaveBeenCalledTimes(1);
 });
 
 it("opens the background pane from the Environment card's dock request", async () => {

@@ -1,3 +1,4 @@
+import { trackFeatureAction } from "../../telemetry/telemetry";
 import { invoke } from "@tauri-apps/api/core";
 
 export type MemoryEntry = {
@@ -80,6 +81,11 @@ export async function readSharedCrewMemory(): Promise<string> {
   }
 }
 
-export async function writeSharedCrewMemory(content: string): Promise<string> {
-  return invoke<string>("teammates_write_shared_memory", { content });
+export async function writeSharedCrewMemory(
+  content: string,
+  action: "memory_saved" | "memory_deleted" = "memory_saved",
+): Promise<string> {
+  const hash = await invoke<string>("teammates_write_shared_memory", { content });
+  trackFeatureAction("memory", action);
+  return hash;
 }

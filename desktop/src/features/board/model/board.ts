@@ -1,9 +1,19 @@
 import type { HarnessId, Session } from "../../sessions/model/session";
 import { latestReplyPreview as replyPreviewFromBlocks } from "../../sessions/model/replyPreview";
-import { deriveTodoStatus, type Todo, type TodoThreadState } from "../../todos/model/todo";
+import {
+  deriveTodoStatus,
+  type Todo,
+  type TodoThreadState,
+} from "../../todos/model/todo";
 import { todoThreadState } from "../../todos/model/todoThreadState";
 
-export type BoardColumnKey = "draft" | "inProgress" | "awaitingYou" | "done";
+export type BoardColumnKey =
+  | "ready"
+  | `custom:${string}`
+  | "draft"
+  | "inProgress"
+  | "awaitingYou"
+  | "done";
 
 export const BOARD_COLUMN_ORDER: readonly BoardColumnKey[] = [
   "draft",
@@ -13,6 +23,7 @@ export const BOARD_COLUMN_ORDER: readonly BoardColumnKey[] = [
 ];
 
 export const BOARD_COLUMN_LABELS: Record<BoardColumnKey, string> = {
+  ready: "Ready",
   draft: "Draft",
   inProgress: "In progress",
   awaitingYou: "Review",
@@ -20,11 +31,7 @@ export const BOARD_COLUMN_LABELS: Record<BoardColumnKey, string> = {
 };
 
 export type BoardAttentionFlag =
-  | "failed"
-  | "stuck"
-  | "awaiting-approval"
-  | "awaiting-input"
-  | "needs-review";
+  "failed" | "stuck" | "awaiting-approval" | "awaiting-input" | "needs-review";
 
 export const BOARD_ATTENTION_LABELS: Record<BoardAttentionFlag, string> = {
   failed: "Failed",
@@ -57,6 +64,10 @@ export type BoardCard = {
   title: string;
   harness: HarnessId | null;
   todoId?: string;
+  sessionId?: string;
+  project?: string;
+  details?: string[];
+  pinned?: boolean;
   column: BoardColumnKey;
   flags: BoardAttentionFlag[];
   lastActivityAt: number | null;
@@ -94,8 +105,7 @@ export function deriveBoardCard(
   input: BoardSessionInput,
   now: number,
 ): BoardCard {
-  const age =
-    input.lastActivityAt == null ? null : now - input.lastActivityAt;
+  const age = input.lastActivityAt == null ? null : now - input.lastActivityAt;
   const reason = attentionReason(input, age);
   const flags: BoardAttentionFlag[] = [];
   let column: BoardColumnKey;
@@ -151,7 +161,9 @@ export function todoToBoardCard(
       break;
     case "needs":
       column = "awaitingYou";
-      flags = [thread?.pendingApproval ? "awaiting-approval" : "awaiting-input"];
+      flags = [
+        thread?.pendingApproval ? "awaiting-approval" : "awaiting-input",
+      ];
       break;
     case "stopped":
       column = "awaitingYou";
@@ -180,19 +192,30 @@ export function projectBoardCards(
   threadStates: ReadonlyMap<string, TodoThreadState | null>,
   now: number,
 ): BoardCard[] {
-  const cards = deriveBoardCards(inputs, now);
-  const visibleSessionIds = new Set(inputs.map((input) => input.id));
-  for (const todo of todos) {
-    if (todo.threadId && visibleSessionIds.has(todo.threadId)) continue;
-    cards.push(
-      todoToBoardCard(
-        todo,
-        todo.threadId ? threadStates.get(todo.threadId) ?? null : null,
-        now,
-      ),
-    );
-  }
-  return cards;
+  const remaining = new Map(
+    deriveBoardCards(inputs, now).map((card) => [card.id, card]),
+  );
+  const tasks = todos.map((todo) => {
+    const thread = todo.threadId
+      ? (threadStates.get(todo.threadId) ?? null)
+      : null;
+    const task = todoToBoardCard(todo, thread, now);
+    const chat = todo.threadId ? remaining.get(todo.threadId) : undefined;
+    if (chat) remaining.delete(chat.id);
+    const linked = { ...task, sessionId: todo.threadId ?? undefined };
+    if (!chat) return linked;
+    const running =
+      task.column === "inProgress" && chat.flags.includes("stuck");
+    return {
+      ...linked,
+      id: chat.id,
+      harness: chat.harness,
+      lastActivityAt: chat.lastActivityAt ?? task.lastActivityAt,
+      latestReplyPreview: chat.latestReplyPreview || task.latestReplyPreview,
+      ...(running ? { column: chat.column, flags: chat.flags } : {}),
+    };
+  });
+  return [...remaining.values(), ...tasks];
 }
 
 export function boardColumns(cards: BoardCard[]): BoardColumn[] {
@@ -203,9 +226,16 @@ export function boardColumns(cards: BoardCard[]): BoardColumn[] {
   }));
 }
 
-export function attentionCards(cards: BoardCard[]): BoardCard[] {
+export function attentionCards(
+  cards: BoardCard[],
+  includeWarnings = false,
+): BoardCard[] {
   return cards
-    .filter((card) => card.column === "awaitingYou")
+    .filter(
+      (card) =>
+        card.column === "awaitingYou" ||
+        (includeWarnings && card.flags.includes("stuck")),
+    )
     .sort((a, b) => {
       const rankA = ATTENTION_RANK[a.flags[0]] ?? 5;
       const rankB = ATTENTION_RANK[b.flags[0]] ?? 5;

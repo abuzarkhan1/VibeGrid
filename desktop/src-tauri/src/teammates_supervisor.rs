@@ -1071,6 +1071,94 @@ fn update_task_progress_value(
     Some(saved)
 }
 
+const SHIP_CHECKS_PER_SWEEP: usize = 16;
+const PR_FETCHES_PER_SWEEP: usize = 12;
+const PR_REFETCH_MS: i64 = 60_000;
+
+type SweepTask = vibegrid_app::teammates::TeammateTask;
+
+fn task_completed_at(task: &SweepTask) -> i64 {
+    task.progress
+        .as_ref()
+        .and_then(|p| {
+            p.get("endedAt")
+                .or_else(|| p.get("completedAt"))
+                .and_then(Value::as_i64)
+        })
+        .unwrap_or(task.updated_at)
+}
+
+fn select_ship_candidates(
+    tasks: &[SweepTask],
+    cards: &[vibegrid_app::teammates::TeammateCard],
+    now: i64,
+) -> Vec<(SweepTask, PathBuf, i64)> {
+    let mut picked: Vec<(&SweepTask, i64)> = tasks
+        .iter()
+        .filter(|t| t.state == "completed" && !t.stopped_by_user)
+        .map(|t| (t, task_completed_at(t)))
+        .filter(|(_, completed_at)| (0..=SHIP_WINDOW_MS).contains(&(now - completed_at)))
+        .filter(|(t, _)| {
+            t.progress
+                .as_ref()
+                .and_then(|p| p.get("pr"))
+                .and_then(|pr| pr.get("number"))
+                .and_then(Value::as_i64)
+                .is_none()
+        })
+        .filter(|(t, _)| {
+            !cards.iter().any(|c| {
+                c.kind == "ship-pr"
+                    && c.payload.get("taskId").and_then(Value::as_str) == Some(t.task_id.as_str())
+            })
+        })
+        .collect();
+    picked.sort_by_key(|(_, completed_at)| std::cmp::Reverse(*completed_at));
+    picked
+        .into_iter()
+        .take(SHIP_CHECKS_PER_SWEEP)
+        .map(|(t, completed_at)| (t.clone(), task_cwd(t), completed_at))
+        .collect()
+}
+
+fn pr_fetch_key(number: i64, cwd: &Path) -> String {
+    format!("{number}:{}", cwd.to_string_lossy())
+}
+
+fn task_pr_settled(task: &SweepTask) -> bool {
+    task.progress
+        .as_ref()
+        .and_then(|p| p.get("pr"))
+        .and_then(|pr| pr.get("state"))
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.eq_ignore_ascii_case("merged") || s.eq_ignore_ascii_case("closed"))
+}
+
+fn select_pr_watch_targets(
+    tasks: &[SweepTask],
+    fetched: &HashMap<String, i64>,
+    now: i64,
+) -> Vec<(SweepTask, PathBuf, i64)> {
+    let mut due: Vec<(&SweepTask, PathBuf, i64, i64)> = tasks
+        .iter()
+        .filter(|t| !t.stopped_by_user && t.state != "cancelled" && !task_pr_settled(t))
+        .filter_map(|t| {
+            let number = task_pr_number(t)?;
+            let cwd = task_cwd(t);
+            let last = fetched
+                .get(&pr_fetch_key(number, &cwd))
+                .copied()
+                .unwrap_or(0);
+            (now - last >= PR_REFETCH_MS).then_some((t, cwd, number, last))
+        })
+        .collect();
+    due.sort_by_key(|(t, _, _, last)| (*last, std::cmp::Reverse(t.updated_at)));
+    due.into_iter()
+        .take(PR_FETCHES_PER_SWEEP)
+        .map(|(t, cwd, number, _)| (t.clone(), cwd, number))
+        .collect()
+}
+
 fn run_ship_and_merge_sweep(app: &AppHandle, state: &mut SupervisorState) {
     let now = now_ms();
     let (tasks, profiles, cards) = {
@@ -1097,43 +1185,7 @@ fn run_ship_and_merge_sweep(app: &AppHandle, state: &mut SupervisorState) {
     let profile_map: HashMap<&str, &TeammateProfile> =
         profiles.iter().map(|p| (p.id.as_str(), p)).collect();
 
-    let ship_candidates: Vec<vibegrid_app::teammates::TeammateTask> = tasks
-        .iter()
-        .filter(|t| {
-            t.state == "completed"
-                && !t.stopped_by_user
-                && t.progress
-                    .as_ref()
-                    .and_then(|p| p.get("pr"))
-                    .and_then(|pr| pr.get("number"))
-                    .and_then(Value::as_i64)
-                    .is_none()
-        })
-        .filter(|t| {
-            !cards.iter().any(|c| {
-                c.kind == "ship-pr"
-                    && c.payload.get("taskId").and_then(Value::as_str) == Some(t.task_id.as_str())
-            })
-        })
-        .cloned()
-        .collect();
-
-    let mut ship_checks: Vec<(vibegrid_app::teammates::TeammateTask, PathBuf, i64)> = Vec::new();
-    for task in ship_candidates.into_iter().take(16) {
-        let completed_at = task
-            .progress
-            .as_ref()
-            .and_then(|p| {
-                p.get("endedAt")
-                    .or_else(|| p.get("completedAt"))
-                    .and_then(Value::as_i64)
-            })
-            .unwrap_or(task.updated_at);
-        if now - completed_at < 0 || now - completed_at > SHIP_WINDOW_MS {
-            continue;
-        }
-        ship_checks.push((task.clone(), task_cwd(&task), completed_at));
-    }
+    let ship_checks = select_ship_candidates(&tasks, &cards, now);
 
     for (task, cwd, completed_at) in ship_checks {
         if cwd.as_os_str().is_empty() || !cwd.is_dir() {
@@ -1189,23 +1241,10 @@ fn run_ship_and_merge_sweep(app: &AppHandle, state: &mut SupervisorState) {
         }
     }
 
-    let pr_watch_targets: Vec<(vibegrid_app::teammates::TeammateTask, PathBuf, i64)> = tasks
-        .iter()
-        .filter(|t| !t.stopped_by_user && t.state != "cancelled")
-        .filter_map(|t| {
-            let num = task_pr_number(t)?;
-            Some((t.clone(), task_cwd(t), num))
-        })
-        .collect();
+    let pr_watch_targets = select_pr_watch_targets(&tasks, &state.pr_fetched, now);
 
-    for (task, cwd, number) in pr_watch_targets.into_iter().take(12) {
-        let pr_key = format!("{number}:{}", cwd.to_string_lossy());
-        if let Some(last) = state.pr_fetched.get(&pr_key) {
-            if now - *last < 60_000 {
-                continue;
-            }
-        }
-        state.pr_fetched.insert(pr_key, now);
+    for (task, cwd, number) in pr_watch_targets {
+        state.pr_fetched.insert(pr_fetch_key(number, &cwd), now);
         let Ok(detail) = fetch_pr_detail(&cwd, number) else {
             continue;
         };
@@ -1820,6 +1859,97 @@ pub(crate) fn init(app: &AppHandle) {
 mod tests {
     use super::*;
     use vibegrid_app::teammates::merge_proof::PrCheckItem;
+
+    fn sweep_task(id: &str, state: &str, updated_at: i64, progress: Value) -> SweepTask {
+        serde_json::from_value(json!({
+            "taskId": id,
+            "teammateId": "tm-1",
+            "targetProjectCwd": format!("/repo/{id}"),
+            "title": id,
+            "state": state,
+            "stoppedByUser": false,
+            "revision": 0,
+            "progress": progress,
+            "createdAt": updated_at,
+            "updatedAt": updated_at,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn ship_candidates_reach_fresh_work_behind_a_long_history() {
+        let now = 1_766_000_000_000i64;
+        let mut tasks: Vec<SweepTask> = (0..40)
+            .map(|i| {
+                sweep_task(
+                    &format!("old-{i}"),
+                    "completed",
+                    now - SHIP_WINDOW_MS - 1_000 - i,
+                    json!({}),
+                )
+            })
+            .collect();
+        tasks.push(sweep_task("fresh-a", "completed", now - 5_000, json!({})));
+        tasks.push(sweep_task(
+            "fresh-b",
+            "completed",
+            now,
+            json!({ "endedAt": now - 1_000 }),
+        ));
+        tasks.push(sweep_task(
+            "has-pr",
+            "completed",
+            now,
+            json!({ "pr": { "number": 4 } }),
+        ));
+        tasks.push(sweep_task("running", "working", now, json!({})));
+        let ids: Vec<String> = select_ship_candidates(&tasks, &[], now)
+            .into_iter()
+            .map(|(t, _, _)| t.task_id)
+            .collect();
+        assert_eq!(ids, ["fresh-b", "fresh-a"]);
+    }
+
+    #[test]
+    fn pr_polling_skips_settled_prs_and_rotates_through_every_open_one() {
+        let now = 1_766_000_000_000i64;
+        let mut tasks: Vec<SweepTask> = (0..20)
+            .map(|i| {
+                let state = if i % 2 == 0 { "MERGED" } else { "closed" };
+                sweep_task(
+                    &format!("done-{i}"),
+                    "completed",
+                    now - 10_000,
+                    json!({ "pr": { "number": i + 1, "state": state } }),
+                )
+            })
+            .collect();
+        for i in 0..20 {
+            tasks.push(sweep_task(
+                &format!("open-{i}"),
+                "completed",
+                now - i,
+                json!({ "pr": { "number": 100 + i, "state": "OPEN" } }),
+            ));
+        }
+        let mut fetched = HashMap::new();
+        let first = select_pr_watch_targets(&tasks, &fetched, now);
+        assert_eq!(first.len(), PR_FETCHES_PER_SWEEP);
+        assert_eq!(first[0].2, 100);
+        let mut seen: std::collections::BTreeSet<i64> = first.iter().map(|t| t.2).collect();
+        for (_, cwd, number) in &first {
+            fetched.insert(pr_fetch_key(*number, cwd), now);
+        }
+        let second = select_pr_watch_targets(&tasks, &fetched, now + 5_000);
+        assert_eq!(second.len(), 8, "recently fetched PRs stay throttled");
+        seen.extend(second.iter().map(|t| t.2));
+        assert_eq!(seen, (100..120).collect());
+        for (_, cwd, number) in &second {
+            fetched.insert(pr_fetch_key(*number, cwd), now + 5_000);
+        }
+        let third = select_pr_watch_targets(&tasks, &fetched, now + PR_REFETCH_MS + 5_000);
+        assert!(second.iter().all(|t| !third.iter().any(|n| n.2 == t.2)));
+    }
 
     #[test]
     fn branch_head_actual_probe_baseline_single_wake_and_silent_errors() {

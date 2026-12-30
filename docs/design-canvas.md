@@ -50,7 +50,7 @@ on the right. You can:
 
 - **Canvas**: an infinite canvas of frames. Pan with space-drag or the middle
   button, zoom with the zoom field or shortcuts, fit frames to the viewport.
-- **Tools**: select, frame, rectangle/ellipse, text, comment, hand. Shortcuts
+- **Tools**: select, frame, rectangle, text, comment, hand. Shortcuts
   are listed in **Settings → Keybindings → Design Canvas**.
 - **Frames and layers**: drag frames by their margin, resize from handles,
   nudge with arrow keys (Shift for larger steps), and edit layer geometry in
@@ -107,8 +107,9 @@ on the right. You can:
   pins.
 - **Toolbar**: the zoom options menu offers Zoom in, Zoom out, Zoom to 100%,
   Zoom to fit, Zoom to selection and Show comments.
-- **Undo/redo**: every editor mutation is undoable, including style edits,
-  text edits, layout changes and layer operations.
+- **Undo/redo**: style edits, text edits, layout changes, layer operations, page
+  changes (including deleting a page) and prototype or component link changes
+  are undoable. Page changes can be undone until the canvas is closed.
 
 ### Redesign a page from the composer
 

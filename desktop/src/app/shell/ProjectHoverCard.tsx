@@ -7,9 +7,12 @@ import {
   type RefObject,
 } from "react";
 import { useProjectBranches } from "../../features/source-control/hooks/useProjectBranches";
+import { formatInteger } from "../../shared/lib/numbers";
 import { prettyCwd } from "../../shared/lib/paths";
 import { formatRelativeAgo } from "../../shared/lib/relativeTime";
 import { Popover } from "../../shared/ui/Popover";
+
+export type ProjectChangeStats = { additions: number; deletions: number };
 
 export type ProjectThreadStats = {
   count: number;
@@ -25,6 +28,7 @@ export function useProjectHoverCard(
   threads: ProjectThreadStats | undefined,
   now: number,
   enableBranch: boolean,
+  changes?: ProjectChangeStats,
 ) {
   const rowRef = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -108,6 +112,7 @@ export function useProjectHoverCard(
         threads={threads}
         now={now}
         enableBranch={enableBranch}
+        changes={changes}
       />
     </Popover>
   ) : null;
@@ -121,12 +126,14 @@ function ProjectHoverCard({
   threads,
   now,
   enableBranch,
+  changes,
 }: {
   path: string;
   name: string;
   threads: ProjectThreadStats | undefined;
   now: number;
   enableBranch: boolean;
+  changes?: ProjectChangeStats;
 }) {
   const branch = useProjectBranches(path, enableBranch)?.current ?? null;
   const count = threads?.count ?? 0;
@@ -147,6 +154,23 @@ function ProjectHoverCard({
             <dt className="text-[11px] leading-4 text-content-muted">Branch</dt>
             <dd className="min-w-0 text-[11px] leading-4 text-content/80 [overflow-wrap:anywhere]">
               {branch}
+            </dd>
+          </>
+        ) : null}
+        {changes && (changes.additions > 0 || changes.deletions > 0) ? (
+          <>
+            <dt className="text-[11px] leading-4 text-content-muted">Changes</dt>
+            <dd className="flex gap-1.5 text-[11px] font-medium leading-4 tabular-nums">
+              {changes.additions > 0 ? (
+                <span className="text-diff-add-fg">
+                  +{formatInteger(changes.additions)}
+                </span>
+              ) : null}
+              {changes.deletions > 0 ? (
+                <span className="text-diff-del-fg">
+                  -{formatInteger(changes.deletions)}
+                </span>
+              ) : null}
             </dd>
           </>
         ) : null}

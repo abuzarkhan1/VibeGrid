@@ -37,6 +37,168 @@ pub fn shortcut_for(
     }
 }
 
+impl BrowserCommand {
+    fn binding(self) -> &'static str {
+        match self {
+            Self::NewTab => "Tab: New",
+            Self::CloseTab => "Pane: Close",
+            Self::ActivateTab(_) => "Tab: Activate 1–8",
+            Self::ActivateLastTab => "Tab: Activate Last",
+        }
+    }
+}
+
+#[derive(Default)]
+struct Bindings {
+    replaced: Vec<&'static str>,
+    custom: std::collections::HashMap<String, BrowserCommand>,
+}
+
+impl Bindings {
+    fn replace(&mut self, action: BrowserCommand, shortcut: Option<&str>) {
+        self.replaced.push(action.binding());
+        let Some(shortcut) = shortcut else { return };
+        if let BrowserCommand::ActivateTab(_) = action {
+            if let Some((mods, _)) = shortcut.rsplit_once("+Digit") {
+                for index in 0..8 {
+                    self.custom.insert(
+                        format!("{mods}+Digit{}", index + 1),
+                        BrowserCommand::ActivateTab(index),
+                    );
+                }
+            }
+        } else {
+            self.custom.insert(shortcut.to_owned(), action);
+        }
+    }
+
+    fn resolve(&self, chord: &str, default: Option<BrowserCommand>) -> Option<BrowserCommand> {
+        self.custom
+            .get(chord)
+            .copied()
+            .or_else(|| default.filter(|action| !self.replaced.contains(&action.binding())))
+    }
+}
+
+#[cfg(target_os = "macos")]
+static BINDINGS: std::sync::LazyLock<std::sync::RwLock<Bindings>> =
+    std::sync::LazyLock::new(Default::default);
+
+#[cfg(target_os = "macos")]
+pub fn update_bindings(
+    overrides: &std::collections::HashMap<String, crate::menu::KeybindingOverride>,
+) {
+    let mut bindings = Bindings::default();
+    for action in [
+        BrowserCommand::NewTab,
+        BrowserCommand::CloseTab,
+        BrowserCommand::ActivateTab(0),
+        BrowserCommand::ActivateLastTab,
+    ] {
+        if let Some(value) = overrides.get(action.binding()) {
+            bindings.replace(
+                action,
+                if value.disabled == Some(true) {
+                    None
+                } else {
+                    value.shortcut.as_deref()
+                },
+            );
+        }
+    }
+    *BINDINGS.write().unwrap_or_else(|err| err.into_inner()) = bindings;
+}
+
+// EXTERNAL(AppKit): NSEvent.keyCode is a physical macOS virtual key. Match the recorder's
+// KeyboardEvent.code even for shifted punctuation and non-US layouts.
+#[cfg(target_os = "macos")]
+fn physical_code(key: u16) -> &'static str {
+    match key {
+        0 => "KeyA",
+        1 => "KeyS",
+        2 => "KeyD",
+        3 => "KeyF",
+        4 => "KeyH",
+        5 => "KeyG",
+        6 => "KeyZ",
+        7 => "KeyX",
+        8 => "KeyC",
+        9 => "KeyV",
+        11 => "KeyB",
+        12 => "KeyQ",
+        13 => "KeyW",
+        14 => "KeyE",
+        15 => "KeyR",
+        16 => "KeyY",
+        17 => "KeyT",
+        18 => "Digit1",
+        19 => "Digit2",
+        20 => "Digit3",
+        21 => "Digit4",
+        22 => "Digit6",
+        23 => "Digit5",
+        24 => "Equal",
+        25 => "Digit9",
+        26 => "Digit7",
+        27 => "Minus",
+        28 => "Digit8",
+        29 => "Digit0",
+        30 => "BracketRight",
+        31 => "KeyO",
+        32 => "KeyU",
+        33 => "BracketLeft",
+        34 => "KeyI",
+        35 => "KeyP",
+        36 => "Enter",
+        37 => "KeyL",
+        38 => "KeyJ",
+        39 => "Quote",
+        40 => "KeyK",
+        41 => "Semicolon",
+        42 => "Backslash",
+        43 => "Comma",
+        44 => "Slash",
+        45 => "KeyN",
+        46 => "KeyM",
+        47 => "Period",
+        48 => "Tab",
+        49 => "Space",
+        50 => "Backquote",
+        51 => "Backspace",
+        64 => "F17",
+        76 => "NumpadEnter",
+        79 => "F18",
+        80 => "F19",
+        90 => "F20",
+        96 => "F5",
+        97 => "F6",
+        98 => "F7",
+        99 => "F3",
+        100 => "F8",
+        101 => "F9",
+        103 => "F11",
+        105 => "F13",
+        106 => "F16",
+        107 => "F14",
+        109 => "F10",
+        111 => "F12",
+        113 => "F15",
+        115 => "Home",
+        116 => "PageUp",
+        117 => "Delete",
+        118 => "F4",
+        119 => "End",
+        120 => "F2",
+        121 => "PageDown",
+        122 => "F1",
+        123 => "ArrowLeft",
+        124 => "ArrowRight",
+        125 => "ArrowDown",
+        126 => "ArrowUp",
+        _ => "",
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortcutEvent {
@@ -118,15 +280,32 @@ pub fn install(app: &tauri::AppHandle) -> Result<(), String> {
             .charactersIgnoringModifiers()
             .map(|value| value.to_string())
             .unwrap_or_default();
-        let Some(command) = shortcut_for(
+        let default = shortcut_for(
             &key,
             flags.contains(NSEventModifierFlags::Command),
             flags.contains(NSEventModifierFlags::Control),
             flags.contains(NSEventModifierFlags::Option),
             flags.contains(NSEventModifierFlags::Shift),
-        ) else {
+        );
+        let bindings = BINDINGS.read().unwrap_or_else(|err| err.into_inner());
+        let mut chord = String::new();
+        if !bindings.custom.is_empty() {
+            for (flag, name) in [
+                (NSEventModifierFlags::Command, "Command+"),
+                (NSEventModifierFlags::Control, "Control+"),
+                (NSEventModifierFlags::Option, "Option+"),
+                (NSEventModifierFlags::Shift, "Shift+"),
+            ] {
+                if flags.contains(flag) {
+                    chord.push_str(name);
+                }
+            }
+            chord.push_str(physical_code(event_ref.keyCode()));
+        }
+        let Some(command) = bindings.resolve(&chord, default) else {
             return event.as_ptr();
         };
+        drop(bindings);
         let _ = handle.emit(SHORTCUT_EVENT, ShortcutEvent::for_pane(&pane, command));
         std::ptr::null_mut()
     });
@@ -165,6 +344,34 @@ mod tests {
         );
         assert_eq!(
             shortcut_for("9", true, false, false, false),
+            Some(BrowserCommand::ActivateLastTab)
+        );
+    }
+
+    #[test]
+    fn respects_disabled_reassigned_and_grouped_bindings() {
+        let mut bindings = super::Bindings::default();
+        bindings.replace(BrowserCommand::CloseTab, None);
+        bindings.replace(BrowserCommand::NewTab, Some("Command+KeyW"));
+        bindings.replace(BrowserCommand::ActivateTab(0), Some("Control+Digit4"));
+        assert_eq!(
+            bindings.resolve("Command+KeyT", Some(BrowserCommand::NewTab)),
+            None
+        );
+        assert_eq!(
+            bindings.resolve("Command+KeyW", Some(BrowserCommand::CloseTab)),
+            Some(BrowserCommand::NewTab)
+        );
+        assert_eq!(
+            bindings.resolve("Control+Digit8", None),
+            Some(BrowserCommand::ActivateTab(7))
+        );
+        assert_eq!(
+            bindings.resolve("Command+Digit2", Some(BrowserCommand::ActivateTab(1))),
+            None
+        );
+        assert_eq!(
+            bindings.resolve("Command+Digit9", Some(BrowserCommand::ActivateLastTab)),
             Some(BrowserCommand::ActivateLastTab)
         );
     }

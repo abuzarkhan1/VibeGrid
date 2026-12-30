@@ -453,7 +453,7 @@ impl DebugService {
             Err(_) => crate::observability::complete_action(
                 app,
                 "debugger",
-                "debug_session_failed",
+                "debug_start_failed",
                 "failed",
                 None,
                 None,
@@ -558,6 +558,17 @@ impl DebugService {
         self.ensure_sweep();
         spawn_stderr_relay(&session);
         spawn_exit_watcher(&session);
+        crate::observability::complete_action(
+            app,
+            "debugger",
+            "debug_adapter_started",
+            "",
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
         let configuration = match &program {
             Some(program) => json!({
                 "type": "pwa-node",

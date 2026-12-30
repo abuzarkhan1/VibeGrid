@@ -77,14 +77,6 @@ html.theme-glass:not([data-custom-theme]) {
     background-clip: padding-box;
   }
   & .project-rail-surface { border-radius: inherit; }
-  &[data-glass-tone="light"] .project-rail-body .project-card-stats {
-    --color-diff-add-fg: #17673b;
-    --color-diff-del-fg: #ac2536;
-  }
-  & .project-rail-body [data-project-card] > .project-reorder-item[data-selected] {
-    background: transparent;
-    font-weight: 600;
-  }
   & .project-rail-body .project-tool-rail { box-shadow: none; }
   & .project-rail-header [title="Development build"] {
     width: 6px; height: 6px; padding: 0; font-size: 0;

@@ -31,7 +31,7 @@ const desktopRoot = path.resolve(testDir, "..", "..", "..");
 const repoRoot = path.resolve(desktopRoot, "..");
 
 function readContract(dir: string): CanonicalContract {
-  return JSON.parse(fs.readFileSync(path.join(dir, "contracts/telemetry-contract.json"), "utf8")) as CanonicalContract;
+  return JSON.parse(fs.readFileSync(path.join(dir, "contracts/collector/enums.json"), "utf8")) as CanonicalContract;
 }
 
 function walkSources(dir: string): string[] {
@@ -68,7 +68,7 @@ describe("telemetry contract parity", () => {
   });
 
   it("matches the admin contract copy when present in the workspace", () => {
-    const adminContractPath = path.join(repoRoot, "admin", "contracts", "telemetry-contract.json");
+    const adminContractPath = path.join(repoRoot, "admin", "contracts", "collector", "enums.json");
     if (!fs.existsSync(adminContractPath)) return;
     expect(readContract(path.join(repoRoot, "admin"))).toEqual(canonical);
   });

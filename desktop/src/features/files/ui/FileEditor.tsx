@@ -1,3 +1,6 @@
+import { richKind } from "../model/richPreview";
+import { lazySurface } from "../../../shared/ui/lazySurface";
+import { SvgPreview } from "./SvgPreview";
 import { acceptCompletion, completionStatus } from "@codemirror/autocomplete";
 import { indentLess, indentMore } from "@codemirror/commands";
 import {
@@ -118,6 +121,8 @@ import { applyEditorEdits, registerEditorEdits } from "../model/editorEdits";
 import { focusActiveEditor, registerActiveEditor } from "../model/editorPalette";
 import { FilePreviewSearch } from "./FilePreviewSearch";
 
+const RichContent = lazySurface(() => import("./RichContent"));
+
 type EditorNavigationRequest = EditorNavigation & { token: number };
 
 export const FILE_EDITOR_AUTOSAVE_DELAY_MS = 1_000;
@@ -129,6 +134,7 @@ type Props = {
   path: string;
   cwd: string;
   active: boolean;
+  visible?: boolean;
   showDiff?: boolean;
   navigation?: EditorNavigationRequest | null;
   onDirtyChange: (path: string, dirty: boolean) => void;
@@ -150,6 +156,7 @@ export function FileEditor({
   path,
   cwd,
   active,
+  visible = true,
   showDiff = false,
   navigation,
   onDirtyChange,
@@ -169,21 +176,22 @@ export function FileEditor({
   } | null>(null);
   const markdown = isMarkdownPath(path);
   const svg = isSvgPath(path);
+  const rich = richKind(path);
   const [mode, setMode] = useMarkdownMode(
     showDiff ? `review:${path}` : path,
-    showDiff ? "source" : loadFileViewMode(),
+    showDiff || rich ? "source" : loadFileViewMode(),
   );
   const sourceNavigationToken = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (
       !navigation ||
-      (!markdown && !svg) ||
+      (!markdown && !svg && !rich) ||
       sourceNavigationToken.current === navigation.token
     )
       return;
     sourceNavigationToken.current = navigation.token;
     setMode("source");
-  }, [markdown, svg, navigation, setMode]);
+  }, [markdown, svg, rich, navigation, setMode]);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const saveGeneration = useRef(0);
   const loadGeneration = useRef(0);
@@ -574,12 +582,13 @@ export function FileEditor({
           changes. Line breaks are normalized in this view.
         </p>
       )}
-      {markdown || svg ? (
+      {markdown || svg || rich ? (
         <MarkdownViewShell
+          label={rich ? "File view" : undefined}
           mode={mode}
           onModeChange={(next) => {
             setMode(next);
-            if (!showDiff) saveFileViewMode(next);
+            if (!showDiff && !rich) saveFileViewMode(next);
           }}
           preview={
             markdown ? (
@@ -595,9 +604,13 @@ export function FileEditor({
                   documentPath={path}
                 />
               </FilePreviewSearch>
-            ) : (
+            ) : svg ? (
               <SvgPreview source={draft} />
-            )
+            ) : mode === "preview" && visible ? (
+              <div className="h-full pt-10">
+                <RichContent path={path} text={draft} />
+              </div>
+            ) : null
           }
           source={
             <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -1550,27 +1563,6 @@ function mergeLineRanges(ranges: LineRange[]): LineRange[] {
     }
   }
   return merged;
-}
-
-// EXTERNAL(WebView): Rendering SVG via an <img> element rather than inline prevents the webview
-// from executing scripts or fetching external references inside untrusted SVG files.
-function SvgPreview({ source }: { source: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    const next = URL.createObjectURL(
-      new Blob([source], { type: "image/svg+xml" }),
-    );
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [source]);
-
-  if (!url) return null;
-  return (
-    <div className="grid h-full place-items-center overflow-auto p-6">
-      <img src={url} alt="" className="max-h-full max-w-full object-contain" />
-    </div>
-  );
 }
 
 function isSvgPath(path: string): boolean {

@@ -118,7 +118,7 @@ it("renders assigned projects in persistent collapsible groups", async () => {
   )!;
   const groupRow = group.firstElementChild as HTMLElement;
   expect(groupRow.classList).toContain("project-reorder-item");
-  expect(groupRow.classList).toContain("h-8");
+  expect(groupRow.classList).toContain("rail-row");
   expect(groupRow.classList).toContain("px-2");
   expect(button("Client work group options").className).toBe(
     container.querySelector<HTMLButtonElement>(
@@ -130,11 +130,11 @@ it("renders assigned projects in persistent collapsible groups", async () => {
   expect(header.getAttribute("aria-expanded")).toBe("true");
   expect(group.classList).toContain("overflow-hidden");
   expect(group.classList).toContain("rounded-md");
-  expect(group.classList).toContain("bg-content/5");
+  expect(group.classList).not.toContain("bg-content/5");
   expect(group.getAttribute("style")).toBeNull();
   expect(
     group.querySelector("[data-project-group-items]")?.classList,
-  ).toContain("p-1");
+  ).toContain("rail-indent");
   expect(group.querySelector("[data-group-chevron]")).not.toBeNull();
   expect(group.querySelector("[data-group-dot]")).toBeNull();
 

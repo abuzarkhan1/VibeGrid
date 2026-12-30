@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_TEAMMATE_CAPABILITIES,
   evaluateTeammateCapability,
+  pathInTeammateScope,
   pathMatchesScopePatterns,
 } from "./capabilityGuard";
 
@@ -37,5 +38,19 @@ describe("capabilityGuard", () => {
         scopePaths: ["docs/**", "*.md"],
       }).allowed,
     ).toBe(true);
+  });
+
+  it("resolves absolute paths, parent segments and absolute patterns before matching", () => {
+    const roots = ["/trees/one", "/repo"];
+    const inScope = (path: string, patterns = ["docs/**", "*.md"]) =>
+      pathInTeammateScope(path, patterns, roots);
+    expect(inScope("/trees/one/docs/a.ts")).toBe(true);
+    expect(inScope("./docs/a.ts")).toBe(true);
+    expect(inScope("/trees/one/src/a.ts")).toBe(false);
+    expect(inScope("docs/../src/a.ts")).toBe(false);
+    expect(inScope("../elsewhere/README.md")).toBe(false);
+    expect(inScope("/etc/README.md")).toBe(false);
+    expect(inScope("/trees/one/docs/a.ts", ["/repo/docs"])).toBe(true);
+    expect(inScope("/shared/notes/a.txt", ["/shared/notes/**"])).toBe(true);
   });
 });

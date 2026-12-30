@@ -91,6 +91,9 @@ type Event = {
   signal?: string;
   arch?: Arch;
   osVersion?: string;
+  locale?: string;
+  activeTurns?: number;
+  queuedTurns?: number;
   fingerprint?: string;
   stack?: string[];
 };
@@ -109,6 +112,7 @@ type Store = {
   crashQueue: Event[];
   snapshots: Record<string, Snapshot>;
   since: number;
+  consentWording?: number;
   costSince?: number;
   costSnapshots?: Record<string, Snapshot>;
   costEpoch?: string;
@@ -127,10 +131,15 @@ type NativeActionPayload = {
   kindLabel?: unknown;
   provider?: unknown;
 };
+type NativeTelemetryStatus = {
+  enabled?: unknown;
+  cost?: unknown;
+  installationId?: unknown;
+};
 export type PendingCrashReport = {
   signal: string;
   arch: string;
-  osVersion: string;
+  osVersion?: string;
   fingerprint?: string;
   stack: string[];
 };
@@ -266,6 +275,13 @@ export function consentedAnalyticsIdentity(): { installationId: string; installa
   return data?.enabled ? { installationId: data.id, installationKey: data.key } : null;
 }
 
+export function storedAnalyticsIdentity(): { installationId: string; installationKey: string } | null {
+  const data = load();
+  return data && isUuid(data.id) && isKey(data.key)
+    ? { installationId: data.id, installationKey: data.key }
+    : null;
+}
+
 export function analyticsAvailable(): Promise<boolean> {
   return invoke("telemetry_available");
 }
@@ -317,12 +333,46 @@ export async function setAnalyticsEnabled(enabled: boolean): Promise<void> {
     crashQueue: previous?.crashQueue ?? [],
     snapshots: {},
     since: Date.now(),
+    consentWording: CONSENT_WORDING,
   };
   save(store);
   saveBackoff({ backoffMs: 0, nextRetryAt: 0 });
   await invoke("analytics_set_enabled", { enabled: true }).catch(() => undefined);
   window.dispatchEvent(new Event(CHANGE));
   await beginAnalytics();
+}
+
+const DEVICE_FACTS_WORDING = 2;
+const USAGE_HISTORY_WORDING = 3;
+const CONSENT_WORDING = USAGE_HISTORY_WORDING;
+const USAGE_HISTORY_DAYS = 28;
+
+async function deviceFactsIfAgreed(): Promise<Partial<Event>> {
+  if ((load()?.consentWording ?? 1) < DEVICE_FACTS_WORDING) return {};
+  const facts: Partial<Event> = {};
+  const locale = /^([a-z]{2,3})(?:-[A-Za-z]{4})?(?:-([A-Z]{2}))?$/.exec(navigator.language ?? "");
+  if (locale) facts.locale = locale[2] ? `${locale[1]}-${locale[2]}` : locale[1];
+  try {
+    const device = await invoke<{ arch?: unknown; osVersion?: unknown }>("telemetry_device");
+    if (["aarch64", "x86_64", "x86", "arm", "other"].includes(String(device?.arch)))
+      facts.arch = device.arch as Arch;
+    if (typeof device?.osVersion === "string" && /^[a-zA-Z0-9 ._()[\]-]{1,64}$/.test(device.osVersion))
+      facts.osVersion = device.osVersion;
+  } catch {}
+  if (!facts.osVersion && platform === "windows") {
+    // EXTERNAL(Windows): both Windows 10 and 11 report version 10.0; only the WebView2 client hint tells them apart.
+    try {
+      const hints = (navigator as { userAgentData?: { getHighEntropyValues(keys: string[]): Promise<{ platformVersion?: string }> } }).userAgentData;
+      const major = Number((await hints?.getHighEntropyValues(["platformVersion"]))?.platformVersion?.split(".")[0]);
+      if (major > 0) facts.osVersion = major >= 13 ? "11" : "10";
+    } catch {}
+  }
+  return facts;
+}
+
+let liveTurns = { active: 0, queued: 0 };
+export function setLiveTurns(active: number, queued: number) {
+  liveTurns = { active, queued };
 }
 
 function makeEvent(eventName: Event["eventName"], props: Partial<Event> = {}): Event {
@@ -410,11 +460,7 @@ export function costSharingEnabled(): boolean {
 function recordCostConsent(enabled: boolean) {
   const data = load();
   if (!data || !isUuid(data.id) || !isKey(data.key)) return;
-  void invoke("consent_record", {
-    installation: { installationId: data.id, installationKey: data.key },
-    kind: "cost",
-    granted: enabled,
-  }).catch(() => undefined);
+  void invoke("cost_consent_set_enabled", { enabled }).catch(() => undefined);
 }
 
 export function setCostSharingEnabled(enabled: boolean): void {
@@ -953,8 +999,9 @@ export async function syncUsage() {
     const initial = load();
     if (!initial?.enabled) return;
     const models = await usageQueryModels({ from: initial.since });
-    const lookbackDay = new Date(Date.now() - 28 * 86400_000).toISOString().slice(0, 10);
-    const earliest = Math.max(initial.since, Date.parse(`${lookbackDay}T00:00:00Z`));
+    const lookbackDay = new Date(Date.now() - (USAGE_HISTORY_DAYS - 1) * 86400_000).toISOString().slice(0, 10);
+    const lookback = Date.parse(`${lookbackDay}T00:00:00Z`);
+    const earliest = (initial.consentWording ?? 1) >= USAGE_HISTORY_WORDING ? lookback : Math.max(initial.since, lookback);
     let daily;
     try {
       daily = await usageQueryModelSeries({ from: earliest }, 0, "day");
@@ -1075,10 +1122,53 @@ export async function beginAnalytics() {
   } catch {
     version = "unknown";
   }
-  safeTrack("app_started");
+  safeTrack("app_started", await deviceFactsIfAgreed());
   await syncUsage();
   await syncCostUsage();
   scheduleFlush();
+}
+
+function applyNativeStatus(status: NativeTelemetryStatus, identity: { installationId: string; installationKey: string }): boolean {
+  if (!status || typeof status !== "object" || typeof status.enabled !== "boolean") return false;
+  const current = load() ?? {
+    enabled: false,
+    id: identity.installationId,
+    key: identity.installationKey,
+    queue: [],
+    crashQueue: [],
+    snapshots: {},
+    since: Date.now(),
+  };
+  if (current.id !== identity.installationId || current.key !== identity.installationKey) {
+    current.id = identity.installationId;
+    current.key = identity.installationKey;
+    current.queue = [];
+    current.crashQueue = [];
+    current.snapshots = {};
+    delete current.costSince;
+    delete current.costEpoch;
+    current.costSnapshots = {};
+  }
+  current.enabled = status.enabled;
+  if (!current.enabled) {
+    current.queue = [];
+    current.snapshots = {};
+    delete current.costSince;
+    delete current.costEpoch;
+    current.costSnapshots = {};
+  } else if (status.cost === true && typeof current.costSince !== "number") {
+    current.costSince = Date.now();
+    current.costEpoch = crypto.randomUUID();
+  } else if (status.cost !== true) {
+    delete current.costSince;
+    delete current.costEpoch;
+    current.costSnapshots = {};
+    current.queue = current.queue.filter((event) => event.eventName !== "cost_usage");
+  }
+  save(current);
+  saveBackoff({ backoffMs: 0, nextRetryAt: 0 });
+  window.dispatchEvent(new Event(CHANGE));
+  return true;
 }
 
 export function startAnalytics() {
@@ -1086,10 +1176,19 @@ export function startAnalytics() {
   started = true;
   const boot = load();
   void (async () => {
-    if (boot && isUuid(boot.id) && isKey(boot.key)) {
-      await syncIdentityWithNative({ installationId: boot.id, installationKey: boot.key });
+    const candidate = boot && isUuid(boot.id) && isKey(boot.key)
+      ? { installationId: boot.id, installationKey: boot.key }
+      : freshIdentity();
+    const identity = await syncIdentityWithNative(candidate);
+    let applied = false;
+    try {
+      const status = await invoke<NativeTelemetryStatus>("telemetry_status");
+      applied = applyNativeStatus(status, identity);
+    } catch {}
+    if (!applied) {
+      await invoke("analytics_set_enabled", { enabled: analyticsEnabled() }).catch(() => undefined);
     }
-    await invoke("analytics_set_enabled", { enabled: analyticsEnabled() }).catch(() => undefined);
+    await beginAnalytics();
   })();
   void flushCrashReports();
   void listen<NativeActionPayload>("telemetry:action", (event) => handleNativeAction(event.payload))
@@ -1112,7 +1211,6 @@ export function startAnalytics() {
       if (found && sameConsent()) trackAppError("native_panic");
     })
     .catch(() => undefined);
-  void beginAnalytics();
   intervalIds.push(
     window.setInterval(() => {
       void syncUsage();
@@ -1120,7 +1218,10 @@ export function startAnalytics() {
       void flushAnalytics();
     }, 60_000),
     window.setInterval(() => {
-      if (document.visibilityState === "visible" && document.hasFocus()) safeTrack("app_active");
+      const focused = document.visibilityState === "visible" && document.hasFocus();
+      if (focused) safeTrack("app_active");
+      if (focused || liveTurns.active > 0)
+        safeTrack("heartbeat", { activeTurns: liveTurns.active, queuedTurns: liveTurns.queued });
     }, 5 * 60_000),
   );
   onlineHandler = () => void flushAnalytics(true);

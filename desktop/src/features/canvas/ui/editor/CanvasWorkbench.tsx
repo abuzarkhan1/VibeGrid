@@ -28,7 +28,11 @@ export function SystemLibrary({
   pageFrames: DesignFrame[];
   frame: DesignFrame;
   layerId?: string;
-  apply: (label: string, frames: DesignFrame[]) => Promise<void>;
+  apply: (
+    label: string,
+    frames: DesignFrame[],
+    studio?: Partial<StudioData>,
+  ) => Promise<void>;
   disabled: boolean;
 }) {
   const instances = data.instances ?? [];
@@ -142,8 +146,7 @@ export function SystemLibrary({
                           canNest ? layerId : undefined,
                           root,
                         ),
-                      ]);
-                      patch({
+                      ], {
                         autoSync: true,
                         instances: [
                           ...instances,

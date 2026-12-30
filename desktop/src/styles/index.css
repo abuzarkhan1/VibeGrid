@@ -690,8 +690,6 @@ html:not(.theme-glass) .segmented [aria-checked="true"] {
     animation: none;
   }
 
-  .recent-chat-row,
-  .project-reorder-item:not([data-reordering]),
   .segmented [role="radio"],
   .workspace-tab [role="tab"],
   .settings-row,

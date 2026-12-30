@@ -2914,6 +2914,23 @@ pub(crate) fn release_outbox_db(conn: &Connection, keys: &[String]) -> Result<us
     Ok(total)
 }
 
+pub(crate) fn renew_outbox_db(
+    conn: &Connection,
+    keys: &[String],
+    now: i64,
+) -> Result<usize, String> {
+    let mut total = 0usize;
+    for key in keys {
+        total += conn
+            .execute(
+                "UPDATE teammate_outbox SET claimed_at = ?1 WHERE request_key = ?2 AND claimed_at IS NOT NULL",
+                params![now, key],
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(total)
+}
+
 #[tauri::command]
 pub fn teammates_enqueue_outbox(
     app: AppHandle,
@@ -2959,6 +2976,15 @@ pub fn teammates_release_outbox(
     release_outbox_db(&conn, &request_keys)
 }
 
+#[tauri::command]
+pub fn teammates_renew_outbox(
+    store: State<'_, SessionStore>,
+    request_keys: Vec<String>,
+) -> Result<usize, String> {
+    let conn = store.lock_conn()?;
+    renew_outbox_db(&conn, &request_keys, now_ms())
+}
+
 pub(crate) fn stop_all_db(conn: &Connection, now: i64) -> (usize, usize) {
     let delegations = conn
         .execute(
@@ -2978,7 +3004,7 @@ pub(crate) fn stop_all_db(conn: &Connection, now: i64) -> (usize, usize) {
     );
     let _ = conn.execute("DELETE FROM teammate_outbox", []);
     let _ = conn.execute(
-        "UPDATE teammate_profiles SET status = 'idle', updated_at = ?1",
+        "UPDATE teammate_profiles SET status = 'idle', updated_at = ?1 WHERE status NOT IN ('paused', 'idle')",
         params![now],
     );
     (delegations, tasks)
@@ -6346,6 +6372,60 @@ mod tests {
             .unwrap();
         assert_eq!(d_after.task_ids.len(), 1);
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renewed_outbox_claims_outlive_the_stale_window() {
+        let (store, root) = test_store_with_root();
+        let conn = store.lock_conn().unwrap();
+        let main = ensure_main_db(&conn, &root, None).unwrap();
+        let item = |key: &str| TeammateOutboxItem {
+            request_key: key.into(),
+            teammate_id: main.id.clone(),
+            session_id: main.session_id.clone(),
+            kind: "habit".into(),
+            prompt: "Run".into(),
+            payload: json!({}),
+            created_at: 1,
+        };
+        enqueue_outbox_db(&conn, &item("held")).unwrap();
+        enqueue_outbox_db(&conn, &item("dropped")).unwrap();
+        let start = now_ms();
+        assert_eq!(claim_outbox_db(&conn, start).unwrap().len(), 2);
+        let held = ["held".to_string()];
+        let later = start + OUTBOX_STALE_MS - 1_000;
+        assert_eq!(renew_outbox_db(&conn, &held, later).unwrap(), 1);
+        let reclaimed = claim_outbox_db(&conn, start + OUTBOX_STALE_MS + 1_000).unwrap();
+        assert_eq!(reclaimed.len(), 1);
+        assert_eq!(reclaimed[0].request_key, "dropped");
+        release_outbox_db(&conn, &held).unwrap();
+        assert_eq!(renew_outbox_db(&conn, &held, later).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stop_all_keeps_paused_teammates_paused() {
+        let (store, root) = test_store_with_root();
+        let conn = store.lock_conn().unwrap();
+        let main = ensure_main_db(&conn, &root, None).unwrap();
+        let status = || -> String {
+            conn.query_row(
+                "SELECT status FROM teammate_profiles WHERE id = ?1",
+                params![main.id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        for (before, after) in [("paused", "paused"), ("working", "idle")] {
+            conn.execute(
+                "UPDATE teammate_profiles SET status = ?1 WHERE id = ?2",
+                params![before, main.id],
+            )
+            .unwrap();
+            stop_all_db(&conn, now_ms());
+            assert_eq!(status(), after);
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

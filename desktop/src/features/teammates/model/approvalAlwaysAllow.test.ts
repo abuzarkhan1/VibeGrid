@@ -143,6 +143,7 @@ describe("M6-Verify Always allow flow", () => {
         approved.push({ sessionId: session.id, requestId });
         pendingIds.delete(`${session.id}::${requestId}`);
       },
+      deny: () => {},
       notify: (sessionId, text) => notices.push(`${sessionId}: ${text}`),
       invokeFn: backend.invokeFn,
       isApprovalPending: (sessionId, requestId) => pendingIds.has(`${sessionId}::${requestId}`),

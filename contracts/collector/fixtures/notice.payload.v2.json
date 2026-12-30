@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "revision": 1,
+  "notice": "maintenance",
+  "issuedAt": 1798500000,
+  "startsAt": 1798500000,
+  "expiresAt": 1798586400,
+  "platforms": [
+    "macos",
+    "windows"
+  ],
+  "minVersion": "0.18.0",
+  "maxVersion": "0.19.0"
+}

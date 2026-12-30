@@ -1,3 +1,4 @@
+import { trackFeature } from "../../telemetry/telemetry";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { DebugFrame } from "../../../platform/tauri/debugger";
 import {
@@ -137,6 +138,7 @@ export function DebugLaunchDialog({
   onClose: () => void;
 }) {
   const state = useDebugState(cwd);
+  useEffect(() => trackFeature("debugger"), []);
   const formId = useId();
   const [mode, setMode] = useState(request);
   const [entry, setEntry] = useState(program);

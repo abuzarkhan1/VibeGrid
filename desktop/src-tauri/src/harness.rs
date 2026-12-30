@@ -1159,6 +1159,7 @@ pub fn harness_spawn(
     prepare_child(&mut cmd, &command, keep_responsive);
     apply_provider_account(&app, &mut cmd, account.as_ref())?;
     crate::teammates_mcp_enforce::apply_enforcement_to_command(&mut cmd, &mcp_plan);
+    crate::teammates_budget::apply_push_guard(&app, &session_id, &mut cmd);
     apply_claude_artifacts(
         &mut cmd,
         binary_provider.as_deref(),

@@ -1,0 +1,111 @@
+.vg-board {
+  font-size: 12px;
+  color: var(--color-content);
+  line-height: 1.5;
+}
+.vg-board button,
+.vg-board select,
+.vg-board input:not([type="checkbox"]),
+.vg-board textarea {
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 7px;
+  padding: 6px 9px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+}
+.vg-board button {
+  cursor: pointer;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.vg-board button:hover,
+.vg-board button[aria-pressed="true"] {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.vg-board button.primary {
+  background: var(--color-content);
+  color: var(--color-background-base);
+}
+.vg-board button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.vg-board-body {
+  padding: 4px 20px 22px;
+  overflow-wrap: anywhere;
+}
+.vg-board-body,
+.vg-board-body fieldset,
+.vg-board-body section,
+.vg-board-body details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.vg-board-body section {
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 12px;
+}
+.vg-board-body summary {
+  font-weight: 550;
+  cursor: pointer;
+}
+.vg-board-body details[open] > * + * {
+  margin-top: 8px;
+}
+.vg-board-body .line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vg-board-body .fields,
+.vg-board-body .metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 10px;
+}
+.vg-board-body .metrics span {
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  padding: 10px;
+}
+.vg-board-body .metrics strong {
+  display: block;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.vg-board-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-weight: 500;
+  min-width: 0;
+}
+.vg-board-body label.check {
+  flex-direction: row;
+  align-items: center;
+}
+.vg-board-body p {
+  color: var(--color-content-muted);
+}
+.vg-board-body pre {
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 11px;
+}
+.vg-board-body [role="alert"] {
+  color: var(--color-state-danger);
+}
+.vg-board-body textarea {
+  resize: vertical;
+}
+.vg-board-body fieldset {
+  border: 0;
+}

@@ -52,9 +52,12 @@ import FileScriptIcon from "@hugeicons/core-free-icons/FileScriptIcon";
 import FilterIcon from "@hugeicons/core-free-icons/FilterIcon";
 import FlashIcon from "@hugeicons/core-free-icons/FlashIcon";
 import Folder01Icon from "@hugeicons/core-free-icons/Folder01Icon";
+import CheckListIcon from "@hugeicons/core-free-icons/CheckListIcon";
+import DashboardSpeed01Icon from "@hugeicons/core-free-icons/DashboardSpeed01Icon";
+import PencilRulerIcon from "@hugeicons/core-free-icons/PencilRulerIcon";
 import FolderAddIcon from "@hugeicons/core-free-icons/FolderAddIcon";
 import FolderGitIcon from "@hugeicons/core-free-icons/FolderGitIcon";
-import FolderOpenIcon from "@hugeicons/core-free-icons/FolderOpenIcon";
+import Folder02Icon from "@hugeicons/core-free-icons/Folder02Icon";
 import FolderTreeIcon from "@hugeicons/core-free-icons/FolderTreeIcon";
 import GaugeIcon from "@hugeicons/core-free-icons/GaugeIcon";
 import GitBranchIcon from "@hugeicons/core-free-icons/GitBranchIcon";
@@ -209,6 +212,9 @@ export const CursorMagicSelection = wrap(
   CursorMagicSelection04Icon,
   "CursorMagicSelection",
 );
+export const DashboardSpeed = wrap(DashboardSpeed01Icon, "DashboardSpeed");
+export const ListChecks = wrap(CheckListIcon, "ListChecks");
+export const PencilRuler = wrap(PencilRulerIcon, "PencilRuler");
 export const DashboardSquare = wrap(DashboardSquare01Icon, "DashboardSquare");
 export const ExternalLink = wrap(LinkSquare02Icon, "ExternalLink");
 export const File = wrap(File01Icon, "File");
@@ -218,7 +224,7 @@ export const FilePlusCorner = wrap(FilePlusCornerIcon, "FilePlusCorner");
 export const FileScript = wrap(FileScriptIcon, "FileScript");
 export const FoldVertical = wrap(FoldVerticalIcon, "FoldVertical");
 export const Folder = wrap(Folder01Icon, "Folder");
-export const FolderOpen = wrap(FolderOpenIcon, "FolderOpen");
+export const FolderOpen = wrap(Folder02Icon, "FolderOpen");
 export const Eye = wrap(ViewIcon, "Eye");
 export const EyeOff = wrap(EyeOffIcon, "EyeOff");
 export const FileImport = wrap(FileImportIcon, "FileImport");

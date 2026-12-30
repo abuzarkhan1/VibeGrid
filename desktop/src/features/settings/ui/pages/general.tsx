@@ -385,7 +385,7 @@ export function GeneralPage({
           description={
             analyticsError ??
             (analyticsReady
-              ? "Share a random installation ID, app version, platform, feature usage, provider/model token counts and error categories. Prompts, code and credentials are not sent. Turning this off clears unsent events; previously shared data can be deleted below."
+              ? "Share a random installation ID, app version, platform, processor type, OS version, app language, feature usage, provider/model token counts and error categories. Turning this on also shares your daily token totals from the last 28 days. Prompts, code and credentials are not sent. Turning this off clears unsent events; previously shared data can be deleted below."
               : "Unavailable in this build.")
           }
         >
