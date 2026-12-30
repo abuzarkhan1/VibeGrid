@@ -13,6 +13,7 @@ import {
 } from "./library";
 import { buildTheme, parseTheme, type Theme } from "./theme";
 import { exportTheme } from "./share";
+import { SIGNATURE_ID, signature } from "./signature/definition";
 import "./themes.css";
 
 const Studio = lazy(() =>
@@ -165,7 +166,18 @@ export function MyThemes() {
         >
           {!active && <Check className="size-3" />}Default
         </button>
-        {active && (
+        <button
+          type="button"
+          className="vg-btn"
+          disabled={pending}
+          aria-pressed={active === signature}
+          onClick={() => { if (active !== signature) activate(SIGNATURE_ID); }}
+        >
+          {active === signature && <Check className="size-3" />}
+          <span aria-hidden className="vg-signature-swatch" />
+          {signature.name}
+        </button>
+        {active && active !== signature && (
           <span className="min-w-0 truncate text-xs">{active.name}</span>
         )}
         {undo && (

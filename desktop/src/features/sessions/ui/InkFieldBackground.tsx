@@ -1,3 +1,4 @@
+import { useQuietSignature } from "../../themes/signature/effects";
 import { useWorkspaceStyle } from "../../settings/model/workspaceStyle";
 import { ARRIVAL_SECONDS, AsciiField } from "../model/asciiField";
 import {
@@ -113,6 +114,7 @@ function rgbCss(color: Rgb): string {
 }
 
 export function InkFieldBackground() {
+  const quiet = useQuietSignature();
   const { texture, motion, fieldDensity, lightGradientIntensity } = useWorkspaceStyle();
   const frost = useSyncExternalStore(
     subscribeComposerFrost,
@@ -122,7 +124,7 @@ export function InkFieldBackground() {
   const scheme = useSyncExternalStore(subscribeScheme, inkScheme, () => "glass");
   const ascii = scheme !== "glass";
   if (scheme === "light" && !lightGradientIntensity) return null;
-  if (motion === "reduced" || texture || (frost && !ascii)) return null;
+  if (quiet || motion === "reduced" || texture || (frost && !ascii)) return null;
   return <InteractiveInk ascii={ascii} density={fieldDensity / 100} />;
 }
 

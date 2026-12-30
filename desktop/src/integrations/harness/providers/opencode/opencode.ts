@@ -72,6 +72,7 @@ import {
 } from "../../core/preview";
 import { streamTextDelta } from "../../core/streamText";
 import { throwIfTurnAborted } from "../turnCancellation";
+import { conversationLostEvent } from "../../core/turnOutcome";
 import type {
   ApprovalDecision,
   CompactContextInput,
@@ -122,6 +123,7 @@ type Live = {
   partById: Map<string, OpenCodePart>;
   emittedTextByPartId: Map<string, string>;
   messageRoleById: Map<string, "user" | "assistant" | "hidden">;
+  abandonedMessageIds: Set<string>;
   turnMetricsByMessageId: Map<string, TurnMetrics>;
   cancelled: boolean;
   muteUpdates: boolean;
@@ -376,6 +378,8 @@ export async function cancelOpenCodeTurn(sessionId: string): Promise<void> {
   }
   live.cancelled = true;
   live.muteUpdates = true;
+  for (const [messageId, role] of live.messageRoleById)
+    if (role !== "user") live.abandonedMessageIds.add(messageId);
   for (const [, pending] of live.approvals) pending.resolve("deny");
   live.approvals.clear();
   for (const [, pending] of live.questions)
@@ -551,6 +555,7 @@ async function ensureLive(
       runtimeMode: input.runtimeMode,
       cwd: input.cwd,
       signal: input.signal,
+      onRestoreFailed: () => input.onEvent(conversationLostEvent("OpenCode")),
     });
     throwIfTurnAborted(input.signal);
     if (canResume) {
@@ -580,6 +585,7 @@ async function ensureLive(
       partById: new Map(),
       emittedTextByPartId: new Map(),
       messageRoleById: new Map(),
+      abandonedMessageIds: new Set(),
       turnMetricsByMessageId: new Map(),
       cancelled: false,
       muteUpdates: false,
@@ -662,8 +668,10 @@ async function resolveSession(
     runtimeMode: RuntimeMode;
     cwd: string;
     signal?: AbortSignal;
+    onRestoreFailed?: () => void;
   },
 ) {
+  let restoreFailed = false;
   const permission = buildOpenCodePermissionRules(input.runtimeMode);
   if (input.resume) {
     try {
@@ -691,10 +699,12 @@ async function resolveSession(
         !isEmptySessionFork(error)
       )
         throw error;
+      restoreFailed = !isEmptySessionFork(error);
     }
   }
   const created = await client.createSession({ permission });
   throwIfTurnAborted(input.signal);
+  if (restoreFailed) input.onRestoreFailed?.();
   return created;
 }
 
@@ -902,6 +912,22 @@ function finishAwaitedInbox(
   ]);
 }
 
+function eventMessageId(
+  live: Live,
+  type: string,
+  properties: Record<string, unknown>,
+): string | undefined {
+  if (type === "message.updated")
+    return stringField(asRecord(properties.info), "id");
+  if (type === "message.part.updated")
+    return stringField(asRecord(properties.part), "messageID");
+  if (type !== "message.part.delta") return undefined;
+  return (
+    stringField(properties, "messageID") ??
+    live.partById.get(stringField(properties, "partID") ?? "")?.messageID
+  );
+}
+
 async function handleEvent(
   live: Live,
   event: Record<string, unknown>,
@@ -936,6 +962,11 @@ async function handleEvent(
     live.inbox.observe(type, properties);
     if (gateAwaitedInbox(live, type, properties)) return;
   }
+
+  // EXTERNAL(OpenCode): OpenCode keeps streaming a cancelled reply for a moment after the
+  // abort, which can overlap the next turn.
+  const messageId = eventMessageId(live, type, properties);
+  if (messageId && live.abandonedMessageIds.has(messageId)) return;
 
   switch (type) {
     case "message.updated": {

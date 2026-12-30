@@ -118,3 +118,26 @@ test("lists the session's side chats from the launcher", async ({ page }) => {
   await item.click();
   await expect(item).toBeVisible();
 });
+
+test("workspace tabs separate close actions and support keyboard selection and deletion", async ({ page }) => {
+  await boot(page, ["files", "changes"]);
+  const strip = dock(page).locator(".dock-strip");
+  const list = strip.getByRole("tablist");
+  await expect(list.getByRole("button")).toHaveCount(0);
+  const tabs = list.getByRole("tab");
+  await expect(tabs).toHaveCount(2);
+  const close = strip.getByRole("button", { name: "Close Explorer tab" });
+  const rect = await tabs.first().boundingBox();
+  const target = await close.boundingBox();
+  expect(target!.x + target!.width).toBeCloseTo(rect!.x + rect!.width, 0);
+  await tabs.first().focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tabs.last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Delete");
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toBeFocused();
+  await close.click();
+  await expect(list.getByRole("tab", { name: "New tab" })).toBeVisible();
+});

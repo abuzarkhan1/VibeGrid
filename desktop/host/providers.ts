@@ -13,6 +13,7 @@ import * as commandcode from "../src/integrations/harness/providers/commandcode/
 import * as devin from "../src/integrations/harness/providers/devin/devin";
 import * as minimax from "../src/integrations/harness/providers/minimax/minimax";
 import * as alysis from "../src/integrations/harness/providers/alysis/alysis";
+import * as stepcode from "../src/integrations/harness/providers/stepcode/stepcode";
 import type {
   SendTurnInput,
   CompactContextInput,
@@ -192,6 +193,14 @@ export const hostProviders: Record<RemoteProvider, HostProvider> = {
     bind: alysis.bindAlysisSession,
     approve: alysis.respondAlysisApproval,
     answer: alysis.respondAlysisQuestion,
+  },
+  stepcode: {
+    send: stepcode.sendStepcodeTurn,
+    cancel: stepcode.cancelStepcodeTurn,
+    stop: stepcode.forgetStepcodeSession,
+    bind: stepcode.bindStepcodeSession,
+    approve: stepcode.respondStepcodeApproval,
+    answer: stepcode.respondStepcodeQuestion,
   },
 };
 

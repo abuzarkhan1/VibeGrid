@@ -1,3 +1,4 @@
+import { startSignatureMotion } from "./signature/runtime";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
@@ -17,6 +18,8 @@ import {
   variables,
   type Theme,
 } from "./theme";
+
+import { SIGNATURE_CHANGE, SIGNATURE_ID, signature, signatureOverrides } from "./signature/definition";
 
 const key = "vibegrid.myThemes",
   activeKey = "vibegrid.activeTheme",
@@ -57,8 +60,9 @@ function writeStorage(name: string, value: string | null) {
   try {
     if (value === null) localStorage.removeItem(name);
     else localStorage.setItem(name, value);
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
 function update(patch: Partial<State>) {
@@ -70,15 +74,19 @@ function themeProps(theme: Theme, mode: "light" | "dark") {
   const base = variables(theme.variants[mode]);
   return {
     ...base,
+    ...(theme === signature ? signatureOverrides(mode) : {}),
     "--user-accent-color": base["--color-accent"]!,
     "--user-accent-foreground": base["--color-accent-foreground"]!,
   };
 }
+let stopMotion: (() => void) | undefined;
 function paint() {
   const root = document.documentElement;
-  let theme = root.classList.contains("theme-glass")
-    ? null
-    : (state.themes.find((t) => t.id === readStorage(activeKey)) ?? null);
+  const wasSignature = root.dataset.design === SIGNATURE_ID;
+  const id = root.classList.contains("theme-glass") ? null : readStorage(activeKey);
+  let theme = id === SIGNATURE_ID ? signature : state.themes.find((t) => t.id === id) ?? null;
+  if (theme === signature) root.dataset.design = SIGNATURE_ID;
+  else if (wasSignature) delete root.dataset.design;
   if (
     theme &&
     state.active &&
@@ -111,6 +119,13 @@ function paint() {
     restoreAccentColorVariables();
   }
   if (state.active !== theme) update({ active: theme });
+  if (theme === signature && typeof window.matchMedia === "function") stopMotion ??= startSignatureMotion();
+  else {
+    stopMotion?.();
+    stopMotion = undefined;
+  }
+  if (wasSignature || theme === signature)
+    window.dispatchEvent(new Event(SIGNATURE_CHANGE));
 }
 export function paintActiveTheme() {
   paint();
@@ -126,22 +141,32 @@ function select(next: Selection) {
     id: readStorage(activeKey),
     mode: loadThemePreference(),
   };
-  writeStorage(activeKey, next.id);
+  if (!writeStorage(activeKey, next.id)) {
+    update({ error: "Could not save the theme selection. Your current theme is still active." });
+    return null;
+  }
   if (previous.mode !== next.mode) {
     saveThemePreference(next.mode);
+    if (loadThemePreference() !== next.mode) {
+      writeStorage(activeKey, previous.id);
+      update({ error: "Could not save the appearance. Your current theme is still active." });
+      return null;
+    }
     applyThemePreference(next.mode);
   }
   paint();
   return previous;
 }
 export function activate(id: string | null) {
-  if (id && !state.themes.some((t) => t.id === id))
+  if (id && id !== SIGNATURE_ID && !state.themes.some((t) => t.id === id))
     throw Error("This theme is no longer available.");
   const previous = select({
     id,
-    mode: id ? effectiveMode() : loadThemePreference(),
+    mode: id === SIGNATURE_ID && loadThemePreference() === "glass"
+      ? "light"
+      : id ? effectiveMode() : loadThemePreference(),
   });
-  update({ undo: previous });
+  if (previous) update({ undo: previous, error: "" });
 }
 export function clearActiveSelection() {
   writeStorage(activeKey, null);
@@ -149,8 +174,7 @@ export function clearActiveSelection() {
   paint();
 }
 export function undoTheme() {
-  if (state.undo) select(state.undo);
-  update({ undo: null });
+  if (state.undo && select(state.undo)) update({ undo: null, error: "" });
 }
 let epoch = 0;
 export async function refresh() {
@@ -179,7 +203,7 @@ export async function refresh() {
       }
     }
     const undo =
-      state.undo && themes.some((theme) => theme.id === state.undo?.id)
+      state.undo && (!state.undo.id || state.undo.id === SIGNATURE_ID || themes.some((theme) => theme.id === state.undo?.id))
         ? state.undo
         : null;
     update({
@@ -197,8 +221,10 @@ export function startLibrary() {
   const rememberMode = () => {
     const pref = loadThemePreference();
     if (pref !== "glass") writeStorage(modeKey, pref);
+    else if (readStorage(activeKey) === SIGNATURE_ID) writeStorage(activeKey, null);
   };
   rememberMode();
+  if (readStorage(activeKey) === SIGNATURE_ID) paint();
   const storage = (e: StorageEvent) => {
     if (e.key === key || e.key === null) void refresh();
     if (e.key === activeKey) {
@@ -214,6 +240,8 @@ export function startLibrary() {
     : null;
   void refresh();
   return () => {
+    stopMotion?.();
+    stopMotion = undefined;
     window.removeEventListener("storage", storage);
     window.removeEventListener(SCHEME_CHANGE_EVENT, paint);
     window.removeEventListener(THEME_PREFERENCE_CHANGE_EVENT, rememberMode);

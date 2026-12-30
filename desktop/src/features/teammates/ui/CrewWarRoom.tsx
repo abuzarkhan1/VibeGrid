@@ -509,11 +509,11 @@ export function CrewWarRoom({
       <div className="tm-thread-pane__top">
         <div className="tm-thread-strip">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="text-[14px] font-semibold text-content">
+            <span className="shrink-0 text-[14px] font-semibold text-content">
               #{channelName}{" "}
               {channelId === "crew" ? t("crew.warroom.suffix") : ""}
             </span>
-            <span className="hidden text-[11.5px] text-content-muted sm:inline">
+            <span className="hidden min-w-0 truncate text-[11.5px] text-content-muted sm:inline">
               {channel?.memoryMd
                 ? channel.memoryMd.split("\n")[0]?.slice(0, 72)
                 : t("crew.warroom.subtitle")}
@@ -568,7 +568,7 @@ export function CrewWarRoom({
       </div>
 
       {channelTasks.length > 0 && (
-        <details className="px-4 py-1 text-xs text-content-muted">
+        <details className="mt-[var(--tm-bar)] px-4 py-1 text-xs text-content-muted">
           <summary className="cursor-pointer">
             Member tasks ({channelTasks.length})
           </summary>

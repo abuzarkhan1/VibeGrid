@@ -294,6 +294,23 @@ fn set_dock_badge(
 }
 
 #[tauri::command]
+fn signature_haptic(#[allow(unused_variables)] window: tauri::Window) {
+    #[cfg(target_os = "macos")]
+    if window.is_focused().unwrap_or(false) {
+        use objc2_app_kit::{
+            NSHapticFeedbackManager, NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime,
+            NSHapticFeedbackPerformer,
+        };
+        let _ = window.run_on_main_thread(|| {
+            NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(
+                NSHapticFeedbackPattern::Generic,
+                NSHapticFeedbackPerformanceTime::Now,
+            );
+        });
+    }
+}
+
+#[tauri::command]
 fn set_trackpad_zoom_enabled(
     #[allow(unused_variables)] window: tauri::Window,
     #[allow(unused_variables)] enabled: bool,
@@ -431,6 +448,7 @@ pub fn run() {
             app_update::app_update_install,
             app_update::app_update_restart,
             app_icon::app_icon_set,
+            signature_haptic,
             computer_use::computer_use_status,
             computer_use::computer_use_request_approval,
             computer_use::computer_use_grant,
@@ -701,6 +719,7 @@ pub fn run() {
             harness::harness_resolve_commandcode,
             harness::harness_resolve_minimax,
             harness::harness_resolve_alysis,
+            harness::harness_resolve_stepcode,
             harness::harness_probe_dir,
             harness::harness_free_port,
             harness::harness_spawn,

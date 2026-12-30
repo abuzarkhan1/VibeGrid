@@ -927,12 +927,15 @@ function TitleBarComponent({
   const activeTabRef = useRef<HTMLDivElement | null>(null);
   const canDrag = tabs.length > 1;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (sortable.draggingId) return;
-    activeTabRef.current?.scrollIntoView({
-      inline: "nearest",
-      block: "nearest",
-    });
+    const frame = requestAnimationFrame(() =>
+      activeTabRef.current?.scrollIntoView({
+        inline: "nearest",
+        block: "nearest",
+      }),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [activeId, sortable.draggingId]);
 
   useLayoutEffect(() => {
@@ -949,7 +952,8 @@ function TitleBarComponent({
   }, [syncTabOverflow]);
 
   useLayoutEffect(() => {
-    syncTabOverflow();
+    const frame = requestAnimationFrame(syncTabOverflow);
+    return () => cancelAnimationFrame(frame);
   }, [activeId, syncTabOverflow, tabs, displayed.length]);
 
   const activeTab = useMemo(

@@ -1,3 +1,5 @@
+import { followSignatureUtilityStyle } from "../../settings/model/workspaceStyle";
+import { followSignature } from "../../themes/signature/secondary";
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -135,5 +137,7 @@ function ScreenAskBootstrap() {
   );
 }
 
+followSignature();
+followSignatureUtilityStyle();
 const root = document.getElementById("root");
 if (root) createRoot(root).render(<ScreenAskBootstrap />);

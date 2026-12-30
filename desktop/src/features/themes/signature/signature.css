@@ -1,0 +1,173 @@
+@import "../../../../../contracts/signature/surfaces.css";
+
+@import "./controls.css";
+@import "./motion.css";
+@import "./website.css";
+@import "./fills.css";
+@import "./system.css";
+
+@font-face {
+  font-family: "VibeGrid Inter";
+  src: url("../../../assets/fonts/Inter-Latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+.vg-signature-swatch {
+  width: 22px;
+  height: 16px;
+  border-radius: 5px;
+  background:
+    radial-gradient(circle, #fff9 0.6px, transparent 0.8px) 0 0 / 4px 4px,
+    linear-gradient(145deg, #b4e6ff 18%, #528fdb 50%, #162d5e 80%);
+  box-shadow: inset 0 0 0 1px #5595d655;
+}
+html[data-design="signature"]:root {
+  --composer-glass-filter: none;
+}
+html[data-design="signature"] {
+  --font-sans:
+    "VibeGrid Inter", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --rail-marker: var(--color-accent);
+  --color-state-waiting: var(--color-warn-fg);
+  --color-rail-hover: var(--vg-fill-2);
+  --color-selection-subtle: color-mix(
+    in srgb,
+    var(--color-accent) 7%,
+    transparent
+  );
+  --color-selection-strong: color-mix(
+    in srgb,
+    var(--color-accent) 24%,
+    transparent
+  );
+  --color-state-info: var(--color-accent);
+  & .chat-landing-title {
+    font-family: var(--font-sans);
+    font-weight: 600;
+    letter-spacing: -0.044em;
+    color: var(--color-content);
+  }
+  & .ink-field-background {
+    opacity: 0.64;
+    mask-image: linear-gradient(black, transparent 67%);
+  }
+  & [data-home-visible]:focus-within .ink-field-background {
+    opacity: 0.4;
+  }
+  & [data-session-empty="false"][data-project-chat-background="false"] {
+    background-image: radial-gradient(
+      ellipse at 50% 0%,
+      rgb(48 140 236 / 6%),
+      transparent 48%
+    );
+  }
+  & .project-rail-body {
+    border-inline-end: 1px solid var(--vg-hairline);
+  }
+  & :is(.rail-row, .project-tool-rail .rail-action) {
+    border-radius: 9px;
+  }
+  & .settings-surface,
+  & [data-usage-stat-tile] {
+    border: 1px solid var(--vg-hairline);
+    border-radius: 14px;
+  }
+  & .settings-row:hover {
+    background-color: var(--vg-fill-1);
+  }
+  &
+    :is(
+      [data-work-elapsed],
+      [data-usage-stat-tile],
+      .context-window__percent,
+      .agent-markdown table
+    ) {
+    font-variant-numeric: tabular-nums;
+  }
+  & .cm-editor .cm-gutters {
+    color: var(--color-content-muted);
+  }
+  & .cm-editor .cm-activeLine {
+    background: var(--color-selection-subtle);
+  }
+  & .cm-editor .cm-content {
+    caret-color: var(--color-accent);
+  }
+  &
+    :is(.settings-page, .project-rail-body, .modal-panel-content)
+    .overflow-y-auto {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-content-muted) transparent;
+  }
+  &
+    :is(.settings-page, .project-rail-body, .modal-panel-content)
+    .overflow-y-auto::-webkit-scrollbar {
+    display: block;
+    width: 6px;
+  }
+  &
+    :is(.settings-page, .project-rail-body, .modal-panel-content)
+    .overflow-y-auto::-webkit-scrollbar-thumb {
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--color-content) 34%, transparent);
+  }
+}
+@keyframes vg-agent-signal {
+  from {
+    stroke-dashoffset: 12;
+  }
+  to {
+    stroke-dashoffset: -50;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-design="signature"]:not([data-motion="reduced"]) {
+    & .ink-field-background {
+      transition: opacity 320ms var(--vg-ease);
+    }
+    & .vg-signal[data-paused="false"] .vg-pulse {
+      animation: vg-agent-signal 1.65s linear infinite;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-design="signature"]
+    :is(.animate-spin, .animate-pulse, .shimmer-text, .composer-mode-shimmer) {
+    animation: none;
+    color: var(--color-content);
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
+@media (prefers-contrast: more),
+  (forced-colors: active),
+  (prefers-reduced-transparency: reduce) {
+  html[data-design="signature"]
+    :is(
+      .vg-site-connections,
+      .ink-field-background,
+      [data-landing-winter-atmosphere],
+      [data-composer-frost-backdrop],
+      [data-composer-winter-crown]
+    ) {
+    display: none;
+  }
+}
+
+html[data-design="signature"] {
+  & .diff-review-gutter {
+    color: var(--diff-ink, var(--color-content-muted));
+  }
+  &
+    :is(
+      [data-canvas-toolbar],
+      [data-canvas-inspector-column],
+      [data-canvas-comments-panel]
+    ) {
+    background-color: var(--color-surface);
+    border-color: var(--vg-hairline);
+  }
+  & [data-browser-pane] [data-agent-activity] {
+    color: var(--color-accent);
+  }
+}

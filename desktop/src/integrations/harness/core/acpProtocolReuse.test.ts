@@ -15,6 +15,7 @@ const ACP_PROTOCOLS: Record<string, string> = {
   kimi: "providers/kimi/kimiProtocol.ts",
   minimax: "providers/minimax/minimaxProtocol.ts",
   alysis: "providers/alysis/alysisProtocol.ts",
+  stepcode: "providers/stepcode/stepcodeProtocol.ts",
 };
 
 const SHARED_EXPORTS = [

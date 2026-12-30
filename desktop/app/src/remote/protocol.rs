@@ -21,6 +21,7 @@ pub fn supported_providers() -> &'static [&'static str] {
         "commandcode",
         "minimax",
         "alysis",
+        "stepcode",
     ]
 }
 

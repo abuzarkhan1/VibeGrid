@@ -265,7 +265,7 @@ export function OnboardingDialog({
             <div className="mb-2 grid w-full grid-cols-4 gap-2">
               {(["system", "light", "dark", "glass"] as const).map((mode) => (
                 <button key={mode} type="button" aria-pressed={theme === mode}
-                  className="rounded-lg border border-stroke p-1 text-xs capitalize hover:bg-content/5 aria-pressed:border-content"
+                  className="theme-option rounded-lg border border-stroke p-1 text-xs capitalize hover:bg-content/5 aria-pressed:border-content"
                   onClick={() => { selectTheme(mode); setTheme(mode); }}>
                   <span aria-hidden className="theme-mini" data-preview={mode}><span /></span>
                   {mode}

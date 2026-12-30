@@ -43,6 +43,7 @@ const FLAG_HARNESSES = [
   "grok",
   "antigravity",
   "devin",
+  "stepcode",
 ] as const;
 
 describe("LAUNCH_FLAGS", () => {
@@ -304,7 +305,7 @@ describe("SANDBOX_CAPABILITIES", () => {
   it("matches the Hermes mode ids", () => {
     expect(hermesModeId("supervised")).toBe("default");
     expect(hermesModeId("auto-accept-edits")).toBe("accept_edits");
-    expect(hermesModeId("auto")).toBe("dont_ask");
+    expect(hermesModeId("auto")).toBe("default");
     expect(hermesModeId("full-access")).toBe("dont_ask");
     expect(sandboxCapability("hermes", "supervised").flag).toContain(
       "modeId=default",
@@ -313,7 +314,7 @@ describe("SANDBOX_CAPABILITIES", () => {
       "modeId=accept_edits",
     );
     expect(sandboxCapability("hermes", "auto").flag).toContain(
-      "modeId=dont_ask",
+      "modeId=default",
     );
   });
 

@@ -1,3 +1,4 @@
+import { SIGNATURE_CHANGE, SIGNATURE_ID } from "../../themes/signature/definition";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -285,6 +286,10 @@ function ensureAppearanceStorageSync(): void {
   if (storageSyncBound || typeof window === "undefined") return;
   storageSyncBound = true;
   window.addEventListener("storage", handleAppearanceStorageEvent);
+  window.addEventListener(SIGNATURE_CHANGE, () => {
+    if (!document.documentElement.dataset.customTheme)
+      applyCachedCustomThemePaletteSync();
+  });
 }
 
 export function subscribeCrewAppearance(onChange: () => void): () => void {
@@ -350,6 +355,7 @@ export function saveCrewAppearance(patch: Partial<CrewAppearancePrefs>): CrewApp
 function writePalettePropertiesToRoot(palette: CustomThemePaletteRecord | null): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  if (root.dataset.design === SIGNATURE_ID) return;
   for (const [key, cssVar] of PALETTE_CSS_MAPPING) {
     const value = palette?.colors[key];
     if (value) {

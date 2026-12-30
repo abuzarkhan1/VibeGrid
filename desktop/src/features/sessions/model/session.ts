@@ -31,7 +31,8 @@ export type HarnessId =
   | "kimi"
   | "commandcode"
   | "minimax"
-  | "alysis";
+  | "alysis"
+  | "stepcode";
 
 export const HARNESSES: HarnessId[] = [
   "claude",
@@ -49,6 +50,7 @@ export const HARNESSES: HarnessId[] = [
   "commandcode",
   "minimax",
   "alysis",
+  "stepcode",
 ];
 
 export type BlockRole =
@@ -393,6 +395,39 @@ export const RUNTIME_MODE_HINT: Record<RuntimeMode, string> = {
     "Allow commands, edits, and supported MCP confirmations in non-plan turns without prompts.",
 };
 
+const UNENFORCED_ACCESS: Partial<Record<HarnessId, string>> = {
+  pi: "Pi has no permission system, so it always runs with your full permissions. Plan mode limits it to read-only tools.",
+  omp: "omp has no permission system, so it always runs with your full permissions. Plan mode limits it to read-only tools.",
+  fx: "VibeGrid approves every fx request outside Plan mode. Limit what fx may do with its own /permissions rules.",
+};
+
+export function unenforcedAccessNotice(harness: HarnessId): string | undefined {
+  return UNENFORCED_ACCESS[harness];
+}
+
+const NO_AI_REVIEWER: ReadonlySet<HarnessId> = new Set<HarnessId>([
+  "cursor",
+  "hermes",
+  "antigravity",
+  "kimi",
+  "commandcode",
+  "minimax",
+  "alysis",
+]);
+
+export function runtimeModeHint(mode: RuntimeMode, harness?: HarnessId): string {
+  if (mode === "auto" && harness === "opencode") {
+    return "No AI reviewer for OpenCode. Auto-approves reads and edits, asks before other actions.";
+  }
+  if (mode === "auto" && harness === "stepcode") {
+    return "No AI reviewer for Step Code. Its own rules approve routine work and ask before dangerous commands.";
+  }
+  if (mode === "auto" && harness && NO_AI_REVIEWER.has(harness)) {
+    return `No AI reviewer for ${HARNESS_TITLE[harness]}. Asks before commands and file changes.`;
+  }
+  return RUNTIME_MODE_HINT[mode];
+}
+
 export type WorkspaceMode = "current" | "worktree";
 
 export type TurnState =
@@ -509,6 +544,7 @@ export const HARNESS_LABEL: Record<HarnessId, string> = {
   commandcode: "commandcode",
   minimax: "minimax",
   alysis: "alysis",
+  stepcode: "stepcode",
 };
 
 export const HARNESS_TITLE: Record<HarnessId, string> = {
@@ -527,6 +563,7 @@ export const HARNESS_TITLE: Record<HarnessId, string> = {
   commandcode: "Command Code",
   minimax: "MiniMax Code",
   alysis: "Alysis Code",
+  stepcode: "Step Code",
 };
 
 // EXTERNAL(fx ACP): The fx ACP provider rejects attachment prompt blocks, so attachment support

@@ -21,8 +21,11 @@ pub(super) fn matches(kind: Kind, path: &Path) -> bool {
     }
     if !matches!(
         kind,
-        Kind::Pi | Kind::Omp | Kind::Fx | Kind::Grok | Kind::Alysis
+        Kind::Pi | Kind::Omp | Kind::Fx | Kind::Grok | Kind::Alysis | Kind::Stepcode
     ) {
+        return true;
+    }
+    if kind == Kind::Stepcode && path.components().any(|p| p.as_os_str() == ".stepcode") {
         return true;
     }
     static CACHE: OnceLock<Mutex<IdentityCache>> = OnceLock::new();
@@ -83,6 +86,8 @@ fn help_matches(kind: Kind, text: &str) -> bool {
         }
         Kind::Grok => text.contains("agent") && (text.contains("x.ai") || text.contains("grok")),
         Kind::Alysis => text.contains("alysis") && text.contains("acp"),
+        // EXTERNAL(Step Code): Smallstep's certificate CLI also installs a `step` binary.
+        Kind::Stepcode => text.contains("coding assistant") && text.contains("--approval-mode"),
         _ => true,
     }
 }
@@ -137,6 +142,14 @@ mod tests {
         assert!(help_matches(Kind::Pi, "pi --mode rpc"));
         assert!(help_matches(Kind::Grok, "grok build: x.ai agent stdio"));
         assert!(!help_matches(Kind::Alysis, "alysis: unrelated cli tool"));
+        assert!(!help_matches(
+            Kind::Stepcode,
+            "step -- plumbing for distributed systems"
+        ));
+        assert!(help_matches(
+            Kind::Stepcode,
+            "step - ai coding assistant with read, bash, edit, write tools --approval-mode"
+        ));
         assert!(help_matches(
             Kind::Alysis,
             "usage: alysis [options] command\n  acp  run alysis code as an acp agent"

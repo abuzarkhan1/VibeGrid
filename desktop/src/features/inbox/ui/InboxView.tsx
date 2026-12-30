@@ -174,10 +174,12 @@ function peekInboxForRail(recents: RecentProject[], cwd: string) {
 function InboxSourceTab({
   source,
   selected,
+  compact,
   onSelect,
 }: {
   source: InboxSource;
   selected: boolean;
+  compact: boolean;
   onSelect: (source: InboxSource) => void;
 }) {
   const label = INBOX_SOURCE_LABELS[source];
@@ -186,8 +188,9 @@ function InboxSourceTab({
       type="button"
       role="tab"
       aria-selected={selected}
+      title={compact ? label : undefined}
       onClick={() => onSelect(source)}
-      className={`flex h-6 min-w-0 flex-1 items-center justify-center rounded-sm px-2 text-[12px] font-medium leading-none ${
+      className={`flex h-6 ${compact && selected ? "" : "min-w-0"} flex-1 items-center justify-center rounded-sm px-2 text-[12px] font-medium leading-none ${
         selected
           ? "bg-content/[.045] text-content shadow-raised"
           : "text-content-muted hover:text-content"
@@ -198,7 +201,9 @@ function InboxSourceTab({
           provider={source}
           className="block size-3.5 shrink-0"
         />
-        <span className="leading-none">{label}</span>
+        <span className={compact && !selected ? "sr-only" : "leading-none"}>
+          {label}
+        </span>
       </span>
     </button>
   );
@@ -765,6 +770,7 @@ export function InboxView({
                 key={option}
                 source={option}
                 selected={source === option}
+                compact={visibleSources.length > 3}
                 onSelect={onSourceChange}
               />
             ))}

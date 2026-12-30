@@ -131,11 +131,7 @@ fn spawn_usage_backfill(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(1));
         let store = app.state::<SessionStore>();
-        let conn = match store.lock_conn() {
-            Ok(conn) => conn,
-            Err(_) => return,
-        };
-        if let Err(error) = crate::usage::run_backfill(&conn) {
+        if let Err(error) = crate::usage::run_backfill(&store) {
             eprintln!("usage backfill: {error}");
         }
     });

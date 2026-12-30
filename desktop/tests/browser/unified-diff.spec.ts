@@ -253,7 +253,7 @@ test("navigates hunks across folded files and preserves folds on refresh", async
   await page.evaluate(() => window.removeDiffFile("file-47"));
   await expect(
     page.getByRole("button", {
-      name: "Expand src/review/file-1.ts",
+      name: "Expand file-1.ts src/review",
       exact: true,
     }),
   ).toBeVisible();

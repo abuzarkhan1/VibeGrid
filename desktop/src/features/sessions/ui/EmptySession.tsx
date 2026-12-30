@@ -1,3 +1,4 @@
+import { useSignatureDesign } from "../../themes/signature/effects";
 import { Popover } from "../../../shared/ui/Popover";
 import {
   FolderOpen,
@@ -114,6 +115,7 @@ export function EmptySession({
     getProjectLabel,
   );
   const projects = pickerProjects(recents ?? [], cwd);
+  const signatureDesign = useSignatureDesign();
   const composerFrost = useSyncExternalStore(
     subscribeComposerFrost,
     loadComposerFrost,
@@ -125,7 +127,7 @@ export function EmptySession({
       ref={lockOverscroll}
       className="landing-pane @container relative flex h-full min-h-0 overflow-y-auto overscroll-none"
     >
-      {visible && composerFrost ? <LandingWinterAtmosphere /> : null}
+      {visible && composerFrost && !signatureDesign ? <LandingWinterAtmosphere /> : null}
       {composer ? (
         <div
           data-chat-column

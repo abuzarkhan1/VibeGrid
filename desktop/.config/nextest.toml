@@ -9,3 +9,8 @@ path = "junit.xml"
 [[profile.ci.overrides]]
 filter = 'test(discovers_live_child_listener)'
 threads-required = "num-test-threads"
+
+# The macOS pasteboard server on CI runners sometimes refuses a write during test setup.
+[[profile.ci.overrides]]
+filter = 'test(pasteboard::tests)'
+retries = 2

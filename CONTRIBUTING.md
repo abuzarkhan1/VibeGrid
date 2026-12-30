@@ -57,7 +57,9 @@ cargo test -p vibegrid --lib canvas
 
 Canvas browser fixtures share the mock backend in `tests/browser/canvas-editor-mock.ts`; the performance spec asserts budgets for a 1000-layer frame, a 100-work library and an 8 MiB work payload. The user and developer guide lives in `docs/design-canvas.md`.
 
-The CI workflow runs on version tags (`v*`) and manual dispatch. It runs Rust tests on Linux, macOS and Windows and runs the canvas browser specs and canvas accessibility checks on all three operating systems. Stable tags run the full check suite and build unsigned Windows and Linux packages; beta tags (`vX.Y.Z-beta.N`) run the same checks and build signed updater packages for macOS, Windows, and Linux. The workflow attaches built assets to a draft release; review and publish the draft manually. Unsigned stable packages alone do not establish release readiness. Do not commit build outputs, credentials, certificates, private keys, or local environment files.
+CI (`ci.yml`) runs on every push to `main`: types, unit tests, clippy, Rust tests and Canvas browser specs on Linux, macOS and Windows. Pull requests run only the checks their files need, with the browser specs on Linux.
+
+To release, push the version commit to `main`, then push its tag. `release.yml` builds the installers straight away and waits for that commit's CI run; the draft release appears once both succeed. Stable tags (`vX.Y.Z`) build unsigned Windows and Linux packages; beta tags (`vX.Y.Z-beta.N`) build signed updater packages for macOS, Windows and Linux. If CI fails, fix or rerun it, then rerun the failed release jobs; finished installers are kept. Review and publish the draft manually. Unsigned stable packages alone do not establish release readiness. Do not commit build outputs, credentials, certificates, private keys, or local environment files.
 
 ## Open a pull request
 

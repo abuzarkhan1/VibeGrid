@@ -1,3 +1,4 @@
+import { followSignatureUtilityStyle } from "../settings/model/workspaceStyle";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -13,6 +14,7 @@ import {
   loadThemeHue,
   loadThemePreference,
   loadThemeSaturation,
+  watchSystemColorScheme,
 } from "../settings/model/appearance";
 import { QuickGitPopup } from "./ui/QuickGitPopup";
 import { QuickComposer } from "./ui/QuickComposer";
@@ -34,7 +36,12 @@ function applyAppearance() {
 }
 
 startLibrary();
+followSignatureUtilityStyle();
 applyAppearance();
+watchSystemColorScheme();
+window.addEventListener("storage", (event) => {
+  if (event.key === "vibegrid.colorScheme") applyAppearance();
+});
 installNativeContextMenuGuard();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

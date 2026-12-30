@@ -2,6 +2,7 @@
 import { afterEach, expect, it } from "vitest";
 import {
   defaultStyle,
+  followSignatureUtilityStyle,
   loadWorkspaceStyle,
   updateWorkspaceStyle,
 } from "./workspaceStyle";
@@ -56,4 +57,29 @@ it("bounds stored values and recovers from corrupt data", () => {
 it("disables gradient accents when the home gradient is off", () => {
   updateWorkspaceStyle({ gradientIntensity: 0 });
   expect(document.documentElement.hasAttribute("data-home-gradient")).toBe(false);
+});
+
+it("restores utility window layout after Signature and tracks live preferences", () => {
+  const root = document.documentElement;
+  root.dataset.motion = "system";
+  root.dataset.density = "standard";
+  root.dataset.design = "signature";
+  localStorage.setItem("vibegrid.workspaceStyle", JSON.stringify({
+    density: "roomy", signatureOpaque: true, motion: "reduced",
+  }));
+  const stop = followSignatureUtilityStyle();
+  try {
+    expect(root.dataset.density).toBe("roomy");
+    expect(root.dataset.motion).toBe("reduced");
+    expect(root.hasAttribute("data-signature-opaque")).toBe(true);
+    localStorage.setItem("vibegrid.workspaceStyle", '{"density":"compact"}');
+    window.dispatchEvent(new StorageEvent("storage", { key: "vibegrid.workspaceStyle" }));
+    expect(root.dataset.density).toBe("compact");
+    expect(root.hasAttribute("data-signature-opaque")).toBe(false);
+  } finally {
+    stop();
+    delete root.dataset.design;
+  }
+  expect(root.dataset.density).toBe("standard");
+  expect(root.dataset.motion).toBe("system");
 });

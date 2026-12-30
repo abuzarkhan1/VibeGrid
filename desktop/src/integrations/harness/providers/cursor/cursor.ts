@@ -28,6 +28,12 @@ import {
 } from "./cursorSubagents";
 import { stopCursorTitleGeneration } from "./cursorTitle";
 import { throwIfTurnAborted } from "../turnCancellation";
+import {
+  acpTurnOutcome,
+  conversationLostEvent,
+  isTransportFailure,
+  modelNotAppliedEvent,
+} from "../../core/turnOutcome";
 import type {
   ApprovalDecision,
   HarnessEvent,
@@ -36,6 +42,7 @@ import type {
 } from "../../core/types";
 import {
   CUSTOM_OPTION_ID,
+  isCustomSelection,
   questionPromptTitle,
   questionsFromUnknown,
   type UserQuestion,
@@ -76,6 +83,7 @@ type Live = {
   acpSessionId: string;
   cwd: string;
   modelConfigId: string;
+  rejectedModel?: string;
   configOptions: SessionConfigOption[];
   muteUpdates: boolean;
   cancelled: boolean;
@@ -110,6 +118,15 @@ type Resume = {
 const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
+
+const INIT_TIMEOUT_MS = 60_000;
+// EXTERNAL(Cursor CLI): cursor_login can open a browser sign-in and only answers once the
+// user finishes it.
+const AUTH_TIMEOUT_MS = 5 * 60_000;
+const SESSION_TIMEOUT_MS = 60_000;
+const SESSION_LOAD_TIMEOUT_MS = 2 * 60_000;
+const CONTROL_TIMEOUT_MS = 20_000;
+const PROMPT_TIMEOUT_MS = 30 * 60_000;
 
 const CLIENT_CAPABILITIES = {
   fs: { readTextFile: false, writeTextFile: false },
@@ -287,7 +304,15 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
   };
   handlers.onRequest = (id, method, params) => {
     const live = liveRef.current;
-    if (!live) return;
+    if (!live) {
+      void acp
+        .respondError(id, {
+          code: -32601,
+          message: `Method not found: ${method}`,
+        })
+        .catch(() => undefined);
+      return;
+    }
     void handleRequest(live, id, method, params);
   };
 
@@ -319,15 +344,26 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     );
     throwIfTurnAborted(input.signal);
 
-    await acp.request("initialize", {
-      protocolVersion: 1,
-      clientCapabilities: CLIENT_CAPABILITIES,
-      clientInfo: { name: "vibegrid", version: "0.1.0" },
-    });
+    await acp.request(
+      "initialize",
+      {
+        protocolVersion: 1,
+        clientCapabilities: CLIENT_CAPABILITIES,
+        clientInfo: { name: "vibegrid", version: "0.1.0" },
+      },
+      INIT_TIMEOUT_MS,
+    );
     throwIfTurnAborted(input.signal);
     await acp
-      .request("authenticate", { methodId: "cursor_login" })
-      .catch(() => undefined);
+      .request("authenticate", { methodId: "cursor_login" }, AUTH_TIMEOUT_MS)
+      .catch((error: unknown) => {
+        if (/timed out/i.test(String(error)))
+          throw new Error(
+            "Cursor sign-in did not finish. Run `cursor-agent login` in a terminal, then try again.",
+          );
+        if (isTransportFailure(error)) throw error;
+        console.debug("[vibegrid] cursor authenticate", error);
+      });
     throwIfTurnAborted(input.signal);
 
     const mcpServers = await acpBrowserServers(input.sessionId);
@@ -340,16 +376,20 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     if (canLoad && resume) {
       muteGate.current = true;
       try {
-        setup = await acp.request<SessionSetupResult>("session/load", {
-          sessionId: resume.acpSessionId,
-          cwd: input.cwd,
-          mcpServers,
-        });
+        setup = await acp.request<SessionSetupResult>(
+          "session/load",
+          {
+            sessionId: resume.acpSessionId,
+            cwd: input.cwd,
+            mcpServers,
+          },
+          SESSION_LOAD_TIMEOUT_MS,
+        );
         throwIfTurnAborted(input.signal);
         acpSessionId = resume.acpSessionId;
         didLoad = true;
       } catch (error) {
-        if (input.signal?.aborted) throw error;
+        if (input.signal?.aborted || isTransportFailure(error)) throw error;
         setup = undefined;
         acpSessionId = undefined;
         didLoad = false;
@@ -359,12 +399,15 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     }
 
     if (!acpSessionId) {
-      setup = await acp.request<SessionSetupResult>("session/new", {
-        cwd: input.cwd,
-        mcpServers,
-      });
+      setup = await acp.request<SessionSetupResult>(
+        "session/new",
+        { cwd: input.cwd, mcpServers },
+        SESSION_TIMEOUT_MS,
+      );
       throwIfTurnAborted(input.signal);
       acpSessionId = setup.sessionId?.trim();
+      if (acpSessionId && canLoad)
+        input.onEvent(conversationLostEvent("Cursor"));
     }
     if (!acpSessionId) throw new Error("Cursor did not return a session id");
 
@@ -424,19 +467,32 @@ async function applyModelSelection(
 
   try {
     await setConfigOption(live, live.modelConfigId, base);
-  } catch {
-    await live.acp
-      .request("session/set_model", {
-        sessionId: live.acpSessionId,
-        modelId: base,
-      })
-      .catch(() => undefined);
+    live.rejectedModel = undefined;
+  } catch (error) {
+    if (isTransportFailure(error)) throw error;
+    try {
+      await live.acp.request(
+        "session/set_model",
+        { sessionId: live.acpSessionId, modelId: base },
+        CONTROL_TIMEOUT_MS,
+      );
+      live.rejectedModel = undefined;
+    } catch (fallbackError) {
+      if (isTransportFailure(fallbackError)) throw fallbackError;
+      if (live.rejectedModel !== base) {
+        live.rejectedModel = base;
+        live.onEvent(modelNotAppliedEvent("Cursor", base));
+      }
+    }
   }
 
   for (const [settingId, value] of Object.entries(settings)) {
     const configId = resolveSettingConfigId(live.configOptions, settingId);
     if (!configId) continue;
-    await setConfigOption(live, configId, value).catch(() => undefined);
+    await setConfigOption(live, configId, value).catch((error: unknown) => {
+      if (isTransportFailure(error)) throw error;
+      console.debug("[vibegrid] cursor setting", settingId, error);
+    });
   }
 }
 
@@ -455,6 +511,7 @@ async function setConfigOption(
       configId,
       value,
     },
+    CONTROL_TIMEOUT_MS,
   );
   if (result?.configOptions) {
     live.configOptions = readConfigOptions(result.configOptions);
@@ -474,15 +531,22 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
     live.backgroundAgentTools.clear();
     live.taskListTools.clear();
     live.promptActive = true;
-    const pending = live.acp.request("session/prompt", {
-      sessionId: live.acpSessionId,
-      prompt: blocks,
-    });
+    const pending = live.acp.request(
+      "session/prompt",
+      { sessionId: live.acpSessionId, prompt: blocks },
+      PROMPT_TIMEOUT_MS,
+      { idle: true },
+    );
     input.onAccepted?.();
-    await pending;
+    const outcome = acpTurnOutcome("Cursor", await pending);
     live.promptActive = false;
-    if (live.cancelled) {
+    if (live.cancelled || outcome.kind === "cancelled") {
       live.backgroundAgentTools.clear();
+      return;
+    }
+    if (outcome.kind === "failed") {
+      settleCursorBackgroundAgents(live, "failed");
+      live.onEvent({ type: "session.error", message: outcome.message });
       return;
     }
     settleCursorBackgroundAgents(live, "completed");
@@ -646,6 +710,37 @@ async function handleAskQuestion(live: Live, id: number, params: unknown) {
   await live.acp
     .respond(id, cursorAskQuestionResponse(reply, questions))
     .catch(() => undefined);
+  await sendTypedAnswers(live, reply, questions);
+}
+
+// EXTERNAL(Cursor CLI): cursor/ask_question replies carry option ids only, with no field for
+// typed text, so the text follows as a message into the running turn.
+async function sendTypedAnswers(
+  live: Live,
+  reply: UserQuestionReply,
+  questions: UserQuestion[],
+): Promise<void> {
+  if (reply.kind !== "answered" || live.cancelled) return;
+  const typed = questions.flatMap((question) => {
+    const text = reply.custom?.[question.id]?.trim();
+    const selected = reply.answers[question.id] ?? [];
+    const used =
+      selected.length === 0 ||
+      selected.some((id) => isCustomSelection(question, id));
+    return text && used ? [`Question: ${question.prompt}\nMy answer: ${text}`] : [];
+  });
+  if (typed.length === 0) return;
+  await live.acp
+    .notify("session/steer", {
+      sessionId: live.acpSessionId,
+      prompt: promptBlocks(typed.join("\n\n")),
+    })
+    .catch(() => {
+      live.onEvent({
+        type: "status",
+        text: "Cursor did not receive your typed answer. Send it again as a message.",
+      });
+    });
 }
 
 function cursorAskQuestionResponse(
@@ -1252,7 +1347,8 @@ function pickAutoOption(
 ): string | null {
   if (optionIds.length === 0) return null;
   const tool = (kind ?? "").toLowerCase();
-  if (runtimeMode === "supervised") return null;
+  // EXTERNAL(Cursor CLI): Cursor's ACP server has no AI reviewer, so Auto has to keep asking.
+  if (runtimeMode === "supervised" || runtimeMode === "auto") return null;
   if (
     runtimeMode === "auto-accept-edits" &&
     (tool === "execute" || tool === "other")

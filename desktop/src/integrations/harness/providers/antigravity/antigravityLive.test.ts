@@ -637,6 +637,20 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     expect(events.some((e) => e.type === "message.completed")).toBe(true);
   });
 
+  it("keeps the current model and says so when the chosen one is no longer offered", async () => {
+    mock.autoPrompt = true;
+    const retired = { ...input, model: `${provider.id}:gone`, modelSettings: { effort: "high" } };
+    await provider.send(retired);
+    await provider.send(retired);
+    const sets = mock.sent.filter((m) => m.method === "session/set_config_option");
+    expect(sets.map((m) => m.params)).not.toContainEqual(expect.objectContaining({ configId: "model" }));
+    expect(sets[0].params).toMatchObject({ configId: "thinking", value: "high" });
+    expect(events.filter((e) => e.type === "status")).toEqual([
+      { type: "status", text: "Antigravity could not switch to gone. This turn may use a different model." },
+    ]);
+    expect(events.some((e) => e.type === "message.completed")).toBe(true);
+  });
+
   it("skips only the unadvertised option, still applying advertised settings", async () => {
     mock.setupConfigOptions = [
       { id: "thinking", category: "thought_level", currentValue: "low", options: [

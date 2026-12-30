@@ -16,6 +16,9 @@ export const SOUNDS_VOLUME = 0.55;
 export const SOUNDS_CHANGE_EVENT = "vibegrid:sounds-change";
 
 export type SoundCue =
+  | "messageSent"
+  | "recordStart"
+  | "recordStop"
   | "turnFailed"
   | "turnFinished"
   | "inputRequested"
@@ -26,6 +29,9 @@ export type SoundCue =
   | "copy";
 
 const CUES: Record<SoundCue, SoundName> = {
+  messageSent: "droplet",
+  recordStart: "press",
+  recordStop: "release",
   turnFinished: "success",
   turnFailed: "error",
   inputRequested: "arrival",

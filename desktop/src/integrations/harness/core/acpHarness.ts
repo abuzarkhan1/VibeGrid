@@ -52,6 +52,9 @@ type Live = {
   cwd: string;
   providerAccountId?: string;
   additionalFolders: readonly string[];
+  launchKey: string;
+  toolCalls: Map<string, Record<string, unknown>>;
+  staleModel?: string;
   modelConfigId: string;
   configOptions: SessionConfigOption[];
   availableModes: string[];
@@ -129,6 +132,23 @@ export type AcpHarnessProfile = {
     questions: number;
   }) => string | null;
   autoApproveOutsidePrompt?: boolean;
+  launchArgs?: (launch: {
+    runtimeMode: RuntimeMode;
+    planning: boolean;
+  }) => string[];
+  supportsLoad?: boolean;
+  supportsSessionModes?: boolean;
+  supportsSessionMcpServers?: boolean;
+  modelConfigValue?: (
+    model: string,
+    choices: readonly string[],
+  ) => string | null;
+  skipUnlistedChoices?: boolean;
+  permissionRequestFromToolCall?: (
+    request: AcpPermissionRequest,
+    toolCall: Record<string, unknown> | undefined,
+  ) => AcpPermissionRequest;
+  stallNotifyMs?: number;
   steer?: (
     input: SteerTurnInput,
     session: { acp: AcpClient; acpSessionId: string },
@@ -165,6 +185,10 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
   const promptBlocks = profile.promptBlocks ?? acpPromptBlocks;
   const parseEvents = profile.eventsFromAcpUpdate ?? eventsFromAcpUpdate;
   const parsePermission = profile.permissionRequestFromAcp ?? permissionRequestFromAcp;
+
+  const stallNotifyMs = profile.stallNotifyMs ?? STALL_NOTIFY_MS;
+  const stallMinutes = Math.round(stallNotifyMs / 60_000);
+  const stallLabel = stallMinutes === 2 ? "two minutes" : `${stallMinutes} minutes`;
 
   const liveByThread = new Map<string, Live>();
   const resumeByThread = new Map<string, Resume>();
@@ -403,14 +427,19 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     live.watchdog = setTimeout(() => {
       live.watchdog = undefined;
       if (liveByThread.get(live.threadId) !== live) return;
-      if (!live.promptInFlight || live.approvals.size > 0) return;
+      if (
+        !live.promptInFlight ||
+        live.approvals.size > 0 ||
+        live.questions.size > 0
+      )
+        return;
       if (live.stallNotified) return;
       live.stallNotified = true;
       live.onEvent({
         type: "status",
-        text: `${profile.label} has been quiet for two minutes — the provider may be waiting. Stop and resend to recover.`,
+        text: `${profile.label} has been quiet for ${stallLabel} — the provider may be waiting. Stop and resend to recover.`,
       });
-    }, STALL_NOTIFY_MS);
+    }, stallNotifyMs);
   }
 
   function additionalFolders(input: SendTurnInput): string[] {
@@ -433,6 +462,19 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     );
   }
 
+  function launchArgs(input: SendTurnInput): string[] {
+    return (
+      profile.launchArgs?.({
+        runtimeMode: input.runtimeMode,
+        planning: input.intent === "plan",
+      }) ?? []
+    );
+  }
+
+  function launchKey(input: SendTurnInput): string {
+    return JSON.stringify(launchArgs(input));
+  }
+
   async function ensureLive(
     input: SendTurnInput,
     recycle: boolean,
@@ -450,7 +492,8 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         sameAdditionalFolders(
           existing.additionalFolders,
           additionalFolders(input),
-        )
+        ) &&
+        existing.launchKey === launchKey(input)
       ) {
         return existing;
       }
@@ -478,7 +521,8 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
           sameAdditionalFolders(
             live.additionalFolders,
             additionalFolders(input),
-          )
+          ) &&
+          live.launchKey === launchKey(input)
         ) {
           return live;
         }
@@ -523,7 +567,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     const { path, args } = await profile.resolveBinary();
     const extraFolders = additionalFolders(input);
     const folderArgs = extraFolders.flatMap((folder) => ["--add-dir", folder]);
-    const baseArgs = args ?? ["acp"];
+    const baseArgs = [...(args ?? ["acp"]), ...launchArgs(input)];
     const spawnArgs =
       profile.additionalFolderArgs === "before"
         ? [...folderArgs, ...baseArgs]
@@ -647,7 +691,10 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       let acpSessionId: string | undefined;
       let didLoad = false;
 
-      const mcpServers = await acpBrowserServers(input.sessionId);
+      const mcpServers =
+        profile.supportsSessionMcpServers === false
+          ? []
+          : await acpBrowserServers(input.sessionId);
       if (retired()) throw new Error(stoppedMessage);
 
       if (canLoad && resume) {
@@ -666,7 +713,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
             if (isTimeout(error)) throw error;
           }
         }
-        if (!acpSessionId) {
+        if (!acpSessionId && profile.supportsLoad !== false) {
           setupTargetSessionId = resume.acpSessionId;
           notifiedConfigOptions = undefined;
           try {
@@ -756,6 +803,8 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         runtimeMode: input.runtimeMode,
         planning: input.intent === "plan",
         onEvent: input.onEvent,
+        launchKey: launchKey(input),
+        toolCalls: new Map(),
         approvals: new Map(),
         questions: new Map(),
         promptInFlight: false,
@@ -807,7 +856,22 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       live.modelConfigId === "provider" ? "model" : live.modelConfigId;
 
     if (base) {
-      if (live.configOptions.some((option) => option.id === modelConfigId)) {
+      const option = live.configOptions.find(
+        (candidate) => candidate.id === modelConfigId,
+      );
+      if (option && profile.modelConfigValue) {
+        const value = profile.modelConfigValue(base, option.choices ?? []);
+        if (value != null) {
+          live.staleModel = undefined;
+          await setConfigOption(live, modelConfigId, value);
+        } else if (live.staleModel !== base) {
+          live.staleModel = base;
+          live.onEvent({
+            type: "status",
+            text: `${profile.label} does not offer the model "${base}" — using its current model. Pick another model to change it.`,
+          });
+        }
+      } else if (option) {
         await setConfigOption(live, modelConfigId, base);
       } else {
         await live.acp.request(
@@ -833,6 +897,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     runtimeMode: RuntimeMode,
     planning = false,
   ): Promise<void> {
+    if (profile.supportsSessionModes === false) return;
     const expectedPlanMode = profile.planModeId ?? "plan";
     const mode = modeId(runtimeMode, planning, live.availableModes);
     if (planning) {
@@ -881,6 +946,14 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     // advertised via configOptions; sending an unadvertised id is a protocol violation that
     // providers reject or ignore unpredictably.
     if (!current) return;
+    if (
+      profile.skipUnlistedChoices &&
+      typeof value === "string" &&
+      current.choices &&
+      !current.choices.includes(value)
+    ) {
+      return;
+    }
     // EXTERNAL(ACP): ACP session/set_config_option uses {type: "boolean", value: boolean} for
     // boolean options and a value-id string for all others, including when type is absent on
     // the wire.
@@ -934,6 +1007,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
           prompt: blocks,
         },
         PROMPT_TIMEOUT_MS,
+        { idle: true },
       );
       // EXTERNAL(ACP): ACP only sends the session/prompt response once the entire turn ends, so
       // there is no separate protocol acknowledgment when a prompt is accepted.
@@ -993,6 +1067,19 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         resume.configOptions = [...nextOptions];
       }
     }
+    if (profile.permissionRequestFromToolCall && update) {
+      const callId = update.toolCallId;
+      if (typeof callId === "string") {
+        if (update.sessionUpdate === "tool_call") {
+          live.toolCalls.set(callId, update);
+        } else if (
+          update.status === "completed" ||
+          update.status === "failed"
+        ) {
+          live.toolCalls.delete(callId);
+        }
+      }
+    }
     if (live.muteUpdates) return;
     for (const event of live.subagents.route(params, parseEvents(params))) {
       live.onEvent(event);
@@ -1030,6 +1117,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       });
       const reply = await pending;
       live.questions.delete(id);
+      noteActivity(live);
       live.onEvent({
         type: "question.resolved",
         requestId: id,
@@ -1038,7 +1126,12 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       await live.acp.respond(id, acpChoiceResponse(choice.question, reply, choice.skipId));
       return;
     }
-    const request = parsePermission(params);
+    const parsed = parsePermission(params);
+    const request =
+      profile.permissionRequestFromToolCall?.(
+        parsed,
+        parsed.callId ? live.toolCalls.get(parsed.callId) : undefined,
+      ) ?? parsed;
     if (
       request.callId &&
       live.promptInFlight &&
@@ -1078,7 +1171,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         const pending = new Promise<ApprovalDecision>((resolve) => {
           live.approvals.set(id, resolve);
         });
-        const rawInput = (request as { input?: unknown }).input;
+        const rawInput = request.input;
         const command =
           rawInput && typeof rawInput === "object" && typeof (rawInput as { command?: unknown }).command === "string"
             ? ((rawInput as { command: string }).command).trim()

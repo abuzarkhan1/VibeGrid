@@ -438,99 +438,152 @@ fn update_backfill_progress(conn: &Connection, processed: i64) -> rusqlite::Resu
     Ok(())
 }
 
-fn backfill_rows(conn: &Connection) -> rusqlite::Result<()> {
-    let mut processed = 0i64;
-    let sessions = {
-        let mut statement = conn.prepare(
-            "SELECT id, blocks_json FROM sessions
-             WHERE blocks_json != '[]' AND blocks_json != ''
-               AND NOT EXISTS (SELECT 1 FROM mono_transcripts m WHERE m.session_id = sessions.id)",
-        )?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows
-    };
-    for (id, raw) in sessions {
-        if let Ok(blocks) = serde_json::from_str::<Value>(&raw) {
-            record_blocks(conn, UsageSource::Session, &id, &blocks)?;
-        }
-        processed += 1;
-        update_backfill_progress(conn, processed)?;
-    }
+const BACKFILL_YIELD: std::time::Duration = std::time::Duration::from_millis(5);
 
-    let mono_sessions = {
-        let mut statement =
-            conn.prepare("SELECT DISTINCT session_id FROM mono_blocks ORDER BY session_id")?;
-        let rows = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows
-    };
-    for id in mono_sessions {
-        let blocks = {
-            let mut statement = conn
-                .prepare("SELECT block_json FROM mono_blocks WHERE session_id = ?1 ORDER BY seq")?;
-            let rows = statement
-                .query_map([&id], |row| row.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            rows
-        };
-        let blocks: Vec<Value> = blocks
-            .iter()
-            .filter_map(|raw| serde_json::from_str(raw).ok())
-            .collect();
-        record_blocks(conn, UsageSource::Mono, &id, &Value::Array(blocks))?;
-        processed += 1;
-        update_backfill_progress(conn, processed)?;
-    }
-    Ok(())
+const LEGACY_SESSION_FILTER: &str = "blocks_json != '[]' AND blocks_json != ''
+       AND NOT EXISTS (SELECT 1 FROM mono_transcripts m WHERE m.session_id = sessions.id)";
+
+fn session_ids(conn: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
+    conn.prepare(sql)?
+        .query_map([], |row| row.get(0))?
+        .collect()
 }
 
-pub(crate) fn run_backfill(conn: &Connection) -> rusqlite::Result<()> {
+fn begin_backfill(conn: &Connection) -> rusqlite::Result<Option<Vec<(UsageSource, String)>>> {
     ensure_schema(conn)?;
     if backfill_status(conn)?.state == "complete" {
-        return Ok(());
+        return Ok(None);
     }
-    let total: i64 = conn.query_row(
-        "SELECT
-           (SELECT COUNT(*) FROM sessions
-            WHERE blocks_json != '[]' AND blocks_json != ''
-              AND NOT EXISTS (SELECT 1 FROM mono_transcripts m WHERE m.session_id = sessions.id))
-           + (SELECT COUNT(DISTINCT session_id) FROM mono_blocks)",
-        [],
-        |row| row.get(0),
-    )?;
+    let mut pending: Vec<_> = session_ids(
+        conn,
+        &format!("SELECT id FROM sessions WHERE {LEGACY_SESSION_FILTER}"),
+    )?
+    .into_iter()
+    .map(|id| (UsageSource::Session, id))
+    .collect();
+    pending.extend(
+        session_ids(
+            conn,
+            "SELECT DISTINCT session_id FROM mono_blocks ORDER BY session_id",
+        )?
+        .into_iter()
+        .map(|id| (UsageSource::Mono, id)),
+    );
     conn.execute(
         "INSERT INTO usage_backfill (id, state, processed, total, started_at, finished_at, error)
          VALUES (1, 'running', 0, ?1, ?2, NULL, NULL)
          ON CONFLICT(id) DO UPDATE SET
            state = 'running', processed = 0, total = excluded.total,
            started_at = excluded.started_at, finished_at = NULL, error = NULL",
-        params![total, now_millis()],
+        params![pending.len() as i64, now_millis()],
     )?;
-    match backfill_rows(conn) {
-        Ok(()) => {
-            conn.execute(
-                "UPDATE usage_backfill SET state = 'complete', processed = ?1, finished_at = ?2 WHERE id = 1",
-                params![total, now_millis()],
-            )?;
-            Ok(())
+    Ok(Some(pending))
+}
+
+fn backfill_session(
+    conn: &Connection,
+    source: UsageSource,
+    id: &str,
+    processed: i64,
+) -> rusqlite::Result<bool> {
+    if backfill_status(conn)?.state != "running" {
+        return Ok(false);
+    }
+    let blocks = match source {
+        UsageSource::Session => conn
+            .query_row(
+                &format!(
+                    "SELECT blocks_json FROM sessions WHERE id = ?1 AND {LEGACY_SESSION_FILTER}"
+                ),
+                [id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok()),
+        UsageSource::Mono => {
+            let mut statement = conn
+                .prepare("SELECT block_json FROM mono_blocks WHERE session_id = ?1 ORDER BY seq")?;
+            let mut rows = statement.query([id])?;
+            let mut blocks = Vec::new();
+            while let Some(row) = rows.next()? {
+                if let Ok(block) = serde_json::from_str(row.get_ref(0)?.as_str()?) {
+                    blocks.push(block);
+                }
+            }
+            Some(Value::Array(blocks))
         }
-        Err(error) => {
-            conn.execute(
-                "UPDATE usage_backfill SET state = 'failed', error = ?1, finished_at = ?2 WHERE id = 1",
-                params![error.to_string(), now_millis()],
-            )?;
-            Err(error)
+    };
+    let transaction = conn.unchecked_transaction()?;
+    if let Some(blocks) = blocks {
+        record_blocks(&transaction, source, id, &blocks)?;
+    }
+    update_backfill_progress(&transaction, processed)?;
+    transaction.commit()?;
+    Ok(true)
+}
+
+fn finish_backfill(conn: &Connection, result: &rusqlite::Result<()>) -> rusqlite::Result<()> {
+    match result {
+        Ok(()) => conn.execute(
+            "UPDATE usage_backfill SET state = 'complete', processed = total, finished_at = ?1
+             WHERE id = 1 AND state = 'running'",
+            params![now_millis()],
+        )?,
+        Err(error) => conn.execute(
+            "UPDATE usage_backfill SET state = 'failed', error = ?1, finished_at = ?2
+             WHERE id = 1 AND state = 'running'",
+            params![error.to_string(), now_millis()],
+        )?,
+    };
+    Ok(())
+}
+
+fn drive_backfill(
+    mut step: impl FnMut(&mut dyn FnMut(&Connection) -> rusqlite::Result<()>) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut pending = None;
+    step(&mut |conn| {
+        pending = begin_backfill(conn)?;
+        Ok(())
+    })?;
+    let Some(pending) = pending else {
+        return Ok(());
+    };
+    for (index, (source, id)) in pending.iter().enumerate() {
+        let mut running = true;
+        step(&mut |conn| {
+            let result = backfill_session(conn, *source, id, index as i64 + 1);
+            match result {
+                Ok(next) => running = next,
+                Err(error) => {
+                    let failed = Err(error);
+                    finish_backfill(conn, &failed)?;
+                    return failed;
+                }
+            }
+            Ok(())
+        })?;
+        if !running {
+            return Ok(());
         }
     }
+    step(&mut |conn| finish_backfill(conn, &Ok(())))
+}
+
+pub(crate) fn run_backfill(store: &SessionStore) -> Result<(), String> {
+    drive_backfill(|work| {
+        {
+            let conn = store.lock_conn()?;
+            work(&conn).map_err(|error| error.to_string())?;
+        }
+        std::thread::sleep(BACKFILL_YIELD);
+        Ok(())
+    })
 }
 
 pub(crate) fn clear_history(conn: &Connection) -> rusqlite::Result<usize> {
     ensure_schema(conn)?;
+    finish_backfill(conn, &Ok(()))?;
     conn.execute("DELETE FROM usage_events", [])
 }
 
@@ -1368,6 +1421,87 @@ mod tests {
         assert_eq!(count(&conn), 1);
     }
 
+    fn backfill_on(conn: &Connection) -> Result<(), String> {
+        drive_backfill(|work| work(conn).map_err(|error| error.to_string()))
+    }
+
+    fn insert_sessions_with_blocks(conn: &Connection, count: usize) {
+        for index in 0..count {
+            let id = format!("s{index}");
+            insert_session(conn, &id, "claude", "claude:fallback", "/tmp/proj", None);
+            conn.execute(
+                "UPDATE sessions SET blocks_json = ?1 WHERE id = ?2",
+                params![
+                    json!([user_block("u1", T1, Some((5, 5, 0, 0)))]).to_string(),
+                    id
+                ],
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn backfill_releases_the_store_between_sessions() {
+        let store = store();
+        insert_sessions_with_blocks(&store.lock_conn().unwrap(), 40);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| run_backfill(&store));
+            let mut seen_partial = false;
+            while !worker.is_finished() {
+                let conn = store.lock_conn().unwrap();
+                let status = backfill_status(&conn).unwrap_or_default();
+                seen_partial |= status.state == "running" && status.processed < 40;
+                drop(conn);
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            worker.join().unwrap().unwrap();
+            assert!(seen_partial, "another writer must get in before the end");
+        });
+        let conn = store.lock_conn().unwrap();
+        assert_eq!(count(&conn), 40);
+        assert_eq!(backfill_status(&conn).unwrap().state, "complete");
+    }
+
+    #[test]
+    fn clearing_history_stops_a_running_backfill() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        insert_sessions_with_blocks(&conn, 3);
+        let mut steps = 0;
+        drive_backfill(|work| {
+            work(&conn).map_err(|error| error.to_string())?;
+            steps += 1;
+            if steps == 2 {
+                assert_eq!(clear_history(&conn).unwrap(), 1);
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count(&conn), 0);
+        backfill_on(&conn).unwrap();
+        assert_eq!(count(&conn), 0);
+    }
+
+    #[test]
+    fn an_interrupted_backfill_restarts_without_duplicates() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        insert_sessions_with_blocks(&conn, 3);
+        let mut steps = 0;
+        let stopped = drive_backfill(|work| {
+            steps += 1;
+            if steps == 3 {
+                return Err("quit".into());
+            }
+            work(&conn).map_err(|error| error.to_string())
+        });
+        assert!(stopped.is_err());
+        assert_eq!(count(&conn), 1);
+        backfill_on(&conn).unwrap();
+        assert_eq!(count(&conn), 3);
+        assert_eq!(backfill_status(&conn).unwrap().processed, 3);
+    }
+
     #[test]
     fn backfill_is_idempotent_and_reports_completion() {
         let store = store();
@@ -1407,7 +1541,7 @@ mod tests {
         )
         .unwrap();
 
-        run_backfill(&conn).unwrap();
+        backfill_on(&conn).unwrap();
         let status = backfill_status(&conn).unwrap();
         assert_eq!(status.state, "complete");
         assert_eq!(status.processed, 2);
@@ -1423,7 +1557,7 @@ mod tests {
             .unwrap();
         assert_eq!(sources, (2, 1));
 
-        run_backfill(&conn).unwrap();
+        backfill_on(&conn).unwrap();
         assert_eq!(count(&conn), 3);
     }
 
@@ -1688,7 +1822,7 @@ mod tests {
             &json!([user_block("u1", T1, Some((1, 2, 0, 0)))]),
         )
         .unwrap();
-        run_backfill(&conn).unwrap();
+        backfill_on(&conn).unwrap();
         assert_eq!(count(&conn), 1);
 
         assert_eq!(clear_history(&conn).unwrap(), 1);
@@ -1696,7 +1830,7 @@ mod tests {
         let status = backfill_status(&conn).unwrap();
         assert_eq!(status.state, "complete");
 
-        run_backfill(&conn).unwrap();
+        backfill_on(&conn).unwrap();
         assert_eq!(count(&conn), 0);
     }
 
@@ -1839,7 +1973,7 @@ mod tests {
         let path = std::env::var("VIBEGRID_USAGE_CHECK_DB").expect("VIBEGRID_USAGE_CHECK_DB");
         let store = SessionStore::open(path.into()).unwrap();
         let conn = store.lock_conn().unwrap();
-        run_backfill(&conn).unwrap();
+        backfill_on(&conn).unwrap();
         let status = backfill_status(&conn).unwrap();
         let total: i64 = conn
             .query_row("SELECT COUNT(*) FROM usage_events", [], |row| row.get(0))

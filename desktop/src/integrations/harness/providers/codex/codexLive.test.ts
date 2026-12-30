@@ -1026,9 +1026,9 @@ describe("codex live turn sequence", () => {
       applyHarnessEvent,
       newSession("codex", "/repo", "codex:gpt-5.4", "supervised"),
     );
-    expect(session.blocks).toContainEqual(
+    expect(session.blocks.filter((block) => block.text === message)).toEqual([
       expect.objectContaining({ role: "system", text: message }),
-    );
+    ]);
     expect(
       session.blocks.some((block) => block.text.includes("Reconnecting")),
     ).toBe(false);

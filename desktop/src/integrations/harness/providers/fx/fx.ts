@@ -1,6 +1,10 @@
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { throwIfTurnAborted } from "../turnCancellation";
+import {
+  acpTurnOutcome,
+  conversationLostEvent,
+} from "../../core/turnOutcome";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, acpBrowserServers, type AcpHandlers } from "../../core/acp";
 import {
@@ -338,6 +342,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
       );
       throwIfTurnAborted(input.signal);
       acpSessionId = sessionIdFromResult(setup);
+      if (acpSessionId && canLoad) input.onEvent(conversationLostEvent("fx"));
     }
     if (!acpSessionId) throw new Error("fx did not return a session id");
 
@@ -455,15 +460,22 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
     const blocks = fxPromptBlocks(input.text);
     if (blocks.length === 0) return;
     if (input.signal?.aborted) return;
-    await live.acp.request(
+    const result = await live.acp.request(
       "session/prompt",
       {
         sessionId: live.acpSessionId,
         prompt: blocks,
       },
       PROMPT_TIMEOUT_MS,
+      { idle: true },
     );
     if (live.cancelled) return;
+    const outcome = acpTurnOutcome("fx", result);
+    if (outcome.kind === "cancelled") return;
+    if (outcome.kind === "failed") {
+      live.onEvent({ type: "session.error", message: outcome.message });
+      return;
+    }
     live.onEvent({ type: "message.completed" });
     live.onEvent({ type: "reasoning.completed" });
   } catch (error) {

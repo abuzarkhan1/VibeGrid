@@ -200,6 +200,14 @@ pub const ENFORCEMENT_SPECS: &[EnforcementSpec] = &[
         source: "alysis acp --help + alysis config show live check",
         checked_date: "2026-12-26",
     },
+    EnforcementSpec {
+        kind: Kind::Stepcode,
+        provider: "stepcode",
+        mode: EnforcementMode::Blocked,
+        mechanism: "Fail-closed: step --mode acp rejects session MCP servers and has no MCP deny flag",
+        source: "https://github.com/stepfun-ai/Step-Code/blob/main/docs/acp.md",
+        checked_date: "2026-12-31",
+    },
 ];
 
 pub fn enforcement_spec(kind: Kind) -> Option<&'static EnforcementSpec> {
@@ -624,14 +632,17 @@ pub fn plan_mcp_enforcement(
                 ..Default::default()
             })
         }
-        Kind::Omp | Kind::Hermes | Kind::Antigravity | Kind::Commandcode | Kind::Alysis => {
-            Err(blocked_spawn_error(
-                ctx.teammate_id.as_deref(),
-                kind.id(),
-                &normalized,
-                spec.mechanism,
-            ))
-        }
+        Kind::Omp
+        | Kind::Hermes
+        | Kind::Antigravity
+        | Kind::Commandcode
+        | Kind::Alysis
+        | Kind::Stepcode => Err(blocked_spawn_error(
+            ctx.teammate_id.as_deref(),
+            kind.id(),
+            &normalized,
+            spec.mechanism,
+        )),
     }
 }
 
@@ -1564,7 +1575,14 @@ command = "e"
 
     #[test]
     fn blocked_harnesses_fail_closed_with_denied_list_and_allow_when_empty() {
-        let blocked = ["omp", "hermes", "antigravity", "commandcode", "alysis"];
+        let blocked = [
+            "omp",
+            "hermes",
+            "antigravity",
+            "commandcode",
+            "alysis",
+            "stepcode",
+        ];
         let ctx = PlanContext {
             teammate_id: Some("tm-docs".into()),
             ..Default::default()

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { dailyBrief } from "../model/crewCoordination";
 import { useTeammatesState } from "../model/teammatesStore";
 import { openTeammateUi } from "../model/teammateUiBus";
-import { CREW_HQ_ID } from "./CrewHqView";
+import { CREW_HQ_ID } from "../model/crewIds";
 
 const viewed = "vibegrid:crew-briefed";
 export function CrewBriefing() {

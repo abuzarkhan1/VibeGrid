@@ -84,6 +84,11 @@ export const FALLBACK_MCP_ENFORCEMENT_INFO: readonly McpEnforcementInfo[] = [
     mode: "blocked",
     mechanism: "Fail-closed: alysis acp has no MCP config override flags",
   },
+  {
+    provider: "stepcode",
+    mode: "blocked",
+    mechanism: "Fail-closed: step --mode acp has no MCP config override flags",
+  },
 ];
 
 function isValidMode(mode: unknown): mode is McpEnforcementMode {

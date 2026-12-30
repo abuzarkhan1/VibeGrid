@@ -6,6 +6,7 @@ import {
   resolveCommandcodeBinary,
   resolveMinimaxBinary,
   resolveAlysisBinary,
+  resolveStepcodeBinary,
   resolveClaudeBinary,
   resolveCodexBinary,
   resolveCursorBinary,
@@ -64,6 +65,12 @@ const CLI: Record<HarnessId, { name: string; install?: string }> = {
   alysis: {
     name: "Alysis Code CLI",
     install: "pipx install alysis-code",
+  },
+  stepcode: {
+    name: "Step Code CLI",
+    install: IS_WIN
+      ? "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex"
+      : "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash",
   },
   devin: {
     name: "Devin CLI",
@@ -189,6 +196,14 @@ export function probeHarnessAvailability(
       if (id === "alysis") {
         try {
           await resolveAlysisBinary();
+          return [id, true] as const;
+        } catch {
+          return [id, false] as const;
+        }
+      }
+      if (id === "stepcode") {
+        try {
+          await resolveStepcodeBinary();
           return [id, true] as const;
         } catch {
           return [id, false] as const;

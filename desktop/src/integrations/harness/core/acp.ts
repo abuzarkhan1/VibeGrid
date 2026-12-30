@@ -3,6 +3,7 @@ import {
   type JsonRpcHandlers,
   type JsonRpcId,
   type JsonRpcMessage,
+  type JsonRpcRequestOptions,
 } from "./jsonRpc";
 import { browserMcpServer } from "../../../platform/tauri/browser";
 import { CANVAS_INCLUDED } from "../../../features/canvas/model/canvasFeature";
@@ -67,6 +68,8 @@ export type AcpHandlers = {
 
 export class AcpClient {
   private readonly rpc: JsonRpcClient;
+  private readonly stringIds = new Map<number, string>();
+  private nextStringId = 2 ** 40;
 
   constructor(
     sessionId: string,
@@ -76,15 +79,27 @@ export class AcpClient {
       onNotification: (method, params) =>
         this.handlers.onNotification?.(method, params),
       onRequest: (id, method, params) => {
-        const numeric =
-          typeof id === "number" ? id : Number(id);
-        void this.handlers.onRequest?.(numeric, method, params);
+        void this.handlers.onRequest?.(this.numericId(id), method, params);
       },
     };
     this.rpc = new JsonRpcClient(sessionId, rpcHandlers, {
       includeJsonrpc: true,
       label: "acp",
     });
+  }
+
+  private numericId(id: JsonRpcId): number {
+    if (typeof id === "number") return id;
+    const numeric = this.nextStringId++;
+    this.stringIds.set(numeric, id);
+    return numeric;
+  }
+
+  private wireId(id: number): JsonRpcId {
+    const original = this.stringIds.get(id);
+    if (original === undefined) return id;
+    this.stringIds.delete(id);
+    return original;
   }
 
   pushLine(line: string) {
@@ -99,8 +114,13 @@ export class AcpClient {
     this.rpc.rejectPending(error);
   }
 
-  request<T>(method: string, params?: unknown, timeoutMs = 0): Promise<T> {
-    return this.rpc.request<T>(method, params, timeoutMs);
+  request<T>(
+    method: string,
+    params?: unknown,
+    timeoutMs = 0,
+    options?: JsonRpcRequestOptions,
+  ): Promise<T> {
+    return this.rpc.request<T>(method, params, timeoutMs, options);
   }
 
   notify(method: string, params?: unknown): Promise<void> {
@@ -108,13 +128,13 @@ export class AcpClient {
   }
 
   respond(id: number, result: unknown): Promise<void> {
-    return this.rpc.respond(id as JsonRpcId, result);
+    return this.rpc.respond(this.wireId(id), result);
   }
 
   respondError(
     id: number,
     error: { code: number; message: string; data?: unknown },
   ): Promise<void> {
-    return this.rpc.respondError(id as JsonRpcId, error);
+    return this.rpc.respondError(this.wireId(id), error);
   }
 }

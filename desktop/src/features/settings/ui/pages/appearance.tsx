@@ -53,6 +53,8 @@ import {
   STATUSLINE_TOKENS,
   useCustomStatusline,
 } from "../../model/statusline";
+import { IS_MAC } from "../../../../platform/tauri/platform";
+import { SIGNATURE_ID } from "../../../themes/signature/definition";
 import { MyThemes } from "../../../themes/ThemeLibrary";
 import { useActiveTheme } from "../../../themes/library";
 import { Group, Row, Toggle } from "../settingsPrimitives";
@@ -162,7 +164,7 @@ export function AppearancePage({
         </Row>
       </Group>
 
-      {(!lightScheme || customTheme) && <ChatBackgroundCard appearance={appearance} />}
+      {customTheme?.id !== SIGNATURE_ID && (!lightScheme || customTheme) && <ChatBackgroundCard appearance={appearance} />}
 
       <MyThemes />
 
@@ -220,6 +222,22 @@ export function AppearancePage({
             onChange={(motion) => updateWorkspaceStyle({ motion })}
           />
         </Row>
+        {customTheme?.id === SIGNATURE_ID && (
+          <>
+            <Row label="Reduce transparency">
+              <Toggle label="Reduce transparency" on={!!style.signatureOpaque}
+                onChange={(signatureOpaque) => updateWorkspaceStyle({ signatureOpaque })} />
+            </Row>
+            <Row label="Send and recording sounds" description="Uses the app sound and volume settings.">
+              <Toggle label="Send and recording sounds" on={!!style.signatureAudio}
+                onChange={(signatureAudio) => updateWorkspaceStyle({ signatureAudio })} />
+            </Row>
+            {IS_MAC && <Row label="Trackpad feedback" description="On supported trackpads when sending or recording.">
+              <Toggle label="Trackpad feedback" on={!!style.signatureHaptics}
+                onChange={(signatureHaptics) => updateWorkspaceStyle({ signatureHaptics })} />
+            </Row>}
+          </>
+        )}
         {!glassTheme && (
           <Row
             label="Grid texture"

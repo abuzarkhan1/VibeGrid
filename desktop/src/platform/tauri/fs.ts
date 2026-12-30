@@ -222,7 +222,13 @@ function readGit<T>(command: string, cwd: string): Promise<T> {
   return request;
 }
 
-export function gitDiffIndex(cwd: string): Promise<GitDiffIndex> {
+export function gitDiffIndex(
+  cwd: string,
+  { poll = false }: { poll?: boolean } = {},
+): Promise<GitDiffIndex> {
+  if (poll && !isRemotePath(cwd)) {
+    return invoke<GitDiffIndex>("git_diff_index", { cwd, poll: true });
+  }
   return readGit<GitDiffIndex>("git_diff_index", cwd);
 }
 

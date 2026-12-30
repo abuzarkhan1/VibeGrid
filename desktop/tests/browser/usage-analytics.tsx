@@ -3,6 +3,8 @@ import { UsageView } from "../../src/features/usage/ui/UsageView";
 import { localDateKey } from "../../src/features/usage/model/usageAnalytics";
 import type {
   BreakdownRow,
+  TurnUsageRow,
+  ModelSeriesRow,
   HeatmapCell,
   ModelRow,
   TopRow,
@@ -584,7 +586,52 @@ async function fixtureInvoke(command: string, args?: InvokeArgs): Promise<unknow
     if (command === "usage_query_top") {
       return args?.kind === "projects" ? TOP_PROJECTS : TOP_SESSIONS;
     }
-    if (command === "usage_query_model_series") return [];
+    if (command === "usage_query_model_series") {
+      return filterModels(filters).flatMap(({ provider, modelId, totals: usage }) => {
+        const rows = new Map<string, ModelSeriesRow>();
+        const input = distribute(usage.input);
+        const output = distribute(usage.output);
+        const cacheRead = distribute(usage.cacheRead);
+        const cacheWrite = distribute(usage.cacheWrite);
+        const daily = MODEL_DAILY.get(provider + "\u0000" + modelId)!;
+        daily.forEach(({ date, turns }, i) => {
+          const day = new Date(date + "T12:00:00");
+          let bucket = date;
+          if (args?.bucket === "week") {
+            day.setDate(day.getDate() - ((day.getDay() + 6) % 7));
+            bucket = localDateKey(day);
+          } else if (args?.bucket === "month") bucket = date.slice(0, 7);
+          const row = rows.get(bucket) ?? { bucket, provider, modelId, totals: sumTotals([]) };
+          row.totals.input += input[i];
+          row.totals.output += output[i];
+          row.totals.cacheRead += cacheRead[i];
+          row.totals.cacheWrite += cacheWrite[i];
+          row.totals.total += input[i] + output[i] + cacheRead[i] + cacheWrite[i];
+          row.totals.turns += turns;
+          rows.set(bucket, row);
+        });
+        return [...rows.values()];
+      });
+    }
+    if (command === "usage_query_turns") {
+      return filterModels(filters).flatMap((model) =>
+        Array.from({ length: model.turns }, (_, i): TurnUsageRow => {
+          const share = (n: number) => Math.floor(n / model.turns) + Number(i < n % model.turns);
+          const inputTokens = share(model.totals.input);
+          const outputTokens = share(model.totals.output);
+          const cacheReadTokens = share(model.totals.cacheRead);
+          const cacheWriteTokens = share(model.totals.cacheWrite);
+          return {
+            source: "fixture", sessionId: model.modelId, sessionTitle: model.modelId,
+            blockId: model.modelId + "-" + i, provider: model.provider, modelId: model.modelId,
+            startedAt: (model.lastUsed ?? NOW) - Math.floor(i * 28 / model.turns) * DAY_MS - i * WINDOW_MS,
+            inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens,
+            totalTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
+            tokensPerSecond: model.avgTokensPerSecond ?? 0, usageReported: true, attribution: "reported",
+          };
+        }),
+      ).sort((a, b) => b.startedAt - a.startedAt).slice(0, Number(args?.limit ?? 200));
+    }
   }
   throw new Error(`Unexpected fixture command: ${command}`);
 }

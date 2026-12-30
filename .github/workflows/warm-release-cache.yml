@@ -1,0 +1,33 @@
+name: Warm release cache
+
+# A tag can only read caches saved on main, so main keeps the release dependencies built.
+on:
+  push:
+    branches: [main]
+    paths:
+      - desktop/Cargo.lock
+      - desktop/rust-toolchain.toml
+      - desktop/scripts/prepare-bridge.mjs
+      - .github/actions/setup/action.yml
+      - .github/workflows/build.yml
+  schedule:
+    - cron: '17 3 */5 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-release-cache
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    name: Warm
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    with:
+      mode: warm

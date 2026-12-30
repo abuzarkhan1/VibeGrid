@@ -14,6 +14,11 @@ async function open(page: Page, query = "", viewport = { width: 1000, height: 11
   ).toBeVisible();
 }
 
+async function openAnalytics(page: Page) {
+  await page.getByRole("tab", { name: "Analytics", exact: true }).click();
+  await expect(page.locator("[data-heatmap-grid]")).toBeVisible();
+}
+
 async function selectProvider(page: Page, label: string) {
   await page.getByRole("button", { name: /^Provider: / }).click();
   await page.getByRole("option", { name: label, exact: true }).click();
@@ -31,13 +36,6 @@ test("overview shows measured stats, activity and model share", async ({ page })
   await expect(page.locator('[data-usage-stat="Active days"]')).toContainText("30");
   await expect(page.locator('[data-usage-stat="Cache hit"]')).toContainText("81.1%");
 
-  const grid = page.locator("[data-heatmap-grid]");
-  await expect(grid).toBeVisible();
-  await expect(grid.getByRole("button")).toHaveCount(365);
-  const monthLabels = page.locator("[data-heatmap-month]");
-  expect(await monthLabels.count()).toBeGreaterThanOrEqual(12);
-  await expect(monthLabels.first()).toHaveText(/^[A-Z][a-z]{2}$/);
-
   await expect(page.getByRole("meter")).toHaveCount(6);
   await expect(
     page.getByRole("region", { name: "Model usage" }).getByText("58%", { exact: true }),
@@ -53,6 +51,13 @@ test("overview shows measured stats, activity and model share", async ({ page })
   ).toContainText(/of \$35\.00/);
 
   await page.screenshot({ path: `${SHOTS}/overview-dark.png`, fullPage: false });
+
+  await openAnalytics(page);
+  const grid = page.locator("[data-heatmap-grid]");
+  await expect(grid.getByRole("button")).toHaveCount(365);
+  const monthLabels = page.locator("[data-heatmap-month]");
+  expect(await monthLabels.count()).toBeGreaterThanOrEqual(12);
+  await expect(monthLabels.first()).toHaveText(/^[A-Z][a-z]{2}$/);
   expect(errors).toEqual([]);
 });
 
@@ -60,6 +65,7 @@ test("light theme and hover tooltips", async ({ page }) => {
   await open(page);
   await page.evaluate(() => document.documentElement.classList.add("theme-light"));
   await expect(page.locator("html")).toHaveClass(/theme-light/);
+  await openAnalytics(page);
   const peak = page.locator(
     '[data-heatmap-grid] [role="button"][title*="114,016 total"]',
   );
@@ -78,19 +84,21 @@ test("provider filter scopes stats, models and share", async ({ page }) => {
     page.getByRole("meter", { name: "Codex · gpt-5.4", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "Provider share" })).toHaveCount(0);
-  await expect(page.locator("[data-heatmap-grid]")).toBeVisible();
+  await openAnalytics(page);
 
   await selectProvider(page, "All providers");
+  await page.getByRole("tab", { name: "Overview" }).click();
   await expect(page.locator('[data-usage-stat="Total tokens"]')).toContainText("1.6M");
 });
 
 test("day cells open a custom range and the hour grid switches", async ({ page }) => {
   await open(page);
+  await openAnalytics(page);
   await page
     .locator('[data-heatmap-grid] [role="button"][title*="114,016 total"]')
     .click();
   await expect(page.getByRole("button", { name: "Custom date range picker" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Analytics" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
 
   await page.getByRole("radio", { name: "Hour", exact: true }).click();
@@ -238,7 +246,7 @@ test("narrow layout keeps cards and filters inside the viewport", async ({ page 
   );
   expect(overflow).toBeLessThanOrEqual(0);
   await expect(page.getByRole("region", { name: "Usage summary" })).toBeVisible();
-  await expect(page.locator("[data-heatmap-grid]")).toBeVisible();
+  await openAnalytics(page);
   await page.screenshot({ path: `${SHOTS}/overview-narrow.png`, fullPage: false });
 
   await page.getByRole("tab", { name: "Quota" }).click();

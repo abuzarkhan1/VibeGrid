@@ -48,7 +48,7 @@ import {
   HARNESSES,
   HARNESS_TITLE,
   RUNTIME_MODES,
-  RUNTIME_MODE_HINT,
+  runtimeModeHint,
   RUNTIME_MODE_LABEL,
   hasPendingApproval,
   newDefaultSession,
@@ -332,7 +332,7 @@ export async function mobileModels(
     runtimeModes: RUNTIME_MODES.map((id) => ({
       id,
       label: RUNTIME_MODE_LABEL[id],
-      hint: RUNTIME_MODE_HINT[id],
+      hint: runtimeModeHint(id, current.harness),
     })),
     ...mobileProviderAccounts(current.cwd),
     current: {

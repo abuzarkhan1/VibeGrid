@@ -1,7 +1,11 @@
 use super::*;
 use std::collections::VecDeque;
 
-fn acp_mcp_servers(environment: &HashMap<String, String>) -> Value {
+fn acp_mcp_servers(kind: Kind, environment: &HashMap<String, String>) -> Value {
+    // EXTERNAL(Step Code): `session/new` and `session/resume` reject any non-empty `mcpServers`.
+    if kind == Kind::Stepcode {
+        return json!([]);
+    }
     let mut servers = Vec::new();
     for value in [
         crate::visual_bridge::acp_servers(environment),
@@ -13,6 +17,9 @@ fn acp_mcp_servers(environment: &HashMap<String, String>) -> Value {
     }
     Value::Array(servers)
 }
+
+const STEPCODE_PLAN_EXCLUDED_TOOLS: &str =
+    "write_file,edit_file,apply_patch,run_command,write,edit,bash,powershell,subagent,agent_send,workflow,cron_create,cron_delete,bash_kill,create_goal,update_goal";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Stage {
@@ -97,6 +104,18 @@ pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), 
         }
         Kind::Cursor => {
             command.arg("acp");
+        }
+        // EXTERNAL(Step Code): `step --mode acp` has no `session/set_mode` and ignores `--plan`,
+        // so the approval policy is set at launch and planning removes the mutating tools.
+        Kind::Stepcode => {
+            let planning = settings.plan || settings.access == AccessMode::ReadOnly;
+            let auto =
+                !planning && matches!(settings.access, AccessMode::Auto | AccessMode::FullAccess);
+            command.args(["--mode", "acp", "--approval-mode"]);
+            command.arg(if auto { "auto" } else { "confirm" });
+            if planning {
+                command.args(["--exclude-tools", STEPCODE_PLAN_EXCLUDED_TOOLS]);
+            }
         }
         Kind::Fx => {
             command.arg("acp");
@@ -201,14 +220,16 @@ impl Protocol {
                 (Kind::Devin, Stage::ThoughtProbe) => Some(5),
                 (Kind::Cursor | Kind::Grok | Kind::Antigravity, _) => Some(12),
                 (Kind::Hermes, _) => Some(20),
-                (Kind::Devin | Kind::Alysis, _) => Some(30),
+                (Kind::Devin | Kind::Alysis | Kind::Stepcode, _) => Some(30),
                 _ => None,
             }
         } else {
             match (self.request.kind, stage) {
                 (Kind::Cursor, _) => None,
                 (Kind::Grok | Kind::Fx | Kind::Antigravity, Stage::Initialize) => Some(12),
-                (Kind::Hermes | Kind::Devin | Kind::Alysis, Stage::Initialize) => Some(20),
+                (Kind::Hermes | Kind::Devin | Kind::Alysis | Kind::Stepcode, Stage::Initialize) => {
+                    Some(20)
+                }
                 (Kind::Grok, Stage::Authenticate) => Some(15),
                 (Kind::Devin, Stage::Authenticate) => {
                     Some(if params["_meta"]["api_key"].is_string() {
@@ -220,7 +241,9 @@ impl Protocol {
                 (Kind::Devin, Stage::New) if self.probe => Some(30),
                 (_, Stage::New | Stage::Load | Stage::Resume) => Some(45),
                 (Kind::Grok | Kind::Fx | Kind::Antigravity, Stage::Configure) => Some(15),
-                (Kind::Hermes | Kind::Devin | Kind::Alysis, Stage::Configure) => Some(20),
+                (Kind::Hermes | Kind::Devin | Kind::Alysis | Kind::Stepcode, Stage::Configure) => {
+                    Some(20)
+                }
                 (_, Stage::Prompt) => Some(30 * 60),
                 (Kind::Devin, Stage::ThoughtProbe) => Some(5),
                 (Kind::Devin, Stage::DeleteProbe) => Some(30),
@@ -255,11 +278,14 @@ impl Protocol {
         self.acp_send(Stage::Initialize, "initialize", params, stdin)
     }
     fn acp_session(&mut self, stdin: &mut impl Write) -> Result<(), String> {
-        let mut params = json!({"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(&self.request.settings.environment)});
+        let mut params = json!({"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(self.request.kind, &self.request.settings.environment)});
         if let Some(id) = &self.request.provider_id {
             params["sessionId"] = id.clone().into();
-            if matches!(self.request.kind, Kind::Grok | Kind::Fx | Kind::Antigravity) {
-                if self.request.kind != Kind::Antigravity {
+            if matches!(
+                self.request.kind,
+                Kind::Grok | Kind::Fx | Kind::Antigravity | Kind::Stepcode
+            ) {
+                if matches!(self.request.kind, Kind::Grok | Kind::Fx) {
                     params = json!({"sessionId":id});
                 }
                 return self.acp_send(Stage::Resume, "session/resume", params, stdin);
@@ -269,7 +295,7 @@ impl Protocol {
         self.acp_new(stdin)
     }
     fn acp_new(&mut self, stdin: &mut impl Write) -> Result<(), String> {
-        let mut params = json!({"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(&self.request.settings.environment)});
+        let mut params = json!({"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(self.request.kind, &self.request.settings.environment)});
         if self.request.kind == Kind::Grok {
             if self.request.settings.access == AccessMode::FullAccess {
                 params["_meta"] = json!({"yoloMode":true});
@@ -504,7 +530,16 @@ impl Protocol {
             }) {
                 let mut choices = Vec::new();
                 config_choices(&option["options"], &mut choices);
-                if kind != Kind::Devin
+                let model = &if kind == Kind::Stepcode {
+                    choices
+                        .iter()
+                        .find(|choice| stepcode_model_matches(choice, model))
+                        .unwrap_or(model)
+                        .clone()
+                } else {
+                    model.clone()
+                };
+                if !matches!(kind, Kind::Devin | Kind::Stepcode)
                     || choices.is_empty()
                     || choices.iter().any(|choice| choice == model)
                 {
@@ -514,7 +549,7 @@ impl Protocol {
                     ));
                 } else if self.acp.stale_model.as_ref() != Some(model) {
                     self.acp.stale_model = Some(model.clone());
-                    self.acp.notices.push(Event::Status(format!("Devin no longer offers the model \"{model}\"; using its current model. Pick another model to change it.")));
+                    self.acp.notices.push(Event::Status(format!("{} no longer offers the model \"{model}\"; using its current model. Pick another model to change it.", kind.label())));
                 }
                 if kind == Kind::Fx && config_id(option) != "model" {
                     self.acp.options.push_back((
@@ -594,7 +629,7 @@ impl Protocol {
             if matches!(config_id, "provider" | "model" | "mode") || !resolved.insert(config_id) {
                 continue;
             }
-            if kind == Kind::Devin {
+            if matches!(kind, Kind::Devin | Kind::Stepcode) {
                 let mut choices = Vec::new();
                 config_choices(&option["options"], &mut choices);
                 if !choices.is_empty() && !choices.contains(&value) {
@@ -649,8 +684,13 @@ impl Protocol {
             Stage::Authenticate if matches!(kind, Kind::Cursor | Kind::Grok) => {
                 return self.acp_session(stdin);
             }
-            Stage::Resume if !(kind == Kind::Antigravity && timed_out) => {
-                return self.acp_send(Stage::Load, "session/load", json!({"sessionId":self.request.provider_id,"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(&self.request.settings.environment)}), stdin);
+            Stage::Resume if kind == Kind::Stepcode && !timed_out => {
+                return self.acp_new(stdin);
+            }
+            Stage::Resume
+                if kind != Kind::Stepcode && !(kind == Kind::Antigravity && timed_out) =>
+            {
+                return self.acp_send(Stage::Load, "session/load", json!({"sessionId":self.request.provider_id,"cwd":self.request.cwd,"mcpServers":acp_mcp_servers(self.request.kind, &self.request.settings.environment)}), stdin);
             }
             Stage::Load => {
                 let lower = detail.to_lowercase();
@@ -885,7 +925,11 @@ impl Protocol {
                             && self.request.kind != Kind::Devin
                             && !matches!(
                                 self.request.kind,
-                                Kind::Kimi | Kind::Commandcode | Kind::Minimax | Kind::Alysis
+                                Kind::Kimi
+                                    | Kind::Commandcode
+                                    | Kind::Minimax
+                                    | Kind::Alysis
+                                    | Kind::Stepcode
                             ))
                         || (access == AccessMode::AutoAcceptEdits
                             && if matches!(
@@ -895,6 +939,7 @@ impl Protocol {
                                     | Kind::Commandcode
                                     | Kind::Minimax
                                     | Kind::Alysis
+                                    | Kind::Stepcode
                             ) {
                                 kind == Some("edit")
                             } else {
@@ -1141,7 +1186,7 @@ impl Protocol {
             Stage::Prompt => {
                 if matches!(
                     self.request.kind,
-                    Kind::Antigravity | Kind::Devin | Kind::Alysis
+                    Kind::Antigravity | Kind::Devin | Kind::Alysis | Kind::Stepcode
                 ) && result["stopReason"]
                     .as_str()
                     .is_some_and(|reason| !matches!(reason, "end_turn" | "cancelled"))
@@ -1212,7 +1257,16 @@ impl Protocol {
                     return;
                 };
                 let is_new = !self.tools.contains_key(id);
-                if let Some(kind) = tool["kind"].as_str() {
+                // EXTERNAL(Step Code): Its edit tools accept `then_run`, a shell command run
+                // after the edit, while still reporting the call as an edit.
+                let runs_command = self.request.kind == Kind::Stepcode
+                    && tool["rawInput"]["then_run"]
+                        .as_str()
+                        .is_some_and(|command| !command.trim().is_empty());
+                if let Some(kind) = runs_command
+                    .then_some("execute")
+                    .or_else(|| tool["kind"].as_str())
+                {
                     self.acp.tool_kinds.insert(id.into(), kind.into());
                 }
                 let call = self.tools.entry(id.into()).or_insert_with(|| {
@@ -1425,6 +1479,12 @@ fn config_choices(options: &Value, choices: &mut Vec<String>) {
             config_choices(&option["options"], choices);
         }
     }
+}
+// EXTERNAL(Step Code): Model options carry the opaque value `["provider","model"]`.
+fn stepcode_model_matches(choice: &str, model: &str) -> bool {
+    choice == model
+        || serde_json::from_str::<[String; 2]>(choice)
+            .is_ok_and(|[provider, id]| format!("{provider}/{id}") == model)
 }
 fn nearest_effort(value: &str, choices: &[String]) -> Option<String> {
     let order = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -1920,6 +1980,83 @@ mod tests {
             last(&mut out)["result"]["outcome"]["optionId"],
             "questionnaire:req:step:cancel"
         );
+    }
+    #[test]
+    fn stepcode_follows_its_published_acp_contract() {
+        let args = |access, plan| {
+            let mut p = protocol(Kind::Stepcode);
+            p.request.settings.access = access;
+            p.request.settings.plan = plan;
+            let mut command = Command::new("step");
+            configure(&mut command, &p.request).unwrap();
+            command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        let confirm = ["--mode", "acp", "--approval-mode", "confirm"];
+        let auto = ["--mode", "acp", "--approval-mode", "auto"];
+        assert_eq!(args(AccessMode::Supervised, false), confirm);
+        assert_eq!(args(AccessMode::AutoAcceptEdits, false), confirm);
+        assert_eq!(args(AccessMode::Auto, false), auto);
+        assert_eq!(args(AccessMode::FullAccess, false), auto);
+        let plan = args(AccessMode::FullAccess, true);
+        assert_eq!(plan[..4], confirm);
+        assert_eq!(plan[4..], ["--exclude-tools", STEPCODE_PLAN_EXCLUDED_TOOLS]);
+
+        let mut p = protocol(Kind::Stepcode);
+        p.request.provider_id = Some("saved".into());
+        p.request.model = Some("step/step-5".into());
+        let mut out = Vec::new();
+        p.acp_session(&mut out).unwrap();
+        let resume = last(&mut out);
+        assert_eq!(resume["method"], "session/resume");
+        assert_eq!(resume["params"]["mcpServers"], json!([]));
+        p.frame(
+            json!({"id":resume["id"],"error":{"code":-32602,"message":"session is not resumable: saved"}}),
+            &mut out,
+        )
+        .unwrap();
+        let new = last(&mut out);
+        assert_eq!(new["method"], "session/new");
+        p.frame(
+            json!({"id":new["id"],"result":{"sessionId":"s","configOptions":[{"id":"model","category":"model","type":"select","currentValue":"","options":[{"group":"step","options":[{"value":"[\"step\",\"step-5\"]","name":"Step 5"}]}]}]}}),
+            &mut out,
+        )
+        .unwrap();
+        let model = last(&mut out);
+        assert_eq!(model["method"], "session/set_config_option");
+        assert_eq!(model["params"]["value"], "[\"step\",\"step-5\"]");
+        p.frame(json!({"id":model["id"],"result":{}}), &mut out)
+            .unwrap();
+        assert_eq!(last(&mut out)["method"], "session/prompt");
+    }
+    #[test]
+    fn stepcode_edits_that_run_a_command_still_ask_in_auto_accept_edits() {
+        for (input, asks) in [
+            (json!({"path":"a.ts","content":"x"}), false),
+            (
+                json!({"path":"a.ts","content":"x","then_run":"npm test"}),
+                true,
+            ),
+        ] {
+            let mut p = protocol(Kind::Stepcode);
+            p.acp.stage = Stage::Prompt;
+            p.request.settings.access = AccessMode::AutoAcceptEdits;
+            p.acp_update(
+                &json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"write_file","kind":"edit","rawInput":input}),
+                &mut Vec::new(),
+            );
+            let mut out = Vec::new();
+            let events = p.frame(json!({"id":"permission","method":"session/request_permission","params":{"toolCall":{"toolCallId":"t","title":"Approve write_file [t]"},"options":[{"kind":"allow_once","optionId":"allow-once"},{"kind":"reject_once","optionId":"reject-once"}]}}), &mut out).unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .any(|event| matches!(event, Event::Approval(_))),
+                asks
+            );
+            assert_eq!(out.is_empty(), asks);
+        }
     }
     #[test]
     fn alysis_maps_planning_and_full_access_to_its_three_modes() {

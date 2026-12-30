@@ -59,6 +59,7 @@ import {
 import { codexMcpConfirmation } from "./codexElicitation";
 import { snapshotRemainder } from "../../core/streamText";
 import { raceTurnAbort, throwIfTurnAborted } from "../turnCancellation";
+import { conversationLostEvent } from "../../core/turnOutcome";
 import { prepareCodexMonoContext } from "./codexStore";
 import type {
   ApprovalDecision,
@@ -127,6 +128,7 @@ type Live = {
   emittedGeneratedImages: Set<string>;
   emittedAsyncQuestions: Set<string>;
   turnGeneration: number;
+  reportedError: string | null;
   notificationQueue: Promise<void> | null;
   subagentThreads: Map<string, string>;
   pendingSubagent: Map<string, Array<{ method: string; params: unknown }>>;
@@ -851,6 +853,8 @@ async function ensureLive(
       );
       throwIfTurnAborted(input.signal);
       threadId = opened.thread?.id?.trim();
+      if (threadId && canResume && resume)
+        input.onEvent(conversationLostEvent("Codex"));
     }
 
     if (!threadId) throw new Error("Codex did not return a thread id");
@@ -886,6 +890,7 @@ async function ensureLive(
       emittedGeneratedImages: new Set(),
       emittedAsyncQuestions: new Set(),
       turnGeneration: 0,
+      reportedError: null,
       notificationQueue: null,
       subagentThreads: new Map(),
       pendingSubagent: new Map(),
@@ -954,6 +959,7 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   live.emittedAsyncQuestions.clear();
   live.turnUsage.turn = {};
   live.turnGeneration += 1;
+  live.reportedError = null;
   live.turnSignal = input.signal;
 
   const turnPromise = new Promise<void>((resolve, reject) => {
@@ -1089,6 +1095,12 @@ function handleNotification(
   let pending: Promise<void> | undefined;
   for (const event of mapped.events) {
     if (duplicate && duplicateAgentRow(event)) continue;
+    if (event.type === "session.error") {
+      // EXTERNAL(Codex CLI): A failed turn reports the same message in the error
+      // notification and again in turn/completed.
+      if (live.reportedError === event.message) continue;
+      live.reportedError = event.message;
+    }
     if (event.type === "image.generated") {
       if (live.emittedGeneratedImages.has(event.itemId)) continue;
       live.emittedGeneratedImages.add(event.itemId);
@@ -1634,32 +1646,21 @@ async function handleServerRequest(
       });
       return;
     }
-    if (live.runtimeMode === "supervised") {
-      const pending = waitApproval(live, uiId, id, mapped.kind, threadId);
-      live.onEvent(mapped.event);
-      const decision = await pending;
-      live.onEvent({
-        type: "approval.resolved",
-        requestId: uiId,
-        decision,
-      });
-      if (decision === "cancelled") return;
-      if (decision === "allow") {
-        const rec = asRecord(params);
-        await live.rpc.respond(id, {
-          scope: "turn",
-          permissions: rec?.permissions ?? {},
-        });
-      } else {
-        await live.rpc.respond(id, { permissions: {} });
-      }
-      return;
-    }
-    const rec = asRecord(params);
-    await live.rpc.respond(id, {
-      scope: "turn",
-      permissions: rec?.permissions ?? {},
+    const pending = waitApproval(live, uiId, id, mapped.kind, threadId);
+    live.onEvent(mapped.event);
+    const decision = await pending;
+    live.onEvent({
+      type: "approval.resolved",
+      requestId: uiId,
+      decision,
     });
+    if (decision === "cancelled") return;
+    await live.rpc.respond(
+      id,
+      decision === "allow"
+        ? { scope: "turn", permissions: asRecord(params)?.permissions ?? {} }
+        : { permissions: {} },
+    );
     return;
   }
 

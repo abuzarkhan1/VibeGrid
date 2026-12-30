@@ -277,7 +277,8 @@
     "kimi",
     "commandcode",
     "minimax",
-    "alysis"
+    "alysis",
+    "stepcode"
   ],
   "errorCodes": [
     "frontend_error",

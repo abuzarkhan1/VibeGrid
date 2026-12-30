@@ -74,10 +74,12 @@ export function ResourcePressureNotice({
     let polling = false;
     const tick = () => {
       const now = performance.now();
+      timer = 0;
       if (document.hidden) {
         stalls = 0;
         lastPoll = now;
         state = { ...state, high: 0, low: 0 };
+        return;
       } else {
         const delay = now - lastTick - 500;
         if (delay > 100) stalls += delay;
@@ -108,8 +110,15 @@ export function ResourcePressureNotice({
       timer = window.setTimeout(tick, 500);
     };
     timer = window.setTimeout(tick, 500);
+    const onVisibility = () => {
+      if (document.hidden || timer) return;
+      lastTick = lastPoll = performance.now();
+      timer = window.setTimeout(tick, 500);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", onVisibility);
       clearTimeout(timer);
     };
   }, []);

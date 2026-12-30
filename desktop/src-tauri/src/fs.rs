@@ -848,10 +848,17 @@ pub struct GitDiffIndex {
 }
 
 #[tauri::command]
-pub async fn git_diff_index(cwd: String) -> Result<GitDiffIndex, String> {
-    crate::background_work::read(move || git_diff_index_for(&expand_home(&cwd)))
-        .await
-        .map_err(|e| e.to_string())
+pub async fn git_diff_index(cwd: String, poll: Option<bool>) -> Result<GitDiffIndex, String> {
+    crate::background_work::read(move || {
+        let root = expand_home(&cwd);
+        if poll.unwrap_or(false) {
+            git_diff_index_polled(&root)
+        } else {
+            git_diff_index_for(&root)
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1750,6 +1757,89 @@ struct FileAcc {
     untracked: bool,
     staged: bool,
     unstaged: bool,
+}
+
+const GIT_POLL_REFRESH: Duration = Duration::from_secs(30);
+const GIT_POLL_CACHE_LIMIT: usize = 16;
+
+#[derive(Clone, PartialEq, Eq)]
+struct GitPollProbe {
+    status: Vec<u8>,
+    files: Vec<Option<(u64, SystemTime)>>,
+}
+
+struct GitPollEntry {
+    probe: GitPollProbe,
+    index: GitDiffIndex,
+    refreshed: Instant,
+}
+
+fn git_poll_probe(root: &Path) -> Option<GitPollProbe> {
+    let top = root
+        .ancestors()
+        .find(|dir| dir.join(".git").symlink_metadata().is_ok())?;
+    let status = git_output(
+        root,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=all",
+            "--no-renames",
+            "-z",
+            "--",
+            ".",
+        ],
+    )?;
+    let files = String::from_utf8_lossy(&status)
+        .split('\0')
+        .filter_map(|record| {
+            let fields = match record.as_bytes().first()? {
+                b'1' => 9,
+                b'u' => 11,
+                b'?' => 2,
+                _ => return None,
+            };
+            let path = record.splitn(fields, ' ').nth(fields - 1)?;
+            Some(
+                top.join(path)
+                    .symlink_metadata()
+                    .ok()
+                    .and_then(|meta| Some((meta.len(), meta.modified().ok()?))),
+            )
+        })
+        .collect();
+    Some(GitPollProbe { status, files })
+}
+
+fn git_diff_index_polled(root: &Path) -> GitDiffIndex {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, GitPollEntry>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let Some(probe) = git_poll_probe(root) else {
+        return git_diff_index_for(root);
+    };
+    if let Ok(entries) = cache.lock() {
+        if let Some(entry) = entries.get(root) {
+            if entry.probe == probe && entry.refreshed.elapsed() < GIT_POLL_REFRESH {
+                return entry.index.clone();
+            }
+        }
+    }
+    let index = git_diff_index_for(root);
+    if let Ok(mut entries) = cache.lock() {
+        if entries.len() >= GIT_POLL_CACHE_LIMIT && !entries.contains_key(root) {
+            entries.clear();
+        }
+        entries.insert(
+            root.to_path_buf(),
+            GitPollEntry {
+                probe,
+                index: index.clone(),
+                refreshed: Instant::now(),
+            },
+        );
+    }
+    index
 }
 
 pub(crate) fn git_diff_index_for(root: &Path) -> GitDiffIndex {
@@ -8018,6 +8108,46 @@ mod tests {
         assert_eq!(untracked.status, "untracked");
         assert_eq!(untracked.additions, 2);
         assert_eq!(untracked.deletions, 0);
+    }
+
+    #[test]
+    fn polled_git_index_tracks_every_visible_change() {
+        let dir = tmp("git-diff-polled");
+        if !init_git_commit(&dir.0, &[("a.txt", "one\n"), ("sub/b.txt", "one\n")]) {
+            return;
+        }
+        let check = |label: &str| {
+            for root in [dir.0.clone(), dir.0.join("sub")] {
+                for pass in ["first", "cached"] {
+                    assert_eq!(
+                        git_diff_index_polled(&root),
+                        git_diff_index_for(&root),
+                        "{label} ({pass})"
+                    );
+                }
+            }
+        };
+        let git = |args: &[&str]| assert!(git_run(&dir.0, args).is_some(), "git {args:?}");
+        check("clean");
+        std::fs::write(dir.0.join("sub/b.txt"), "one\ntwo\n").unwrap();
+        check("edited");
+        std::fs::write(dir.0.join("sub/b.txt"), "one\ntwo\nthree\n").unwrap();
+        check("edited again");
+        std::fs::write(dir.0.join("sub/new file.txt"), "hi\n").unwrap();
+        check("untracked");
+        std::fs::write(dir.0.join("sub/new file.txt"), "hi\nthere\n").unwrap();
+        check("untracked edited");
+        git(&["add", "sub/b.txt"]);
+        check("staged");
+        std::fs::write(dir.0.join("sub/b.txt"), "one\n").unwrap();
+        check("staged then reverted");
+        git(&["add", "-A"]);
+        git(&["mv", "a.txt", "sub/c.txt"]);
+        check("renamed");
+        std::fs::remove_file(dir.0.join("sub/c.txt")).unwrap();
+        check("deleted");
+        git(&["checkout", "-b", "other"]);
+        check("branch");
     }
 
     #[test]

@@ -5,7 +5,21 @@ export const SILENT_SENTINEL = "SILENT";
 export const TEAMMATE_CHECKIN_PREFIX = "teammates:checkin:";
 
 import {isQuietWatchReply} from "./busyMessageMode";
+const LONGEST_SILENT_REPLY = QUIET_MARKER.length;
+const SILENT_PADDING = /[\s.!…\u200B-\u200D\uFEFF]/;
+
+function tooLongToBeSilent(text: string): boolean {
+  let visible = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (SILENT_PADDING.test(text[i]!)) continue;
+    visible += 1;
+    if (visible > LONGEST_SILENT_REPLY) return true;
+  }
+  return false;
+}
+
 export function isSilentReplyText(text: string): boolean {
+  if (tooLongToBeSilent(text)) return false;
   const normalized = text.trim().replace(/[\s.!…]+$/u, "").toUpperCase();
   return (
     normalized.length === 0 ||

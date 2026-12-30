@@ -4,6 +4,7 @@
 @import "./settings.css";
 @import "./liquidGlass.css";
 @import "./solidThemes.css";
+@import "../features/themes/signature/signature.css";
 @source not "../../orca";
 @source "../../node_modules/streamdown/dist/*.js";
 @source "../../node_modules/@streamdown/code/dist/*.js";

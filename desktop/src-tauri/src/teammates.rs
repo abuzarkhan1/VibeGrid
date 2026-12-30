@@ -2098,7 +2098,7 @@ pub(crate) fn save_watch_db(
         .unwrap())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn teammates_snapshot(
     app: AppHandle,
     store: State<'_, SessionStore>,
@@ -2108,7 +2108,7 @@ pub fn teammates_snapshot(
     snapshot_from_db(&conn, Some(&root))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn teammates_ensure_main(
     app: AppHandle,
     store: State<'_, SessionStore>,
@@ -2133,7 +2133,7 @@ pub fn teammates_ensure_main(
     Ok(profile)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn teammates_import_legacy(
     app: AppHandle,
     store: State<'_, SessionStore>,

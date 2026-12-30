@@ -6,6 +6,7 @@ import { resolveModel } from "../model/models";
 import {
   HARNESS_TITLE,
   RUNTIME_MODE_LABEL,
+  unenforcedAccessNotice,
   type HarnessId,
   type RuntimeMode,
 } from "../model/session";
@@ -35,7 +36,9 @@ export function SplitPaneHeader({
   onPaneDragStart,
 }: Props) {
   const modelName = resolveModel(harness, model).name;
-  const modeLabel = RUNTIME_MODE_LABEL[runtimeMode];
+  const modeLabel = unenforcedAccessNotice(harness)
+    ? RUNTIME_MODE_LABEL["full-access"]
+    : RUNTIME_MODE_LABEL[runtimeMode];
   const cwdName = basename(cwd);
   const versionLabel = version ? `v${version}` : undefined;
   const detail = [modelName, modeLabel, cwdName, versionLabel]

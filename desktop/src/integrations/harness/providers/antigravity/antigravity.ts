@@ -9,6 +9,7 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
+import { modelNotAppliedEvent } from "../../core/turnOutcome";
 import {
   autoPermissionOption,
   asRecord,
@@ -48,6 +49,7 @@ type Live = {
   cwd: string;
   additionalFolders: readonly string[];
   modelConfigId: string;
+  rejectedModel?: string;
   configOptions: SessionConfigOption[];
   availableModes: string[];
   muteUpdates: boolean;
@@ -586,7 +588,18 @@ async function applyModelSelection(
   const modelConfigId =
     live.modelConfigId === "provider" ? "model" : live.modelConfigId;
 
-  await setConfigOption(live, modelConfigId, base);
+  const offered = live.configOptions.find(
+    (option) => option.id === modelConfigId,
+  )?.choices;
+  if (base && offered && !offered.includes(base)) {
+    if (live.rejectedModel !== base) {
+      live.rejectedModel = base;
+      live.onEvent(modelNotAppliedEvent("Antigravity", base));
+    }
+  } else if (base) {
+    live.rejectedModel = undefined;
+    await setConfigOption(live, modelConfigId, base);
+  }
 
   for (const [settingId, value] of Object.entries(settings)) {
     const configId = resolveSettingConfigId(live.configOptions, settingId);
@@ -668,6 +681,7 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
         prompt: blocks,
       },
       PROMPT_TIMEOUT_MS,
+      { idle: true },
     );
     const stopReason = asRecord(result)?.stopReason;
     if (live.cancelled || stopReason === "cancelled") return;

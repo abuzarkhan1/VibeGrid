@@ -122,6 +122,15 @@ export const PROVIDER_PARITY = {
     accounts: false,
     accountProfiles: false,
   },
+  // EXTERNAL(Step Code): `step --mode acp` has no mid-turn steer method and rejects
+  // `additionalDirectories`, and `step login` stores one shared credential.
+  stepcode: {
+    forkMode: "seeded",
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
 } as const satisfies Record<HarnessId, ProviderParity>;
 
 function parityFor(provider: string): ProviderParity | undefined {

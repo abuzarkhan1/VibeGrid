@@ -1,0 +1,106 @@
+@layer utilities {
+  :where(html[data-design="signature"]) .bg-content\/2,
+  :where(html[data-design="signature"]) .bg-content\/\[0\.015\],
+  :where(html[data-design="signature"]) .bg-content\/3,
+  :where(html[data-design="signature"]) .bg-content\/4,
+  :where(html[data-design="signature"]) .bg-content\/5,
+  :where(html[data-design="signature"]) .bg-content\/\[0\.02\],
+  :where(html[data-design="signature"]) .bg-content\/\[\.02\],
+  :where(html[data-design="signature"]) .bg-content\/\[0\.025\],
+  :where(html[data-design="signature"]) .bg-content\/\[0\.03\],
+  :where(html[data-design="signature"]) .bg-content\/\[\.03\],
+  :where(html[data-design="signature"]) .bg-content\/\[0\.04\],
+  :where(html[data-design="signature"]) .bg-content\/\[0\.045\],
+  :where(html[data-design="signature"]) .bg-content\/\[\.045\],
+  :where(html[data-design="signature"]) .bg-content\/\[0\.05\] {
+    background-color: var(--vg-fill-1);
+  }
+  :where(html[data-design="signature"]) .bg-content\/6,
+  :where(html[data-design="signature"]) .bg-content\/7,
+  :where(html[data-design="signature"]) .bg-content\/8,
+  :where(html[data-design="signature"]) .bg-content\/10,
+  :where(html[data-design="signature"]) .bg-content\/\[0\.06\],
+  :where(html[data-design="signature"]) .bg-content\/\[\.06\],
+  :where(html[data-design="signature"]) .bg-content\/\[0\.07\],
+  :where(html[data-design="signature"]) .bg-content\/\[\.075\],
+  :where(html[data-design="signature"]) .bg-content\/\[\.08\] {
+    background-color: var(--vg-fill-2);
+  }
+  :where(html[data-design="signature"]) .bg-content\/12,
+  :where(html[data-design="signature"]) .bg-content\/15,
+  :where(html[data-design="signature"]) .bg-content\/\[0\.14\],
+  :where(html[data-design="signature"]) .bg-content\/16 {
+    background-color: var(--vg-fill-3);
+  }
+  @media (hover: hover) {
+    :where(html[data-design="signature"]) .hover\:bg-content\/2:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/3:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/4:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/5:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/\[0\.02\]:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/\[0\.03\]:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/\[0\.04\]:hover {
+      background-color: var(--vg-fill-2);
+    }
+  }
+  :where(html[data-design="signature"]) .aria-expanded\:bg-content\/4[aria-expanded="true"] {
+    background-color: var(--vg-fill-2);
+  }
+  @media (hover: hover) {
+    :where(html[data-design="signature"]) .hover\:bg-content\/6:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/8:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/10:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/\[\.06\]:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/\[0\.07\]:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/\[\.075\]:hover {
+      background-color: var(--vg-fill-2);
+    }
+  }
+  :where(html[data-design="signature"]) .focus-visible\:bg-content\/8:focus-visible,
+  :where(html[data-design="signature"]) .focus-visible\:bg-content\/10:focus-visible {
+    background-color: var(--vg-fill-2);
+  }
+  :where(html[data-design="signature"]) .aria-expanded\:bg-content\/8[aria-expanded="true"],
+  :where(html[data-design="signature"]) .aria-expanded\:bg-content\/10[aria-expanded="true"] {
+    background-color: var(--vg-fill-2);
+  }
+  @media (hover: hover) {
+    :where(html[data-design="signature"]) .hover\:bg-content\/12:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/15:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/\[0\.14\]:hover,
+  :where(html[data-design="signature"]) .hover\:bg-content\/16:hover {
+      background-color: var(--vg-fill-3);
+    }
+  }
+  :where(html[data-design="signature"]) .focus-visible\:bg-content\/\[0\.14\]:focus-visible {
+    background-color: var(--vg-fill-3);
+  }
+  :where(html[data-design="signature"]) .text-content\/30,
+  :where(html[data-design="signature"]) .text-content\/35,
+  :where(html[data-design="signature"]) .text-content\/40,
+  :where(html[data-design="signature"]) .text-content\/45,
+  :where(html[data-design="signature"]) .text-content\/50,
+  :where(html[data-design="signature"]) .text-content\/55 {
+    color: var(--vg-faint);
+  }
+  :where(html[data-design="signature"]) .text-content\/60 {
+    color: var(--color-content-muted);
+  }
+  :where(html[data-design="signature"]) .text-accent {
+    color: var(--link-color);
+  }
+  :where(html[data-design="signature"]) .bg-accent\/10,
+  :where(html[data-design="signature"]) .bg-accent\/15,
+  :where(html[data-design="signature"]) .bg-accent\/20 {
+    background-color: var(--vg-soft);
+  }
+  :where(html[data-design="signature"]) .border-content\/5,
+  :where(html[data-design="signature"]) .border-content\/7,
+  :where(html[data-design="signature"]) .border-content\/8,
+  :where(html[data-design="signature"]) .border-content\/10,
+  :where(html[data-design="signature"]) .border-content\/12,
+  :where(html[data-design="signature"]) .border-content\/15,
+  :where(html[data-design="signature"]) .border-content\/20 {
+    border-color: var(--vg-hairline);
+  }
+}

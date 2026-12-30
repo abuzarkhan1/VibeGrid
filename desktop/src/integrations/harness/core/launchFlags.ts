@@ -100,6 +100,14 @@ export const LAUNCH_FLAGS: Record<HarnessId, HarnessLaunchFlags> = {
     source: "https://github.com/AlysisAi/AlysisCode/blob/main/docs/acp.md",
     verified: "2026-12-20",
   },
+  // EXTERNAL(Step Code): `--approval-mode auto` runs routine tools unprompted but still asks
+  // before dangerous commands; Full Access has no launch flag and needs an in-app opt-in.
+  stepcode: {
+    mode: "flag",
+    flag: "--approval-mode auto",
+    source: "https://platform.stepfun.ai/docs/en/step-code/reference/cli",
+    verified: "2026-12-31",
+  },
   devin: {
     // EXTERNAL(Devin CLI): Devin CLI's `--permission-mode` flag expects `dangerous`, unlike
     // Claude CLI's permission mode spellings.
@@ -257,7 +265,7 @@ export const SANDBOX_CAPABILITIES: Record<
       "client",
       "https://cursor.com/docs/cli/using",
       undefined,
-      "VibeGrid auto-allows every permission request; Cursor exposes no separate auto RPC mode.",
+      "Cursor has no AI reviewer; commands and edits still ask for approval.",
     ),
     "full-access": cap(
       "client",
@@ -288,6 +296,7 @@ export const SANDBOX_CAPABILITIES: Record<
       "rpc",
       "https://docs.grok.com/build/features/permissions",
       "session/new _meta.autoMode=true",
+      "Resumed sessions and mid-session switches to Auto have no reviewer; VibeGrid prompts for every permission request.",
     ),
     "full-access": cap(
       "flag",
@@ -434,7 +443,8 @@ export const SANDBOX_CAPABILITIES: Record<
     auto: cap(
       "rpc",
       "https://hermes-agent.nousresearch.com",
-      "session/set_mode modeId=dont_ask",
+      "session/set_mode modeId=default",
+      "Hermes has no AI reviewer; commands and edits still ask for approval.",
     ),
     "full-access": cap(
       "rpc",
@@ -556,6 +566,43 @@ export const SANDBOX_CAPABILITIES: Record<
       "https://commandcode.ai/docs",
       "session/set_mode modeId=default",
       "VibeGrid auto-allows every permission request; Command Code keeps its safe default mode.",
+    ),
+  },
+  stepcode: {
+    "read-only": cap(
+      "flag",
+      "https://github.com/stepfun-ai/Step-Code/blob/main/docs/acp.md",
+      "--approval-mode confirm --exclude-tools write_file,edit_file,apply_patch,run_command",
+      "VibeGrid also denies every permission request while planning.",
+      "2026-12-31",
+    ),
+    supervised: cap(
+      "flag",
+      "https://github.com/stepfun-ai/Step-Code/blob/main/docs/acp.md",
+      "--approval-mode confirm",
+      undefined,
+      "2026-12-31",
+    ),
+    "auto-accept-edits": cap(
+      "flag",
+      "https://github.com/stepfun-ai/Step-Code/blob/main/docs/acp.md",
+      "--approval-mode confirm",
+      "VibeGrid auto-allows edit requests; commands still ask for approval.",
+      "2026-12-31",
+    ),
+    auto: cap(
+      "flag",
+      "https://github.com/stepfun-ai/Step-Code/blob/main/docs/acp.md",
+      "--approval-mode auto",
+      "Step Code approves routine work itself and asks before dangerous commands.",
+      "2026-12-31",
+    ),
+    "full-access": cap(
+      "flag",
+      "https://github.com/stepfun-ai/Step-Code/blob/main/docs/acp.md",
+      "--approval-mode auto",
+      "VibeGrid auto-allows the requests Step Code still raises.",
+      "2026-12-31",
     ),
   },
   alysis: {

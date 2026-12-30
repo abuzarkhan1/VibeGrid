@@ -392,6 +392,32 @@
         "installCommand": "npm install -g @minimax-ai/code"
       }
     },
+    "stepcode": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "Step Code CLI is distributed via StepFun's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://github.com/stepfun-ai/Step-Code",
+        "installCommand": "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "Step Code CLI is distributed via StepFun's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://github.com/stepfun-ai/Step-Code",
+        "installCommand": "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "Step Code CLI is distributed via StepFun's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://github.com/stepfun-ai/Step-Code",
+        "installCommand": "curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "Step Code CLI is distributed via StepFun's installer script without pinned direct-binary SHA-256 checksums.",
+        "sourceUrl": "https://github.com/stepfun-ai/Step-Code",
+        "installCommand": "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex"
+      }
+    },
     "alysis": {
       "macos-arm64": {
         "install": "unavailable",

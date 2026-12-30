@@ -26,6 +26,7 @@ const binaryNames: Record<RemoteProvider, string[]> = {
   commandcode: ["commandcode"],
   minimax: ["mcode"],
   alysis: ["alysis"],
+  stepcode: ["step"],
 };
 
 const providerDirectories = (provider: RemoteProvider): string[] => {
@@ -53,6 +54,7 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
           )
         : join(home, ".local", "bin"),
     ],
+    stepcode: [join(home, ".stepcode", "bin")],
     minimax: [join(home, ".minimax-code", "bin"), join(home, ".minimax-code")],
     alysis:
       process.platform === "win32"
@@ -131,6 +133,12 @@ async function matchesProvider(
       "createfxagent",
       "fx acp",
     ]);
+  // EXTERNAL(Step Code): Smallstep's certificate CLI also installs a `step` binary.
+  if (provider === "stepcode")
+    return (
+      candidate.split(/[\\/]/).includes(".stepcode") ||
+      fileContains(candidate, ["step_coding_agent_dir"])
+    );
   if (provider === "alysis") {
     if (
       await fileContains(

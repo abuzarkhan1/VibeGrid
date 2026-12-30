@@ -14,7 +14,7 @@ describe("Hermes ACP protocol", () => {
   it("maps access modes onto Hermes edit approval modes", () => {
     expect(hermesModeId("supervised")).toBe("default");
     expect(hermesModeId("auto-accept-edits")).toBe("accept_edits");
-    expect(hermesModeId("auto")).toBe("dont_ask");
+    expect(hermesModeId("auto")).toBe("default");
     expect(hermesModeId("full-access")).toBe("dont_ask");
     expect(hermesModeId("full-access", true)).toBe("default");
   });

@@ -20,6 +20,7 @@ export const REMOTE_PROVIDERS = [
   "commandcode",
   "minimax",
   "alysis",
+  "stepcode",
 ] as const;
 export type RemoteProvider = (typeof REMOTE_PROVIDERS)[number];
 export type HostDescriptor = {

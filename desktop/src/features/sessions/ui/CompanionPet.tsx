@@ -1,5 +1,6 @@
 import { useWorkspaceStyle } from "../../settings/model/workspaceStyle";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useAmbientMotion } from "../../../shared/lib/ambientMotion";
 import {
   CLIMB_SEQUENCE_MS,
   ComposerClimbMascot,
@@ -17,14 +18,17 @@ function prefersReducedMotion() {
   );
 }
 
-export function ComposerPeekPet() {
+export function ComposerPeekPet({ paused = false }: { paused?: boolean }) {
   const { motion } = useWorkspaceStyle();
   const enabled = motion !== "reduced";
+  const ambient = useAmbientMotion();
+  const ambientRef = useRef(ambient);
+  ambientRef.current = ambient;
   const [peeking, setPeeking] = useState(false);
   const [cycle, setCycle] = useState(0);
 
   useEffect(() => {
-    if (!enabled || prefersReducedMotion()) {
+    if (!enabled || paused || prefersReducedMotion()) {
       setPeeking(false);
       return;
     }
@@ -38,7 +42,7 @@ export function ComposerPeekPet() {
     };
 
     const triggerPeek = () => {
-      if (typeof document !== "undefined" && document.hidden) {
+      if (!ambientRef.current) {
         scheduleNext(PEEK_INTERVAL_MS);
         return;
       }
@@ -57,7 +61,7 @@ export function ComposerPeekPet() {
       window.clearTimeout(nextPeekTimer);
       window.clearTimeout(peekEndTimer);
     };
-  }, [enabled]);
+  }, [enabled, paused]);
 
   if (!enabled) return null;
 

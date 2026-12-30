@@ -1,0 +1,24 @@
+{
+  "light": {
+    "bg": "#ffffff", "surface": "#ffffff", "raised": "#eaf2fb", "rail": "#f3f8fd",
+    "text": "#0a0a0a", "muted": "#4d565f", "accent": "#0a0a0a", "onAccent": "#ffffff",
+    "selection": "#e4f3ff", "foreground": "#60469a", "focus": "#175caa", "danger": "#aa243c",
+    "success": "#096541", "warning": "#8b4805", "link": "#175caa",
+    "syntax": {
+      "keyword": "#6738a7", "callable": "#0057ad", "type": "#006464", "string": "#126438",
+      "number": "#944600", "comment": "#526376", "property": "#344f9e", "tag": "#914165",
+      "meta": "#555189", "invalid": "#aa243c"
+    }
+  },
+  "dark": {
+    "bg": "#0e0e0e", "surface": "#161616", "raised": "#1e1f21", "rail": "#141415",
+    "text": "#ffffff", "muted": "#a3a7ad", "accent": "#ffffff", "onAccent": "#141414",
+    "selection": "#22262c", "foreground": "#c4abff", "focus": "#42a0ff", "danger": "#ff929d",
+    "success": "#69dfac", "warning": "#ffbb70", "link": "#6bb4ff",
+    "syntax": {
+      "keyword": "#cca7ff", "callable": "#83c7ff", "type": "#6ce1de", "string": "#92dfab",
+      "number": "#ffc27e", "comment": "#a0b2c7", "property": "#a4baff", "tag": "#ffa5cb",
+      "meta": "#c0bafa", "invalid": "#ff929d"
+    }
+  }
+}

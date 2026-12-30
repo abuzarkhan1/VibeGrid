@@ -18,6 +18,7 @@ let availability: HarnessAvailability = {
   commandcode: false,
   minimax: false,
   alysis: false,
+  stepcode: false,
 };
 let version = 0;
 let probedAt = 0;

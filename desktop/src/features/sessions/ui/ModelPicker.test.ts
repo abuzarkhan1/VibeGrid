@@ -2790,7 +2790,7 @@ describe("per-account codex catalogs", () => {
       keyDown(rail, "End");
       expect(
         container
-          .querySelector('[role="tab"][aria-label="Alysis Code"]')
+          .querySelector('[role="tab"][aria-label="Step Code"]')
           ?.getAttribute("aria-selected"),
       ).toBe("true");
     } finally {

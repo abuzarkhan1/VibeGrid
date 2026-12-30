@@ -1036,6 +1036,32 @@ fn resolve_alysis() -> Option<PathBuf> {
 }
 
 #[tauri::command(async)]
+pub fn harness_resolve_stepcode() -> Result<CursorBinary, String> {
+    resolve_stepcode()
+        .map(|path| CursorBinary {
+            path: path.to_string_lossy().into_owned(),
+        })
+        .ok_or_else(|| {
+            "Step Code CLI not found. Install Step Code 0.3.0 or newer, run `step login`, then retry.".into()
+        })
+}
+
+// EXTERNAL(Step Code): The official installer writes `~/.stepcode/bin/step`, which is checked
+// first because Smallstep's certificate CLI also installs a `step` binary on PATH.
+fn resolve_stepcode() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(home) = dirs_home() {
+        candidates.push(PathBuf::from(home).join(".stepcode/bin/step"));
+    }
+    candidates.extend(
+        std::env::split_paths(std::ffi::OsStr::new(&gui_search_path()))
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| dir.join("step")),
+    );
+    first_binary_matching(candidates, is_stepcode_agent)
+}
+
+#[tauri::command(async)]
 pub fn harness_resolve_minimax() -> Result<CursorBinary, String> {
     resolve_minimax()
         .map(|path| CursorBinary {
@@ -2327,6 +2353,7 @@ fn is_harness_argv_token(part: &str) -> bool {
             | "commandcode"
             | "mcode"
             | "alysis"
+            | "step"
             | "agy"
             | "agy_acp_server.par"
             | "pi"
@@ -2570,6 +2597,7 @@ fn resolve_harness_binary_default(provider: &str) -> Option<PathBuf> {
         "kimi" | "commandcode" => resolve_named_acp(provider),
         "minimax" => resolve_minimax(),
         "alysis" => resolve_alysis(),
+        "stepcode" => resolve_stepcode(),
         _ => None,
     }
 }
@@ -2617,6 +2645,7 @@ fn resolve_harness_binary_override(provider: &str, binary_path: &str) -> Result<
         "commandcode" => &["commandcode"],
         "minimax" => &["mcode"],
         "alysis" => &["alysis"],
+        "stepcode" => &["step"],
         _ => {
             return Err(format!(
                 "Unsupported configured harness provider: {provider}"
@@ -2750,6 +2779,7 @@ fn validate_configured_harness_binary_identity(
         "fx" => is_fx_agent(path),
         "grok" => is_grok_agent(path),
         "alysis" => is_alysis_agent(path),
+        "stepcode" => is_stepcode_agent(path),
         _ => true,
     };
     if identity_valid {
@@ -2984,7 +3014,41 @@ fn resolve_hermes() -> Option<PathBuf> {
         candidates.push(from_shell);
     }
 
-    first_binary(candidates)
+    first_binary_matching(candidates, |path| !is_dangling_exec_shim(path))
+}
+
+// EXTERNAL(Hermes CLI): Hermes installs `~/.local/bin/hermes` as a small script that runs
+// `exec <absolute path> "$@"`. Deleting `~/.hermes` leaves the script behind, still
+// executable but with nothing to run.
+fn is_dangling_exec_shim(path: &Path) -> bool {
+    const MAX_SHIM_BYTES: u64 = 4096;
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_SHIM_BYTES) {
+        return false;
+    }
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    if !text.starts_with("#!") {
+        return false;
+    }
+    let Some(command) = text
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+        .and_then(|line| line.strip_prefix("exec "))
+        .map(str::trim_start)
+    else {
+        return false;
+    };
+    let target = match command.chars().next() {
+        Some(quote @ ('"' | '\'')) => command[1..].split(quote).next(),
+        _ => command.split_whitespace().next(),
+    };
+    target
+        .filter(|target| !target.contains('$'))
+        .map(Path::new)
+        .is_some_and(|target| target.is_absolute() && !target.exists())
 }
 
 fn resolve_devin() -> Option<PathBuf> {
@@ -3119,6 +3183,16 @@ fn is_grok_agent(path: &Path) -> bool {
         return true;
     }
     file_mentions_grok_agent(path) || grok_help_mentions_agent(path)
+}
+
+fn is_stepcode_agent(path: &Path) -> bool {
+    if !path.is_file() || !binary_name_eq(path, "step") {
+        return false;
+    }
+    path_has_component(path, ".stepcode")
+        || help_text_limited(path, 64 * 1024).is_some_and(|text| {
+            text.contains("coding assistant") && text.contains("--approval-mode")
+        })
 }
 
 fn is_alysis_agent(path: &Path) -> bool {
@@ -4702,6 +4776,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn dangling_exec_shims_are_not_installed_binaries() {
+        let dir = std::env::temp_dir().join(format!("vibegrid-shim-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("real hermes");
+        let shim = dir.join("hermes");
+        let write = |body: String| std::fs::write(&shim, body).unwrap();
+
+        write(format!(
+            "#!/bin/sh\nexec {}/gone/hermes \"$@\"\n",
+            dir.display()
+        ));
+        assert!(is_dangling_exec_shim(&shim));
+        write(format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", target.display()));
+        assert!(is_dangling_exec_shim(&shim));
+        std::fs::write(&target, "").unwrap();
+        assert!(!is_dangling_exec_shim(&shim));
+        write("#!/bin/sh\nexec \"$HOME/x/hermes\" \"$@\"\n".into());
+        assert!(!is_dangling_exec_shim(&shim));
+        write("#!/usr/bin/env python3\nprint('hermes')\n".into());
+        assert!(!is_dangling_exec_shim(&shim));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn grok_accepts_official_install_path_and_markers() {
         let dir = std::env::temp_dir().join(format!("vibegrid-grok-{}", std::process::id()));
@@ -5089,6 +5189,38 @@ mod reap_logic_tests {
         assert!(!is_legacy_orphaned_cursor_acp(
             "node /usr/local/bin/typescript-language-server --stdio"
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stepcode_identity_rejects_the_smallstep_cli() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir =
+            std::env::temp_dir().join(format!("vibegrid-stepcode-identity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cases = [
+            (
+                "smallstep",
+                "step -- plumbing for distributed systems",
+                false,
+            ),
+            (
+                "custom",
+                "step - AI coding assistant with read, bash, edit, write tools --approval-mode",
+                true,
+            ),
+            (".stepcode/bin", "anything", true),
+        ];
+        for (folder, help, expected) in cases {
+            let bin = dir.join(folder);
+            std::fs::create_dir_all(&bin).unwrap();
+            let path = bin.join("step");
+            std::fs::write(&path, format!("#!/bin/sh\necho '{help}'\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(is_stepcode_agent(&path), expected, "{folder}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

@@ -48,6 +48,14 @@
           }
           if (resolvedMode) {
             try {
+              if (localStorage.getItem("vibegrid.activeTheme") === "signature") {
+                root.dataset.design = "signature";
+                try {
+                  var workspace = JSON.parse(localStorage.getItem("vibegrid.workspaceStyle") || "{}");
+                  if (workspace.motion === "reduced") root.dataset.motion = "reduced";
+                } catch (_) {}
+                root.dataset.customTheme = "signature";
+              }
               var rawVars = localStorage.getItem("vibegrid.activeThemeVars");
               var customVars = rawVars ? JSON.parse(rawVars) : null;
               var palette = customVars && customVars[resolvedMode];
@@ -97,57 +105,27 @@
       }
 
       html.theme-glass,
-      html.theme-glass body,
-      html.theme-glass #boot-splash {
+      html.theme-glass body {
         background: #101212;
       }
 
       html,
-      body,
-      #boot-splash {
+      body {
         margin: 0;
         background: var(--color-background-base);
-      }
-
-      /* Opaque cover until React paints. The logo is in HTML so it is
-         visible during the Dock bounce, before the bundle runs. */
-      #boot-splash {
-        position: fixed;
-        inset: 0;
-        z-index: 2147483647;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        pointer-events: none;
-        transition: opacity 0.16s ease;
-      }
-
-      #boot-splash.boot-splash-out {
-        opacity: 0;
-      }
-
-      #boot-splash img {
-        width: 72px;
-        height: 72px;
-        object-fit: contain;
-        display: block;
       }
     </style>
   </head>
   <body>
-    <div id="boot-splash" aria-hidden="true">
-      <img src="/splash.png" alt="" />
-    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
       // If the bundle itself never runs (module load failure), nothing else
-      // would ever replace this splash. main.tsx's own watchdog covers a hung
-      // boot by removing the splash, so an undismished splash after 15s means
-      // the bundle is absent — say so instead of sitting silent forever.
+      // would ever fill this window. main.tsx sets this mark first and has its
+      // own watchdog for a hung boot, so a missing mark after 15s means the
+      // bundle is absent — say so instead of sitting silent forever.
       window.setTimeout(function () {
-        var splash = document.getElementById("boot-splash");
-        if (!splash || splash.dataset.dismissed === "1") return;
+        if (performance.getEntriesByName("vibegrid:bootstrap").length) return;
         var note = document.createElement("div");
         note.style.cssText =
           "position:fixed;inset:16px 16px auto 16px;z-index:2147483000;" +

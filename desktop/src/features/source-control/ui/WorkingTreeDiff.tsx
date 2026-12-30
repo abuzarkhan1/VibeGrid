@@ -22,7 +22,6 @@ import {
   workingTreeDiffEntryLabel,
   workingTreeDiffFocusId,
 } from "../model/workingTreeDiff";
-import { stageChunkText } from "../../files/editor/editorGit";
 import { LINE_DIFF_CONFIG } from "../model/lineDiff";
 import { UnifiedDiffView, type UnifiedDiffFileModel } from "./UnifiedDiffView";
 import { pruneMap } from "../model/stableDiff";
@@ -306,6 +305,7 @@ export function WorkingTreeDiff({
       if (!entry || entry.kind !== "unstaged") return;
       const loaded = diffsRef.current.get(id);
       if (!loaded) return;
+      const { stageChunkText } = await import("../../files/editor/editorGit");
       const next = stageChunkText(
         loaded.original,
         loaded.current,

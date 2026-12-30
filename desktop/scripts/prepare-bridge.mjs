@@ -41,6 +41,13 @@ function prepareSidecars() {
   if (process.env.TAURI_CONFIG === undefined) {
     delete env.TAURI_CONFIG;
   }
+  // EXTERNAL(Tauri): `tauri build` sets these only for its own cargo step, after
+  // beforeBuildCommand. Without them the sidecar build compiles C dependencies with other
+  // settings and the app step recompiles them, with everything that depends on them.
+  if (!debug) {
+    env.STATIC_VCRUNTIME ??= "true";
+    if (process.platform === "darwin") env.MACOSX_DEPLOYMENT_TARGET ??= "10.13";
+  }
 
   const host = execFileSync("rustc", ["-vV"], { encoding: "utf8", env })
     .split("\n")

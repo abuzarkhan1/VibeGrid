@@ -27,11 +27,13 @@ import {
   type ViewUpdate,
 } from "@codemirror/view";
 import { MOD, ALT, SHIFT } from "../../../platform/tauri/platform";
-import { keybindingPressed } from "../../settings/model/settings";
-import {
-  handleFilePreviewFindKey,
-  openFindInActiveFilePreview,
-} from "../ui/FilePreviewSearch";
+import { registerEditorFind } from "./editorFind";
+
+export {
+  handleEditorFindKey,
+  isHiddenEditorHost,
+  openFindInActiveEditor,
+} from "./editorFind";
 
 const MATCH_CAP = 999;
 const panels = new WeakMap<EditorView, FindPanel>();
@@ -61,114 +63,17 @@ export function matchIndexAtSelection(
   return 0;
 }
 
-export function handleEditorFindKey(event: KeyboardEvent): boolean {
-  if (event.isComposing) return false;
-
-  const target = event.target instanceof Element ? event.target : null;
-  if (
-    target?.closest(
-      "[data-file-picker], [data-model-picker], [data-branch-picker], [data-skill-picker], [data-mention-picker]",
-    )
-  ) {
-    return false;
-  }
-
-  if (handleFilePreviewFindKey(event)) return true;
-
-  const view = editorViewForFind();
-  const mod = event.metaKey || event.ctrlKey;
-  const key = event.key.toLowerCase();
-
-  const defaultReplace = mod && event.altKey && !event.shiftKey && key === "f";
-  const defaultFind = mod && !event.altKey && !event.shiftKey && key === "f";
-  if (
-    (defaultReplace && !keybindingPressed("Editor: Replace", event, true)) ||
-    (defaultFind && !keybindingPressed("Editor: Find", event, true))
-  ) {
-    event.preventDefault();
-    return true;
-  }
-
-  if (keybindingPressed("Editor: Replace", event, defaultReplace)) {
-    if (!view) return false;
-    event.preventDefault();
-    openReplacePanel(view);
-    return true;
-  }
-
-  if (keybindingPressed("Editor: Find", event, defaultFind)) {
-    if (!view) return false;
-    event.preventDefault();
-    openSearchPanel(view);
-    return true;
-  }
-
-  if (event.key === "F3" || (mod && !event.altKey && key === "g")) {
-    if (!view) return false;
-    event.preventDefault();
-    (event.shiftKey ? findPrevious : findNext)(view);
-    return true;
-  }
-
-  if (event.key === "Escape") {
-    if (!view || !searchPanelOpen(view.state)) return false;
-    event.preventDefault();
-    closeSearchPanel(view);
-    return true;
-  }
-
-  return false;
-}
-
-function isUsableEditorElement(node: Element): boolean {
-  if (!(node instanceof HTMLElement)) return false;
-  return !isHiddenEditorHost(node);
-}
-
-export function isHiddenEditorHost(node: {
-  closest: (selector: string) => unknown;
-  checkVisibility?: () => boolean;
-}): boolean {
-  if (node.closest(".hidden, .invisible, [hidden], [aria-hidden='true']")) {
-    return true;
-  }
-  if (typeof node.checkVisibility === "function" && !node.checkVisibility()) {
-    return true;
-  }
-  return false;
-}
-
-function editorElementForFind(): HTMLElement | null {
-  const focused = focusedEditorElement();
-  if (focused && isUsableEditorElement(focused)) return focused;
-  for (const node of document.querySelectorAll(".cm-editor")) {
-    if (node instanceof HTMLElement && isUsableEditorElement(node)) return node;
-  }
-  return null;
-}
-
-function focusedEditorElement(): HTMLElement | null {
-  const active = document.activeElement;
-  if (active instanceof Element) {
-    const fromActive = active.closest(".cm-editor");
-    if (fromActive instanceof HTMLElement) return fromActive;
-  }
-  const focused = document.querySelector(".cm-editor.cm-focused");
-  return focused instanceof HTMLElement ? focused : null;
-}
-
-function editorViewForFind(): EditorView | null {
-  const el = editorElementForFind();
-  return el ? EditorView.findFromDOM(el) : null;
-}
-
-export function openFindInActiveEditor(): boolean {
-  if (openFindInActiveFilePreview()) return true;
-  const view = editorViewForFind();
-  if (!view) return false;
-  openSearchPanel(view);
-  return true;
-}
+registerEditorFind((element) => {
+  const view = EditorView.findFromDOM(element);
+  if (!view) return null;
+  return {
+    openFind: () => openSearchPanel(view),
+    openReplace: () => openReplacePanel(view),
+    findNext: () => findNext(view),
+    findPrevious: () => findPrevious(view),
+    close: () => searchPanelOpen(view.state) && closeSearchPanel(view),
+  };
+});
 
 export function openReplacePanel(view: EditorView): boolean {
   openSearchPanel(view);

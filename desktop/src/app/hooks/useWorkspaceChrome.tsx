@@ -19,7 +19,9 @@ import { runUpdateFlow } from "../model/updater";
 import { homeDir } from "../../platform/tauri/fs";
 import { applyBrowserShortcut } from "../../features/workspace/model/browserShortcut";
 import { subscribeBrowserShortcut } from "../../platform/tauri/browser";
+import { createDockMotion } from "../../features/projects/model/dockMotion";
 import { applyDockGridStyle, findProjectTerminal } from "../../features/projects/model/projectTerminal";
+import { SIGNATURE_ID } from "../../features/themes/signature/definition";
 import { pickTextHarness } from "../../integrations/harness";
 import { sessionEditPaths } from "../../features/sessions/model/checkpointEdits";
 import { useSessionChangeTotals } from "../../features/sessions/ui/SessionReview";
@@ -46,7 +48,7 @@ import {
   type TeammateRemoteSessionDetail,
 } from "../../features/teammates/model/teammateUiBus";
 import { keybindingPressed, loadCanvasEnabled, matchCustomKeybinding, saveAutosave } from "../../features/settings/model/settings";
-import { handleEditorFindKey, openFindInActiveEditor } from "../../features/files/editor/editorSearch";
+import { handleEditorFindKey, openFindInActiveEditor } from "../../features/files/editor/editorFind";
 import { selectedChangePath, selectedChangeKind, selectedCommitSha } from "../workspaceHelpers";
 import type { WorkspacePropsInput } from "../model/workspaceTypes";
 import { NO_TITLE_TABS } from "../workspaceSurfaces";
@@ -478,6 +480,7 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
 
   const dockGridRef = useRef<HTMLDivElement>(null);
   const dockDragSize = useRef<number | null>(null);
+  const [dockMotion] = useState(createDockMotion);
   const paintDockSize = useCallback((size: number) => {
     const dock = findProjectTerminal(
       projectTerminalsRef.current,
@@ -502,8 +505,13 @@ export function useWorkspaceChrome(input: WorkspacePropsInput & useWorkspaceCore
     if (!el) return;
     const dock = currentProjectDock;
     const open = dockVisible && !monoCovers && !!dock;
-    applyDockGridStyle(el, open ? dock.side : null, dock?.size ?? 0);
-  }, [currentProjectDock, dockVisible, monoCovers, projectCwd]);
+    dockMotion.sync(
+      el,
+      { key: `${projectCwd}|${monoCovers}`, dock: open ? dock : null },
+      document.documentElement.dataset.design === SIGNATURE_ID,
+    );
+  }, [currentProjectDock, dockMotion, dockVisible, monoCovers, projectCwd]);
+  useEffect(() => () => dockMotion.stop(), [dockMotion]);
 
   const lastRemoteSnapshot = useRef(new Map<string, HostSession>());
   const onRemoteSnapshot = useCallback(

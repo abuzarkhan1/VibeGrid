@@ -5,6 +5,10 @@ import { AcpClient, acpBrowserServers, type AcpHandlers } from "../../core/acp";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { throwIfTurnAborted } from "../turnCancellation";
 import {
+  acpTurnOutcome,
+  conversationLostEvent,
+} from "../../core/turnOutcome";
+import {
   killChild,
   resolveHermesBinary,
   spawnChild,
@@ -61,6 +65,8 @@ const SESSION_TIMEOUT_MS = 45_000;
 const CONTROL_TIMEOUT_MS = 20_000;
 const PROMPT_TIMEOUT_MS = 30 * 60_000;
 const BACKGROUND_POLL_MS = 500;
+const BACKGROUND_PROGRESS_CHECK_MS = 15_000;
+const BACKGROUND_STALL_MS = 30 * 60_000;
 const TRANSCRIPT_TAIL_CHARS = 6_000;
 
 const CLIENT_CAPABILITIES = {
@@ -323,6 +329,8 @@ async function ensureLive(
       }
       throwIfTurnAborted(input.signal);
       acpSessionId = hermesSessionId(setup);
+      if (acpSessionId && canLoad)
+        input.onEvent(conversationLostEvent("Hermes Agent"));
     }
     if (!acpSessionId)
       throw new Error("Hermes Agent did not return a session id");
@@ -399,13 +407,20 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
         "session/prompt",
         { sessionId: live.acpSessionId, prompt: blocks },
         PROMPT_TIMEOUT_MS,
+        { idle: true },
       );
       if (!accepted) {
         accepted = true;
         input.onAccepted?.();
       }
-      await pending;
+      const outcome = acpTurnOutcome("Hermes Agent", await pending);
       if (live.cancelled) return;
+      if (outcome.kind !== "completed") {
+        live.background.clear();
+        if (outcome.kind === "failed")
+          live.onEvent({ type: "session.error", message: outcome.message });
+        return;
+      }
       live.onEvent({ type: "message.completed" });
       live.onEvent({ type: "reasoning.completed" });
 
@@ -446,6 +461,9 @@ function handleNotification(live: Live, method: string, params: unknown): void {
 async function waitForBackground(
   live: Live,
 ): Promise<HermesBackgroundDispatch[]> {
+  let progress = "";
+  let progressAt = Date.now();
+  let nextProgressCheckAt = 0;
   while (!live.cancelled && live.background.size > 0) {
     const entries = [...live.background.values()];
     const states = await Promise.all(
@@ -461,9 +479,59 @@ async function waitForBackground(
       for (const entry of finished) live.background.delete(entry.delegationId);
       return finished;
     }
+    if (Date.now() >= nextProgressCheckAt) {
+      nextProgressCheckAt = Date.now() + BACKGROUND_PROGRESS_CHECK_MS;
+      const latest = await backgroundProgress(entries);
+      if (latest !== progress) {
+        progress = latest;
+        progressAt = Date.now();
+      } else if (Date.now() - progressAt >= BACKGROUND_STALL_MS) {
+        abandonBackground(live, entries);
+        return [];
+      }
+    }
     await delay(BACKGROUND_POLL_MS);
   }
   return [];
+}
+
+async function backgroundProgress(
+  entries: HermesBackgroundDispatch[],
+): Promise<string> {
+  const paths = entries.flatMap((entry) => [
+    ...entry.transcripts,
+    ...new Set(entry.transcripts.map(manifestPath).filter(Boolean)),
+  ]);
+  const sizes = await Promise.all(
+    paths.map((path) =>
+      readHarnessTextFile(path).then(
+        (text) => text.length,
+        () => -1,
+      ),
+    ),
+  );
+  return sizes.join(",");
+}
+
+function abandonBackground(
+  live: Live,
+  entries: HermesBackgroundDispatch[],
+): void {
+  if (live.cancelled) return;
+  for (const entry of entries) {
+    live.background.delete(entry.delegationId);
+    live.onEvent({
+      type: "tool.updated",
+      callId: entry.callId,
+      kind: "agent",
+      status: "failed",
+      detail: "No progress for 30 minutes.",
+    });
+  }
+  live.onEvent({
+    type: "status",
+    text: "Hermes Agent's background work made no progress for 30 minutes, so VibeGrid stopped waiting for it.",
+  });
 }
 
 async function backgroundFinished(
@@ -599,7 +667,7 @@ async function handlePermission(
   }
 
   const automatic = pickAutoOption(
-    live.runtimeMode,
+    live.runtimeMode === "auto" ? "supervised" : live.runtimeMode,
     request.kind,
     request.optionIds,
   );

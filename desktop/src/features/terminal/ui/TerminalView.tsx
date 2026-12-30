@@ -1,3 +1,5 @@
+import { SIGNATURE_CHANGE, SIGNATURE_ID } from "../../themes/signature/definition";
+import { signatureAnsi } from "../../themes/signature/terminal";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
@@ -137,7 +139,9 @@ function terminalTheme(light: boolean) {
     selectionInactiveBackground: light
       ? "rgba(0,0,0,0.08)"
       : "rgba(255,255,255,0.08)",
-    ...(light ? ANSI_LIGHT : ANSI_DARK),
+    ...(document.documentElement.dataset.design === SIGNATURE_ID
+      ? signatureAnsi[light ? "light" : "dark"]
+      : light ? ANSI_LIGHT : ANSI_DARK),
   };
 }
 
@@ -150,6 +154,7 @@ function terminalFontFamily(): string {
   return fromCss || "ui-monospace, SFMono-Regular, Menlo, Monaco, monospace";
 }
 
+const INACTIVE_STATUS_POLL_MS = 5_000;
 const stoppingPtys = new Map<string, Promise<void>>();
 
 export const INITIAL_INPUT_PAINT_FALLBACK_MS = 4000;
@@ -428,10 +433,30 @@ export function TerminalView({
       isOscColorQuery(data) ? replyOsc(12, oscColors().cursor) : false,
     );
 
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const root = document.documentElement;
+    let suppressed = false;
+    const updateBlink = () => {
+      const quiet = root.dataset.design === SIGNATURE_ID &&
+        (reduced.matches || root.dataset.motion === "reduced");
+      if (quiet && term.options.cursorBlink) {
+        suppressed = true;
+        term.options.cursorBlink = false;
+      } else if (!quiet && suppressed) {
+        suppressed = false;
+        term.options.cursorBlink = true;
+      }
+    };
+    const motionObserver = new MutationObserver(updateBlink);
+    motionObserver.observe(root, { attributeFilter: ["data-motion"] });
+    reduced.addEventListener("change", updateBlink);
+    updateBlink();
     const onSchemeChange = () => {
+      updateBlink();
       term.options.theme = terminalTheme(isLightScheme());
     };
     window.addEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
+    window.addEventListener(SIGNATURE_CHANGE, onSchemeChange);
 
     term.attachCustomWheelEventHandler(() => {
       if (term.element?.classList.contains("enable-mouse-events")) return true;
@@ -516,6 +541,9 @@ export function TerminalView({
       host.removeEventListener("copy", onCopy);
       host.removeEventListener("paste", onPaste);
       window.removeEventListener(SCHEME_CHANGE_EVENT, onSchemeChange);
+      motionObserver.disconnect();
+      reduced.removeEventListener("change", updateBlink);
+      window.removeEventListener(SIGNATURE_CHANGE, onSchemeChange);
       dataSub.dispose();
       oscFg.dispose();
       oscBg.dispose();
@@ -576,6 +604,8 @@ export function TerminalView({
   };
 
   const wantsMeta = !!onMetaChange;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   useEffect(() => {
     if (!wantsMeta) return;
@@ -604,7 +634,13 @@ export function TerminalView({
         });
     };
     refresh();
-    const interval = setInterval(refresh, 1000);
+    let lastPoll = performance.now();
+    const interval = setInterval(() => {
+      const now = performance.now();
+      if (!activeRef.current && now - lastPoll < INACTIVE_STATUS_POLL_MS) return;
+      lastPoll = now;
+      refresh();
+    }, 1000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       clearInterval(interval);

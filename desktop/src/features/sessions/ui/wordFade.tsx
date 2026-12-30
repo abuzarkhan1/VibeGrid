@@ -16,6 +16,7 @@ export function pacedRevealPreferred(): boolean {
   if (typeof window === "undefined") return false;
   try {
     return (
+      !(document.documentElement.dataset.design === "signature" && document.documentElement.dataset.motion === "reduced") &&
       !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches &&
       loadPacedReveal()
     );

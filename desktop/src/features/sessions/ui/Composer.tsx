@@ -1,3 +1,5 @@
+import { useSignatureDesign } from "../../themes/signature/effects";
+import { signatureFeedback } from "../../themes/signature/feedback";
 import { designStyle, useComposerDesign } from "../model/composerDesign";
 import { ComposerDesigner, FormatBar } from "./ComposerDesigner";
 import { isOwnChatWorkspace } from "../model/chatWorkspace";
@@ -85,6 +87,7 @@ import {
   HARNESS_TITLE,
   harnessSupportsAttachments,
   nextRuntimeMode,
+  unenforcedAccessNotice,
 } from "../model/session";
 import type {
   UserQuestionPrompt,
@@ -173,6 +176,7 @@ import {
   type NoteComposerCard,
 } from "../../notes";
 import { resolveTabGroupLogo } from "../../workspace/model/tabGroups";
+import { subscribeAmbientMotion } from "../../../shared/lib/ambientMotion";
 import {
   ComposerFrostBackdrop,
   ComposerWinterCrown,
@@ -2022,6 +2026,7 @@ export function Composer({
       }
       return;
     }
+    signatureFeedback("messageSent");
     if (text.trim()) {
       recordPromptHistory(text, { cwd, harness, sessionId });
       setHistoryRevision((rev) => rev + 1);
@@ -2198,7 +2203,7 @@ export function Composer({
       !e.metaKey;
     if (
       !compact &&
-      harness !== "fx" &&
+      !unenforcedAccessNotice(harness) &&
       !mentionOpen &&
       !slash &&
       keybindingPressed(
@@ -2654,8 +2659,14 @@ export function Composer({
     !questionExpanded &&
     !hasValue &&
     attachments.length === 0;
-  const showVisual = !compact && !questionPill;
+  const signatureDesign = useSignatureDesign();
+  const showVisual = !compact && !questionPill && !signatureDesign;
   const showWinterFrost = showVisual && design.winter;
+  const accentLoopActive = showVisual && !design.winter && enabled;
+  useEffect(
+    () => (accentLoopActive ? subscribeAmbientMotion(() => {}) : undefined),
+    [accentLoopActive],
+  );
   return (
     <div
       data-composer
@@ -2966,7 +2977,7 @@ export function Composer({
           data-composer-shell={compact || questionPill ? undefined : ""}
           className="relative"
         >
-          {showWinterFrost && !shell ? <ComposerPeekPet /> : null}
+          {showWinterFrost && !shell ? <ComposerPeekPet paused={!enabled} /> : null}
           <div
             ref={boxRef}
             data-composer-box
@@ -3319,9 +3330,9 @@ export function Composer({
                       />
                     ) : null}
                   </div>
-                  {!compact && harness !== "fx" ? (
+                  {!compact ? (
                     <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                      <div className={design.context ? "composer-meter flex" : "hidden"}>
+                      <div className={design.context && harness !== "fx" ? "composer-meter flex" : "hidden"}>
                       <ContextMeter
                         usage={context}
                         blocks={sessionBlocks}
@@ -3334,6 +3345,7 @@ export function Composer({
                       />
                       </div>
                       <AccessPicker
+                        harness={harness}
                         variant="ghost"
                         value={runtimeMode}
                         busy={busy}

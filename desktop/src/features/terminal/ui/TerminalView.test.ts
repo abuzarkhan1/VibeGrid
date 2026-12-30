@@ -723,3 +723,29 @@ it("reports when a query has no matches", async () => {
     vi.useRealTimers();
   }
 });
+
+it("repaints Signature ANSI colors in place and restores the original terminal", async () => {
+  const { root, host } = setup();
+  try {
+    await act(async () => {
+      root.render(createElement(TerminalView, { id: "signature", cwd: "/tmp", active: true }));
+    });
+    const options = xterm.instances[0].options;
+    const original = options.theme;
+    document.documentElement.dataset.motion = "reduced";
+    document.documentElement.dataset.design = "signature";
+    window.dispatchEvent(new Event("vibegrid:signature-change"));
+    expect(options.theme?.blue).toBe("#72bcff");
+    expect(options.cursorBlink).toBe(false);
+    delete document.documentElement.dataset.design;
+    window.dispatchEvent(new Event("vibegrid:signature-change"));
+    expect(options.theme).toEqual(original);
+    expect(options.cursorBlink).toBe(true);
+    expect(pty.spawnPty).toHaveBeenCalledTimes(1);
+  } finally {
+    delete document.documentElement.dataset.motion;
+    delete document.documentElement.dataset.design;
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

@@ -1593,7 +1593,7 @@ mod tests {
     }
 
     #[test]
-    fn probes_all_15_kind_all_and_computes_update_available() {
+    fn probes_every_kind_and_computes_update_available() {
         let manifest = load_embedded_manifest().unwrap();
         let statuses = probe_all_providers_with(None, &manifest, "macos-arm64", |bin| match bin {
             "claude" => (true, Some("2.0.0".to_string())),
@@ -1602,7 +1602,7 @@ mod tests {
             _ => (false, None),
         });
         assert_eq!(statuses.len(), Kind::ALL.len());
-        assert_eq!(statuses.len(), 15);
+        assert_eq!(statuses.len(), 16);
         for kind in Kind::ALL {
             let found = statuses
                 .iter()

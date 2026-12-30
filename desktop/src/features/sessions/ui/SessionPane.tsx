@@ -107,6 +107,8 @@ import {
 import { useThreadRecap } from "./useThreadRecap";
 import { EmptySession } from "./EmptySession";
 import { useActiveTheme } from "../../themes/library";
+import { WebsiteHorizon } from "../../themes/signature/WebsiteHorizon";
+import { SIGNATURE_ID } from "../../themes/signature/definition";
 import { Wallpaper } from "../../themes/Wallpaper";
 import { useColorScheme } from "../../../shared/hooks/useColorScheme";
 import { InkFieldBackground } from "./InkFieldBackground";
@@ -1049,8 +1051,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
   );
 
   const showHomeArtwork =
-    !theme && isEmpty && visible && !agent && !session.inboxAsk &&
-    !remoteSessionLoading && !projectBackground && !globalBackgroundPath;
+    isEmpty && visible && !agent && !session.inboxAsk && !remoteSessionLoading &&
+    !projectBackground && (theme?.id === SIGNATURE_ID || (!theme && !globalBackgroundPath));
 
   return (
     <div
@@ -1068,10 +1070,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
       }relative isolate flex h-full min-h-0 min-w-0 flex-1 flex-col`}
       onMouseDown={() => onFocus(session.id)}
     >
-      {theme && visible && !projectBackground && !agent && !session.inboxAsk && !remoteSessionLoading ? (
+      {theme && theme.id !== SIGNATURE_ID && visible && !projectBackground && !agent && !session.inboxAsk && !remoteSessionLoading ? (
         <Wallpaper theme={theme} mode={scheme} view={isEmpty ? "home" : "chat"} />
       ) : null}
-      {showHomeArtwork ? <InkFieldBackground /> : null}
+      {showHomeArtwork && (theme?.id === SIGNATURE_ID ? <WebsiteHorizon /> : <InkFieldBackground />)}
       {projectBackground?.effect === "gradient-blur" ||
       (!agent &&
         !theme &&

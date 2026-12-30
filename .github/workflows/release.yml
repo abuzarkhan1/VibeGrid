@@ -1,0 +1,204 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  preflight:
+    name: Validate release tag
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      channel: ${{ steps.meta.outputs.channel }}
+      artifact_prefix: ${{ steps.meta.outputs.artifact_prefix }}
+      release_title: ${{ steps.meta.outputs.release_title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          npm-ci: 'false'
+      - name: Validate tag and application version
+        id: meta
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from "node:fs";
+
+          const isTag = process.env.GITHUB_REF_TYPE === "tag";
+          const tag = process.env.RELEASE_TAG ?? "";
+          const tauri = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
+          const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+          const cargo = readFileSync("Cargo.toml", "utf8");
+          const cargoVersion = /^version = "([^"]+)"/m.exec(cargo)?.[1];
+
+          let version = pkg.version;
+          let beta = null;
+          if (isTag) {
+            const match = /^v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?$/.exec(tag);
+            if (!match) {
+              throw new Error(`Unsupported release tag ${tag}; expected vX.Y.Z or vX.Y.Z-beta.N`);
+            }
+            version = match[1];
+            beta = match[2];
+            for (const [file, actual] of [
+              ["src-tauri/tauri.conf.json", tauri.version],
+              ["package.json", pkg.version],
+              ["Cargo.toml", cargoVersion],
+            ]) {
+              if (actual !== version) {
+                throw new Error(`${file} version ${actual ?? "<missing>"} does not match tag ${tag}`);
+              }
+            }
+          }
+
+          const prerelease = isTag && Boolean(beta);
+          const title = prerelease
+            ? `VibeGrid Desktop ${version} Beta ${beta}`
+            : `VibeGrid Desktop ${version}`;
+          appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            [
+              `version=${version}`,
+              `prerelease=${prerelease}`,
+              `channel=${prerelease ? "beta" : "stable"}`,
+              `artifact_prefix=${prerelease ? "beta" : "stable"}`,
+              `release_title=${title}`,
+            ].join("\n") + "\n",
+          );
+          NODE
+
+  verify:
+    name: Wait for CI on this commit
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for the CI run on main
+        working-directory: .
+        run: bash .github/scripts/wait-for-ci.sh "$(git rev-parse HEAD)"
+
+  build:
+    name: Build
+    needs: preflight
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    with:
+      mode: ${{ needs.preflight.outputs.channel }}
+    secrets: inherit
+
+  publish:
+    name: Publish draft release
+    needs: [preflight, verify, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.ref_name }}
+      PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+      RELEASE_TITLE: ${{ needs.preflight.outputs.release_title }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          npm-ci: 'false'
+      - name: Download built artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ needs.preflight.outputs.artifact_prefix }}-*
+          path: artifacts
+          merge-multiple: true
+          github-token: ${{ github.token }}
+      - name: Install minisign
+        if: needs.preflight.outputs.prerelease == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y minisign
+      - name: Assemble beta update metadata
+        if: needs.preflight.outputs.prerelease == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          node desktop/scripts/assemble-beta-update.mjs artifacts release "$RELEASE_TAG" "$GH_REPO"
+      - name: Generate stable checksums
+        if: needs.preflight.outputs.prerelease == 'false'
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cd artifacts
+          shopt -s nullglob
+          packages=(*.deb *.AppImage *.exe)
+          test "${#packages[@]}" -eq 3
+          sha256sum "${packages[@]}" > ../release/SHA256SUMS.txt
+      - name: Create draft release if missing
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)"
+            is_pre="$(gh release view "$RELEASE_TAG" --json isPrerelease --jq .isPrerelease)"
+            test "$is_draft" = "true" || { echo "Release $RELEASE_TAG is already published." >&2; exit 1; }
+            test "$is_pre" = "$PRERELEASE" || { echo "Release $RELEASE_TAG prerelease flag does not match $PRERELEASE." >&2; exit 1; }
+          else
+            args=(--draft --title "$RELEASE_TITLE" --generate-notes)
+            if [[ "$PRERELEASE" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" "${args[@]}"
+          fi
+      - name: Upload release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$PRERELEASE" == "true" ]]; then
+            mapfile -d '' packages < <(find artifacts -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.exe' -o -name '*.sig' -o -name '*.app.tar.gz' \) -print0)
+            test "${#packages[@]}" -ge 8
+            gh release upload "$RELEASE_TAG" "${packages[@]}" release/beta.json release/SHA256SUMS.txt --clobber
+          else
+            shopt -s nullglob
+            packages=(artifacts/*.deb artifacts/*.AppImage artifacts/*.exe)
+            test "${#packages[@]}" -eq 3
+            gh release upload "$RELEASE_TAG" "${packages[@]}" release/SHA256SUMS.txt --clobber
+          fi

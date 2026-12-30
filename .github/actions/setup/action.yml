@@ -10,18 +10,23 @@ inputs:
     description: Install the Rust toolchain declared in desktop/rust-toolchain.toml
     required: false
     default: 'false'
-  rust-cache:
-    description: Restore and save Cargo caches for the desktop workspace
-    required: false
-    default: 'false'
   rust-cache-key:
-    description: Shared key namespace for Cargo caches (shared across jobs on the same OS)
+    description: Cargo cache to restore. Jobs with the same key and Cargo variables share one cache per OS
     required: false
-    default: 'workspace'
+    default: ''
+  rust-cache-save:
+    description: Save the Cargo cache on main. Other branches and tags never save, because main cannot read their caches
+    required: false
+    default: 'true'
   linux-deps:
     description: Install Linux desktop build dependencies
     required: false
     default: 'false'
+
+outputs:
+  rust-cache-hit:
+    description: Whether the Cargo cache matched exactly
+    value: ${{ steps.rust-cache.outputs.cache-hit }}
 
 runs:
   using: composite
@@ -46,12 +51,14 @@ runs:
         rustup default "$channel"
         rustup show active-toolchain
     - name: Cache Rust build
-      if: inputs.rust-cache == 'true'
+      id: rust-cache
+      if: inputs.rust-cache-key != ''
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: "desktop -> target"
         add-job-id-key: false
         shared-key: ${{ inputs.rust-cache-key }}
+        save-if: ${{ inputs.rust-cache-save == 'true' && github.ref == 'refs/heads/main' }}
     - name: Exclude Cargo paths from Windows Defender
       if: inputs.rust == 'true' && runner.os == 'Windows'
       shell: pwsh

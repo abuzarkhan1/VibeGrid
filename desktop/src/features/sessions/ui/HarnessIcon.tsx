@@ -4,6 +4,7 @@ import kimi from "../../../assets/providers/kimi.svg";
 import commandcode from "../../../assets/providers/commandcode.svg";
 import minimax from "../../../assets/providers/minimax.svg";
 import alysis from "../../../assets/providers/alysis.svg";
+import stepcode from "../../../assets/providers/stepcode.svg";
 import codex from "../../../assets/providers/codex.svg";
 import cursor from "../../../assets/providers/cursor.svg";
 import devin from "../../../assets/providers/devin.svg";
@@ -32,6 +33,7 @@ export const HARNESS_ICONS: Record<HarnessId, string> = {
   commandcode,
   minimax,
   alysis,
+  stepcode,
 };
 
 export const MONOCHROME_HARNESSES = new Set<HarnessId>([

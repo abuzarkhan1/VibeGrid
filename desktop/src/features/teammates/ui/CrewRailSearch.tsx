@@ -6,7 +6,7 @@ import { BUILTIN_PLAYBOOKS, loadCustomPlaybooks } from "../model/playbooks";
 import { openTeammateUi } from "../model/teammateUiBus";
 import type { TeammateTask } from "../model/types";
 import type { TeammateListEntry } from "../model/unread.logic";
-import { CREW_HQ_ID, CREW_WARROOM_ID } from "./CrewHqView";
+import { CREW_HQ_ID, CREW_WARROOM_ID } from "../model/crewIds";
 
 type Result = {
   title: string;

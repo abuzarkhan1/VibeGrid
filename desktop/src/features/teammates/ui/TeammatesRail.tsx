@@ -120,7 +120,7 @@ import {
 } from "../model/teammatesLifecycle";
 import { ChannelCreateDialog } from "./ChannelCreateDialog";
 import { TeammateUndoToast } from "./TeammateUndoToast";
-import { CREW_HQ_ID, CREW_WARROOM_ID } from "./CrewHqView";
+import { CREW_HQ_ID, CREW_WARROOM_ID } from "../model/crewIds";
 
 type MenuState =
   | { kind: "element"; id: string; anchor: HTMLElement }
@@ -325,7 +325,9 @@ export function TeammatesRail({
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 15_000);
+    const timer = setInterval(() => {
+      if (!document.hidden) void load();
+    }, 15_000);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -360,7 +362,9 @@ export function TeammatesRail({
       });
     };
     refreshCounts();
-    const timer = setInterval(refreshCounts, 30_000);
+    const timer = setInterval(() => {
+      if (!document.hidden) refreshCounts();
+    }, 30_000);
     return () => {
       cancelled = true;
       clearInterval(timer);

@@ -2,6 +2,12 @@ import { nativeModelId } from "../../../../features/sessions/model/models";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { throwIfTurnAborted } from "../turnCancellation";
+import {
+  acpTurnOutcome,
+  conversationLostEvent,
+  isTransportFailure,
+  modelNotAppliedEvent,
+} from "../../core/turnOutcome";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, acpBrowserServers, type AcpHandlers } from "../../core/acp";
 import {
@@ -51,12 +57,14 @@ type Live = {
   cwd: string;
   providerAccountId?: string;
   modelId: string;
+  rejectedModel?: string;
   contextWindow?: number;
   muteUpdates: boolean;
   cancelled: boolean;
   fullAccess: boolean;
   planning: boolean;
   runtimeMode: RuntimeMode;
+  reviewerOn: boolean;
   onEvent: (event: HarnessEvent) => void;
   approvals: Map<number, (decision: ApprovalDecision) => void>;
   questions: Map<number, (reply: UserQuestionReply) => void>;
@@ -148,6 +156,7 @@ export async function compactGrokContext(
           "_x.ai/compact_conversation",
           { sessionId: live.acpSessionId },
           PROMPT_TIMEOUT_MS,
+          { idle: true },
         );
       } catch (error) {
         if (live.cancelled || live.muteUpdates) return;
@@ -239,7 +248,8 @@ async function ensureLive(
     existing.cwd === input.cwd &&
     sameProviderAccountId(existing.providerAccountId, input.providerAccountId) &&
     existing.fullAccess === wantFullAccess &&
-    existing.planning === wantPlanning
+    existing.planning === wantPlanning &&
+    (!existing.reviewerOn || input.runtimeMode === "auto")
   ) {
     existing.onEvent = input.onEvent;
     existing.runtimeMode = input.runtimeMode;
@@ -413,6 +423,8 @@ async function ensureLive(
       }
       throwIfTurnAborted(input.signal);
       acpSessionId = sessionIdFromResult(setup);
+      if (acpSessionId && canLoad)
+        input.onEvent(conversationLostEvent("Grok Build"));
     }
     if (!acpSessionId)
       throw new Error("Grok Build did not return a session id");
@@ -431,6 +443,9 @@ async function ensureLive(
       fullAccess: wantFullAccess,
       planning: wantPlanning,
       runtimeMode: input.runtimeMode,
+      // EXTERNAL(Grok CLI): the AI reviewer is only requested through session/new
+      // _meta.autoMode, so resumed sessions and later switches to Auto run without it.
+      reviewerOn: input.runtimeMode === "auto" && !didLoad,
       onEvent: input.onEvent,
       approvals: new Map(),
       questions: new Map(),
@@ -470,9 +485,13 @@ async function applyModelSelection(
       )
       .then(() => {
         live.modelId = base;
+        live.rejectedModel = undefined;
       })
       .catch((error: unknown) => {
         ignoreUnsupportedControl("set_model", error);
+        if (live.rejectedModel === base) return;
+        live.rejectedModel = base;
+        live.onEvent(modelNotAppliedEvent("Grok Build", base));
       });
   }
 
@@ -494,15 +513,22 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
     const blocks = grokPromptBlocks(input.text, input.attachments);
     if (blocks.length === 0) return;
     if (input.signal?.aborted) return;
-    await live.acp.request(
+    const result = await live.acp.request(
       "session/prompt",
       {
         sessionId: live.acpSessionId,
         prompt: blocks,
       },
       PROMPT_TIMEOUT_MS,
+      { idle: true },
     );
     if (live.cancelled) return;
+    const outcome = acpTurnOutcome("Grok Build", result);
+    if (outcome.kind === "cancelled") return;
+    if (outcome.kind === "failed") {
+      live.onEvent({ type: "session.error", message: outcome.message });
+      return;
+    }
     live.onEvent({ type: "message.completed" });
     live.onEvent({ type: "reasoning.completed" });
   } catch (error) {
@@ -520,8 +546,7 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
 
 function ignoreUnsupportedControl(method: string, error: unknown): void {
   console.debug(`[vibegrid] grok ${method} failed`, error);
-  const detail = error instanceof Error ? error.message : String(error);
-  if (/timed out|not running|exited|closed|pipe/i.test(detail)) throw error;
+  if (isTransportFailure(error)) throw error;
 }
 
 function handleNotification(live: Live, method: string, params: unknown) {
@@ -615,7 +640,9 @@ async function handlePermission(live: Live, id: number, params: unknown) {
   }
 
   const auto = pickAutoOption(
-    live.runtimeMode,
+    live.runtimeMode === "auto" && !live.reviewerOn
+      ? "supervised"
+      : live.runtimeMode,
     request.kind,
     request.optionIds,
   );

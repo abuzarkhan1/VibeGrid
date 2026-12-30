@@ -144,6 +144,8 @@ import {
 import { useProjectFolderMissing } from "../../features/projects/hooks/useProjectFolderMissing";
 import { ProjectChats, type ProjectChatsModel } from "./ProjectChats";
 import { NeedsYouSection } from "./NeedsYouSection";
+import { RevealHeight } from "../../shared/ui/RevealHeight";
+import { useSignatureDesign } from "../../features/themes/signature/effects";
 import { LIST_PAGE_SIZE } from "../../shared/lib/listWindow";
 import { useProjectRailExpanded } from "../../features/projects/model/projectRailExpanded";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
@@ -1881,6 +1883,7 @@ function ProjectCard({
     ? "min-w-0 max-w-[75%] shrink-0 truncate text-ui font-medium leading-tight"
     : nameClassName;
   const expanded = chats ? chats.isExpanded(item.path) : false;
+  const signature = useSignatureDesign();
   const hasChats = chats ? chats.hasChats(item.path) : false;
   const FolderGlyph = expanded ? FolderOpen : Folder;
   const chatsId = `project-chats-${projectKey(item.path)}`;
@@ -2086,10 +2089,12 @@ function ProjectCard({
         </span>
       </div>
       {hover.preview}
-      {chats && expanded ? (
-        <div id={chatsId} data-project-chats={item.path} className="min-w-0">
-          {chats.render(item.path)}
-        </div>
+      {chats && (signature || expanded) ? (
+        <RevealHeight open={expanded}>
+          <div id={chatsId} data-project-chats={item.path} className="min-w-0">
+            {chats.render(item.path)}
+          </div>
+        </RevealHeight>
       ) : null}
     </div>
   );

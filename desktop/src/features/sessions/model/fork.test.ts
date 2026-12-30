@@ -41,6 +41,7 @@ describe("fork model", () => {
       "commandcode",
       "minimax",
       "alysis",
+      "stepcode",
     ];
     for (const id of native) {
       expect(harnessForkMode(id)).toBe("native");

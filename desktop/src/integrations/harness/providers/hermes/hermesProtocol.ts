@@ -44,9 +44,11 @@ export function hermesModeId(
   runtimeMode: RuntimeMode,
   planning = false,
 ): "default" | "accept_edits" | "dont_ask" {
-  if (planning || runtimeMode === "supervised") return "default";
+  if (planning) return "default";
   if (runtimeMode === "auto-accept-edits") return "accept_edits";
-  return "dont_ask";
+  // EXTERNAL(Hermes CLI): Hermes has no AI reviewer, and dont_ask turns approvals off
+  // entirely, so Auto has to keep asking.
+  return runtimeMode === "full-access" ? "dont_ask" : "default";
 }
 
 export function hermesStartupError(error: unknown): Error {

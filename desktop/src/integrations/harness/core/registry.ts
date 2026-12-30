@@ -16,6 +16,11 @@ import {
   providerSupportsSteering,
 } from "../../../features/providers/model/providerParity";
 import type { NativeCommandProvider } from "./nativeCommands";
+import {
+  branchNameFromText,
+  commitMessageFromText,
+  prContentFromText,
+} from "./textGit";
 import type {
   ApprovalDecision,
   CompactContextInput,
@@ -631,10 +636,16 @@ export async function generateHarnessCommitMessage(
   providerAccountId?: string,
 ): Promise<string> {
   const adapter = requireHarness(harness);
-  if (!adapter.generateCommitMessage) {
-    throw new Error(`${harness} does not support commit message generation`);
-  }
   signal?.throwIfAborted();
+  if (!adapter.generateCommitMessage) {
+    if (!adapter.runTextPrompt) {
+      throw new Error(`${harness} does not support commit message generation`);
+    }
+    return commitMessageFromText(
+      (input) => runHarnessTextPrompt({ ...input, harness }),
+      { cwd, signal, paths, providerAccountId },
+    );
+  }
   if (providerAccountId === undefined) {
     return paths === undefined
       ? adapter.generateCommitMessage(cwd, signal)
@@ -649,7 +660,14 @@ export async function generateHarnessPrContent(
   providerAccountId?: string,
 ): Promise<(PrContent & { base: string; head: string }) | null> {
   const adapter = getHarness(harness);
-  if (!adapter?.generatePrContent) return null;
+  if (!adapter?.generatePrContent) {
+    if (!adapter?.runTextPrompt) return null;
+    return prContentFromText(
+      (input) => runHarnessTextPrompt({ ...input, harness }),
+      cwd,
+      providerAccountId,
+    );
+  }
   return providerAccountId === undefined
     ? adapter.generatePrContent(cwd)
     : adapter.generatePrContent(cwd, providerAccountId);
@@ -662,7 +680,15 @@ export async function generateHarnessBranchName(
   providerAccountId?: string,
 ): Promise<string | null> {
   const adapter = getHarness(harness);
-  if (!adapter?.generateBranchName) return null;
+  if (!adapter?.generateBranchName) {
+    if (!adapter?.runTextPrompt) return null;
+    return branchNameFromText(
+      (input) => runHarnessTextPrompt({ ...input, harness }),
+      cwd,
+      message,
+      providerAccountId,
+    );
+  }
   return providerAccountId === undefined
     ? adapter.generateBranchName(cwd, message)
     : adapter.generateBranchName(cwd, message, providerAccountId);

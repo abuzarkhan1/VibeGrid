@@ -273,6 +273,7 @@ export const MODELS: AgentModel[] = [
   { id: "commandcode:default", harness: "commandcode", name: "Configured model", nativeId: "" },
   { id: "minimax:default", harness: "minimax", name: "Configured model", nativeId: "" },
   { id: "alysis:default", harness: "alysis", name: "Configured model", nativeId: "" },
+  { id: "stepcode:default", harness: "stepcode", name: "Configured model", nativeId: "" },
   {
     id: "devin:adaptive",
     harness: "devin",
@@ -297,6 +298,7 @@ export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
   commandcode: "commandcode:default",
   minimax: "minimax:default",
   alysis: "alysis:default",
+  stepcode: "stepcode:default",
 };
 
 const FAVORITES_KEY = "vibegrid.favoriteModels";
@@ -331,6 +333,7 @@ const HARNESS_ORDER: HarnessId[] = [
   "commandcode",
   "minimax",
   "alysis",
+  "stepcode",
 ];
 
 const EMPTY_MODELS: AgentModel[] = [];

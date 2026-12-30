@@ -296,6 +296,7 @@ export async function refreshTeammates(): Promise<TeammatesStoreState> {
     const next = applySnapshotToState(state, snapshot);
     setState(next);
     syncLegacyRosterProjection(next.profiles);
+    if (state.lastEventAt >= snapshot.fetchedAt) scheduleRefresh();
     return state;
   } catch (error) {
     setState({ ...state, loading: false, error: String(error) });

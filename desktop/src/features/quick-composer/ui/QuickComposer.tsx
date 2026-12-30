@@ -49,6 +49,7 @@ import {
   type HarnessId,
   type RuntimeMode,
   harnessSupportsAttachments,
+  unenforcedAccessNotice,
 } from "../../sessions/model/session";
 import { Popover } from "../../../shared/ui/Popover";
 import { AttachmentChip } from "../../sessions/ui/AttachmentChip";
@@ -56,6 +57,7 @@ import { quickLaunchAttachments } from "../model/quickAttachments";
 import { useQuickAttachments } from "./useQuickAttachments";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { QuickModelSelector } from "./QuickModelSelector";
+import { UnenforcedAccess } from "../../sessions/ui/AccessPicker";
 import { QuickPermissionIcon, QuickPermissions } from "./QuickPermissions";
 import { useQuickPickerMotion } from "./useQuickPickerMotion";
 import { OPERATOR_COMMAND } from "../../sessions/model/operatorCommand";
@@ -168,6 +170,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const attachmentsSupported = harnessSupportsAttachments(choice.harness);
+  const accessNotice = unenforcedAccessNotice(choice.harness);
   const attachments = useQuickAttachments(
     attachmentsSupported && !busy,
     setError,
@@ -721,7 +724,9 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
           <span className="truncate">{model.name}</span>
           <ChevronDown className="size-3 shrink-0 opacity-60" />
         </button>
-        {model.harness !== "fx" ? (
+        {accessNotice ? (
+          <UnenforcedAccess notice={accessNotice} />
+        ) : (
           <button
             type="button"
             onMouseDown={(event) => event.preventDefault()}
@@ -737,7 +742,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
             <span className="truncate">{RUNTIME_MODE_LABEL[runtimeMode]}</span>
             <ChevronDown className="size-3 shrink-0 opacity-60" />
           </button>
-        ) : null}
+        )}
         <span className="ml-auto flex min-w-0 items-center gap-2 text-xs text-content-muted">
           {attachments.loading ? (
             <span role="status">Adding attachment…</span>
@@ -869,6 +874,7 @@ export function QuickComposer({ onShown }: { onShown: () => void }) {
 
           {picker === "permissions" ? (
             <QuickPermissions
+              harness={model.harness}
               value={runtimeMode}
               onChange={setRuntimeMode}
               onClose={closePicker}

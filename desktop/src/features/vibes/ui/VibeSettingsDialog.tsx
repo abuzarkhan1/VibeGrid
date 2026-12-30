@@ -189,6 +189,7 @@ function GeneralSection({
           description="What it may do without asking."
         >
           <AccessPicker
+            harness={harness}
             value={runtimeMode}
             onChange={onRuntimeModeChange}
             busy={busy}

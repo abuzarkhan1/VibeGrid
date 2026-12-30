@@ -24,6 +24,8 @@ export function harnessLoginArgs(harness: HarnessId): readonly string[] | null {
 
 // EXTERNAL(Kimi CLI): Kimi CLI has no CLI sign-in subcommand and only supports `/login` inside
 // its interactive TUI, requiring an empty argument list in TERMINAL_LOGIN_ARGS.
+// EXTERNAL(Step Code): `step login` exits with an error unless it runs in a terminal, so it is
+// offered only as a terminal sign-in and never as a background one.
 const TERMINAL_LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
   claude: ["auth", "login"],
   codex: ["login"],
@@ -32,6 +34,7 @@ const TERMINAL_LOGIN_ARGS: Partial<Record<HarnessId, readonly string[]>> = {
   minimax: ["login"],
   kimi: [],
   alysis: ["login"],
+  stepcode: ["login"],
 };
 
 export function harnessTerminalLoginArgs(

@@ -2263,6 +2263,8 @@ function SidebarComponent({
           type="button"
           role="tab"
           id={`workspace-tab-${itemId}`}
+          tabIndex={active ? 0 : -1}
+          aria-keyshortcuts="Delete"
           aria-selected={active}
           aria-label={isChangesTab ? changesLabel : undefined}
           data-tauri-drag-region="false"
@@ -2284,18 +2286,6 @@ function SidebarComponent({
               {TAB_LABELS[itemId]}
             </span>
           )}
-        </button>
-        <button
-          type="button"
-          aria-label={`Close ${TAB_LABELS[itemId]} tab`}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            closeTab(itemId);
-          }}
-          className="absolute right-0.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-sm text-content/55 hover:bg-content/10 hover:text-content"
-        >
-          <X className="size-3" strokeWidth={1.75} />
         </button>
       </div>
     );
@@ -2331,47 +2321,83 @@ function SidebarComponent({
     >
       <div
         ref={strip}
-        role="tablist"
-        aria-label={compactRailVisible ? "Workspace tabs" : "Workspace"}
-        className="dock-strip flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        className="dock-strip grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] overflow-x-auto"
         data-tauri-drag-region="false"
       >
-        {workspaceTabItems}
-        {launching && (
-          <div
-            className="workspace-tab relative flex min-w-0 flex-1 items-center rounded-lg bg-content/8"
-            data-active
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected="true"
-              id="workspace-new-tab"
-              onClick={() =>
-                strip.current
-                  ?.closest("aside")
-                  ?.querySelector<HTMLInputElement>(
-                    "[data-workspace-launcher] input",
-                  )
-                  ?.focus()
-              }
-              className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-6 text-ui"
+        <div
+          className="col-start-1 row-start-1 flex min-w-0 items-center gap-1"
+          role="tablist"
+          aria-label={compactRailVisible ? "Workspace tabs" : "Workspace"}
+          onKeyDown={(event) => {
+            const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+            const index = tabs.indexOf(event.target as HTMLButtonElement);
+            if (index < 0 || event.metaKey || event.altKey || event.ctrlKey) return;
+            const next = event.key === "Home" ? 0
+              : event.key === "End" ? tabs.length - 1
+              : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length
+              : event.key === "ArrowRight" ? (index + 1) % tabs.length
+              : -1;
+            if (next >= 0) {
+              event.preventDefault();
+              tabs[next].focus();
+            } else if (event.key === "Delete") {
+              event.preventDefault();
+              if (visibleTabs[index]) closeTab(visibleTabs[index]);
+              else dismissLauncher?.();
+              requestAnimationFrame(() => strip.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
+            }
+          }}
+        >
+          {workspaceTabItems}
+          {launching && (
+            <div
+              className="workspace-tab relative flex min-w-0 flex-1 items-center rounded-lg bg-content/8"
+              data-active
             >
-              <Plus className="size-4 shrink-0" />
-              <span className="truncate">New tab</span>
-            </button>
-            {dismissLauncher && (
               <button
                 type="button"
-                aria-label="Close new tab"
-                onClick={dismissLauncher}
-                className="absolute right-1 grid size-5 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
+                role="tab"
+                aria-selected="true"
+                id="workspace-new-tab"
+                onClick={() =>
+                  strip.current
+                    ?.closest("aside")
+                    ?.querySelector<HTMLInputElement>(
+                      "[data-workspace-launcher] input",
+                    )
+                    ?.focus()
+                }
+                className="flex h-7 min-w-0 flex-1 items-center gap-1.5 pl-2.5 pr-6 text-ui"
               >
-                <X className="size-3.5" />
+                <Plus className="size-4 shrink-0" />
+                <span className="truncate">New tab</span>
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+        </div>
+        <div
+          className="pointer-events-none col-start-1 row-start-1 flex min-w-0 items-center gap-1"
+          hidden={!!sortable.draggingId}
+        >
+          {[...visibleTabs, ...(launching ? [null] : [])].map((itemId) => (
+            <div
+              key={itemId ?? "launcher"}
+              className="dock-close-slot relative flex min-w-0 flex-1 justify-end"
+              data-active={itemId === activeTab || undefined}
+            >
+              {(itemId || dismissLauncher) && (
+                <button
+                  type="button"
+                  aria-label={itemId ? `Close ${TAB_LABELS[itemId]} tab` : "Close new tab"}
+                  onClick={() => itemId ? closeTab(itemId) : dismissLauncher?.()}
+                  className="pointer-events-auto grid size-6 place-items-center rounded-md text-content-muted hover:bg-content/10 hover:text-content"
+                >
+                  <X className="size-3" strokeWidth={1.75} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
       <div
         className="flex shrink-0 items-center gap-0.5"

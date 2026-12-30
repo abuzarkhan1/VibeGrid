@@ -22,6 +22,7 @@ import {
 import type { PiFlavor } from "./piFlavor";
 import { PiRpc } from "./piClient";
 import { throwIfTurnAborted } from "../turnCancellation";
+import { conversationLostEvent } from "../../core/turnOutcome";
 import { piSubagentEvents } from "./piSubagents";
 import {
   addPiTurnUsage,
@@ -527,7 +528,9 @@ async function ensureLive(
     if (input.signal?.aborted || !canResume) throw error;
     resumeByThread.delete(input.sessionId);
     await stopSession(flavor, input.sessionId);
-    return startLive(flavor, input, undefined);
+    const live = await startLive(flavor, input, undefined);
+    input.onEvent(conversationLostEvent(flavor.label));
+    return live;
   }
 }
 
@@ -807,7 +810,7 @@ function handleFrame(
   }
   const ui = parseExtensionUiRequest(rec);
   if (ui) {
-    void handleExtensionUi(flavor, sessionId, live, ui);
+    void handleExtensionUi(sessionId, live, ui);
     return;
   }
   if (live.muteUpdates) return;
@@ -1084,7 +1087,6 @@ async function settleTurn(live: Live): Promise<void> {
 }
 
 async function handleExtensionUi(
-  flavor: PiFlavor,
   sessionId: string,
   live: Live,
   request: PiExtensionUiRequest,
@@ -1106,10 +1108,9 @@ async function handleExtensionUi(
   }
 
   if (
-    flavor.id === "omp" &&
-    (request.method === "select" ||
-      request.method === "input" ||
-      request.method === "editor")
+    request.method === "select" ||
+    request.method === "input" ||
+    request.method === "editor"
   ) {
     const uiId = live.nextApprovalUiId++;
     const replyPromise = new Promise<UserQuestionReply>((resolve) => {

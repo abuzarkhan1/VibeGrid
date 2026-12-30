@@ -12,13 +12,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveProvider, providerLaunch } from "./process";
 
-it.each(["cursor", "pi", "fx", "alysis"] as const)(
+it.each(["cursor", "pi", "fx", "alysis", "stepcode"] as const)(
   "does not execute an unrelated ambiguous %s binary while resolving providers",
   async (provider) => {
     const directory = mkdtempSync(
       join(tmpdir(), "vibegrid-provider-identity-"),
     );
-    const name = provider === "cursor" ? "agent" : provider;
+    const name =
+      provider === "cursor" ? "agent" : provider === "stepcode" ? "step" : provider;
     const candidate = join(directory, name);
     const sentinel = join(directory, "executed");
     writeFileSync(candidate, `#!/bin/sh\nprintf bad > '${sentinel}'\n`);

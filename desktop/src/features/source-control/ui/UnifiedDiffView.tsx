@@ -764,12 +764,12 @@ const FileHeader = memo(function FileHeader({
     >
       <button
         type="button"
-        aria-label={`${expanded ? "Collapse" : "Expand"} ${file.label}`}
         aria-expanded={expanded}
         onClick={() => actions.toggle(file.id)}
         className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
         title={file.label}
       >
+        <span className="sr-only">{expanded ? "Collapse " : "Expand "}</span>
         <Chevron className="size-3.5 shrink-0 text-content/40" />
         <FileTypeIcon name={name} isDir={false} size={15} />
         <span className="min-w-0 truncate text-[12px] font-medium text-content/90">
@@ -777,7 +777,7 @@ const FileHeader = memo(function FileHeader({
         </span>
         {directory ? (
           <span className="min-w-0 truncate text-[11px] font-normal text-content-muted">
-            {directory}
+            {" "}{directory}
           </span>
         ) : null}
       </button>

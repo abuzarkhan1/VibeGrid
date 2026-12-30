@@ -1,3 +1,4 @@
+import { signatureFeedback } from "../../themes/signature/feedback";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -47,6 +48,13 @@ export function useDictation(onFinal: (text: string) => void): Dictation {
   const generationRef = useRef(0);
   const statusRef = useRef(status);
   statusRef.current = status;
+  const previousStatus = useRef<DictationStatus>("idle");
+  useEffect(() => {
+    const before = previousStatus.current;
+    previousStatus.current = status;
+    if (status === "listening" && before !== status) signatureFeedback("recordStart");
+    if (before === "listening" && status !== before) signatureFeedback("recordStop");
+  }, [status]);
   const listenerRef = useRef<UnlistenFn | null>(null);
   const subscribingRef = useRef<Promise<void> | null>(null);
   const webSessionRef = useRef<WebDictationSession | null>(null);

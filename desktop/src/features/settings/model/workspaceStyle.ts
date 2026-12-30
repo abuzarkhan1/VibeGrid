@@ -11,6 +11,9 @@ export type WorkspaceStyle = {
   glassOpacity: number;
   fieldDensity: number;
   texture: boolean;
+  signatureAudio?: boolean;
+  signatureHaptics?: boolean;
+  signatureOpaque?: boolean;
   motion: "system" | "reduced";
 };
 
@@ -50,6 +53,9 @@ export function loadWorkspaceStyle(): WorkspaceStyle {
       glassOpacity: bounded(data.glassOpacity, defaultStyle.glassOpacity, 40),
       fieldDensity: bounded(data.fieldDensity, defaultStyle.fieldDensity),
       texture: data.texture === true,
+      ...(data.signatureAudio === true && { signatureAudio: true }),
+      ...(data.signatureHaptics === true && { signatureHaptics: true }),
+      ...(data.signatureOpaque === true && { signatureOpaque: true }),
       motion: data.motion === "reduced" ? "reduced" : "system",
     };
   } catch {
@@ -66,6 +72,7 @@ function apply(next: WorkspaceStyle) {
   const root = document.documentElement;
   root.dataset.density = next.density;
   root.dataset.motion = next.motion;
+  root.toggleAttribute("data-signature-opaque", !!next.signatureOpaque);
   root.classList.toggle("workspace-texture", next.texture);
   const palette = homeGradients.find(({ id }) => id === next.darkGradient) ?? homeGradients[0];
   root.toggleAttribute("data-home-gradient", next.gradientIntensity > 0);
@@ -121,4 +128,41 @@ export function useWorkspaceStyle() {
     () => current,
     () => defaultStyle,
   );
+}
+
+export function followSignatureUtilityStyle() {
+  const root = document.documentElement;
+  const attrs = ["data-density", "data-motion", "data-signature-opaque"];
+  let previous: { attrs: (string | null)[]; style: WorkspaceStyle } | undefined;
+  function restore() {
+    if (!previous) return;
+    previous.attrs.forEach((value, i) => {
+      if (value === null) root.removeAttribute(attrs[i]);
+      else root.setAttribute(attrs[i], value);
+    });
+    current = previous.style;
+    previous = undefined;
+    for (const notify of listeners) notify();
+  }
+  function sync() {
+    if (root.dataset.design !== "signature") return restore();
+    previous ??= { attrs: attrs.map(name => root.getAttribute(name)), style: current };
+    current = loadWorkspaceStyle();
+    root.dataset.density = current.density;
+    root.dataset.motion = current.motion;
+    root.toggleAttribute("data-signature-opaque", !!current.signatureOpaque);
+    for (const notify of listeners) notify();
+  }
+  function onStorage(event: StorageEvent) {
+    if (!event.key || event.key === key) sync();
+  }
+  sync();
+  const observer = new MutationObserver(sync);
+  observer.observe(root, { attributeFilter: ["data-design"] });
+  window.addEventListener("storage", onStorage);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener("storage", onStorage);
+    restore();
+  };
 }

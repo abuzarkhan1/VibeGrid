@@ -15,6 +15,8 @@ import { generatePiSessionTitle } from "./piTitle";
 import { runPiTextPrompt, stopPiTextPrompt, warmupPiText } from "./piText";
 import { registerHarness, type HarnessAdapter } from "../../core/registry";
 import { discoverPiSkills } from "./piSkills";
+import { respondQuestion } from "./piFamily";
+import { PI_FLAVOR } from "./piFlavor";
 
 export const piAdapter: HarnessAdapter = {
   id: "pi",
@@ -27,6 +29,8 @@ export const piAdapter: HarnessAdapter = {
   steerTurn: steerPiTurn,
   cancelTurn: cancelPiTurn,
   respondApproval: respondPiApproval,
+  respondQuestion: (sessionId, requestId, reply) =>
+    respondQuestion(PI_FLAVOR, sessionId, requestId, reply),
   stopSession: stopPiSession,
   forgetSession: forgetPiSession,
   bindSession: bindPiSession,

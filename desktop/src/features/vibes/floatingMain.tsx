@@ -1,3 +1,4 @@
+import { followSignatureUtilityStyle } from "../settings/model/workspaceStyle";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -43,6 +44,7 @@ function applyFloatingAppearance() {
 }
 
 startLibrary();
+followSignatureUtilityStyle();
 applyFloatingAppearance();
 watchSystemColorScheme();
 installNativeContextMenuGuard();

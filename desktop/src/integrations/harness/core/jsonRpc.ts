@@ -34,6 +34,10 @@ export type JsonRpcHandlers = {
   ) => void | Promise<void>;
 };
 
+export type JsonRpcRequestOptions = {
+  idle?: boolean;
+};
+
 export type JsonRpcClientOptions = {
   // EXTERNAL(Codex CLI): Codex app-server JSONL frames omit the `"jsonrpc":"2.0"` field that
   // ACP and standard JSON-RPC 2.0 require.
@@ -44,6 +48,8 @@ export type JsonRpcClientOptions = {
 export class JsonRpcClient {
   private nextId = 1;
   private readonly pending = new Map<string, Pending>();
+  private readonly unanswered = new Set<string>();
+  private lastActivityAt = 0;
   private closed = false;
   private closeError: Error | null = null;
   private readonly includeJsonrpc: boolean;
@@ -61,6 +67,7 @@ export class JsonRpcClient {
   pushLine(line: string) {
     const trimmed = line.trim();
     if (!trimmed) return;
+    this.lastActivityAt = Date.now();
     let msg: JsonRpcMessage;
     try {
       msg = JSON.parse(trimmed) as JsonRpcMessage;
@@ -79,6 +86,7 @@ export class JsonRpcClient {
     this.closed = true;
     const err = error ?? new Error("Harness process exited");
     this.closeError = err;
+    this.unanswered.clear();
     this.rejectPending(err);
   }
 
@@ -96,6 +104,7 @@ export class JsonRpcClient {
     method: string,
     params?: unknown,
     timeoutMs = 0,
+    options: JsonRpcRequestOptions = {},
   ): Promise<T> {
     if (this.closed)
       throw this.closeError ?? new Error("Harness process is not running");
@@ -105,13 +114,23 @@ export class JsonRpcClient {
     // event to the frontend before the `harness_write` invoke promise resolves, dropping the
     // response if registered after send().
     const response = new Promise<T>((resolve, reject) => {
-      const timer =
-        timeoutMs > 0
-          ? setTimeout(() => {
-              this.pending.delete(key);
-              reject(new Error(`${method} timed out`));
-            }, timeoutMs)
-          : undefined;
+      const startedAt = Date.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expire = () => {
+        if (options.idle) {
+          const quietFor =
+            Date.now() - Math.max(startedAt, this.lastActivityAt);
+          const remaining =
+            this.unanswered.size > 0 ? timeoutMs : timeoutMs - quietFor;
+          if (remaining > 0) {
+            timer = setTimeout(expire, remaining);
+            return;
+          }
+        }
+        this.pending.delete(key);
+        reject(new Error(`${method} timed out`));
+      };
+      if (timeoutMs > 0) timer = setTimeout(expire, timeoutMs);
       this.pending.set(key, {
         resolve: (value) => {
           if (timer) clearTimeout(timer);
@@ -153,6 +172,7 @@ export class JsonRpcClient {
   }
 
   async respond(id: JsonRpcId, result: unknown): Promise<void> {
+    this.markAnswered(id);
     await this.send({
       ...(this.includeJsonrpc ? { jsonrpc: "2.0" } : {}),
       id,
@@ -164,11 +184,16 @@ export class JsonRpcClient {
     id: JsonRpcId,
     error: { code: number; message: string; data?: unknown },
   ): Promise<void> {
+    this.markAnswered(id);
     await this.send({
       ...(this.includeJsonrpc ? { jsonrpc: "2.0" } : {}),
       id,
       error,
     });
+  }
+
+  private markAnswered(id: JsonRpcId): void {
+    if (this.unanswered.delete(String(id))) this.lastActivityAt = Date.now();
   }
 
   private async send(payload: object): Promise<void> {
@@ -210,6 +235,7 @@ export class JsonRpcClient {
     }
 
     if (msg.method && msg.id != null) {
+      this.unanswered.add(String(msg.id));
       void this.handlers.onRequest?.(msg.id, msg.method, msg.params);
       return;
     }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "../styles/teammates.css";
+import { lazySurface } from "../../../shared/ui/lazySurface";
 import { Modal } from "../../../shared/ui/Modal";
 import type { RecentProject } from "../../projects/model/recents";
 import { stopAllTeammates } from "../model/teammatesActions";
@@ -12,9 +13,16 @@ import {
   TEAMMATE_STOP_ALL_CONFIRM_EVENT,
   TEAMMATE_STOP_ALL_EVENT,
 } from "../model/teammateUiBus";
-import { NewTeammateDialog } from "./NewTeammateDialog";
 import { QuitGuardDialog } from "./QuitGuardDialog";
-import { TeammateSheet } from "./TeammateSheet";
+
+const NewTeammateDialog = lazySurface(async () => {
+  const module = await import("./NewTeammateDialog");
+  return { default: module.NewTeammateDialog };
+});
+const TeammateSheet = lazySurface(async () => {
+  const module = await import("./TeammateSheet");
+  return { default: module.TeammateSheet };
+});
 
 export function TeammateDialogsHost({
   recents,

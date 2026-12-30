@@ -26,6 +26,7 @@ export type AcpPermissionRequest = {
   kind?: string;
   callId?: string;
   preview?: ToolPreview;
+  input?: unknown;
   optionIds: string[];
   optionKinds: Record<string, string>;
 };

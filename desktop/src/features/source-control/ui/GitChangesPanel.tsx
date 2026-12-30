@@ -96,6 +96,7 @@ import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 
 const GIT_POLL_MS = 2000;
+const COMPARE_POLL_MS = 10_000;
 
 function confirmNative(message: string, okLabel?: string): Promise<boolean> {
   return ask(message, {
@@ -156,7 +157,14 @@ export function GitChangesPanel({
       return;
     }
     let disposed = false;
+    let inFlight = false;
+    let pending = false;
     const load = () => {
+      if (inFlight) {
+        pending = true;
+        return;
+      }
+      inFlight = true;
       void gitDiffCompareFiles(cwd, compareRef)
         .then((files) => {
           if (disposed) return;
@@ -169,14 +177,27 @@ export function GitChangesPanel({
           setCompareError(
             caught instanceof Error ? caught.message : String(caught),
           );
+        })
+        .finally(() => {
+          inFlight = false;
+          if (!pending || disposed) return;
+          pending = false;
+          load();
         });
     };
     load();
+    const onPoll = () => {
+      if (!document.hidden && !inFlight) load();
+    };
     const unsub = subscribeGitChanged(load);
-    const timer = window.setInterval(load, GIT_POLL_MS);
+    const timer = window.setInterval(onPoll, COMPARE_POLL_MS);
+    window.addEventListener("focus", onPoll);
+    document.addEventListener("visibilitychange", onPoll);
     return () => {
       disposed = true;
       unsub();
+      window.removeEventListener("focus", onPoll);
+      document.removeEventListener("visibilitychange", onPoll);
       window.clearInterval(timer);
     };
   }, [compareRef, cwd, enabled]);
@@ -1918,15 +1939,15 @@ function useDiffIndex(
     let pending = false;
     let publishing = false;
 
-    const load = async () => {
+    const load = async (poll = false) => {
       if (inFlight) {
-        pending = true;
+        if (!poll) pending = true;
         return;
       }
       if (document.hidden && nonce === 0) return;
       inFlight = true;
       try {
-        const next = await gitDiffIndex(cwd);
+        const next = await gitDiffIndex(cwd, { poll });
         if (cancelled) return;
         rememberIndex(cwd, next);
         const prev = indexRef.current;
@@ -1962,7 +1983,9 @@ function useDiffIndex(
     const onResume = () => {
       if (!publishing && !document.hidden) void load();
     };
-    const timer = window.setInterval(onResume, GIT_POLL_MS);
+    const timer = window.setInterval(() => {
+      if (!publishing && !document.hidden) void load(true);
+    }, GIT_POLL_MS);
     window.addEventListener("focus", onResume);
     document.addEventListener("visibilitychange", onResume);
     const unsubGit = subscribeGitChanged(onResume);

@@ -972,11 +972,11 @@ html[data-motion="reduced"] *::after {
 
 .dock-strip { scrollbar-width: none; }
 .dock-strip::-webkit-scrollbar { display: none; }
-.dock-strip .workspace-tab {
+.dock-strip :is(.workspace-tab, .dock-close-slot) {
   min-width: 6.25rem;
   max-width: 15rem;
 }
-.dock-strip .workspace-tab[data-active] { min-width: min(8rem, 100%); }
+.dock-strip :is(.workspace-tab, .dock-close-slot)[data-active] { min-width: min(8rem, 100%); }
 .dock-worktree { width: 1.75rem; }
 .dock-worktree > button {
   margin: 0;

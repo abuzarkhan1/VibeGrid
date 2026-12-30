@@ -1,4 +1,8 @@
 import { useEffect, useRef } from "react";
+import {
+  ambientMotionActive,
+  subscribeAmbientMotion,
+} from "../../shared/lib/ambientMotion";
 import { useWorkspaceStyle } from "../settings/model/workspaceStyle";
 import type { Theme, Mode } from "./theme";
 
@@ -110,6 +114,7 @@ export function Wallpaper({
       draw();
       if (
         !still &&
+        ambientMotionActive() &&
         !media.matches &&
         motion !== "reduced" &&
         scene.speed &&
@@ -123,13 +128,13 @@ export function Wallpaper({
     const observer = new ResizeObserver(sync);
     observer.observe(canvas);
     media.addEventListener("change", sync);
-    document.addEventListener("visibilitychange", sync);
+    const unsubAmbient = subscribeAmbientMotion(sync);
     sync();
     return () => {
       observer.disconnect();
       cancelAnimationFrame(raf);
       media.removeEventListener("change", sync);
-      document.removeEventListener("visibilitychange", sync);
+      unsubAmbient();
     };
   }, [theme, mode, view, scene, motion, still]);
   if (scene.effect === "none") return null;

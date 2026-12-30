@@ -93,5 +93,25 @@ export const UsageView = lazySurface(
   },
   { suspense: false },
 );
+export const PluginsView = lazySurface(async () => {
+  const module = await import("../features/plugins/ui/PluginsView");
+  return { default: module.PluginsView };
+});
+export const HubView = lazySurface(async () => {
+  const module = await import("../features/hubs/ui/HubView");
+  return { default: module.HubView };
+});
+export const ImportDialog = lazySurface(async () => {
+  const module = await import("../features/import/ui/ImportDialog");
+  return { default: module.ImportDialog };
+});
+export const FeedbackDialog = lazySurface(async () => {
+  const module = await import("../features/feedback/ui/FeedbackDialog");
+  return { default: module.FeedbackDialog };
+});
+export const TeammatesPage = lazySurface(async () => {
+  const module = await import("../features/teammates/ui/TeammatesPage");
+  return { default: module.TeammatesPage };
+});
 
 export const NO_TITLE_TABS: [] = [];

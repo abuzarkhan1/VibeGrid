@@ -41,8 +41,7 @@ import { deriveTraceSpansFromSession } from "../model/crewTrace";
 import { useCrewText } from "../model/crewI18n";
 import { taskStateChip } from "./TaskCard";
 
-export const CREW_HQ_ID = "__hq__";
-export const CREW_WARROOM_ID = "__warroom__";
+export { CREW_HQ_ID, CREW_WARROOM_ID } from "../model/crewIds";
 
 import { draftCrewTask, needsReview, isRunning } from "../model/crewTasks";
 import "../styles/crewWorkspace.css";

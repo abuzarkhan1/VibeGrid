@@ -2,7 +2,23 @@
 
 ## [Unreleased]
 
-## [0.20.0] - 2026-12-30
+## [0.20.0] - 2026-12-31
+
+### Agents
+
+- Step Code by StepFun is a new agent. Install its CLI, sign in from a terminal, and pick it in the model menu.
+- Agents that cannot restore an earlier conversation now say so instead of quietly starting a new one.
+- Cursor reports a sign-in that did not finish, and Codex no longer shows the same error twice.
+
+### VibeGrid Signature
+
+- A new optional theme with light and dark versions, its own home screen, terminal colors and motion. Choose it in Settings → Appearance → My Themes. Your current theme does not change.
+- It follows reduced motion, and has settings for transparency, sending and recording sounds, and trackpad feedback.
+
+### Performance
+
+- Decorative animations pause when VibeGrid is in the background or idle for 30 seconds.
+- The Git changes panel and inactive terminals check for updates with less work.
 
 ### Board
 

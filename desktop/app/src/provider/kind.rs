@@ -15,9 +15,10 @@ pub enum Kind {
     Commandcode,
     Minimax,
     Alysis,
+    Stepcode,
 }
 impl Kind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Claude,
         Self::Codex,
         Self::Cursor,
@@ -33,6 +34,7 @@ impl Kind {
         Self::Commandcode,
         Self::Minimax,
         Self::Alysis,
+        Self::Stepcode,
     ];
     pub fn id(self) -> &'static str {
         match self {
@@ -51,6 +53,7 @@ impl Kind {
             Self::Commandcode => "commandcode",
             Self::Minimax => "minimax",
             Self::Alysis => "alysis",
+            Self::Stepcode => "stepcode",
         }
     }
     pub fn label(self) -> &'static str {
@@ -70,6 +73,7 @@ impl Kind {
             Self::Commandcode => "Command Code",
             Self::Minimax => "MiniMax Code",
             Self::Alysis => "Alysis Code",
+            Self::Stepcode => "Step Code",
         }
     }
     pub fn parse(id: &str) -> Option<Self> {
@@ -83,6 +87,7 @@ impl Kind {
             Self::Cursor => "cursor-agent",
             Self::Antigravity => "agy",
             Self::Minimax => "mcode",
+            Self::Stepcode => "step",
             _ => self.id(),
         }
     }
@@ -91,6 +96,7 @@ impl Kind {
             Self::Grok => &[".grok/bin"],
             Self::OpenCode => &[".opencode/bin"],
             Self::Fx => &[".fx/bin"],
+            Self::Stepcode => &[".stepcode/bin"],
             Self::Antigravity => &[".local/share/agy-acp"],
             Self::Hermes => &[
                 ".hermes/hermes-agent/venv/bin",
@@ -134,6 +140,7 @@ impl Kind {
             Self::Commandcode => "Command Code CLI",
             Self::Minimax => "MiniMax Code CLI",
             Self::Alysis => "Alysis Code CLI",
+            Self::Stepcode => "Step Code CLI",
         }
     }
     fn install_command(self) -> Option<&'static str> {
@@ -153,6 +160,14 @@ impl Kind {
             #[cfg(not(windows))]
             Self::Devin => Some("curl -fsSL https://cli.devin.ai/install.sh | bash"),
             Self::Alysis => Some("pipx install alysis-code"),
+            #[cfg(windows)]
+            Self::Stepcode => {
+                Some("irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex")
+            }
+            #[cfg(not(windows))]
+            Self::Stepcode => {
+                Some("curl -fsSL https://static-openapi.stepfun.com/stepcode/install.sh | bash")
+            }
             Self::Codex
             | Self::Claude
             | Self::Cursor

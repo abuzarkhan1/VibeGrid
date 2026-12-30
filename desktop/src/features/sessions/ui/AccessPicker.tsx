@@ -13,9 +13,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import {
-  RUNTIME_MODE_HINT,
   RUNTIME_MODE_LABEL,
   RUNTIME_MODES,
+  runtimeModeHint,
+  unenforcedAccessNotice,
+  type HarnessId,
   type RuntimeMode,
 } from "../model/session";
 import { Popover } from "../../../shared/ui/Popover";
@@ -25,6 +27,7 @@ import {
 } from "../../settings/model/settings";
 
 type Props = {
+  harness?: HarnessId;
   value: RuntimeMode;
   onChange: (mode: RuntimeMode) => void;
   onClose?: () => void;
@@ -42,7 +45,34 @@ const ICONS: Record<RuntimeMode, typeof Lock> = {
   "full-access": Shield,
 };
 
-export function AccessPicker({
+export function AccessPicker(props: Props) {
+  const notice = props.harness && unenforcedAccessNotice(props.harness);
+  return notice ? (
+    <UnenforcedAccess notice={notice} />
+  ) : (
+    <AccessModePicker {...props} />
+  );
+}
+
+export function UnenforcedAccess({ notice }: { notice: string }) {
+  return (
+    <span
+      data-access-unenforced
+      title={notice}
+      aria-label={`Always full access. ${notice}`}
+      className="flex h-7 shrink-0 items-center gap-1.5 px-2 text-[12px] text-content/65"
+    >
+      <Shield
+        className="size-3.5 shrink-0 text-state-waiting-fg/90"
+        strokeWidth={1.75}
+      />
+      <span className="truncate">Always full access</span>
+    </span>
+  );
+}
+
+function AccessModePicker({
+  harness,
   value,
   onChange,
   onClose,
@@ -104,7 +134,7 @@ export function AccessPicker({
       <button
         type="button"
         data-access-picker-trigger
-        title={`${RUNTIME_MODE_HINT[value]}${busy ? " Changes apply to the next turn." : ""}`}
+        title={`${runtimeModeHint(value, harness)}${busy ? " Changes apply to the next turn." : ""}`}
         aria-label={RUNTIME_MODE_LABEL[value]}
         aria-keyshortcuts={accessCycleTokens || undefined}
         aria-expanded={open}
@@ -189,7 +219,7 @@ export function AccessPicker({
                     {RUNTIME_MODE_LABEL[mode]}
                   </span>
                   <span className="mt-0.5 block text-[11px] leading-4 text-content-muted">
-                    {RUNTIME_MODE_HINT[mode]}
+                    {runtimeModeHint(mode, harness)}
                   </span>
                 </span>
               </button>

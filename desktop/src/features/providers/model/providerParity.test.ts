@@ -135,6 +135,13 @@ const EXPECTED_PARITY = {
     accounts: false,
     accountProfiles: false,
   },
+  stepcode: {
+    forkMode: "seeded",
+    steering: false,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
 } as const;
 
 describe("canonical provider parity", () => {

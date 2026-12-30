@@ -1736,17 +1736,24 @@ fn run_housekeeping_fiber(app: &AppHandle, state: &mut SupervisorState) {
     });
 }
 
+fn has_active_tasks(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM teammate_tasks WHERE state IN ('queued','starting','working','waiting') LIMIT 1)",
+        [],
+        |r| r.get(0),
+    )
+}
+
 fn run_task_sweep_fiber(app: &AppHandle) {
+    if matches!(
+        app.state::<SessionStore>().with_read_conn(has_active_tasks),
+        Ok(false)
+    ) {
+        return;
+    }
     let (changed, has_active) = with_conn(app, |conn| {
         let changed = crate::teammates::run_task_schedule_db(conn, now_ms()).unwrap_or_default();
-        let has_active: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM teammate_tasks WHERE state IN ('queued','starting','working','waiting') LIMIT 1)",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap_or(false);
-        (changed, has_active)
+        (changed, has_active_tasks(conn).unwrap_or(false))
     })
     .unwrap_or_default();
     let had_changes = !changed.is_empty();

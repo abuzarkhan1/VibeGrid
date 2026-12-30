@@ -9,7 +9,7 @@ import {
   OrchestrationWorkers,
 } from "../features/orchestration/ui/OrchestrationActions";
 import { message } from "@tauri-apps/plugin-dialog";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { AppUpdateDialog } from "./shell/AppUpdateDialog";
 import { QuitChatsDialog } from "./shell/QuitChatsDialog";
 import { ApprovalToasts } from "../features/sessions/ui/ApprovalToasts";
@@ -20,14 +20,10 @@ import { WhatsNewAnnouncement } from "./announcements/WhatsNewAnnouncement";
 import { FeatureTour } from "./onboarding/FeatureTour";
 import { OnboardingDialog } from "./onboarding/OnboardingDialog";
 import { resetTourSeen } from "./onboarding/model/featureTour";
-import { FeedbackDialog } from "../features/feedback/ui/FeedbackDialog";
 import { FeedbackInboxNotice } from "../features/feedback/ui/FeedbackInboxNotice";
 import { ProviderSignInDialog } from "../features/sessions/ui/ProviderSignInDialog";
-import { PluginsView } from "../features/plugins/ui/PluginsView";
-import { HubView } from "../features/hubs/ui/HubView";
 import { AppViewSurface } from "../features/workspace/ui/AppViewSurface";
 import { MenuBar } from "./shell/MenuBar";
-import { ImportDialog } from "../features/import/ui/ImportDialog";
 import { FilePicker } from "../features/files/ui/FilePicker";
 import { SessionRemovalDialog } from "../features/sessions/ui/SessionRemovalDialog";
 import { ColdResumeDialog } from "../features/sessions/ui/ColdResumeDialog";
@@ -83,6 +79,11 @@ import {
   TasksView,
   BoardView,
   UsageView,
+  PluginsView,
+  HubView,
+  ImportDialog,
+  FeedbackDialog,
+  TeammatesPage,
 } from "./workspaceSurfaces";
 import type { WorkspacePropsInput } from "./model/workspaceTypes";
 
@@ -96,11 +97,19 @@ type AppProps = {
   historyCwd?: string | null;
 };
 
-import { TeammatesPage } from "../features/teammates/ui/TeammatesPage";
 import { TeammateDialogsHost } from "../features/teammates/ui/TeammateDialogsHost";
 import { useTeammateWorkspaceBridge } from "./hooks/useTeammateWorkspaceBridge";
 
+const CREW_PRELOAD_DELAY_MS = 2_500;
+
 export default function App(props: AppProps) {
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => void TeammatesPage.preload().catch(() => undefined),
+      CREW_PRELOAD_DELAY_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, []);
   return (
     <Suspense fallback={null}>
       <Workspace {...props} />

@@ -345,7 +345,9 @@ html [data-cd-accent] .cd-actions .composer-send:enabled {
 .composer-accent-loop g {
   animation: composer-orbit 5s linear infinite;
 }
-.composer-accent-loop[data-paused] g {
+.composer-accent-loop[data-paused] g,
+[data-composer-box]:not(:focus-within) > .composer-accent-loop g,
+html[data-ambient-paused] .composer-accent-loop g {
   animation-play-state: paused;
 }
 @keyframes composer-orbit {

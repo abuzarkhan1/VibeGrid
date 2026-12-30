@@ -91,14 +91,13 @@ function patchTauriEventInternals() {
   }
 }
 
-function dismissBootSplash() {
-  const splash = document.getElementById("boot-splash");
-  if (!splash || splash.dataset.dismissed === "1") return;
-  splash.dataset.dismissed = "1";
-  const fade = () => {
-    splash.classList.add("boot-splash-out");
-    window.setTimeout(() => {
-      splash.remove();
+let uiReadyScheduled = false;
+
+function markUiReady() {
+  if (uiReadyScheduled) return;
+  uiReadyScheduled = true;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
       performance.mark("vibegrid:ui-ready");
       performance.measure("vibegrid:navigation-to-ui", {
         start: 0,
@@ -108,16 +107,13 @@ function dismissBootSplash() {
       // EXTERNAL(Tauri / macOS): Building Tauri's macOS menu-bar status item runs on the main
       // thread and stalls webview module loading if triggered before boot settles.
       void invoke("ui_ready").catch(() => undefined);
-    }, 180);
-  };
-  requestAnimationFrame(() => {
-    requestAnimationFrame(fade);
+    });
   });
 }
 
 function BootGate({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
-    dismissBootSplash();
+    markUiReady();
   }, []);
   return children;
 }
@@ -211,6 +207,7 @@ async function boot() {
   const bootSteps = {
     homeDir: false,
     providers: false,
+    remoteReconnect: false,
     workspace: false,
     appChunk: false,
   };
@@ -219,6 +216,9 @@ async function boot() {
   });
   const markedProviders = providerBinaryPathsPrimed.then(() => {
     bootSteps.providers = true;
+  });
+  const markedReconnect = reconnectPrimed.then(() => {
+    bootSteps.remoteReconnect = true;
   });
   let booted = false;
   window.setTimeout(() => {
@@ -238,7 +238,7 @@ async function boot() {
   void Promise.all([
     markedHome,
     markedProviders,
-    reconnectPrimed,
+    markedReconnect,
     loadBootWorkspace().then((workspace) => {
       bootSteps.workspace = true;
       return workspace;

@@ -700,6 +700,17 @@ describe("OpenCode 2.x resumed session folders", () => {
       location: { directory: "/repo" },
     });
   });
+
+  it("says when the fork is refused because the session is gone", async () => {
+    v2SessionDirectory = "/repo-old-worktree";
+    v2ForkFailure = { status: 404, body: "{}" };
+    const events: HarnessEvent[] = [];
+    await resumeTurn(events);
+    expect(events).toContainEqual({
+      type: "status",
+      text: "OpenCode could not restore the previous conversation — starting a new session.",
+    });
+  });
 });
 
 describe("OpenCode 2.x completion correlation", () => {
@@ -1076,6 +1087,46 @@ describe("OpenCode 2.x completion correlation", () => {
     onSseEnd?.("stream closed");
     await expect(compaction).rejects.toThrow("stream closed");
   });
+});
+
+it("drops text that a cancelled reply streams into the next turn", async () => {
+  const part = (id: string, messageID: string, text: string) =>
+    onSseEvent?.({
+      type: "message.part.updated",
+      properties: { part: { sessionID: "session_1", id, type: "text", messageID, text } },
+    });
+  const assistant = (id: string) =>
+    onSseEvent?.({
+      type: "message.updated",
+      properties: { info: { sessionID: "session_1", id, role: "assistant" } },
+    });
+  const prompts = () =>
+    harnessHttp.mock.calls.filter(([input]) =>
+      /\/prompt(_async)?$/.test(new URL(input.url).pathname),
+    ).length;
+  const first = turn([]);
+  await waitFor(() => prompts() === 1, "first prompt");
+  assistant("old");
+  part("old_part", "old", "1 2 3");
+  await cancelOpenCodeTurn("opencode-live");
+  await first;
+
+  const events: HarnessEvent[] = [];
+  const second = turn(events);
+  await waitFor(() => prompts() === 2, "second prompt");
+  onSseEvent?.({
+    type: "message.part.delta",
+    properties: { sessionID: "session_1", partID: "old_part", field: "text", delta: " 4 5" },
+  });
+  assistant("old");
+  part("old_part", "old", "1 2 3 4 5 6");
+  assistant("new");
+  part("new_part", "new", "BACK");
+  await cancelOpenCodeTurn("opencode-live");
+  await second;
+  expect(
+    events.flatMap((event) => (event.type === "message.delta" ? [event.text] : [])),
+  ).toEqual(["BACK"]);
 });
 
 describe("OpenCode subagent trails", () => {

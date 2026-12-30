@@ -30,7 +30,6 @@ export function reportRuntimeError(
   const targetDocument = options.document ?? document;
   const mode =
     options.mode ?? (import.meta.env.DEV ? "development" : "production");
-  targetDocument.getElementById("boot-splash")?.remove();
 
   if (mode === "development") {
     const host = targetDocument.getElementById("root") ?? targetDocument.body;

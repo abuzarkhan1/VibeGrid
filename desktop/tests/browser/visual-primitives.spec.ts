@@ -94,7 +94,7 @@ test("the type scale follows the chat-size knob and the light ring swaps", async
         .getPropertyValue("--color-ring")
         .trim(),
     ),
-  ).toBe("#a3a3a3");
+  ).toBe("#697383");
 
   await page.screenshot({
     path: test.info().outputPath("foundation-light.png"),
