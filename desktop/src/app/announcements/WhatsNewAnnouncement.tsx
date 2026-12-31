@@ -1,6 +1,11 @@
-import { useState } from "react";
-import { presentReleaseNotes } from "../model/releaseNotes";
-import { ReleaseDialog, ReleaseMarkdown } from "../shell/WhatsNewDialog";
+import { useMemo, useState } from "react";
+import {
+  presentReleaseNotes,
+  releaseHighlights,
+  releaseSections,
+  type ReleaseHighlight,
+} from "../model/releaseNotes";
+import { ReleaseDialog } from "../shell/WhatsNewDialog";
 import {
   markAnnouncementSeen,
   shouldShowAnnouncement,
@@ -8,9 +13,10 @@ import {
 
 type Props = {
   version: string | null;
-  onOpenNotes?: (version: string) => void;
   changelog?: string;
 };
+
+const MINIMUM_TOPICS = 3;
 
 const highlights: Partial<Record<string, readonly [string, string][]>> = {
   "0.17.6": [
@@ -34,49 +40,50 @@ const highlights: Partial<Record<string, readonly [string, string][]>> = {
   ],
 };
 
-export function WhatsNewAnnouncement({
-  version,
-  onOpenNotes,
-  changelog,
-}: Props) {
+function announcementSummary(
+  version: string,
+  markdown: string,
+  changelog?: string,
+): ReleaseHighlight[] | undefined {
+  const written = changelog === undefined ? highlights[version] : undefined;
+  if (written) return written.map(([title, detail]) => ({ title, detail }));
+  const derived = releaseHighlights(releaseSections(markdown));
+  return derived.length >= MINIMUM_TOPICS ? derived : undefined;
+}
+
+export function WhatsNewAnnouncement({ version, changelog }: Props) {
   const [dismissed, setDismissed] = useState<string | null>(null);
-  if (!version) return null;
-  const notes = presentReleaseNotes(version, changelog);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const notes = useMemo(
+    () => (version ? presentReleaseNotes(version, changelog) : null),
+    [version, changelog],
+  );
+  const summary = useMemo(
+    () =>
+      notes
+        ? announcementSummary(notes.version, notes.markdown, changelog)
+        : undefined,
+    [notes, changelog],
+  );
   if (!notes?.markdown) return null;
   const id = `whats-new:${notes.version}`;
-  if (dismissed === id || !shouldShowAnnouncement(id)) return null;
-
-  const dismiss = () => {
-    markAnnouncementSeen(id);
-    setDismissed(id);
-  };
-  const items = changelog === undefined ? highlights[notes.version] : undefined;
+  const reading = expanded === id;
+  if (dismissed === id || (!reading && !shouldShowAnnouncement(id)))
+    return null;
 
   return (
     <ReleaseDialog
       version={notes.version}
-      date={notes.date}
-      onClose={dismiss}
-      onOpenNotes={
-        onOpenNotes &&
-        (() => {
-          dismiss();
-          onOpenNotes(notes.version);
-        })
-      }
-    >
-      {items ? (
-        <dl className="release-highlights">
-          {items.map(([topic, detail]) => (
-            <div key={topic}>
-              <dt>{topic}</dt>
-              <dd>{detail}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <ReleaseMarkdown markdown={notes.markdown} />
-      )}
-    </ReleaseDialog>
+      changelog={changelog}
+      summary={reading ? undefined : summary}
+      onExpand={() => {
+        markAnnouncementSeen(id);
+        setExpanded(id);
+      }}
+      onClose={() => {
+        markAnnouncementSeen(id);
+        setDismissed(id);
+      }}
+    />
   );
 }

@@ -208,6 +208,14 @@ pub const ENFORCEMENT_SPECS: &[EnforcementSpec] = &[
         source: "https://github.com/stepfun-ai/Step-Code/blob/main/docs/acp.md",
         checked_date: "2026-12-31",
     },
+    EnforcementSpec {
+        kind: Kind::Codebuddy,
+        provider: "codebuddy",
+        mode: EnforcementMode::Blocked,
+        mechanism: "Fail-closed: codebuddy --acp has no verified per-server MCP deny flag",
+        source: "https://www.codebuddy.ai/docs/cli/cli-reference",
+        checked_date: "2026-12-31",
+    },
 ];
 
 pub fn enforcement_spec(kind: Kind) -> Option<&'static EnforcementSpec> {
@@ -637,7 +645,8 @@ pub fn plan_mcp_enforcement(
         | Kind::Antigravity
         | Kind::Commandcode
         | Kind::Alysis
-        | Kind::Stepcode => Err(blocked_spawn_error(
+        | Kind::Stepcode
+        | Kind::Codebuddy => Err(blocked_spawn_error(
             ctx.teammate_id.as_deref(),
             kind.id(),
             &normalized,
@@ -1582,6 +1591,7 @@ command = "e"
             "commandcode",
             "alysis",
             "stepcode",
+            "codebuddy",
         ];
         let ctx = PlanContext {
             teammate_id: Some("tm-docs".into()),

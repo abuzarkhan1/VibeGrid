@@ -653,6 +653,8 @@ describe("sanitizeSessionForPersist", () => {
           outputTokens: 20,
           cacheReadTokens: 80,
           cacheHitPercent: 40,
+          reportedCostUsd: 0.0421,
+          credits: 1.28,
         },
       },
     ];
@@ -662,6 +664,8 @@ describe("sanitizeSessionForPersist", () => {
       outputTokens: 20,
       cacheReadTokens: 80,
       cacheHitPercent: 40,
+      reportedCostUsd: 0.0421,
+      credits: 1.28,
     });
   });
 

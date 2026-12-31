@@ -44,13 +44,6 @@ export function releaseNotesForVersion(
   };
 }
 
-export function releaseNotesMarkdown(
-  source: ReleaseNotesTabSource,
-  changelog: string = bundledChangelog,
-): string | null {
-  return releaseNotesForVersion(source.version, changelog)?.markdown ?? null;
-}
-
 export type ReleaseNotesPresentation = {
   version: string;
   date: string | null;
@@ -80,6 +73,43 @@ export function presentReleaseNotes(
       ? release.markdown.slice(match[0].length).trimStart()
       : release.markdown,
   };
+}
+
+export type ReleaseSection = {
+  title: string | null;
+  markdown: string;
+};
+
+export function releaseSections(markdown: string): ReleaseSection[] {
+  return markdown
+    .split(/^(?=### )/m)
+    .map((part) => {
+      const heading = /^### (.+?)\r?(?:\n|$)/.exec(part);
+      return {
+        title: heading?.[1].trim() ?? null,
+        markdown: part.slice(heading?.[0].length ?? 0).trim(),
+      };
+    })
+    .filter((section) => section.markdown);
+}
+
+export type ReleaseHighlight = { title: string; detail: string };
+
+const plainText = (markdown: string) =>
+  markdown
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`/g, "")
+    .trim();
+
+export function releaseHighlights(
+  sections: readonly ReleaseSection[],
+): ReleaseHighlight[] {
+  return sections.flatMap(({ title, markdown }) => {
+    const lead = /^- (.+)$/m.exec(markdown)?.[1];
+    if (!title || !lead) return [];
+    const text = plainText(lead);
+    return [{ title, detail: /^.+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text }];
+  });
 }
 
 const MONTHS = [

@@ -271,3 +271,30 @@ it("saves the user prompt to Notes from the action row outside the bubble", asyn
   );
   expect(save!.getAttribute("aria-label")).toBe("Saved to Notes");
 });
+
+it("shows the credits a finished reply used, and nothing when none were reported", () => {
+  const render = (turnMetrics?: { credits: number }) =>
+    act(() =>
+      root.render(
+        createElement(AgentTranscript, {
+          blocks: [
+            {
+              id: "prompt",
+              role: "user",
+              text: "Hello",
+              startedAt: Date.UTC(2026, 11, 31, 12),
+              durationMs: 2_000,
+              ...(turnMetrics ? { turnMetrics } : {}),
+            },
+            { id: "reply", role: "assistant", text: "Done." },
+          ],
+        }),
+      ),
+    );
+  render({ credits: 1.28 });
+  expect(container.querySelector("[data-turn-credits]")?.textContent).toBe(
+    "1.28 credits",
+  );
+  render();
+  expect(container.querySelector("[data-turn-credits]")).toBeNull();
+});

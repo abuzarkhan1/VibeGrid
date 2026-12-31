@@ -1361,6 +1361,10 @@ function sanitizeTurnMetrics(value: unknown): TurnMetrics | undefined {
     ...(number("cacheHitPercent") != null
       ? { cacheHitPercent: number("cacheHitPercent") }
       : {}),
+    ...(number("reportedCostUsd") != null
+      ? { reportedCostUsd: number("reportedCostUsd") }
+      : {}),
+    ...(number("credits") != null ? { credits: number("credits") } : {}),
   };
   return Object.keys(metrics).length > 0 ? metrics : undefined;
 }

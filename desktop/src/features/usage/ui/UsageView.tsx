@@ -47,6 +47,7 @@ import {
 import { useUsageData, type SeriesGranularity } from "../model/usageData";
 import { usePiQuota } from "../model/piQuota";
 import { useExtraQuotaSources } from "../model/quotaSources";
+import { useCreditSpend } from "../model/creditSpend";
 import { useUsageBudget } from "../../settings/model/usageBudget";
 import { useMonthToDateCost } from "../model/usageBudgetAlert";
 import {
@@ -255,6 +256,7 @@ function UsageContent() {
   const opencode = useCachedRateLimits("opencode");
   const pi = usePiQuota();
   const extra = useExtraQuotaSources();
+  const workbuddy = useCreditSpend("codebuddy");
   const budget = useUsageBudget();
   const monthCost = useMonthToDateCost(budget.enabled, budgetRefresh);
 
@@ -279,7 +281,8 @@ function UsageContent() {
     void loadRateLimits("opencode", "default", true);
     pi.refresh();
     extra.refresh();
-  }, [accountUsage.refresh, pi.refresh, extra.refresh]);
+    workbuddy.refresh();
+  }, [accountUsage.refresh, pi.refresh, extra.refresh, workbuddy.refresh]);
   useQuotaPoller(refreshQuota);
 
   const initialLoading = !data.ready && data.loading;
@@ -536,6 +539,7 @@ function UsageContent() {
           pi={pi.usage}
           fx={extra.fx}
           hermes={extra.hermes}
+          workbuddy={workbuddy.spend}
           onRefresh={refreshQuota}
         />
         <UsageQuotaTrend inputs={quotaInputs} version={quotaHistoryVersion} />

@@ -184,6 +184,7 @@ import {
 import { ComposerPeekPet } from "./CompanionPet";
 import { useComposerSkills } from "./useComposerSkills";
 import { UsageLimitNotice } from "./UsageLimitNotice";
+import { creditBalanceUrl } from "../model/credits";
 import { RateLimitWarningNotice } from "./RateLimitWarningNotice";
 import { ContextWarningNotice } from "./ContextWarning";
 import { rateLimitWarningKey } from "../model/rateLimitWarning";
@@ -2697,6 +2698,7 @@ export function Composer({
           onResume={onUsageLimitResume}
           onResumeAtReset={onUsageLimitResumeAtReset}
           onDismiss={onUsageLimitDismiss}
+          balanceUrl={creditBalanceUrl(harness)}
           modelPicker={
             onUsageLimitAccountChange ? (
               <UsageLimitAccountPicker

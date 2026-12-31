@@ -4,6 +4,7 @@ import {
   type Session,
 } from "../../sessions/model/session";
 import { UsageLimitNotice } from "../../sessions/ui/UsageLimitNotice";
+import { creditBalanceUrl } from "../../sessions/model/credits";
 import { ModelPicker } from "../../sessions/ui/ModelPicker";
 import { UsageLimitAccountPicker } from "../../sessions/ui/UsageLimitAccountPicker";
 
@@ -26,6 +27,7 @@ export function VibeUsageLimitNotice({
       variant="mono"
       limit={session.usageLimit}
       providerName={HARNESS_TITLE[session.harness]}
+      balanceUrl={creditBalanceUrl(session.harness)}
       onResume={onResume}
       onResumeAtReset={onResumeAtReset}
       modelPicker={

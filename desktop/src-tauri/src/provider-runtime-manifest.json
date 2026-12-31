@@ -418,6 +418,32 @@
         "installCommand": "irm https://static-openapi.stepfun.com/stepcode/install.ps1 | iex"
       }
     },
+    "codebuddy": {
+      "macos-arm64": {
+        "install": "unavailable",
+        "reason": "WorkBuddy Code CLI is distributed as an npm package rather than a standalone binary.",
+        "sourceUrl": "https://www.npmjs.com/package/@tencent-ai/codebuddy-code",
+        "installCommand": "npm install -g @tencent-ai/codebuddy-code"
+      },
+      "macos-x86_64": {
+        "install": "unavailable",
+        "reason": "WorkBuddy Code CLI is distributed as an npm package rather than a standalone binary.",
+        "sourceUrl": "https://www.npmjs.com/package/@tencent-ai/codebuddy-code",
+        "installCommand": "npm install -g @tencent-ai/codebuddy-code"
+      },
+      "linux-x86_64": {
+        "install": "unavailable",
+        "reason": "WorkBuddy Code CLI is distributed as an npm package rather than a standalone binary.",
+        "sourceUrl": "https://www.npmjs.com/package/@tencent-ai/codebuddy-code",
+        "installCommand": "npm install -g @tencent-ai/codebuddy-code"
+      },
+      "windows-x86_64": {
+        "install": "unavailable",
+        "reason": "WorkBuddy Code CLI is distributed as an npm package rather than a standalone binary.",
+        "sourceUrl": "https://www.npmjs.com/package/@tencent-ai/codebuddy-code",
+        "installCommand": "npm install -g @tencent-ai/codebuddy-code"
+      }
+    },
     "alysis": {
       "macos-arm64": {
         "install": "unavailable",

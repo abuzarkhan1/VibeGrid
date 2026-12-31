@@ -73,6 +73,7 @@ import { discoverDevinModels } from "../src/integrations/harness/providers/devin
 import { discoverMinimaxModels } from "../src/integrations/harness/providers/minimax/minimaxCatalog";
 import { discoverAlysisModels } from "../src/integrations/harness/providers/alysis/alysisCatalog";
 import { discoverStepcodeModels } from "../src/integrations/harness/providers/stepcode/stepcodeCatalog";
+import { discoverCodebuddyModels } from "../src/integrations/harness/providers/codebuddy/codebuddyCatalog";
 import { setHarnessModels, type AgentModel } from "../src/features/sessions/model/models";
 import {
   resolveAntigravityBinary,
@@ -91,6 +92,7 @@ import {
   resolveMinimaxBinary,
   resolveAlysisBinary,
   resolveStepcodeBinary,
+  resolveCodebuddyBinary,
 } from "../src/integrations/harness/core/child";
 
 const exec = promisify(execFile);
@@ -115,6 +117,7 @@ const resolveBinary: Record<RemoteProvider, () => Promise<{ path: string }>> = {
   minimax: () => resolveMinimaxBinary(),
   alysis: () => resolveAlysisBinary(),
   stepcode: () => resolveStepcodeBinary(),
+  codebuddy: () => resolveCodebuddyBinary(),
 };
 const MAX_BODY = 16 * 1024 * 1024;
 const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel[]>> = {
@@ -134,6 +137,7 @@ const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel
   minimax: discoverMinimaxModels,
   alysis: discoverAlysisModels,
   stepcode: discoverStepcodeModels,
+  codebuddy: discoverCodebuddyModels,
 };
 
 async function body(

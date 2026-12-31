@@ -131,6 +131,15 @@ export const PROVIDER_PARITY = {
     accounts: false,
     accountProfiles: false,
   },
+  // EXTERNAL(WorkBuddy Code): `codebuddy --acp` accepts `session/steer`, and keeps one shared
+  // sign-in under `~/.codebuddy` with no verified per-account override.
+  codebuddy: {
+    forkMode: "seeded",
+    steering: true,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
 } as const satisfies Record<HarnessId, ProviderParity>;
 
 function parityFor(provider: string): ProviderParity | undefined {

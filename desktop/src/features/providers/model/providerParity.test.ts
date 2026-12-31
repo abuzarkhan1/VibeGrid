@@ -142,6 +142,13 @@ const EXPECTED_PARITY = {
     accounts: false,
     accountProfiles: false,
   },
+  codebuddy: {
+    forkMode: "seeded",
+    steering: true,
+    additionalFolders: false,
+    accounts: false,
+    accountProfiles: false,
+  },
 } as const;
 
 describe("canonical provider parity", () => {

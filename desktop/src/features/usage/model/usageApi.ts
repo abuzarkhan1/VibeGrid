@@ -16,6 +16,7 @@ export type UsageTotals = {
   total: number;
   usageNotReported: number;
   reportedCost: number;
+  credits?: number;
 };
 
 export type HeatmapCell = {

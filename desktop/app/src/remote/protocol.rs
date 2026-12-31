@@ -22,6 +22,7 @@ pub fn supported_providers() -> &'static [&'static str] {
         "minimax",
         "alysis",
         "stepcode",
+        "codebuddy",
     ]
 }
 

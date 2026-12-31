@@ -278,7 +278,8 @@
     "commandcode",
     "minimax",
     "alysis",
-    "stepcode"
+    "stepcode",
+    "codebuddy"
   ],
   "errorCodes": [
     "frontend_error",

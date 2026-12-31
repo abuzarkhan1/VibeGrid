@@ -1,132 +1,198 @@
-import { updateProgressLabel } from "../model/updateProgress";
-import { ArrowDownCircle } from "../../shared/ui/icons";
-import { showUpdateDialog, useUpdater, type UpdaterSnapshot } from "../model/updater";
+import { useRef, type MouseEvent } from "react";
+import {
+  downloadPercent,
+  updateNeedsRecheck,
+  updateView,
+  type UpdateView,
+} from "../model/updateProgress";
+import {
+  installPendingUpdate,
+  resumeUpdate,
+  runUpdateFlow,
+  showUpdateDialog,
+  snoozeUpdate,
+  useUpdater,
+  type UpdaterSnapshot,
+} from "../model/updater";
 import type { InstalledUpdate } from "../model/updateNotice";
-import { UpdateRailCard } from "./UpdateRailCard";
+import { RevealHeight } from "../../shared/ui/RevealHeight";
+import { ChevronDown, X } from "../../shared/ui/icons";
+import { UpdateGlyph } from "./UpdateGlyph";
 
-export function isSidebarUpdateActionable(snapshot: UpdaterSnapshot): boolean {
-  return snapshot.phase === "available" ||
-    (snapshot.phase === "error" && !!snapshot.availableVersion);
+function useHeldView(view: UpdateView | null) {
+  const held = useRef(view);
+  if (view) held.current = view;
+  return view ?? held.current;
 }
 
-export function updateIsInProgress(snapshot: UpdaterSnapshot): boolean {
-  return snapshot.phase === "downloading" || snapshot.phase === "installing" ||
-    snapshot.phase === "restarting";
-}
-
-export { updateProgressLabel };
-
-const RING_RADIUS = 9;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-
-function ProgressRing({ progress, spinning }: { progress: number | null; spinning: boolean }) {
-  const pct = progress == null ? 0 : Math.max(0, Math.min(100, progress));
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      role="progressbar"
-      aria-label="Update download progress"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={progress ?? undefined}
-      className={`size-5 -rotate-90 ${spinning ? "motion-safe:animate-spin" : ""}`}
-    >
-      <circle
-        cx="12"
-        cy="12"
-        r={RING_RADIUS}
-        fill="none"
-        strokeWidth="2.6"
-        className="stroke-background-base/15"
-      />
-      {spinning ? (
-        <circle
-          cx="12"
-          cy="12"
-          r={RING_RADIUS}
-          fill="none"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          strokeDasharray={`${RING_CIRCUMFERENCE * 0.28} ${RING_CIRCUMFERENCE}`}
-          className="stroke-background-base"
-        />
-      ) : (
-        <circle
-          cx="12"
-          cy="12"
-          r={RING_RADIUS}
-          fill="none"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          strokeDasharray={RING_CIRCUMFERENCE}
-          strokeDashoffset={RING_CIRCUMFERENCE * (1 - pct / 100)}
-          className="stroke-background-base transition-[stroke-dashoffset] duration-200 motion-reduce:transition-none"
-        />
-      )}
-    </svg>
-  );
-}
-
-export function UpdateProgressPopup({
+export function UpdateProgressValue({
   snapshot,
-  className = "",
 }: {
   snapshot: UpdaterSnapshot;
-  className?: string;
 }) {
-  if (!updateIsInProgress(snapshot)) return null;
-  const label = updateProgressLabel(snapshot);
-  const downloading = snapshot.phase === "downloading";
-  const progress = downloading ? (snapshot.progress ?? null) : null;
-  const milestone = Math.floor((progress ?? 0) / 10) * 10;
-  const announcement = !downloading
-    ? label
-    : milestone
-      ? `Downloading update ${milestone}%`
-      : "Downloading update";
+  if (snapshot.phase !== "downloading") return null;
   return (
-    <div className={`relative z-30 ${className}`}>
-      <button
-        type="button"
-        onClick={showUpdateDialog}
-        aria-label={
-          snapshot.availableVersion
-            ? `VibeGrid ${snapshot.availableVersion} update`
-            : "Software update"
-        }
-        className="relative grid size-8 shrink-0 place-items-center rounded-full bg-content text-background-base shadow-[0_2px_10px_rgba(0,0,0,0.35)] ring-1 ring-black/10 transition-transform active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ProgressRing
-          progress={progress}
-          spinning={!downloading || progress == null}
-        />
-      </button>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-full top-1/2 ml-4 -translate-y-1/2 w-max max-w-[calc(100vw-6rem)] rounded-xl border border-stroke bg-background-base px-3 py-2 text-ui-sm font-medium leading-snug tabular-nums text-content shadow-lg"
-      >
-        {snapshot.availableVersion && <span className="block text-ui-xs text-content-muted">VibeGrid {snapshot.availableVersion}</span>}
-        {label}
-      </div>
-      <span role="status" className="sr-only">{announcement}</span>
-    </div>
+    <span
+      role="progressbar"
+      aria-label="Update download"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={downloadPercent(snapshot)}
+      className="sr-only"
+    />
   );
 }
 
-export function UpdateRailProgress({
-  snapshot: provided,
-  className,
-}: {
-  snapshot?: UpdaterSnapshot;
-  className?: string;
-}) {
-  const { snapshot } = useUpdater();
+type CardAction = { label: string; run: () => void };
+
+type CardProps = {
+  view: UpdateView;
+  snapshot: UpdaterSnapshot;
+  onOpen: () => void;
+  primary?: CardAction;
+  secondary?: CardAction;
+  onDismiss?: () => void;
+  dismissLabel?: string;
+};
+
+export function UpdateCard({
+  view,
+  snapshot,
+  onOpen,
+  primary,
+  secondary,
+  onDismiss,
+  dismissLabel,
+}: CardProps) {
+  const header = useRef<HTMLButtonElement>(null);
+  const { kind, title, status, quiet, percent, fraction } = view;
+  const heldActions = useRef({ primary, secondary });
+  const actionsOpen = !!primary && !quiet;
+  if (actionsOpen) heldActions.current = { primary, secondary };
+  const actions = heldActions.current;
+
+  const act = (run: () => void) => (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.currentTarget === document.activeElement)
+      header.current?.focus({ preventScroll: true });
+    run();
+  };
+
   return (
-    <UpdateProgressPopup
-      snapshot={provided ?? snapshot}
-      className={className}
-    />
+    <section
+      aria-label="Software update"
+      className="update-card"
+      data-update-kind={kind}
+      data-quiet={quiet || undefined}
+    >
+      <button
+        ref={header}
+        type="button"
+        onClick={onOpen}
+        aria-expanded={quiet ? false : undefined}
+        className="update-card-header"
+      >
+        <UpdateGlyph kind={kind} fraction={fraction} quiet={quiet} />
+        <span className="update-card-copy">
+          <span key={title} className="update-card-title update-swap">
+            {title.startsWith("VibeGrid ") ? (
+              <>
+                <span className="update-card-name">VibeGrid </span>
+                {title.slice("VibeGrid ".length)}
+              </>
+            ) : (
+              title
+            )}
+          </span>
+          <RevealHeight open={!quiet}>
+            <span>
+              <span key={kind} className="update-card-status update-swap">
+                {status}
+              </span>
+            </span>
+          </RevealHeight>
+        </span>
+        {percent != null ? (
+          <span className="update-card-percent update-swap">{percent}%</span>
+        ) : null}
+        {quiet ? (
+          <ChevronDown
+            className="update-card-chevron update-swap"
+            strokeWidth={1.75}
+            aria-hidden
+          />
+        ) : null}
+      </button>
+      <UpdateProgressValue snapshot={snapshot} />
+      {onDismiss && !quiet ? (
+        <button
+          type="button"
+          aria-label={dismissLabel}
+          title={dismissLabel}
+          onClick={act(onDismiss)}
+          className="update-card-dismiss update-swap"
+        >
+          <X className="size-3.5" strokeWidth={1.75} aria-hidden />
+        </button>
+      ) : null}
+      <RevealHeight open={actionsOpen}>
+        <div>
+          <div className="update-card-actions">
+            {actions.primary ? (
+              <button
+                type="button"
+                className="update-button"
+                data-tone="primary"
+                onClick={act(actions.primary.run)}
+              >
+                {actions.primary.label}
+              </button>
+            ) : null}
+            {actions.secondary ? (
+              <button
+                type="button"
+                className="update-button"
+                onClick={act(actions.secondary.run)}
+              >
+                {actions.secondary.label}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </RevealHeight>
+    </section>
   );
+}
+
+function updateCardActions(
+  view: UpdateView,
+  snapshot: UpdaterSnapshot,
+): Pick<CardProps, "primary" | "secondary"> {
+  const install = () => void installPendingUpdate();
+  const details = {
+    label: snapshot.notes ? "What’s new" : "Details",
+    run: showUpdateDialog,
+  };
+  switch (view.kind) {
+    case "available":
+      return { primary: { label: "Update", run: install }, secondary: details };
+    case "ready":
+      return {
+        primary: { label: "Restart", run: install },
+        secondary: snapshot.notes ? details : undefined,
+      };
+    case "failed":
+      return {
+        primary: updateNeedsRecheck(snapshot)
+          ? { label: "Check again", run: () => void runUpdateFlow(false) }
+          : {
+              label: snapshot.restartRequired ? "Restart" : "Try again",
+              run: install,
+            },
+        secondary: { label: "Details", run: showUpdateDialog },
+      };
+    default:
+      return {};
+  }
 }
 
 export function SidebarUpdateFooter({
@@ -138,44 +204,103 @@ export function SidebarUpdateFooter({
   onOpenWhatsNew?: (version: string) => void;
   onDismissUpdate?: () => void;
 }) {
-  const { snapshot } = useUpdater();
-
-  const card =
-    update && onOpenWhatsNew && onDismissUpdate ? (
-      <UpdateRailCard
-        update={update}
-        onOpen={onOpenWhatsNew}
-        onDismiss={onDismissUpdate}
-      />
-    ) : null;
-  const actionable = isSidebarUpdateActionable(snapshot);
-
-  if (!card && !actionable) return null;
+  const { snapshot, snoozed } = useUpdater();
+  const current = updateView(
+    snapshot,
+    snoozed,
+    onOpenWhatsNew && onDismissUpdate ? update?.version : undefined,
+  );
+  const view = useHeldView(current);
+  const installed = view?.kind === "installed";
+  const snoozable = view?.kind === "available" || view?.kind === "ready";
 
   return (
-    <div className="flex flex-col gap-1.5 p-2 pb-0">
-      {card}
-      {actionable ? (
-        <SidebarUpdate snapshot={snapshot} />
-      ) : null}
-    </div>
+    <RevealHeight open={!!current} data-update-footer="">
+      <div>
+        {view ? (
+          <div className="update-footer">
+            <UpdateCard
+              view={view}
+              snapshot={snapshot}
+              onOpen={() => {
+                if (installed) {
+                  onOpenWhatsNew?.(view.version);
+                  onDismissUpdate?.();
+                } else if (view.quiet) resumeUpdate();
+                else showUpdateDialog();
+              }}
+              onDismiss={
+                installed
+                  ? onDismissUpdate
+                  : snoozable
+                    ? snoozeUpdate
+                    : undefined
+              }
+              dismissLabel={installed ? "Dismiss update notification" : "Later"}
+              {...updateCardActions(view, snapshot)}
+            />
+          </div>
+        ) : null}
+      </div>
+    </RevealHeight>
   );
 }
 
-export function SidebarUpdate({ snapshot }: { snapshot: UpdaterSnapshot }) {
-  const { phase, availableVersion, restartRequired } = snapshot;
-  if (updateIsInProgress(snapshot)) return null;
+const RAIL_STATUS = {
+  available: "Update available",
+  downloading: "Downloading",
+  installing: "Installing",
+  restarting: "Restarting",
+  ready: "Ready to restart",
+  failed: "Needs attention",
+  installed: "What’s new",
+} as const;
+
+export function UpdateRailButton({
+  update,
+  onOpenWhatsNew,
+  onDismissUpdate,
+}: {
+  update?: InstalledUpdate | null;
+  onOpenWhatsNew?: (version: string) => void;
+  onDismissUpdate?: () => void;
+}) {
+  const { snapshot, snoozed } = useUpdater();
+  const current = updateView(
+    snapshot,
+    snoozed,
+    onOpenWhatsNew ? update?.version : undefined,
+  );
+  const view = useHeldView(current);
 
   return (
-    <button
-      type="button"
-      onClick={showUpdateDialog}
-      className="flex w-full items-center gap-2 rounded-lg bg-accent/15 px-2 py-2 text-left text-[12px] font-medium text-content hover:bg-accent/20"
-    >
-      <ArrowDownCircle className="size-4 shrink-0 text-accent" aria-hidden />
-      <span className="truncate">
-        {restartRequired ? "Restart to finish update" : phase === "error" ? "Update failed · Try again" : `Update to ${availableVersion}`}
-      </span>
-    </button>
+    <RevealHeight open={!!current} data-update-rail="">
+      <div>
+        {view ? (
+          <div className="update-rail">
+            <button
+              type="button"
+              data-rail-tip={view.title}
+              data-rail-tip-detail={RAIL_STATUS[view.kind]}
+              aria-label={`${view.title}, ${RAIL_STATUS[view.kind]}`}
+              onClick={() => {
+                if (view.kind === "installed") {
+                  onOpenWhatsNew?.(view.version);
+                  onDismissUpdate?.();
+                } else showUpdateDialog();
+              }}
+              className="update-rail-button"
+            >
+              <UpdateGlyph
+                kind={view.kind}
+                fraction={view.fraction}
+                quiet={view.quiet}
+              />
+            </button>
+            <UpdateProgressValue snapshot={snapshot} />
+          </div>
+        ) : null}
+      </div>
+    </RevealHeight>
   );
 }

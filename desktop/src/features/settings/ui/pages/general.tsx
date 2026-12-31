@@ -1,10 +1,11 @@
 import { IslandSettings } from "../../../teammates/island/IslandSettings";
-import { updateProgressLabel } from "../../../../app/model/updateProgress";
 import {
-  ArrowDownCircle,
-  Loader,
-  RefreshCw,
-} from "../../../../shared/ui/icons";
+  downloadFraction,
+  updateFailureMessage,
+  updateKind,
+  updateProgressLabel,
+} from "../../../../app/model/updateProgress";
+import { UpdateGlyph } from "../../../../app/shell/UpdateGlyph";
 import { useEffect, useState } from "react";
 import {
   analyticsAvailable,
@@ -68,6 +69,7 @@ import {
   showUpdateDialog,
   updateIsBusy,
   useUpdater,
+  type UpdaterSnapshot,
 } from "../../../../app/model/updater";
 
 export function GeneralPage({
@@ -513,69 +515,101 @@ export function GeneralPage({
   );
 }
 
+function updateRowStatus(snapshot: UpdaterSnapshot): string {
+  switch (snapshot.phase) {
+    case "checking":
+      return "Checking for updates…";
+    case "current":
+      return "You’re up to date.";
+    case "available":
+      return snapshot.restartRequired
+        ? `Version ${snapshot.availableVersion} is ready. Restart to finish.`
+        : `Version ${snapshot.availableVersion} is available.`;
+    case "downloading":
+    case "installing":
+    case "restarting":
+      return updateProgressLabel(snapshot);
+    case "error": {
+      const { title, description } = updateFailureMessage(snapshot);
+      return `${title}. ${description}`;
+    }
+    default:
+      return snapshot.packageManaged
+        ? packageManagerHint(snapshot.packageManaged)
+        : (snapshot.unavailable ??
+            "Get new VibeGrid releases without leaving the app.");
+  }
+}
+
 function UpdateRow({
   onOpenWhatsNew,
 }: {
   onOpenWhatsNew: (version: string) => void;
 }) {
   const { snapshot } = useUpdater();
-  const busy = updateIsBusy(snapshot);
-  const hasUpdate = snapshot.phase === "available" || !!snapshot.availableVersion;
-
-  const statuses = {
-    idle: snapshot.packageManaged
-      ? packageManagerHint(snapshot.packageManaged)
-      : (snapshot.unavailable ??
-        "Check for new VibeGrid releases and install updates in the app."),
-    checking: "Checking for updates…",
-    current: "You’re up to date.",
-    available: snapshot.restartRequired ? "Update installed. Restart to finish." : `Version ${snapshot.availableVersion} is available.`,
-    downloading: updateProgressLabel(snapshot),
-    installing: updateProgressLabel(snapshot),
-    restarting: "Restarting VibeGrid…",
-    error: snapshot.availableVersion ? "The update needs attention." : "Update check failed.",
-  };
+  const kind = updateKind(snapshot);
+  const checking = snapshot.phase === "checking";
+  const glyph =
+    kind ??
+    (checking
+      ? "checking"
+      : snapshot.phase === "current"
+        ? "current"
+        : snapshot.phase === "error"
+          ? "failed"
+          : "idle");
+  const action = kind
+    ? updateIsBusy(snapshot)
+      ? "View progress"
+      : snapshot.restartRequired
+        ? "Restart to finish"
+        : kind === "failed"
+          ? "Review update"
+          : `Update to ${snapshot.availableVersion}`
+    : null;
 
   return (
     <Row
       id="update"
       label={
-        <span className="flex items-baseline gap-2">
-          Check for updates
-          <span className="font-mono text-[12px] text-content-muted">
-            v{snapshot.currentVersion}
+        <span className="update-setting update-setting-status">
+          <UpdateGlyph kind={glyph} fraction={downloadFraction(snapshot)} />
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            Software update
+            <span className="text-ui-sm font-normal tabular-nums text-content-muted">
+              {snapshot.currentVersion}
+            </span>
           </span>
         </span>
       }
-      description={statuses[snapshot.phase]}
+      description={updateRowStatus(snapshot)}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="update-setting flex flex-wrap items-center justify-end gap-2">
         <SecondaryButton
           onClick={() => onOpenWhatsNew(snapshot.currentVersion)}
           disabled={snapshot.currentVersion === "…"}
         >
           What's new
         </SecondaryButton>
-        <SecondaryButton onClick={() => void runUpdateFlow(true)} disabled={busy}>
-          {busy ? (
-            <Loader className="size-3.5 animate-spin" aria-hidden />
-          ) : (
-            <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden />
-          )}
-          Check for updates
-        </SecondaryButton>
-        {hasUpdate ? (
+        {action ? (
           <button
             type="button"
+            data-tone={updateIsBusy(snapshot) ? undefined : "primary"}
             onClick={showUpdateDialog}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent/15 px-3 text-[12px] font-medium text-content hover:bg-accent/25 disabled:opacity-60"
+            className="update-button update-swap min-h-8 px-3.5"
           >
-            <ArrowDownCircle className="size-3.5 text-accent" aria-hidden />
-            {busy ? "View progress" : snapshot.restartRequired
-              ? "Restart to finish"
-              : `Update to ${snapshot.availableVersion}`}
+            {action}
           </button>
-        ) : null}
+        ) : (
+          <SecondaryButton
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) void runUpdateFlow(false);
+            }}
+          >
+            {snapshot.phase === "error" ? "Try again" : "Check for updates"}
+          </SecondaryButton>
+        )}
       </div>
     </Row>
   );

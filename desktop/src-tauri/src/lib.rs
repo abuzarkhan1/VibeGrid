@@ -720,6 +720,7 @@ pub fn run() {
             harness::harness_resolve_minimax,
             harness::harness_resolve_alysis,
             harness::harness_resolve_stepcode,
+            harness::harness_resolve_codebuddy,
             harness::harness_probe_dir,
             harness::harness_free_port,
             harness::harness_spawn,

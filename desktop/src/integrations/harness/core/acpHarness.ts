@@ -1,5 +1,8 @@
 import { acpChoiceQuestion, acpChoiceResponse } from "./acpQuestion";
-import type { UserQuestionReply } from "../../../features/sessions/model/userQuestion";
+import type {
+  UserQuestion,
+  UserQuestionReply,
+} from "../../../features/sessions/model/userQuestion";
 import { nativeModelId } from "../../../features/sessions/model/models";
 import type {
   Attachment,
@@ -69,6 +72,7 @@ type Live = {
   questions: Map<number, (reply: UserQuestionReply) => void>;
   promptInFlight: boolean;
   turnActive: boolean;
+  requestDenied: boolean;
   stallNotified: boolean;
   watchdog?: ReturnType<typeof setTimeout>;
 };
@@ -100,6 +104,16 @@ const CLIENT_CAPABILITIES = {
 };
 
 export class AcpHarnessBusyError extends Error {}
+
+export type AcpPermissionQuestion = {
+  title: string;
+  questions: UserQuestion[];
+  callId?: string;
+  answer: (
+    reply: UserQuestionReply,
+    acp: AcpClient,
+  ) => Promise<{ outcome: Record<string, unknown> }>;
+};
 
 export type AcpHarnessProfile = {
   id: HarnessId;
@@ -137,6 +151,10 @@ export type AcpHarnessProfile = {
     planning: boolean;
   }) => string[];
   supportsLoad?: boolean;
+  loadMustReplay?: boolean;
+  promptRefusal?: (text: string) => string | null;
+  permissionQuestion?: (params: unknown) => AcpPermissionQuestion | undefined;
+  deniedTurnNotice?: string;
   supportsSessionModes?: boolean;
   supportsSessionMcpServers?: boolean;
   modelConfigValue?: (
@@ -223,6 +241,8 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
   }
 
   async function sendTurn(input: SendTurnInput): Promise<void> {
+    const refusal = profile.promptRefusal?.(input.text);
+    if (refusal) throw new Error(refusal);
     const epoch = cancelEpoch.get(input.sessionId) ?? 0;
     const cancelled = () =>
       input.signal?.aborted === true ||
@@ -258,6 +278,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         live.cancelled = false;
         live.muteUpdates = false;
         live.turnActive = true;
+        live.requestDenied = false;
         try {
           await applyModelSelection(live, input);
           if (live.cancelled || cancelled()) return;
@@ -299,6 +320,8 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       throw new TurnNotReadyError("No active turn to steer");
     }
     if (input.signal?.aborted) return;
+    const refusal = profile.promptRefusal?.(input.text);
+    if (refusal) throw new Error(refusal);
     try {
       await profile.steer(input, {
         acp: live.acp,
@@ -584,6 +607,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     const liveRef: { current: Live | null } = { current: null };
     let notifiedConfigOptions: SessionConfigOption[] | undefined;
     let setupTargetSessionId: string | undefined;
+    let replayedMessages = false;
 
     const captureSetupNotification = (method: string, params: unknown) => {
       if (method !== "session/update") return;
@@ -597,6 +621,12 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         return;
       }
       const update = asRecord(rec?.update) ?? rec;
+      if (
+        update?.sessionUpdate === "user_message_chunk" ||
+        update?.sessionUpdate === "agent_message_chunk"
+      ) {
+        replayedMessages = true;
+      }
       if (
         (update?.sessionUpdate === "config_option_update" ||
           update?.sessionUpdate === "config_options_update") &&
@@ -716,6 +746,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         if (!acpSessionId && profile.supportsLoad !== false) {
           setupTargetSessionId = resume.acpSessionId;
           notifiedConfigOptions = undefined;
+          replayedMessages = false;
           try {
             setup = await acp.request<SessionSetupResult>(
               "session/load",
@@ -726,6 +757,9 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
               },
               SESSION_TIMEOUT_MS,
             );
+            if (profile.loadMustReplay && !replayedMessages) {
+              throw new Error(`${profile.label} returned an empty conversation`);
+            }
             acpSessionId = sessionIdFromResult(setup) ?? resume.acpSessionId;
             didLoad = true;
             if (retired()) throw new Error(stoppedMessage);
@@ -809,6 +843,7 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
         questions: new Map(),
         promptInFlight: false,
         turnActive: false,
+        requestDenied: false,
         stallNotified: false,
       };
       const publishLive = () => {
@@ -1015,7 +1050,14 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
       input.onAccepted?.();
       const result = await pending;
       const stopReason = asRecord(result)?.stopReason;
-      if (live.cancelled || stopReason === "cancelled") return;
+      if (live.cancelled) return;
+      if (stopReason === "cancelled") {
+        if (!profile.deniedTurnNotice || !live.requestDenied) return;
+        live.onEvent({ type: "message.completed" });
+        live.onEvent({ type: "reasoning.completed" });
+        live.onEvent({ type: "status", text: profile.deniedTurnNotice });
+        return;
+      }
       if (stopReason != null && stopReason !== "end_turn") {
         live.onEvent({
           type: "session.error",
@@ -1102,28 +1144,52 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
     });
   }
 
-  async function handlePermission(live: Live, id: number, params: unknown) {
+  function permissionQuestion(
+    params: unknown,
+  ): AcpPermissionQuestion | undefined {
     const choice = acpChoiceQuestion(params);
-    if (choice && !live.cancelled && !live.muteUpdates) {
-      const pending = new Promise<UserQuestionReply>((resolve) =>
-        live.questions.set(id, resolve),
-      );
-      live.onEvent({
-        type: "question.asked",
-        requestId: id,
-        title: choice.question.prompt,
-        questions: [choice.question],
-        ...(choice.callId ? { callId: choice.callId } : {}),
-      });
-      const reply = await pending;
-      live.questions.delete(id);
-      noteActivity(live);
-      live.onEvent({
-        type: "question.resolved",
-        requestId: id,
-        decision: reply.kind,
-      });
-      await live.acp.respond(id, acpChoiceResponse(choice.question, reply, choice.skipId));
+    if (!choice) return profile.permissionQuestion?.(params);
+    return {
+      title: choice.question.prompt,
+      questions: [choice.question],
+      ...(choice.callId ? { callId: choice.callId } : {}),
+      answer: async (reply) =>
+        acpChoiceResponse(choice.question, reply, choice.skipId),
+    };
+  }
+
+  async function askQuestion(
+    live: Live,
+    id: number,
+    asked: AcpPermissionQuestion,
+  ): Promise<UserQuestionReply> {
+    if (asked.questions.length === 0) return { kind: "skipped" };
+    const pending = new Promise<UserQuestionReply>((resolve) =>
+      live.questions.set(id, resolve),
+    );
+    live.onEvent({
+      type: "question.asked",
+      requestId: id,
+      title: asked.title,
+      questions: asked.questions,
+      ...(asked.callId ? { callId: asked.callId } : {}),
+    });
+    const reply = await pending;
+    live.questions.delete(id);
+    noteActivity(live);
+    live.onEvent({
+      type: "question.resolved",
+      requestId: id,
+      decision: reply.kind,
+    });
+    return reply;
+  }
+
+  async function handlePermission(live: Live, id: number, params: unknown) {
+    const asked = permissionQuestion(params);
+    if (asked && !live.cancelled && !live.muteUpdates) {
+      const reply = await askQuestion(live, id, asked);
+      await live.acp.respond(id, await asked.answer(reply, live.acp));
       return;
     }
     const parsed = parsePermission(params);
@@ -1195,6 +1261,9 @@ export function createAcpHarness(profile: AcpHarnessProfile): AcpHarness {
           ? null
           : permissionOptionId(decision, request.optionIds, request.optionKinds);
       }
+    }
+    if (!optionId || request.optionKinds[optionId]?.startsWith("reject")) {
+      live.requestDenied = true;
     }
     await live.acp.respond(id, {
       outcome: optionId

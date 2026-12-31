@@ -1241,10 +1241,7 @@ function Workspace({
                 onClose={() => setWhatsNewVersion(null)}
               />
             ) : null}
-            <WhatsNewAnnouncement
-              version={announcementVersion}
-              onOpenNotes={onOpenWhatsNew}
-            />
+            <WhatsNewAnnouncement version={announcementVersion} />
             {onboardingOpen ? (
               <OnboardingDialog
                 suspended={settingsOpen}

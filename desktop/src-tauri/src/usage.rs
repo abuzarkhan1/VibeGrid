@@ -42,6 +42,7 @@ pub struct UsageTotals {
     pub total: i64,
     pub usage_not_reported: i64,
     pub reported_cost: f64,
+    pub credits: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -182,6 +183,7 @@ CREATE TABLE IF NOT EXISTS usage_events (
   cache_write_tokens INTEGER,
   cache_hit REAL,
   reported_cost REAL,
+  credits REAL,
   project TEXT,
   usage_reported INTEGER NOT NULL DEFAULT 0,
   attribution TEXT NOT NULL DEFAULT 'exact' CHECK (attribution IN ('exact', 'approximate')),
@@ -208,8 +210,8 @@ INSERT INTO usage_events (
   source, session_id, block_id, provider, model_id, account_id, started_at,
   duration_ms, input_tokens, output_tokens, cache_read_tokens,
   cache_write_tokens, cache_hit, reported_cost, project, usage_reported,
-  attribution
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+  attribution, credits
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
 ON CONFLICT(source, session_id, block_id) DO UPDATE SET
   provider = excluded.provider,
   model_id = excluded.model_id,
@@ -222,6 +224,7 @@ ON CONFLICT(source, session_id, block_id) DO UPDATE SET
   cache_write_tokens = CASE WHEN excluded.usage_reported = 1 THEN excluded.cache_write_tokens ELSE usage_events.cache_write_tokens END,
   cache_hit = CASE WHEN excluded.usage_reported = 1 THEN excluded.cache_hit ELSE usage_events.cache_hit END,
   reported_cost = COALESCE(excluded.reported_cost, usage_events.reported_cost),
+  credits = COALESCE(excluded.credits, usage_events.credits),
   project = COALESCE(excluded.project, usage_events.project),
   usage_reported = CASE WHEN excluded.usage_reported = 1 THEN 1 ELSE usage_events.usage_reported END,
   attribution = excluded.attribution
@@ -229,8 +232,13 @@ ON CONFLICT(source, session_id, block_id) DO UPDATE SET
 
 pub(crate) fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA)?;
-    if !has_column(conn, "usage_events", "reported_cost")? {
-        conn.execute("ALTER TABLE usage_events ADD COLUMN reported_cost REAL", [])?;
+    for column in ["reported_cost", "credits"] {
+        if !has_column(conn, "usage_events", column)? {
+            conn.execute(
+                &format!("ALTER TABLE usage_events ADD COLUMN {column} REAL"),
+                [],
+            )?;
+        }
     }
     Ok(())
 }
@@ -266,6 +274,7 @@ struct EventInsert {
     cache_write: Option<i64>,
     cache_hit: Option<f64>,
     reported_cost: Option<f64>,
+    credits: Option<f64>,
     project: Option<String>,
     usage_reported: bool,
     attribution: &'static str,
@@ -334,6 +343,10 @@ fn event_from_block(block: &Value, context: &SessionContext) -> Option<(String, 
         .and_then(|value| value.get("reportedCostUsd"))
         .and_then(Value::as_f64)
         .filter(|value| value.is_finite() && *value >= 0.0);
+    let credits = metrics
+        .and_then(|value| value.get("credits"))
+        .and_then(Value::as_f64)
+        .filter(|value| value.is_finite() && *value >= 0.0);
     let usage_reported =
         input.is_some() || output.is_some() || cache_read.is_some() || cache_write.is_some();
     let duration_ms = block
@@ -361,6 +374,7 @@ fn event_from_block(block: &Value, context: &SessionContext) -> Option<(String, 
                 .and_then(|value| value.get("cacheHitPercent"))
                 .and_then(Value::as_f64),
             reported_cost,
+            credits,
             project: context.project.clone(),
             usage_reported,
             attribution,
@@ -404,6 +418,7 @@ pub(crate) fn record_blocks(
             event.project,
             i64::from(event.usage_reported),
             event.attribution,
+            event.credits,
         ])?;
         written += 1;
     }
@@ -598,6 +613,7 @@ struct EventRow {
     cache_write: i64,
     usage_reported: bool,
     reported_cost: Option<f64>,
+    credits: Option<f64>,
     session_id: String,
     project: Option<String>,
 }
@@ -616,6 +632,7 @@ impl UsageTotals {
         if let Some(cost) = event.reported_cost {
             self.reported_cost += cost;
         }
+        self.credits += event.credits.unwrap_or(0.0);
     }
 }
 
@@ -671,7 +688,7 @@ fn load_events(conn: &Connection, filter: &UsageFilter) -> rusqlite::Result<Vec<
     let mut sql = String::from(
         "SELECT e.provider, e.model_id, e.started_at, e.duration_ms, e.input_tokens,
                 e.output_tokens, e.cache_read_tokens, e.cache_write_tokens,
-                e.usage_reported, e.reported_cost, e.session_id, e.project
+                e.usage_reported, e.reported_cost, e.session_id, e.project, e.credits
          FROM usage_events e WHERE 1 = 1",
     );
     let mut args: Vec<rusqlite::types::Value> = Vec::new();
@@ -695,6 +712,7 @@ fn load_events(conn: &Connection, filter: &UsageFilter) -> rusqlite::Result<Vec<
             reported_cost: row.get(9)?,
             session_id: row.get(10)?,
             project: row.get(11)?,
+            credits: row.get(12)?,
         })
     })?;
     rows.collect()
@@ -1691,6 +1709,43 @@ mod tests {
             )
             .unwrap();
         assert!((stored - 0.0421).abs() < 1e-9);
+    }
+
+    #[test]
+    fn credits_add_up_without_becoming_dollars_and_survive_a_resave() {
+        let store = store();
+        let conn = store.lock_conn().unwrap();
+        conn.execute("ALTER TABLE usage_events DROP COLUMN credits", [])
+            .unwrap();
+        ensure_schema(&conn).unwrap();
+        insert_session(&conn, "s1", "codebuddy", "codebuddy:glm", "/tmp/proj", None);
+        let turn = |id: &str, at: i64, metrics: Value| {
+            let mut block = user_block(id, at, None);
+            block["turnModel"] =
+                json!({"harness": "codebuddy", "id": "codebuddy:glm", "name": "GLM"});
+            block["turnMetrics"] = metrics;
+            block
+        };
+        let save = |blocks: Value| {
+            record_blocks(&conn, UsageSource::Session, "s1", &blocks).unwrap();
+        };
+        save(json!([
+            turn("u1", T1, json!({"credits": 0.64})),
+            turn("u2", T2, json!({"credits": 1.28})),
+        ]));
+        save(json!([turn("u1", T1, json!({}))]));
+
+        let all = query_models(&conn, &UsageFilter::default()).unwrap();
+        assert_eq!(all.len(), 1);
+        assert!((all[0].totals.credits - 1.92).abs() < 1e-9);
+        assert_eq!(all[0].totals.reported_cost, 0.0);
+
+        let later = UsageFilter {
+            from: Some(T2),
+            ..UsageFilter::default()
+        };
+        let month = query_models(&conn, &later).unwrap();
+        assert!((month[0].totals.credits - 1.28).abs() < 1e-9);
     }
 
     #[test]

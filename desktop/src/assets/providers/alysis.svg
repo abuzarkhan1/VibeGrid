@@ -1,10 +1,3 @@
-<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="alysis-grad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#2DD4BF"/>
-      <stop offset="1" stop-color="#0EA5E9"/>
-    </linearGradient>
-  </defs>
-  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#alysis-grad)"/>
-  <path d="M32 14L46 50H39.5L36.6 42H27.4L24.5 50H18L32 14ZM32 26.5L29.4 35.5H34.6L32 26.5Z" fill="white"/>
+<svg viewBox="4 7 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+<path d="M8 9h3v1H8zM17 9h3v1H17zM8 10h4v1H8zM15 10h6v1H15zM7 11h6v1H7zM15 11h7v1H15zM7 12h2v1H7zM11 12h6v1H11zM19 12h3v1H19zM7 13h2v1H7zM11 13h6v1H11zM19 13h3v1H19zM6 14h15v1H6zM6 15h6v1H6zM15 15h4v1H15zM6 16h6v1H6zM15 16h2v1H15zM6 17h7v1H6zM14 17h3v1H14zM5 18h12v1H5zM5 19h11v1H5zM5 20h11v1H5zM5 21h11v1H5zM6 22h11v1H6zM6 23h11v1H6zM6 24h12v1H6zM7 25h11v1H7z" fill="currentColor"/>
 </svg>

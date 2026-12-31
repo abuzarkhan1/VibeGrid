@@ -5,6 +5,7 @@ import commandcode from "../../../assets/providers/commandcode.svg";
 import minimax from "../../../assets/providers/minimax.svg";
 import alysis from "../../../assets/providers/alysis.svg";
 import stepcode from "../../../assets/providers/stepcode.svg";
+import codebuddy from "../../../assets/providers/codebuddy.svg";
 import codex from "../../../assets/providers/codex.svg";
 import cursor from "../../../assets/providers/cursor.svg";
 import devin from "../../../assets/providers/devin.svg";
@@ -34,6 +35,7 @@ export const HARNESS_ICONS: Record<HarnessId, string> = {
   minimax,
   alysis,
   stepcode,
+  codebuddy,
 };
 
 export const MONOCHROME_HARNESSES = new Set<HarnessId>([
@@ -44,6 +46,8 @@ export const MONOCHROME_HARNESSES = new Set<HarnessId>([
   "fx",
   "hermes",
   "devin",
+  "alysis",
+  "stepcode",
 ]);
 
 function MonoIcon({
@@ -131,6 +135,23 @@ export function HarnessIcon({
           fillRule="evenodd"
           d="M20.4 5.8H8.8V23.2H20.4V5.8ZM26.2 29H3V0H26.2V29Z"
         />
+      </MonoIcon>
+    );
+  }
+  if (harness === "stepcode") {
+    return (
+      <MonoIcon className={className} viewBox="-2 -2 28 28">
+        <path
+          fillRule="evenodd"
+          d="M12 0C5.372 0 0 5.372 0 12s5.372 12 12 12 12-5.372 12-12S18.628 0 12 0zM8.762 19.614H4.376v-4.386h4.386v4.386zm5.423 0H9.798v-4.386h4.387v4.386zm0-5.42H9.798V9.81h4.387v4.386zm0-5.418H9.798V4.39h4.387v4.386zm5.422-.004h-4.386V4.386h4.386v4.386z"
+        />
+      </MonoIcon>
+    );
+  }
+  if (harness === "alysis") {
+    return (
+      <MonoIcon className={className} viewBox="4 7 20 20">
+        <path d="M8 9h3v1H8zM17 9h3v1H17zM8 10h4v1H8zM15 10h6v1H15zM7 11h6v1H7zM15 11h7v1H15zM7 12h2v1H7zM11 12h6v1H11zM19 12h3v1H19zM7 13h2v1H7zM11 13h6v1H11zM19 13h3v1H19zM6 14h15v1H6zM6 15h6v1H6zM15 15h4v1H15zM6 16h6v1H6zM15 16h2v1H15zM6 17h7v1H6zM14 17h3v1H14zM5 18h12v1H5zM5 19h11v1H5zM5 20h11v1H5zM5 21h11v1H5zM6 22h11v1H6zM6 23h11v1H6zM6 24h12v1H6zM7 25h11v1H7z" />
       </MonoIcon>
     );
   }

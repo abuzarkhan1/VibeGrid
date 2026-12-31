@@ -588,7 +588,7 @@ function toolDetail(
   return concise ? cap(concise) : undefined;
 }
 
-function cap(value: string, max = 8_000): string {
+export function cap(value: string, max = 8_000): string {
   const text = value.trim();
   if (text.length <= max) return text;
   return `${text.slice(0, max)}\n…`;

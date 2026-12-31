@@ -375,7 +375,11 @@ pub fn models_for(kind: Kind, account: &crate::accounts::Profile) -> Result<Vec<
     } else if kind == Kind::Devin {
         provider::devin::catalog_models(&value)
     } else if kind.is_acp() {
-        acp_models(&value)
+        let mut models = acp_models(&value);
+        if kind == Kind::Codebuddy {
+            limit_codebuddy_efforts(&value, &mut models);
+        }
+        models
     } else if kind.is_pi() {
         pi_models(kind, &value)
     } else if kind == Kind::Claude {
@@ -487,6 +491,30 @@ fn leaves<'a>(values: &'a Value, out: &mut Vec<&'a Value>) {
             leaves(&value["options"], out);
         } else {
             out.push(value);
+        }
+    }
+}
+// EXTERNAL(WorkBuddy Code): The session offers every effort level for every model; the levels each
+// model accepts are in that model's `_meta`.
+fn limit_codebuddy_efforts(value: &Value, models: &mut [Model]) {
+    let rows = value["models"]["availableModels"].as_array();
+    for model in models {
+        let Some(row) = rows
+            .into_iter()
+            .flatten()
+            .find(|row| row["modelId"] == model.id.as_str())
+        else {
+            continue;
+        };
+        let meta = &row["_meta"];
+        if meta["supportsReasoning"] == false {
+            model.efforts.clear();
+            model.default_effort = None;
+        } else if let Some(levels) = meta["effortOptions"].as_array() {
+            model.efforts.retain(|effort| {
+                matches!(effort.as_str(), "enabled" | "disabled")
+                    || levels.iter().any(|level| level["value"] == effort.as_str())
+            });
         }
     }
 }
@@ -999,6 +1027,24 @@ mod tests {
         assert!(catalog.models[&Kind::Claude][0].thinking);
         assert_eq!(catalog.errors[&Kind::Devin], "Sign in on the host");
         assert!(!catalog.models.contains_key(&Kind::Cursor));
+    }
+    #[test]
+    fn codebuddy_models_only_offer_the_effort_levels_they_accept() {
+        let value = json!({
+            "models":{"availableModels":[
+                {"modelId":"glm","_meta":{"supportsReasoning":true,"effortOptions":[{"value":"low"},{"value":"high"}]}},
+                {"modelId":"lite","_meta":{"supportsReasoning":false}}
+            ]},
+            "configOptions":[
+                {"id":"model","category":"model","currentValue":"glm","options":[{"value":"glm"},{"value":"lite"}]},
+                {"id":"thought_level","currentValue":"enabled","options":[{"value":"enabled"},{"value":"disabled"},{"value":"minimal"},{"value":"low"},{"value":"high"},{"value":"max"}]}
+            ]
+        });
+        let mut rows = acp_models(&value);
+        limit_codebuddy_efforts(&value, &mut rows);
+        assert_eq!(rows[0].efforts, ["enabled", "disabled", "low", "high"]);
+        assert!(rows[1].efforts.is_empty());
+        assert_eq!(rows[1].default_effort, None);
     }
     #[test]
     fn acp_catalogs_accept_grouped_options_and_legacy_models() {

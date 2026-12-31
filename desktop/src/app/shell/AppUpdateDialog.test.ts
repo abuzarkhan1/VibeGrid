@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { runUpdateFlow } from "../model/updater";
 import { AppUpdateDialog } from "./AppUpdateDialog";
-import { SidebarUpdateFooter, UpdateRailProgress } from "./SidebarUpdate";
+import { SidebarUpdateFooter, UpdateRailButton } from "./SidebarUpdate";
 
 const { download, events } = vi.hoisted(() => ({
   download: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock("../../features/telemetry/telemetry", () => ({ trackFeatureAction: vi.fn
 vi.mock("../../features/settings/model/sounds", () => ({ announceUpdateAvailable: vi.fn() }));
 vi.mock("../../platform/tauri/diagnostics", () => ({ recordDiagnostic: vi.fn() }));
 
-it("shows the themed manual prompt and hands the download to the floating rail popup", async () => {
+it("shows the themed manual prompt and hands the download to the sidebar card", async () => {
   let finish!: () => void;
   download.mockImplementation(() => {
     events.emit({ payload: { currentVersion: "0.17.2", version: "0.17.3", revision: 1, phase: "downloading", progress: 42, downloadedBytes: 8400000, totalBytes: 20000000 } });
@@ -47,7 +47,7 @@ it("shows the themed manual prompt and hands the download to the floating rail p
   document.body.append(host);
   const root = createRoot(host);
   try {
-    await act(async () => { root.render(createElement(Fragment, null, createElement(SidebarUpdateFooter), createElement(UpdateRailProgress), createElement(AppUpdateDialog))); });
+    await act(async () => { root.render(createElement(Fragment, null, createElement(SidebarUpdateFooter), createElement(UpdateRailButton), createElement(AppUpdateDialog))); });
     await act(async () => { await runUpdateFlow(true); });
     let dialog = document.querySelector('[role="dialog"]');
     expect(dialog?.textContent).toContain("VibeGrid 0.17.3 is available");
@@ -60,9 +60,13 @@ it("shows the themed manual prompt and hands the download to the floating rail p
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(download).not.toHaveBeenCalled();
 
-    const updateButton = host.querySelector("button");
-    expect(updateButton?.textContent).toContain("Update to 0.17.3");
-    await act(async () => { updateButton?.click(); });
+    const header = host.querySelector<HTMLButtonElement>(".update-card-header");
+    expect(header?.textContent).toContain("Update to 0.17.3");
+    expect(header?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { header?.click(); });
+    expect(header?.textContent).toContain("VibeGrid 0.17.3");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => { header?.click(); });
     dialog = document.querySelector('[role="dialog"]');
     const install = Array.from(dialog?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent === "Download and restart",
@@ -72,13 +76,17 @@ it("shows the themed manual prompt and hands the download to the floating rail p
     await act(async () => { install?.click(); });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("42");
-    expect(host.textContent).toContain("Downloading 42% · 8.4 / 20.0 MB");
-    await act(async () => { host.querySelector("button")?.click(); });
+    expect(header?.isConnected).toBe(true);
+    expect(header?.textContent).toContain("8.4 of 20.0 MB");
+    expect(header?.textContent).toContain("42%");
+    expect(host.querySelector("[data-update-announcer]")?.textContent).toBe("Downloading VibeGrid 0.17.3, 25%.");
+    await act(async () => { header?.click(); });
     expect(document.querySelector("dialog, [role=dialog]")?.textContent).toContain("Updating to VibeGrid 0.17.3");
-    expect(document.querySelector("progress")?.value).toBe(42);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("42% · 8.4 of 20.0 MB");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Release notes");
 
     await act(async () => { finish(); });
-    expect(host.textContent).toContain("Restarting VibeGrid");
+    expect(host.textContent).toContain("Restarting…");
   } finally {
     await act(async () => { root.unmount(); });
     host.remove();

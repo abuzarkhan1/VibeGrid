@@ -3,9 +3,10 @@ import {
   formatReleaseDate,
   isFeatureRelease,
   presentReleaseNotes,
+  releaseHighlights,
   releaseNotesForVersion,
-  releaseNotesMarkdown,
   releaseNotesTitle,
+  releaseSections,
 } from "./releaseNotes";
 
 const fixture = `# Changelog
@@ -80,12 +81,37 @@ describe("releaseNotesForVersion", () => {
   });
 });
 
-describe("releaseNotesMarkdown", () => {
-  it("resolves a stored source against the bundled changelog shape", () => {
-    const release = releaseNotesForVersion("0.1.2", fixture);
-    expect(releaseNotesMarkdown(release!.source, fixture)).toBe(
-      release?.markdown,
+describe("releaseSections", () => {
+  it("splits notes by topic and keeps untitled notes first", () => {
+    expect(
+      releaseSections("Intro.\n\n### Board\n\n- One.\n\n### Empty\n\n### Crew\n- Two."),
+    ).toEqual([
+      { title: null, markdown: "Intro." },
+      { title: "Board", markdown: "- One." },
+      { title: "Crew", markdown: "- Two." },
+    ]);
+  });
+
+  it("returns nothing for empty notes", () => {
+    expect(releaseSections("")).toEqual([]);
+  });
+});
+
+describe("releaseHighlights", () => {
+  it("takes the first sentence of each topic without markdown", () => {
+    const sections = releaseSections(
+      "### Board\n- **Plan** `v0.2.1` in [the app](https://example.com). More.\n- Next.\n### Crew\n- No full stop",
     );
+    expect(releaseHighlights(sections)).toEqual([
+      { title: "Board", detail: "Plan v0.2.1 in the app." },
+      { title: "Crew", detail: "No full stop" },
+    ]);
+  });
+
+  it("skips topics that have no title or no list", () => {
+    expect(
+      releaseHighlights(releaseSections("- Loose.\n### Prose\nOnly text.")),
+    ).toEqual([]);
   });
 });
 

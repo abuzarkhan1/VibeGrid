@@ -64,6 +64,7 @@ pub(super) struct State {
     stale_model: Option<String>,
     mode: Option<&'static str>,
     modes_unverified: bool,
+    replayed: bool,
 }
 
 pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), String> {
@@ -116,6 +117,11 @@ pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), 
             if planning {
                 command.args(["--exclude-tools", STEPCODE_PLAN_EXCLUDED_TOOLS]);
             }
+        }
+        Kind::Codebuddy => {
+            command.args(super::codebuddy::launch_args(
+                settings.plan || settings.access == AccessMode::ReadOnly,
+            ));
         }
         Kind::Fx => {
             command.arg("acp");
@@ -220,7 +226,7 @@ impl Protocol {
                 (Kind::Devin, Stage::ThoughtProbe) => Some(5),
                 (Kind::Cursor | Kind::Grok | Kind::Antigravity, _) => Some(12),
                 (Kind::Hermes, _) => Some(20),
-                (Kind::Devin | Kind::Alysis | Kind::Stepcode, _) => Some(30),
+                (Kind::Devin | Kind::Alysis | Kind::Stepcode | Kind::Codebuddy, _) => Some(30),
                 _ => None,
             }
         } else {
@@ -230,6 +236,7 @@ impl Protocol {
                 (Kind::Hermes | Kind::Devin | Kind::Alysis | Kind::Stepcode, Stage::Initialize) => {
                     Some(20)
                 }
+                (Kind::Codebuddy, Stage::Initialize) => Some(30),
                 (Kind::Grok, Stage::Authenticate) => Some(15),
                 (Kind::Devin, Stage::Authenticate) => {
                     Some(if params["_meta"]["api_key"].is_string() {
@@ -241,9 +248,10 @@ impl Protocol {
                 (Kind::Devin, Stage::New) if self.probe => Some(30),
                 (_, Stage::New | Stage::Load | Stage::Resume) => Some(45),
                 (Kind::Grok | Kind::Fx | Kind::Antigravity, Stage::Configure) => Some(15),
-                (Kind::Hermes | Kind::Devin | Kind::Alysis | Kind::Stepcode, Stage::Configure) => {
-                    Some(20)
-                }
+                (
+                    Kind::Hermes | Kind::Devin | Kind::Alysis | Kind::Stepcode | Kind::Codebuddy,
+                    Stage::Configure,
+                ) => Some(20),
                 (_, Stage::Prompt) => Some(30 * 60),
                 (Kind::Devin, Stage::ThoughtProbe) => Some(5),
                 (Kind::Devin, Stage::DeleteProbe) => Some(30),
@@ -274,6 +282,10 @@ impl Protocol {
             // EXTERNAL(Alysis Code): Advertising `_meta.alysis.aiSources: true` enables Alysis's
             // multi-source model catalog and `<profile>::<model>` routing on `session/new`.
             params["clientCapabilities"]["_meta"] = json!({"alysis":{"aiSources":true}});
+        } else if self.request.kind == Kind::Codebuddy {
+            // EXTERNAL(WorkBuddy Code): Without this flag the CLI removes AskUserQuestion from the
+            // model's tools.
+            params["clientCapabilities"]["_meta"] = json!({"codebuddy.ai":{"question":true}});
         }
         self.acp_send(Stage::Initialize, "initialize", params, stdin)
     }
@@ -290,6 +302,7 @@ impl Protocol {
                 }
                 return self.acp_send(Stage::Resume, "session/resume", params, stdin);
             }
+            self.acp.replayed = false;
             return self.acp_send(Stage::Load, "session/load", params, stdin);
         }
         self.acp_new(stdin)
@@ -350,6 +363,11 @@ impl Protocol {
                 stdin,
             )
         } else {
+            if self.request.kind == Kind::Codebuddy {
+                if let Some(refusal) = super::codebuddy::prompt_refusal(&self.request.prompt) {
+                    return Err(refusal);
+                }
+            }
             self.acp_send(
                 Stage::Prompt,
                 "session/prompt",
@@ -466,19 +484,20 @@ impl Protocol {
                     "build"
                 }
             }
+            Kind::Codebuddy => "default",
             Kind::Cursor => "",
             _ => "",
         };
         let modes = setup["modes"]["availableModes"].as_array();
-        let required_plan_mode = if kind == Kind::Alysis {
-            "read_only"
-        } else {
-            "plan"
+        let required_plan_mode = match kind {
+            Kind::Alysis => "read_only",
+            Kind::Codebuddy => "default",
+            _ => "plan",
         };
         let unverified_default_ok = self.acp.modes_unverified && !planning;
         if matches!(
             kind,
-            Kind::Kimi | Kind::Commandcode | Kind::Minimax | Kind::Alysis
+            Kind::Kimi | Kind::Commandcode | Kind::Minimax | Kind::Alysis | Kind::Codebuddy
         ) && ((planning && mode != required_plan_mode)
             || (!modes.is_some_and(|modes| modes.iter().any(|item| item["id"] == mode))
                 && !unverified_default_ok))
@@ -539,7 +558,7 @@ impl Protocol {
                 } else {
                     model.clone()
                 };
-                if !matches!(kind, Kind::Devin | Kind::Stepcode)
+                if !matches!(kind, Kind::Devin | Kind::Stepcode | Kind::Codebuddy)
                     || choices.is_empty()
                     || choices.iter().any(|choice| choice == model)
                 {
@@ -629,7 +648,7 @@ impl Protocol {
             if matches!(config_id, "provider" | "model" | "mode") || !resolved.insert(config_id) {
                 continue;
             }
-            if matches!(kind, Kind::Devin | Kind::Stepcode) {
+            if matches!(kind, Kind::Devin | Kind::Stepcode | Kind::Codebuddy) {
                 let mut choices = Vec::new();
                 config_choices(&option["options"], &mut choices);
                 if !choices.is_empty() && !choices.contains(&value) {
@@ -699,11 +718,14 @@ impl Protocol {
                     || (lower.contains("session") && lower.contains("not found"));
                 let replace = match kind {
                     Kind::Cursor | Kind::Grok | Kind::Fx | Kind::Hermes => true,
-                    Kind::Antigravity | Kind::Alysis => !timed_out,
+                    Kind::Antigravity | Kind::Alysis | Kind::Codebuddy => !timed_out,
                     Kind::Devin => !timed_out && devin_missing,
                     _ => false,
                 };
                 if replace {
+                    if kind == Kind::Codebuddy {
+                        self.acp_note_lost_session();
+                    }
                     return self.acp_new(stdin);
                 }
             }
@@ -756,7 +778,24 @@ impl Protocol {
                 ));
             }
         }
+        if kind == Kind::Codebuddy
+            && detail
+                .to_ascii_lowercase()
+                .contains("authentication required")
+        {
+            return Err(format!(
+                "{}: {detail}\n\n{}",
+                kind.label(),
+                super::codebuddy::AUTH_HELP
+            ));
+        }
         Err(format!("{}: {detail}", kind.label()))
+    }
+    fn acp_note_lost_session(&mut self) {
+        self.acp.notices.push(Event::Status(format!(
+            "{} could not restore the previous conversation — starting a new session.",
+            self.request.kind.label()
+        )));
     }
     pub(super) fn acp_frame(
         &mut self,
@@ -783,6 +822,21 @@ impl Protocol {
                     )?;
                 } else if method == "session/request_permission" {
                     let request = &v["params"];
+                    if self.request.kind == Kind::Codebuddy
+                        && self.acp.stage == Stage::Prompt
+                        && !self.acp.cancelling
+                    {
+                        if let Some(payload) = super::codebuddy::question(request) {
+                            self.question(
+                                v["id"].clone(),
+                                "codebuddy",
+                                payload,
+                                &mut events,
+                                stdin,
+                            )?;
+                            return Ok(events);
+                        }
+                    }
                     if matches!(
                         self.request.kind,
                         Kind::Kimi | Kind::Commandcode | Kind::Minimax
@@ -930,6 +984,7 @@ impl Protocol {
                                     | Kind::Minimax
                                     | Kind::Alysis
                                     | Kind::Stepcode
+                                    | Kind::Codebuddy
                             ))
                         || (access == AccessMode::AutoAcceptEdits
                             && if matches!(
@@ -940,6 +995,7 @@ impl Protocol {
                                     | Kind::Minimax
                                     | Kind::Alysis
                                     | Kind::Stepcode
+                                    | Kind::Codebuddy
                             ) {
                                 kind == Some("edit")
                             } else {
@@ -1000,6 +1056,14 @@ impl Protocol {
                 }
                 let params = v["params"].get("notification").unwrap_or(&v["params"]);
                 self.acp_update(params.get("update").unwrap_or(params), &mut events);
+            } else if method == "session/update"
+                && self.acp.stage == Stage::Load
+                && matches!(
+                    v["params"]["update"]["sessionUpdate"].as_str(),
+                    Some("user_message_chunk" | "agent_message_chunk")
+                )
+            {
+                self.acp.replayed = true;
             }
             return Ok(events);
         }
@@ -1085,6 +1149,11 @@ impl Protocol {
                 } else {
                     self.acp_session(stdin)?;
                 }
+            }
+            // EXTERNAL(WorkBuddy Code): Loading an unknown session succeeds with an empty history.
+            Stage::Load if self.request.kind == Kind::Codebuddy && !self.acp.replayed => {
+                self.acp_note_lost_session();
+                self.acp_new(stdin)?;
             }
             Stage::New | Stage::Load | Stage::Resume => {
                 self.acp.session = result["sessionId"]
@@ -1186,7 +1255,11 @@ impl Protocol {
             Stage::Prompt => {
                 if matches!(
                     self.request.kind,
-                    Kind::Antigravity | Kind::Devin | Kind::Alysis | Kind::Stepcode
+                    Kind::Antigravity
+                        | Kind::Devin
+                        | Kind::Alysis
+                        | Kind::Stepcode
+                        | Kind::Codebuddy
                 ) && result["stopReason"]
                     .as_str()
                     .is_some_and(|reason| !matches!(reason, "end_turn" | "cancelled"))
@@ -1196,6 +1269,11 @@ impl Protocol {
                         self.request.kind.label(),
                         result["stopReason"].as_str().unwrap_or("")
                     ));
+                }
+                if self.request.kind == Kind::Codebuddy
+                    && result["_meta"]["codebuddy.ai/outcome"] == "PERMISSION_DENIED"
+                {
+                    events.push(Event::Status(super::codebuddy::DENIED_TURN_NOTICE.into()));
                 }
                 if self.request.kind == Kind::Hermes
                     && !self.acp.background.is_empty()
@@ -1222,6 +1300,16 @@ impl Protocol {
         Ok(events)
     }
     fn acp_update(&mut self, update: &Value, events: &mut Vec<Event>) {
+        let readable;
+        let update = if self.request.kind == Kind::Codebuddy {
+            let Some(next) = super::codebuddy::readable_update(update) else {
+                return;
+            };
+            readable = next;
+            &readable
+        } else {
+            update
+        };
         if self.request.kind == Kind::Hermes {
             if let Some(dispatch) = background_dispatch(update) {
                 self.acp
@@ -2030,6 +2118,219 @@ mod tests {
         p.frame(json!({"id":model["id"],"result":{}}), &mut out)
             .unwrap();
         assert_eq!(last(&mut out)["method"], "session/prompt");
+    }
+    fn codebuddy_in_prompt(access: AccessMode) -> Protocol {
+        let mut p = protocol(Kind::Codebuddy);
+        p.acp.stage = Stage::Prompt;
+        p.acp.session = "s".into();
+        p.request.settings.access = access;
+        p
+    }
+    #[test]
+    fn codebuddy_launches_and_replaces_a_lost_conversation() {
+        let args = |plan| {
+            let mut p = protocol(Kind::Codebuddy);
+            p.request.settings.access = AccessMode::FullAccess;
+            p.request.settings.plan = plan;
+            let mut command = Command::new("codebuddy");
+            configure(&mut command, &p.request).unwrap();
+            command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            args(false),
+            [
+                "--acp",
+                "--disallowedTools",
+                "EnterPlanMode",
+                "ExitPlanMode"
+            ]
+        );
+        for tool in ["Write", "Edit", "Bash", "DeferExecuteTool"] {
+            assert!(args(true).iter().any(|arg| arg == tool));
+        }
+        let setup =
+            json!({"sessionId":"new","modes":{"availableModes":[{"id":"default"},{"id":"plan"}]}});
+        for replayed in [true, false] {
+            let mut p = protocol(Kind::Codebuddy);
+            p.request.provider_id = Some("saved".into());
+            let mut out = Vec::new();
+            p.acp_start(&mut out).unwrap();
+            let start = last(&mut out);
+            assert_eq!(
+                start["params"]["clientCapabilities"]["_meta"]["codebuddy.ai"]["question"],
+                true
+            );
+            p.frame(json!({"id":start["id"],"result":{}}), &mut out)
+                .unwrap();
+            let load = last(&mut out);
+            assert_eq!(load["method"], "session/load");
+            if replayed {
+                p.frame(json!({"method":"session/update","params":{"sessionId":"saved","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"hi"}}}}), &mut out).unwrap();
+            }
+            let mut result = setup.clone();
+            result["sessionId"] = "saved".into();
+            let events = p
+                .frame(json!({"id":load["id"],"result":result}), &mut out)
+                .unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .any(|event| matches!(event, Event::Status(text) if text.contains("could not restore"))),
+                !replayed
+            );
+            let next = last(&mut out);
+            if replayed {
+                assert_eq!(next["method"], "session/set_mode");
+                assert_eq!(next["params"]["modeId"], "default");
+                continue;
+            }
+            assert_eq!(next["method"], "session/new");
+            p.frame(json!({"id":next["id"],"result":setup}), &mut out)
+                .unwrap();
+            assert_eq!(last(&mut out)["params"]["sessionId"], "new");
+        }
+    }
+    #[test]
+    fn codebuddy_tool_calls_are_readable_and_ask_for_the_right_things() {
+        let mut p = codebuddy_in_prompt(AccessMode::AutoAcceptEdits);
+        for (id, name, input, asks) in [
+            ("a", "Write", json!({"file_path":"a.ts"}), false),
+            ("b", "Bash", json!({"command":"npm test"}), true),
+            (
+                "c",
+                "DeferExecuteTool",
+                json!({"toolName":"mcp__vibe__ping","params":{}}),
+                true,
+            ),
+        ] {
+            let meta = json!({"codebuddy.ai/toolName":name});
+            let mut events = Vec::new();
+            p.acp_update(&json!({"sessionUpdate":"tool_call","toolCallId":id,"title":name,"rawInput":{},"_meta":meta}), &mut events);
+            p.acp_update(&json!({"sessionUpdate":"tool_call_update","toolCallId":id,"content":[{"type":"content","content":{"type":"text","text":"{\"frag"}}],"_meta":meta}), &mut events);
+            assert!(events.is_empty());
+            p.acp_update(&json!({"sessionUpdate":"tool_call","toolCallId":id,"title":name,"kind":"other","rawInput":input,"content":[{"type":"content","content":{"type":"text","text":"description"}}],"_meta":{"codebuddy.ai/toolName":name,"codebuddy.ai/toolArgumentsComplete":true}}), &mut events);
+            assert_eq!(p.tools[id].output, "");
+            let mut out = Vec::new();
+            let events = p.frame(json!({"id":id,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":id,"rawInput":input,"_meta":meta},"options":[{"kind":"allow_always","optionId":"allow_always"},{"kind":"allow_once","optionId":"allow"},{"kind":"reject_once","optionId":"reject"}]}}), &mut out).unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .any(|event| matches!(event, Event::Approval(_))),
+                asks,
+                "{name}"
+            );
+        }
+        assert_eq!(p.tools["c"].name, "vibe: ping");
+        p.acp_update(&json!({"sessionUpdate":"tool_call_update","toolCallId":"b","status":"completed","rawOutput":{"type":"text","text":"Stdout: one\nStderr: (empty)\nExit Code: 3\nSignal: (none)\nWall Time: 0.1s"},"_meta":{"codebuddy.ai/toolName":"Bash","codebuddy.ai/rawResponse":{"exitCode":3}}}), &mut Vec::new());
+        assert_eq!(p.tools["b"].state, ToolState::Failed);
+        assert_eq!(p.tools["b"].output, "one\nExit code 3");
+        let mut events = Vec::new();
+        p.acp_update(&json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"inner"},"_meta":{"codebuddy.ai/parentToolCallId":"x"}}), &mut events);
+        assert!(events.is_empty());
+    }
+    #[test]
+    fn codebuddy_context_uses_measured_tokens_and_ignores_unknown_zeroes() {
+        let mut p = codebuddy_in_prompt(AccessMode::Supervised);
+        let mut events = Vec::new();
+        for update in [
+            json!({"sessionUpdate":"usage_update","used":0,"size":176000}),
+            json!({"sessionUpdate":"usage_update","used":0,"size":0,"_meta":{"usage":{"prompt_tokens":24203,"completion_tokens":1,"total_tokens":24204}}}),
+            json!({"sessionUpdate":"usage_update","used":0,"size":0}),
+        ] {
+            p.acp_update(&update, &mut events);
+        }
+        assert_eq!(
+            events,
+            [
+                Event::Context {
+                    used: None,
+                    window: Some(176000)
+                },
+                Event::Context {
+                    used: Some(24204),
+                    window: None
+                },
+            ]
+        );
+    }
+    #[test]
+    fn codebuddy_answers_questions_out_of_band_even_in_full_access() {
+        let ask = json!({"id":7,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"q","_meta":{"codebuddy.ai/toolName":"AskUserQuestion"},"rawInput":{"questions":[{"question":"Color?","multiSelect":false,"options":[{"label":"Red"},{"label":"Blue"}]},{"question":"Sizes?","multiSelect":true,"options":[{"label":"S"},{"label":"L"}]}]}},"options":[{"kind":"allow_once","optionId":"allow"}]}});
+        for (decision, expected, answers) in [
+            (
+                Decision::Answer(vec![vec!["Blue".into()], vec!["S".into(), "L".into()]]),
+                "allow",
+                json!({"q_0":"Blue","q_1":["S","L"]}),
+            ),
+            (Decision::Deny, "deny", Value::Null),
+        ] {
+            let mut p = codebuddy_in_prompt(AccessMode::FullAccess);
+            let mut out = Vec::new();
+            let events = p.frame(ask.clone(), &mut out).unwrap();
+            assert!(matches!(events.as_slice(), [Event::Question(_)]));
+            assert!(out.is_empty());
+            p.respond(
+                Control {
+                    id: "7".into(),
+                    decision,
+                },
+                &mut out,
+            )
+            .unwrap();
+            let sent: Vec<Value> = String::from_utf8(out)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(sent[0]["method"], "_codebuddy.ai/resolveInterruption");
+            assert_eq!(sent[0]["params"]["decision"], expected);
+            assert_eq!(sent[0]["params"]["answers"], answers);
+            assert_eq!(sent[1]["id"], 7);
+            assert_eq!(sent[1]["result"]["outcome"]["outcome"], "cancelled");
+        }
+    }
+    #[test]
+    fn codebuddy_explains_a_denied_turn_and_refuses_session_moving_commands() {
+        let mut p = codebuddy_in_prompt(AccessMode::Supervised);
+        p.acp.sequence = 4;
+        let events = p.frame(json!({"id":4,"result":{"stopReason":"cancelled","_meta":{"codebuddy.ai/outcome":"PERMISSION_DENIED"}}}), &mut Vec::new()).unwrap();
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::Status(text) if text.contains("denied"))));
+        assert!(p.done);
+        for (prompt, refused) in [("/new", true), (" /BG x", true), ("/newer", false)] {
+            let mut p = codebuddy_in_prompt(AccessMode::Supervised);
+            p.request.prompt = prompt.into();
+            p.acp.settings_applied = true;
+            assert_eq!(p.acp_next(&mut Vec::new()).is_err(), refused, "{prompt}");
+        }
+    }
+    #[test]
+    fn codebuddy_steers_text_and_reports_a_turn_that_already_ended() {
+        let message = |text: &str| crate::follow_up::Message {
+            text: text.into(),
+            ..Default::default()
+        };
+        for (text, steered) in [("use tabs", true), ("use tabs", false)] {
+            let mut p = codebuddy_in_prompt(AccessMode::Supervised);
+            let mut out = Vec::new();
+            assert!(p.steer(message(text), &mut out).unwrap().is_empty());
+            let sent: Value = serde_json::from_slice(&out).unwrap();
+            assert_eq!(sent["method"], "session/steer");
+            assert_eq!(sent["params"]["contentBlocks"][0]["text"], text);
+            let events = p
+                .steer_response(&json!({"id":sent["id"],"result":{"steered":steered}}))
+                .unwrap();
+            assert_eq!(matches!(events[0], Event::FollowUp(_)), steered);
+        }
+        let mut p = codebuddy_in_prompt(AccessMode::Supervised);
+        let mut out = Vec::new();
+        let events = p.steer(message("/new"), &mut out).unwrap();
+        assert!(matches!(events[0], Event::FollowUpFailed { .. }));
+        assert!(out.is_empty());
     }
     #[test]
     fn stepcode_edits_that_run_a_command_still_ask_in_auto_accept_edits() {

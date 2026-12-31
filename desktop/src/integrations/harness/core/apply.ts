@@ -8,6 +8,7 @@ import {
   type TaskListItem,
   type ToolPreview,
 } from "../../../features/sessions/model/session";
+import { addCredits } from "../../../features/sessions/model/credits";
 import { mergeContextUsage } from "../../../features/sessions/model/contextUsage";
 import { mergeCacheObservation } from "../../../features/sessions/model/claudeCache";
 import { displayPath } from "../../../shared/lib/paths";
@@ -187,6 +188,8 @@ export function applyHarnessEvent(
     }
     case "turn.metrics":
       return mergeTurnMetrics(session, event);
+    case "turn.credits":
+      return addTurnCredits(session, event.amount);
     case "tasks.updated":
       return upsertTaskList(session, event);
     case "background.updated": {
@@ -291,6 +294,27 @@ export function applyHarnessEvent(
     default:
       return session;
   }
+}
+
+function addTurnCredits(session: Session, amount: number): Session {
+  if (!Number.isFinite(amount) || amount <= 0) return session;
+  const index = lastMatchingBlock(
+    session.blocks,
+    (block) =>
+      block.role === "user" &&
+      !session.queuedMessages?.some((message) => message.blockId === block.id),
+  );
+  if (index < 0) return session;
+  const block = session.blocks[index];
+  const blocks = session.blocks.slice();
+  blocks[index] = {
+    ...block,
+    turnMetrics: {
+      ...block.turnMetrics,
+      credits: addCredits(block.turnMetrics?.credits, amount),
+    },
+  };
+  return { ...session, blocks };
 }
 
 function mergeTurnMetrics(

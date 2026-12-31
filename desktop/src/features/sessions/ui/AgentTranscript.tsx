@@ -101,6 +101,7 @@ import type { Attachment } from "../model/session";
 import { visibleUserPrompt } from "../../orchestration/model/orchestration";
 import { playCue } from "../../settings/model/sounds";
 import { legacyTaskListFromText } from "../model/taskList";
+import { formatCredits } from "../model/credits";
 import { resolveModel } from "../model/models";
 import { harnessForTurn } from "../model/secondOpinion";
 import { TranscriptTurnCache } from "../model/transcriptTurnCache";
@@ -2094,6 +2095,16 @@ function TurnDuration({
           </span>
         </span>
       )}
+      {metrics?.credits ? (
+        <span
+          data-turn-credits
+          title="Credits this reply used"
+          className="flex shrink-0 items-center gap-2.5 tabular-nums"
+        >
+          {dot}
+          {formatCredits(metrics.credits)}
+        </span>
+      ) : null}
       {completedAt != null ? (
         <span className="flex shrink-0 items-center gap-2.5">
           {dot}

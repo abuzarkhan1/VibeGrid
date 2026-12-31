@@ -67,6 +67,22 @@ function codexCard(): Element {
 }
 
 describe("UsageQuotaSection", () => {
+  it("shows WorkBuddy credits spent here and says the balance is on its website", async () => {
+    await act(async () => root.render(createElement(UsageQuotaSection, {
+      accountUsage: { usage: {}, now, refreshing: false, refresh: () => {} },
+      opencode: idleRateLimits("opencode"),
+      pi: { "pi:anthropic": null, "pi:openai-codex": null, "omp:anthropic": null, "omp:openai-codex": null },
+      fx: null,
+      hermes: null,
+      workbuddy: { month: 12.4, total: 30 },
+    })));
+    const card = container.querySelector('[data-quota-account^="codebuddy:"]')!;
+    expect(card.textContent).toContain("12.4 credits");
+    expect(card.textContent).toContain("30 credits in total");
+    expect(card.textContent).toContain("does not share your remaining balance");
+    expect(card.querySelector("button")?.textContent).toBe("Check balance");
+  });
+
   it("renders the VibeGrid usage cards with remaining meters, pace and banked resets", async () => {
     await render(codexLimits());
 
