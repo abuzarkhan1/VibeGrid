@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-31
+
 ### Agents
 
 - WorkBuddy Code by Tencent is a new agent. Install its CLI, enter /login in it once to sign in, and pick it in the model menu. The WorkBuddy desktop app has a separate sign-in.
@@ -9,6 +11,12 @@
 - When WorkBuddy credits run out, the chat says so and offers a Check balance button.
 - MiniMax, Step Code and Alysis now show their real logos.
 - The cost OpenCode reports for a reply is now saved with the chat, so it counts in Usage & Analytics.
+
+### Updates
+
+- App updates have a new card in the sidebar. It follows the download from start to restart, and folds away when you choose Later.
+- A failed update explains what went wrong and offers the right next step.
+- Release notes have a new design that is easier to read and browse.
 
 ## [0.20.0] - 2026-12-31
 
