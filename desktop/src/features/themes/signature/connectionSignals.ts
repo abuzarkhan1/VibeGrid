@@ -7,7 +7,13 @@ const FRAME_MS = 50;
 const TRAVEL_MS = 1900;
 const REST_MS = 1100;
 const GLOW_MS = 420;
-const TILES = [[[0, 0.2]], [[1, 0.08], [2, 0.86]]] as const;
+const TILES = [
+  [[0, 0.2]],
+  [
+    [1, 0.08],
+    [2, 0.86],
+  ],
+] as const;
 
 export function startConnectionSignals(root: HTMLElement) {
   const media = window.matchMedia?.(
@@ -17,7 +23,7 @@ export function startConnectionSignals(root: HTMLElement) {
     pulses: [...side.querySelectorAll<SVGPathElement>(".vg-connection-pulse")],
     tiles: [...side.querySelectorAll<HTMLElement>(":scope > span")],
   }));
-  let visible = false;
+  const visible = new Set<Element>();
   let timer = 0;
   let turn = 0;
   let lit: HTMLElement[] = [];
@@ -52,26 +58,35 @@ export function startConnectionSignals(root: HTMLElement) {
         tile.toggleAttribute("data-lit", on);
         lit = on ? [...lit, tile] : lit.filter((entry) => entry !== tile);
       }
-      if (progress < 1) {
+      if (progress < 1 || lit.length > 0) {
         timer = window.setTimeout(step, FRAME_MS);
         return;
       }
       clear();
       turn += 1;
-      timer = window.setTimeout(travel, REST_MS);
+      timer = window.setTimeout(
+        travel,
+        Math.max(0, TRAVEL_MS + REST_MS - elapsed),
+      );
     };
     step();
   };
   const sync = () => {
     clear();
-    if (visible && ambientMotionActive() && !media?.matches)
+    if (visible.size && ambientMotionActive() && !media?.matches)
       timer = window.setTimeout(travel, REST_MS);
   };
-  const observer = new IntersectionObserver(([entry]) => {
-    visible = Boolean(entry?.isIntersecting);
-    sync();
+  const observer = new IntersectionObserver((entries) => {
+    const wasVisible = visible.size > 0;
+    for (const entry of entries) {
+      if (entry.isIntersecting) visible.add(entry.target);
+      else visible.delete(entry.target);
+    }
+    const isVisible = visible.size > 0;
+    if (wasVisible !== isVisible) sync();
   });
-  observer.observe(root);
+  for (const svg of root.querySelectorAll(":scope > div > svg"))
+    observer.observe(svg);
   const unsubscribe = subscribeAmbientMotion(sync);
   media?.addEventListener?.("change", sync);
   return () => {

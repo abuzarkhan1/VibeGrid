@@ -25,9 +25,13 @@ export function Segmented<T extends string>({
     : {
         gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
       };
+  if (!fitContent && selected >= 0) {
+    Object.assign(style, { "--segment-index": selected });
+  }
   return (
     <div
       role="radiogroup"
+      data-equal-segments={!fitContent && selected >= 0 ? "" : undefined}
       aria-label={label}
       className={`segmented inline-grid max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-md bg-surface p-[3px] text-ui-sm ${className}`}
       style={style}

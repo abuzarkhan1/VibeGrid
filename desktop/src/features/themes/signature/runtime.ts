@@ -6,11 +6,22 @@ export function startSignatureMotion() {
   const playing = new Map<Element, Animation>();
   const pending = new Map<boolean, IntersectionObserver>();
   const markers = new Map<boolean, HTMLElement>();
+  function cancelTravel(tab: boolean) {
+    pending.get(tab)?.disconnect();
+    pending.delete(tab);
+    const marker = markers.get(tab);
+    if (marker) {
+      playing.get(marker)?.cancel();
+      marker.remove();
+      markers.delete(tab);
+    }
+  }
+  function resetTravel() {
+    cancelTravel(true);
+    cancelTravel(false);
+  }
   function stop() {
-    for (const entry of pending.values()) entry.disconnect();
-    pending.clear();
-    for (const marker of markers.values()) marker.remove();
-    markers.clear();
+    resetTravel();
     for (const animation of playing.values()) animation.cancel();
     playing.clear();
   }
@@ -40,6 +51,7 @@ export function startSignatureMotion() {
       )
     )
       return stop();
+    const changed = new Set<boolean>();
     for (const { target, attributeName, oldValue } of records) {
       if (
         !(target instanceof HTMLElement) ||
@@ -63,26 +75,30 @@ export function startSignatureMotion() {
       }
       const tab = attributeName === "data-title-tab-active";
       if (!tab && attributeName !== "aria-current") continue;
-      if (
-        !target.matches(
-          tab
-            ? "[data-title-tab-active]"
-            : '.rail-row[aria-current="true"], .rail-row [aria-current="true"]',
-        )
-      )
+      const item = tab ? "[data-title-tab]" : ".rail-row";
+      const group = tab ? "[data-title-tab-strip]" : ".project-rail-body";
+      if (!target.closest(item)) continue;
+      if (!changed.has(tab)) {
+        cancelTravel(tab);
+        changed.add(tab);
+      }
+      if (!attributeName || target.getAttribute(attributeName) !== "true")
         continue;
+      const container =
+        target.closest(group) ?? target.closest(item)?.parentElement;
       const previous = records.find(
         (r) =>
           r.attributeName === attributeName &&
           r.oldValue === "true" &&
-          r.target !== target,
+          r.target !== target &&
+          r.target instanceof HTMLElement &&
+          r.target.closest(item) &&
+          (r.target.closest(group) ?? r.target.closest(item)?.parentElement) ===
+            container,
       )?.target;
       if (!(previous instanceof HTMLElement) || !previous.isConnected) continue;
       if (typeof IntersectionObserver === "undefined") continue;
-      pending.get(tab)?.disconnect();
       const markerType = tab ? "tab" : "rail";
-      const previousMarker = markers.get(tab);
-      if (previousMarker) playing.get(previousMarker)?.cancel();
       const positions = new IntersectionObserver((entries) => {
         positions.disconnect();
         if (pending.get(tab) !== positions) return;
@@ -93,13 +109,27 @@ export function startSignatureMotion() {
         const b = entries.find(
           (entry) => entry.target === target && entry.isIntersecting,
         )?.boundingClientRect;
-        if (!a || !b || !a.width || !b.width || !target.isConnected) return;
+        if (
+          !a ||
+          !b ||
+          !a.width ||
+          !b.width ||
+          !a.height ||
+          !b.height ||
+          !target.isConnected ||
+          !container?.contains(previous) ||
+          !container.contains(target)
+        )
+          return;
+        const ratio = tab ? a.width / b.width : a.height / b.height;
+        const axis = tab ? "X" : "Y";
         const delta = tab ? a.x - b.x : a.y - b.y;
         if (!delta || Math.abs(delta) > 400) return;
         const marker = document.createElement("div");
         marker.setAttribute("aria-hidden", "true");
         marker.dataset.signatureMarker = markerType;
         Object.assign(marker.style, {
+          transformOrigin: "top left",
           left: b.x + "px",
           top: (tab ? b.bottom - 2 : b.y) + "px",
           width: (tab ? b.width : 2) + "px",
@@ -110,7 +140,9 @@ export function startSignatureMotion() {
         play(
           marker,
           [
-            { transform: `translate${tab ? "X" : "Y"}(${delta}px)` },
+            {
+              transform: `translate${axis}(${delta}px) scale${axis}(${ratio})`,
+            },
             { transform: "none", opacity: 0 },
           ],
           200,
@@ -138,6 +170,8 @@ export function startSignatureMotion() {
     ],
   });
   document.addEventListener("visibilitychange", sync);
+  window.addEventListener("scroll", resetTravel, true);
+  window.addEventListener("resize", resetTravel);
   window.addEventListener("focus", sync);
   window.addEventListener("blur", sync);
   quiet.addEventListener("change", sync);
@@ -145,6 +179,8 @@ export function startSignatureMotion() {
   return () => {
     observer.disconnect();
     document.removeEventListener("visibilitychange", sync);
+    window.removeEventListener("scroll", resetTravel, true);
+    window.removeEventListener("resize", resetTravel);
     window.removeEventListener("focus", sync);
     window.removeEventListener("blur", sync);
     quiet.removeEventListener("change", sync);

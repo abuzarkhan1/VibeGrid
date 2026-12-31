@@ -150,3 +150,128 @@ test("navigation markers follow selection and cancel on reduced motion or exit",
     "",
   );
 });
+
+test("Signature cancels pending travel on scroll and ignores unrelated selections", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/visual-primitives.html");
+  await page.bringToFront();
+  await apply(page, "light");
+  const markers = await page.evaluate(async () => {
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:0;top:0";
+    host.innerHTML =
+      '<div aria-current="true">Other</div><div class="rail-row" aria-current="true">Start</div><div class="rail-row">Finish</div>';
+    document.body.append(host);
+    const [other, start, finish] = host.children;
+    let seen = 0;
+    const observer = new MutationObserver((records) => {
+      for (const r of records)
+        for (const node of r.addedNodes)
+          if (node instanceof HTMLElement && node.dataset.signatureMarker)
+            seen++;
+    });
+    observer.observe(document.body, { childList: true });
+    const paint = () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    other.removeAttribute("aria-current");
+    finish.setAttribute("aria-current", "true");
+    await paint();
+    finish.removeAttribute("aria-current");
+    await paint();
+    start.removeAttribute("aria-current");
+    finish.setAttribute("aria-current", "true");
+    await Promise.resolve();
+    host.dispatchEvent(new Event("scroll"));
+    await paint();
+    observer.disconnect();
+    return seen;
+  });
+  expect(markers).toBe(0);
+});
+
+for (const mode of ["light", "dark"] as const) {
+  test(`Signature ${mode} keeps sidebar preview text readable`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1350, height: 850 });
+    await page.goto("/tests/browser/workspace-performance.html");
+    await page.locator("[data-workspace-surface]").waitFor();
+    await apply(page, mode);
+    for (const [anchor, preview] of [
+      ["[data-session-card]", "[data-session-preview]"],
+      ["[data-project-card]", "[data-project-preview]"],
+      ["[data-rail-tip]", "[data-rail-tooltip]"],
+    ]) {
+      await page.mouse.move(900, 600);
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
+      await page
+        .locator(anchor + ":visible")
+        .first()
+        .hover(
+          anchor === "[data-rail-tip]" ? {} : { position: { x: 70, y: 14 } },
+        );
+      const tip = page.locator(preview);
+      await expect(tip).toBeVisible();
+      const ratios = await tip.evaluate((el) => {
+        const backdrop = el
+          .closest(".popover-open")!
+          .querySelector(".popover-backdrop")!;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext("2d")!;
+        function paint(color: string) {
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b] = Array.from(
+            ctx.getImageData(0, 0, 1, 1).data,
+            (byte) => {
+              const c = byte / 255;
+              return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            },
+          );
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+        }
+        const values: number[] = [];
+        for (const node of el.querySelectorAll("p,dt,dd,span")) {
+          if (node.childElementCount || !node.textContent?.trim()) continue;
+          for (const behind of ["white", "black"]) {
+            paint(behind);
+            paint(getComputedStyle(backdrop).backgroundColor);
+            const bg = paint(getComputedStyle(el).backgroundColor);
+            const fg = paint(getComputedStyle(node).color);
+            values.push(Math.max(bg, fg) / Math.min(bg, fg));
+          }
+        }
+        return values;
+      });
+      expect(ratios.length).toBeGreaterThan(0);
+      expect(Math.min(...ratios), preview).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}
+
+test("Signature usage tooltip paints a single card in both modes", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/usage-analytics.html");
+  const chart = page.getByRole("img", {
+    name: /per .*Use arrow keys to inspect buckets/,
+  });
+  for (const mode of ["light", "dark"] as const) {
+    await apply(page, mode);
+    await chart.press("End");
+    const wrapper = page.locator("[data-usage-tooltip]");
+    await expect(wrapper).toBeVisible();
+    await expect(wrapper).toHaveCSS("box-shadow", "none");
+    await expect(wrapper).toHaveCSS("border-top-width", "0px");
+    await expect(wrapper.locator(":scope > div")).toHaveCSS(
+      "border-top-width",
+      "1px",
+    );
+    await chart.press("Escape");
+    await expect(wrapper).toHaveCount(0);
+  }
+});

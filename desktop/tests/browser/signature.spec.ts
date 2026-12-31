@@ -306,3 +306,40 @@ test("Signature respects reduced motion, contrast and window resizing", async ({
     await expect(page.locator("[data-ink-field]")).toHaveCount(0);
   }
 });
+
+test("Signature selection follows keyboard input and respects reduced motion", async ({
+  page,
+}) => {
+  await init(page);
+  await settings(page);
+  await signature(page).click();
+  const group = page.getByRole("radiogroup", { name: "Diff colors" });
+  const selected = group.getByRole("radio", { checked: true });
+  await selected.focus();
+  await page.keyboard.press("End");
+  await expect(selected).toHaveText("High contrast");
+  await expect(selected).toBeFocused();
+  await expect(selected).toHaveCSS("outline-style", "solid");
+  await expect
+    .poll(() =>
+      group.evaluate((el) => {
+        const pill = getComputedStyle(el, "::before");
+        const options = el.querySelectorAll('[role="radio"]');
+        const delta =
+          options[2].getBoundingClientRect().x -
+          options[0].getBoundingClientRect().x;
+        return Math.abs(new DOMMatrix(pill.transform).m41 - delta);
+      }),
+    )
+    .toBeLessThan(1.5);
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await expect(selected).toHaveText("Colorblind");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect
+    .poll(() =>
+      group.evaluate((el) => getComputedStyle(el, "::before").content),
+    )
+    .toBe("none");
+  await expect(selected).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});

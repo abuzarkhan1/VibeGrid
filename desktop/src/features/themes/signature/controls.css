@@ -296,7 +296,7 @@ html[data-design="signature"] {
   }
 }
 html[data-design="signature"] {
-  & [data-usage-tooltip],
+  & [data-usage-tooltip] > .rounded-lg,
   & [data-canvas-toast] {
     border: 1px solid var(--vg-hairline);
     background-color: var(--color-surface);

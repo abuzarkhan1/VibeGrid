@@ -536,12 +536,11 @@ html[data-design="signature"] {
     -webkit-backdrop-filter: blur(3px);
     backdrop-filter: blur(3px);
   }
+  & [data-popover-side] > .popover-backdrop {
+    border-radius: inherit;
+  }
   & [role="tooltip"] {
-    color: white;
-    background: #17191df2;
-    border: 1px solid #ffffff1f;
-    border-radius: 8px;
-    box-shadow: 0 8px 22px -8px #0009;
+    color: var(--color-content);
   }
 
   & [data-app-search] {

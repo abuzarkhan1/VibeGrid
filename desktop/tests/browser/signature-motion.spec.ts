@@ -125,9 +125,11 @@ test("a project folds and unfolds its sessions", async ({ page }) => {
   const rail = page.locator('nav[aria-label="Projects"]');
   const chats = rail.locator(".reveal-height");
   await expect(chats).toBeVisible();
+  const folding = await chats.evaluateHandle((element) => element);
   await rail.getByRole("button", { name: /^Collapse / }).first().click();
-  await expect(chats).toHaveAttribute("data-reveal-state", "closed");
   await expect(chats).toHaveCount(0);
+  expect(await folding.evaluate((el) => el.getAttribute("data-reveal-state"))).toBe("closed");
+  await folding.dispose();
   await rail.getByRole("button", { name: /^Expand / }).first().click();
   await expect(chats).toHaveAttribute("data-reveal-state", "open");
 });
