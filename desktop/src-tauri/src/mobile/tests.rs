@@ -302,18 +302,23 @@ fn a_phone_sees_only_approved_projects_and_loses_access_when_revoked() {
     lab.publish(
         &[
             session("s1", &lab.path("shop"), "running"),
-            session("s2", &lab.path("secret"), "running"),
+            session("hidden-session", &lab.path("secret"), "running"),
         ],
-        json!([approval("p1", "s1", true), approval("p2", "s2", true)]),
+        json!([
+            approval("p1", "s1", true),
+            approval("hidden-approval", "hidden-session", true)
+        ]),
     );
     let phone = lab.pair(grants(&[(&lab.path("shop"), &[Capability::View])]));
     let (status, home) = phone.get("/bootstrap");
     assert_eq!(status, 200);
     let text = home.to_string();
-    assert!(!text.contains("secret") && !text.contains("s2") && !text.contains("p2"));
+    for hidden in ["secret", "hidden-session", "hidden-approval"] {
+        assert!(!text.contains(hidden), "the phone saw {hidden}");
+    }
     assert!(!text.contains(&*lab.root.to_string_lossy()));
     assert_eq!(home["pending"][0]["decidable"], false);
-    assert_eq!(phone.get("/sessions/s2").0, 404);
+    assert_eq!(phone.get("/sessions/hidden-session").0, 404);
     let other = lab.core.site().sealer.id("project", &lab.path("secret"));
     assert_eq!(phone.get(&format!("/files?project={other}")).0, 404);
     assert_eq!(lab.core.revoke(&phone.device), Ok(true));
