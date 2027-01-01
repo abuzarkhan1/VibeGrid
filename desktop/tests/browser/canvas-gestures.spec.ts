@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
+async function settle(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+}
+
 async function openEditor(page: Page) {
   await page.goto("/tests/browser/canvas-gestures.html");
   await expect(page.locator('[data-canvas-frame-view="frame-1"]')).toBeVisible();
@@ -13,12 +22,7 @@ async function openEditor(page: Page) {
       }),
     )
     .toBe(true);
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
+  await settle(page);
 }
 
 async function frameBox(page: Page, id = "frame-1") {
@@ -59,6 +63,7 @@ test("drags a frame without React commits per pointer move", async ({ page }) =>
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await expect(page.locator('[data-canvas-frame-selected=""]')).toHaveCount(1);
+  await settle(page);
   const beforeMoves = await commits(page);
   for (let index = 1; index <= 10; index += 1) {
     await page.mouse.move(start.x + index * 8, start.y + index * 5);
@@ -400,4 +405,17 @@ test("Alt-hover measures distances to the hovered layer", async ({ page }) => {
   expect(chips).toContain("8");
   await page.keyboard.up("Alt");
   await expect(page.locator("[data-canvas-measure-line]")).toHaveCount(0);
+});
+
+test("keeps the design visible behind the tools in the Signature theme", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    document.documentElement.dataset.design = "signature";
+  });
+  await expect(page.locator("[data-canvas-toolbar]")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
 });

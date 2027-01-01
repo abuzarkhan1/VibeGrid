@@ -161,7 +161,6 @@ html[data-design="signature"] {
   }
   &
     :is(
-      [data-canvas-toolbar],
       [data-canvas-inspector-column],
       [data-canvas-comments-panel]
     ) {
