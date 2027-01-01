@@ -117,6 +117,8 @@ const SENTENCES: Record<string, string> = {
   not_found: "This is no longer available.",
   not_text: "This file is not plain text, so it can not be edited here.",
   nothing_staged: "Nothing is staged to commit.",
+  hidden_file_staged:
+    "A file this phone can’t show, such as .env, is staged. Unstage it on your computer, then commit again.",
   out_of_scope: "That is outside the projects this phone can use.",
   owner_busy: "VibeGrid is busy on your computer. Try again in a moment.",
   owner_timeout: "VibeGrid did not answer in time on your computer.",

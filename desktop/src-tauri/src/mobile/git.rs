@@ -91,6 +91,33 @@ fn index_tree(root: &Path) -> Option<String> {
     line(root, &["write-tree"])
 }
 
+fn staged_paths(root: &Path, has_head: bool) -> Result<Vec<String>, Failure> {
+    let listed = if has_head {
+        git(
+            root,
+            &[
+                "diff-index",
+                "--cached",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                "HEAD",
+            ],
+        )
+    } else {
+        git(root, &["ls-files", "--cached", "-z"])
+    };
+    if !listed.ok {
+        return Err(Failure::new(409, "git_refused"));
+    }
+    Ok(listed
+        .stdout
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
 struct Upstream {
     remote: String,
     branch: String,
@@ -328,6 +355,12 @@ pub fn commit(
     if unchanged {
         return Err(Failure::new(409, "nothing_staged"));
     }
+    if !staged_paths(root, before.is_some())?
+        .iter()
+        .all(|path| permitted(path))
+    {
+        return Err(Failure::new(409, "hidden_file_staged"));
+    }
     let ran = git(root, &["commit", "-q", "-m", message]);
     let after = head(root);
     match after {
@@ -475,6 +508,42 @@ mod tests {
         let (seen, _) = revision(&sealer, &root);
         let unknown = stage(&ids(&sealer), &root, &["b.txt".into()], true, &seen);
         assert_eq!(unknown.unwrap_err(), Failure::FORBIDDEN);
+    }
+
+    #[test]
+    fn a_staged_secret_the_phone_cannot_see_stops_the_commit() {
+        let (_dir, root, sealer) = repo();
+        std::fs::write(root.join("a.txt"), "x\n").unwrap();
+        std::fs::write(root.join(".env"), "KEY=1").unwrap();
+        run(&root, &["add", "a.txt", ".env"]);
+        let before = head(&root);
+        let (seen, index) = revision(&sealer, &root);
+        let refused = commit(&ids(&sealer), &root, ACTION, "m", &index, &seen);
+        assert_eq!(refused.unwrap_err().code, "hidden_file_staged");
+        assert_eq!(head(&root), before);
+        run(&root, &["reset", "-q", "HEAD", "--", ".env"]);
+        run(&root, &["mv", "b.txt", ".env.local"]);
+        let (seen, index) = revision(&sealer, &root);
+        let renamed = commit(&ids(&sealer), &root, ACTION, "m", &index, &seen);
+        assert_eq!(renamed.unwrap_err().code, "hidden_file_staged");
+        run(&root, &["mv", ".env.local", "b.txt"]);
+        let (seen, index) = revision(&sealer, &root);
+        let receipt = commit(&ids(&sealer), &root, ACTION, "m", &index, &seen).unwrap();
+        assert_eq!(receipt.state, ReceiptState::Applied);
+    }
+
+    #[test]
+    fn a_first_commit_with_a_staged_secret_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let sealer = Sealer::new(b"k");
+        run(&root, &["init", "-q", "-b", "main"]);
+        std::fs::write(root.join(".env"), "KEY=1").unwrap();
+        run(&root, &["add", ".env"]);
+        let (seen, index) = revision(&sealer, &root);
+        let refused = commit(&ids(&sealer), &root, ACTION, "m", &index, &seen);
+        assert_eq!(refused.unwrap_err().code, "hidden_file_staged");
+        assert_eq!(head(&root), None);
     }
 
     #[cfg(unix)]
