@@ -1,6 +1,6 @@
 # Set up VibeGrid on Android
 
-**The Android app is not released yet.** This guide describes how setup works in the current code. There is no download link until the [release checklist](release-checklist.md) is complete.
+**The Android app is in beta.** It needs VibeGrid Desktop 0.22.0 or later. The [release checklist](release-checklist.md) lists what has not been tested yet.
 
 ## What you need
 

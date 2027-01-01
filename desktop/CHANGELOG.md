@@ -8,7 +8,7 @@
 
 - Settings → Mobile lets the VibeGrid Android app follow and continue your sessions. It is off by default, and a phone sees only the projects you choose.
 - Traffic stays on your private Tailscale network. You confirm each phone on this computer before it sees anything, and removing one takes effect right away.
-- The Android app is in early testing and has no public download yet.
+- The Android app is in beta. Download it from thevibegrid.com/download. It needs Android 10 or later and Tailscale on both devices.
 
 ### Profile
 
