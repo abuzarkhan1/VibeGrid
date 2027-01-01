@@ -37,6 +37,8 @@ jobs:
       # Do not compare the variable with '0': GitHub treats an unset variable as equal to '0'.
       VIBEGRID_INCLUDE_CANVAS: ${{ vars.VIBEGRID_INCLUDE_CANVAS || '1' }}
       CARGO_INCREMENTAL: '0'
+      # Bundling with Design Canvas needs more than the 2 GB Node allows on the macOS runner.
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,6 +77,9 @@ jobs:
       - name: Build unsigned packages
         if: inputs.mode == 'stable'
         run: npm run build:${{ matrix.target }}
+      - name: Check that the web app bundles on this runner
+        if: inputs.mode == 'warm'
+        run: npm run build:web
       - name: Check that the app contains Design Canvas
         if: inputs.mode != 'warm'
         shell: bash
