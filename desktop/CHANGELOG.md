@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.22.1] - 2027-01-02
+
+### Design Canvas
+
+- Design Canvas is back in the app you download. A build mistake had left it out of 0.20.0, 0.21.0 and 0.22.0. Open Canvas from the tools on the left. If you changed those tools before, add it under More tools → Customize tools.
+
 ## [0.22.0] - 2027-01-01
 
 ### Phone access

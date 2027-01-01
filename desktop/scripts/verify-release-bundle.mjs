@@ -3,12 +3,7 @@ import path from "node:path";
 
 const DIST = path.resolve(import.meta.dirname, "../dist");
 
-if (process.env.VIBEGRID_INCLUDE_CANVAS !== "0") {
-  console.log(
-    "verify-release-bundle: skipped because Design Canvas is included; set VIBEGRID_INCLUDE_CANVAS=0 to verify an excluded bundle.",
-  );
-  process.exit(0);
-}
+const canvasIncluded = process.env.VIBEGRID_INCLUDE_CANVAS !== "0";
 
 const REQUIRED_FILES = ["index.html", "quick-composer.html", "vibe-chat.html"];
 
@@ -75,6 +70,25 @@ if (!fs.existsSync(DIST)) {
 
 const problems = [];
 const files = walk(DIST);
+
+if (canvasIncluded) {
+  const scripts = files.filter((file) => file.endsWith(".js"));
+  const missing = [
+    !fs.existsSync(path.join(DIST, "canvas-render-worker.html")) &&
+      "canvas-render-worker.html",
+    !scripts.some((file) =>
+      fs.readFileSync(file, "utf8").includes("vibegrid.canvasEnabled"),
+    ) && "the Design Canvas setting",
+  ].filter(Boolean);
+  if (missing.length > 0) {
+    console.error(
+      `verify-release-bundle: Design Canvas should ship but the bundle is missing ${missing.join(" and ")}.`,
+    );
+    process.exit(1);
+  }
+  console.log("verify-release-bundle: ok — Design Canvas is in the bundle.");
+  process.exit(0);
+}
 
 for (const required of REQUIRED_FILES) {
   if (!fs.existsSync(path.join(DIST, required))) {

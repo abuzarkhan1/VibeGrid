@@ -105,4 +105,12 @@ describe("cross-layer invariants", () => {
     expect(appBuild).toContain("canvas_feature");
     expect(tauriBuild).toContain("canvas_feature");
   });
+
+  it("ships Design Canvas in releases when the repository variable is unset", () => {
+    const workflow = read("../.github/workflows/build.yml");
+    expect(workflow).toContain(
+      "VIBEGRID_INCLUDE_CANVAS: ${{ vars.VIBEGRID_INCLUDE_CANVAS || '1' }}",
+    );
+    expect(workflow).toContain("canvas-render-worker.html");
+  });
 });
